@@ -79,6 +79,27 @@ if [ "$only" != parser ]; then
         check "nothing-unread-$name" "$work/unread-$name.got" "$work/unread.want"
     done
 
+    # The same shaders as one module of Slang. Its compiler is not a tool of these tests: what they hold is that a
+    # compiler of HLSL reads the text, which keeps to the forms the two have in common, and that what cannot cross is
+    # an error. An exception (`on metal`) is Slang's own form: only its text is held.
+    for pair in sea:Waves sea:Ocean land:Terrain land:Light world:World lamps:Lamps blur:Blur functions:Placed; do
+        file=${pair%%:*}; name=${pair##*:}; from=$examples
+        [ "$file" = functions ] && from=$here/dew
+        timeout 60 "$frog" dew "$from/$file.dew" "$name" --slang -o "$work/slang" > "$work/slang-$name.log" 2>&1
+        is "slang-$name" $?
+        [ -n "$glslc" ] || continue
+        for module in "$work/slang/$name"*.slang; do
+            for stage in vertex:vertexMain fragment:fragmentMain; do
+                pass=$(basename "$module" .slang)
+                "$glslc" -x hlsl --target-env=vulkan1.0 -fauto-map-locations -fauto-bind-uniforms -fshader-stage=${stage%%:*} -fentry-point=${stage##*:} "$module" -o "$work/slang/$pass.${stage%%:*}.spv" > "$work/slang-$pass-${stage%%:*}.log" 2>&1
+                is "slang-$pass-${stage%%:*}" $?
+            done
+        done
+    done
+    timeout 60 "$frog" dew "$here/dew/crossing.dew" Crossing --slang > "$work/crossing.got" 2>&1
+    timeout 60 "$frog" dew "$here/dew/crossing.dew" Stopped --slang >> "$work/crossing.got" 2>&1
+    check slang-crossing "$work/crossing.got" "$here/dew/crossing.want"
+
     # What a file has too much of does not reach the card either.
     timeout 60 "$frog" dew "$here/dew/spare.dew" Spare --target web -o "$work/Spare-web" > "$work/spare.log" 2>&1
     awk -f "$here/dew/unread.awk" "$work/Spare-web/Spare.vert" "$work/Spare-web/Spare.frag" > "$work/spare.got" 2>&1

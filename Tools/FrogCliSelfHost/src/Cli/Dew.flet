@@ -6,6 +6,7 @@
 //     frog dew world.dew World -o folder     the same, in folder/World.vert and folder/World.frag; with --target vulkan,
 //                                            metal, d3d11 or d3d12 the SPIR-V too, in World.vert.spv and World.frag.spv
 //     frog dew world.dew World --engine rules.frog    with what the engine `frog` of rules.dew wants
+//     frog dew world.dew World --slang       one module of Slang, both stages; with -o folder, folder/World.slang
 //     frog dew world.dew --targets           which targets the file is right for, its exceptions and its GLSL blocks
 include std.cli as cli;
 import Text.SourceText.{SourceText};
@@ -21,6 +22,7 @@ import Dew.DewChecker.{DewCompilation};
 import Dew.DewModule.{DewPass, dewBuild, dewEngineNamed, dewIsClass, dewLeast};
 import Dew.DewGlsl.{dewGlsl};
 import Dew.DewSpirv.{dewSpirv};
+import Dew.DewSlang.{DewSlangModule, dewSlang};
 import Ccmel.ByteSink.{ByteSink};
 import Cli.CliArgs.{CliArguments};
 import Cli.Diagnostics.{printDiagnostics};
@@ -98,6 +100,10 @@ export fun runDew(args: CliArguments): Int {
         }
         target = named;
     }
+    if (args.hasFlag("slang")) {
+        // It reaches the native cards only, so their limits are its own.
+        target = DewTarget.Vulkan;
+    }
     Read? read = readDew(path);
     if (read == null) {
         return 1;
@@ -128,13 +134,13 @@ export fun runDew(args: CliArguments): Int {
             cli.eprint("error: ${name} has a slot to fill: print a shader that uses it.");
             return 1;
         }
-        return write(read, def, target, args.getValue("output"), args.getValue("engine"));
+        return write(read, def, target, args.getValue("output"), args.getValue("engine"), args.hasFlag("slang"));
     }
     cli.eprint("error: ${path} has no shader named '${name}'.");
     return 1;
 }
 
-fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: String?): Int {
+fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: String?, slang: Bool): Int {
     Int before = read.all.problems.items.length;
     DewLimits limits = dewLimitsOf(target);
     if (engine != null) {
@@ -145,6 +151,27 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: S
         return 1;
     }
     for (pass in passes) {
+        if (slang) {
+            DewSlangModule module = dewSlang(pass.program, pass.layout, read.file.shortName());
+            for (problem in module.problems) {
+                cli.eprint("error: ${pass.program.name} cannot be written in Slang: ${problem}");
+            }
+            if (module.problems.length > 0) {
+                return 1;
+            }
+            if (folder == null) {
+                cli.writeText(module.text);
+                continue;
+            }
+            createFolder(folder);
+            String file = combine(folder, pass.program.name + ".slang");
+            if (!writeAllText(file, module.text)) {
+                cli.eprint("error: cannot write in '${folder}'.");
+                return 1;
+            }
+            print(file);
+            continue;
+        }
         String vertex = dewGlsl(pass.program, pass.program.vertex, target, pass.layout);
         String pixel = dewGlsl(pass.program, pass.program.pixel, target, pass.layout);
         if (folder == null) {

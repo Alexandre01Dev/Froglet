@@ -152,12 +152,18 @@ frog dew world.dew                          the shaders and functions of the fil
 frog dew world.dew World                    the merged GLSL of World, both stages
 frog dew world.dew World --target opengl    the text for another target
 frog dew world.dew World -o folder          the same, in folder/World.vert and folder/World.frag
+frog dew world.dew World --slang            the same program as one module of Slang (-o folder: folder/World.slang)
 frog dew world.dew --targets                which targets it is right for, its exceptions, its GLSL blocks
 ```
 
 The text keeps your names, and says which file and line each part comes from. A piece used once is written where it is
 used, because a function for each piece takes longer to compile. A piece used twice is a function. When two names meet,
 one gets a number: `amount_2`. What nothing reads is left out.
+
+`--slang` is for an engine that reads that language. The module holds the merged program, with `vertexMain` and
+`fragmentMain`: the pieces are already merged, so it has no slot to fill. An exception (`on metal`) is chosen by Slang
+when it compiles. `on web` and `on opengl` have no target there: their `else` is taken. A `glsl` block, or a `break`
+that leaves an exception, is an error. Our tests read this text with a compiler of HLSL, not with Slang's own.
 
 ## From Froglet
 
