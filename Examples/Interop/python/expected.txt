@@ -1,0 +1,4 @@
+hello Ada
+hello Ada, hello Ada, hello Ada
+3
+ZeroDivisionError: division by zero
