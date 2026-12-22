@@ -1382,6 +1382,21 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 static const FrogletRecordDef *fletllvm_result_defs = NULL;
 static int32_t fletllvm_result_def_count = 0;
 
+/* A type's name as its program writes it (FletTypeFacts.DisplayRuntimeTypeName): without the keys (\x1F...\x1E) that tell
+ * two types of one name apart, the type's own and those of its type arguments. */
+static const char *fletllvm_shown_type(const char *name, char *to, size_t size) {
+    size_t at = 0;
+    for (const char *c = name; *c != '\0' && at + 1 < size; c++) {
+        const char *end = *c == '\x1F' ? strchr(c, '\x1E') : NULL;
+        if (end != NULL)
+            c = end;
+        else
+            to[at++] = *c;
+    }
+    to[at] = '\0';
+    return to;
+}
+
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
         return true;
@@ -1480,9 +1495,12 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
     /* Future and Future<T>, not every class whose name starts with Future (FutureCompletionStatementSyntax). */
     if (strcmp(bare, "Future") == 0 || strncmp(bare, "Future<", 7) == 0)
         return val->kind == FROGLET_OBJECT;
-    /* Strip Froglet's internal runtime qualification prefix (\x1F...\x1E<DisplayName>) on BOTH sides. */
-    const char *sep = strrchr(bare, '\x1E');
-    const char *display_bare = sep != NULL ? sep + 1 : bare;
+    /* Strip Froglet's internal runtime qualification prefix (\x1F...\x1E<DisplayName>) on BOTH sides: the type's own, not
+     * a type argument's (WorkerChannel<\x1F...\x1EDelivery>). */
+    const char *display_bare = bare;
+    for (const char *c = bare; *c != '\0' && *c != '<'; c++)
+        if (*c == '\x1E')
+            display_bare = c + 1;
 
     if (val->kind == FROGLET_OBJECT) {
         FletLlvmClassDesc *c = fletllvm_class_of(((FrogletObject *)val->payload.reference)->klass);
@@ -1748,10 +1766,8 @@ void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t ty
     if (!ok) {
         /* The virtual machine's message (FletTypeFacts.DescribeFailedCast): the value's type and the target's. */
         char message[512];
-        const char *target = type_name != NULL ? type_name : "?";
-        const char *sep = strrchr(target, '\x1E');
-        if (sep != NULL)
-            target = sep + 1;
+        char shown[256];
+        const char *target = type_name != NULL ? fletllvm_shown_type(type_name, shown, sizeof shown) : "?";
         if (val->kind == FROGLET_NULL) {
             snprintf(message, sizeof message, "Cannot cast null to '%s'.", target);
         } else {
