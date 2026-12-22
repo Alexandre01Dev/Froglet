@@ -149,6 +149,41 @@ const NATIVE={
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
 "std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw())};
 // std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
+// std.webgl: the browser's own WebGL2. Its objects are used as they are, their members through $mem; here is what is not
+// a member of one. $gv is a Froglet value as the browser takes it, $gr what the browser gives back.
+const $gv=v=>v instanceof $F?v.f:typeof v=="bigint"?Number(v):Array.isArray(v)?v.map($gv):v instanceof Map?Object.fromEntries([...v].map(([k,x])=>[k,$gv(x)])):v;
+const $gr=v=>v===undefined?null:typeof v=="number"&&!Number.isInteger(v)?new $F(v):v;
+const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){console.error("froglet: "+$msg($te(x)))}};
+const $gf=f=>typeof f=="function"?f:$E("FLET2028","A callback must be a function.");
+const $mt=new Float64Array(16),$m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
+const GL_ARRAYS=["Float32Array","Int32Array","Uint32Array","Uint16Array","Uint8Array"];
+for(const t of GL_ARRAYS)NATIVE["std.webgl."+t]=v=>{if(typeof v=="number"&&(v<0||v>268435456))$E("FLET3002",`${t} takes a length from 0 to 268435456, a List or another array.`);return new globalThis[t]($gv(v))};
+Object.assign(NATIVE,{
+"std.webgl.webgl2":(c,o)=>$nn(c).getContext?c.getContext("webgl2",$gv(o??null)??undefined):null,
+"std.webgl.requestAnimationFrame":f=>{$gf(f);return requestAnimationFrame(t=>$gc(f,new $F(t)))},
+"std.webgl.cancelAnimationFrame":n=>(cancelAnimationFrame(n),null),
+"std.webgl.onScreen":(e,f)=>{$gf(f);new IntersectionObserver(l=>$gc(f,l[l.length-1].isIntersecting)).observe($nn(e));return null},
+// The size of the element in pixels of the screen: exact where the browser says it, else its size times the density.
+"std.webgl.onPixels":(e,f)=>{$gf(f);const o=new ResizeObserver(l=>{const b=l[l.length-1],d=b.devicePixelContentBoxSize?.[0],c=b.contentBoxSize[0],r=globalThis.devicePixelRatio||1;
+$gc(f,d?d.inlineSize:Math.round(c.inlineSize*r),d?d.blockSize:Math.round(c.blockSize*r))});
+try{o.observe($nn(e),{box:"device-pixel-content-box"})}catch{o.observe(e)}return null},
+"std.webgl.lessMotion":()=>matchMedia("(prefers-reduced-motion: reduce)").matches,
+// The bottom left corner of `from`, where WebGL draws a picture smaller than its canvas, as the whole picture of `to`.
+"std.webgl.copyPicture":(a,b,w,h)=>{if(b.width!==w)b.width=w;if(b.height!==h)b.height=h;const c=b.getContext("2d");c.globalCompositeOperation="copy";c.drawImage(a,0,a.height-h,w,h,0,0,w,h);return null},
+// Matrices of 16 numbers, column after column, computed in place: `into` may be one of the others.
+"std.webgl.matrixProduct":(o,a,b)=>{$m4(o,a,b);const t=$mt;for(let c=0;c<16;c+=4)for(let r=0;r<4;r++)t[c+r]=a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3];o.set(t);return null},
+"std.webgl.matrixInverse":(o,m)=>{$m4(o,m);const t=$mt,p=(a,b,c,d)=>m[a]*m[b]-m[c]*m[d],
+a=p(0,5,1,4),b=p(0,6,2,4),c=p(0,7,3,4),d=p(1,6,2,5),e=p(1,7,3,5),f=p(2,7,3,6),g=p(8,13,9,12),h=p(8,14,10,12),i=p(8,15,11,12),j=p(9,14,10,13),k=p(9,15,11,13),l=p(10,15,11,14),q=a*l-b*k+c*j+d*i-e*h+f*g;
+if(!q||!Number.isFinite(q))return false;
+t[0]=m[5]*l-m[6]*k+m[7]*j;t[1]=m[2]*k-m[1]*l-m[3]*j;t[2]=m[13]*f-m[14]*e+m[15]*d;t[3]=m[10]*e-m[9]*f-m[11]*d;
+t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b;t[7]=m[8]*f-m[10]*c+m[11]*b;
+t[8]=m[4]*k-m[5]*i+m[7]*g;t[9]=m[1]*i-m[0]*k-m[3]*g;t[10]=m[12]*e-m[13]*c+m[15]*a;t[11]=m[9]*c-m[8]*e-m[11]*a;
+t[12]=m[5]*h-m[4]*j-m[6]*g;t[13]=m[0]*j-m[1]*h+m[2]*g;t[14]=m[13]*b-m[12]*d-m[14]*a;t[15]=m[8]*d-m[9]*b+m[10]*a;
+for(let n=0;n<16;n++)o[n]=t[n]/q;return true},
+// The place of an object: its size, then its turns around x, y and z, then its position.
+"std.webgl.matrixPlace":(o,...v)=>{$m4(o);const[x,y,z,a,b,c,u,v2,w]=v.map($fu),A=Math.cos(a),B=Math.sin(a),C=Math.cos(b),D=Math.sin(b),E=Math.cos(c),F=Math.sin(c);
+o[0]=C*E*u;o[1]=C*F*u;o[2]=-D*u;o[3]=0;o[4]=(B*D*E-A*F)*v2;o[5]=(B*D*F+A*E)*v2;o[6]=B*C*v2;o[7]=0;
+o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null}});
 // std.math (FROGLET_SPEC.md 13.8): the browser's Math, but for round (half away from zero) and pow (C's), as on every backend.
 for(const n of["sqrt","sin","cos","tan","exp","log","log10","abs","floor","ceil","atan2","hypot"])NATIVE["nativemath."+n]=(x,y)=>new $F(Math[n]($fu(x),y===undefined?0:$fu(y)));
 NATIVE["nativemath.round"]=x=>new $F($rn($fu(x)));NATIVE["nativemath.pow"]=(x,y)=>new $F($pw($fu(x),$fu(y)));
@@ -198,7 +233,14 @@ else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
 else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
 else if(o===null||o===undefined)$E("FLET3304",`The receiver of '${n}' is null.`);
 else if(o.e===1&&prop&&(n=="code"||n=="message"))return n=="code"?o.c:o.m;
-else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return v===undefined?null:v;if(typeof v=="function")return v.apply(o,a)}
+else if(ArrayBuffer.isView(o))switch(n){
+case"length":return o.length;case"part":return o.subarray(a[0],a[1]);
+case"get":case"set":{const i=a[0];if(!(i>=0&&i<o.length))$E("FLET2501","The index is outside the array.");
+if(n=="set"){o[i]=$gv(a[1]);return null}return o instanceof Float32Array?new $F(o[i]):o[i]}
+case"setAll":{const v=$gv(a[0]),s=a[1]??0;if(s<0||s+v.length>o.length)$E("FLET2501",`${v.length} values from ${s} do not fit in an array of ${o.length}.`);o.set(v,s);return null}
+case"asInts":return new Int32Array(o.buffer,o.byteOffset,o.length);
+case"fill":o.fill($gv(a[0]),a[1],a[2]);return null}
+else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return $gr(v);if(typeof v=="function")return $gr(v.apply(o,a.map($gv)))}
 $E("FLET2404",`A '${$tn(o)}' has no member '${n}' here.`)};
 
 // Flattens what markup collects as children (AppendChildren).
