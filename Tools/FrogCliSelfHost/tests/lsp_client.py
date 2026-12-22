@@ -877,6 +877,7 @@ def check_modules(c, frog, work):
     c.check("completion after import native.: what is in that folder", labels(program.complete("main.flet", "import native.|", ".")) == ["tools"])
     c.check('completion in import | "physics.h": the languages only', labels(program.complete("main.flet", 'import | "physics.h" as other')) == ["c", "csharp", "java", "python", "rust"])
     c.check('completion in import c "|": the C files first', labels(program.complete("main.flet", 'import c "|"', '"'))[:1] == ["physics.h"])
+    c.check('completion in include "|": the files of other languages too', {"physics.h", "words.rs"} <= set(labels(program.complete("main.flet", 'include "|"', '"'))))
     c.check('completion in import rust "native/|"', labels(program.complete("main.flet", 'import rust "native/|"', "/")) == ["tools.rs"])
     c.check("a { or a space elsewhere offers nothing", program.complete("main.flet", "if (true) {|", "{") == [] and program.complete("main.flet", "var a = |", " ") == [])
     offered = labels(program.complete("main.flet", "|"))
