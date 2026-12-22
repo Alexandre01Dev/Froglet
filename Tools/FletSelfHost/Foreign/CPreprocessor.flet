@@ -355,8 +355,8 @@ export class CPreprocessor {
                     }
                     end += 1;
                 }
-                // What CReader reads of Clang's own: `_Nonnull`, and `enum Color : int`. The headers that Swift writes ask.
-                var yes = word.text == "__has_feature" && asked.length == 1 && ["nullability", "objc_fixed_enum"].contains(asked[0]);
+                // CReader reads `_Nonnull`, which a header that Swift writes defines away for who says no.
+                var yes = word.text == "__has_feature" && asked.join("") == "nullability";
                 if (word.text.startsWith("__has_include")) {
                     String name = asked.join("").replace("\"", "").replace("<", "").replace(">", "");
                     yes = this.besideFile(path, name) != null || standardHeader(name, this.platform) != null || this.inFolders(name) != null;

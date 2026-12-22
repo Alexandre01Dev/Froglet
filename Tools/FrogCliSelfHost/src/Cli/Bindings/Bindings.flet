@@ -7,6 +7,7 @@ import Cli.Bindings.CSharp.{csharpPackage};
 import Cli.Bindings.Go.{goPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
+import Cli.Bindings.Swift.{swiftPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, createFolder};
@@ -36,7 +37,8 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("csharp", "C#", false, csharpPackage),
         BindingLanguage("go", "Go", true, goPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
-        BindingLanguage("rust", "Rust", true, rustPackage)
+        BindingLanguage("rust", "Rust", true, rustPackage),
+        BindingLanguage("swift", "Swift", true, swiftPackage)
     ];
 }
 

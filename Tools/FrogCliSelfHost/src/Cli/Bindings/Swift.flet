@@ -134,11 +134,11 @@ class SwiftWriter {
     }
 
     /// What Swift tells a member from the others by.
-    fun shapeOf(member: BoundFunction): String {
+    fun swiftShape(member: BoundFunction): String {
         return this.names[member.link] + (if (member.role == "get" || isSwiftText(member)) "" else this.labelsOf(member));
     }
 
-    fun typeOf(name: String): String {
+    fun swiftNamed(name: String): String {
         return swiftQuoted(this.names[name]);
     }
 
@@ -179,7 +179,7 @@ class SwiftWriter {
 
     // ───────────────────────────── types ─────────────────────────────
 
-    fun numberType(type: LibType): String {
+    fun swiftNumber(type: LibType): String {
         return this.standard(match (type.name) {
             "Float" => "Double",
             "Float64" => "Double",
@@ -210,11 +210,11 @@ class SwiftWriter {
             LibType gives = type.parts[type.parts.length - 1];
             return "(${takes.join(", ")}) throws -> ${if (gives.name == "Void") "Void" else this.swiftType(gives)}";
         }
-        String core = if (isWhole(type) || isReal(type) || type.name == "Bool" || type.name == "String") this.numberType(type) else
+        String core = if (isWhole(type) || isReal(type) || type.name == "Bool" || type.name == "String") this.swiftNumber(type) else
             if (type.name == "List") "[${this.swiftType(type.parts[0])}]" else
             if (type.name == "Set") (if (this.isHashed(type.parts[0])) "${this.standard("Set")}<${this.swiftType(type.parts[0])}>" else "[${this.swiftType(type.parts[0])}]") else
             if (type.name == "Map") (if (this.isHashed(type.parts[0])) "[${this.swiftType(type.parts[0])}: ${this.swiftType(type.parts[1])}]" else "[(${this.swiftType(type.parts[0])}, ${this.swiftType(type.parts[1])})]") else
-            if (this.isProtocol(type)) (if (type.isNullable) "(any ${this.typeOf(type.name)})" else "any ${this.typeOf(type.name)}") else this.typeOf(type.name);
+            if (this.isProtocol(type)) (if (type.isNullable) "(any ${this.swiftNamed(type.name)})" else "any ${this.swiftNamed(type.name)}") else this.swiftNamed(type.name);
         return core + (if (type.isNullable) "?" else "");
     }
 
@@ -231,7 +231,7 @@ class SwiftWriter {
         if (this.library.boundClass(type.name) != null) { return "Flet.object${if (type.isNullable) "OrNil" else ""}(Flet.make${this.names[type.name]})"; }
         if (type.isNullable) { return "Flet.optional(${this.crossingText(type.present())})"; }
         if (type.name == "Int") { return "Flet.whole"; }
-        if (isWhole(type)) { return "Flet.number(${this.numberType(type)}.self)"; }
+        if (isWhole(type)) { return "Flet.number(${this.swiftNumber(type)}.self)"; }
         if (isReal(type)) { return if (type.name == "Float32") "Flet.single" else "Flet.real"; }
         if (type.name == "Bool") { return "Flet.truth"; }
         if (type.name == "String") { return "Flet.text"; }
@@ -248,7 +248,7 @@ class SwiftWriter {
             String way = if (type.name == "Set") (if (hashed) "set" else "list") else if (hashed) "map" else "pairs";
             return "Flet.${way}(${parts.join(", ")}${if (hashed) this.orderOf(type.parts[0]) else ""})";
         }
-        return if (this.isPlainEnum(type)) "Flet.raw(${this.typeOf(type.name)}.self)" else "Flet.of${this.names[type.name]}";
+        return if (this.isPlainEnum(type)) "Flet.raw(${this.swiftNamed(type.name)}.self)" else "Flet.of${this.names[type.name]}";
     }
 
     // ───────────────────────────── comments ─────────────────────────────
@@ -292,7 +292,7 @@ class SwiftWriter {
         List<String> inside = this.bodyNames(fields);
         LibType own = LibType(record.name);
         this.docComment(record.doc, "");
-        this.out.add("public struct ${this.typeOf(record.name)}: ${if (this.isHashed(own)) "${this.standard("Hashable")}, " else ""}${this.standard("Sendable")} {");
+        this.out.add("public struct ${this.swiftNamed(record.name)}: ${if (this.isHashed(own)) "${this.standard("Hashable")}, " else ""}${this.standard("Sendable")} {");
         List<String> given = [];
         for (k in 0..fields.length) {
             BoundValue field = record.fields[k];
@@ -324,7 +324,7 @@ class SwiftWriter {
     }
 
     fun enumText(one: BoundEnum) {
-        String name = this.typeOf(one.name);
+        String name = this.swiftNamed(one.name);
         this.docComment(one.doc, "");
         if (one.isPlain) {
             this.out.add("public enum ${name}: ${this.standard("Int32")}, ${this.standard("CaseIterable")}, ${this.standard("Sendable")} {");
@@ -425,9 +425,9 @@ class SwiftWriter {
         LibType type = returns.type;
         if (returns.cross == "text") { return "Flet.text(&result)"; }
         if (returns.cross == "bytes") { return "Flet.take(&result, ${this.crossingText(type)})"; }
-        if (returns.cross == "struct") { return "${this.typeOf(type.name)}(fletStruct: result)"; }
+        if (returns.cross == "struct") { return "${this.swiftNamed(type.name)}(fletStruct: result)"; }
         if (returns.cross == "object") { return "${if (type.isNullable) "result == 0 ? nil : " else ""}Flet.make${this.names[type.name]}(result)"; }
-        return if (this.isPlainEnum(type)) "${this.typeOf(type.name)}(rawValue: result)!" else "result";
+        return if (this.isPlainEnum(type)) "${this.swiftNamed(type.name)}(rawValue: result)!" else "result";
     }
 
     /// `made`: the function `name` as the library calls it, with bytes.
@@ -520,7 +520,7 @@ class SwiftWriter {
         BoundClass? above = this.classAbove(klass);
         if (above == null) { return null; }
         for (other in above.members) {
-            if (other.role != "set" && this.belongsToClass(other) == this.belongsToClass(member) && this.shapeOf(other) == this.shapeOf(member)) { return other; }
+            if (other.role != "set" && this.belongsToClass(other) == this.belongsToClass(member) && this.swiftShape(other) == this.swiftShape(member)) { return other; }
         }
         return this.sameAbove(above as BoundClass, member);
     }
@@ -561,7 +561,7 @@ class SwiftWriter {
             if (above == null) { continue; }
             for (member in this.requirementsOf(above as BoundClass)) {
                 var isKnown = false;
-                for (other in found) { isKnown = isKnown || this.shapeOf(other) == this.shapeOf(member); }
+                for (other in found) { isKnown = isKnown || this.swiftShape(other) == this.swiftShape(member); }
                 if (!isKnown) { found.add(member); }
             }
         }
@@ -571,12 +571,12 @@ class SwiftWriter {
     fun protocolText(klass: BoundClass) {
         String name = this.names[klass.name];
         List<String> above = [];
-        for (base in klass.bases) { above.add(this.typeOf(base)); }
+        for (base in klass.bases) { above.add(this.swiftNamed(base)); }
         if (above.length == 0) { above = [this.standard("AnyObject"), this.standard("Sendable")]; }
         this.docComment(klass.doc, "");
         if (klass.doc != "") { this.out.add("///"); }
         this.out.add("/// Only an object of the library may be given to it as one.");
-        this.out.add("public protocol ${this.typeOf(klass.name)}: ${above.join(", ")} {");
+        this.out.add("public protocol ${this.swiftNamed(klass.name)}: ${above.join(", ")} {");
         for (member in klass.members) {
             if (member.role == "new" || member.role == "set" || member.isStatic) { continue; }
             this.docComment(member.doc, "    ");
@@ -592,7 +592,7 @@ class SwiftWriter {
         this.out.add("}");
         this.out.add("");
         this.out.add("/// An object of which the library says only that it is a ${name}.");
-        this.out.add("private final class Flet_${name}: ${this.typeOf(klass.name)}, FletObject, @unchecked ${this.standard("Sendable")} {");
+        this.out.add("private final class Flet_${name}: ${this.swiftNamed(klass.name)}, FletObject, @unchecked ${this.standard("Sendable")} {");
         this.out.add("    let fletNumber: ${this.standard("UInt")}");
         this.out.add("    init(fletNumber: ${this.standard("UInt")}) { self.fletNumber = fletNumber }");
         this.out.add("    deinit { ${klass.release}(fletNumber) }");
@@ -612,12 +612,12 @@ class SwiftWriter {
     /// What is given as one class may be of another that extends it.
     fun makerText(klass: BoundClass, plain: String) {
         String made = this.names[klass.name];
-        String type = if (klass.isInterface) "any " + this.typeOf(klass.name) else this.typeOf(klass.name);
+        String type = if (klass.isInterface) "any " + this.swiftNamed(klass.name) else this.swiftNamed(klass.name);
         this.out.add("extension Flet {");
         this.out.add("    static func make${made}(_ number: ${this.standard("UInt")}) -> ${type} {");
         List<String> cases = [];
         for (other in this.library.below(klass.name)) {
-            if (!other.isInterface) { cases.add("        case ${other.number}: return ${this.typeOf(other.name)}(fletNumber: number)"); }
+            if (!other.isInterface) { cases.add("        case ${other.number}: return ${this.swiftNamed(other.name)}(fletNumber: number)"); }
         }
         if (cases.length == 0) {
             this.out.add("        ${swiftQuoted(plain)}(fletNumber: number)");
@@ -637,12 +637,12 @@ class SwiftWriter {
             this.protocolText(klass);
             return;
         }
-        String name = this.typeOf(klass.name);
+        String name = this.swiftNamed(klass.name);
         BoundClass? above = this.classAbove(klass);
         List<String> is_ = [];
-        if (above != null) { is_.add(this.typeOf(above.name)); }
+        if (above != null) { is_.add(this.swiftNamed(above.name)); }
         for (base in klass.bases) {
-            if (above == null || base != above.name) { is_.add(this.typeOf(base)); }
+            if (above == null || base != above.name) { is_.add(this.swiftNamed(base)); }
         }
         for (member in klass.members) {
             if (isSwiftText(member) && !this.comesFromAbove(klass, member)) { is_.add(this.standard("CustomStringConvertible")); }
@@ -690,13 +690,13 @@ class SwiftWriter {
     fun fromProtocols(klass: BoundClass) {
         List<String> has = [];
         for (member in klass.members) {
-            if (member.role != "set" && !this.belongsToClass(member)) { has.add(this.shapeOf(member) + this.resultType(member)); }
+            if (member.role != "set" && !this.belongsToClass(member)) { has.add(this.swiftShape(member) + this.resultType(member)); }
         }
         for (base in klass.bases) {
             BoundClass? above = this.library.boundClass(base);
             if (above == null || !above.isInterface) { continue; }
             for (member in this.requirementsOf(above as BoundClass)) {
-                String asked = this.shapeOf(member) + this.resultType(member);
+                String asked = this.swiftShape(member) + this.resultType(member);
                 if (has.contains(asked) || this.comesFromAbove(klass, member)) { continue; }
                 has.add(asked);
                 this.memberText(above as BoundClass, member, this.names[klass.name], "public ");
@@ -736,7 +736,7 @@ class SwiftWriter {
     }
 
     fun recordCrossing(record: BoundRecord) {
-        String name = this.typeOf(record.name);
+        String name = this.swiftNamed(record.name);
         List<String> fields = this.fieldNamesOf(record.fields);
         List<String> reads = [];
         this.out.add("extension Flet {");
@@ -761,7 +761,7 @@ class SwiftWriter {
             Bool isInner = this.library.boundRecord(record.fields[k].type.name) != null;
             String field = swiftQuoted(fields[k]);
             given.add("f${k}: ${field}${if (isInner) ".fletStruct" else ""}");
-            made.add("${swiftLabel(fields[k])}: ${if (isInner) "${this.typeOf(record.fields[k].type.name)}(fletStruct: made.f${k})" else "made.f${k}"}");
+            made.add("${swiftLabel(fields[k])}: ${if (isInner) "${this.swiftNamed(record.fields[k].type.name)}(fletStruct: made.f${k})" else "made.f${k}"}");
         }
         String raw = "${this.prefix}_${this.names[record.name]}";
         this.out.add("extension ${name} {");
@@ -773,7 +773,7 @@ class SwiftWriter {
     }
 
     fun enumCrossing(one: BoundEnum) {
-        String name = this.typeOf(one.name);
+        String name = this.swiftNamed(one.name);
         List<String> reads = [];
         this.out.add("extension Flet {");
         this.out.add("    static var of${this.names[one.name]}: FletCrossing<${name}> {");
