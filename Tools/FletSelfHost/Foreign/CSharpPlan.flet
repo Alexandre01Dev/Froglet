@@ -1827,11 +1827,37 @@ fun typeWords(written: String): String {
     return words.join("_");
 }
 
+/// The namespaces of the types of .NET that C# files give and take most, which these name by their last word.
+fun usualTypes(): Map<String, String> {
+    return {
+        "System": "Random Version Type",
+        "System.Diagnostics": "Process Stopwatch",
+        "System.Globalization": "CultureInfo",
+        "System.IO": "Stream MemoryStream FileStream StreamReader StreamWriter TextReader TextWriter StringReader StringWriter FileInfo DirectoryInfo",
+        "System.Net": "IPAddress",
+        "System.Net.Http": "HttpClient HttpResponseMessage",
+        "System.Numerics": "BigInteger Complex Vector2 Vector3 Vector4 Matrix4x4 Quaternion",
+        "System.Text": "StringBuilder Encoding",
+        "System.Text.Json": "JsonDocument JsonElement",
+        "System.Text.RegularExpressions": "Regex Match",
+        "System.Xml.Linq": "XDocument XElement"
+    };
+}
+
 /// How the program has a type of .NET that it lacks; "" for another type.
 fun howToHave(type: CSharpType): String {
     CSharpType inner = if (type.kind == CSharpKind.Nullable && type.parts.length > 0) type.parts[0] else type;
-    Bool plain = inner.kind == CSharpKind.Named && inner.parts.length == 0 && inner.name.startsWith("System.") && !inner.name.contains("`");
-    return if (plain) ": write import csharp \"${inner.name}\" beside this import to have it" else "";
+    if (inner.kind != CSharpKind.Named || inner.parts.length > 0) {
+        return "";
+    }
+    var name = if (inner.name.startsWith("System.") && !inner.name.contains("`")) inner.name else "";
+    Map<String, String> usual = usualTypes();
+    for (space in usual) {
+        if (name == "" && splitOn(usual[space], " ").contains(inner.name)) {
+            name = "${space}.${inner.name}";
+        }
+    }
+    return if (name == "") "" else ": write import csharp \"${name}\" beside this import to have it";
 }
 
 fun writtenValue(parameter: CSharpParameter): String {

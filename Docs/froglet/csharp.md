@@ -192,7 +192,8 @@ A package of NuGet is named on the first lines of the file, as `dotnet run Tools
 It must be on the machine already, in NuGet's folder: frog downloads nothing. `dotnet restore Tools.cs` puts it there. The
 package goes inside the program.
 
-A method of a type of .NET may take or give another type of .NET. It is there once that one is imported too, in the same file:
+A method, of a C# file or of a type of .NET, may take or give a type of .NET. It is there once that type is imported too, in the
+same Froglet file:
 
 ```froglet
 import csharp "System.Text.RegularExpressions.Regex"
