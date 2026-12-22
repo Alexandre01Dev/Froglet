@@ -614,16 +614,13 @@ void fletllvm_mod_set_const_str(FletLlvmModule *mod, int32_t index, const char *
 }
 
 void fletllvm_mod_set_const_length(FletLlvmModule *mod, int32_t index, double value, int32_t unit) {
-    if (index >= 0 && index < mod->const_count) {
-        FrogletValue v = froglet_from_f64(value);
-        v.auxiliary = (uint8_t)unit;
-        mod->consts[index] = v;
-    }
+    if (index >= 0 && index < mod->const_count)
+        mod->consts[index] = froglet_from_length(value, (uint8_t)unit);
 }
 
 void fletllvm_mod_set_const_length_unit(FletLlvmModule *mod, int32_t index, int32_t unit) {
     if (index >= 0 && index < mod->const_count)
-        mod->consts[index] = froglet_from_i64(unit);
+        mod->consts[index] = froglet_from_length_unit((uint8_t)unit);
 }
 
 void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, const char *name,
@@ -1351,6 +1348,14 @@ static int fletllvm_compare_values(const FrogletValue *a, const FrogletValue *b,
     }
     if (a->kind == FROGLET_STRING && b->kind == FROGLET_STRING)
         return froglet_text_compare(froglet_as_text(*a), froglet_as_text(*b));
+    if (a->kind == FROGLET_LENGTH && b->kind == FROGLET_LENGTH) {
+        if (froglet_length_unit(*a) != froglet_length_unit(*b)) {
+            froglet_fail(status, FROGLET_NOT_NUMERIC, "Length comparison requires matching units.");
+            return 0;
+        }
+        double x = froglet_length_value(*a), y = froglet_length_value(*b);
+        return (x > y) - (x < y);
+    }
     froglet_fail(status, "FLET2001", "Cannot compare values of these types.");
     return 0;
 }
@@ -1459,6 +1464,10 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return val->kind == FROGLET_FLOAT || val->kind == FROGLET_INTEGER;
     if (strcmp(bare, "String") == 0)
         return val->kind == FROGLET_STRING;
+    if (strcmp(bare, "Length") == 0)
+        return val->kind == FROGLET_LENGTH;
+    if (strcmp(bare, "LengthUnit") == 0)
+        return val->kind == FROGLET_LENGTH_UNIT;
     if (strcmp(bare, "Error") == 0) {
         if (val->kind == FROGLET_ERROR)
             return true;
@@ -1683,6 +1692,8 @@ static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const Froglet
         case FROGLET_INTEGER: tn = "Int"; break;
         case FROGLET_FLOAT: tn = "Float"; break;
         case FROGLET_STRING: tn = "String"; break;
+        case FROGLET_LENGTH: tn = "Length"; break;
+        case FROGLET_LENGTH_UNIT: tn = "LengthUnit"; break;
         case FROGLET_LIST: tn = "List"; break;
         case FROGLET_MAP: tn = "Map"; break;
         case FROGLET_SET: tn = "Set"; break;
@@ -3747,6 +3758,10 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     }
     if (receiver->kind == FROGLET_DEQUE) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Deque has no property of that name.", status));
+        return;
+    }
+    if (receiver->kind == FROGLET_LENGTH) {
+        froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Length has no property of that name.", status));
         return;
     }
     if (strcmp(prop, "length") == 0) {
