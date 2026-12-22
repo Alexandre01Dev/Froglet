@@ -280,7 +280,7 @@ fun convertCode(module: BytecodeModule, host: FletHost, out: Module) {
 }
 
 /// "0x" and the double's eight bytes from the most significant, as ByteSource.readDoubleHex reads them.
-fun doubleHex(value: Float): String {
+export fun doubleHex(value: Float): String {
     List<Int> bytes = doubleBytes(value);
     List<String> parts = ["0x"];
     var index = 7;

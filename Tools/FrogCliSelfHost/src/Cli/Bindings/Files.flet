@@ -17,6 +17,8 @@ export class BindingTarget {
     var header: String;
     /// The folder of the templates, Tools/FletLlvm/runtime/bindings.
     var templates: String;
+    /// The options of the command that one language has, by their names: `java-package`, `class`.
+    var asked: Map<String, String> = {};
 
     init(name: String, system: String, processor: String, version: String, templates: String) {
         this.templates = templates;
@@ -47,8 +49,9 @@ export class BindingFile {
     /// Under the folder of the language, with `/`.
     var path: String;
     var text: String;
-    /// The file of the library that goes there instead of a text, by its name; "" for none.
+    /// The file of the library that goes there instead of a text, by its name; "" for none. Or bytes.
     var copyOf: String;
+    var data: List<UInt8>? = null;
 
     init(path: String, text: String, copyOf: String = "") {
         this.path = path;
@@ -57,9 +60,28 @@ export class BindingFile {
     }
 }
 
+/// C that a writer wrote for the library, which frog compiles with it into one shared library before the package is written: for
+/// a language that calls C through functions of a shape of its own. frog's clang finds the headers of Tools/FletLlvm/runtime.
+export class BindingBridge {
+    var source: String;
+    /// The functions that whoever loads it looks for; every other one stays inside.
+    var shown: List<String>;
+    /// Adds the files of the package that hold it, given its bytes.
+    var finish: fun(List<UInt8>): Void;
+
+    init(source: String, shown: List<String>, finish: fun(List<UInt8>): Void) {
+        this.source = source;
+        this.shown = shown;
+        this.finish = finish;
+    }
+}
+
 /// Everything one language gets.
 export class BindingPackage {
     var files: List<BindingFile> = [];
+    var bridge: BindingBridge? = null;
+    /// What the library has and this language does not get, said when it is built.
+    var warnings: List<String> = [];
     /// What to type to try it, one line each, `{}` for the language's folder.
     var tryIt: List<String> = [];
 
@@ -69,5 +91,11 @@ export class BindingPackage {
 
     fun copy(library: String, path: String) {
         this.files.add(BindingFile(path, "", library));
+    }
+
+    fun data(path: String, bytes: List<UInt8>) {
+        BindingFile file = BindingFile(path, "");
+        file.data = bytes;
+        this.files.add(file);
     }
 }

@@ -12,7 +12,7 @@ import Jvm.FullFlow.{Flow, Body};
 import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan, capitalised, javaName};
 import Jvm.FullBody.{rt, slotsOf, pushInt, box, unbox, convert, loadAs, storeAs, recordFieldName, objectName, objectLetter};
 import Jvm.JavaTypes.{JavaType, JavaParameters, JavaSource, plainType, voidType, bytesType, ownType, nullableType, collectionType, functionType, javaMethodName,
-    carriedName, carriedGetter, addJavaMethod, javaSourceFiles};
+    carriedName, carriedGetter, addJavaMethod, toProgram, toJava, javaSourceFiles};
 import Jvm.FullClasses.{convertResult};
 import Jvm.FullEmitter.{FullEmitter, readyMethod};
 include Jvm.FullOps as op;
@@ -30,8 +30,10 @@ export class JavaMember {
     /// The function of the module it calls.
     var function: Int;
     var documentation: String? = null;
-    /// An overload that leaves out parameters which have defaults: another member of the same signature takes its place.
+    /// An overload that leaves out parameters which have defaults: another member of the same signature takes its place. Of a
+    /// constructor, the functions of the module that give those defaults.
     var isShorter: Bool = false;
+    var fills: List<Int> = [];
     /// How a message names it, and the line it is on.
     var shown: String;
     var line: Int = 0;
@@ -116,38 +118,6 @@ export class JavaApi {
         return if (this.plan.target.offered.contains(type.name)) ownType(type.jvmClass, this.plan.target.package) else null;
     }
 
-    /// The value on top, as Java passes it, as the program holds a value of type `code`; `name` is the parameter's.
-    fun toProgram(w: ClassWriter, c: Code, type: JavaType, code: Int, name: String) {
-        if (type.letter == "I") {
-            c.op(op.i2l, 1);
-        } else if (type.letter == "F") {
-            c.op(op.f2d, 1);
-        }
-        if (type.shape != "") {
-            box(c, w.pool, type.rep());
-            ldcString(c, w.pool, type.shape);
-            ldcString(c, w.pool, name);
-            invokeStatic(c, w.pool, rt("Bridge"), "in", "(${objectLetter}Ljava/lang/String;Ljava/lang/String;)${objectLetter}");
-            unbox(c, w.pool, this.types.repOf(code));
-        }
-    }
-
-    /// The value on top, of type `code` in the program, as Java gets it.
-    fun toJava(w: ClassWriter, c: Code, type: JavaType, code: Int) {
-        if (type.letter == "I") {
-            c.op(op.l2i, -1);
-        } else if (type.letter == "F") {
-            c.op(op.d2f, -1);
-        } else if (type.shape != "" && type.isReference()) {
-            ldcString(c, w.pool, type.shape);
-            invokeStatic(c, w.pool, rt("Bridge"), "out", "(${objectLetter}Ljava/lang/String;)${objectLetter}");
-        }
-        if (type.isReference()) {
-            c.op(op.checkcast, 0);
-            c.u2(w.pool.classRef(type.jvmClass()));
-        }
-    }
-
     // ── Members ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     fun leave(member: JavaMember, why: String) {
@@ -205,7 +175,7 @@ export class JavaApi {
         JavaType given = if (member.role == JavaRole.Constructor) this.javaType(this.types.named(member.owner)) as JavaType else result;
         Code c = Code(0);
         List<Int> at = taken.places(c, first);
-        this.refuseNulls(w, c, taken, at);
+        taken.refuseNulls(w, c, at);
         c.tryStart.add(c.offset());
         invokeStatic(c, w.pool, this.plan.fileClasses[0], readyMethod, "()V");
         if (first == 1) {
@@ -213,7 +183,7 @@ export class JavaApi {
         }
         for (k in 0..at.length) {
             taken.types[k].load(c, at[k]);
-            this.toProgram(w, c, taken.types[k], codes[first + k], taken.names[k]);
+            toProgram(w, c, taken.types[k], this.types.repOf(codes[first + k]), taken.names[k]);
         }
         FunctionPlan target = this.plan.functions[member.function];
         invokeStatic(c, w.pool, target.owner, target.name, target.descriptor);
@@ -237,7 +207,7 @@ export class JavaApi {
                 if (target.descriptor.endsWith("J") || target.descriptor.endsWith("D")) -2 else -1);
         }
         if (given.letter != "V") {
-            this.toJava(w, c, given, resultCode);
+            toJava(w, c, given);
         }
         given.giveBack(c);
         this.failures(w, c, taken, first == 1);
@@ -257,16 +227,6 @@ export class JavaApi {
             JavaRole.Setter => "set",
             _ => ""
         }, member.name, count);
-    }
-
-    fun refuseNulls(w: ClassWriter, c: Code, taken: JavaParameters, at: List<Int>) {
-        for (k in 0..at.length) {
-            if (taken.types[k].isRequired && taken.types[k].isReference()) {
-                c.local(op.aload, at[k], 1);
-                ldcString(c, w.pool, taken.names[k]);
-                invokeStatic(c, w.pool, rt("Bridge"), "required", "(${objectLetter}Ljava/lang/String;)V");
-            }
-        }
     }
 
     /// The end of the code that `tryStart` opened: what it throws leaves as Java code expects it.
@@ -295,7 +255,7 @@ export class JavaApi {
         c.op(42, 1);
         c.op(op.aconstNull, 1);
         invokeSpecial(c, w.pool, w.name, "<init>", "(Ljava/lang/Void;)V");
-        this.refuseNulls(w, c, taken, at);
+        taken.refuseNulls(w, c, at);
         c.tryStart.add(c.offset());
         invokeStatic(c, w.pool, this.plan.fileClasses[0], readyMethod, "()V");
         Int maker = this.initOf(member.function);
@@ -303,8 +263,13 @@ export class JavaApi {
             c.op(42, 1);
             for (k in 0..at.length) {
                 taken.types[k].load(c, at[k]);
-                this.toProgram(w, c, taken.types[k], codes[k], taken.names[k]);
+                toProgram(w, c, taken.types[k], this.types.repOf(codes[k]), taken.names[k]);
                 convert(c, w.pool, this.types, codes[k], this.plan.flow.bodies[maker + 1].locals[k + 1]);
+            }
+            for (k in 0..member.fills.length) {
+                FunctionPlan fill = this.plan.functions[member.fills[k]];
+                invokeStatic(c, w.pool, fill.owner, fill.name, fill.descriptor);
+                convertResult(c, w, this.plan, member.fills[k], this.plan.flow.bodies[maker + 1].locals[at.length + k + 1]);
             }
             FunctionPlan target = this.plan.functions[maker];
             invokeStatic(c, w.pool, target.owner, target.name, target.descriptor);
@@ -360,11 +325,11 @@ export class JavaApi {
         }
         Code c = Code(0);
         List<Int> at = taken.places(c, 1);
-        this.refuseNulls(w, c, taken, at);
+        taken.refuseNulls(w, c, at);
         c.op(42, 1);
         for (k in 0..at.length) {
             taken.types[k].load(c, at[k]);
-            this.toProgram(w, c, taken.types[k], codes[k], taken.names[k]);
+            toProgram(w, c, taken.types[k], this.types.repOf(codes[k]), taken.names[k]);
         }
         c.op(op.aconstNull, 1);
         invokeSpecial(c, w.pool, w.name, "<init>", "(${this.plan.letters(codes)}Ljava/lang/Void;)V");
@@ -383,7 +348,7 @@ export class JavaApi {
         c.op(42, 1);
         c.op(op.getfield, slotsOf(this.types.repOf(code)) - 1);
         c.u2(w.pool.field(w.name, recordFieldName(this.plan.module.records[r], i), this.plan.letter(code)));
-        this.toJava(w, c, type, code);
+        toJava(w, c, type);
         type.giveBack(c);
         String name = this.nameOf(member, 0);
         addJavaMethod(w, accPublic(), name, JavaParameters(), type, c);
@@ -395,10 +360,10 @@ export class JavaApi {
         Code c = Code(0);
         JavaParameters taken = JavaParameters();
         taken.add(type, parameter);
-        this.refuseNulls(w, c, taken, taken.places(c, 1));
+        taken.refuseNulls(w, c, taken.places(c, 1));
         c.op(42, 1);
         type.load(c, 1);
-        this.toProgram(w, c, type, code, parameter);
+        toProgram(w, c, type, this.types.repOf(code), parameter);
         invokeStatic(c, w.pool, w.name, "\$with${i}", "(${objectLetter}${this.plan.letter(code)})L${w.name};");
         c.op(op.areturn, -1);
         addJavaMethod(w, accPublic(), name, taken, ownType(w.name, this.plan.target.package), c);
@@ -443,10 +408,10 @@ export class JavaApi {
             }
             Code c = Code(0);
             List<Int> at = taken.places(c, 0);
-            this.refuseNulls(w, c, taken, at);
+            taken.refuseNulls(w, c, at);
             for (k in 0..at.length) {
                 taken.types[k].load(c, at[k]);
-                this.toProgram(w, c, taken.types[k], codes[k], taken.names[k]);
+                toProgram(w, c, taken.types[k], this.types.repOf(codes[k]), taken.names[k]);
                 box(c, w.pool, this.types.repOf(codes[k]));
                 this.variantValue(w, name, v, k, taken.types[k], codes[k], carriedGetter(variant.name, k, payload.length));
             }
@@ -478,7 +443,7 @@ export class JavaApi {
         pushInt(c, w.pool, k);
         invokeStatic(c, w.pool, rt("FEnum"), "\$valueOf", "(Ldev/froglet/rt/FEnum;II)${objectLetter}");
         unbox(c, w.pool, this.types.repOf(code));
-        this.toJava(w, c, type, code);
+        toJava(w, c, type);
         type.giveBack(c);
         addJavaMethod(w, accPublic(), "get${name}", JavaParameters(), type, c);
         JavaMember member = JavaMember(JavaRole.Method, name, -1, name);

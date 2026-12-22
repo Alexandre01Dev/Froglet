@@ -1,12 +1,12 @@
 // What the types, the names and the comments of a Froglet library are in Java (Docs/froglet/java.md, "Types"). The two jars that
 // frog makes of a library have it from here, so that a Java program changes from one to the other as it is: the one compiled to
 // Java's classes (JavaApi.flet) and the one compiled for the machine (Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet).
-import Jvm.ClassFile.{ClassWriter, MethodDetails};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails};
 import Jvm.Code.{Code};
-import Jvm.Asm.{objectType};
+import Jvm.Asm.{objectType, invokeStatic, ldcString};
 import Jvm.FullTypes.{Rep};
-import Jvm.FullPlan.{capitalised, javaName};
-import Jvm.FullBody.{loadAs};
+import Jvm.FullPlan.{capitalised, javaName, fileClass};
+import Jvm.FullBody.{rt, loadAs, box, unbox, objectLetter};
 include Jvm.FullOps as op;
 
 /// How a value of a Froglet type crosses.
@@ -78,6 +78,38 @@ export class JavaType {
             "F" => 174,
             _ => op.areturn
         }, 0 - this.slots());
+    }
+}
+
+/// The value on top, as Java passes it, as the program holds it, by `rep`; `name` is the parameter's.
+export fun toProgram(w: ClassWriter, c: Code, type: JavaType, rep: Rep, name: String) {
+    if (type.letter == "I") {
+        c.op(op.i2l, 1);
+    } else if (type.letter == "F") {
+        c.op(op.f2d, 1);
+    }
+    if (type.shape != "") {
+        box(c, w.pool, type.rep());
+        ldcString(c, w.pool, type.shape);
+        ldcString(c, w.pool, name);
+        invokeStatic(c, w.pool, rt("Bridge"), "in", "(${objectLetter}Ljava/lang/String;Ljava/lang/String;)${objectLetter}");
+        unbox(c, w.pool, rep);
+    }
+}
+
+/// The value on top, as the program holds it, as Java gets it.
+export fun toJava(w: ClassWriter, c: Code, type: JavaType) {
+    if (type.letter == "I") {
+        c.op(op.l2i, -1);
+    } else if (type.letter == "F") {
+        c.op(op.d2f, -1);
+    } else if (type.shape != "" && type.isReference()) {
+        ldcString(c, w.pool, type.shape);
+        invokeStatic(c, w.pool, rt("Bridge"), "out", "(${objectLetter}Ljava/lang/String;)${objectLetter}");
+    }
+    if (type.isReference()) {
+        c.op(op.checkcast, 0);
+        c.u2(w.pool.classRef(type.jvmClass()));
     }
 }
 
@@ -200,6 +232,12 @@ fun boxedType(type: JavaType): JavaType {
     return JavaType("Ljava/lang/${name};", "Ljava/lang/${name};", name, shape);
 }
 
+/// The class of the functions of `price_rules.flet` is PriceRules, or PriceRulesLib when the library has a type of that name.
+export fun libraryClassName(file: String, types: List<String>): String {
+    String name = fileClass(file);
+    return if (types.contains(name) || javaName(name) != name) name + "Lib" else name;
+}
+
 // ── Names ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A method's name: a field's getter and setter have theirs, and one that Java's own methods have, of `count` parameters, is
@@ -272,6 +310,17 @@ export class JavaParameters {
         }
         c.maxLocals = next;
         return at;
+    }
+
+    /// Refuses null for each parameter that takes none, of those that are in the locals `at`.
+    fun refuseNulls(w: ClassWriter, c: Code, at: List<Int>) {
+        for (k in 0..at.length) {
+            if (this.types[k].isRequired && this.types[k].isReference()) {
+                c.local(op.aload, at[k], 1);
+                ldcString(c, w.pool, this.names[k]);
+                invokeStatic(c, w.pool, rt("Bridge"), "required", "(${objectLetter}Ljava/lang/String;)V");
+            }
+        }
     }
 }
 

@@ -20,9 +20,10 @@ import Cli.JvmJava.{planJava, addJavaClasses, hasJavaFiles};
 import Cli.NativeToolchain.{toolchainCacheDir, ownProcessId, isWindowsHost};
 import Jvm.ClassFile.{ClassWriter, setJavaRelease};
 import Jvm.FullTypes.{shownTypeName};
-import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName, fileClass};
+import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName};
 import Jvm.FullEmitter.{FullEmitter, compileProgram};
 import Jvm.JavaApi.{JavaApi, JavaMember, JavaRole};
+import Jvm.JavaTypes.{libraryClassName};
 import Host.Files.{writeAllBytes, readAllText, FileText, createFolder, environmentVariable, listDir};
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
 include std.cli as cli;
@@ -145,13 +146,6 @@ export class JavaLibrary {
     }
 }
 
-/// The name of the class of the functions of `price_rules.flet` is PriceRules, or PriceRulesLib beside an exported class of
-/// that name.
-fun libraryClass(module: String, exports: LibExports): String {
-    String name = fileClass(module);
-    return if (exports.classes.contains(name) || exports.types.contains(name) || javaName(name) != name) name + "Lib" else name;
-}
-
 /// The types of the program called `name`, by their place among its classes, records and enums.
 fun typesNamed(module: Module, name: String): Int {
     var count = 0;
@@ -167,14 +161,19 @@ fun typesNamed(module: Module, name: String): Int {
     return count;
 }
 
-/// The exported types that Java gets: every record and enum, and the classes that are no interface.
-fun offeredTypes(module: Module, exports: LibExports, warnings: List<String>): List<String> {
-    List<String> offered = [];
+/// The names of the types that a library exports.
+fun typesOf(exports: LibExports): List<String> {
     List<String> names = exports.classes[:];
     for (name in exports.types) {
         names.add(name);
     }
-    for (name in names) {
+    return names;
+}
+
+/// The exported types that Java gets: every record and enum, and the classes that are no interface.
+fun offeredTypes(module: Module, exports: LibExports, warnings: List<String>): List<String> {
+    List<String> offered = [];
+    for (name in typesOf(exports)) {
         var isInterface = false;
         for (c in module.classes) {
             isInterface = isInterface || (c.isInterface && shownTypeName(c.name) == name);
@@ -233,6 +232,9 @@ fun membersOf(module: Module, exports: LibExports, offered: List<String>, warnin
         member.owner = m.owner ?? "";
         member.isStatic = m.isStatic || role == JavaRole.Constructor;
         member.isShorter = m.isShorter;
+        for (name in m.fills) {
+            member.fills.add(functionNamed(module, name));
+        }
         member.documentation = m.documentation;
         member.line = m.line;
         members.add(member);
@@ -275,7 +277,7 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
     }
     String module = getFileNameWithoutExtension(entryPath);
     JavaLibrary library = JavaLibrary(if (asked.package == "") javaName(module.toLower()) else asked.package,
-        if (asked.className == "") libraryClass(module, exports) else asked.className, asked.release, asked.path);
+        if (asked.className == "") libraryClassName(module, typesOf(exports)) else asked.className, asked.release, asked.path);
     List<String> warnings = [];
     for (problem in exports.leftOut) {
         warnings.add("FLETJ1001: ${forJava(problem.message)}");
@@ -298,6 +300,9 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
         List<JavaMember> members = membersOf(native, exports, target.offered, warnings);
         for (member in members) {
             target.entries.add(member.function);
+            for (fill in member.fills) {
+                target.entries.add(fill);
+            }
         }
         if (members.length == 0 && target.offered.length == 0) {
             printJavaWarnings(warnings);

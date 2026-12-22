@@ -423,6 +423,10 @@ export fun renderSource(lib: LibWriter): String {
         c.add("    return fletllvm_lib_handle_type(FLET_LIB_MAGIC, handle);");
         c.add("}");
         c.add("");
+        c.add("${api} int64_t ${lib.identitySymbol}(const void *handle) {");
+        c.add("    return fletllvm_lib_handle_identity(FLET_LIB_MAGIC, handle);");
+        c.add("}");
+        c.add("");
     }
     for (handle in lib.handles) {
         c.add("${api} ${handle.cName} *${handle.cName}_retain(${handle.cName} *handle) {");
