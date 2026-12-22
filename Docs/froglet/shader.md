@@ -168,6 +168,9 @@ const world = World(time: 0.0, level: 0.5);
 world.time = 1.5;                        // no new program
 ```
 
+Its class takes the parameters that have no value first, then the others, a texture and an array included: a texture
+starts as null, an array empty. Give them by name.
+
 `World` extends `Shader`, of the library `graphic.shader`. That library draws nothing itself: a binding does. It asks for
 `passes()`, the programs, which are the same objects each time, and calls `write` for each draw.
 

@@ -298,6 +298,8 @@ class FrogletWriter {
     }
 
     fun classOf(def: DewDef, programs: List<IrProgram>, layouts: List<DewLayout>, cache: String) {
+        // Froglet wants the parameters without a value first.
+        List<String> needed = [];
         List<String> parameters = [];
         List<String> sets = [];
         for (line in splitOn(def.doc, "\n")) {
@@ -316,8 +318,11 @@ class FrogletWriter {
             if (variable.type.kind == DewTypeKind.Texture) {
                 parameters.add("${parameter.name}: Texture? = null");
                 sets.add("        this.${parameter.name} = ${parameter.name};");
+            } else if (variable.type.kind == DewTypeKind.Array && value == null) {
+                parameters.add("${parameter.name}: ${type}? = null");
+                sets.add("        this.${parameter.name} = ${parameter.name} ?? ${type}();");
             } else if (value == null) {
-                parameters.add("${parameter.name}: ${type}");
+                needed.add("${parameter.name}: ${type}");
                 sets.add("        this.${parameter.name} = ${parameter.name};");
             } else if (plain) {
                 parameters.add("${parameter.name}: ${type} = ${value}");
@@ -327,7 +332,10 @@ class FrogletWriter {
                 sets.add("        this.${parameter.name} = ${parameter.name} ?? ${value};");
             }
         }
-        this.line("    init(${parameters.join(", ")}) {");
+        for (each in parameters) {
+            needed.add(each);
+        }
+        this.line("    init(${needed.join(", ")}) {");
         this.line("        super();");
         for (set in sets) {
             this.line(set);

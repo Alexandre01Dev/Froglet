@@ -38,3 +38,10 @@ export fun mixed(a: Vec2, b: Vec2, wide: Bool): Vec2 {
     out.yx = out
     return out
 }
+
+// Its class takes `strength` first: the others have a value of their own.
+export shader Placed(picture: Texture, weights: Float[3], strength: Float, tint: Color = white) {
+    pixel {
+        color = texture(picture, uv) * tint * strength * weights[1]
+    }
+}
