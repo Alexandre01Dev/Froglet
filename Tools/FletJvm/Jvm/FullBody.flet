@@ -1541,7 +1541,8 @@ export class BodyWriter {
             return;
         }
         if (definition.jvm == "") {
-            throw this.refuse("'${definition.name}' is a function of the native library '${definition.library}', which the jvm target cannot call yet");
+            String of = if (definition.library == "foreign") "of a file in another language than Java" else "of the native library '${definition.library}'";
+            throw this.plan.callRefusal(this.body, this.ip, "'${definition.name}' is a function ${of}, which the classes of a jar cannot call");
         }
         Code c = this.code;
         List<String> words = spaced(definition.jvm);
@@ -1604,7 +1605,7 @@ export class BodyWriter {
             return;
         }
         if (java.refused != "") {
-            throw this.refuse("'${java.shown}' of Java cannot be called: ${java.refused}, which the jvm target does not make");
+            throw this.plan.callRefusal(this.body, this.ip, "'${java.shown}' of Java cannot be called: ${java.refused}, which the jvm target does not make");
         }
         List<Int> have = this.tops(count);
         List<Int> aside = [];

@@ -1,6 +1,7 @@
 run --target jvm main.flet
 $ "$frog" run main.flet > native.txt 2>&1; "$frog" run --target jvm main.flet > jvm.txt 2>&1; cmp native.txt jvm.txt && echo "-- a native program prints the same"
 $ "$frog" build --target jvm --quiet main.flet -o a.jar; "$frog" build --target jvm --quiet main.flet -o b.jar; cmp a.jar b.jar && echo "-- the same jar twice"
+run --target jvm own_error.flet
 run --target jvm ends.flet -- one "two words" 🐸; echo "status $?"
 $ sed -i.bak 's/before/BEFORE/' ends.flet; "$frog" run --target jvm ends.flet 2>&1 | head -1
 run --target jvm deep.flet; echo "status $?"

@@ -439,6 +439,21 @@ export class Plan {
         return "\n  --> ${this.target.files[this.target.fileOf[ip]]}:${this.target.lineOf[ip]}";
     }
 
+    /// A call that cannot be made, of the function `body`, which holds nothing else: where the program makes it.
+    fun callRefusal(body: Body, ip: Int, what: String): Error {
+        for (caller in this.flow.bodies) {
+            if (caller.function >= 0 && !this.isReachable[caller.function]) {
+                continue;
+            }
+            for (at in caller.start..caller.end) {
+                if (caller.reached(at) && this.module.ops[at] == op.callFunction && this.module.operands[at] == body.function) {
+                    return this.refusal(caller, at, what);
+                }
+            }
+        }
+        return this.refusal(body, ip, what);
+    }
+
     /// What the back end cannot compile: what it is, the function, the place.
     fun refusal(body: Body, ip: Int, what: String): Error {
         return Error("FLETJVM1001", "${what}, in ${this.flow.bodyName(body)}${this.shownPlace(ip)}");
