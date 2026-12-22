@@ -24,7 +24,7 @@ async function settle(count) {
 }
 
 function values() {
-    console.log(club.areaFloat(3), club.areaFloatFloat(2, 5), club.widths(-1, 2, 3, 4, 0.5, true));
+    console.log(club.area(3), club.area(2, 5), club.widths(-1, 2, 3, 4, 0.5, true));
     console.log(club.greeting(), "|", club.greeting("Zoé 🐸", 2, true, "ça va"), "|", club.greeting(undefined, 3), "|", club.greeting("a\0b").length);
     console.log(club.turned({ from: { row: 1, seat: 2 }, open: false, size: 1.5 }));
     console.log(club.next(null), club.next(Level.Club), club.next("Master"), club.half(9), club.half(null), club.half(undefined));

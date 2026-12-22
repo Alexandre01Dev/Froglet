@@ -3,14 +3,16 @@
 // file is read again when something that reading it observed is not the same any more: its text, in the editor or on the
 // disk, a header it includes, a header that was missing. Nothing is written and no process starts.
 import Diagnostics.FixTable.{isWordChar};
-import Foreign.ForeignModel.{ForeignModule};
+import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
+import Foreign.ForeignModel.{ForeignModule, foreignCSharp, foreignJava};
 import Foreign.ForeignNames.{offeredNames};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
 import Foreign.CPreprocessor.{CPlatform};
 import Host.InputLog.{Observation, observeInto};
 import Host.Files.{observesTheSame, isUnsaved, readTextAlone};
-import Host.FileSystem.{lastIndexOf};
+import Host.FileSystem.{getDirectoryName, getFileName, lastIndexOf};
+import Hosting.FletHost.{FletHost};
 
 class KeptUnit {
     var unit: ForeignUnit?;
@@ -34,10 +36,63 @@ export fun stillObserved(observed: List<Observation>): Bool {
     return true;
 }
 
+/// How many ways of reading one Java class are kept: the programs of a project do not name the same others beside it.
+const keptWays = 4;
+
+/// Whether it is still what reading would give.
+fun isCurrent(kept: KeptUnit): Bool {
+    return stillObserved(kept.observed) && !(kept.isEarlier && !anyUnsaved(kept.unit));
+}
+
 export class KeptForeignUnits extends ForeignUnitSource {
     var kept: Map<String, KeptUnit> = {};
+    /// The keys of what is read with more than its name (foreignUnitBeside), the last one read first, by its language and its name.
+    var ways: Map<String, List<String>> = {};
+    var made: Int = 0;
+    var host: FletHost;
+
+    init(host: FletHost) {
+        this.host = host;
+    }
+
+    override fun foreignUnitBeside(language: String, name: String, beside: List<String>, earlier: List<ForeignUnit>, read: fun(): ForeignUnit?): ForeignUnit? {
+        String own = "${language} ${name}";
+        List<String> words = [own, beside.join("\n")];
+        for (unit in earlier) {
+            words.add("${unit.number}");
+        }
+        String key = words.join("\n");
+        List<String> keys = [key];
+        for (other in this.ways.get(own) ?? List<String>()) {
+            if (other != key && keys.length < keptWays) {
+                keys.add(other);
+            } else if (other != key) {
+                this.kept.remove(other);
+            }
+        }
+        this.ways[own] = keys;
+        ForeignUnit? unit = this.unitUnder(key, name, read);
+        if (unit != null && unit.number == 0) {
+            this.made += 1;
+            unit.number = this.made;
+        }
+        return unit;
+    }
+
+    /// What `import <language> "<name>"` gives in the folder `folder`: what the last check read, else as a program of one line reads it.
+    fun lastAsked(language: String, name: String, folder: String): ForeignUnit? {
+        List<String>? keys = this.ways.get("${language} ${name}");
+        KeptUnit? last = if (keys == null) null else this.kept.get(keys[0]);
+        if (last != null && isCurrent(last)) {
+            return last.unit;
+        }
+        return foreignAsked(language, if (folder == "") getFileName(name) else name, if (folder == "") getDirectoryName(name) ?? "" else folder, this.host).unit;
+    }
 
     override fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit? {
+        if (language == foreignJava || (language == foreignCSharp && this.ways.containsKey("${language} ${path}"))) {
+            return this.lastAsked(language, path, "");
+        }
         // The header of an installed library reads otherwise than a project's. The editor, which asks for a file by its path alone,
         // gets it as the program that imports it read it.
         String own = "${language} ${path}";
@@ -47,12 +102,15 @@ export class KeptForeignUnits extends ForeignUnitSource {
     }
 
     override fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit? {
+        if (language == foreignJava || language == foreignCSharp) {
+            return this.lastAsked(language, name, folder);
+        }
         return this.unitUnder("${language} ${name} ${folder}", "", fun(): ForeignUnit? => loadForeignNamed(language, name, folder));
     }
 
     fun unitUnder(key: String, path: String, read: fun(): ForeignUnit?): ForeignUnit? {
         KeptUnit? before = this.kept.get(key);
-        if (before != null && stillObserved(before.observed) && !(before.isEarlier && !anyUnsaved(before.unit))) {
+        if (before != null && isCurrent(before)) {
             return before.unit;
         }
         List<Observation> observed = [];

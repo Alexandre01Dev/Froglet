@@ -802,7 +802,7 @@ SHOWN napi_value napi_register_module_v1(napi_env env, napi_value exports) {
     void *at = NULL;
     bool made = napi_create_object(env, &calls) == 0 && napi_create_object(env, &later) == 0 &&
         napi_create_arraybuffer(env, MEMORY, &at, &memory) == 0 && napi_create_reference(env, memory, 1, &kept) == 0 &&
-        napi_create_string_utf8(env, BUILT, strlen(BUILT), &built) == 0;
+        napi_create_string_utf8(env, "@BUILT@", strlen("@BUILT@"), &built) == 0;
     state->memory = (char *)at;
     for (size_t k = 0; made && functions[k].name != NULL; k++) {
         state->bound[k] = (Bound){ state, &functions[k] };

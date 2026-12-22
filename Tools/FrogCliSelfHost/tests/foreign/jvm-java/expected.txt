@@ -10,3 +10,7 @@ FLET3107: 'Frog.speed' was given a 'Frog' that holds nothing: it was disposed, o
 -- a native program prints the same
 3 6 Hello 🐸 é null ABC
 error FLET1390: javac refuses the project's Java files: its messages are above.
+frog and 42 11
+[a, pond, frog] 0.3
+2027-01-01 false true
+DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13

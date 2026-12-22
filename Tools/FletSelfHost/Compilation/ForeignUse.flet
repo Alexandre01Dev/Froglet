@@ -3,7 +3,7 @@
 // error of the program is in it.
 import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph, ResolvedModuleImport};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -33,6 +33,11 @@ fun keepUsed(graph: SourceModuleGraph, module: SourceModule, unit: ForeignUnit) 
     }
     Set<Int> kept = Set<Int>();
     List<Int> pending = [];
+    for (k in 0..statements.length) {
+        if (declaredName(statements[k]) == "" && kept.add(k)) {
+            pending.add(k);
+        }
+    }
     for (user in graph.modules) {
         if (user == module || !names(user, module)) {
             continue;
@@ -92,7 +97,7 @@ fun names(user: SourceModule, module: SourceModule): Bool {
     return false;
 }
 
-/// The name a statement of a generated module declares.
+/// The name a statement of a generated module declares, "" for one that declares none, which stays.
 fun declaredName(statement: StatementSyntax): String {
     StatementSyntax declared = if (statement is ExportDeclarationSyntax published) published.declaration else statement;
     if (declared is FunctionDeclarationSyntax function) {
@@ -100,6 +105,9 @@ fun declaredName(statement: StatementSyntax): String {
     }
     if (declared is ClassDeclarationSyntax held) {
         return held.identifier.text;
+    }
+    if (declared is InterfaceDeclarationSyntax contract) {
+        return contract.identifier.text;
     }
     if (declared is RecordDeclarationSyntax record) {
         return record.identifier.text;

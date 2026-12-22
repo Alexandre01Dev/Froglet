@@ -16,7 +16,6 @@ Put the file beside your program and import it.
 | [java](java) | `Geometry.java` | `frog run main.flet` | a JDK, 8 or later |
 | [csharp](csharp) | `Tools.cs` | `frog run main.flet` | the .NET SDK, 10 or later |
 | [go](go) | `libgreet.h` and its library, which Go makes of `greet.go` | the two commands at the top of `main.flet` | Go |
-
 | [packages](packages) | nothing: `project.pad` asks for `regex`, a crate, as `frog add rust regex` wrote it | `frog install`, then `frog run main.flet` | [Rust](https://rustup.rs) |
 
 `frog search` and `frog add` do the same for the packages of PyPI, Maven Central and NuGet:

@@ -89,6 +89,6 @@ for (n in 0..3) { try { if (n == 1) { continue; }; print("round ${n}"); } catch 
 
 // Waiting.
 async fun later(name: String, time: Duration): String { await sleep(time); print("${name} is up"); return name; }
-async fun both(): Void { var slow = later("slow", 30ms); var fast = later("fast", 5ms); print("${await fast} then ${await slow}"); }
+async fun both(): Void { var slow = later("slow", 1500ms); var fast = later("fast", 1ms); print("${await fast} then ${await slow}"); }
 both().detach();
 print("the code has ended");

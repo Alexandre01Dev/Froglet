@@ -18,8 +18,8 @@ import java.util.function.Supplier;
 /**
  * What crosses between Java and the classes of a Froglet library, which call it. A shape says what a value is on the Java side:
  * {@code J} Long, {@code D} Double, {@code Z} Boolean, {@code S} String, {@code I} Integer, {@code F} Float, {@code Nname;} a
- * Long that the Froglet type {@code name} holds, {@code Lname;} an instance of a class, {@code B} a byte[], a List of UInt8
- * in the program, {@code [} a List of the shape that follows, {@code (} a Set, <code>{</code> a Map of the two that follow,
+ * Long that the Froglet type {@code name} holds, {@code Lname;} an instance of a class, {@code Ename;} a constant of a Java
+ * enum ({@link Constant}), {@code B} a byte[], a List of UInt8 in the program, {@code [} a List of the shape that follows, {@code (} a Set, <code>{</code> a Map of the two that follow,
  * {@code f} a function: a digit, how many arguments it takes, their shapes, then what it gives, {@code V} for nothing; and
  * {@code ?} null or the shape that follows.
  */
@@ -94,6 +94,8 @@ public final class Bridge {
             }
             case 'f':
                 return new Called(value, shape, at, name);
+            case 'E':
+                return ((Constant) instance(value, shape, at)).$value();
             default:
                 return instance(value, shape, at);
         }
@@ -152,6 +154,7 @@ public final class Bridge {
             }
             case 'N':
             case 'L':
+            case 'E':
             case 'T':
             case 'O':
                 return shape.indexOf(';', at) + 1;
@@ -178,6 +181,8 @@ public final class Bridge {
                 return (float) Rt.toFloat(value);
             case 'D':
                 return Rt.toFloat(value);
+            case 'E':
+                return ((FEnum) value).$shown();
             case 'B': {
                 Walked list = (Walked) value;
                 byte[] bytes = new byte[list.count()];

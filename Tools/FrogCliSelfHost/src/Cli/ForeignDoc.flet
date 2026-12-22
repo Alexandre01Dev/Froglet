@@ -2,17 +2,14 @@
 // the reason. `frog doc rust:regex`: the same of what a language finds by its name, a crate, a module of Python, a class of Java or
 // a type of .NET. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
 import Cli.AnalysisSession.{defaultHost};
+import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
 import Cli.ForeignCSharp.{dotnetReferences, dotnetLibraries};
 import Cli.ForeignTools.{foreignMachine, mavenFolder};
 import Cli.Install.{plural};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
-import CompileDriver.{projectSettingsOf};
-import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, SourceModule, ResolvedModuleImport};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.FixTable.{splitOn};
-import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
@@ -22,7 +19,7 @@ import ProjectSystem.FletDependencyLock.{FletDependencyLock, mavenJar};
 import ProjectSystem.FletForeignPackages.{FletLockedForeign, isSameForeign};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Host.FileSystem.{combine, currentDirectory, fileExists, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
+import Host.FileSystem.{currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -61,9 +58,11 @@ export fun foreignPage(query: String, all: Bool): ForeignPage? {
         return ForeignPage(if (language.name == foreignC) missingHeader(words[0]).replace("beside this file", "in the folder you are in") else "'${words[0]}' is not in the folder you are in.", 1);
     }
     String module = getFileNameWithoutExtension(path);
-    ForeignUnit? unit = loadForeignUnit(language.name, path, module, machine, null);
+    // A Java file is read with the project's other files, its libraries and the JDK.
+    ForeignAnswer answer = if (language.name == foreignJava) foreignAsked(language.name, getFileName(path), getDirectoryName(path) ?? "", defaultHost()) else ForeignAnswer();
+    ForeignUnit? unit = if (language.name == foreignJava) answer.unit else loadForeignUnit(language.name, path, module, machine, null);
     if (unit == null) {
-        return ForeignPage("${getFileName(path)} is a ${language.shown} file, which this frog does not call yet.", 1);
+        return ForeignPage(whyNone(answer, "${getFileName(path)} is a ${language.shown} file, which this frog does not call yet."), 1);
     }
     String file = getFileName(unit.module.path);
     PageTitle title = PageTitle("${file}, a ${language.shown} file", if (path == getFullPath(words[0])) "In a program beside it: import ${module}.{%}" else "In a program: import ${language.name} \"${file}\" as ${module};", file);
@@ -96,30 +95,23 @@ fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all
     if (whole != null) {
         return whole;
     }
-    SourceText source = SourceText.from("import ${language.name} \"${name}\" as it;\n", combine(currentDirectory(), "frog-doc.flet"));
-    DiagnosticBag problems = DiagnosticBag();
-    FletProjectSettings? settings = projectSettingsOf(source, problems);
-    List<Diagnostic> found = problems.toArray();
-    if (settings != null && found.length == 0) {
-        SourceModuleGraphResult built = SourceModuleGraphBuilder.build(SyntaxTree.parse(source), defaultHost(), settings);
-        SourceModuleGraph? graph = built.graph;
-        found = built.diagnostics;
-        List<ResolvedModuleImport> none = [];
-        for (bound in if (graph == null) none else graph.entry.imports) {
-            ForeignUnit? unit = bound.sourceModule?.foreign;
-            if (unit != null) {
-                String kind = if (language.name == foreignRust) "crate" else if (language.name == foreignPython) "module" else "type";
-                String alias = symbolText(name.substring(lastIndexOf(name, if (language.name == foreignRust) ":" else ".") + 1));
-                String importing = if (unit.module.single != "") "In a program: import ${language.name} \"${name}\";" else "In a program: import ${language.name} \"${name}\" as ${alias};";
-                return ForeignPage(pageOf(unit, PageTitle("${name}, a ${language.shown} ${kind}", importing, "${language.name}:${name}"), wanted, all), 0);
-            }
-        }
+    ForeignAnswer answer = foreignAsked(language.name, name, currentDirectory(), defaultHost());
+    ForeignUnit? unit = answer.unit;
+    if (unit == null) {
+        return ForeignPage(whyNone(answer, "'${name}' offers nothing to Froglet."), 1);
     }
+    String kind = if (language.name == foreignRust) "crate" else if (language.name == foreignPython) "module" else "type";
+    String alias = symbolText(name.substring(lastIndexOf(name, if (language.name == foreignRust) ":" else ".") + 1));
+    String importing = if (unit.module.single != "") "In a program: import ${language.name} \"${name}\";" else "In a program: import ${language.name} \"${name}\" as ${alias};";
+    return ForeignPage(pageOf(unit, PageTitle("${name}, a ${language.shown} ${kind}", importing, "${language.name}:${name}"), wanted, all), 0);
+}
+
+fun whyNone(answer: ForeignAnswer, otherwise: String): String {
     List<String> lines = [];
-    for (problem in found) {
+    for (problem in answer.problems) {
         lines.add("${problem.code}: ${problem.message}");
     }
-    return ForeignPage(if (lines.length == 0) "'${name}' offers nothing to Froglet." else lines.join("\n"), 1);
+    return if (lines.length == 0) otherwise else lines.join("\n");
 }
 
 /// The page of a package of the project whose name is not what a program imports: the classes of a Java library, the types of a NuGet

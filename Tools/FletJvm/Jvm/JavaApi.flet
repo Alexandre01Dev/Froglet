@@ -6,13 +6,13 @@
 import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
 import Jvm.Code.{Code};
 import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accStatic, accFinal, accSuper};
-import Jvm.Asm.{invokeStatic, invokeSpecial, ldcString, objectType};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, getStatic, ldcString, objectType};
 import Jvm.FullTypes.{TypeTable, TypeKind, Rep, FullType, shownTypeName};
 import Jvm.FullFlow.{Flow, Body};
-import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan, capitalised, javaName};
+import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan, capitalised, javaName, javaWord};
 import Jvm.FullBody.{rt, slotsOf, pushInt, box, unbox, convert, loadAs, storeAs, recordFieldName, objectName, objectLetter};
 import Jvm.JavaTypes.{JavaType, JavaParameters, JavaSource, plainType, voidType, bytesType, ownType, nullableType, collectionType, functionType, javaMethodName,
-    carriedName, carriedGetter, addJavaMethod, toProgram, toJava, javaSourceFiles};
+    carriedName, carriedGetter, addJavaMethod, toProgram, toJava, javaEnumWriter, constantOf, javaEnumSource, javaSourceFiles};
 import Jvm.FullClasses.{convertResult};
 import Jvm.FullEmitter.{FullEmitter, readyMethod};
 include Jvm.FullOps as op;
@@ -115,7 +115,16 @@ export class JavaApi {
     }
 
     fun offeredType(type: FullType): JavaType? {
-        return if (this.plan.target.offered.contains(type.name)) ownType(type.jvmClass, this.plan.target.package) else null;
+        if (!this.plan.target.offered.contains(type.name)) {
+            return null;
+        }
+        if (!this.plan.target.plainEnums.contains(type.name)) {
+            return ownType(type.jvmClass, this.plan.target.package);
+        }
+        String name = this.plan.target.package + javaWord(type.name);
+        JavaType constant = ownType(name, this.plan.target.package);
+        constant.shape = "E${name};";
+        return constant;
     }
 
     // ── Members ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -309,6 +318,7 @@ export class JavaApi {
         for (i in 0..codes.length) {
             JavaMember member = JavaMember(JavaRole.Getter, record.fields[i].name, -1, "the field '${name}.${record.fields[i].name}'");
             member.owner = name;
+            member.documentation = this.typeDocumentation.get("${name}.${record.fields[i].name}");
             member.isStatic = false;
             JavaType? type = this.javaType(codes[i]);
             if (type == null) {
@@ -378,6 +388,10 @@ export class JavaApi {
         EnumDef definition = this.plan.module.enums[e];
         String name = shownTypeName(definition.name);
         ClassWriter w = this.emitter.typeClass(name);
+        if (this.plan.target.plainEnums.contains(name)) {
+            this.addPlainEnum(e, name, w);
+            return;
+        }
         this.sourceOf(w, "public final class");
         this.sources[name].addPrivateConstructor(name);
         JavaType own = ownType(w.name, this.plan.target.package);
@@ -385,6 +399,7 @@ export class JavaApi {
             EnumVariantDef variant = definition.variants[v];
             JavaMember member = JavaMember(JavaRole.Method, variant.name, -1, "the variant '${name}.${variant.name}'");
             member.owner = name;
+            member.documentation = this.typeDocumentation.get("${name}.${variant.name}");
             List<String> payload = variant.runtimePayloadTypes ?? variant.payloadTypes;
             JavaParameters taken = JavaParameters();
             List<Int> codes = [];
@@ -422,6 +437,46 @@ export class JavaApi {
         }
     }
 
+    /// An enum of Java, and how a constant of it becomes the value `own` of the program, and back.
+    fun addPlainEnum(e: Int, name: String, own: ClassWriter) {
+        EnumDef definition = this.plan.module.enums[e];
+        List<String> names = [];
+        List<String?> comments = [];
+        for (variant in definition.variants) {
+            names.add(variant.name);
+            comments.add(this.typeDocumentation.get("${name}.${variant.name}"));
+        }
+        ClassWriter w = javaEnumWriter(this.plan.target.package + javaWord(name), names);
+        w.sourceFile = "${javaWord(name)}.java";
+        w.interfaces.add(rt("Constant"));
+        Code value = Code(1);
+        List<Int> locals = [objectType(w.pool, w.name)];
+        List<Int> none = [];
+        for (v in 0..names.length) {
+            Int next = value.newLabel();
+            value.op(42, 1);
+            invokeVirtual(value, w.pool, w.name, "ordinal", "()I");
+            pushInt(value, w.pool, v);
+            value.jump(op.ifIcmpne, next, -2);
+            getStatic(value, w.pool, own.name, this.plan.variantField(e, v), "L${own.name};", 1);
+            value.op(op.areturn, -1);
+            value.bind(next);
+            value.frame(locals, none);
+        }
+        value.op(op.aconstNull, 1);
+        value.op(op.areturn, -1);
+        w.addMethod(accPublic(), "\$value", "()${objectLetter}", value);
+        Code shown = Code(1);
+        shown.op(42, 1);
+        shown.op(op.getfield, 0);
+        shown.u2(own.pool.field(own.name, "\$tag", "I"));
+        constantOf(own, shown, w.name);
+        shown.op(op.areturn, -1);
+        own.addMethod(4, "\$shown", "()${objectLetter}", shown);
+        this.emitter.classes.add(w);
+        this.sources[javaWord(name)] = javaEnumSource(javaWord(name), this.typeDocumentation.get(name), names, comments);
+    }
+
     fun variantTest(w: ClassWriter, of: JavaMember, v: Int, name: String) {
         Code c = Code(1);
         c.op(42, 1);
@@ -457,7 +512,15 @@ export class JavaApi {
         ClassWriter w = this.emitter.typeClass(name);
         ClassDef definition = this.plan.module.classes[this.types.of(this.types.named(name)).place];
         String base = if (definition.baseClassId < 0) "" else shownTypeName(this.plan.module.classes[definition.baseClassId].name);
-        this.sourceOf(w, "public ${if (definition.isAbstract) "abstract " else ""}class", if (this.plan.target.offered.contains(base)) " extends ${base}" else "");
+        List<String> faces = [];
+        for (face in definition.interfaces) {
+            if (this.plan.target.offered.contains(shownTypeName(face))) {
+                faces.add(shownTypeName(face));
+            }
+        }
+        String tail = (if (this.plan.target.offered.contains(base)) " extends ${base}" else "") +
+            (if (faces.length == 0) "" else "${if (definition.isInterface) " extends " else " implements "}${faces.join(", ")}");
+        this.sourceOf(w, if (definition.isInterface) "public interface" else "public ${if (definition.isAbstract) "abstract " else ""}class", tail);
     }
 
     // ── Sources ─────────────────────────────────────────────────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
 import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
-import Foreign.JavaPath.{JavaPath, missingJavaClass};
+import Foreign.JavaPath.{JavaPath, JavaArchives, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
 import Foreign.CSharpMetadata.{DotnetTypes, dotnetTypesIn};
 import Foreign.CSharpPlan.{loadCSharpUnit, loadCSharpType};
@@ -1600,7 +1600,8 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         if (language.name == foreignJava) {
-            ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
+            List<String> others = this.javaNamesOf(module);
+            ForeignUnit? java = this.unitBeside(foreignJava, name, others, this.unitsOf(foreignJava), fun(): ForeignUnit? => loadJavaClass(this.javaClasses(), name, others, this.unitsOf(foreignJava)));
             if (java == null) {
                 String own = name.replace(".", "/") + ".java";
                 if (fileExists(combine(getDirectoryName(module.syntaxTree.text.filePath) ?? "", own)) || fileExists(combine(this.sourceRoot ?? "", own))) {
@@ -1630,7 +1631,7 @@ export class SourceModuleGraphBuilder {
                 return null;
             }
             List<String> beside = this.dotnetNamesOf(module);
-            unit = loadCSharpType(types, name, beside);
+            unit = this.unitBeside(foreignCSharp, name, beside, [], fun(): ForeignUnit? => loadCSharpType(types, name, beside));
             if (unit != null) {
                 unit.namedBeside = beside;
             }
@@ -1668,7 +1669,14 @@ export class SourceModuleGraphBuilder {
         if (release > 0) {
             needs.add("release ${release}");
         }
-        JavaPath made = JavaPath(this.host.findJava(), release, jars);
+        ForeignUnitSource? kept = this.host.foreignUnits;
+        String home = this.host.findJava();
+        JavaArchives? open = kept?.javaArchives;
+        JavaArchives archives = if (open != null && open.areOf(home, release, jars)) open else JavaArchives(home, release, jars);
+        if (kept != null) {
+            kept.javaArchives = archives;
+        }
+        JavaPath made = JavaPath(archives);
         made.needs = needs;
         made.lacksJars = !hasAll;
         this.javaPath = made;
@@ -1702,6 +1710,23 @@ export class SourceModuleGraphBuilder {
             hasAll = false;
         }
         return hasAll;
+    }
+
+    /// What `read` gives for `name` beside what else the program names and has, or what it gave an earlier check of it.
+    fun unitBeside(language: String, name: String, beside: List<String>, earlier: List<ForeignUnit>, read: fun(): ForeignUnit?): ForeignUnit? {
+        ForeignUnitSource? kept = this.host.foreignUnits;
+        if (kept == null) {
+            return read();
+        }
+        List<String> with = [];
+        for (word in if (language == foreignJava) this.javaClasses().needs else this.nugetPins()) {
+            with.add(word);
+        }
+        with.add(if (language == foreignJava) this.javaClasses().home else "");
+        for (word in beside) {
+            with.add(word);
+        }
+        return kept.foreignUnitBeside(language, name, with, earlier, read);
     }
 
     /// The classes that a file asks Java for by name: they are read together, so that they are the same types everywhere.
@@ -3902,8 +3927,9 @@ export class SourceModuleGraphBuilder {
         String symbol = if (language.name == foreignPython) moduleName else this.foreignSymbol(moduleName, language);
         ForeignUnitSource? kept = this.host.foreignUnits;
         List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
-        ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava))
-            else if (named.length > 0) loadCSharpUnit(modulePath, symbol, this.dotnetTypes(), named)
+        ForeignUnit? loaded = if (language.name == foreignJava)
+                this.unitBeside(foreignJava, modulePath, [symbol], this.unitsOf(foreignJava), fun(): ForeignUnit? => loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava)))
+            else if (named.length > 0) this.unitBeside(foreignCSharp, modulePath, named, [], fun(): ForeignUnit? => loadCSharpUnit(modulePath, symbol, this.dotnetTypes(), named))
             else if (kept == null) loadForeignUnit(language.name, modulePath, symbol, this.foreignPlatform(package), library)
             else kept.foreignUnitAt(language.name, modulePath, symbol, this.foreignPlatform(package), library);
         this.notePackages(loaded);

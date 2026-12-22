@@ -64,7 +64,7 @@ function whole(value, name, least = Number.MIN_SAFE_INTEGER, most = Number.MAX_S
 }
 
 function big(value, name, least = -(2n ** 63n)) {
-    if (Number.isSafeInteger(value)) value = BigInt(value);
+    if (typeof value === "number") value = BigInt(whole(value, name));
     if (typeof value !== "bigint") throw wrong(name, "a bigint", value);
     if (value < least || value >= 2n ** 63n) throw new RangeError(`${name} is ${value}, outside ${least}..${2n ** 63n - 1n}`);
     return value;
@@ -207,6 +207,7 @@ class Writer {
 
     /** The bytes, for a call that reads them before anything else runs: the writer is then free for others. */
     shut() {
+        this.objects = undefined;
         if (this.data.length <= 65536) spare.push(this);
         return this.data;
     }
@@ -423,12 +424,54 @@ const cases = (names) => Object.freeze(Object.fromEntries(names.map((name) => [n
 const { freeze } = Object;
 const noCase = (value, name, kind) => new TypeError(`${name} must be ${named(kind)}, and its kind is ${typeof value.kind === "string" ? JSON.stringify(value.kind) : kindOf(value.kind)}`);
 
+// ── Functions of several forms ──
+
+/** What tells the forms of a function apart, by one of the values given: Froglet lets no value fit two. */
+const is = {
+    number: (value) => typeof value === "number",
+    bigint: (value) => typeof value === "bigint" || typeof value === "number",
+    boolean: (value) => typeof value === "boolean",
+    string: (value) => typeof value === "string",
+    function: (value) => typeof value === "function",
+    data: types.isUint8Array,
+    map: types.isMap,
+    set: types.isSet,
+    list: (value) => typeof value === "object" && value !== null && Symbol.iterator in value && !types.isMap(value) && !types.isSet(value) && !types.isUint8Array(value),
+    object: (value) => typeof value === "object" && value !== null && !(Symbol.iterator in value) && !(value instanceof Held),
+    /** A record, by the fields it cannot be without. */
+    record: (...fields) => (value) => is.object(value) && fields.every((field) => value[field] !== undefined),
+    case: (...cases) => (value) => is.object(value) && cases.includes(value.kind),
+    maybe: (test) => (value) => value === null || value === undefined || test(value),
+};
+
+/** The function of the `forms`, each `[call, least, shown, ...tests]`: how few values it takes, how it is shown, a test for each. */
+function overloaded(name, forms) {
+    return function (...given) {
+        let count = given.length;
+        while (count > 0 && given[count - 1] === undefined) count--;
+        const right = forms.filter(([, least, , ...tests]) => given.length >= least && count <= tests.length);
+        // Alone, it says best what is wrong.
+        const form = right.length === 1 ? right[0] : right.find(([, , , ...tests]) => given.every((value, k) => value === undefined || tests[k](value)));
+        if (form === undefined) throw new TypeError(`${name} takes ${forms.map(([, , shown]) => `(${shown})`).join(" or ")}`);
+        return form[0].apply(this, given);
+    };
+}
+
+function overloadedLater(name, forms) {
+    const call = overloaded(name, forms);
+    return async function (...given) {
+        return call.apply(this, given);
+    };
+}
+
+const overload = (target, name, call) => Object.defineProperty(target, name, { value: call, writable: true, configurable: true });
+
 // ── Calls on another thread ──
 
 // What such calls were given, held until they end: the library is to find their objects.
 const running = new Set();
 
-async function later(promise, ...given) {
+async function later(promise, given) {
     running.add(given);
     try {
         return await promise;

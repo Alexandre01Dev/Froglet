@@ -540,11 +540,13 @@ class ExportsReader {
     /// The glue of a top-level export: `fun __flet_c_N(<its parameters>): <its type> { return <name>(<arguments>); }`,
     /// compiled in the entry module, where the name resolves to the module's own function as any call there does.
     /// Null, and the export is then looked up by its name, when the glue could not call it with the same parameters:
-    /// a parameter without a type or a `ref` one (both refused anyway), or one named like the function.
+    /// a parameter without a type or a `ref` one (both refused anyway).
     fun addCall(function: FunctionDeclarationSyntax, taken: List<ParameterSyntax>): String? {
-        String target = function.identifier.text;
+        var target = function.identifier.text;
+        var isHidden = false;
         for (p in function.parameters) {
-            if (p.isReference() || p.identifier.text == target) { return null; }
+            if (p.isReference()) { return null; }
+            isHidden = isHidden || p.identifier.text == target;
             var typed = false;
             if (p.type is TypeReferenceSyntax declared) { typed = declared.name().length > 0; }
             if (!typed) { return null; }
@@ -559,11 +561,23 @@ class ExportsReader {
         if (function.isAsync()) {
             returns = futureOf(returns);
         }
-        String call = "${target}(${arguments(taken)})";
-        String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+        if (isHidden) {
+            // A parameter has the function's name: another glue function, whose parameters have none, calls it.
+            List<String> given = [];
+            List<String> names = [];
+            for (k in 0..taken.length) {
+                names.add("p${k}");
+                given.add("p${k}: ${typeOf(taken[k])}");
+            }
+            target = this.addGlue("(${given.join(", ")})${returns}", "${target}(${names.join(", ")})", returns);
+        }
+        return this.addGlue("(${parameters(taken)})${returns}", "${target}(${arguments(taken)})", returns);
+    }
+
+    fun addGlue(head: String, call: String, returns: String): String {
         String name = "${gluePrefix()}${this.glueCount}";
         this.glueCount += 1;
-        this.glue.add("fun ${name}(${parameters(taken)})${returns} {\n${body}\n}\n\n");
+        this.glue.add("fun ${name}${head} {\n    ${if (returns == "") "" else "return "}${call};\n}\n\n");
         return name;
     }
 
