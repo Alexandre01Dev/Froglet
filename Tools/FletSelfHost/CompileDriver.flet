@@ -308,7 +308,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         phaseTimes.add("  " + step);
     }
     phaseStart = now();
-    List<Diagnostic> diagnostics = result.diagnostics;
+    List<Diagnostic> diagnostics = selection.mapUses(result.diagnostics, (graph.graph as SourceModuleGraph).sources);
     if (host.cssProvider) {
         // A wrong name read through an included CSS file is said once, naming the file (Css/CssReferences.flet).
         diagnostics = cssCheckReferences(graph.graph as SourceModuleGraph, diagnostics);

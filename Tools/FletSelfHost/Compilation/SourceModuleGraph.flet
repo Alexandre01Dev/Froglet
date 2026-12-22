@@ -28,6 +28,7 @@ import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArm
 import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
 import Css.CssModule.{CssEnumInfo};
@@ -537,7 +538,7 @@ export class DefaultPlatformSelection {
     /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
     var targetedMask: Int = 0;
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
-    /// reaches it by. FletCompilation's MapUses (not ported) reads them for FLET4123.
+    /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
     var removed: Map<String, Set<String>> = {};
 
@@ -975,6 +976,68 @@ export class DefaultPlatformSelection {
         this.absentModules[last] = where;
         this.absentModules[alias ?? name] = where;
         return false;
+    }
+
+    /// MapUses, for the native modules: `diagnostics` with every use of one that does not exist on this platform said as
+    /// such (FLET4123), not as an unknown name; what follows it on its line is its consequence, and is left out. A use of a
+    /// declaration the selection removed keeps its unknown name: `removed` does not hold where it is declared.
+    fun mapUses(diagnostics: List<Diagnostic>, sources: List<SourceText>): List<Diagnostic> {
+        if (this.absentModules.length == 0 || diagnostics.length == 0) {
+            return diagnostics;
+        }
+        List<Diagnostic> mapped = [];
+        // The column of the first such use, by file and line.
+        Map<String, Int> uses = {};
+        for (one in diagnostics) {
+            Diagnostic diagnostic = one;
+            Int? where = null;
+            var name = "";
+            if (["FLET1202", "FLET1204", "FLET1214", "FLET1215", "FLET1209"].contains(diagnostic.code)) {
+                name = DefaultPlatformSelection.nameAt(diagnostic, sources);
+                where = this.absentModules.get(name);
+            }
+            if (where == null) {
+                mapped.add(diagnostic);
+                continue;
+            }
+            List<String> platforms = [];
+            for (i in 0..DefaultPlatformSelection.platformNames().length) {
+                if (DefaultPlatformSelection.hasBit(where, i)) {
+                    platforms.add(DefaultPlatformSelection.platformNames()[i]);
+                }
+            }
+            String listed = if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
+            mapped.add(Diagnostic("FLET4123", "Module '${name}' is not available here: it exists on ${listed}. Use it from a 'when platform' arm, " +
+                "a per-platform file or an abstract function's variant.", diagnostic.filePath, diagnostic.span, diagnostic.position));
+            String line = "${diagnostic.position.line} ${diagnostic.filePath}";
+            Int column = diagnostic.position.column;
+            Int known = uses.get(line) ?? column;
+            uses[line] = if (known < column) known else column;
+        }
+        List<Diagnostic> kept = [];
+        for (one in mapped) {
+            Diagnostic diagnostic = one;
+            Int? first = uses.get("${diagnostic.position.line} ${diagnostic.filePath}");
+            if (first == null || diagnostic.code == "FLET4123" || diagnostic.severity != FletDiagnosticSeverity.Error || diagnostic.position.column < first) {
+                kept.add(diagnostic);
+            }
+        }
+        return kept;
+    }
+
+    /// NameAt: the identifier that starts where `diagnostic` points; empty when its file is not one of `sources`.
+    static fun nameAt(diagnostic: Diagnostic, sources: List<SourceText>): String {
+        for (source in sources) {
+            if (source.filePath == diagnostic.filePath) {
+                Int start = diagnostic.span.start;
+                var end = start;
+                while (end < source.length() && (isLetterOrDigit(source.charAt(end)) || source.charAt(end) == 95)) {
+                    end += 1;
+                }
+                return source.getText(TextSpan.fromBounds(start, end));
+            }
+        }
+        return "";
     }
 }
 
@@ -1504,7 +1567,7 @@ export class SourceModuleGraphBuilder {
             DefaultPlatformSelection? platforms = this.platforms;
             if (platforms != null) {
                 if (!platforms.isAvailable(nativeInfo, alias)) {
-                    this.reportAbsentOnWeb(module, moduleName, SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeValue.pathSegments.length));
+                    this.reportLeftOut(module, moduleName, SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeValue.pathSegments.length));
                     return;
                 }
             }
@@ -2847,7 +2910,7 @@ export class SourceModuleGraphBuilder {
             if (resolved == null) {
                 return false;
             }
-            if (this.reportAbsentOnWeb(module, resolved.moduleName, importValue.span())) {
+            if (this.reportLeftOut(module, resolved.moduleName, importValue.span())) {
                 return true;
             }
 
@@ -2860,7 +2923,7 @@ export class SourceModuleGraphBuilder {
         if (functions.length == 0) {
             return false;
         }
-        if (this.reportAbsentOnWeb(module, moduleName, SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, importValue.pathSegments.length))) {
+        if (this.reportLeftOut(module, moduleName, SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, importValue.pathSegments.length))) {
             return true;
         }
 
@@ -3471,12 +3534,12 @@ export class SourceModuleGraphBuilder {
         return resolved;
     }
 
-    /// FLET1725 for a module of this host that a program for the web does not have (std.fs, std.process): the C# frog's web
-    /// host does not register it at all, where this one has a single surface. Whether it was reported.
-    fun reportAbsentOnWeb(module: SourceModule, moduleName: String, span: TextSpan): Bool {
+    /// FLET1725 for a module the host of this build leaves out (std.fs, std.process on the web; leavesOutAbsentModules).
+    /// Whether it was reported.
+    fun reportLeftOut(module: SourceModule, moduleName: String, span: TextSpan): Bool {
         FletModuleInfo? info = this.host.tryGetModuleInfo(moduleName);
         DefaultPlatformSelection? platforms = this.platforms;
-        if (this.host.buildTarget != FletBuildTarget.Web || info == null || platforms == null || platforms.isAvailable(info)) {
+        if (!this.host.leavesOutAbsentModules || info == null || platforms == null || platforms.isAvailable(info)) {
             return false;
         }
         String? message = this.notProvidedHere([info.name]);

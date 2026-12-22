@@ -281,6 +281,34 @@ in_dir twice install
 [ "$code" = 1 ] && says "$out" "'acme.text' is asked for from more than one source" && [ ! -e "$work/twice/frog.lock" ]
 check "one name from two folders is refused" $? "exit $code: $out"
 
+# ── what a program starts from ──
+file start/project.pad 'project start {\n    include std\n    startup { file = "main.flet", function = second }\n}\n'
+file start/main.flet 'include std.cli as cli;\nprint("top level");\nfun second() { print("second"); }\nfun reads() { print("read " + (cli.readLine() ?? "nothing")); }\nfun takes(x: Int) { print(x); }\nfun fails() { throw "refused"; }\n'
+in_dir start run main.flet --entry second
+[ "$code" = 0 ] && [ "$out" = "top level
+second" ]
+check "--entry runs the named function after the top-level code" $? "exit $code: $out"
+in_dir start run main.flet
+[ "$code" = 0 ] && [ "$out" = "top level" ]
+check "a file given without --entry runs its top-level code alone" $? "exit $code: $out"
+in_dir start run
+[ "$code" = 0 ] && [ "$out" = "top level
+second" ]
+check "a project runs the function its startup names" $? "exit $code: $out"
+out=$(cd "$work/start" && printf 'a line\n' | "$frog" run main.flet --entry reads 2>&1 | tr -d '\r')
+[ "$out" = "top level
+read a line" ]
+check "the entry function reads the standard input of frog run" $? "$out"
+in_dir start run main.flet --entry missing
+[ "$code" = 1 ] && says "$out" "there is no function 'missing' to start from" && ! says "$out" "top level"
+check "an entry the program does not declare is refused before anything runs" $? "exit $code: $out"
+in_dir start run main.flet --entry takes
+[ "$code" = 1 ] && says "$out" "the entry function takes parameters: 'takes'" && ! says "$out" "top level"
+check "so is one that takes parameters" $? "exit $code: $out"
+in_dir start run main.flet --entry fails
+[ "$code" != 0 ] && says "$out" "FLET4000: refused"
+check "an entry that fails fails the run" $? "exit $code: $out"
+
 # ── a new project has a name that a manifest takes ──
 in_dir . new My-App --no-agent-files
 in_dir My-App run
@@ -318,6 +346,14 @@ file files/process.flet 'import std.fs.{exists};\nprint(exists("a"));\n'
 in_dir files build --target web process.flet -o web
 [ "$code" = 1 ] && says "$out" "FLET1725: Module 'std.fs' ships with Froglet"
 check "nor by an import" $? "exit $code: $out"
+in_dir files check --target web system.flet
+[ "$code" = 1 ] && says "$out" "FLET4123: Module 'fs' is not available here: it exists on windows, macos, linux, android. Use it from a 'when platform' arm" &&
+    ! says "$out" FLET1204
+check "a check for a platform says which module it lacks, where it is used" $? "exit $code: $out"
+file files/guarded.flet 'include std.fs as fs;\nprint(when platform { web => "browser", native => str(fs.exists("a")) });\n'
+in_dir files check --target web guarded.flet
+[ "$code" = 0 ]
+check "and accepts it under another platform's arm" $? "exit $code: $out"
 file listed/project.pad "project listed {\n    include std\n    platforms $other\n}\n"
 file listed/main.flet 'print("here");\n'
 in_dir listed run

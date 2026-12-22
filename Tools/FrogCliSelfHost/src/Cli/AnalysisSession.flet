@@ -25,10 +25,12 @@ export fun machinePlatform(): String {
 }
 
 /// Makes `host` the one of the web target: the platform `web`, name.web.flet for a module that has one, and the answers of
-/// std.platform that the build fixes (StandardPlatformModule.TextFor; the surface holds the native module's text).
-export fun targetWeb(host: FletHost): Void {
+/// std.platform that the build fixes (StandardPlatformModule.TextFor; the surface holds the native module's text). A
+/// `build` has no module of the system at all; a check says where one is used.
+export fun targetWeb(host: FletHost, build: Bool): Void {
     host.platform = "web";
     host.buildTarget = FletBuildTarget.Web;
+    host.leavesOutAbsentModules = build;
     String? source = host.generatedSources.get("std.platform");
     if (source != null) {
         var web = source.replace("target(): String { return \"native\"; }", "target(): String { return \"web\"; }");

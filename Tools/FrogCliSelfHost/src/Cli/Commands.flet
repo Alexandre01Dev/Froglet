@@ -209,7 +209,7 @@ fun loadHost(args: CliArguments): FletHost {
     // one's; a surface given with --surface keeps its own.
     String target = args.getValue("target") ?? "";
     if (host == null && target == "web") {
-        targetWeb(chosen);
+        targetWeb(chosen, args.command != "check");
     } else if (host == null && args.command == "check" && DefaultPlatformSelection.platformNames().contains(target)) {
         chosen.platform = target;
     }
