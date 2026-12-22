@@ -1168,9 +1168,14 @@ static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletVa
         }
         return false;
     }
-    if (a.kind == FROGLET_ENUM && b.kind == FROGLET_ENUM) {
+    /* The fields of a record or an enum compare with the same rule: an object one holds goes through its equals. A
+     * typed record holds no object. */
+    if (a.kind == b.kind && (a.kind == FROGLET_ENUM ||
+            (a.kind == FROGLET_RECORD && froglet_as_record(a)->header.definition->slots == NULL))) {
         FrogletRecord *ra = froglet_as_record(a);
         FrogletRecord *rb = froglet_as_record(b);
+        if (ra == rb)
+            return true;
         if (ra->header.definition != rb->header.definition)
             return false;
         int32_t n = ra->header.definition->field_count;
