@@ -140,25 +140,33 @@ check "project.pad: the whole project" grep -q '^watch changed=project.pad check
 stop_watch
 check "the watch printed nothing but diagnostics and status lines" test "$(grep -cvE '^(watch |[-+~] |  write: )' "$out")" = 0
 
-# ── a folder dependency: a change in it is one of the project's ──
+# ── folder dependencies, beside the project and inside it: a change in one is one of the project's ──
 d=$work/d
-mkdir -p "$d/app" "$d/lib"
+mkdir -p "$d/app/libs/inner" "$d/lib"
 printf 'project acme.words {\n    version = "0.1.0"\n    include std\n}\n' > "$d/lib/project.pad"
 printf 'export fun one(): Int { return 1; }\n' > "$d/lib/words.flet"
-printf 'project app {\n    include std\n    dependencies { acme.words { path = "../lib" } }\n}\n' > "$d/app/project.pad"
-printf 'import acme.words.{one};\nprint(one() + 1);\n' > "$d/app/main.flet"
+printf 'project acme.inner {\n    version = "0.1.0"\n    include std\n}\n' > "$d/app/libs/inner/project.pad"
+printf 'export fun two(): Int { return 2; }\n' > "$d/app/libs/inner/inner.flet"
+printf 'project app {\n    include std\n    dependencies {\n        acme.words { path = "../lib" }\n        acme.inner { path = "libs/inner" }\n    }\n}\n' > "$d/app/project.pad"
+printf 'import acme.words.{one};\nimport acme.inner.{two};\nprint(one() + 1);\nprint(two() + 1);\n' > "$d/app/main.flet"
 (cd "$d/app" && "$frog" install > "$work/d-install.log" 2>&1)
 dout=$work/dependency.out
 start_watch "$d/app" "$dout" --format agent main.flet
 wait_status "$dout" 1
-check "dependency: its files are watched" grep -q '^watch changed=started checked=5/5 .* errors=0 ' "$dout"
+check "dependency: its files are watched" grep -q '^watch changed=started checked=7/7 .* errors=0 ' "$dout"
 printf 'export fun one(): String { return "one"; }\n' > "$d/lib/words.flet"
 wait_status "$dout" 2
-check "dependency: a change of its declarations is checked in the project" step_has "$dout" 2 '^+ .*main.flet:2:.* FLET1224 '
+check "dependency: a change of its declarations is checked in the project" step_has "$dout" 2 '^+ .*main.flet:3:.* FLET1224 '
 check "dependency: as many errors as a whole check" test "$(field "$dout" errors)" = "$(whole_errors "$d/app")"
 printf 'export fun one(): Int { return 1; }\n' > "$d/lib/words.flet"
 wait_status "$dout" 3
 check "dependency: and its repair" test "$(field "$dout" errors)" = 0
+printf 'export fun two(): String { return "two"; }\n' > "$d/app/libs/inner/inner.flet"
+wait_status "$dout" 4
+check "dependency inside the project: a change of its declarations is checked too" step_has "$dout" 4 '^+ .*main.flet:4:.* FLET1224 '
+printf 'export fun two(): Int { return 2; }\n' > "$d/app/libs/inner/inner.flet"
+wait_status "$dout" 5
+check "dependency inside the project: and its repair" test "$(field "$dout" errors)" = 0
 stop_watch
 
 # ── the human format ──

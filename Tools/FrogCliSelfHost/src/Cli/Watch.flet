@@ -21,7 +21,7 @@
 //     frog check --watch                       # the project of the current folder
 //     frog check --watch --format agent main.flet
 import Host.Files.{readAllText, listDir, setReadInstead, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, isPathRooted, lastIndexOf};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -231,6 +231,8 @@ export class WatchState {
     var showWarnings: Bool;
     /// Each watched file's text when last read (relative path to text).
     var texts: Map<String, String> = {};
+    /// The folders of the packages among them, written as these files are, each with a `/` at its end.
+    var packageFolders: List<String> = [];
     var facts: Map<String, SourceFacts> = {};
     /// The diagnostics of the last check, merged: every file's.
     var current: List<Diagnostic> = [];
@@ -271,9 +273,12 @@ export class WatchState {
     fun readAll(): Map<String, String> {
         List<String> paths = [];
         collectWatched(this.root, paths);
+        List<String> folders = [];
         for (folder in this.dependencyFolders()) {
             collectWatched(folder, paths);
+            folders.add(relativeTo(this.root, folder) + "/");
         }
+        this.packageFolders = folders;
         Map<String, String> found = {};
         for (path in paths) {
             FileText? read = readAllText(path);
@@ -282,6 +287,15 @@ export class WatchState {
             }
         }
         return found;
+    }
+
+    fun isOfPackage(relative: String): Bool {
+        for (folder in this.packageFolders) {
+            if (relative.startsWith(folder)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     fun factsOf(relative: String, text: String): SourceFacts {
@@ -416,7 +430,7 @@ export class WatchState {
             } else if (before != latest[relative]) {
                 changed.add(relative);
                 // Who imports a package's module is not told from its path (names): the whole program is checked.
-                if (!isSource(relative) || isPathRooted(relative)) {
+                if (!isSource(relative) || this.isOfPackage(relative)) {
                     whole = true;
                 }
             }
