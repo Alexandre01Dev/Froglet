@@ -26587,7 +26587,7 @@ class ParseResult {
 
 /// The languages an `extern` may bind besides C (FROGLET_SPEC.md §15.4.15): Kotlin (or Java) on android, through
 /// JNI, and Swift on the apple systems, through a shim exported to the C ABI.
-class FletForeignLanguages {
+export class FletForeignLanguages {
     static var java: String = "java";
 
     static fun displayName(language: String): String {

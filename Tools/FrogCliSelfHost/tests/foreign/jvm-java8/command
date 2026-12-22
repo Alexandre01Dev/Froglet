@@ -1,0 +1,6 @@
+build --target jvm --java-release 8 --quiet main.flet
+$ java -Xverify:all -jar build/main.jar
+build --lib --target jvm --java-release 8 --quiet tools.flet
+$ javac -Xlint:all,-options --release 8 -cp build/tools.jar Main.java && java -Xverify:all -cp build/tools.jar:. Main
+$ for jar in main tools; do mkdir $jar && (cd $jar && unzip -q ../build/$jar.jar); echo "$jar.jar: class files of version $(find $jar -name '*.class' | while read -r c; do od -An -j6 -N2 -tu1 "$c"; done | sort -u | tr -s ' ')"; done
+$ own() { find main tools -name '*.class' -not -path '*/dev/froglet/*'; }; echo "invokedynamic and attributes newer than Java 8: $(own | xargs -n 20 javap -v -p | grep -c 'invokedynamic\|NestHost\|NestMembers\|PermittedSubclasses\|^Record:')"; echo "what the program's own classes call of Java:"; own | xargs -n 20 javap -c -p | grep -o 'Method java/[^ ]*' | sort -u

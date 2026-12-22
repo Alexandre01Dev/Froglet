@@ -51,12 +51,30 @@ fun knownJavaFunctions(): List<String> {
         "java/util/function/ObjDoubleConsumer<T> accept (TT;D)V"];
 }
 
+/// The methods of the JDK that give null as an answer, which its class files do not say: a class, then its methods, `/1` after
+/// one that has another form with that number of parameters.
+fun nullableJava(): List<String> {
+    return ["java/lang/System getProperty getenv/1 console", "java/util/Properties getProperty", "java/io/File getParent getParentFile list listFiles",
+        "java/io/BufferedReader readLine", "java/io/LineNumberReader readLine", "java/io/Console readLine readPassword", "java/nio/file/Path getParent getFileName getRoot",
+        "java/net/URI getScheme getHost getPath getQuery getFragment getUserInfo getAuthority getRawPath getRawQuery getRawFragment getRawAuthority",
+        "java/net/URL getQuery getRef getUserInfo getAuthority", "java/util/regex/Matcher group", "java/util/regex/MatchResult group", "java/lang/Class getResource getResourceAsStream getPackage",
+        "java/lang/ClassLoader getResource getResourceAsStream", "java/util/zip/ZipFile getEntry getComment", "java/util/zip/ZipInputStream getNextEntry", "java/util/zip/ZipEntry getComment",
+        "java/util/jar/JarFile getEntry getJarEntry getManifest", "java/util/jar/Attributes getValue", "java/util/prefs/Preferences get",
+        "java/sql/ResultSet getString getObject getDate getTime getTimestamp getBytes", "org/w3c/dom/Node getNodeValue getFirstChild getLastChild getNextSibling getPreviousSibling getParentNode getAttributes",
+        "org/w3c/dom/Document getElementById getDocumentElement getDoctype", "org/w3c/dom/NodeList item", "java/net/HttpURLConnection getErrorStream getHeaderField",
+        "java/net/URLConnection getHeaderField getContentType getContentEncoding", "java/util/logging/Logger getParent getLevel"];
+}
+
 export class JavaPath {
     /// The JDK's folder, or "".
     var home: String;
     /// The Java version the project asks for, or 0: the JDK's own.
     var release: Int;
     var jars: List<String>;
+    /// What the build is told of them, a line each: `jar <SHA-256> <path>`.
+    var needs: List<String> = [];
+    /// Whether a jar is missing, which is said already.
+    var lacksJars: Bool = false;
     var known: Map<String, Bool> = {};
     var functions: Map<String, JavaClass> = {};
     var classes: Map<String, JavaClass> = {};
@@ -428,7 +446,18 @@ export class JavaPath {
             return null;
         }
         List<UInt8>? bytes = file.read(entry);
-        return if (bytes == null) null else readClassFile(bytes);
+        JavaClass? made = if (bytes == null) null else readClassFile(bytes);
+        for (row in nullableJava()) {
+            if (made != null && row.startsWith(name + " ")) {
+                List<String> methods = splitOn(row, " ");
+                for (method in made.methods) {
+                    if (method.result.kind != JavaKind.Primitive && (methods.contains(method.name) || methods.contains("${method.name}/${method.parameters.length}"))) {
+                        method.result.isNullable = true;
+                    }
+                }
+            }
+        }
+        return made;
     }
 
     fun openJdk() {
@@ -597,5 +626,16 @@ export fun missingJavaClass(path: JavaPath, name: String): ForeignProblem {
     if (path.home == "" && (root == "java" || root == "javax" || root == "jdk")) {
         return ForeignProblem("FLET1392", "'${name}' is a class of the JDK, and this machine has none that frog finds: install one, or set JAVA_HOME to where it is.");
     }
-    return ForeignProblem("FLET1302", "'${name}' is not in ${if (path.jars.length == 0) "" else "a jar this project depends on, nor in "}${if (path.home == "") "this project" else "the JDK (${path.home})"}: write its full name, `java.util.UUID`.");
+    List<String> words = splitOn(name.replace("/", "."), ".");
+    String simple = words[words.length - 1];
+    String jdk = if (path.release > 0) "in Java ${path.release}, which --java-release asks for" else "in the JDK (${path.home})";
+    String where = if (path.jars.length == 0) jdk else "in a Java library of this project, nor ${jdk}";
+    for (package in ["java/lang", "java/util", "java/io", "java/time", "java/math", "java/net", "java/nio/file", "java/text", "java/util/function", "java/util/concurrent",
+            "java/util/regex", "java/util/stream", "java/util/concurrent/atomic", "java/security", "java/sql", "java/net/http"]) {
+        if (path.findJavaClass("${package}/${simple}") != null) {
+            return ForeignProblem("FLET1302", "'${name}' is not ${where}: the class is `${package.replace("/", ".")}.${simple}`.");
+        }
+    }
+    return ForeignProblem("FLET1302", "'${name}' is not ${where}. A class is written with its package, `java.util.UUID`; one of a library needs its line in project.pad, " +
+        "`dependency maven:group:artifact 1.2.3`.");
 }

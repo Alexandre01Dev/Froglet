@@ -1,0 +1,46 @@
+error FLETJVM1001: 'cbrt' is a function of the native library 'm', which the jvm target cannot call yet, in function cbrt
+status 1
+nothing calls it
+error FLET4110: 'headed.flet' is headed 'target jvm', and this build is for native: nothing of it is compiled.
+hint: frog build --target jvm headed.flet
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+status 1
+error FLET4110: 'headed.flet' is headed 'target jvm', and this build is for native: nothing of it is compiled.
+hint: frog build --target jvm headed.flet
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+status 1
+on Java's machine
+error: 'silent.flet' exports nothing Java can use: write 'export' before a function, a class, a record or an enum.
+status 1
+error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.
+status 1
+error: --java-package 'com.acme.new' is not a Java package name.
+status 1
+error: --engine embedded is not something this frog has: its jar holds the program compiled to Java's classes. Leave --engine out.
+status 1
+error FLET1859: A Java function exists only in the program of jvm:windows, jvm:macos, jvm:linux: put '@target(jvm)' before 'max', or declare it in a file headed 'target jvm'.
+  --> <dir>/java.flet:2:1
+  |
+2 | extern "java:java.lang.Math" fun max(a: Int, b: Int): Int
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET4123: Module 'jvm' is not available here: it exists on the jvm target. Use it from a 'when platform' arm, a per-platform file or an abstract function's variant.
+  --> <dir>/java.flet:4:18
+  |
+4 | print(max(1, 2), jvm.version());
+  |                  ^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief
+status 1
+error FLET1853: 'parseInt(I)I': argument 1 is I, which a String does not convert to.
+  --> <dir>/descriptor.flet:2:65
+  |
+2 | extern "java:java.lang.Integer" fun parse(text: String): Int as "parseInt(I)I"
+  |                                                                 ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+status 1

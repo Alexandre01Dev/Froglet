@@ -59,7 +59,8 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedJar, mavenJar};
+import ProjectSystem.FletProjectManifest.{FletProjectDependency, FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -555,6 +556,7 @@ export class DefaultPlatformSelection {
     var platform: String = "";
     /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
     var targetedMask: Int = 0;
+    var isForJvm: Bool = false;
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
     /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
@@ -609,7 +611,9 @@ export class DefaultPlatformSelection {
     /// The selection of a program for the JVM on `platform`: the jvm slots follow the platforms' own.
     static fun forJvm(platform: String): DefaultPlatformSelection {
         Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
-        return DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        DefaultPlatformSelection made = DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        made.isForJvm = true;
+        return made;
     }
 
     /// FletPlatforms.Platforms.
@@ -986,7 +990,9 @@ export class DefaultPlatformSelection {
     /// IsAvailable: whether the native module exists in this platform's program (§15.4.7).
     fun isAvailable(info: FletModuleInfo, alias: String? = null): Bool {
         Int available = info.availableOnMask;
-        Int index = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        // A jvm program is in one of the slots after the platforms' own (forJvm).
+        Int platform = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        Int index = if (this.isForJvm && platform >= 0) 6 + platform else platform;
         if (index >= 0 && DefaultPlatformSelection.hasBit(available, index)) {
             return true;
         }
@@ -1033,7 +1039,8 @@ export class DefaultPlatformSelection {
                     platforms.add(DefaultPlatformSelection.platformNames()[i]);
                 }
             }
-            String listed = if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
+            Bool isJvmOnly = platforms.length == 0 && DefaultPlatformSelection.intersect(where, DefaultPlatformSelection.nameMask("jvm", true)) != 0;
+            String listed = if (isJvmOnly) "the jvm target" else if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
             mapped.add(Diagnostic("FLET4123", "Module '${name}' is not available here: it exists on ${listed}. Use it from a 'when platform' arm, " +
                 "a per-platform file or an abstract function's variant.", diagnostic.filePath, diagnostic.span, diagnostic.position));
             String line = "${diagnostic.position.line} ${diagnostic.filePath}";
@@ -1480,6 +1487,10 @@ export class SourceModuleGraphBuilder {
             }
             return;
         }
+        if (!isFile && language.name == foreignJava) {
+            this.resolveJavaImport(module, foreign, alias, importedNames);
+            return;
+        }
         if (!this.reserveAlias(module, foreign.span(), alias, importedNames)) {
             return;
         }
@@ -1512,6 +1523,41 @@ export class SourceModuleGraphBuilder {
         if (target != null) {
             this.addModuleExports(module, foreign.span(), alias, target, importedNames);
         }
+    }
+
+    /// `import java "java.util.UUID"` names the class itself, as an import from a module does. A class without objects,
+    /// `java.lang.Math`, is a module of functions.
+    fun resolveJavaImport(module: SourceModule, foreign: ForeignImportDeclarationSyntax, alias: String, importedNames: Set<String>) {
+        ForeignLanguage language = foreignLanguageNamed(foreignJava) as ForeignLanguage;
+        String? own = if (module.foreign == null) this.javaClasses().dottedClass(foreign.moduleName()) else null;
+        for (unit in this.unitsOf(foreignJava)) {
+            // One that an earlier module declares is that module's.
+            String? declared = if (own == null) null else unit.declares.get(own);
+            SourceModule? home = if (declared == null) null else this.moduleOfUnit(unit);
+            if (declared != null && home != null && unit.asked != foreign.moduleName()) {
+                this.addResolvedImport(module, foreign.span(), alias, home, declared, null, null, importedNames, false);
+                return;
+            }
+        }
+        SourceModule? target = this.loadForeignName(module, language, foreign.moduleName(), foreign.moduleLiteral.span(), module.package);
+        ForeignUnit? unit = if (target == null) null else target.foreign;
+        if (target == null || unit == null) {
+            return;
+        }
+        if (unit.module.single != "" && module.foreign == null) {
+            this.addResolvedImport(module, foreign.span(), alias, target, unit.module.single, null, null, importedNames, false);
+        } else if (this.reserveAlias(module, foreign.span(), alias, importedNames)) {
+            this.addModuleExports(module, foreign.span(), alias, target, importedNames);
+        }
+    }
+
+    fun moduleOfUnit(unit: ForeignUnit): SourceModule? {
+        for (module in this.dependencyOrder) {
+            if (module.sourceIndex == unit.sourceIndex) {
+                return module;
+            }
+        }
+        return null;
     }
 
     /// The libraries that the `native` lines of the project, or of `package`, name.
@@ -1548,8 +1594,10 @@ export class SourceModuleGraphBuilder {
         if (language.name == foreignJava) {
             ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
             if (java == null) {
-                ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
-                this.report(problem.code, problem.message, module, place);
+                if (!this.javaClasses().lacksJars) {
+                    ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
+                    this.report(problem.code, problem.message, module, place);
+                }
                 this.foreignFailed.add(key);
                 return null;
             }
@@ -1593,9 +1641,47 @@ export class SourceModuleGraphBuilder {
             return known;
         }
         List<String> jars = [];
-        JavaPath made = JavaPath(this.host.findJava(), 0, jars);
+        List<String> needs = [];
+        Bool hasAll = this.addMavenJars(jars, needs);
+        // Java 8 is the oldest that a program calls.
+        Int release = if (this.host.javaRelease > 0 && this.host.javaRelease < 8) 8 else this.host.javaRelease;
+        if (release > 0) {
+            needs.add("release ${release}");
+        }
+        JavaPath made = JavaPath(this.host.findJava(), release, jars);
+        made.needs = needs;
+        made.lacksJars = !hasAll;
         this.javaPath = made;
         return made;
+    }
+
+    /// The jars of the project's Maven dependencies, as frog.lock pins them, and what the build is told of each; false when one is
+    /// missing. Nothing is downloaded here: `frog install` does that.
+    fun addMavenJars(jars: List<String>, needs: List<String>): Bool {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null || manifest.package.maven.length == 0) {
+            return true;
+        }
+        SourceText source = manifest.source ?? SourceText.from("", manifest.filePath);
+        String path = combine(getDirectoryName(getFullPath(manifest.filePath)) ?? ".", FletDependencyLock.fileName);
+        FileText? file = readAllText(path);
+        FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
+        for (asked in manifest.package.maven) {
+            FletLockedJar? pinned = if (lock == null) null else lock.jar(asked.name);
+            String jar = mavenJar(this.host.mavenFolder, asked.name, asked.range);
+            String? problem = if (pinned == null || pinned.version != asked.range) "${FletDependencyLock.fileName} does not pin maven:${asked.name} ${asked.range}"
+                else if (!fileExists(jar)) "maven:${asked.name} ${asked.range} is not in frog's cache (${jar})" else null;
+            if (problem != null || pinned == null) {
+                Int start = if (asked.line <= source.lineCount()) source.getLineStart(asked.line - 1) else 0;
+                Int end = if (asked.line <= source.lineCount()) source.getLineEnd(asked.line - 1) else 0;
+                this.diagnostics.report(if (lock == null) "FLET1730" else if (pinned == null || pinned.version != asked.range) "FLET1732" else "FLET1733",
+                    "${problem}; run 'frog install'.", source, TextSpan.fromBounds(start, end));
+                continue;
+            }
+            jars.add(jar);
+            needs.add("jar ${pinned.hash} ${jar}");
+        }
+        return jars.length == manifest.package.maven.length;
     }
 
     /// The classes that a file asks Java for by name: they are read together, so that they are the same types everywhere.
@@ -1920,11 +2006,8 @@ export class SourceModuleGraphBuilder {
         }
         ForeignUnit? owner = unit.offersAgain.get(name);
         if (owner != null) {
-            for (module in this.dependencyOrder) {
-                if (module.sourceIndex == owner.sourceIndex) {
-                    return OfferedAgain(module, name);
-                }
-            }
+            SourceModule? home = this.moduleOfUnit(owner);
+            return if (home == null) null else OfferedAgain(home, name);
         }
         String? own = unit.module.passedOn.get(name);
         for (importValue in target.imports) {

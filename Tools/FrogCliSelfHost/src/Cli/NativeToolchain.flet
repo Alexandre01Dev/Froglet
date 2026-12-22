@@ -2230,8 +2230,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         clangUsed(tc);
         Int rc = runParallelBuild(tc, cmds, cache.sizes, [], workDir);
         if (rc != 0) {
-            // The files of other languages have compilers of their own, whose errors are above.
-            cli.eprint("error: ${if (mod.shims.length > 0) "a compiler" else "clang"} failed with exit code ${rc}");
+            // javac, rustc and the others run among the compiles.
+            cli.eprint(if (mod.shims.length > 0) "error: a compiler of this program failed with exit code ${rc}: what it says is above." else "error: clang failed with exit code ${rc}");
             return false;
         }
     }

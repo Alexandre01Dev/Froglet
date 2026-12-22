@@ -6,7 +6,7 @@ import java.util.Arrays;
  * A PersistentList: a value that never changes. Its items sit in leaves of 32, every leaf full but the last, under a list of
  * leaves: a change copies that list and one leaf.
  */
-public final class FVector implements Named, Shown, Same, Indexed, Walked {
+public final class FVector extends Value implements Indexed, Walked {
     static final FVector EMPTY = new FVector(new Object[0][], 0);
     private final Object[][] leaves;
     private final int size;
@@ -41,7 +41,7 @@ public final class FVector implements Named, Shown, Same, Indexed, Walked {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "PersistentList";
     }
 
@@ -137,7 +137,7 @@ public final class FVector implements Named, Shown, Same, Indexed, Walked {
     }
 
     @Override
-    public boolean same(Object other) {
+    protected boolean $same(Object other) {
         if (!(other instanceof FVector) || ((FVector) other).size != size) {
             return false;
         }
@@ -150,7 +150,7 @@ public final class FVector implements Named, Shown, Same, Indexed, Walked {
     }
 
     @Override
-    public int sameHash() {
+    protected int $hash() {
         int hash = size;
         for (int k = 0; k < size; k++) {
             hash = hash * 31 + Rt.hash(walk(k));
@@ -159,17 +159,17 @@ public final class FVector implements Named, Shown, Same, Indexed, Walked {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "PersistentList[...]";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         to.sequence("PersistentList[", toArray(), size, "]", depth);
     }
 

@@ -1,0 +1,27 @@
+// A module the program imports: an interface, two classes, a variable of its own.
+export interface Shape { fun area(): Float; }
+
+export class Circle : Shape {
+    var radius: Float;
+    init(radius: Float) { this.radius = radius; }
+    fun area(): Float { return 3.0 * this.radius * this.radius; }
+}
+
+export class Square : Shape {
+    var side: Float;
+    init(side: Float) { this.side = side; }
+    fun area(): Float { return this.side * this.side; }
+}
+
+var calls = 0;
+
+export fun biggest(shapes: List<Shape>): Shape {
+    calls += 1;
+    var best = shapes[0];
+    for (shape in shapes) {
+        if (shape.area() > best.area()) { best = shape; }
+    }
+    return best;
+}
+
+export fun made(): Int { return calls; }

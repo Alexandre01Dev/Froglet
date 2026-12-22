@@ -1,51 +1,54 @@
 package dev.froglet.rt;
 
 /** A record of the program: the class compiled for it holds its fields, which never change. */
-public abstract class FRecord implements Named, Shown, Same {
+public abstract class FRecord extends Value {
     @Override
-    public abstract String typeName();
+    protected abstract String $typeName();
 
-    public abstract int fieldCount();
+    protected abstract int $fieldCount();
 
-    public abstract Object field(int index);
+    protected abstract Object $field(int index);
+
+    /** The names of its fields, in their order, a comma between two. */
+    protected abstract String $fieldNames();
 
     private Object[] values() {
-        Object[] values = new Object[fieldCount()];
+        Object[] values = new Object[$fieldCount()];
         for (int k = 0; k < values.length; k++) {
-            values[k] = field(k);
+            values[k] = $field(k);
         }
         return values;
     }
 
     @Override
-    public final boolean same(Object other) {
+    protected final boolean $same(Object other) {
         return this == other || (other != null && other.getClass() == getClass()
             && FObject.allEqual(values(), ((FRecord) other).values()));
     }
 
     @Override
-    public final int sameHash() {
+    protected final int $hash() {
         return FObject.hashOf(values());
     }
 
     @Override
-    public final boolean isComposite() {
+    protected final boolean $isComposite() {
         return true;
     }
 
     @Override
-    public final void show(Text.Display to, int depth) {
-        to.sequence(typeName() + "(", values(), fieldCount(), ")", depth);
+    protected final void $show(Text.Display to, int depth) {
+        to.sequence($typeName() + "(", values(), $fieldCount(), ")", depth);
     }
 
     @Override
     public final boolean equals(Object other) {
-        return same(other);
+        return $same(other);
     }
 
     @Override
     public final int hashCode() {
-        return sameHash();
+        return $hash();
     }
 
     @Override

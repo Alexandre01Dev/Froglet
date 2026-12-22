@@ -3,7 +3,7 @@ package dev.froglet.rt;
 import java.util.Arrays;
 
 /** A SlotMap: values side by side, each found by a handle that dies with it. */
-public final class FSlots implements Named, Shown, Indexed, Walked {
+public final class FSlots extends Value implements Indexed, Walked {
     private Object[] values = new Object[8];
     /** The slot of each value, and per slot: its generation, its value's place (-1 when free), the next free slot. */
     private int[] slots = new int[8];
@@ -16,7 +16,7 @@ public final class FSlots implements Named, Shown, Indexed, Walked {
     private int version;
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "SlotMap";
     }
 
@@ -159,17 +159,17 @@ public final class FSlots implements Named, Shown, Indexed, Walked {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "SlotMap[...]";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         to.sequence("SlotMap[", values, size, "]", depth);
     }
 

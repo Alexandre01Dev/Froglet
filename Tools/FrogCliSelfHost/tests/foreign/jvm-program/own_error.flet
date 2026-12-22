@@ -1,0 +1,8 @@
+// An error class of the program, with a field of its own: a catch takes it by its class, and reads the field.
+class Animal { var name: String = "frog"; }
+class TooDeep extends Error {
+    Int level;
+}
+print(Animal().name);
+try { throw TooDeep(3); } catch (e: TooDeep) { print("${typeOf(e)} at ${e.level}: ${e.code}"); }
+try { throw TooDeep(4); } catch (e: Error) { print("${typeOf(e)}: ${e.code}"); }

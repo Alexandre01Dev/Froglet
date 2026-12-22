@@ -1,0 +1,4 @@
+// Java's own machine is asked for in a program that is not for it.
+extern "java:java.lang.Math" fun max(a: Int, b: Int): Int
+include interop.jvm as jvm;
+print(max(1, 2), jvm.version());

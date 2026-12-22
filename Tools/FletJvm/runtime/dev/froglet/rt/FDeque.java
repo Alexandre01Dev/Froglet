@@ -1,14 +1,14 @@
 package dev.froglet.rt;
 
 /** A Deque: a ring that grows at both ends. */
-public final class FDeque implements Named, Shown, Indexed, Walked {
+public final class FDeque extends Value implements Indexed, Walked {
     private Object[] items = new Object[8];
     private int head;
     private int size;
     private int version;
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Deque";
     }
 
@@ -124,17 +124,17 @@ public final class FDeque implements Named, Shown, Indexed, Walked {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "Deque[...]";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         to.sequence("Deque[", toArray(size), size, "]", depth);
     }
 

@@ -61,10 +61,17 @@ export class ForeignUnit {
     var asked: String = "";
     /// The types it declares: the name of each on the other side, then in the module.
     var declares: Map<String, String> = {};
+    /// For each interface it declares, the class of the module whose instances hold an object that is of no class it declares.
+    var objects: Map<String, String> = {};
+    /// What each class it declares is made from there, and the names its methods have there, by what tells them apart in Java.
+    var madeFrom: Map<String, List<String>> = {};
+    var methodNames: Map<String, Map<String, String>> = {};
     /// The types of its tables that an earlier unit declares, by the name its text gives them (`java0.Shape`).
     var borrows: Map<String, ForeignUnit> = {};
-    /// The types an earlier unit declares that this module offers too, because they are what was asked for: an import of the
-    /// module brings them.
+    /// The functions and the constants of the module that are members of a type it declares, which has no place for them.
+    var members: Map<String, List<String>> = {};
+    /// What an earlier unit declares and this module offers too, because it is what was asked for: an import of the module
+    /// brings it.
     var offersAgain: Map<String, ForeignUnit> = {};
     /// The types of its language that the program named beside it, when it was read (C#): a module it imports has the same.
     var namedBeside: List<String> = [];

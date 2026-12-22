@@ -23,6 +23,11 @@ frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 # The toolchains of the user stay where they are; frog's own folder is the test's.
 export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 export USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}" frog
+# The JDK of the `$` lines: one that is not on PATH (Homebrew keeps its own apart) goes before /usr/bin, whose java, on a Mac
+# without one, only asks to install it.
+for jdk in "${JAVA_HOME:-}" /opt/homebrew/opt/openjdk*/ /usr/lib/jvm/*/; do
+    if [ -n "$jdk" ] && [ -x "${jdk%/}/bin/javac" ]; then export PATH="${jdk%/}/bin:$PATH"; break; fi
+done
 
 wanted() { # <folder> <name...>: whether a name asks for it
     [ "$#" -gt 1 ] || return 0

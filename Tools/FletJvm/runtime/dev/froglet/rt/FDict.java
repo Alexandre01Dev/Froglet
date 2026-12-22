@@ -1,7 +1,7 @@
 package dev.froglet.rt;
 
 /** A PersistentMap: a value that never changes; a change is made on a copy of its table. */
-public final class FDict implements Named, Shown, Same, Indexed, Keyed {
+public final class FDict extends Value implements Indexed, Keyed {
     static final FDict EMPTY = new FDict(new FMap());
     private final FMap table;
 
@@ -21,7 +21,7 @@ public final class FDict implements Named, Shown, Same, Indexed, Keyed {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "PersistentMap";
     }
 
@@ -80,7 +80,7 @@ public final class FDict implements Named, Shown, Same, Indexed, Keyed {
     }
 
     @Override
-    public boolean same(Object other) {
+    protected boolean $same(Object other) {
         if (!(other instanceof FDict) || ((FDict) other).count() != count()) {
             return false;
         }
@@ -95,7 +95,7 @@ public final class FDict implements Named, Shown, Same, Indexed, Keyed {
     }
 
     @Override
-    public int sameHash() {
+    protected int $hash() {
         int hash = count();
         for (int k = 0; k < count(); k++) {
             hash += Rt.hash(walk(k)) * 31 + Rt.hash(valueAt(k));
@@ -104,17 +104,17 @@ public final class FDict implements Named, Shown, Same, Indexed, Keyed {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "PersistentMap{...}";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         table.settle();
         to.entries("PersistentMap{", table.keys, table.values, table.count(), "}", depth);
     }

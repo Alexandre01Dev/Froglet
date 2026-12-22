@@ -15,6 +15,6 @@ public final class Thrown extends FrogletException {
 
     private static String part(FObject value, String name) {
         Object text = value.fieldNamed(name);
-        return text instanceof String && !((String) text).isEmpty() ? (String) text : value.typeName();
+        return text instanceof String && !((String) text).isEmpty() ? (String) text : value.$typeName();
     }
 }

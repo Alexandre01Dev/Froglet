@@ -11,7 +11,7 @@ import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileP
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
-import Cli.Jvm.{writeProgramJar, javaProgram, javaRelease};
+import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -22,7 +22,7 @@ import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, ownProcessId};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -52,6 +52,7 @@ import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
 import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
+import Foreign.CTokens.{wholeNumber};
 import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
@@ -85,8 +86,10 @@ fun printHelp() {
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
+    print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
+    print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
@@ -105,7 +108,8 @@ fun printHelp() {
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad");
+    print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad, and fetch");
+    print("                               the jars of its Java libraries (dependency maven:group:artifact 1.2.3)");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");
@@ -121,6 +125,7 @@ fun printHelp() {
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
     print("  --chunks <n>                 Functions per LLVM IR unit (default: 16, one unit up to 128 functions)");
+    print("  --java-release <n>           Java files compiled for Java n (8 or later), and the JDK's classes as n has them");
     print("  --warnings                   Display warnings in addition to errors");
     print("  -v, --version | -h, --help   Version / help");
 }
@@ -240,6 +245,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(chosen);
+    chosen.javaRelease = wholeNumber(args.getValue("java-release") ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
     return chosen;
 }
@@ -506,11 +512,33 @@ fun readHeader(args: CliArguments, entryPath: String) {
     }
 }
 
-/// `frog build --target jvm`, and `frog run --target jvm` with `runs`: the program as a jar, then `java -jar`.
-fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
+/// The Java the jar is for, once the options of the command agree with `--target jvm`; 0, the reason printed, when they do not.
+fun jvmRelease(args: CliArguments): Int {
+    for (flag in ["native", "llvm", "ccmel", "bytecode", "static", "shared", "compare"]) {
+        if (args.hasFlag(flag)) {
+            cli.eprint("error: --${flag} is not for --target jvm, which makes a jar.");
+            return 0;
+        }
+    }
+    if (args.getValue("name") != null) {
+        cli.eprint("error: --name is not for --target jvm: -o names the jar, and --class the class of a library.");
+        return 0;
+    }
+    if ((args.getValue("engine") ?? "jvm") != "jvm") {
+        cli.eprint("error: --engine ${args.getValue("engine") ?? ""} is not something this frog has: its jar holds the program compiled to Java's classes. Leave --engine out.");
+        return 0;
+    }
     Int release = javaRelease(args.getValue("java-release"));
     if (release == 0) {
         cli.eprint("error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.");
+    }
+    return release;
+}
+
+/// `frog build --target jvm`, and `frog run --target jvm` with `runs`: the program as a jar, then `java -jar`.
+fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
+    Int release = jvmRelease(args);
+    if (release == 0) {
         return 1;
     }
     FrontendResult res = compileEntry(target.entryPath, args);
@@ -524,7 +552,8 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     }
     String name = getFileNameWithoutExtension(target.entryPath);
     String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
-    String path = if (runs) combine(combine(toolchainCacheDir(), "jvm"), "${ownProcessId()}-${name}.jar") else getFullPath(args.getValue("output") ?? combine(folder, "${name}.jar"));
+    String own = ownFolder("run");
+    String path = if (runs) combine(own, "${name}.jar") else getFullPath(args.getValue("output") ?? combine(folder, "${name}.jar"));
     if (!writeProgramJar(res.module as BytecodeModule, res.host, entry.name, release, path)) {
         return 1;
     }
@@ -544,8 +573,34 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
         words.add(argument);
     }
     Int status = process.run(java, words);
-    process.run("/bin/rm", ["-f", path]);
+    removeOwnFolder(own);
     return status;
+}
+
+/// `frog build --lib --target jvm`: the module as a jar for Java programs.
+fun javaLibrary(args: CliArguments, target: ResolvedTarget): Int {
+    Int release = jvmRelease(args);
+    if (release == 0) {
+        return 1;
+    }
+    for (option in ["java-package", "class"]) {
+        String? name = args.getValue(option);
+        if (name != null && (!isJavaName(name) || (option == "class" && name.contains(".")))) {
+            cli.eprint("error: --${option} '${name}' is not a Java ${if (option == "class") "class" else "package"} name.");
+            return 1;
+        }
+    }
+    String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+    String path = getFullPath(args.getValue("output") ?? combine(folder, "${getFileNameWithoutExtension(target.entryPath)}.jar"));
+    JavaLibrary asked = JavaLibrary(args.getValue("java-package") ?? "", args.getValue("class") ?? "", release, path);
+    JavaLibrary? built = buildJavaLibrary(target.entryPath, loadHost(args), asked);
+    if (built == null) {
+        return 1;
+    }
+    if (!args.hasFlag("quiet")) {
+        print("Built the Java library: ${path} (class ${built.package}.${built.className}, Java ${release} or later)");
+    }
+    return 0;
 }
 
 fun cmdCheck(args: CliArguments): Int {
@@ -933,8 +988,13 @@ fun cmdBuild(args: CliArguments): Int {
         return 1;
     }
     readHeader(args, target.entryPath);
+    if (args.hasFlag("java")) {
+        // `--java` is the library for Java programs, as `--lib --target jvm`.
+        args.values["target"] = "jvm";
+        args.flags["lib"] = true;
+    }
     if (args.getValue("target") == "jvm") {
-        return jvmProgram(args, target, false);
+        return if (args.hasFlag("lib")) javaLibrary(args, target) else jvmProgram(args, target, false);
     }
     Bool wantBytecode = args.hasFlag("bytecode");
     // `--for python`: the library as Python expects one (Cli/Bindings/); of a file that exports nothing, or with --native, the
@@ -1502,6 +1562,10 @@ export fun runCli(rawArgs: List<String>): Int {
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
+    if (args.command == "test" && args.getValue("target") == "jvm") {
+        cli.eprint("error: frog test runs the tests as native programs: --target jvm is for build, run and check.");
+        return 1;
+    }
     if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
     if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
     if ((args.command == "check" || args.command == "build" || args.command == "run") && !projectInstalled(args)) {

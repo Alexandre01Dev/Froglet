@@ -1,0 +1,78 @@
+4 31536000 0.5 shapes "$x" 4 true Point(0, 0)
+3 127 0.3333333432674408 false b
+Hello grenouille 🐸 é!
+0 2 cba 1 3
+3 3.5
+text, list of 2, bool, two, any Long, any Double, any Lent
+3 0
+[1, 2, 3]
+[fly, frog, pond]
+[fly, frog, pond, newt] [0, 1, 4, 9, 16, 25] 21
+{A: [Point(1, 2), Point(0, 0)]}
+Set{a, b, n} [255, 254, 0] ABC É [[0, 0, 0], [0, 1, 2], [0, 2, 4]] [false, true]
+frog has 4 legs and 1.50
+1 a 5 c
+null abc null Point(2, 1) 3 null
+5 Point(1, 1) Point(2, 0)
+GREEN #00f grass red
+[Label(a, BLUE, [Point(0, 0)]), Label(b, null, [])]
+Circle(2.0) 2 Point(0, 0) a shape of 12.566370614359172
+Circle(6.0) true false true
+Circle(3.0) true false
+the hole is 1
+false false
+true true
+true false
+0: 5 java.lang.Long
+1: five java.lang.String
+2: 5.5 java.lang.Double
+3: [1, two, [3]] dev.froglet.host.Host$Lent
+4: Circle(5.0) Shapes$Circle
+5: BLUE Shapes$Color
+6: Point(5, 5) Shapes$Point
+7: {five: 5} java.util.LinkedHashMap
+8: built java.lang.StringBuilder
+9: c java.lang.String
+10: null null
+made true
+made 0
+4 x
+[a!, b!]
+[3, 2, 1]
+4 9
+ran 11
+Ring(9.0, 1.0)
+heard one 2
+heard two 2
+ran 15
+null given
+no error
+TooBigException: 50 is too big 🐸
+ArithmeticException: / by zero
+IOException: java.io.IOException
+IllegalArgumentException: a circle of -1.0
+StackOverflowError: java.lang.StackOverflowError
+FLET3111: 'Shapes.none' gave null, which its declaration does not say: write @Nullable before the type, or give an Optional.
+FLET3111: 'Shapes.holes' gave null among several values, which its declaration does not say: write @Nullable before the type of the elements.
+IndexOutOfBoundsException: Index 0 out of bounds for length 0
+STOP: from the function
+INNER: a
+caught in Java
+fine
+the same error: 7
+FLET3108: Java called a function of the program from the thread 'pool-1-thread-1': it can be called only on the thread that gave it.
+TooBigException: 99 is too big 🐸
+AFTER: the first
+FLET2005: 'Tasks.divide' expects 'Int32', but received 5000000000, outside its range.
+FLET2005: 'Shapes.next' takes a char, and was given a character that Java writes with two of them.
+FLET2005: 'Shapes.next' takes a char, and was given a character that Java writes with two of them.
+FLET2005: 'Shapes.next' takes a char, a text of one character.
+FLET2005: 'Tasks.divide' expects 'Int32', but received 'String'.
+FLET2005: 'Shapes.total' expects 'Int32', but received 5000000000, outside its range.
+ClassCastException: class java.lang.Long cannot be cast to class java.lang.String (java.lang.Long and java.lang.String are in module java.base of loader 'bootstrap')
+FLET2005: 'Shapes.typeOf' was given a 'Function', which Java does not know: numbers, texts, Bool, lists, sets, maps and the types of its own modules cross.
+open true closed 0
+closed 1 1
+FLET3107: 'Door.isOpen' was given a 'Door' that holds nothing: it was disposed, or never filled.
+
+FLET3107: 'Circle.toString' was given a 'Circle' that holds nothing: it was disposed, or never filled.

@@ -1,0 +1,46 @@
+// Every type a value can have on its way, and the names a library gets without options.
+export record Rate { name: String, steps: List<Int> }
+export enum Kind { Net, Gross(Float) }
+export class PriceRules { var used: Int = 0; }
+
+export fun unique(words: List<String>, skip: Set<String>): Set<String> {
+    Set<String> out = Set<String>();
+    for (w in words) { if (!skip.contains(w)) { out.add(w); } }
+    return out;
+}
+export fun turned(all: Map<String, List<Int?>>): Map<Int, String> {
+    Map<Int, String> out = {};
+    for (key, list in all) { for (n in list) { out[n ?? -1] = key; } }
+    return out;
+}
+export fun small(whole: List<Int32>, parts: List<Float32>, bytes: List<UInt8>): List<Float32> {
+    List<Float32> out = [];
+    for (k in 0..whole.length) { out.add(parts[k]); }
+    print("in Froglet:", whole, parts, bytes);
+    return out;
+}
+export fun fold(all: List<Int>, start: Int, step: fun(Int, Int): Int): Int {
+    var sum = start;
+    for (n in all) { sum = step(sum, n); }
+    return sum;
+}
+export fun lazily(make: fun(): String?, done: fun(): Void, both: fun(String, Int): Bool): String {
+    String made = make() ?? "nothing";
+    done();
+    return "${made} ${both(made, made.length)}";
+}
+export fun kinds(all: List<Kind?>, rate: Rate?): List<Rate> {
+    print("in Froglet:", all, "${rate}");
+    if (rate == null) { return List<Rate>(); }
+    return [rate, Rate(name: "more", steps: [1, 2])];
+}
+export fun kept(all: List<PriceRules>): List<PriceRules> { all[0].used += 1; return all; }
+export fun table(): List<List<Float?>> {
+    List<Float?> row = [1.5, null];
+    return [row, List<Float?>()];
+}
+export fun maybe(n: Int?, b: Bool?, f: Float?, s: String?): Int? { return if (b == null) n else null; }
+export fun starts() { note().detach(); }
+async fun note(): Void { await sleep(1ms); print("in Froglet: later"); }
+export async fun waits(): String { await sleep(5ms); return "waited"; }
+export fun deep(n: Int): Int { return if (n == 0) 1 / n else deep(n - 1); }

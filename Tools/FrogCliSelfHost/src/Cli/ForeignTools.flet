@@ -104,19 +104,27 @@ export fun programFile(name: String): String {
 fun jdkIn(folder: String): String {
     for (inside in ["", "libexec/openjdk.jdk/Contents/Home", "Contents/Home"]) {
         String home = if (inside == "") folder else combine(folder, inside);
-        if (fileExists(combine(combine(home, "bin"), programFile("javac")))) {
+        // Homebrew's own folder has a `bin` of links, and nothing else of the JDK.
+        if (fileExists(combine(combine(home, "bin"), programFile("javac"))) && isDirectory(combine(home, "lib"))) {
             return home;
         }
     }
     return "";
 }
 
-/// The folder of this machine's JDK, or "": JAVA_HOME, the `javac` of PATH, then the newest of the folders where JDKs are
-/// installed. A program looks for its Java in the same places (fletllvm-jvm.h).
+/// Why javaHome found nothing, and what to do.
+export fun noJdk(): String {
+    String asked = environmentVariable("JAVA_HOME") ?? "";
+    return if (asked != "") "JAVA_HOME is ${asked}, which holds no JDK: correct it, or unset it."
+        else "no JDK was found in JAVA_HOME (not set), the `javac` of PATH, or the folders where they are installed. Install one (https://adoptium.net), or set JAVA_HOME to where it is.";
+}
+
+/// The folder of this machine's JDK, or "": JAVA_HOME, and nothing else when it is set; the `javac` of PATH, then the newest of the
+/// folders where JDKs are installed. A program looks for its Java in the same places (fletllvm-jvm.h).
 export fun javaHome(): String {
     String asked = environmentVariable("JAVA_HOME") ?? "";
     String home = if (asked == "") "" else jdkIn(asked);
-    if (home != "") {
+    if (asked != "") {
         return home;
     }
     Bool windows = platform.name() == "windows";
@@ -160,6 +168,12 @@ export fun javaHome(): String {
     return home;
 }
 
+/// Where the jars of Maven dependencies are kept, laid out as a Maven repository: ~/.frog/maven.
+export fun mavenFolder(): String {
+    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? ".";
+    return combine(combine(home, ".frog"), "maven");
+}
+
 /// Has `host` read the files of other languages an import names.
 export fun claimForeignFiles(host: FletHost) {
     CPlatform machine = foreignMachine();
@@ -169,4 +183,5 @@ export fun claimForeignFiles(host: FletHost) {
     host.processor = machine.processor;
     host.findJava = javaHome;
     host.findDotnet = dotnetReferences;
+    host.mavenFolder = mavenFolder();
 }

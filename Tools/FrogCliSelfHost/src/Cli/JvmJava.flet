@@ -1,0 +1,362 @@
+// The Java files and classes that a program for the JVM imports (`import Shapes.{area}` reads Shapes.java): what the readers
+// found (Tools/FletSelfHost/Foreign/JavaPlan.flet) as the back end calls it, each method itself and no glue, and the class
+// files javac makes of the project's own, which go in the jar. How the values cross is dev/froglet/rt/Java.java's.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Hosting.FletHost.{FletHost};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignClass, ForeignRecord, ForeignEnum, ForeignField, ForeignParameter, ForeignType, ForeignKind, foreignJava};
+import Foreign.JavaPath.{sourceRootOf, javaVersionOf};
+import Foreign.JavaReader.{javaPackageIn};
+import Foreign.Zip.{ZipFile, ZipEntry};
+import Llvm.Bytecode.Module.{Module, ClassDef, RecordDef, EnumDef};
+import Jvm.FullPlan.{JvmTarget, JavaMethodPlan, JavaTypePlan};
+import Jvm.FullBody.{descriptorLetters};
+import Cli.ForeignTools.{javaHome, noJdk, programFile};
+import Cli.Jar.{JarWriter};
+import Host.Files.{readAllBytes, createFolder, listDir};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, isDirectory, separator};
+include std.process as process;
+
+/// `Shapes$Point` for `Shapes$Point` and for `com/acme/Shapes$Point`; `Point` when `isInner`.
+fun simpleName(jvm: String): String {
+    var from = 0;
+    for (k in 0..jvm.length) {
+        String unit = jvm.substring(k, 1);
+        if (unit == "/" || unit == "$") {
+            from = k + 1;
+        }
+    }
+    return jvm.substring(from);
+}
+
+/// A class as Class.forName takes it.
+fun binaryName(jvm: String): String { return jvm.replace("/", "."); }
+
+/// The class a descriptor names, as Class.forName takes it: an array of one as its descriptor.
+fun classOfLetter(letter: String): String {
+    return binaryName(if (letter.startsWith("L")) letter.substring(1, letter.length - 2) else letter);
+}
+
+/// The shapes of the values of one unit (dev/froglet/rt/Java.java says what the letters mean).
+class JavaShapes {
+    var unit: ForeignUnit;
+    /// Why the last type has no shape.
+    var trouble: String = "";
+
+    init(unit: ForeignUnit) {
+        this.unit = unit;
+    }
+
+    /// The JVM's name of the Java class that the module calls `name`: its own, or an earlier module's, `java0.Shape`.
+    fun javaClass(name: String): String {
+        ForeignUnit? other = this.unit.borrows.get(name);
+        ForeignModule module = if (other == null) this.unit.module else other.module;
+        var own = name;
+        for (k in 0..name.length) {
+            if (other != null && name.substring(k, 1) == ".") {
+                own = name.substring(k + 1);
+            }
+        }
+        for (one in module.records) {
+            if (one.name == own) { return one.jvm; }
+        }
+        for (one in module.enums) {
+            if (one.name == own) { return one.jvm; }
+        }
+        for (one in module.classes) {
+            if (one.name == own) { return one.jvm; }
+        }
+        return "";
+    }
+
+    fun fails(why: String): String? {
+        this.trouble = why;
+        return null;
+    }
+
+    fun both(mark: String, first: String?, second: String?): String? {
+        return if (first == null || second == null) null else mark + first + second;
+    }
+
+    /// The shape of a value of `type`, whose type in the method is `letter`, or "" inside another.
+    fun shapeOf(type: ForeignType, letter: String, isGiven: Bool): String? {
+        Bool isArray = letter.startsWith("[");
+        return match (type.kind) {
+            ForeignKind.Bool => "Z",
+            ForeignKind.Int => match (type.name) {
+                "Int32" => "I",
+                "Int16" => "s",
+                "Int8" => "b",
+                _ => "J"
+            },
+            ForeignKind.Float => if (type.name == "Float32") "F" else "D",
+            ForeignKind.Text => if (letter == "C" || letter == "Ljava/lang/Character;" || (letter == "" && (type.written == "char" || type.written == "Character"))) "c"
+                else if (letter == "[C") "aC" else if (letter == "" || letter == "Ljava/lang/String;") "S" else "Q",
+            ForeignKind.Bytes => "aB",
+            ForeignKind.List => if (!isArray) this.collection("[", type, letter, isGiven, ["java/util/List", "java/util/ArrayList", "java/util/Collection", "java/lang/Iterable"])
+                else if (letter.length == 2) "a" + letter.substring(1)
+                else this.both("]${classOfLetter(letter.substring(1))};", this.shapeOf(type.parts[0], letter.substring(1), isGiven), ""),
+            ForeignKind.Set => this.collection("(", type, letter, isGiven, ["java/util/Set", "java/util/LinkedHashSet", "java/util/HashSet", "java/util/Collection", "java/lang/Iterable"]),
+            ForeignKind.Map => this.collection("{", type, letter, isGiven, ["java/util/Map", "java/util/LinkedHashMap", "java/util/HashMap"]),
+            ForeignKind.Option => match (letter) {
+                "Ljava/util/OptionalInt;" => "pI",
+                "Ljava/util/OptionalLong;" => "pJ",
+                "Ljava/util/OptionalDouble;" => "pD",
+                "Ljava/util/Optional;" => this.both("o", this.shapeOf(type.parts[0], "", isGiven), ""),
+                _ => this.both("?", this.shapeOf(type.parts[0], letter, isGiven), "")
+            },
+            ForeignKind.Record => "H${binaryName(this.javaClass(type.name))};",
+            ForeignKind.Enum => "H${binaryName(this.javaClass(type.name))};",
+            ForeignKind.Object => "H${binaryName(this.javaClass(type.name))};",
+            ForeignKind.Function => this.functionShape(type, letter, isGiven),
+            ForeignKind.Any => "X",
+            ForeignKind.Void => "V",
+            _ => this.fails("a ${type.written}")
+        };
+    }
+
+    /// A collection the program gives is an ArrayList, a LinkedHashSet or a LinkedHashMap: a method that takes another class of
+    /// one is refused.
+    fun collection(mark: String, type: ForeignType, letter: String, isGiven: Bool, made: List<String>): String? {
+        if (isGiven && letter != "" && !made.contains(letter.substring(1, letter.length - 2))) {
+            return this.fails("a ${classOfLetter(letter)}");
+        }
+        return this.both(mark, this.shapeOf(type.parts[0], "", isGiven), if (type.parts.length > 1) this.shapeOf(type.parts[1], "", isGiven) else "");
+    }
+
+    fun functionShape(type: ForeignType, letter: String, isGiven: Bool): String? {
+        if (letter == "" || type.parts.length > 10) {
+            return this.fails("a function inside another value");
+        }
+        var shape = "G${classOfLetter(letter)};${type.parts.length - 1}";
+        for (k in 0..type.parts.length) {
+            // What Java hands the function goes the other way.
+            String? part = this.shapeOf(type.parts[k], "", if (k == type.parts.length - 1) isGiven else !isGiven);
+            if (part == null) {
+                return null;
+            }
+            shape = shape + part;
+        }
+        return shape;
+    }
+
+    /// A function of the module, or a member of one of its classes.
+    fun methodOf(function: ForeignFunction, shown: String): JavaMethodPlan {
+        List<String> words = ["", "", "", ""];
+        var at = 0;
+        for (k in 0..function.jvm.length) {
+            String unit = function.jvm.substring(k, 1);
+            if (unit == " " && at < 3) {
+                at += 1;
+            } else {
+                words[at] = words[at] + unit;
+            }
+        }
+        JavaMethodPlan plan = JavaMethodPlan(words[0], words[1], words[2], words[3], shown);
+        Bool isField = words[3] != "" && !words[3].startsWith("(");
+        List<String> letters = if (!isField) descriptorLetters(words[3]) else if (words[0].startsWith("put")) [words[3]] else List<String>();
+        // The object of a method comes first, and is no parameter of its descriptor; one of a class is not among them at all.
+        Int extra = function.parameters.length - letters.length;
+        for (k in 0..letters.length) {
+            if (k + extra < 0) {
+                // `asNamed()`: the object the method is called on is what Java is given.
+                plan.takes.add("X");
+                continue;
+            }
+            ForeignParameter parameter = function.parameters[k + extra];
+            // A call that leaves out the arguments of `double... values` gives null, and Java an empty array.
+            Bool isMany = parameter.given == "null" && parameter.type.kind == ForeignKind.Option && parameter.type.parts[0].kind == ForeignKind.List;
+            String? shape = this.shapeOf(if (isMany) parameter.type.parts[0] else parameter.type, letters[k], true);
+            if (shape == null) {
+                plan.refused = "it takes ${this.trouble}";
+                return plan;
+            }
+            plan.takes.add(if (isMany) "*" + shape else shape);
+        }
+        String gives = if (!isField) words[3].substring(words[3].indexOf(")") + 1) else if (words[0].startsWith("put")) "V" else words[3];
+        // `new` gives the object itself, which the instance of the program keeps.
+        String? shape = if (words[0] == "special") "X" else this.shapeOf(function.result, gives, false);
+        if (shape == null) {
+            plan.refused = "it gives ${this.trouble}";
+            return plan;
+        }
+        plan.gives = shape;
+        return plan;
+    }
+}
+
+/// Tells `target` of every Java method the module can call, and of the types that cross.
+export fun planJava(module: BytecodeModule, native: Module, target: JvmTarget) {
+    for (unit in module.foreignUnits) {
+        if (unit.module.language != foreignJava) {
+            continue;
+        }
+        JavaShapes shapes = JavaShapes(unit);
+        for (function in unit.module.functions) {
+            JavaMethodPlan plan = shapes.methodOf(function, "");
+            plan.shown = "${simpleName(plan.owner)}.${plan.name}";
+            target.javaMethods[function.glue] = plan;
+        }
+        for (made in unit.module.classes) {
+            for (group in [made.makers, made.methods, made.statics, made.readers, made.writers]) {
+                for (function in group) {
+                    if (function.glue != "") {
+                        target.javaMethods[function.glue] = shapes.methodOf(function, if (made.makers.contains(function)) made.name else "${made.name}.${function.name}");
+                    }
+                }
+            }
+            if (made.disposal != "") {
+                target.javaMethods[made.disposal] = JavaMethodPlan("close", "", "", "", "${made.name}.dispose");
+            }
+        }
+        for (k in 0..unit.classNames.length) {
+            for (place in 0..native.classes.length) {
+                if (native.classes[place].id == unit.classIds[k]) {
+                    target.javaTypes.add(JavaTypePlan("class", binaryName(shapes.javaClass(unit.classNames[k])), place, ""));
+                }
+            }
+        }
+        for (k in 0..unit.enumNames.length) {
+            for (place in 0..native.enums.length) {
+                if (native.enums[place].id == unit.enumIds[k] && shapes.javaClass(unit.enumNames[k]) != "") {
+                    target.javaTypes.add(JavaTypePlan("enum", binaryName(shapes.javaClass(unit.enumNames[k])), place, ""));
+                }
+            }
+        }
+        for (k in 0..unit.recordNames.length) {
+            for (place in 0..native.records.length) {
+                if (native.records[place].id == unit.recordIds[k]) {
+                    target.javaTypes.add(JavaTypePlan("record", binaryName(shapes.javaClass(unit.recordNames[k])), place, recordFields(unit, shapes, unit.recordNames[k])));
+                }
+            }
+        }
+        for (file in unit.module.files) {
+            String name = getFileName(file);
+            if (name.endsWith(".java")) {
+                target.reserved.add(name.substring(0, name.length - 5));
+            }
+        }
+    }
+    target.javaMethods["flet_foreign_dispose"] = JavaMethodPlan("dispose", "", "", "", "");
+}
+
+/// The fields of a record, a line for each: its name in Java and its shape.
+fun recordFields(unit: ForeignUnit, shapes: JavaShapes, name: String): String {
+    ForeignUnit? other = unit.borrows.get(name);
+    if (other != null) {
+        // As its own module has it.
+        for (one in other.module.records) {
+            if (name.endsWith("." + one.name)) {
+                return recordFields(other, JavaShapes(other), one.name);
+            }
+        }
+        return "";
+    }
+    List<String> lines = [];
+    for (record in unit.module.records) {
+        if (record.name != name) {
+            continue;
+        }
+        for (field in record.fields) {
+            // A name that Froglet keeps for itself has a `_` there.
+            lines.add("${if (field.name.endsWith("_")) field.name.substring(0, field.name.length - 1) else field.name} ${shapes.shapeOf(field.type, "", true) ?? "X"}");
+        }
+    }
+    return lines.join("\n");
+}
+
+/// Whether the program has Java files of its own, or Java libraries.
+export fun hasJavaFiles(module: BytecodeModule): Bool {
+    for (unit in module.foreignUnits) {
+        if (unit.module.language == foreignJava) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Compiles the project's Java files with the machine's JDK and adds their classes to the jar, with those of the Java libraries
+/// the program depends on. Nothing is done, and no JDK is needed, when the program has no Java file.
+export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, folder: String) {
+    List<String> sources = [];
+    List<String> roots = [];
+    List<String> jars = [];
+    for (unit in module.foreignUnits) {
+        if (unit.module.language != foreignJava) {
+            continue;
+        }
+        for (file in unit.module.files) {
+            if (file.endsWith(".java") && !sources.contains(file)) {
+                sources.add(file);
+                String root = sourceRootOf(getDirectoryName(file) ?? "", javaPackageIn(file));
+                if (root != "" && !roots.contains(root)) {
+                    roots.add(root);
+                }
+            }
+        }
+        for (need in unit.needs) {
+            // `jar <SHA-256> <path>`
+            if (need.startsWith("jar ") && !jars.contains(need.substring(69))) {
+                jars.add(need.substring(69));
+            }
+        }
+    }
+    if (sources.length > 0) {
+        String home = javaHome();
+        if (home == "") {
+            throw Error("FLET1392", "${sources[0]} is Java: building this program takes a JDK, and ${noJdk()}");
+        }
+        createFolder(folder);
+        String between = if (separator() == "\\") ";" else ":";
+        List<String> words = if (javaVersionOf(home) < 9) ["-source", "8", "-target", "8"] else ["--release", str(release)];
+        for (word in ["-Xlint:-options", "-g:source,lines", "-encoding", "UTF-8", "-d", folder, "-sourcepath", roots.join(between), "-classpath", jars.join(between)]) {
+            words.add(word);
+        }
+        for (source in sources) {
+            words.add(source);
+        }
+        if (process.run(combine(combine(home, "bin"), programFile("javac")), words) != 0) {
+            throw Error("FLET1390", "javac refuses the project's Java files: its messages are above.");
+        }
+        addFolder(jar, folder, "");
+    }
+    for (path in jars) {
+        List<UInt8>? bytes = readAllBytes(path);
+        ZipFile? library = if (bytes == null) null else ZipFile(bytes);
+        if (library == null || !library.isArchive()) {
+            throw Error("FLET1390", "the Java library ${path} cannot be read: run 'frog install'.");
+        }
+        List<ZipEntry> entries = [];
+        library.entriesEnding("", fun(entry: ZipEntry): Void { entries.add(entry); });
+        for (entry in entries) {
+            // Its manifest and its signatures say something of that jar only.
+            if (entry.name.endsWith("/") || entry.name.startsWith("META-INF/MANIFEST") || entry.name.endsWith(".SF") || entry.name.endsWith(".RSA") || entry.name.endsWith(".DSA")) {
+                continue;
+            }
+            List<UInt8>? data = library.read(entry);
+            if (data != null) {
+                jar.bytes(entry.name, data);
+            }
+        }
+    }
+}
+
+fun addFolder(jar: JarWriter, folder: String, inside: String) {
+    List<String> none = [];
+    List<String> names = [];
+    for (path in listDir(folder) ?? none) {
+        names.add(getFileName(path));
+    }
+    names.sort();
+    for (name in names) {
+        String path = combine(folder, name);
+        if (isDirectory(path)) {
+            addFolder(jar, path, "${inside}${name}/");
+            continue;
+        }
+        List<UInt8>? bytes = readAllBytes(path);
+        if (bytes != null && name.endsWith(".class")) {
+            jar.bytes(inside + name, bytes);
+        }
+    }
+}

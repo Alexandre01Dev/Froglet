@@ -114,8 +114,9 @@ export class TypeTable {
     var classTypes: List<Int> = [];
     var recordTypes: List<Int> = [];
     var enumTypes: List<Int> = [];
-    /// The JVM class of each interface's, class's, record's and enum's values.
+    /// Per class: the one it extends, or -1, and the interfaces it implements, whichever way.
     var bases: List<Int> = [];
+    var interfaces: List<List<Int>> = [];
 
     init(module: Module, classNames: List<String>, recordNames: List<String>, enumNames: List<String>) {
         this.add("Any", TypeKind.Any, Rep.Any, "");
@@ -130,6 +131,15 @@ export class TypeTable {
             ClassDef c = module.classes[k];
             this.bases.add(c.baseClassId);
             this.classTypes.add(this.own(c.name, "class ${k}", TypeKind.Object, k, classNames[k]));
+        }
+        for (c in module.classes) {
+            List<Int> implemented = [];
+            for (k in 0..module.classes.length) {
+                if (module.classes[k].isInterface && c.assignableNames.contains(module.classes[k].name)) {
+                    implemented.add(k);
+                }
+            }
+            this.interfaces.add(implemented);
         }
         for (k in 0..module.records.length) {
             RecordDef r = module.records[k];
@@ -215,6 +225,14 @@ export class TypeTable {
         if (text.startsWith("(") && text.endsWith(")")) {
             return this.named(text.substring(1, text.length - 2));
         }
+        if (text.startsWith(keyStart())) {
+            // The key says which record it is: the name after it can be the one another module gives it.
+            Int end = text.indexOf(keyEnd());
+            Int? keyed = this.byName.get(if (end < 0) text else text.substring(0, end));
+            if (keyed != null) {
+                return keyed as Int;
+            }
+        }
         Int own = this.ownTypes.get(text) ?? (this.ownTypes.get(shownTypeName(text)) ?? -1);
         if (own >= 0) {
             return if (own == 0) this.anyType() else own;
@@ -254,6 +272,8 @@ export class TypeTable {
             "Length" => "Length",
             "LengthUnit" => "LengthUnit",
             "Result" => "Result",
+            "Worker" => "FWorker",
+            "WorkerChannel" => "FChannel",
             _ => ""
         };
         if (runtime.length > 0) {
@@ -361,6 +381,11 @@ export class TypeTable {
             at = this.bases[at];
         }
         return false;
+    }
+
+    /// Whether an instance of class `k` is one of `type`, a class or an interface.
+    fun isInstance(k: Int, type: Int): Bool {
+        return this.isSubclass(k, type) || this.interfaces[k].contains(type);
     }
 
     /// The type of a value that is of one of the two: -1 stands for no value yet.

@@ -17,7 +17,8 @@
 //   any other; C# compares two readings of the folder's manifest, one without the `?`, and refuses the package.
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectForbids, FletForbid, FletForbidKind};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
-import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletLockedJar, FletPathDependencies};
+import Cli.Maven.{MavenOutcome, installMaven};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletLockedForeign, foreignKey};
 import Cli.PackageInstall.{ForeignInstall};
@@ -135,6 +136,8 @@ export class Installer {
     var remote: Bool = false;
     /// How the packages of other languages are installed; null: they stay as frog.lock has them.
     var foreign: ForeignInstall? = null;
+    /// Whether the jars of Maven libraries are fetched too: only `frog install` does, never a command that compiles.
+    var installsJars: Bool = false;
     var outcome: InstallOutcome;
 
     init(manifest: FletProjectManifest, projectDirectory: String, allowed: List<String>, frozen: Bool) {
@@ -190,6 +193,13 @@ export class Installer {
             for (note in foreign.notes) {
                 this.outcome.notices.add(note);
             }
+        }
+        if (this.installsJars) {
+            MavenOutcome maven = installMaven(this.manifest, current);
+            if (maven.error != null) {
+                return this.outcome.refuse(maven.error as String);
+            }
+            target.jars = maven.jars;
         }
         String text = target.toText();
         // Compared with the lock as it would be written, as in C#: a lock written by hand in another layout is current.
@@ -340,6 +350,7 @@ export class Installer {
         if (current != null) {
             target.foreign = current.foreign;
             target.foreignRequires = current.foreignRequires;
+            target.jars = current.jars;
         }
         List<FletLockedLibrary> locked = [];
         for (name in this.order) {
@@ -514,6 +525,18 @@ export class Installer {
                 lines.add("- ${package.key()}");
             }
         }
+        for (jar in after.jars) {
+            FletLockedJar? known = if (before == null) null else before.jar(jar.name);
+            if (known == null || known.version != jar.version) {
+                lines.add(if (known == null) "+ maven:${jar.name} ${jar.version}" else "~ maven:${jar.name} ${known.version} → ${jar.version}");
+            }
+        }
+        List<FletLockedJar> noJars = [];
+        for (jar in if (before == null) noJars else before.jars) {
+            if (after.jar(jar.name) == null) {
+                lines.add("- maven:${jar.name} ${jar.version}");
+            }
+        }
         return lines;
     }
 
@@ -613,12 +636,15 @@ export fun runInstall(args: CliArguments, root: String): Int {
     }
     Installer installer = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen"));
     installer.foreign = ForeignInstall(args);
+    installer.installsJars = true;
     InstallOutcome outcome = installer.run();
     if (outcome.error != null) {
-        printRefusal(outcome.title, outcome.error as String, outcome.hint);
+        if (outcome.error != "") {
+            printRefusal(outcome.title, outcome.error as String, outcome.hint);
+        }
         return 1;
     }
-    Int total = outcome.lock.packages.length + outcome.lock.foreign.length;
+    Int total = outcome.lock.packages.length + outcome.lock.foreign.length + outcome.lock.jars.length;
     print(if (outcome.changes.length == 0) "Already up to date" else "Installed");
     for (change in outcome.changes) {
         print("  ${change}");

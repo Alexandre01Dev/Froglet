@@ -3,19 +3,22 @@
 // operations the JVM has no instruction for are Java, compiled beforehand (Tools/FletJvm/runtime, RuntimeClasses.flet).
 //
 // What it cannot compile is refused with its place (Plan.refusal): no class is written then.
-import Llvm.Bytecode.Module.{Module, ClassDef};
+import Llvm.Bytecode.Module.{Module, ClassDef, EnumDef};
 import Jvm.Code.{Code};
 import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accStatic, accFinal, accSuper, accSynthetic};
-import Jvm.Asm.{invokeStatic, invokeSpecial, newObject};
+import Jvm.Asm.{invokeStatic, invokeSpecial, newObject, getStatic, putStatic, ldcString, objectType};
+import Jvm.FullTypes.{TypeTable, TypeKind, FullType};
 import Jvm.FullFlow.{Flow, Body};
-import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan};
-import Jvm.FullBody.{BodyWriter, rt, cellLetter};
+import Jvm.FullPlan.{Plan, JvmTarget, JavaTypePlan, FunctionPlan};
+import Jvm.FullBody.{BodyWriter, rt, cellLetter, pushInt, ldcClass};
 import Jvm.FullClasses.{classWriter, interfaceWriter, recordWriter, enumWriter, closureWriter, objectClassWriter};
 include Jvm.FullOps as op;
 
 /// The name of the method that runs the top-level code, and of the one that makes sure it ran (a library's).
 export const startMethod = "\$start";
 export const readyMethod = "\$ready";
+const failedField = "\$failed";
+const javaMethod = "\$java";
 
 export class FullEmitter {
     var plan: Plan;
@@ -71,7 +74,11 @@ export class FullEmitter {
     /// The globals a closure or a reference shares have their cell before any code runs.
     fun cellsOfGlobals(main: ClassWriter) {
         Code c = Code(0);
-        var hasCells = false;
+        var hasCells = this.plan.target.javaTypes.length > 0;
+        if (hasCells) {
+            this.declareJava(main);
+            invokeStatic(c, main.pool, main.name, javaMethod, "()V");
+        }
         for (g in 0..this.plan.globalNames.length) {
             if (this.plan.flow.isGlobalCell[g]) {
                 hasCells = true;
@@ -85,16 +92,93 @@ export class FullEmitter {
         }
         Bool isLibrary = this.plan.target.hidden != "";
         if (isLibrary) {
-            // The library's top-level code runs once, before the first of its functions.
-            invokeStatic(c, main.pool, main.name, startMethod, "()V");
-            Code ready = Code(0);
-            ready.op(op.vreturn, 0);
-            main.addMethod(accStatic(), readyMethod, "()V", ready);
+            this.startLibrary(main, c);
         }
         if (hasCells || isLibrary) {
             c.op(op.vreturn, 0);
             main.addMethod(accStatic(), "<clinit>", "()V", c);
         }
+    }
+
+    /// Tells the runtime which classes of the program stand for the Java ones it imports, before any code runs.
+    fun declareJava(main: ClassWriter) {
+        Code c = Code(0);
+        for (type in this.plan.target.javaTypes) {
+            ldcString(c, main.pool, type.java);
+            if (type.kind == "enum") {
+                String name = this.plan.enumNames[type.place];
+                Int count = this.plan.module.enums[type.place].variants.length;
+                pushInt(c, main.pool, count);
+                c.op(op.anewarray, 0);
+                c.u2(main.pool.classRef("java/lang/Object"));
+                for (v in 0..count) {
+                    c.op(op.dup, 1);
+                    pushInt(c, main.pool, v);
+                    getStatic(c, main.pool, name, this.plan.variantField(type.place, v), "L${name};", 1);
+                    c.op(op.aastore, -3);
+                }
+                invokeStatic(c, main.pool, rt("Java"), "enumOf", "(Ljava/lang/String;[Ljava/lang/Object;)V");
+            } else if (type.kind == "record") {
+                ldcClass(c, main.pool, this.plan.recordNames[type.place]);
+                ldcString(c, main.pool, type.fields);
+                invokeStatic(c, main.pool, rt("Java"), "recordOf", "(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V");
+            } else {
+                ldcClass(c, main.pool, this.plan.classNames[type.place]);
+                invokeStatic(c, main.pool, rt("Java"), "classOf", "(Ljava/lang/String;Ljava/lang/Class;)V");
+            }
+        }
+        c.op(op.vreturn, 0);
+        main.addMethod(accStatic() + accSynthetic(), javaMethod, "()V", c);
+    }
+
+    /// The library's top-level code runs once, before the first of its functions. A failure there is kept, for each call of the
+    /// library to give: the JVM would say only that a class could not be initialised.
+    fun startLibrary(main: ClassWriter, c: Code) {
+        List<Int> none = [];
+        Int failure = objectType(main.pool, "java/lang/Throwable");
+        main.addField(accStatic(), failedField, "Ljava/lang/Throwable;");
+        Int past = c.newLabel();
+        Int handler = c.newLabel();
+        c.tryStart.add(c.offset());
+        invokeStatic(c, main.pool, main.name, startMethod, "()V");
+        c.tryEnd.add(c.offset());
+        c.tryHandler.add(handler);
+        c.tryType.add(main.pool.classRef("java/lang/Throwable"));
+        c.jump(op.goTo, past, 0);
+        c.bind(handler);
+        c.frame(none, [failure]);
+        putStatic(c, main.pool, main.name, failedField, "Ljava/lang/Throwable;", 1);
+        c.bind(past);
+        c.frame(none, none);
+        Code ready = Code(0);
+        Int isStarted = ready.newLabel();
+        getStatic(ready, main.pool, main.name, failedField, "Ljava/lang/Throwable;", 1);
+        ready.jump(op.ifnull, isStarted, -1);
+        getStatic(ready, main.pool, main.name, failedField, "Ljava/lang/Throwable;", 1);
+        invokeStatic(ready, main.pool, rt("Bridge"), "unstarted", "(Ljava/lang/Throwable;)Ljava/lang/RuntimeException;");
+        ready.op(op.athrow, -1);
+        ready.bind(isStarted);
+        ready.frame(none, none);
+        ready.op(op.vreturn, 0);
+        main.addMethod(accPublic() + accStatic() + accSynthetic(), readyMethod, "()V", ready);
+    }
+
+    /// The class of an exported type of the program.
+    fun typeClass(name: String): ClassWriter {
+        FullType type = this.plan.types.of(this.plan.types.named(name));
+        for (w in this.classes) {
+            if (w.name == type.jvmClass) {
+                return w;
+            }
+        }
+        this.isWritten.add(type.jvmClass);
+        ClassWriter made = match (type.kind) {
+            TypeKind.Record => recordWriter(this.plan, type.place),
+            TypeKind.Enum => enumWriter(this.plan, type.place),
+            _ => classWriter(this.plan, type.place)
+        };
+        this.classes.add(made);
+        return made;
     }
 
     /// `main(String[])`, and the `run()` it hands to the runtime: the top-level code, then the entry function when one is named.
@@ -118,8 +202,13 @@ export class FullEmitter {
         Code run = Code(1);
         invokeStatic(run, w.pool, w.name, startMethod, "()V");
         if (entry >= 0) {
+            // An Int it gives is the program's status.
             FunctionPlan function = plan.functions[entry];
             invokeStatic(run, w.pool, function.owner, function.name, function.descriptor);
+            if (function.descriptor.endsWith(")J") || function.descriptor.endsWith(";")) {
+                String given = if (function.descriptor.endsWith("J")) "J" else "Ljava/lang/Object;";
+                invokeStatic(run, w.pool, rt("Program"), "end", "(${given})V");
+            }
         }
         run.op(op.vreturn, 0);
         w.addMethod(accPublic(), "run", "()V", run);

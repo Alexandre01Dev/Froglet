@@ -3,7 +3,7 @@ package dev.froglet.rt;
 import java.util.Arrays;
 
 /** A SortedSet, or a SortedMap: its keys in order, numbers or Strings, never both. */
-public final class FSorted implements Named, Shown, Indexed, Keyed {
+public final class FSorted extends Value implements Indexed, Keyed {
     private final boolean isMap;
     private Object[] keys = new Object[8];
     private Object[] values;
@@ -16,7 +16,7 @@ public final class FSorted implements Named, Shown, Indexed, Keyed {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return isMap ? "SortedMap" : "SortedSet";
     }
 
@@ -86,7 +86,7 @@ public final class FSorted implements Named, Shown, Indexed, Keyed {
     }
 
     private RuntimeException unordered(Object key) {
-        return Rt.fail("FLET2508", "A " + typeName() + " orders numbers or Strings, one kind per collection, and cannot hold '"
+        return Rt.fail("FLET2508", "A " + $typeName() + " orders numbers or Strings, one kind per collection, and cannot hold '"
             + Rt.typeName(key) + "' " + Text.str(key) + " here.");
     }
 
@@ -143,7 +143,7 @@ public final class FSorted implements Named, Shown, Indexed, Keyed {
 
     private void needed(String member) {
         if (size == 0) {
-            throw Rt.fail("FLET2507", member + " requires a non-empty " + typeName() + ".");
+            throw Rt.fail("FLET2507", member + " requires a non-empty " + $typeName() + ".");
         }
     }
 
@@ -181,7 +181,7 @@ public final class FSorted implements Named, Shown, Indexed, Keyed {
     /** The keys from {@code low} to before {@code high}. */
     public FVector range(Object low, Object high) {
         if (!Order.isKey(low) || !Order.isKey(high) || !Order.sameKind(low, high) || !takes(low)) {
-            throw Rt.fail("FLET2508", "A " + typeName() + " range needs two bounds of its own key kind, all numbers or all Strings.");
+            throw Rt.fail("FLET2508", "A " + $typeName() + " range needs two bounds of its own key kind, all numbers or all Strings.");
         }
         if (size == 0 || Order.order(low, high) >= 0) {
             return FVector.EMPTY;
@@ -219,17 +219,17 @@ public final class FSorted implements Named, Shown, Indexed, Keyed {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
-        return typeName() + "{...}";
+    protected String $cycle() {
+        return $typeName() + "{...}";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         if (isMap) {
             to.entries("SortedMap{", keys, values, size, "}", depth);
         } else {

@@ -1,0 +1,7 @@
+// A function of a C library: the classes of a jar cannot call it, and the build says where it is called.
+extern "m" fun cbrt(x: Float): Float
+
+fun root(x: Float): Float {
+    return cbrt(x);
+}
+print(root(27.0));

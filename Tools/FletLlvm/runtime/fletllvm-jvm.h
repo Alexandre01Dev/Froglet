@@ -14,10 +14,11 @@
  *   T  String      Q  a CharSequence, read by its toString    X  char[], a text    Y  byte[], a list of bytes
  *   K  a class, by its name
  *   aI aJ aD...    an array of a primitive      [n;e  an array of the class n, whose elements are e
- *   Lke Ske Mkkv   a List, a Set, a Map of the kind k (a array, l linked, h hashed, t sorted, c concurrent)
+ *   Lke Uke Mkkv   a List, a Set, a Map of the kind k (a array, l linked, h hashed, t sorted, c concurrent)
  *   Oe  an Optional     oI oJ oD  OptionalInt, OptionalLong, OptionalDouble
- *   ?e  the same as e, or null
- *   Rn; En; Hn;    the record, the enum, the held object of the row n of the unit's types
+ *   ?e  the same as e, or null        *e  the same as e, an empty one for null: the last arguments of a method with `...`
+ *   !e  the same as e, and never null, where A would be
+ *   Rn; En; Hn;    the record, the enum, the object (of a class or an interface) of the row n of the unit's types
  *   Gn;            a function of the program, as the interface of the row n
  *   A              any object      Nn;  any object that is of the class of the row n */
 #ifndef FLETLLVM_JVM_H
@@ -194,13 +195,13 @@ typedef struct FletJavaPart {
 } FletJavaPart;
 
 typedef struct FletJavaType {
-    char kind;                  /* R record, E enum, H held object, G function, C a class that is only named */
+    char kind;                  /* R record, E enum, H class, I interface, G function, C a class that is only named */
     const char *name;           /* as the JVM names it */
-    const int32_t *number;      /* where the number the program gives it is */
+    const int32_t *number;      /* where the number the program gives it is: an interface's is that of the class of its objects */
     const char *descriptor;     /* of a record's constructor */
     FletJavaPart *parts;
     int32_t count;
-    int32_t base;               /* the row of the class its class extends here, or -1 */
+    const int32_t *above;       /* the rows of the classes and interfaces that every instance of it is of, up to -1 */
     const struct FletJavaUnit *unit;    /* of a function */
     void *found;                /* the class, once looked for: a global reference */
     void *made;                 /* a record's constructor */
@@ -208,7 +209,7 @@ typedef struct FletJavaType {
 
 typedef struct FletJavaFunction {
     const char *name;           /* `Geometry.area`, for a message */
-    char how;                   /* s static, v virtual, n constructor, c close, g p a static field read and written, r w an instance's */
+    char how;                   /* s static, v virtual, n constructor, c close, e equals, g p a static field read and written, r w an instance's */
     int32_t owner;              /* the row of its class */
     const char *member;
     const char *descriptor;
@@ -325,7 +326,7 @@ static bool flet_java_exists(const char *path) {
 
 /* What was looked at, for the message of a program that finds no Java. */
 typedef struct FletJavaSearch {
-    char *home;                 /* the best one so far, and its library */
+    char *home;                 /* the best one until now, and its library */
     char *library;
     int32_t version;
     FletJavaText seen;
@@ -350,8 +351,9 @@ static int32_t flet_java_version(const char *home) {
     return version;
 }
 
-/* Looks for a Java in `folder`, and keeps it when it is new enough and better than the one found. */
-static void flet_java_look(FletJavaSearch *search, const char *folder) {
+/* Looks for a Java in `folder`, and keeps it when it is new enough and better than the one found. False when there is none. */
+static bool flet_java_look(FletJavaSearch *search, const char *folder) {
+    bool found = false;
     for (int k = 0; flet_java_inside[k] != NULL; k++) {
         char *home = flet_java_joined("%s%s", folder, flet_java_inside[k]);
         for (int n = 0; home != NULL && flet_java_libraries[n] != NULL; n++) {
@@ -360,6 +362,7 @@ static void flet_java_look(FletJavaSearch *search, const char *folder) {
                 free(library);
                 continue;
             }
+            found = true;
             int32_t version = flet_java_version(home);
             if (version != 0 && version < flet_java_program.needs) {
                 char number[16];
@@ -372,7 +375,7 @@ static void flet_java_look(FletJavaSearch *search, const char *folder) {
                 search->home = home;
                 search->library = library;
                 search->version = version;
-                return;
+                return true;
             } else {
                 free(library);
             }
@@ -380,6 +383,7 @@ static void flet_java_look(FletJavaSearch *search, const char *folder) {
         }
         free(home);
     }
+    return found;
 }
 
 /* Every folder that `pattern` stands for, whose last name may end with `*`. */
@@ -613,8 +617,18 @@ static void *flet_java_start(void *nothing) {
     (void)nothing;
     FletJavaSearch search = { NULL, NULL, 0, { NULL, 0, 0 } };
     const char *asked = getenv("JAVA_HOME");
-    if (asked != NULL && *asked != '\0')
-        flet_java_look(&search, asked);
+    char needed[16];
+    snprintf(needed, sizeof needed, "%d", (int)flet_java_program.needs);
+    if (asked != NULL && *asked != '\0') {
+        /* Another Java than the one that is asked for would hide the mistake. */
+        if (!flet_java_look(&search, asked))
+            flet_java.trouble = flet_java_joined("this program calls Java, and JAVA_HOME is %s, which holds none: correct it, or unset it.%s", asked, "");
+        else if (search.home == NULL)
+            flet_java.trouble = flet_java_joined("this program calls Java %s or later, and JAVA_HOME is an older one:%s. `--java-release` builds a program that "
+                "runs on it.", needed, search.seen.text);
+        if (flet_java.trouble != NULL)
+            return NULL;
+    }
     if (search.home == NULL && flet_java_program.home != NULL)
         flet_java_look(&search, flet_java_program.home);
     if (search.home == NULL)
@@ -623,11 +637,8 @@ static void *flet_java_start(void *nothing) {
         flet_java_look_all(&search, flet_java_places[k]);
     if (search.home == NULL) {
         FletJavaText why = { NULL, 0, 0 };
-        char needed[16];
-        snprintf(needed, sizeof needed, "%d", (int)flet_java_program.needs);
         flet_java_say(&why, "this program calls Java, and finds no Java %s or later on this machine. It looked at", needed, NULL);
-        flet_java_say(&why, asked != NULL && *asked != '\0' ? " JAVA_HOME (%s)," : " JAVA_HOME (not set),", asked, NULL);
-        flet_java_say(&why, " the `java` of PATH, and", NULL, NULL);
+        flet_java_say(&why, " JAVA_HOME (not set), the `java` of PATH, and", NULL, NULL);
         for (int k = 0; flet_java_places[k] != NULL; k++)
             flet_java_say(&why, k == 0 ? " %s" : ", %s", flet_java_places[k], NULL);
         flet_java_say(&why, ". Install a Java, or set JAVA_HOME to where it is.%s", search.seen.text == NULL ? "" : search.seen.text, NULL);
@@ -715,6 +726,7 @@ static pthread_mutex_t flet_java_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_key_t flet_java_key;
 static void flet_java_leave(void *machine) {
     FletJavaMachine of = (FletJavaMachine)machine;
+    flet_java_env = NULL;
     ((int32_t (*)(FletJavaMachine))(*of)[5])(of);
 }
 static void flet_java_prepare(void) {
@@ -903,9 +915,9 @@ static int32_t flet_java_row(const char **code) {
 static void flet_java_skip(const char **code) {
     char c = *(*code)++;
     switch (c) {
-    case '?': case 'O': flet_java_skip(code); break;
+    case '?': case '!': case '*': case 'O': flet_java_skip(code); break;
     case 'a': case 'o': (*code)++; break;
-    case 'L': case 'S': (*code)++; flet_java_skip(code); break;
+    case 'L': case 'U': (*code)++; flet_java_skip(code); break;
     case 'M': (*code)++; flet_java_skip(code); flet_java_skip(code); break;
     case '[': flet_java_row(code); flet_java_skip(code); break;
     case 'R': case 'E': case 'H': case 'G': case 'N': flet_java_row(code); break;
@@ -964,6 +976,13 @@ static void flet_java_get_array(FletJavaEnv env, char primitive, void *array, in
 
 /* ── Classes ── */
 
+static void flet_java_release(void *held);
+/* An object that an Any holds, whose class the program does not know: Java answers for it. */
+static void flet_java_open_text(FletCall *call, void *held, FletValue *to);
+static bool flet_java_open_equals(FletCall *call, void *held, void *other);
+static int64_t flet_java_open_hash(FletCall *call, void *held);
+static const FletOpen flet_java_open = { "Java", flet_java_release, flet_java_open_text, flet_java_open_equals, flet_java_open_hash };
+
 /* The class of a row, looked for once. */
 static void *flet_java_class(FletCall *call, FletJavaEnv env, FletJavaType *type) {
     void *found = __atomic_load_n(&type->found, __ATOMIC_ACQUIRE);
@@ -989,6 +1008,18 @@ static void *flet_java_method(FletCall *call, FletJavaEnv env, void **known, voi
         return NULL;
     __atomic_store_n(known, id, __ATOMIC_RELEASE);
     return id;
+}
+
+/* The object that an instance of the program holds, for the row `type`: a global reference, or NULL. */
+static void *flet_java_held(FletCall *call, const FletJavaType *type, const FletValue *value) {
+    if (type->kind == 'H')
+        return flet_to_held(call, value, *type->number);
+    /* An instance of any class that has the interface, the program's own ones too. */
+    void *held = flet_open_address(call, value, &flet_java_open);
+    if (held == NULL)
+        flet_java_fail(call, "FLET3107", "expects an object that Java made, and was given a '%s' that holds none: it was disposed, or its class is the program's own.",
+            flet_type_name(call, value), NULL);
+    return held;
 }
 
 /* A constant of an enum: a global reference, read once. */
@@ -1021,12 +1052,6 @@ static void *flet_java_host_object(FletCall *call, FletJavaEnv env, int method, 
     void *made = JNI(CallStaticObjectMethodA, flet_java.host, flet_java.methods[method], given);
     return flet_java_thrown(call, env) ? NULL : made;
 }
-
-/* An object that an Any holds, whose class the program does not know: Java answers for it. */
-static void flet_java_open_text(FletCall *call, void *held, FletValue *to);
-static bool flet_java_open_equals(FletCall *call, void *held, void *other);
-static int64_t flet_java_open_hash(FletCall *call, void *held);
-static const FletOpen flet_java_open = { "Java", flet_java_release, flet_java_open_text, flet_java_open_equals, flet_java_open_hash };
 
 /* ── From the program to Java ── */
 
@@ -1188,15 +1213,16 @@ static void *flet_java_take_any(FletCall *call, FletJavaEnv env, const FletValue
     case FLET_IS_REAL: return flet_java_box(call, env, 'd', value);
     case FLET_IS_TEXT: return flet_java_take_text(call, env, value);
     case FLET_IS_LIST: code = "LaA"; return flet_java_take(call, env, &none, &code, value);
-    case FLET_IS_SET: code = "ShA"; return flet_java_take(call, env, &none, &code, value);
+    case FLET_IS_SET: code = "UhA"; return flet_java_take(call, env, &none, &code, value);
     case FLET_IS_MAP: code = "MhAA"; return flet_java_take(call, env, &none, &code, value);
     case FLET_IS_RECORD: case FLET_IS_ENUM: {
         int32_t number = flet_number(call, value);
+        bool is_record = flet_kind(value) == FLET_IS_RECORD;
         for (const FletJavaUnit *const *unit = flet_java_program.units; *unit != NULL; unit++) {
             for (int32_t k = 0; k < (*unit)->count; k++) {
                 FletJavaType *type = &(*unit)->types[k];
-                if ((type->kind == 'R' || type->kind == 'E') && type->number != NULL && *type->number == number) {
-                    if (type->kind == 'R')
+                if (type->kind == (is_record ? 'R' : 'E') && *type->number == number) {
+                    if (is_record)
                         return flet_java_take_record(call, env, *unit, type, value);
                     int32_t variant = flet_is_variant(call, value, number);
                     void *constant = variant < 0 ? NULL : flet_java_constant(call, env, type, variant);
@@ -1229,6 +1255,12 @@ static void *flet_java_take(FletCall *call, FletJavaEnv env, const FletJavaUnit 
         if (flet_is_null(value))
             return NULL;
         c = *(*code)++;
+    } else if (c == '*') {
+        FletValue empty;
+        flet_give_list(call, &empty, NULL, 0);
+        void *made = flet_java_take(call, env, unit, code, flet_is_null(value) ? &empty : value);
+        flet_drop(&empty);
+        return made;
     } else if (flet_is_null(value) && c != 'A' && c != 'O' && c != 'o') {
         flet_java_fail(call, "FLET2005", "was given null where Java's declaration allows none.", NULL, NULL);
         return NULL;
@@ -1255,11 +1287,11 @@ static void *flet_java_take(FletCall *call, FletJavaEnv env, const FletJavaUnit 
         void *of = flet_java_class(call, env, &unit->types[flet_java_row(code)]);
         return of == NULL ? NULL : flet_java_take_items(call, env, unit, *code, value, of);
     }
-    case 'L': case 'S': {
+    case 'L': case 'U': {
         given[0].c = (uint8_t)*(*code)++;
-        FletValue items = c == 'S' ? flet_set_items(call, value) : *value;
+        FletValue items = c == 'U' ? flet_set_items(call, value) : *value;
         given[1].l = flet_java_take_items(call, env, unit, *code, &items, flet_java.object);
-        if (c == 'S')
+        if (c == 'U')
             flet_drop(&items);
         return flet_failed(call) ? NULL : flet_java_host_object(call, env, c == 'L' ? FLET_JAVA_HOST_LIST : FLET_JAVA_HOST_SET, given);
     }
@@ -1287,8 +1319,12 @@ static void *flet_java_take(FletCall *call, FletJavaEnv env, const FletJavaUnit 
         return constant == NULL ? NULL : JNI(NewLocalRef, constant);
     }
     case 'H': {
-        void *held = flet_to_held(call, value, *unit->types[flet_java_row(code)].number);
-        return held == NULL ? NULL : JNI(NewLocalRef, held);
+        FletJavaType *type = &unit->types[flet_java_row(code)];
+        void *held = flet_java_held(call, type, value);
+        void *of = held == NULL ? NULL : flet_java_class(call, env, type);
+        if (of != NULL && !JNI(IsInstanceOf, held, of))
+            flet_java_fail(call, "FLET2005", "expects a `%s`, and was given another object of Java, a '%s'.", type->name, flet_type_name(call, value));
+        return held == NULL || flet_failed(call) ? NULL : JNI(NewLocalRef, held);
     }
     case 'G': {
         FletJavaType *type = &unit->types[flet_java_row(code)];
@@ -1369,6 +1405,8 @@ static FletValue *flet_java_give_items(FletCall *call, FletJavaEnv env, const Fl
             continue;
         const char *at = second != NULL && k % 2 == 1 ? second : first;
         void *one = JNI(GetObjectArrayElement, array, k);
+        if (one == NULL && strchr("?A", *at) == NULL)
+            flet_java_fail(call, "FLET3111", "gave null among several values, which its declaration does not say: write @Nullable before the type of the elements.", NULL, NULL);
         flet_java_give(call, env, unit, &at, one, &items[k]);
         JNI(DeleteLocalRef, one);
     }
@@ -1392,23 +1430,30 @@ static void flet_java_give_list(FletCall *call, FletJavaEnv env, const FletJavaU
     flet_give_list(call, to, items, count);
 }
 
+/* How precise the row `k` is for an object: how many others it is made from; a class before an interface. -1 when an instance of
+ * it is not one of `row` (any, for -1). */
+static int32_t flet_java_precision(const FletJavaUnit *unit, int32_t k, int32_t row) {
+    const FletJavaType *type = &unit->types[k];
+    if (type->kind != 'H' && type->kind != 'I')
+        return -1;
+    int32_t count = 0;
+    bool fits = row < 0 || k == row;
+    for (const int32_t *above = type->above; *above >= 0; above++) {
+        fits = fits || *above == row;
+        count++;
+    }
+    return fits ? count * 2 + (type->kind == 'H' ? 1 : 0) : -1;
+}
+
 /* An object of the class of the row `row`: an instance of the class of the module that is the nearest to its own. */
 static void flet_java_give_held(FletCall *call, FletJavaEnv env, const FletJavaUnit *unit, int32_t row, void *object, FletValue *to) {
-    int32_t best = -1, depth = -1;
+    int32_t best = -1, most = -1;
     for (int32_t k = 0; k < unit->count; k++) {
-        if (unit->types[k].kind != 'H')
-            continue;
-        int32_t far = 0, at = k;
-        while (at >= 0 && at != row) {
-            at = unit->types[at].base;
-            far++;
-        }
-        if (at < 0 || far <= depth)
-            continue;
-        void *of = flet_java_class(call, env, &unit->types[k]);
+        int32_t precision = flet_java_precision(unit, k, row);
+        void *of = precision > most ? flet_java_class(call, env, &unit->types[k]) : NULL;
         if (of != NULL && JNI(IsInstanceOf, object, of)) {
             best = k;
-            depth = far;
+            most = precision;
         }
     }
     if (best < 0)
@@ -1479,27 +1524,23 @@ static void flet_java_give_any(FletCall *call, FletJavaEnv env, void *object, Fl
     if (flet_java_thrown(call, env) || kind == 0)
         return;
     if (kind != 'H') {
-        const char *code = kind == 'L' ? "LaA" : kind == 'S' ? "ShA" : kind == 'M' ? "MhAA" : kind == 'O' ? "OA" : kind == 'T' ? "T" : kind == 'X' ? "X" :
+        const char *code = kind == 'L' ? "LaA" : kind == 'U' ? "UhA" : kind == 'M' ? "MhAA" : kind == 'O' ? "OA" : kind == 'T' ? "T" : kind == 'X' ? "X" :
             kind == 'Y' ? "Y" : kind == 'z' ? "z" : kind == 'j' ? "j" : kind == 'c' ? "c" : "d";
         flet_java_give(call, env, &none, &code, object, to);
         return;
     }
     /* The most precise class of the program's modules. */
     const FletJavaUnit *best = NULL;
-    int32_t row = -1, depth = -1;
+    int32_t row = -1, most = -1;
     for (const FletJavaUnit *const *unit = flet_java_program.units; *unit != NULL; unit++) {
         for (int32_t k = 0; k < (*unit)->count; k++) {
             FletJavaType *type = &(*unit)->types[k];
-            if (type->number == NULL || (type->kind != 'H' && type->kind != 'R' && type->kind != 'E'))
-                continue;
-            int32_t far = type->kind == 'H' ? 0 : 1000;
-            for (int32_t at = type->base; at >= 0 && type->kind == 'H'; at = (*unit)->types[at].base)
-                far++;
-            void *of = far > depth ? flet_java_class(call, env, type) : NULL;
+            int32_t precision = type->kind == 'R' || type->kind == 'E' ? 1000000 : flet_java_precision(*unit, k, -1);
+            void *of = precision > most ? flet_java_class(call, env, type) : NULL;
             if (of != NULL && JNI(IsInstanceOf, object, of)) {
                 best = *unit;
                 row = k;
-                depth = far;
+                most = precision;
             }
         }
     }
@@ -1524,12 +1565,17 @@ static void flet_java_give(FletCall *call, FletJavaEnv env, const FletJavaUnit *
     if (flet_failed(call))
         return;
     char c = *(*code)++;
+    bool never = c == '!';
+    if (never)
+        c = *(*code)++;
     if (c == '?') {
         if (object == NULL)
             return;
         c = *(*code)++;
+        if (c == '!')
+            c = *(*code)++;
     } else if (object == NULL) {
-        if (c != 'A' && c != 'N' && c != 'V')
+        if (never || (c != 'A' && c != 'N' && c != 'V'))
             flet_java_fail(call, "FLET3111", "gave null, which its declaration does not say: write @Nullable before the type, or give an Optional.", NULL, NULL);
         return;
     }
@@ -1560,7 +1606,7 @@ static void flet_java_give(FletCall *call, FletJavaEnv env, const FletJavaUnit *
         flet_java_row(code);
         flet_java_give_list(call, env, unit, *code, object, to);
         return;
-    case 'L': case 'S': {
+    case 'L': case 'U': {
         (*code)++;
         void *items = flet_java_host_object(call, env, FLET_JAVA_HOST_ITEMS, given);
         if (items == NULL)
@@ -1695,11 +1741,15 @@ static void *flet_java_called(FletJavaEnv env, void *host, int64_t kept, int64_t
 
 /* ── Calls ── */
 
+/* The letters of a type without the one that says null is allowed. */
+static const char *flet_java_whole(const char *code) {
+    return *code == '?' || *code == '*' ? code + 1 : code;
+}
+
 /* What a list or an array given to a method holds after the call: Java may have changed it, as it changes its own. */
 static void flet_java_bring_back(FletCall *call, FletJavaEnv env, const FletJavaUnit *unit, const char *code, const FletValue *value, void *given, void *before) {
-    if (*code == '?')
-        code++;
-    if (given == NULL)
+    code = flet_java_whole(code);
+    if (given == NULL || flet_is_null(value))
         return;
     if (*code == 'a' || *code == 'Y') {
         char primitive = *code == 'Y' ? 'B' : code[1];
@@ -1810,19 +1860,17 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
     }
     if (id == NULL)
         return;
-    /* The instance that a constructor fills is not read. */
-    const FletValue *from = how == 'n' ? args + 1 : args;
     int32_t count = 0;
     for (const char *code = function->takes; *code != '\0'; count++) {
         const char *letters = code;
         before[count] = NULL;
         if (flet_java_is_primitive(*code)) {
-            flet_java_take_primitive(call, *code++, &from[count], &given[count]);
+            flet_java_take_primitive(call, *code++, &args[count], &given[count]);
             continue;
         }
         if (how == 'c') {
             /* close(): an instance that holds nothing any more is closed. */
-            void *held = flet_peek_held(call, args, *unit->types[function->owner].number);
+            void *held = flet_open_address(call, args, &flet_java_open);
             given[0].l = held == NULL ? NULL : JNI(NewLocalRef, held);
             flet_dispose_held(call, args);
             if (given[0].l == NULL)
@@ -1830,12 +1878,19 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
             flet_java_skip(&code);
             continue;
         }
+        if (how == 'e' && count == 1) {
+            /* equals(): what is not of Java is no object's equal. */
+            void *other = flet_open_address(call, &args[1], &flet_java_open);
+            given[1].l = other == NULL ? NULL : JNI(NewLocalRef, other);
+            flet_java_skip(&code);
+            continue;
+        }
         const char *at = code;
-        given[count].l = flet_java_take(call, env, unit, &at, &from[count]);
+        given[count].l = flet_java_take(call, env, unit, &at, &args[count]);
         if (flet_failed(call))
             return;
         flet_java_skip(&code);
-        if (letters[*letters == '?'] == '[' && given[count].l != NULL)
+        if (*flet_java_whole(letters) == '[' && given[count].l != NULL)
             before[count] = flet_java_host_object(call, env, FLET_JAVA_HOST_COPY, &given[count]);
     }
     if (flet_failed(call))
@@ -1846,7 +1901,7 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
         void *made = JNI(NewObjectA, of, id, rest);
         void *held = flet_java_thrown(call, env) || made == NULL ? NULL : JNI(NewGlobalRef, made);
         if (held != NULL)
-            flet_hold(call, args, held, flet_java_release);
+            flet_give_loose(call, result, held, flet_java_release);
     } else if (how == 'p' || how == 'w') {
         const char *letter = function->takes;
         if (how == 'w')
@@ -1867,12 +1922,12 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
     const char *code = function->takes;
     for (int32_t k = 0; k < count && !flet_failed(call); k++) {
         const char *letters = code;
-        char first = letters[*letters == '?'];
+        char first = *flet_java_whole(letters);
         flet_java_skip(&code);
         if (first == 'a' || first == 'Y' || first == '[' || first == 'L')
-            flet_java_bring_back(call, env, unit, letters, &from[k], given[k].l, before[k]);
+            flet_java_bring_back(call, env, unit, letters, &args[k], given[k].l, before[k]);
     }
-    if (flet_failed(call) && how != 'n') {
+    if (flet_failed(call)) {
         flet_drop(result);
         flet_give_null(result);
     }

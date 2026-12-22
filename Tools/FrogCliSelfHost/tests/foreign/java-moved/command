@@ -1,0 +1,5 @@
+run main.flet
+build main.flet -o app
+$ mkdir "$dir/elsewhere" && mv app "$dir/elsewhere/moved" && mv Words.java Words.txt && cd "$dir/elsewhere" && ./moved
+$ cd / && JAVA_HOME= "$dir/elsewhere/moved"
+$ JAVA_HOME=/nowhere/jdk "$dir/elsewhere/moved"; echo "exit $?"

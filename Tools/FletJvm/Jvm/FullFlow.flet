@@ -523,11 +523,6 @@ export class Flow {
         return -1;
     }
 
-    /// Whether an instance of class `k` is one of `type`, a class or an interface.
-    fun isA(k: Int, type: Int): Bool {
-        return this.types.isSubclass(k, type) || this.module.classes[k].compatibleClassIds.contains(this.module.classes[type].id);
-    }
-
     /// The functions a call of the selector can run on a receiver of this type.
     fun targetsOf(selector: Selector, receiver: Int): List<Int> {
         FullType type = this.types.of(receiver);
@@ -537,7 +532,7 @@ export class Flow {
         List<Int> found = [];
         for (k in selector.classes) {
             Int function = this.methodOf(k, selector.name);
-            if (this.isA(k, type.place) && !this.module.classes[k].isAbstract && function >= 0 && !found.contains(function)) {
+            if (this.types.isInstance(k, type.place) && !this.module.classes[k].isAbstract && function >= 0 && !found.contains(function)) {
                 found.add(function);
             }
         }
@@ -681,21 +676,30 @@ export class Flow {
         return this.types.refTo(this.types.part(type, 0));
     }
 
-    /// The type of a reference made by the instruction at `ip`, which stays on the stack as what it names.
+    /// The type of a reference made by the instruction at `ip`, which stays on the stack as what it names. There is one for each
+    /// `ip`: when a later pass knows its parts as something wider, they become that, and the body is gone through again.
     fun placeAt(ip: Int, target: Int, parts: List<Int>): Int {
-        String name = "place ${ip} ${target}";
-        Int? known = this.types.byName.get(name);
-        if (known != null) {
-            return known as Int;
-        }
-        Int code = this.types.add(name, TypeKind.Ref, Rep.Any, "");
-        FullType made = this.types.of(code);
-        made.place = ip;
-        made.parts.add(target);
+        String name = "place ${ip}";
+        List<Int> all = [target];
         for (part in parts) {
-            made.parts.add(part);
+            all.add(part);
         }
-        return code;
+        Int? known = this.types.byName.get(name);
+        if (known == null) {
+            Int code = this.types.add(name, TypeKind.Ref, Rep.Any, "");
+            this.types.of(code).place = ip;
+            this.types.of(code).parts = all;
+            return code;
+        }
+        FullType made = this.types.of(known);
+        for (k in 0..all.length) {
+            Int joined = this.types.joinTypes(made.parts[k], all[k]);
+            if (joined != made.parts[k]) {
+                made.parts[k] = joined;
+                this.localsChanged = true;
+            }
+        }
+        return known;
     }
 
     fun takeAll(count: Int): List<Int> {
@@ -855,8 +859,7 @@ export class Flow {
         }
         if (code == op.setField || code == op.initializeField) {
             this.materialType(this.take());
-            this.take();
-            return this.fieldType(operand2, operand);
+            return this.fieldType(this.classSet(code, this.take(), operand2), operand);
         }
         if (code == op.createList) { return types.generic("List", [this.joined(this.takeAll(operand))]); }
         if (code == op.createMap) {
@@ -1004,6 +1007,12 @@ export class Flow {
             type = this.types.joinTypes(type, item);
         }
         return if (type < 0) this.types.anyType() else type;
+    }
+
+    /// The class whose field an instruction sets. The first values of an error's fields are set on the instance just made, which
+    /// says its class: the instruction does not.
+    fun classSet(code: Int, receiver: Int, named: Int): Int {
+        return if (code == op.initializeField && this.types.kindOf(receiver) == TypeKind.Object) this.types.of(receiver).place else named;
     }
 
     fun fieldType(k: Int, index: Int): Int {
