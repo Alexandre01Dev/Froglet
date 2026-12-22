@@ -5,7 +5,10 @@ three tiers — the virtual machine, the typed IL tier and native C (CCMEL) — 
 and they agree on one set of rules about memory: who allocates each value that crosses, who frees it, and how long
 a pointer stays valid. This page is those rules. Each one is checked on all three tiers by
 `Tests/Froglet.Tests/ForeignLibraryTests.cs`; the native runs are under AddressSanitizer and
-UndefinedBehaviorSanitizer and must end with no live Froglet cell.
+UndefinedBehaviorSanitizer and must end with no live Froglet cell. The native programs of the self-hosted `frog` keep
+the same rules, but copy a list's elements in and out as the VM does; they are checked by
+`Tools/FrogCliSelfHost/tests/Extern.sh`. They look a library up at the first call, as the VM does, and leave `errno`
+(and `GetLastError`) as the function left it, for the extern that reads it next.
 
 ## The rules, by kind of value
 
@@ -116,8 +119,10 @@ Each of these is a precise follow-up, not a workaround waiting to happen:
   function natively — and an owner keeping the closure alive while the library may call it.
 - **Structs by pointer**, and records holding a `Pointer` or a `String`. Records cross by value only, with number
   and `Bool` fields; `z_stream`, `struct tm` and the like need `ref` records and pointer fields.
-- **Variadic functions** (`printf`, `sqlite3_mprintf`, `curl_easy_setopt`): the native tier could call them, the VM's
-  `calli` cannot, and the ABI for variadic arguments differs from fixed ones on arm64 macOS.
+- **Variadic functions** of a library (`sqlite3_mprintf`, `curl_easy_setopt`): the ABI for variadic arguments differs
+  from fixed ones on arm64 macOS, and a declaration does not say which arguments they are. Those of the C library
+  (`open`, `fcntl`, `ioctl`, `snprintf`…) are known to the native programs of the self-hosted `frog`, which call them
+  right on every system (`namedParameters` in `Tools/FletLlvm/Ir/ExternCalls.flet`); the VM's `calli` cannot.
 - **`char **` out-parameters** (`sqlite3_exec`'s error message): a string written back has an owner a declaration
   cannot name yet. Receive it as a `Pointer?` and release it with the library's function — reading it as text is
   the gap.

@@ -31,7 +31,7 @@ cp "$root/Tools/Ccmel/src/Host/Numbers.flet" "$out/Host/Numbers.flet"
 
 # 3. FletLlvm's reader and full IR emitter under Llvm/, their imports renamed.
 mkdir -p "$out/Llvm/Bytecode" "$out/Llvm/Ir"
-for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/Kinds.flet Ir/FullEmitter.flet Ir/UnitShares.flet; do
+for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/Kinds.flet Ir/FullEmitter.flet Ir/UnitShares.flet Ir/ExternCalls.flet; do
     sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
         "$root/Tools/FletLlvm/$rel" > "$out/Llvm/$rel"
 done

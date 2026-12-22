@@ -99,7 +99,7 @@ HANDOVER-p3-backend-gaps.md].
 | Workers (`std.parallel`, `std.pool`) are refused by FletVm (FLETVM02) | FletVm | [handover: p3-backend-gaps] |
 | FletJvm compiles a subset: Maps, closures, enums, generics, casts, futures are refused when compiling (FLETJVM1001) | JVM | [handover: p3-backend-gaps] |
 | The frozen C backend: a global stored after the first top-level call reads as `Any` (FLETC1510); an optional record in a module global read back as null | C# C backend | [handover: fletx-moss] |
-| `frog run` of a program with an `extern` is refused by the frog written in Froglet (CCMEL04: an extern cannot travel in a bytecode file); `frog check` and `frog audit` work | native | seen on `Examples/Froglet/audit` [not checked by a test] |
+| A program with an `extern` is refused as a bytecode file, a web page or a C library (`--bytecode`, `--target web`, `--lib`: CCMEL04) by the frog written in Froglet; `frog run`, `frog test` and `frog build` of a native program call it | bytecode, web, C library | `Tools/FrogCliSelfHost/tests/Extern.sh` |
 
 ## What is trusted, not checked
 

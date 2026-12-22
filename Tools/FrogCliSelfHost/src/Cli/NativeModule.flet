@@ -3,11 +3,12 @@
 // (readModule) in the same process: 3 to 4 s less on the compiler's own tree. It gives what readModule(writeBytecode(m))
 // gives, field for field, with the writer's conventions (string table aside: no reader of the native path uses it):
 // natives numbered in their order of first use, a class's fourth flag (`isError` to the reader) its isExported, a
-// field's isReadOnly its isConst and its isMutable its isReadOnly, and the same refusal of an extern (CCMEL04).
+// field's isReadOnly its isConst and its isMutable its isReadOnly. The externs are the exception: a bytecode file cannot
+// carry them (CCMEL04), a native program calls them (Llvm/Ir/ExternCalls.flet).
 // FROG_CHECK_NATIVE_MODULE=1 (NativeToolchain) compares the two ways' IR, unit by unit.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
-import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
 import Bytecode.OpCode.{OpCode};
 import Bytecode.Instruction.{Instruction};
 import Text.SourceText.{SourceText};
@@ -17,13 +18,12 @@ import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef};
+import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
+import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
 /// The module the IR emitter reads, from the front end's module compiled against `host`.
 export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
-    if (module.externs.length > 0) {
-        throw Error("CCMEL04", "the module declares ${module.externs.length} extern function(s) ('${module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
-    }
     Module out = Module();
     out.hasSourceText = true;
     for (source in module.sources) {
@@ -66,7 +66,91 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (handler in module.eventHandlers) {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
+    // What each descriptor's name stands for, so that two externs share one only when they are the same.
+    Map<String, String> handles = {};
+    for (function in module.externs) {
+        out.externs.add(externOf(function, module.sources, handles));
+    }
     return out;
+}
+
+/// Whether a library is written as a file rather than by a name (FletNativeLibraries.IsPath).
+fun isLibraryPath(library: String): Bool {
+    String lower = library.toLower();
+    return library.contains("/") || library.contains("\\") || lower.endsWith(".dylib") || lower.endsWith(".so") ||
+        lower.contains(".so.") || lower.endsWith(".dll");
+}
+
+/// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), and where its library is
+/// looked for first, the folder of its source.
+fun externOf(function: FletExternFunction, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+    if (function.foreignLanguage != null) {
+        throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");
+    }
+    List<String> parameters = [];
+    for (parameter in function.parameters) {
+        parameters.add(crossingOf(parameter));
+    }
+    ExternDef out = ExternDef("", function.name, function.library, function.symbol, crossingOf(function.returnType), parameters.join(""));
+    out.release = function.freeSymbol;
+    if (function.returnType.isRecord()) {
+        out.record = function.returnType.recordId();
+    }
+    String? folder = null;
+    if (function.sourceIndex >= 0 && function.sourceIndex < sources.length && isPathRooted(sources[function.sourceIndex].filePath)) {
+        folder = getDirectoryName(sources[function.sourceIndex].filePath);
+    }
+    if (isLibraryPath(function.library)) {
+        out.file = if (isPathRooted(function.library)) function.library else getFullPath(if (folder == null) function.library else combine(folder as String, function.library));
+    } else if (function.library != "c" && function.library != "m") {
+        out.folder = folder;
+    }
+    // The record is left out: its number may move without a change of the calls.
+    String text = [function.name, function.library, function.symbol, function.freeSymbol ?? "", out.file ?? "", out.folder ?? "", out.returns, out.parameters].join("\n");
+    String base = "fletx_${function.symbol}_${hexDigits(stableHash(text))}";
+    var again = 2;
+    out.handle = base;
+    while ((handles.get(out.handle) ?? text) != text) {
+        out.handle = "${base}_${again}";
+        again += 1;
+    }
+    handles[out.handle] = text;
+    return out;
+}
+
+/// How a value of this type crosses (ExternDef.returns).
+fun crossingOf(type: FletExternType): String {
+    if (type.isRecord()) {
+        List<String> fields = [];
+        for (field in type.getRecordFields()) {
+            fields.add(scalarLetter(field));
+        }
+        return "{${fields.join("")}}";
+    }
+    String scalar = (if (type.isNullable) "?" else "") + scalarLetter(type.scalar);
+    if (type.isList) {
+        return if (type.isReference) "&[${scalar}" else "[${scalar}${if (type.countScalar == FletExternScalar.Void) "m" else scalarLetter(type.countScalar)}";
+    }
+    return if (type.isReference) "&${scalar}" else scalar;
+}
+
+fun scalarLetter(scalar: FletExternScalar): String {
+    return match (scalar) {
+        FletExternScalar.Void => "v",
+        FletExternScalar.Bool => "b",
+        FletExternScalar.Int8 => "a",
+        FletExternScalar.Int16 => "s",
+        FletExternScalar.Int32 => "i",
+        FletExternScalar.Int64 => "l",
+        FletExternScalar.UInt8 => "h",
+        FletExternScalar.UInt16 => "t",
+        FletExternScalar.UInt32 => "j",
+        FletExternScalar.UInt64 => "m",
+        FletExternScalar.Float32 => "f",
+        FletExternScalar.Float64 => "d",
+        FletExternScalar.Pointer => "p",
+        FletExternScalar.String => "z"
+    };
 }
 
 fun copyStrings(values: List<String>): List<String> {

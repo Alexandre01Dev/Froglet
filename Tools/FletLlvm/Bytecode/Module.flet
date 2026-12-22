@@ -271,6 +271,39 @@ export class EventHandlerDef {
     }
 }
 
+/// A function of a native library that the module calls (CallExtern). It is not in the bytecode file format: only a
+/// module made in memory has any (Tools/FrogCliSelfHost/src/Cli/NativeModule.flet).
+export class ExternDef {
+    /// The C name of its descriptor in the program's extern file (Ir/ExternCalls.flet), which the code calls it by.
+    var handle: String;
+    var name: String;
+    /// The library as written, the C symbol, and the function that releases the String it gives.
+    var library: String;
+    var symbol: String;
+    var release: String? = null;
+    /// The library's file when it is written as a path; else the folder of the source, the first one searched.
+    var file: String? = null;
+    var folder: String? = null;
+    /// How the result and the parameters cross, one after the other: a scalar by its letter (v Void, b Bool, a s i l
+    /// Int8 to Int64, h t j m UInt8 to UInt64, f Float32, d Float64, p Pointer, z String), `?` before one that may be
+    /// null, `&` before a ref, `[` before a list's element, which its count's letter follows unless it is a ref, and a
+    /// record's fields between braces.
+    var returns: String;
+    var parameters: String;
+    /// The record it gives, or -1.
+    var record: Int;
+
+    init(handle: String, name: String, library: String, symbol: String, returns: String, parameters: String) {
+        this.record = -1;
+        this.handle = handle;
+        this.name = name;
+        this.library = library;
+        this.symbol = symbol;
+        this.returns = returns;
+        this.parameters = parameters;
+    }
+}
+
 export class Module {
     var strings: List<String> = [];
     var sourcePaths: List<String> = [];
@@ -287,6 +320,7 @@ export class Module {
     var enums: List<EnumDef> = [];
     var records: List<RecordDef> = [];
     var events: List<EventHandlerDef> = [];
+    var externs: List<ExternDef> = [];
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];
