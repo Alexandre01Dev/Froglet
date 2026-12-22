@@ -41,6 +41,13 @@ static inline FrogletValue froglet_collection_value(void *cell, uint8_t kind) {
     return value;
 }
 
+/* The same for one that can be on a cycle when `cyclic`, as its definition says. */
+static inline FrogletValue froglet_collection_marked(void *cell, uint8_t kind, bool cyclic) {
+    FrogletValue value = froglet_collection_value(cell, kind);
+    value.auxiliary = cyclic ? FROGLET_AUX_CYCLIC : 0u;
+    return value;
+}
+
 /* A version moves as .NET's unchecked `Version++` does: it wraps rather than overflowing. */
 static inline void froglet_version_touch(int32_t *version) {
     *version = (int32_t)((uint32_t)*version + 1u);
@@ -100,7 +107,7 @@ static inline FrogletValue froglet_deque_new(const FrogletListDef *definition, F
     deque->head = 0;
     deque->items = NULL;
     deque->collector = 0;
-    return froglet_collection_value(deque, FROGLET_DEQUE);
+    return froglet_collection_marked(deque, FROGLET_DEQUE, definition->cyclic);
 }
 
 /* The element at a logical position, 0 being the front. The caller checked the position. */
@@ -263,7 +270,7 @@ static inline FrogletValue froglet_queue_new(const FrogletQueueDef *definition, 
     queue->next_sequence = 0;
     queue->entries = NULL;
     queue->collector = 0;
-    return froglet_collection_value(queue, FROGLET_PRIORITY_QUEUE);
+    return froglet_collection_marked(queue, FROGLET_PRIORITY_QUEUE, definition->item->cyclic);
 }
 
 static inline char *froglet_queue_entry(char *entries, const FrogletQueueDef *definition, int64_t index) {
@@ -495,6 +502,8 @@ typedef struct FrogletSortedDef {
     uint8_t value_kind;
     uint16_t key_size;
     uint16_t value_size;
+    /* As FrogletMapDef's. */
+    bool cyclic;
 } FrogletSortedDef;
 
 typedef struct FrogletSortedNode FrogletSortedNode;
@@ -652,7 +661,7 @@ static inline FrogletValue froglet_sorted_new(const FrogletSortedDef *definition
     tree->cursor_slot = 0;
     tree->cursor_version = 0;
     tree->collector = 0;
-    return froglet_collection_value(tree, kind);
+    return froglet_collection_marked(tree, kind, definition->cyclic);
 }
 
 static inline FrogletSortedNode *froglet_sorted_node_new(const FrogletSortedDef *definition, bool leaf,
@@ -2602,7 +2611,7 @@ static inline FrogletValue froglet_slots_new(const FrogletListDef *definition, F
     slots->references = 1;
     slots->definition = definition;
     slots->free_head = -1;
-    return froglet_collection_value(slots, FROGLET_SLOT_MAP);
+    return froglet_collection_marked(slots, FROGLET_SLOT_MAP, definition->cyclic);
 }
 
 /* The value at a dense position, in iteration order. The caller checked the position. */

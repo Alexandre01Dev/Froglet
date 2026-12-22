@@ -330,7 +330,7 @@ export fun newInstance(module: Module, k: Int): String {
     if (c.made != "?") {
         return c.made;
     }
-    var text = if (c.isStruct || c.plain) "s" else "c";
+    var text = if (c.plain) "s" else "c";
     if (c.id != k || c.fields.length > 32) {
         return "";
     }
@@ -934,10 +934,29 @@ class FullWriter {
         return this.entry(state, kind, bits, if (known == "") this.tagFrom(p, offset, note) else known);
     }
 
-    /// The tag of the value in memory `offset` bytes after `p`: the two bytes the runtime writes.
+    /// The tag of the value in memory `offset` bytes after `p`: the four bytes the runtime writes.
     fun tagFrom(p: String, offset: Int, note: String = ""): String {
-        String low = this.op("load i16, ptr ${this.at(p, offset + 8)}${note}");
-        return this.op("zext i16 ${low} to i64");
+        String low = this.op("load i32, ptr ${this.at(p, offset + 8)}${note}");
+        return this.op("zext i32 ${low} to i64");
+    }
+
+    /// The bit of the tag of a value that can be on a cycle, for one with `count` parts whose type is `type` in the
+    /// order of fletllvm_mod_types, which marks the runtime's own; 0 when none of its type can.
+    fun cycleBit(type: Int, count: Int): Int {
+        Facts? facts = this.facts;
+        if (count == 0) {
+            return 0;
+        }
+        if (facts == null || type >= (facts as Facts).orders.length) {
+            return 32768;
+        }
+        return if ((facts as Facts).orders[type] % 33554432 >= 16777216) 0 else 32768;
+    }
+
+    /// The tag of every value of variant `v` of enum `e`: its kind, whether it can be on a cycle, its variant.
+    fun variantTag(e: Int, v: Int): Int {
+        Int type = this.module.classes.length + this.module.records.length + e;
+        return 8 + 65536 * v + this.cycleBit(type, enumVariantArity(this.module, e, v));
     }
 
     /// The value of `e` in memory at `p`; its tag at `tagAt`, unless that is "".
@@ -958,7 +977,7 @@ class FullWriter {
             return;
         }
         Int base = kind % 32;
-        if (base == 8 || base > 9) {
+        if (base > 9) {
             this.line("call void @fl_keep_any(i64 ${bits}, i64 ${tag})");
         } else if (kind >= 32) {
             this.line("call void @fl_keep_some(i64 ${bits}, i64 ${tag})");
@@ -973,7 +992,7 @@ class FullWriter {
             return;
         }
         Int base = kind % 32;
-        if (base == 8 || base > 9) {
+        if (base > 9) {
             this.line("call void @fl_drop_any(i64 ${bits}, i64 ${tag})");
         } else if (kind >= 32) {
             this.line("call void @fl_drop_some(i64 ${bits}, i64 ${tag})");
@@ -3615,12 +3634,12 @@ class FullWriter {
     }
 
     /// IsEnumVariant, GetEnumPayload and GetRecordField: a record's or an enum value's fields from 16, 16 apart, its
-    /// definition at 8 with their number at 8; an enum value's variant in its auxiliary byte.
+    /// definition at 8 with their number at 8; an enum value's variant in its tag.
     fun recordPart(ip: Int, op: Int, op1: Int, op2: Int, kind: Int) {
         VEntry e = this.top(0);
         if (op == 68) {
-            if (this.flagAt(ip) == 1 && op2 < 256) {
-                String bit = this.op("icmp eq i64 ${e.tag}, ${8 + 256 * op2}");
+            if (this.flagAt(ip) == 1 && op2 < 65536) {
+                String bit = this.op("icmp eq i64 ${e.tag}, ${this.variantTag(op1, op2)}");
                 this.drop(1);
                 this.push(this.boolEntry(bit));
                 return;
@@ -3876,7 +3895,7 @@ class FullWriter {
             36 => "@fletllvm_create_object(ptr %mod, i32 ${a1}, ptr %tmp, ptr %status)",
             37 => "@fletllvm_create_error(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
             41 => "@fletllvm_create_${if (this.flagAt(ip) == 1) "plain_list" else "list"}(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
-            42 => "@fletllvm_create_map(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
+            42 => "@fletllvm_create_${if (this.flagAt(ip) == 1) "plain_map" else "map"}(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
             45 => "@fletllvm_slice_list(ptr %s0, ptr %s1, ptr %s2, ptr %s3, ptr %tmp, ptr %status)",
             61 => "@fletllvm_load_upvalue(ptr null, i32 ${op1}, ptr %tmp)",
             63 => "@fletllvm_ref_upvalue(ptr ${this.env}, i32 ${op1}, ptr %tmp, ptr %status)",
@@ -3912,7 +3931,7 @@ class FullWriter {
             String number = this.op("sext i32 ${this.tableRef("v", firstVariant(this.module, op1))} to i64");
             String first = this.op("getelementptr inbounds %FrogletValue, ptr ${cells}, i64 ${number}");
             String cell = this.at(first, 16 * op2);
-            this.push(this.entry(2, kind, this.op("ptrtoint ptr ${cell} to i64"), "${8 + 256 * (op2 % 256)}"));
+            this.push(this.entry(2, kind, this.op("ptrtoint ptr ${cell} to i64"), "${this.variantTag(op1, op2)}"));
             return true;
         }
         if (op == 36) {
@@ -3946,7 +3965,8 @@ class FullWriter {
             this.toMemory(e, p, this.at(p, 8), memoryNote(11));
         }
         this.forget(count);
-        this.push(this.entry(5, kind, bits, if (op == 70) "4" else "${8 + 256 * (op2 % 256)}"));
+        Int tag = if (op == 70) 4 + this.cycleBit(this.module.classes.length + op1, count) else this.variantTag(op1, op2);
+        this.push(this.entry(5, kind, bits, "${tag}"));
         return true;
     }
 
@@ -4289,6 +4309,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_update_record_field(ptr, ptr, i32, i32, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_create_list(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_map(ptr, i32, ptr, ptr)");
+    out.add("declare void @fletllvm_create_plain_map(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_collection(i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_collection_from(i32, ptr, ptr, ptr)");
     out.add("declare i64 @fletllvm_text_join(i64, i64, ptr)");
@@ -4318,7 +4339,7 @@ fun emitRuntimeDecls(out: List<String>) {
 
 /// The value operations every unit inlines (internal, alwaysinline), on a value's two words, so that no local's address
 /// reaches the runtime and LLVM keeps plain locals (cellLocalsOf) in registers. A count is the first 32 bits of a
-/// cell. fl_keep and fl_drop are for a value known to be a Record, a List, a String, a Map or an Object, the `some`
+/// cell. fl_keep and fl_drop are for a value known to be a Record, a List, a String, a Map, an enum's or an Object, the `some`
 /// ones for that or null (its tag is then 0), the `any` ones for any value: counted is a kind from 4 (Record) to 11
 /// (Error) or from 32 (Set) to 39 (SlotMap), but not one whose auxiliary byte has the frame bit (0x40). A count that
 /// reaches zero, and one that drops on a cell that can be on a cycle (0x80), is fletllvm_dropped's to follow.

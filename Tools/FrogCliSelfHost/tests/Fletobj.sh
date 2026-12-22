@@ -15,6 +15,7 @@
 #               broken: that fletobj does not link either)
 #   clang       --clang: no unit of fletobj's, no link of fletobj's, the same output
 #   arguments   arguments with accents and another script reach the program
+#   once        a loop that runs once: a remainder whose two sides are known only once the loop is gone
 #   zeros       a program run a hundred times at once does what it does alone (the start-up code, the threads' data)
 #   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
 #               the good one beside them written
@@ -147,6 +148,30 @@ END
 build words "$work/p/words.flet"
 [ "$("$work/out/words.exe" 'héhé' '' 'a b"c' 'Ωμ' | tr -d '\r' | tr '\n' '|')" = 'héhé 4| 0|a b"c 5|Ωμ 2|' ]
 case_is arguments $? "$("$work/out/words.exe" 'héhé' '' 'a b"c' 'Ωμ')"
+
+cat > "$work/p/once.flet" <<'END'
+record Point { x: Int, name: String }
+enum Mark { None, At(Point) }
+class Holder {
+    var point: Point;
+    init(x: Int) { this.point = Point(x: x, name: "p"); }
+}
+fun once(kept: List<Point>) {
+    // The loop runs once: what depends on i is worked out when compiling.
+    for (i in 1..8) {
+        kept[0] = [Holder(2), Holder(3)][i % 3].point;
+        if (Mark.At(Point(x: 1, name: "q")) == Mark.None || -1.5 < 2.5) { break; }
+    }
+}
+fun main() {
+    List<Point> kept = [Point(x: 1, name: "a")];
+    once(kept);
+    print(kept[0].x);
+}
+END
+build once "$work/p/once.flet"
+prints once 3
+case_is once $? "$("$work/out/once.exe" 2>&1 | head -3)"
 
 write_program "$work/p/p.flet" "x * x + 1"
 build changed "$work/p/p.flet"

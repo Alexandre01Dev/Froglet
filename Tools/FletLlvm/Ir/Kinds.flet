@@ -101,7 +101,7 @@ export class Kinds {
     /// GetObjectField, SetObjectField, InitializeObjectField, CreateObjectFieldReference, CallObjectMethod: 1 the
     /// receiver is of the instruction's class, 2 it is that or null; CallObjectMethod only when it has one target;
     /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
-    /// values (not bytes); CreateList: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose auxiliary byte is its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
+    /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
     var stacks: Map<Int, List<Int>> = {};
@@ -160,6 +160,8 @@ export class Kinds {
     var plainOwn: List<Int> = [];
     var plainTree: List<Int> = [];
     var plainCells: Map<Int, Int> = {};
+    /// The same of what the records and then the enums hold.
+    var plainTypes: List<Int> = [];
     var numbered: List<Int> = [];
     var methodsByName: Map<String, List<Int>> = {};
     var typeFacts: List<Int> = [];
@@ -446,8 +448,8 @@ export class Kinds {
         return if (same) 1 else 0;
     }
 
-    /// Finds the classes, and the lists an instruction makes, from which nothing leads back to them: the cycle collector
-    /// need not look at them.
+    /// Finds the classes, the records, the enums, and the lists and maps an instruction makes, from which nothing leads
+    /// back to them: the cycle collector need not look at them.
     fun markPlain() {
         Module module = this.module;
         for (k in 0..module.classes.length) {
@@ -455,17 +457,26 @@ export class Kinds {
             this.plainTree.add(0);
             this.numbered.add(-1);
         }
+        for (t in 0..module.records.length + module.enums.length) {
+            this.plainTypes.add(0);
+        }
         for (k in 0..module.classes.length) {
             if (this.first[k] >= 0) {
                 this.numbered[this.first[k]] = k;
             }
         }
         for (k in 0..module.classes.length) {
-            if (!module.classes[k].isStruct && this.first[k] >= 0 && this.plainClass(k)) {
+            if (this.first[k] >= 0 && this.plainClass(k)) {
                 ClassDef c = module.classes[k];
                 c.plain = true;
-                // For the runtime (fletllvm_mod_types).
+                // For the runtime (fletllvm_mod_types) and the code (FullWriter.cycleBit).
                 this.orders[k] = this.orders[k] + 16777216;
+            }
+        }
+        for (t in 0..module.records.length + module.enums.length) {
+            if (this.plainType(t)) {
+                Int at = module.classes.length + t;
+                this.orders[at] = this.orders[at] + 16777216;
             }
         }
         for (ip in 0..module.ops.length) {
@@ -475,20 +486,33 @@ export class Kinds {
                 if (known != null) {
                     this.flags[ip] = if (this.plainPlace(known as Int)) 1 else 0;
                 }
+            } else if (op == 42 && this.kinds[ip] > 0) {
+                Int? known = this.siteCells.get(ip);
+                if (known != null) {
+                    this.flags[ip] = if (this.plainMap(known as Int)) 1 else 0;
+                }
             }
         }
     }
 
-    /// Whether what a value of fact `fact` holds never leads back to it, as far as the collector goes: it does not go
-    /// through a map, a record, an enum value or a struct.
+    /// Whether what a value of fact `fact` holds never leads back to it.
     fun leadsNowhere(fact: Int): Bool {
         Int base = fact % 32;
         Int extra = fact / 64;
-        if (base <= 4 || (base >= 6 && base <= 8) || (base >= 10 && base <= 12)) {
+        if (base <= 3 || base == 6 || (base >= 10 && base <= 12)) {
             return true;
         }
         if (extra == 0) {
             return false;
+        }
+        if (base == 4) {
+            return this.plainType(extra - 1);
+        }
+        if (base == 8) {
+            return this.plainType(this.module.records.length + extra - 1);
+        }
+        if (base == 7) {
+            return this.plainMap(extra - 1);
         }
         if (base == 9) {
             Int k = extra - 1;
@@ -510,10 +534,31 @@ export class Kinds {
         return false;
     }
 
-    fun plainClass(k: Int): Bool {
-        if (this.module.classes[k].isStruct) {
-            return true;
+    /// Whether nothing record `t`, or enum `t` less the number of records, holds leads back to it.
+    fun plainType(t: Int): Bool {
+        if (this.plainTypes[t] == 0) {
+            this.plainTypes[t] = 1;
+            Int records = this.module.records.length;
+            Int cells = if (t < records) this.recordCells[t] else this.enumCells[t - records];
+            Int count = if (t < records) this.module.records[t].fields.length else this.enumWidth[t - records];
+            var plain = true;
+            for (i in 0..count) {
+                if (plain && !this.leadsNowhere(this.cellFact[this.find(cells + i)])) {
+                    plain = false;
+                }
+            }
+            this.plainTypes[t] = if (plain) 2 else 3;
         }
+        return this.plainTypes[t] == 2;
+    }
+
+    /// The same of a map, from the place of its keys.
+    fun plainMap(keys: Int): Bool {
+        Int values = this.cellValues[this.find(keys)];
+        return this.plainPlace(keys) && values >= 0 && this.plainPlace(values);
+    }
+
+    fun plainClass(k: Int): Bool {
         if (this.plainOwn[k] == 0) {
             this.plainOwn[k] = 1;
             var plain = true;
@@ -2074,9 +2119,9 @@ export class Kinds {
             return true;
         }
         if (op == 68) {
-            // IsEnumVariant. A Result the runtime makes (a future's) does not hold its variant beside its kind.
+            // IsEnumVariant
             Int fact = this.drop();
-            Bool own = fact % 64 == 8 && fact / 64 == a + 1 && afterDot(displayName(module.enums[a].name)) != "Result";
+            Bool own = fact % 64 == 8 && fact / 64 == a + 1;
             this.flags[ip] = if (own) 1 else 0;
             this.set(ip, 1);
             this.push(1);

@@ -1731,7 +1731,7 @@ static void froglet_visit_children(
             const FrogletMapDef *definition = map->definition;
             bool keys = froglet_map_counted(definition->key_kind);
             bool values = froglet_map_counted(definition->value_kind);
-            if (!keys && !values)
+            if ((!keys && !values) || (cyclic_only && map->quiet != 0))
                 return;
             for (int64_t slot = 0; slot < map->used; slot++) {
                 if (froglet_map_entry_hash(map, slot) == 0)
@@ -1980,7 +1980,7 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
 }
 
 /*
- * Whether an object or a short list holds, now, something that can be on a cycle. When it does not, it is on none, and
+ * Whether an object, a record, a map or a short list holds, now, something that can be on a cycle. When it does not, it is on none, and
  * need not be remembered: a cycle becomes garbage when the last count from outside it goes, a count of one of its own
  * cells, which holds the next one by then.
  */
@@ -2005,6 +2005,21 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
         for (int64_t index = 0; index < list->count; index++) {
             FrogletValue item = ((const FrogletValue *)list->items)[index];
             if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
+                return true;
+        }
+        return false;
+    }
+    if (type == FROGLET_MAP || type == FROGLET_SET) {
+        const FrogletMap *map = (const FrogletMap *)cell;
+        return map->count > 0 && map->quiet == 0;
+    }
+    if (type == FROGLET_RECORD || type == FROGLET_ENUM) {
+        const FrogletRecord *record = (const FrogletRecord *)cell;
+        if (record->header.definition->slots != NULL)
+            return false;
+        for (int32_t index = 0; index < record->header.field_count; index++) {
+            FrogletValue field = record->fields[index];
+            if ((field.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(field))
                 return true;
         }
         return false;
@@ -2609,6 +2624,16 @@ static FROGLET_RT_TLS size_t froglet_failed_count;
 static FROGLET_RT_TLS size_t froglet_failed_capacity;
 static FROGLET_RT_TLS bool froglet_has_continuation_failure;
 static FROGLET_RT_TLS FrogletStatus froglet_continuation_failure;
+
+/* A failure that waits while other code runs keeps its texts: they may be an Error's, which goes with who held it. */
+#ifdef FROGLET_RT_WORKERS
+static const char *froglet_keep_text_as(const char *text, bool exact);
+#define FROGLET_KEPT_FAILURE(failure) \
+    ((FrogletStatus){ froglet_keep_text_as((failure).code, true), \
+        froglet_keep_text_as((failure).message, froglet_message_is_exact((failure).code, (failure).message)) })
+#else
+#define FROGLET_KEPT_FAILURE(failure) (failure)
+#endif
 /* FLET2032's text, kept where a status can point at it. */
 static FROGLET_RT_TLS char froglet_unobserved_message[512];
 
@@ -2871,7 +2896,7 @@ static void froglet_run_posted(void) {
         }
         if (froglet_failed(&status) && !froglet_has_continuation_failure) {
             froglet_has_continuation_failure = true;
-            froglet_continuation_failure = status;
+            froglet_continuation_failure = FROGLET_KEPT_FAILURE(status);
         }
         froglet_release(&posted.callback);
         froglet_release(&posted.result);
@@ -2900,7 +2925,7 @@ FROGLET_RT_API double froglet_futures_run(void) {
                 froglet_future_settle_with(future, ok, &status);
             if (froglet_failed(&status) && !froglet_has_continuation_failure) {
                 froglet_has_continuation_failure = true;
-                froglet_continuation_failure = status;
+                froglet_continuation_failure = FROGLET_KEPT_FAILURE(status);
             }
             froglet_release(&ok);
             froglet_release(&future);
@@ -3745,7 +3770,7 @@ static void froglet_parcel_drop(FrogletParcel *parcel) {
 typedef struct FrogletReader {
     const unsigned char *at;
     const unsigned char *end;
-    struct FrogletReadCell { void *pointer; uint8_t kind; uint8_t auxiliary; } *cells;
+    struct FrogletReadCell { void *pointer; uint8_t kind; uint8_t auxiliary; uint16_t variant; } *cells;
     size_t count;
     size_t capacity;
 } FrogletReader;
@@ -3770,6 +3795,7 @@ static bool froglet_reader_note(FrogletReader *reader, void *pointer, uint8_t ki
     reader->cells[reader->count].pointer = pointer;
     reader->cells[reader->count].kind = kind;
     reader->cells[reader->count].auxiliary = auxiliary;
+    reader->cells[reader->count].variant = 0;
     reader->count++;
     return true;
 }
@@ -3798,7 +3824,7 @@ static char *froglet_read_text_copy(FrogletReader *reader, bool *ok) {
     return text;
 }
 
-/* The texts of the Errors this thread rebuilt or was told of: kept until the thread ends, as a status may name them. */
+/* The texts of the failures this thread was told of, each once: kept until the thread ends, as a status may name them. */
 typedef struct FrogletKeptText {
     struct FrogletKeptText *next;
     /* Whether the virtual machine words this failure the same: a handler may then read its message. */
@@ -3811,6 +3837,10 @@ static FROGLET_RT_TLS FrogletKeptText *froglet_kept_texts;
 static const char *froglet_keep_text_as(const char *text, bool exact) {
     if (text == NULL)
         return NULL;
+    for (FrogletKeptText *known = froglet_kept_texts; known != NULL; known = known->next) {
+        if (known->exact == exact && strcmp(known->text, text) == 0)
+            return known->text;
+    }
     size_t length = strlen(text);
     FrogletKeptText *kept = (FrogletKeptText *)malloc(sizeof *kept + length + 1);
     if (kept == NULL)
@@ -3912,6 +3942,7 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
         value.payload.reference = reader->cells[number].pointer;
         value.kind = reader->cells[number].kind;
         value.auxiliary = reader->cells[number].auxiliary;
+        value.variant = reader->cells[number].variant;
         return froglet_retain(value);
     }
     if (!froglet_read(reader, &auxiliary, 1))
@@ -3977,11 +4008,13 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
                 return froglet_null();
             value.kind = kind;
             value.auxiliary = auxiliary;
+            value.variant = definition->variant;
             if (!froglet_reader_note(reader, value.payload.reference, kind, auxiliary)) {
                 froglet_release(&value);
                 froglet_reader_out_of_memory(status);
                 return froglet_null();
             }
+            reader->cells[reader->count - 1].variant = definition->variant;
             FrogletRecord *record = froglet_as_record(value);
             if (definition->cell_size != 0) {
                 if (!froglet_read(reader, (char *)record + sizeof(FrogletRecordHeader),
@@ -4004,20 +4037,32 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
             bool ok = true;
             char *code = froglet_read_text_copy(reader, &ok);
             char *message = ok ? froglet_read_text_copy(reader, &ok) : NULL;
-            froglet_error_value error = { NULL, NULL, -1, 0, 0, false, NULL };
+            froglet_error_value error = { NULL, NULL, -1, 0, 0, false, NULL, NULL };
             uint8_t exact = 0;
             ok = ok && froglet_read(reader, &error.site, sizeof error.site) &&
                 froglet_read(reader, &error.site_length, sizeof error.site_length) &&
                 froglet_read(reader, &error.site_source, sizeof error.site_source) &&
                 froglet_read(reader, &exact, 1);
-            error.code = froglet_keep_text(code);
-            error.message = froglet_keep_text(message);
+            FrogletErrorObject *texts = ok ? (FrogletErrorObject *)calloc(1, sizeof *texts) : NULL;
+            if (texts == NULL) {
+                free(code);
+                free(message);
+                if (!ok)
+                    goto malformed;
+                froglet_reader_out_of_memory(status);
+                return froglet_null();
+            }
+            /* The cell alone holds its texts. */
+            texts->value = froglet_null();
+            texts->owned_code = code;
+            texts->owned_message = message;
+            texts->references = 1;
+            error.code = texts->code = code;
+            error.message = texts->message = message;
             error.exact = exact != 0;
-            free(code);
-            free(message);
-            if (!ok)
-                goto malformed;
+            error.texts = texts;
             FrogletValue value = froglet_error_box(error, status);
+            froglet_error_texts_release(texts);
             if (froglet_failed(status))
                 return froglet_null();
             if (!froglet_reader_note(reader, value.payload.reference, FROGLET_ERROR, 0)) {
@@ -4896,7 +4941,7 @@ static void froglet_workers_complete(FrogletValue future, bool failed, FrogletVa
 }
 
 static FrogletValue froglet_static_error(const char *code, const char *message, FrogletStatus *status) {
-    froglet_error_value error = { code, message, -1, 0, 0, true, NULL };
+    froglet_error_value error = { code, message, -1, 0, 0, true, NULL, NULL };
     return froglet_error_box(error, status);
 }
 
@@ -4942,7 +4987,9 @@ static FrogletValue froglet_worker_take_result(FrogletWorkerShared *worker, Frog
 
 /* The Error a failure is, made in this runtime: what a join's Future fails with. */
 static FrogletValue froglet_error_of_failure(const FrogletStatus *failure, bool exact, FrogletStatus *status) {
-    froglet_error_value error = { failure->code, failure->message, -1, 0, 0, exact, NULL };
+    /* The failure's texts, which the status may only borrow, last as long as the thread. */
+    froglet_error_value error = { froglet_keep_text(failure->code), froglet_keep_text_as(failure->message, exact), -1, 0, 0,
+        exact, NULL, NULL };
     return froglet_error_box(error, status);
 }
 
@@ -4999,7 +5046,7 @@ static void froglet_receive_complete(FrogletValue future, bool for_await, bool r
 static void froglet_workers_note_failure(const FrogletStatus *status) {
     if (froglet_failed(status) && !froglet_has_continuation_failure) {
         froglet_has_continuation_failure = true;
-        froglet_continuation_failure = *status;
+        froglet_continuation_failure = FROGLET_KEPT_FAILURE(*status);
     }
 }
 
@@ -6008,7 +6055,7 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
             if (failed) {
                 froglet_error_value error = froglet_error_unbox(result, &status);
                 if (!froglet_failed(&status))
-                    froglet_fail(&status, error.code, error.message);
+                    froglet_fail(&status, froglet_keep_text(error.code), froglet_keep_text_as(error.message, error.exact));
                 froglet_release(&result);
             }
         }

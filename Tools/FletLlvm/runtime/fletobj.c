@@ -2498,6 +2498,9 @@ static int simpler(int n) {
             }
         }
         break;
+    case N_MULH:
+        if (ca && cb) return cst((i64)(((__int128)ka * kb) >> 64));
+        break;
     case N_DIV:
     case N_REM:
         if (t != T_I64 || !cb || !kb || kb == -1 || kb == INT64_MIN) break;
@@ -5534,6 +5537,11 @@ static void write1(int n, int next) {
                 b = a;
                 a.k = 0;
                 a.r = RAX;
+                if (b.k == 2) { /* both are constants */
+                    movRI(R11, b.v);
+                    b.k = 0;
+                    b.r = R11;
+                }
             }
         }
         put1(RAX, a, 8);
