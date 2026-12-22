@@ -17,6 +17,11 @@ public abstract class FEnum extends Value {
     @Override
     protected abstract String $typeName();
 
+    /** The constant of the library's Java enum that it is, when none of its variants carries anything. */
+    protected Object $shown() {
+        return this;
+    }
+
     /** The variant's name. */
     public final String variant() {
         return variant;

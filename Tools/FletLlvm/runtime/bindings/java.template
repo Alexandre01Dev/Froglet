@@ -222,7 +222,7 @@ static void flet_fail(FletCall *call) {
     given[1].l = given[0].l == NULL ? NULL : flet_new_text(call, message, strlen(message));
     given[2].l = flet_thread.raised;
     void *thrown = given[1].l == NULL ? NULL : JNI(CallStaticObjectMethodA, flet_library, flet_failure, given);
-    if (thrown != NULL)
+    if (!JNI(ExceptionCheck) && thrown != NULL)
         JNI(Throw, thrown);
     call->failed = true;
 }

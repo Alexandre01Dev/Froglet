@@ -1,12 +1,12 @@
 // What the types, the names and the comments of a Froglet library are in Java (Docs/froglet/java.md, "Types"). The two jars that
 // frog makes of a library have it from here, so that a Java program changes from one to the other as it is: the one compiled to
 // Java's classes (JavaApi.flet) and the one compiled for the machine (Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet).
-import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails, accPublic, accStatic, accFinal, accSuper, accSynthetic};
 import Jvm.Code.{Code};
-import Jvm.Asm.{objectType, invokeStatic, ldcString};
+import Jvm.Asm.{objectType, invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcString};
 import Jvm.FullTypes.{Rep};
 import Jvm.FullPlan.{capitalised, javaName, fileClass};
-import Jvm.FullBody.{rt, loadAs, box, unbox, objectLetter};
+import Jvm.FullBody.{rt, loadAs, box, unbox, pushInt, ldcClass, objectLetter};
 include Jvm.FullOps as op;
 
 /// How a value of a Froglet type crosses.
@@ -334,6 +334,85 @@ export fun addJavaMethod(w: ClassWriter, access: Int, name: String, taken: JavaP
     w.addMethodWith(access, name, taken.descriptor(result.letter), c, details);
 }
 
+// ── Enums ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const enumAccess = 16384;
+
+/// The Java enum of an enum whose variants, `names`, carry nothing: for `switch`, `values()` and EnumMap. Its constants are also in
+/// `$VALUES`, for the other classes of the library.
+export fun javaEnumWriter(name: String, names: List<String>): ClassWriter {
+    ClassWriter w = ClassWriter(name);
+    w.superName = "java/lang/Enum";
+    w.access = accPublic() + accFinal() + accSuper() + enumAccess;
+    w.signature = "Ljava/lang/Enum<L${name};>;";
+    String all = "[L${name};";
+    Code make = Code(3);
+    make.op(42, 1);
+    make.op(43, 1);
+    make.op(28, 1);
+    invokeSpecial(make, w.pool, w.superName, "<init>", "(Ljava/lang/String;I)V");
+    make.op(op.vreturn, 0);
+    w.addMethod(2, "<init>", "(Ljava/lang/String;I)V", make);
+    Code start = Code(0);
+    for (k in 0..names.length) {
+        w.addField(accPublic() + accStatic() + accFinal() + enumAccess, javaName(names[k]), "L${name};");
+        newObject(start, w.pool, name);
+        start.op(op.dup, 1);
+        ldcString(start, w.pool, javaName(names[k]));
+        pushInt(start, w.pool, k);
+        invokeSpecial(start, w.pool, name, "<init>", "(Ljava/lang/String;I)V");
+        putStatic(start, w.pool, name, javaName(names[k]), "L${name};", 1);
+    }
+    w.addField(accStatic() + accFinal() + accSynthetic(), "\$VALUES", all);
+    pushInt(start, w.pool, names.length);
+    start.op(op.anewarray, 0);
+    start.u2(w.pool.classRef(name));
+    for (k in 0..names.length) {
+        start.op(op.dup, 1);
+        pushInt(start, w.pool, k);
+        getStatic(start, w.pool, name, javaName(names[k]), "L${name};", 1);
+        start.op(op.aastore, -3);
+    }
+    putStatic(start, w.pool, name, "\$VALUES", all, 1);
+    start.op(op.vreturn, 0);
+    w.addMethod(accStatic(), "<clinit>", "()V", start);
+    Code values = Code(0);
+    getStatic(values, w.pool, name, "\$VALUES", all, 1);
+    invokeVirtual(values, w.pool, all, "clone", "()${objectLetter}");
+    values.op(op.checkcast, 0);
+    values.u2(w.pool.classRef(all));
+    values.op(op.areturn, -1);
+    w.addMethod(accPublic() + accStatic(), "values", "()${all}", values);
+    Code valueOf = Code(1);
+    ldcClass(valueOf, w.pool, name);
+    valueOf.op(42, 1);
+    invokeStatic(valueOf, w.pool, w.superName, "valueOf", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;");
+    valueOf.op(op.checkcast, 0);
+    valueOf.u2(w.pool.classRef(name));
+    valueOf.op(op.areturn, -1);
+    w.addMethod(accPublic() + accStatic(), "valueOf", "(Ljava/lang/String;)L${name};", valueOf);
+    return w;
+}
+
+/// The constant of the Java enum `name` that has the int on top.
+export fun constantOf(w: ClassWriter, c: Code, name: String) {
+    // Under the int.
+    getStatic(c, w.pool, name, "\$VALUES", "[L${name};", 1);
+    c.op(95, 0);
+    c.op(50, -1);
+}
+
+/// The source of a Java enum: each constant with its comment.
+export fun javaEnumSource(name: String, documentation: String?, names: List<String>, comments: List<String?>): JavaSource {
+    JavaSource source = JavaSource("public enum ${name}", documentation);
+    List<String> constants = [];
+    for (k in 0..names.length) {
+        constants.add("${javadoc(comments[k], "", "    ")}    ${javaName(names[k])}");
+    }
+    source.members.add(constants.join(",\n") + "\n");
+    return source;
+}
+
 // ── Sources ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The source of one class: its members' text.
@@ -350,7 +429,9 @@ export class JavaSource {
     /// Adds a member of `signature`, whose code is in the jar; `more`: what its comment says besides its own.
     fun add(documentation: String?, more: String, signature: String) {
         String end = if (signature.contains("(")) " {\n        throw new AssertionError(\"compiled from Froglet\");\n    }\n" else " = null;\n";
-        this.members.add("${javadoc(documentation, more, "    ")}    ${signature}${end}");
+        // What a method of an interface does is written there, for every object that has it.
+        String shown = if (this.head.startsWith("public interface")) "default ${signature.substring(7)}" else signature;
+        this.members.add("${javadoc(documentation, more, "    ")}    ${shown}${end}");
     }
 
     /// Adds the constructor of a class that nothing makes.
