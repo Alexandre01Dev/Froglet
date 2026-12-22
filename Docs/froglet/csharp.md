@@ -116,7 +116,7 @@ Int value = 0;
 if (TryParse("42", ref value)) { print(value); }
 ```
 
-A parameter with a default may be left out. A `CancellationToken` is not asked for.
+A parameter with a default may be left out, and so may a `params` one, which is a list. A `CancellationToken` is not asked for.
 
 **Records.** The methods of a C# record are functions of the module that take it first: `point.Distance(other)` is
 `Point_Distance(point, other)`. A record that has an interface or a base class from the files is a class instead, since it is

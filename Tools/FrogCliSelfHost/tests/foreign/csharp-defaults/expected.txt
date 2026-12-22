@@ -1,0 +1,7 @@
+2147483647 -9223372036854775808 4294967295 4294967295
+C:\temp é a "b" c ab
+3 10 11 21 4 16 5
+n Mode n!Small Fast true true
+3.141592653589793 inf 1.5 0.5 0
+5 3 4 6
+x Slow 2 false 5 given
