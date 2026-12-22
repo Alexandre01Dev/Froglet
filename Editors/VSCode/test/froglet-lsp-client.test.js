@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { createRequire } = require("node:module");
 
-function fixture(version, discover = false, documents = null) {
+function fixture(version, discover = false, documents = null, stopFails = false) {
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
   const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], listeners: new Set() };
@@ -17,7 +17,10 @@ function fixture(version, discover = false, documents = null) {
       await new Promise(setImmediate);
       this.initializeResult = { serverInfo: { version }, capabilities: { experimental: { frogletLanguages: discover, frogletDocumentLanguage: !!documents } } };
     }
-    async stop() { state.active--; }
+    async stop() {
+      state.active--;
+      if (stopFails) throw new Error("Stopping the server timed out");
+    }
     async sendRequest(method, request) {
       if (method === "froglet/documentLanguage") return { workbench: request.uri.endsWith(".loot") };
       return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { extensions: [".loot"] } }] };
@@ -90,4 +93,17 @@ test("only known outdated versions trigger a warning", async () => {
     assert.equal(state.warnings.length, Number(version === "0.0.9"));
     await api.stop();
   }
+});
+
+test("a restart starts the new server when the old one does not stop in time", async () => {
+  const { api, args, state } = fixture("0.2.0", false, null, true);
+  await api.start(...args);
+  const restarted = await api.restart(...args);
+  assert.ok(restarted, "the restart returns the new client");
+  assert.equal(api.current(), restarted);
+  assert.equal(state.starts, 2);
+  assert.equal(state.active, 1);
+  assert.ok(state.logs.some(line => line.includes("did not stop cleanly")), state.logs.join("\n"));
+  await api.stop();
+  assert.equal(api.current(), null);
 });

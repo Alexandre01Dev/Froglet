@@ -37,7 +37,7 @@ function start(context, output) {
 }
 
 function stop() {
-  return transition(stopClient);
+  return transition(() => stopClient());
 }
 let loginShellPath = null;
 let restartedForLanguages = false;
@@ -223,7 +223,7 @@ async function startClient(context, output) {
           reported.map((extra) => `${extra.id} (${extra.patterns.join(", ")})`).join("; ") || "none"}.`);
         if (!restartedForLanguages) {
           restartedForLanguages = true;
-          await stopClient();
+          await stopClient(output);
           return startClient(context, output);
         }
       }
@@ -272,13 +272,24 @@ function restartWhenTrusted(context, output) {
   }));
 }
 
-/** Stops the client, if it runs. */
-async function stopClient() {
+/**
+ * Stops the client, if it runs. A server that does not answer `shutdown` in time makes `stop()` throw; the language
+ * client still ends that process, so the failure is logged and the stop counts as done: a restart must start the
+ * new server whatever the old one did.
+ * @param {vscode.OutputChannel} [output]
+ */
+async function stopClient(output) {
   for (const listener of workbenchListeners.splice(0)) listener.dispose();
   if (client) {
     const running = client;
     client = null;
-    await running.stop();
+    try {
+      await running.stop();
+    } catch (error) {
+      const line = `froglet-lsp: the old server did not stop cleanly (${error?.message ?? error}); it is ended anyway.`;
+      if (output) output.appendLine(line);
+      else console.warn(line);
+    }
   }
 }
 
@@ -294,7 +305,7 @@ function current() {
  */
 function restart(context, output) {
   return transition(async () => {
-    await stopClient();
+    await stopClient(output);
     return startClient(context, output);
   });
 }

@@ -408,7 +408,7 @@ def run_checks(frog, repo, work):
     c.check("semanticTokens/full of a .fletx file (its markup left out)", len(data) > 20 and len(data) % 5 == 0, r)
     r = client.request("textDocument/completion", at("print(sum)", delta=7)).get("result") or {}
     labels = {i["label"] for i in r.get("items", [])}
-    c.check("completion: names in scope, keywords, the library", {"sum", "total", "p", "var", "print"} <= labels,
+    c.check("completion inside a call: names in scope and the library, no statement keyword (var)", {"sum", "total", "p", "print"} <= labels and "var" not in labels,
             sorted(labels)[:40])
     r = client.request("textDocument/signatureHelp", at("total(p.x, 3", delta=11)).get("result") or {}
     sig = (r.get("signatures") or [{}])[0]
@@ -433,6 +433,91 @@ def run_checks(frog, repo, work):
     r = client.request("textDocument/completion", {"textDocument": doc, "position": {"line": len(lines) - 2, "character": 2}}).get("result") or {}
     labels = {i["label"] for i in r.get("items", [])}
     c.check("completion after a dot: the class's members", {"x", "y", "length"} <= labels, sorted(labels))
+
+    # ---- completion everywhere: after a dot through an included page, and Ctrl+Space (no trigger character) ----
+    def complete_in(uri, text, line, character, trigger=None):
+        since = client.mark()
+        client.notify("textDocument/didChange", {"textDocument": {"uri": uri, "version": client.mark() + 1000},
+                                                 "contentChanges": [{"text": text}]})
+        context = {"triggerKind": 2, "triggerCharacter": trigger} if trigger else {"triggerKind": 1}
+        began = time.perf_counter()
+        r = client.request("textDocument/completion", {"textDocument": {"uri": uri}, "position": {"line": line, "character": character},
+                                                       "context": context}).get("result") or {}
+        took = (time.perf_counter() - began) * 1000
+        return {i["label"] for i in r.get("items", [])}, r.get("items", []), took
+
+    main_lines = main_text.split("\n")
+    line_at = next(i for i, l in enumerate(main_lines) if l.startswith("var count")) + 2
+    def main_with(extra):
+        copy = list(main_lines)
+        copy.insert(line_at, extra)
+        return "\n".join(copy)
+    completion_times = []
+    labels, items, took = complete_in(main_uri, main_with("page."), line_at, 5, ".")
+    completion_times.append(took)
+    c.check("completion after page. (an included page): its ids, more and line", {"more", "line"} <= labels, sorted(labels))
+    more = next((i for i in items if i["label"] == "more"), {})
+    c.check("completion after page.: more is the HtmlButton <button id=\"more\">", more.get("detail") == "HtmlButton"
+            and 'id=\\"more\\"' in json.dumps(more.get("documentation", "")), more)
+    labels, items, took = complete_in(main_uri, main_with("page.more."), line_at, 10, ".")
+    completion_times.append(took)
+    c.check("completion after page.more.: the element's methods", {"onClick", "setText", "text", "disabled", "addClass"} <= labels,
+            sorted(labels))
+    labels, items, took = complete_in(main_uri, main_with(""), line_at, 0)
+    completion_times.append(took)
+    snippet = next((i for i in items if i["label"] == "for" and i.get("kind") == 15), {})
+    c.check("Ctrl+Space on an empty line: globals, the include's alias, the library, keywords and snippets",
+            {"count", "page", "print", "var", "fun", "if"} <= labels and snippet.get("insertTextFormat") == 2, sorted(labels)[:60])
+    labels, items, took = complete_in(main_uri, main_with("var n = co"), line_at, 10)
+    completion_times.append(took)
+    c.check("Ctrl+Space inside an expression: the names (count), no statement snippet",
+            "count" in labels and not any(i.get("kind") == 15 for i in items), sorted(labels)[:60])
+    labels, items, took = complete_in(main_uri, main_with("// a comment page"), line_at, 17)
+    c.check("Ctrl+Space in a comment: nothing", labels == set(), sorted(labels))
+    labels, items, took = complete_in(main_uri, main_with("print(\"text pa"), line_at, 14)
+    c.check("Ctrl+Space in a string: nothing", labels == set(), sorted(labels))
+    labels, items, took = complete_in(main_uri, main_with("include std."), line_at, 12, ".")
+    c.check("completion after include std.: the rest of the library's module names (cli)", "cli" in labels and "count" not in labels, sorted(labels))
+    labels, items, took = complete_in(main_uri, main_with("var q: "), line_at, 7)
+    c.check("Ctrl+Space where a type goes (var q: ): the types, not the values", {"Int", "String", "Element"} <= labels
+            and "count" not in labels, sorted(labels)[:60])
+    labels, items, took = complete_in(main_uri, main_with('include "'), line_at, 9, '"')
+    c.check('completion in include "…": the files an include can name', {"counter.html", "counter.css", "badge.html"} <= labels,
+            sorted(labels))
+    completion_times.sort()
+    print("     completion in main.flet: median %.0f ms, worst %.0f ms" % (completion_times[len(completion_times) // 2],
+          completion_times[-1]), flush=True)
+    c.check("completion answers within 300 ms (the target is 30 ms on a quiet machine)", completion_times[-1] < 300,
+            completion_times)
+    since = client.mark()
+    client.notify("textDocument/didChange", {"textDocument": {"uri": main_uri, "version": 40},
+                                             "contentChanges": [{"text": main_text}]})
+    client.diagnostics(main_uri, since)
+    on_more = position_of(main_text, "page.more.onClick", delta=6)
+    h = client.request("textDocument/hover", {"textDocument": {"uri": main_uri}, "position": on_more}).get("result") or {}
+    value = h.get("contents", {}).get("value", "")
+    c.check("hover on page.more: the element, HtmlButton, <button id=\"more\">", "HtmlButton" in value and 'id="more"' in value, h)
+    r = client.request("textDocument/definition", {"textDocument": {"uri": main_uri}, "position": on_more}).get("result") or []
+    target = r[0] if r else {}
+    c.check("definition of page.more: the id in counter.html", same_uri(target.get("uri", ""), uri_of(counter))
+            and target.get("range", {}).get("start") == position_of(page, 'id="more"', delta=4), r)
+    r = client.request("textDocument/definition", {"textDocument": {"uri": main_uri},
+                                                   "position": position_of(main_text, "page.more.onClick")}).get("result") or []
+    c.check("definition of the alias page: counter.html", len(r) == 1 and same_uri(r[0].get("uri", ""), uri_of(counter)), r)
+
+    # ---- a burst of edits: applied at once, one check; shutdown answered between checks ----
+    before_burst = client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}
+    since = client.mark()
+    for i in range(20):
+        client.notify("textDocument/didChange", {"textDocument": {"uri": main_uri, "version": 60 + i},
+                                                 "contentChanges": [{"text": main_text + "\n" * (i % 3)}]})
+    client.notify("textDocument/didChange", {"textDocument": {"uri": main_uri, "version": 80},
+                                             "contentChanges": [{"text": main_text}]})
+    d = client.diagnostics(main_uri, since)
+    after_burst = client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}
+    burst_runs = after_burst.get("runs", 0) - before_burst.get("runs", 0)
+    c.check("21 edits in a burst: diagnostics of the last text, at most 3 checks", d == [] and 1 <= burst_runs <= 3,
+            (burst_runs, d))
 
     # Auto-import: a name another file of the folder exports.
     proj = os.path.join(cases, "proj")
@@ -486,8 +571,15 @@ def run_checks(frog, repo, work):
 
     after = {p: pathlib.Path(p).read_bytes() for p in watched}
     c.check("no file was written", before == after, [p for p in watched if before[p] != after[p]])
+    since = client.mark()
+    client.notify("textDocument/didChange", {"textDocument": {"uri": main_uri, "version": 99},
+                                             "contentChanges": [{"text": main_text + "\n"}]})
+    began = time.perf_counter()
     code = client.stop()
+    took = (time.perf_counter() - began) * 1000
+    print("     shutdown and exit right after an edit of main.flet: %.0f ms" % took, flush=True)
     c.check("shutdown then exit: exit code 0", code == 0, code)
+    c.check("shutdown right after an edit: answered and exited within 2 s (VS Code's wait)", took < 2000, took)
     if c.passed != c.total and client.stderr:
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     print("%d of %d checks pass" % (c.passed, c.total))
@@ -576,9 +668,9 @@ def run_memory(frog, repo, work, edits):
             client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": mid_uri}})
         if edit % every == 0:
             resident, private = memory_of(client.process.pid)
-            samples.append((edit, resident, private))
             # The bytes the runtime's world holds after the collection that follows each check (std.memory.bytes).
             held = (client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}).get("heldBytes")
+            samples.append((edit, resident, private, held))
             print("     edit %4d  resident %7.1f MiB  private %7.1f MiB  held %s  %6.1f s" %
                   (edit, resident / 1048576, private / 1048576, "?" if held is None else "%.1f MiB" % (held / 1048576),
                    time.perf_counter() - started), flush=True)
@@ -590,7 +682,10 @@ def run_memory(frog, repo, work, edits):
     middle = samples[third:2 * third]
     last = samples[2 * third:]
     result = 0
-    for index, name in ((1, "resident"), (2, "private")):
+    series = [(1, "resident"), (2, "private")]
+    if all(s[3] is not None for s in samples):
+        series.append((3, "held (the runtime's world)"))
+    for index, name in series:
         middle_peak = max(s[index] for s in middle)
         last_peak = max(s[index] for s in last)
         growth = (samples[-1][index] - samples[third][index]) / max(1, samples[-1][0] - samples[third][0])

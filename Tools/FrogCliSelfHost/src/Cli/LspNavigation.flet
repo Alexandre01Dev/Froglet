@@ -4,7 +4,11 @@
 // read from the editor when it is open (Host/Files.flet). What the C# server answers is the reference: the same
 // declarations, details and ranges (Tools/FrogletLanguageServer, Language/ and Handlers/).
 import Host.Files.{readAllText, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf};
+import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName};
+import Host.Chars.{codeUnitsOf};
+import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult};
+import Css.CssModule.{cssLoadModule, CssModuleResult};
+import Moss.MossModule.{mossLoadModule, MossModuleResult};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -25,6 +29,8 @@ export class ParsedFile {
     var source: SourceText;
     var tree: SyntaxTree;
     var declarations: List<Declaration>;
+    /// A module the compiler generates for an included file (a page, a style sheet): that file's path.
+    var generatedFrom: String? = null;
 
     init(path: String, text: String, codes: List<Int>) {
         this.path = path;
@@ -79,6 +85,65 @@ export class LspWorkspace {
     /// The host's native types (Window, Image…).
     var typeNames: List<String> = [];
     var libraryLoaded = false;
+    /// The Froglet files under each project root (projectFilesOf).
+    var sourcesByRoot: Map<String, List<String>> = {};
+    /// The modules `include "<file>"` gives, by the file's full path: the Froglet source the compiler generates for a
+    /// page, a fragment, a style sheet or a MOSS sheet, parsed, and the text it was made from (includedModule).
+    var includeModules: Map<String, ParsedFile> = {};
+    var includeTexts: Map<String, String> = {};
+    var includePages: Map<String, HtmlModuleResult> = {};
+
+    /// The module an `include "<path>"` names (a full path): an included page, fragment, CSS or MOSS file as the
+    /// Froglet module the compiler generates for it (Html/HtmlModule.flet, Css/CssModule.flet, Moss/MossModule.flet),
+    /// a .flet or .fletx file as itself. Made again only when the file's text (the editor's when it is open) changes;
+    /// null when the file cannot be read or does not give a module.
+    fun includedModule(path: String): ParsedFile? {
+        FileText? read = readAllText(path);
+        if (read == null) {
+            return null;
+        }
+        FileText file = read as FileText;
+        if (this.includeTexts.get(path) == file.text) {
+            return this.includeModules.get(path);
+        }
+        this.includeTexts[path] = file.text;
+        this.includeModules.remove(path);
+        this.includePages.remove(path);
+        if (endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx") || endsWithIgnoreCase(path, ".fleti")) {
+            ParsedFile parsed = this.parse(path, file.text, file.codes);
+            this.includeModules[path] = parsed;
+            return parsed;
+        }
+        SourceText source = SourceText.fromCodes(file.text, file.codes, path);
+        String? generated = null;
+        var markup = false;
+        if (endsWithIgnoreCase(path, ".html") || endsWithIgnoreCase(path, ".htm")) {
+            HtmlModuleResult page = htmlLoadModule(source, true);
+            generated = page.source;
+            markup = !page.isPage;
+            this.includePages[path] = page;
+        } else if (endsWithIgnoreCase(path, ".css")) {
+            CssModuleResult sheet = cssLoadModule(source);
+            generated = sheet.source;
+        } else if (endsWithIgnoreCase(path, ".moss")) {
+            MossModuleResult moss = mossLoadModule(source);
+            generated = moss.source;
+        }
+        if (generated == null) {
+            return null;
+        }
+        String text = generated as String;
+        // A fragment is .fletx markup, as SourceModuleGraph.loadHtmlModule reads it.
+        ParsedFile module = ParsedFile("<" + getFileName(path) + ">" + (if (markup) ".fletx" else ".flet"), text, codeUnitsOf(text));
+        module.generatedFrom = path;
+        this.includeModules[path] = module;
+        return module;
+    }
+
+    /// The page an included HTML file is, once includedModule read it: its ids, their tags and places.
+    fun includedPage(path: String): HtmlModuleResult? {
+        return this.includePages.get(path);
+    }
 
     /// The parse of `path` whose text is `text`, reused while the text is the same.
     fun parse(path: String, text: String, codes: List<Int>): ParsedFile {
@@ -166,6 +231,35 @@ export class LspWorkspace {
         }
     }
 
+    /// The Froglet files of the project of `path` and the open ones (projectFiles), the folders walked once and kept
+    /// until a file is opened or one changes on the disk (forgetProjectFiles).
+    fun projectFilesOf(path: String, alsoOpen: List<String>): List<String> {
+        String root = projectRootOf(path);
+        if (!this.sourcesByRoot.containsKey(root)) {
+            List<String> found = [];
+            collectSources(root, found, 3000);
+            this.sourcesByRoot[root] = found;
+        }
+        List<String> files = [];
+        for (file in this.sourcesByRoot[root]) {
+            files.add(file);
+        }
+        if (!files.contains(path)) {
+            files.add(path);
+        }
+        for (open in alsoOpen) {
+            if (isSourceName(open) && !files.contains(open)) {
+                files.add(open);
+            }
+        }
+        return files;
+    }
+
+    fun forgetProjectFiles() {
+        Map<String, List<String>> none = {};
+        this.sourcesByRoot = none;
+    }
+
     /// The functions of a module (std.cli), or none.
     fun moduleFunctions(moduleName: String): List<LibraryEntry> {
         if (!this.functionsByModule.containsKey(moduleName)) {
@@ -200,7 +294,7 @@ export class LspWorkspace {
 
 // ---- the project ----
 
-fun isSourceName(name: String): Bool {
+export fun isSourceName(name: String): Bool {
     return endsWithIgnoreCase(name, ".flet") || endsWithIgnoreCase(name, ".fletx");
 }
 
@@ -276,7 +370,7 @@ export fun locationJson(uri: String, source: SourceText, span: TextSpan): String
     return jsonObject([stringField("uri", uri), jsonField("range", rangeJson(source, span))]);
 }
 
-fun describeKind(kind: DeclarationKind): String {
+export fun describeKind(kind: DeclarationKind): String {
     if (kind == DeclarationKind.Import) { return "module"; }
     if (kind == DeclarationKind.Constant) { return "const"; }
     if (kind == DeclarationKind.Function || kind == DeclarationKind.Method) { return "fun"; }
@@ -293,7 +387,7 @@ fun describeKind(kind: DeclarationKind): String {
     return "var";
 }
 
-fun isValueKind(kind: DeclarationKind): Bool {
+export fun isValueKind(kind: DeclarationKind): Bool {
     return kind == DeclarationKind.Variable || kind == DeclarationKind.Constant || kind == DeclarationKind.Parameter || kind == DeclarationKind.Field;
 }
 
@@ -331,7 +425,7 @@ export fun builtInTypes(): List<String> {
     return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
 }
 
-fun hoverJson(signature: String, documentation: String?, source: SourceText, span: TextSpan): String {
+export fun hoverJson(signature: String, documentation: String?, source: SourceText, span: TextSpan): String {
     var markdown = "```froglet\n" + signature + "\n```";
     if (documentation != null && (documentation as String).trim().length > 0) {
         markdown = markdown + "\n\n" + (documentation as String);
@@ -399,7 +493,7 @@ export fun inferType(expression: ExpressionSyntax?, file: ParsedFile, offset: In
 }
 
 /// The detail of a variable without a written type: the type of its initializer.
-fun inferredDetail(d: Declaration, file: ParsedFile): String? {
+export fun inferredDetail(d: Declaration, file: ParsedFile): String? {
     if (d.kind != DeclarationKind.Variable && d.kind != DeclarationKind.Constant) {
         return null;
     }
