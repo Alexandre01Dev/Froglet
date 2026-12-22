@@ -22,7 +22,8 @@ print("${at}, ${mean([1.0, 2.0, 6.0])}, g = ${GRAVITY}");
 
 `frog run main.flet` is all. The complete programs are in [`Examples/Interop`](../../Examples/Interop).
 
-Each language has its page: [Python](python.md), [Java](java.md), [C#](csharp.md). C, C++ and Rust are on this one. To write in
+What is on crates.io, PyPI, Maven Central and NuGet is one command away, `frog add rust regex`: see [packages of other
+languages](foreign-packages.md). Each language has its page: [Python](python.md), [Java](java.md), [C#](csharp.md). C, C++ and Rust are on this one. To write in
 Froglet a library that other languages use, see [libraries](libraries.md).
 
 ## Naming the file
@@ -132,9 +133,10 @@ places where frog looked.
 
 ## Rust
 
-- `words.rs` alone is a module of a crate that frog makes: the standard library is there, other crates are not.
+- `words.rs` alone is a module of a crate that frog makes: the standard library is there, and the crates that the project has
+  (`frog add rust regex`, then `use regex::Regex;`).
 - A Cargo package is a folder beside the program: `import shapes.{area}` finds `shapes/Cargo.toml` and offers what the first file of its
-  library declares `pub`. cargo compiles it, with the crates it depends on, which it downloads the first time as it always does.
+  library declares `pub`. cargo compiles it, with the crates that its `Cargo.toml` asks for: `frog install` pins them in `frog.lock` and downloads them.
 - `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
   whose code is the type's name and whose message is what it displays.
 - A panic is an `Error` whose code is `Panic`. A failure with a file has its kind as its code: `NotFound`, `PermissionDenied`.

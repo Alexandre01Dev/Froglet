@@ -233,6 +233,10 @@ class PackageChange {
 /// `frog add c zstd`: how to install it, or how to use it once it is there.
 fun addLibrary(name: String): Int {
     SystemLibrary library = SystemLibrary(name);
+    if (library.isAbsent && library.install == "") {
+        cli.eprint("error: Homebrew has no library called ${name}${if (library.near.length == 0) "" else ": it has ${library.near.join(", ")}"}. frog search c <words> finds one.");
+        return 1;
+    }
     if (library.install != "") {
         print("${name} is not on this machine, and frog installs nothing of the system's. This does:\n\n  ${library.install}\n\nThen `frog add c ${name}` says how to use it.");
         return 1;

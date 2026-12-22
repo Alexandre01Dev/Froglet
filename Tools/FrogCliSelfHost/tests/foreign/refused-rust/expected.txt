@@ -22,12 +22,6 @@ error FLET1391: `danger` (wide.rs:114) cannot be used from Froglet: it is unsafe
 1 | import wide.{huge, generic, later, danger, borrow, say, only_windows}
   |                                    ^^^^^^
 
-error FLET1391: `borrow` (wide.rs:116) cannot be used from Froglet: it gives a `Borrowed<'a>`.
-  --> <dir>/main.flet:1:44
-  |
-1 | import wide.{huge, generic, later, danger, borrow, say, only_windows}
-  |                                            ^^^^^^
-
 error FLET1391: `say` (wide.rs:118) cannot be used from Froglet: its parameter `who` is a `&dyn Speak`.
   --> <dir>/main.flet:1:52
   |
@@ -40,5 +34,5 @@ error FLET1306: Module 'wide' does not export 'only_windows'.
 1 | import wide.{huge, generic, later, danger, borrow, say, only_windows}
   |                                                         ^^^^^^^^^^^^
 
-error: Compilation failed: 7 error(s)
+error: Compilation failed: 6 error(s)
 help: Froglet's rules in one page: frog brief

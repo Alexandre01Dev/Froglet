@@ -3956,7 +3956,7 @@ export class SourceModuleGraphBuilder {
         if (SourceModuleGraphBuilder.setAdd(this.missingPackages, missing.key())) {
             String where = if (language.name == foreignPython) "in the Python that this program uses" else "on this machine";
             String how = if (language.name == foreignPython && project != null && projectEnvironment(project) != "" && (environmentVariable("FROG_PYTHON") ?? "") != "")
-                "FROG_PYTHON names another than the project's own, where `frog install` puts it." else "`frog install` puts it there.";
+                "FROG_PYTHON names another than the project's own, where `frog install` puts it: unset it." else "`frog install` puts it there.";
             this.report("FLET1733", "${missing.key()} is in frog.lock and not ${where}: ${how}", importer, place);
         }
         return true;
