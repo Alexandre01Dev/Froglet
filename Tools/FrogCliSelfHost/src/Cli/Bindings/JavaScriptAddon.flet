@@ -35,7 +35,7 @@ export class ScriptAddon extends ScriptShape {
         var size = 0;
         for (field in record.fields) {
             BoundRecord? inner = this.library.boundRecord(field.type.name);
-            size += if (inner != null) this.bytesOfRecord(inner as BoundRecord) else if (field.type.name == "Bool") 1 else 8;
+            size += if (inner != null) this.bytesOfRecord(inner) else if (field.type.name == "Bool") 1 else 8;
         }
         return size;
     }

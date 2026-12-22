@@ -51,7 +51,7 @@ function texts() {
     console.log("texts of every length:", wrong, "wrong");
 }
 
-function overloads() {
+async function overloads() {
     console.log(show(1), show("a"), show("a", 3), show(true), show([1, 2]), show(new Set([1])), show(new Map([["a", 1]])), show(Shape.Dot), show(new Box(4)), show({ a: 1, b: 2, c: 3 }), show(() => 1));
     console.log(new Box(3).size, new Box(new Box(4)).size, new Box("hello").size, new Box("hello", 2).size, new Box(1).with(2).size, new Box(1).with(new Box(5)).size, Box.of([1, 2, 3]).size, Box.of(() => 8).size);
     const crate = new Crate(6);
@@ -62,6 +62,8 @@ function overloads() {
     refused("a box of a truth", () => new Box(true));
     refused("alone, it says what is wrong", () => show("a", "b"));
     const odd = new Odd();
+    const names = [[1], [new Box(1), new Box(2)], [1, 2, 3], { a: 4, b: 0 }, ["1", "2", "3", "4", "5"], 6, "seven..", { a: 1, b: 1 }];
+    console.log(more.mine(...names), await more.mineAsync(...names));
     console.log(odd.name, odd.constructor_(), odd.then_(2), odd.dispose(), Odd.prototype_(), more.require(1, 2), more.mod(9, 4), more.then_(), more.delete_(4), more.then);
 }
 
@@ -131,7 +133,7 @@ async function threads() {
 async function main() {
     numbers();
     texts();
-    overloads();
+    await overloads();
     await identities();
     await threads();
 

@@ -107,6 +107,7 @@ a form that is none: TypeError: show takes (n: number) or (text: string, times?:
 too many values: TypeError: show takes (n: number) or (text: string, times?: number) or (flag: boolean) or (items: Iterable<number>) or (items: Iterable<number>) or (items: ReadonlyMap<string, number> | { readonly [name: string]: number }) or (shape: Shape) or (box: Box) or (triple: Triple) or (say: () => number)
 a box of a truth: TypeError: new Box takes (size: number) or (other: Box) or (text: string, more?: number)
 alone, it says what is wrong: TypeError: times must be a number, not a string
+27654321 27654321
 odd 1 2 its own static 3 1 3 4 undefined
 true true true true
 [ 41, 42, 43 ] false true true true

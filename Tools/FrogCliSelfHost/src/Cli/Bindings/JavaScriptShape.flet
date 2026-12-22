@@ -108,7 +108,7 @@ export class ScriptShape {
             more = false;
             for (klass in this.library.classes) {
                 BoundClass? above = this.classAbove(klass);
-                if (!ordered.contains(klass) && (above == null || ordered.contains(above as BoundClass))) {
+                if (!ordered.contains(klass) && (above == null || ordered.contains(above))) {
                     ordered.add(klass);
                     more = true;
                 }
@@ -125,7 +125,7 @@ export class ScriptShape {
         }
         BoundClass? above = this.classAbove(klass);
         if (above != null) {
-            for (member in this.everyMember(above as BoundClass)) {
+            for (member in this.everyMember(above)) {
                 if (!isAmong(member, every)) { every.add(member); }
             }
         }
@@ -138,11 +138,11 @@ export class ScriptShape {
         List<BoundFunction> all = klass.members[:];
         List<BoundFunction> inherited = [];
         BoundClass? above = this.classAbove(klass);
-        if (above != null) { inherited = this.everyMember(above as BoundClass); }
+        if (above != null) { inherited = this.everyMember(above); }
         for (name in klass.bases) {
             BoundClass? base = this.library.boundClass(name);
             if (base == null || !base.isInterface) { continue; }
-            for (member in this.everyMember(base as BoundClass)) {
+            for (member in this.everyMember(base)) {
                 if (!isAmong(member, all) && !isAmong(member, inherited)) { all.add(member); }
             }
         }
@@ -187,7 +187,7 @@ export class ScriptShape {
         BoundEnum? aEnum = this.library.boundEnum(a.name);
         BoundEnum? bEnum = this.library.boundEnum(b.name);
         if (aEnum != null && bEnum != null) {
-            return aEnum.isPlain != bEnum.isPlain || !hasCommon(casesOf(aEnum as BoundEnum), casesOf(bEnum as BoundEnum));
+            return aEnum.isPlain != bEnum.isPlain || !hasCommon(casesOf(aEnum), casesOf(bEnum));
         }
         // The case of an enum is a text, or, when it holds something, an object with a kind.
         if ((aEnum != null && this.isLikeCase(b, aEnum.isPlain)) || (bEnum != null && this.isLikeCase(a, bEnum.isPlain))) { return false; }
@@ -197,7 +197,7 @@ export class ScriptShape {
         BoundClass? aClass = this.library.boundClass(a.name);
         BoundClass? bClass = this.library.boundClass(b.name);
         if (aClass != null && bClass != null) {
-            return !aClass.isInterface && !bClass.isInterface && !this.library.isBelow(aClass as BoundClass, b.name) && !this.library.isBelow(bClass as BoundClass, a.name);
+            return !aClass.isInterface && !bClass.isInterface && !this.library.isBelow(aClass, b.name) && !this.library.isBelow(bClass, a.name);
         }
         return true;
     }

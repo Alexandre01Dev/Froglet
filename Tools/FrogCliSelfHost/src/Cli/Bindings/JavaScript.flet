@@ -18,7 +18,8 @@ fun localName(name: String): String {
     return if (["require", "module", "exports", "__filename", "__dirname"].contains(name)) name + "$" else name;
 }
 
-/// What index.cjs writes for itself has a `$` in its name, which no name of a library has.
+/// What index.cjs writes for itself has a `$` in its name, which no name of a library has: first in its own, `$call`, and last in
+/// those that come from a parameter, `cards$`, for one may be called `call`.
 class ScriptIndex extends ScriptShape {
     /// What the package exports.
     var names: List<String> = [];
@@ -209,20 +210,20 @@ class ScriptIndex extends ScriptShape {
             if (p.cross == "object") { used.add(scriptName(p.name)); }
             usesMore = usesMore || (isBytesPart(p) && this.library.holdsObject(p.type));
         }
-        if (later && usesMore) { this.out.add("${indent}const $used = [${used.join(", ")}];"); }
+        if (later && usesMore) { this.out.add("${indent}const $objects = [${used.join(", ")}];"); }
         for (p in function.params) {
             String name = scriptName(p.name);
             if (isBytesPart(p)) {
-                this.out.add("${indent}const $${name} = $.open(${if (later && this.library.holdsObject(p.type)) "$used" else ""});");
-                this.out.add("${indent}${this.putting(p.type, "$${name}", name, jsonQuote(name))};");
-                given.add("$${name}.shut()");
-                given.add("$${name}.at");
+                this.out.add("${indent}const ${name}$ = $.open(${if (later && this.library.holdsObject(p.type)) "$objects" else ""});");
+                this.out.add("${indent}${this.putting(p.type, "${name}$", name, jsonQuote(name))};");
+                given.add("${name}$.shut()");
+                given.add("${name}$.at");
             } else {
                 given.add(this.checked(p));
             }
         }
-        String call = "${if (later) "$later" else "$call"}.${function.link}(${given.join(", ")})";
-        if (later) { call = "await $.later(${call}${if (usesMore) ", $used" else if (used.length > 0) ", [${used.join(", ")}]" else ""})"; }
+        String call = "${if (later) "$task" else "$call"}.${function.link}(${given.join(", ")})";
+        if (later) { call = "await $.later(${call}${if (usesMore) ", $objects" else if (used.length > 0) ", [${used.join(", ")}]" else ""})"; }
         if (function.returns == null || shape != "") {
             this.out.add("${indent}${if (shape == "new") "return $.create(new.target, ${call})" else if (shape == "number") "return ${call}" else call};");
             return;
@@ -248,7 +249,7 @@ class ScriptIndex extends ScriptShape {
         BoundEnum? one = this.library.boundEnum(type.name);
         if (one != null) {
             List<String> names = [];
-            for (name in casesOf(one as BoundEnum)) { names.add(jsonQuote(name)); }
+            for (name in casesOf(one)) { names.add(jsonQuote(name)); }
             return if (one.isPlain) "(value) => $${pascalCase(type.name)}.includes(value)" else "$.is.case(${names.join(", ")})";
         }
         if (this.library.boundRecord(type.name) != null) {
@@ -308,7 +309,7 @@ class ScriptIndex extends ScriptShape {
         String name = pascalCase(klass.name);
         BoundClass? above = this.classAbove(klass);
         List<BoundFunction> constructors = this.constructorsOf(klass);
-        this.out.add("class ${name} extends ${if (above == null) "$.Held" else pascalCase((above as BoundClass).name)} {");
+        this.out.add("class ${name} extends ${if (above == null) "$.Held" else pascalCase(above.name)} {");
         if (constructors.length == 1) {
             this.out.add("    constructor(${this.namesGiven(constructors[0])}) {");
             this.writeScriptBody(constructors[0], "", "        ", "new", false);
@@ -364,7 +365,7 @@ class ScriptIndex extends ScriptShape {
 
     fun indexCode(): List<String> {
         // Deno looks for no types beside a file that is imported by its path, unless the file names them.
-        this.out = ["// @ts-self-types=\"./index.d.cts\"", this.writtenBy(), "\"use strict\";", "", "const $ = require(\"./library.cjs\"), $call = $.native.calls, $later = $.native.later;", ""];
+        this.out = ["// @ts-self-types=\"./index.d.cts\"", this.writtenBy(), "\"use strict\";", "", "const $ = require(\"./library.cjs\"), $call = $.native.calls, $task = $.native.later;", ""];
         this.names = [this.errorType()];
         for (one in this.library.enums) {
             this.writeEnumCode(one);
