@@ -4,8 +4,8 @@
 # printed (+ new, - fixed, ~ moved) and nothing else; after each edit, the error count of a whole `frog check --no-fix`
 # of the same files; an error found when the bytecode is made (a String's slice) while the other modules are read
 # without their bodies; a parse error, then the whole project again; project.pad changed, a file added; the files never
-# written (a repair is shown, not applied); the human format. Then the time from a save to its status line, on a copy
-# of Tools/FletLlvm (21 files): printed, and bounded loosely (the machine may be busy).
+# written (a repair is shown, not applied); a folder dependency changed; the human format. Then the time from a save to
+# its status line, on a copy of Tools/FletLlvm: printed, and bounded loosely (the machine may be busy).
 #
 #   Tools/FrogCliSelfHost/tests/Watch.sh <native frog> <work folder>
 #
@@ -140,6 +140,27 @@ check "project.pad: the whole project" grep -q '^watch changed=project.pad check
 stop_watch
 check "the watch printed nothing but diagnostics and status lines" test "$(grep -cvE '^(watch |[-+~] |  write: )' "$out")" = 0
 
+# ── a folder dependency: a change in it is one of the project's ──
+d=$work/d
+mkdir -p "$d/app" "$d/lib"
+printf 'project acme.words {\n    version = "0.1.0"\n    include std\n}\n' > "$d/lib/project.pad"
+printf 'export fun one(): Int { return 1; }\n' > "$d/lib/words.flet"
+printf 'project app {\n    include std\n    dependencies { acme.words { path = "../lib" } }\n}\n' > "$d/app/project.pad"
+printf 'import acme.words.{one};\nprint(one() + 1);\n' > "$d/app/main.flet"
+(cd "$d/app" && "$frog" install > "$work/d-install.log" 2>&1)
+dout=$work/dependency.out
+start_watch "$d/app" "$dout" --format agent main.flet
+wait_status "$dout" 1
+check "dependency: its files are watched" grep -q '^watch changed=started checked=5/5 .* errors=0 ' "$dout"
+printf 'export fun one(): String { return "one"; }\n' > "$d/lib/words.flet"
+wait_status "$dout" 2
+check "dependency: a change of its declarations is checked in the project" step_has "$dout" 2 '^+ .*main.flet:2:.* FLET1224 '
+check "dependency: as many errors as a whole check" test "$(field "$dout" errors)" = "$(whole_errors "$d/app")"
+printf 'export fun one(): Int { return 1; }\n' > "$d/lib/words.flet"
+wait_status "$dout" 3
+check "dependency: and its repair" test "$(field "$dout" errors)" = 0
+stop_watch
+
 # ── the human format ──
 h=$work/h
 cp -R "$root/Examples/Froglet/check-watch" "$h"
@@ -178,7 +199,7 @@ done
 stop_watch
 grep '^watch changed=Ir' "$lout" | sed 's/^/  /'
 echo "  save to status line (ms): ${times[*]}"
-check "FletLlvm: an edit inside a body checks Emitter.flet alone" sh -c "[ \"\$(grep -c '^watch changed=Ir/Emitter.flet checked=1/21 ' '$lout')\" = 4 ]"
+check "FletLlvm: an edit inside a body checks Emitter.flet alone" sh -c "[ \"\$(grep -c '^watch changed=Ir/Emitter.flet checked=1/[0-9]* ' '$lout')\" = 4 ]"
 check "FletLlvm: the error found, then fixed" sh -c "grep -q '^+ .*Emitter.flet:${line}:.* FLET1215 ' '$lout' && grep -q '^- .*Emitter.flet:${line}:.* FLET1215 ' '$lout'"
 best=$(printf '%s\n' "${times[@]}" | sort -n | head -1)
 check "FletLlvm: a save checked in under 3 s (best ${best} ms)" test "$best" -lt 3000
