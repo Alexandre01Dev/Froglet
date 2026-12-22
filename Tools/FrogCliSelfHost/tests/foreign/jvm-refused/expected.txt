@@ -11,7 +11,7 @@ error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
 status 1
 error FLET4110: 'headed.flet' is headed 'target jvm', and this build is for native: nothing of it is compiled.
-hint: frog build --target jvm headed.flet
+hint: frog build --lib --target jvm headed.flet
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
 status 1
