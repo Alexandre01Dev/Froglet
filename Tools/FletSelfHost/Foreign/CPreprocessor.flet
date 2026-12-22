@@ -60,6 +60,8 @@ export fun headerIn(name: String, platform: CPlatform): String? {
 const mostDepth = 100;
 const mostFiles = 4000;
 const mostTokens = 4000000;
+/// What macros may give, all together: past it they stay as written. Forty lines can ask for a million million words.
+const mostReplaced = 1000000;
 
 class CCondition {
     /// The lines are read here; a branch was read already; the lines around the `#if` are read.
@@ -82,6 +84,7 @@ export class CPreprocessor {
     var once: Map<String, Bool> = {};
     var depth: Int = 0;
     var filesRead: Int = 0;
+    var replaced: Int = 0;
 
     init(platform: CPlatform) {
         this.platform = platform;
@@ -375,7 +378,7 @@ export class CPreprocessor {
     fun expandAt(tokens: List<CToken>, at: Int, hidden: List<String>, out: List<CToken>): Int {
         CToken token = tokens[at];
         CMacro? macro = if (token.kind == CTokenKind.Name) this.out.macros.get(token.text) else null;
-        if (macro == null || hidden.contains(token.text) || hidden.length > 64) {
+        if (macro == null || hidden.contains(token.text) || hidden.length > 64 || this.replaced > mostReplaced) {
             out.add(token);
             return at + 1;
         }
@@ -417,6 +420,7 @@ export class CPreprocessor {
         List<CToken> body = this.substituted(macro, given, token);
         hidden.add(token.text);
         Int before = out.length;
+        this.replaced += body.length;
         var k = 0;
         while (k < body.length) {
             k = this.expandAt(body, k, hidden, out);
