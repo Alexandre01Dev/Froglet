@@ -1,0 +1,207 @@
+// A Java class as its source (Foreign/JavaReader.flet) and its .class file (Foreign/ClassReader.flet) both describe it: what
+// Foreign/JavaPlan.flet makes a module of never knows which of the two it came from.
+//
+// A class is named as the JVM names it, `java/util/Map$Entry`: a name written in a source is resolved to that by the class
+// path (Foreign/JavaPath.flet).
+import Foreign.ForeignModel.{ForeignPlace};
+
+/// Primitive: `name` is Java's word (`int`, `void`). Class: `name` is its JVM name, `parts` its type arguments. Array: `parts` is
+/// its element. Variable: `name` is a type parameter's. Wildcard: `parts` is its bound, or nothing, and `name` is `extends`,
+/// `super` or "". Unknown: `name` is a class that no source, jar or JDK has.
+export enum JavaKind { Primitive, Class, Array, Variable, Wildcard, Unknown }
+
+export class JavaType {
+    var kind: JavaKind;
+    var name: String;
+    var parts: List<JavaType> = [];
+    /// `@Nullable`: whatever the package of the annotation.
+    var isNullable: Bool = false;
+    /// The type as Java writes it, for a message.
+    var written: String = "";
+    /// `name` is the JVM's: a source reader leaves the file's.
+    var isResolved: Bool = false;
+
+    init(kind: JavaKind, name: String) {
+        this.kind = kind;
+        this.name = name;
+    }
+
+    fun isVoid(): Bool {
+        return this.kind == JavaKind.Primitive && this.name == "void";
+    }
+
+    fun shown(): String {
+        if (this.written != "") {
+            return this.written;
+        }
+        List<String> parts = [];
+        for (part in this.parts) {
+            parts.add(part.shown());
+        }
+        return match (this.kind) {
+            JavaKind.Array => parts[0] + "[]",
+            JavaKind.Wildcard => if (parts.length == 0) "?" else "? ${this.name} ${parts[0]}",
+            JavaKind.Class => simpleJavaName(this.name) + (if (parts.length == 0) "" else "<${parts.join(", ")}>"),
+            _ => this.name
+        };
+    }
+}
+
+/// `T extends Comparable<T>`.
+export class JavaVariable {
+    var name: String;
+    var bounds: List<JavaType> = [];
+
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+export class JavaParameter {
+    /// "" when the class file does not say it.
+    var name: String;
+    var type: JavaType;
+
+    init(name: String, type: JavaType) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+export class JavaMethod {
+    /// `<init>` for a constructor.
+    var name: String;
+    var variables: List<JavaVariable> = [];
+    var parameters: List<JavaParameter> = [];
+    var result: JavaType;
+    var isPublic: Bool = false;
+    var isStatic: Bool = false;
+    var isAbstract: Bool = false;
+    var isVarargs: Bool = false;
+    /// Made by the compiler for the JVM alone.
+    var isSynthetic: Bool = false;
+    var throws: List<String> = [];
+    /// `(DD)D`: its types as the JVM names it by. A source reader leaves it to the class path, which knows the classes.
+    var descriptor: String = "";
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, result: JavaType, place: ForeignPlace? = null) {
+        this.name = name;
+        this.result = result;
+        this.place = place;
+    }
+}
+
+export class JavaField {
+    var name: String;
+    var type: JavaType;
+    var isPublic: Bool = false;
+    var isStatic: Bool = false;
+    var isFinal: Bool = false;
+    /// The value of a constant: Int, Float, String or Bool, and the literal as Froglet writes it. "" when it is not one.
+    var constantType: String = "";
+    var literal: String = "";
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, type: JavaType, place: ForeignPlace? = null) {
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+export enum JavaForm { Class, Interface, Enum, Record, Annotation }
+
+export class JavaClass {
+    var name: String;
+    var form: JavaForm;
+    var isPublic: Bool = false;
+    var isStatic: Bool = false;
+    var isAbstract: Bool = false;
+    var isFinal: Bool = false;
+    /// `@FunctionalInterface`.
+    var isFunctional: Bool = false;
+    var variables: List<JavaVariable> = [];
+    /// null for java/lang/Object and an interface.
+    var superclass: JavaType? = null;
+    var interfaces: List<JavaType> = [];
+    var methods: List<JavaMethod> = [];
+    var fields: List<JavaField> = [];
+    /// The parts of a record, in order; the constants of an enum.
+    var components: List<JavaField> = [];
+    var constants: List<JavaField> = [];
+    /// The JVM names of the classes declared in it.
+    var nested: List<String> = [];
+    var doc: String = "";
+    var place: ForeignPlace?;
+    /// The source it was read from, or "".
+    var file: String = "";
+
+    init(name: String, form: JavaForm, place: ForeignPlace? = null) {
+        this.name = name;
+        this.form = form;
+        this.place = place;
+    }
+
+    fun simpleName(): String {
+        return simpleJavaName(this.name);
+    }
+
+    /// The name as a program writes it: `java.util.Map.Entry`.
+    fun writtenName(): String {
+        return this.name.replace("/", ".").replace("\$", ".");
+    }
+}
+
+/// `Entry` of `java/util/Map$Entry`.
+export fun simpleJavaName(name: String): String {
+    var at = name.length - 1;
+    while (at >= 0) {
+        String c = name.substring(at, 1);
+        if ((c == "/" || c == "\$") && at + 1 < name.length) {
+            return name.substring(at + 1);
+        }
+        at -= 1;
+    }
+    return name;
+}
+
+/// `java/util` of `java/util/Map$Entry`; "" for a class without a package.
+export fun javaPackageOf(name: String): String {
+    var at = name.length - 1;
+    while (at >= 0) {
+        if (name.substring(at, 1) == "/") {
+            return name.substring(0, at);
+        }
+        at -= 1;
+    }
+    return "";
+}
+
+export fun javaClassType(name: String): JavaType {
+    return JavaType(JavaKind.Class, name);
+}
+
+export fun javaArrayType(element: JavaType): JavaType {
+    JavaType array = JavaType(JavaKind.Array, "");
+    array.parts.add(element);
+    return array;
+}
+
+/// The letter of a primitive in a descriptor, or "".
+export fun primitiveLetter(name: String): String {
+    return match (name) {
+        "boolean" => "Z",
+        "byte" => "B",
+        "char" => "C",
+        "short" => "S",
+        "int" => "I",
+        "long" => "J",
+        "float" => "F",
+        "double" => "D",
+        "void" => "V",
+        _ => ""
+    };
+}

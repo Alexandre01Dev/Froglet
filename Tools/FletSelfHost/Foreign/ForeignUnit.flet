@@ -34,9 +34,19 @@ export class ForeignUnit {
     var recordIds: List<Int> = [];
     var classIds: List<Int> = [];
     var enumIds: List<Int> = [];
-    /// What its build takes besides: the names of the `native` lines of the project.pad it is in, for a C file; the class path,
-    /// for Java.
+    /// What its build takes besides: the names of the `native` lines of the project.pad it is in, for a C file; the JDK, the
+    /// version asked for and the jars, for Java.
     var needs: List<String> = [];
+    /// What an import of the language names it by again, for the generated modules that use its types: a full class name, or the
+    /// file's path.
+    var asked: String = "";
+    /// The types it declares: the name of each on the other side, then in the module.
+    var declares: Map<String, String> = {};
+    /// The types of its tables that an earlier unit declares, by the name its text gives them (`java0.Shape`).
+    var borrows: Map<String, ForeignUnit> = {};
+    /// The types an earlier unit declares that this module offers too, because they are what was asked for: an import of the
+    /// module brings them.
+    var offersAgain: Map<String, ForeignUnit> = {};
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
 
@@ -49,5 +59,11 @@ export class ForeignUnit {
 
     fun language(): String {
         return this.module.language;
+    }
+
+    /// Whether the type its tables call `name` is the one declared as `declared` by the module numbered `source`.
+    fun namesType(name: String, declared: String, source: Int): Bool {
+        ForeignUnit? other = this.borrows.get(name);
+        return if (other == null) name == declared && source == this.sourceIndex else name.endsWith("." + declared) && source == other.sourceIndex;
     }
 }

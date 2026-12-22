@@ -26,6 +26,21 @@ export fun readAllBytes(path: String): List<UInt8>? {
     }
 }
 
+/// The bytes of a file that is installed on the machine, a JDK's archive or a downloaded library: known to the build by its
+/// path alone, since what changes it is another version, installed elsewhere or beside a file that says so.
+export fun readInstalledBytes(path: String): List<UInt8>? {
+    Bool found = fs.exists(path);
+    noteInput("exists", path, if (found) "1" else "0");
+    if (!found) {
+        return null;
+    }
+    try {
+        return fs.readBytes(path);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
 /// Texts read instead of the files at these paths: `frog check --watch` (Cli/Watch.flet) gives the modules it does not
 /// check again without their function bodies, for one compilation, then an empty map.
 Map<String, String> readInstead = {};

@@ -35,11 +35,13 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignJava};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
+import Foreign.JavaPath.{JavaPath, missingJavaClass};
+import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -1086,6 +1088,9 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
+    /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
+    var foreignUnits: List<ForeignUnit> = [];
+    var javaPath: JavaPath? = null;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1497,6 +1502,16 @@ export class SourceModuleGraphBuilder {
         if (this.foreignFailed.contains(key)) {
             return null;
         }
+        if (language.name == foreignJava) {
+            ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
+            if (java == null) {
+                ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
+                this.report(problem.code, problem.message, module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+            return this.bindForeignUnit(java, key, "<java ${name}>", module, place, name, package);
+        }
         String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
         ForeignUnit? unit = loadForeignNamed(language.name, name, folder);
         if (unit == null) {
@@ -1505,6 +1520,41 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return this.bindForeignUnit(unit, key, "<${language.name} ${name}>", module, place, name, package);
+    }
+
+    /// Where the program's Java classes are: the JDK of this machine, and the jars of the project.
+    fun javaClasses(): JavaPath {
+        JavaPath? known = this.javaPath;
+        if (known != null) {
+            return known;
+        }
+        List<String> jars = [];
+        JavaPath made = JavaPath(this.host.findJava(), 0, jars);
+        this.javaPath = made;
+        return made;
+    }
+
+    /// The classes that a file asks Java for by name: they are read together, so that they are the same types everywhere.
+    fun javaNamesOf(module: SourceModule): List<String> {
+        List<String> names = [];
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                if (foreign.language.text == foreignJava && foreignLanguageOf(foreign.moduleName()) == null) {
+                    names.add(foreign.moduleName());
+                }
+            }
+        }
+        return names;
+    }
+
+    fun unitsOf(language: String): List<ForeignUnit> {
+        List<ForeignUnit> units = [];
+        for (unit in this.foreignUnits) {
+            if (unit.language() == language) {
+                units.add(unit);
+            }
+        }
+        return units;
     }
 
     /// `include froglet.python;`: what a language offers to every program, beside its files.
@@ -1551,7 +1601,7 @@ export class SourceModuleGraphBuilder {
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         List<String> symbols = [];
         if (importValue.isWildcard()) {
-            List<String> names = [];
+            List<String> names = this.namesOfferedAgain(target);
             for (name in target.exports) {
                 if (!name.endsWith("__form") && (samePackage || !target.internalExports.contains(name))) {
                     names.add(name);
@@ -1578,6 +1628,11 @@ export class SourceModuleGraphBuilder {
                     continue;
                 }
                 this.addConstantImport(module, importValue.span(), constant, target, importedNames);
+                continue;
+            }
+            SourceModule? home = this.homeOfferedAgain(target, symbolName);
+            if (home != null) {
+                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, home, symbolName, null, null, importedNames, false);
                 continue;
             }
             if (!target.exports.containsKey(symbolName)) {
@@ -1696,6 +1751,9 @@ export class SourceModuleGraphBuilder {
             String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
             this.addIncludedImport(module, span, alias, symbolName, target, selected, null, null, importedNames);
         }
+        for (name in this.namesOfferedAgain(target)) {
+            this.addIncludedImport(module, span, alias, name, this.homeOfferedAgain(target, name) ?? target, name, null, null, importedNames);
+        }
 
         if (target.constantExports.length == 0) {
             return;
@@ -1716,6 +1774,33 @@ export class SourceModuleGraphBuilder {
                 this.addConstantImport(module, span, target.constantExports[name], target, importedNames);
             }
         }
+    }
+
+    /// The types of a foreign module that an earlier one of its language declares: the class `java.time.LocalTime`, asked for by its
+    /// name after `java.time.LocalDate`, whose module had it.
+    fun namesOfferedAgain(target: SourceModule): List<String> {
+        List<String> names = [];
+        ForeignUnit? unit = target.foreign;
+        if (unit != null) {
+            for (name in unit.offersAgain) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
+    fun homeOfferedAgain(target: SourceModule, name: String): SourceModule? {
+        ForeignUnit? unit = target.foreign;
+        ForeignUnit? owner = if (unit == null) null else unit.offersAgain.get(name);
+        if (owner == null) {
+            return null;
+        }
+        for (module in this.dependencyOrder) {
+            if (module.sourceIndex == owner.sourceIndex) {
+                return module;
+            }
+        }
+        return null;
     }
 
     /// An exported constant read by its own name: imported, or included without an alias.
@@ -3564,7 +3649,8 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
+        ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, moduleName, this.unitsOf(foreignJava))
+            else loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
         if (loaded != null && language.name == foreignC) {
             loaded.needs = this.nativeNames(package);
         }
@@ -3595,6 +3681,7 @@ export class SourceModuleGraphBuilder {
         SourceModule module = this.createModule(tree, false, package);
         module.foreign = unit;
         unit.sourceIndex = module.sourceIndex;
+        this.foreignUnits.add(unit);
         this.generatedModules.add(module.sourceIndex);
         this.generatedModuleNames[module.sourceIndex] = moduleName;
         this.modulesByPath[key] = module;

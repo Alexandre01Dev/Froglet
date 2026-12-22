@@ -1,6 +1,6 @@
 // The files of other languages a program names, read: one function per language, each of which starts no process and runs
 // nothing of the project (Docs/froglet/security.md).
-import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignC, foreignRust, foreignPython, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.CTokens.{CTokens, CToken};
@@ -10,13 +10,13 @@ import Foreign.CPlan.{CPlan, planC};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
 import Foreign.PythonPlan.{loadPythonUnit};
-import Foreign.JavaPlan.{loadJavaUnit};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir};
 import Host.FileSystem.{getDirectoryName, getFileName, getFullPath, combine, fileExists};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
-/// `library`: the library a C header's functions are in, when they are not the project's.
+/// `library`: the library a C header's functions are in, when they are not the project's. A Java file is read by loadJavaUnit,
+/// with what the program's other Java modules declare.
 export fun loadForeignUnit(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit? {
     if (language == foreignC) {
         return loadCUnit(path, name, platform, library);
@@ -26,9 +26,6 @@ export fun loadForeignUnit(language: String, path: String, name: String, platfor
     }
     if (language == foreignPython) {
         return loadPythonUnit(path, name);
-    }
-    if (language == foreignJava) {
-        return loadJavaUnit(path, name);
     }
     return if (language == foreignCSharp) loadCSharpUnit(path, name) else null;
 }
