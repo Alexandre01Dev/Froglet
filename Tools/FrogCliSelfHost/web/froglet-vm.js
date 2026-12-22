@@ -169,6 +169,7 @@ const NATIVE={
 "nativemath.round":x=>$ma($rn,x),"nativemath.atan2":(y,x)=>new $F(Math.atan2($fu(y),$fu(x))),
 "nativemath.hypot":(x,y)=>new $F(Math.hypot($fu(x),$fu(y))),"nativemath.pow":(x,y)=>new $F($pw($fu(x),$fu(y))),
 "nativemath.isNaN":x=>Number.isNaN($fu(x)),"nativemath.isFinite":x=>Number.isFinite($fu(x)),
+"std.fromUtf8":b=>new TextDecoder("utf-8",{ignoreBOM:true}).decode(Uint8Array.from(b,Number)),"std.toUtf8":s=>[...new TextEncoder().encode(s)],
 "std.webgl.Float32Array":v=>$ga(Float32Array,v),"std.webgl.Int32Array":v=>$ga(Int32Array,v),"std.webgl.Uint32Array":v=>$ga(Uint32Array,v),"std.webgl.Uint16Array":v=>$ga(Uint16Array,v),"std.webgl.Uint8Array":v=>$ga(Uint8Array,v),
 "std.webgl.webgl2":(c,o)=>$nn(c).getContext?c.getContext("webgl2",$gv(o??null)??undefined):null,
 "std.webgl.requestAnimationFrame":f=>{$gf(f);return requestAnimationFrame(t=>$gc(f,new $F(t)))},

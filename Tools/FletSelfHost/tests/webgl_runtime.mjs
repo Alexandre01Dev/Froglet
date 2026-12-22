@@ -19,3 +19,4 @@ let seen=null; globalThis.MutationObserver=class{constructor(f){this.f=f}observe
 const parts=[[1,2],[3,4,5]]; let read=0; globalThis.fetch=async u=>({ok:u!='/none',body:{getReader(){let i=0;return{read:async()=>i<parts.length?(read++,{done:false,value:new Uint8Array(parts[i++])}):{done:true},cancel(){}}}}});
 console.log('bytes',[...await wait('loadBytes','/a',5)],await wait('loadBytes','/none',5)); read=0; console.log('too long',await wait('loadBytes','/a',1),read); globalThis.fetch=async()=>{throw Error('refused')}; console.log('refused',await wait('loadBytes','/a',5));
 globalThis.createImageBitmap=async b=>{if(b.type!='image/png')throw Error('no image');return b.size}; console.log('image',await wait('imageOf',new Uint8Array(3),'image/png'),await wait('imageOf',new Uint8Array(3),'text/html'));
+console.log('utf-8',N['std.toUtf8']('é😀').join(' '),N['std.fromUtf8']([0xef,0xbb,0xbf,0xc3,0xa9,0xff,65])=='\uFEFFé\uFFFDA');

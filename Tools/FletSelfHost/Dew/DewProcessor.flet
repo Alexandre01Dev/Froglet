@@ -176,7 +176,14 @@ export class DewProcessor {
             this.line("}");
         } else if (statement.kind == IrDo.Return) {
             List<String> values = this.expr(statement.value as IrExpr);
-            this.line(if (values.length == 1) "return ${values[0]};" else "return [${values.join(", ")}];");
+            if (values.length == 1) {
+                this.line("return ${values[0]};");
+            } else {
+                // With its type: a list keeps none when one of its values has none.
+                String all = this.temporary();
+                this.line("List<Float> ${all} = [${values.join(", ")}];");
+                this.line("return ${all};");
+            }
         } else if (statement.kind == IrDo.Break) {
             this.line("break;");
         } else if (statement.kind == IrDo.Continue) {

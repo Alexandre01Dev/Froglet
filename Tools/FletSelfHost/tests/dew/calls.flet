@@ -1,4 +1,4 @@
-import graphic.shader.{Vec2, Vec3, Vec4};
+import graphic.shader.{Color, Vec2, Vec3, Vec4};
 import functions.{Pair, Placed, angles, ends, mixed, rounded, steps, turned};
 
 fun shown(p: Vec3): String {

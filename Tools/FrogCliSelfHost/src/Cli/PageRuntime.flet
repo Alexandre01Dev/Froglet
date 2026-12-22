@@ -345,6 +345,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("\"nativemath.round\":x=>\$ma(\$rn,x),\"nativemath.atan2\":(y,x)=>new \$F(Math.atan2(\$fu(y),\$fu(x))),");
     out.add("\"nativemath.hypot\":(x,y)=>new \$F(Math.hypot(\$fu(x),\$fu(y))),\"nativemath.pow\":(x,y)=>new \$F(\$pw(\$fu(x),\$fu(y))),");
     out.add("\"nativemath.isNaN\":x=>Number.isNaN(\$fu(x)),\"nativemath.isFinite\":x=>Number.isFinite(\$fu(x)),");
+    out.add("\"std.fromUtf8\":b=>new TextDecoder(\"utf-8\",{ignoreBOM:true}).decode(Uint8Array.from(b,Number)),\"std.toUtf8\":s=>[...new TextEncoder().encode(s)],");
     out.add("\"std.webgl.Float32Array\":v=>\$ga(Float32Array,v),\"std.webgl.Int32Array\":v=>\$ga(Int32Array,v),\"std.webgl.Uint32Array\":v=>\$ga(Uint32Array,v),\"std.webgl.Uint16Array\":v=>\$ga(Uint16Array,v),\"std.webgl.Uint8Array\":v=>\$ga(Uint8Array,v),");
     out.add("\"std.webgl.webgl2\":(c,o)=>\$nn(c).getContext?c.getContext(\"webgl2\",\$gv(o??null)??undefined):null,");
     out.add("\"std.webgl.requestAnimationFrame\":f=>{\$gf(f);return requestAnimationFrame(t=>\$gc(f,new \$F(t)))},");
@@ -365,9 +366,9 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("a=p(0,5,1,4),b=p(0,6,2,4),c=p(0,7,3,4),d=p(1,6,2,5),e=p(1,7,3,5),f=p(2,7,3,6),g=p(8,13,9,12),h=p(8,14,10,12),i=p(8,15,11,12),j=p(9,14,10,13),k=p(9,15,11,13),l=p(10,15,11,14),q=a*l-b*k+c*j+d*i-e*h+f*g;");
     out.add("if(!q||!Number.isFinite(q))return false;");
     out.add("t[0]=m[5]*l-m[6]*k+m[7]*j;t[1]=m[2]*k-m[1]*l-m[3]*j;t[2]=m[13]*f-m[14]*e+m[15]*d;t[3]=m[10]*e-m[9]*f-m[11]*d;");
-    out.add("t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b;t[7]=m[8]*f-m[10]*c+m[11]*b;");
 }
 fun pageRuntimePart3(out: List<String>) {
+    out.add("t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b;t[7]=m[8]*f-m[10]*c+m[11]*b;");
     out.add("t[8]=m[4]*k-m[5]*i+m[7]*g;t[9]=m[1]*i-m[0]*k-m[3]*g;t[10]=m[12]*e-m[13]*c+m[15]*a;t[11]=m[9]*c-m[8]*e-m[11]*a;");
     out.add("t[12]=m[5]*h-m[4]*j-m[6]*g;t[13]=m[0]*j-m[1]*h+m[2]*g;t[14]=m[13]*b-m[12]*d-m[14]*a;t[15]=m[8]*d-m[9]*b+m[10]*a;");
     out.add("for(let n=0;n<16;n++)o[n]=t[n]/q;return true},");
@@ -487,9 +488,9 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case 29:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)>=0);break}");
     out.add("case 30:S.push(\$t(S.pop()));break;");
     out.add("case 31:ip=a;break;");
-    out.add("case 32:if(!\$t(S.pop()))ip=a;break;");
 }
 fun pageRuntimePart4(out: List<String>) {
+    out.add("case 32:if(!\$t(S.pop()))ip=a;break;");
     out.add("case 33:{const v=S.splice(S.length-b,b);S.push(exec(a,v,null));break}");
     out.add("case 34:{const v=S.splice(S.length-b,b),r=S.pop();S.push(\$mem(r,K[a],v,false));break}");
     out.add("case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:r);break}");
