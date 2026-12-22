@@ -102,7 +102,12 @@ export fun installPython(job: PackageJob) {
             process.run("rm", ["-rf", place]);
             return;
         }
-        job.notes.add(".venv, made with Python 3.${home.minor}, holds it: leave this folder out of version control, `frog install` makes it again.");
+        String ignored = combine(place, ".gitignore");
+        if (!fileExists(ignored)) {
+            // As Python 3.13 and later do: what the environment holds is of this machine.
+            writeAllText(ignored, "*\n");
+        }
+        job.notes.add(".venv, made with Python 3.${home.minor}, holds it. git ignores this folder: `frog install` makes it again on another machine.");
         try {
             process.output(home.executable, ["-I", "-c", "import pyexpat"]);
         } catch (error: Error) {

@@ -8,7 +8,8 @@
 #   expected.txt   what the command prints, both streams, the folder itself written <dir>
 #   command        frog's arguments (default: run main.flet), one command a line; a line `$ ...` is for the shell, with
 #                  the folder in $dir and frog in $frog
-#   needs          programs or headers without which the folder is skipped, one a line (`rustc`, `sqlite3.h`; `libpython`: Python's library)
+#   needs          programs or headers without which the folder is skipped, one a line (`rustc`, `sqlite3.h`; `libpython`: Python's library;
+#                  `coursier`: the resolver of Maven that `frog add java` keeps, or $FROG_COURSIER; `network`: only with FOREIGN_NETWORK=1)
 # The folders are copied first: nothing is written in the repository. Four run at a time. `FOREIGN_ACCEPT=1` writes each
 # expected.txt from what was printed, to be read before it is kept. Exit 0 when every folder that ran gave what it holds.
 set -u
@@ -23,6 +24,8 @@ frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 # The toolchains of the user stay where they are; frog's own folder is the test's.
 export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 export USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}" frog
+# The resolver of Maven is the one that the user's own frog keeps: a test downloads nothing.
+export FROG_COURSIER="${FROG_COURSIER:-$HOME/.frog/maven/io/get-coursier/interface/1.0.31/interface-1.0.31.jar}"
 # The JDK of the `$` lines: one that is not on PATH (Homebrew keeps its own apart) goes before /usr/bin, whose java, on a Mac
 # without one, only asks to install it.
 for jdk in "${JAVA_HOME:-}" /opt/homebrew/opt/openjdk*/ /usr/lib/jvm/*/; do
@@ -45,6 +48,8 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
             /Library/Frameworks/Python.framework/Versions/3.*/Python /usr/lib/*/libpython3.*.so.1.0 /usr/lib64/libpython3.*.so.1.0 /usr/local/lib/libpython3.*.so.1.0 \
             "$HOME"/.local/share/uv/python/cpython-3.*/lib/libpython3.* 2> /dev/null | grep -q . ;;
         dotnet) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^dotnet' || [ -x /usr/share/dotnet/dotnet ] || [ -x /usr/lib/dotnet/dotnet ] ;;
+        coursier) [ -f "$FROG_COURSIER" ] ;;
+        network) [ "${FOREIGN_NETWORK:-}" = 1 ] ;;
         *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" 2> /dev/null | grep -q . ;;
         *) return 1 ;;
     esac

@@ -1,11 +1,12 @@
 $ bash repository.sh && rm -rf "$USERPROFILE/.frog/maven/com/acme"
 check main.flet
-$ FROG_MAVEN_REPOSITORY="file://$dir/repository" "$frog" install; echo "exit $?"
-$ cp complete.pad project.pad && FROG_MAVEN_REPOSITORY="file://$dir/repository" "$frog" install
+$ FROG_MAVEN_URL="file://$dir/repository" "$frog" install
 $ sed -E 's/[0-9a-f]{64}/<hash>/' frog.lock
 list
 run main.flet
-$ rm -rf repository && FROG_MAVEN_REPOSITORY="file://$dir/repository" "$frog" install
+$ rm -rf repository && FROG_MAVEN_URL="file://$dir/repository" "$frog" install
+$ cp complete.pad project.pad && FROG_MAVEN_URL="file://$dir/repository" "$frog" install --offline
+$ grep -A3 requires frog.lock | tail -3
 build main.flet -o app
 $ echo x >> "$USERPROFILE/.frog/maven/com/acme/text/2.1/text-2.1.jar" && ./app
 $ mkdir again && cp main.flet Shout.java project.pad frog.lock again && cd again && "$frog" run main.flet 2>&1 | sed -E "s|$USERPROFILE|<home>|; s/[0-9a-f]{64}/<hash>/g"

@@ -287,6 +287,7 @@ export fun runAdd(args: CliArguments): Int {
         cli.eprint("error: ${refusal}");
         return 1;
     }
+    String written = project.edit.text;
     ForeignInstall foreign = ForeignInstall(args);
     List<String> features = [];
     for (given in args.getValues("features")) {
@@ -316,6 +317,7 @@ export fun runAdd(args: CliArguments): Int {
         project.edit.setDependency(key, range, kept);
         keys.add(key);
     }
+    String asked = project.edit.text;
     PackageChange change = PackageChange(project, foreign);
     if (!change.install(args)) {
         return 1;
@@ -334,6 +336,11 @@ export fun runAdd(args: CliArguments): Int {
         added.add("${foreignKey(language, found.name)} ${found.version}");
         direct.add(found.name);
         lines.add("\"${dependency.written}\" = \"${dependency.range}\"");
+    }
+    if (written == asked && foreign.open.length == 0 && outcome.changes.length == 0) {
+        print("Already there: ${added.join(", ")}");
+        print("  To use it: ${useOf(language, direct[0])}");
+        return 0;
     }
     if (!change.save()) {
         return 1;

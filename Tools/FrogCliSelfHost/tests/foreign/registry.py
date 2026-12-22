@@ -128,7 +128,7 @@ def wheels(changed, other):
     tiny = {"__init__.py": '"""Words."""\nfrom small_numbers import twice\n\n\ndef shout(text: str) -> str:\n    """`text`, louder."""\n    return text.upper() + "!"\n' + mark, "py.typed": ""}
     small = {"__init__.py": "def twice(n: int) -> int:\n    return n * 2\n" + mark, "py.typed": ""}
     return {
-        "small-numbers": [("0.3.1", wheel("small-numbers", "0.3.1", [], small))],
+        "small-numbers": [(v, wheel("small-numbers", v, [], small)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, wheel("tiny-words", v, ["small-numbers>=0.3", 'nothing-here; extra == "more"'], tiny, "other-package" if other else None)) for v in ("1.0.0", "1.1.0", "1.2.0")],
     }
 
