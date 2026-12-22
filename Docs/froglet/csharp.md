@@ -230,6 +230,7 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - Not carried: generic methods and classes, `Span<T>`, pointers, arrays of several dimensions, methods that give a function,
   operators. `import` of such a name says why.
 - An `IEnumerable<T>` is read to its end: one that has none never comes back.
+- A function added to an event stays there as long as the object: there is no `-=`.
 - All the C# files of a program are one assembly: two classes of one name need two namespaces.
 - A `.csproj` is not read. A file whose code starts at its top, without a class, is not a module.
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.
