@@ -48,7 +48,8 @@ newer() { # <language> <package> <an exact version> <what allows more, "" when t
 }
 
 # A registry that means harm, for one language: archives that are not those whose hash it gives, an archive that holds another package, a version that
-# was withdrawn, no answer; then, for a project that is locked already, other archives under the same versions.
+# was withdrawn, no answer; then, for a project that is locked already, other archives under the same versions. The project is cloned with the files that the
+# folder's own `traps` puts there, which have the language's tool run a program of the clone when it reads them: that program writes the file `ran`.
 attack() { # <language> <package> [way...]
     local language=$1 package=$2 way; shift 2
     [ "$#" -gt 0 ] || set -- corrupt other yanked error
@@ -62,10 +63,13 @@ attack() { # <language> <package> [way...]
     at good; machine here; mkdir -p "$dir/project"; cd "$dir/project"
     say add "$language" "$package" > /dev/null
     mkdir -p ../clone && cp project.pad frog.lock ../clone && cd ../clone && machine there
+    printf '#!/bin/sh\necho "$0 $*" >> "%s/ran"\nexit 1\n' "$PWD" > trap.sh && chmod +x trap.sh
+    traps
     at changed
     say install | said | steady
     echo "== and from the honest one"
     at good
     say install | said | steady
     say install --offline --frozen | said | steady
+    if [ -e ran ]; then echo "a program of the clone was run:"; cat ran; else echo "no program of the clone was run"; fi
 }

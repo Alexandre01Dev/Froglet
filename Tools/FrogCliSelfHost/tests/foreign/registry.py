@@ -103,6 +103,8 @@ def crates(changed, other):
         "small-numbers": [(v, {}, crate("small-numbers", v, {}, SMALL + mark)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, {"small-numbers": "^0.3"}, tiny(v)) for v in ("1.0.0", "1.1.0", "1.2.0")],
         "built": [("1.0.0", {}, crate("built", "1.0.0", {}, "pub fn one() -> i32 { 1 }", "fn main() {}"))],
+        # A module that is the file it is in: rustc refuses it, and a reader must not follow it for ever.
+        "looped": [("1.0.0", {}, crate("looped", "1.0.0", {}, "#[path = \"lib.rs\"] pub mod again;\n#[path = \"lib.rs\"] pub mod more;\npub fn one() -> i32 { 1 }\n"))],
     }
 
 

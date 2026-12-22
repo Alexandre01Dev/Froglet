@@ -60,7 +60,6 @@ export fun installJava(job: PackageJob) {
         }
     }
     JavaTools tools = JavaTools(home, paths.llvmRtDir, cache);
-    createFolder(job.folder);
     String answer = combine(job.folder, "answer.txt");
     writeAllText(answer, "");
     String command = "${tools.prepare()} && ${tools.command("Maven", "--sun-misc-unsafe-memory-access=allow")} ${quotedPath(mavenFolder())} ${quotedPath(mavenRepository(job.isOffline))} ${quotedPath(answer)} " +

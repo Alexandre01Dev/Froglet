@@ -2,7 +2,7 @@
 // gives it a Cargo.toml made from project.pad and a Cargo.lock made from frog.lock, and reads the Cargo.lock it leaves: what
 // frog.lock pins is what is compiled, each crate checked by cargo against its SHA-256. Only `frog add`, `install`, `update` and
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
-import Cli.PackageJob.{PackageJob, toolFailed};
+import Cli.PackageJob.{PackageJob, runApart, toolFailed};
 import Cli.ForeignTools.{findRustc, programIn};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
@@ -247,7 +247,6 @@ export fun installRust(job: PackageJob) {
         return;
     }
     List<RustPackage> packages = ownCargoPackages(job.project);
-    createFolder(job.folder);
     String root = combine(job.folder, "lib.rs");
     String manifest = combine(job.folder, "Cargo.toml");
     String lock = combine(job.folder, "Cargo.lock");
@@ -275,7 +274,7 @@ export fun installRust(job: PackageJob) {
                 }
             }
         }
-        if (process.run(cargo, words) != 0) {
+        if (runApart(job.folder, cargo, words) != 0) {
             job.refuse("cargo did not update ${shown}: what it says is above.");
             return;
         }
@@ -294,7 +293,7 @@ export fun installRust(job: PackageJob) {
     if (!job.mayChoose && packages.length == 0) {
         words.add("--locked");
     }
-    if (process.run(cargo, words) != 0) {
+    if (runApart(job.folder, cargo, words) != 0) {
         job.refuse(toolFailed("cargo", shown), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
         return;
     }

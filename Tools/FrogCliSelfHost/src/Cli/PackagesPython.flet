@@ -3,28 +3,32 @@
 // the hash of each file that PyPI has of it, so that another system finds its own; pip is then given exactly those, and refuses a
 // file with another hash.
 //
-// pip is the one that comes with Python: the environment's own, else the wheel that the module ensurepip holds, which is started
-// from there. Only wheels are taken: a source package runs its author's code when it is installed, which `--allow-build <name>`
+// pip is the one that comes with Python, the wheel that its module ensurepip holds, started from there. Only wheels are taken: a source package runs its author's code when it is installed, which `--allow-build <name>`
 // accepts.
-import Cli.PackageJob.{PackageJob, packageStore};
+import Cli.PackageJob.{PackageJob, packageStore, runApart};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import Cli.Fetch.{Answer, fetchAll, urlWord, shownText};
 import Cli.Json.{JsonValue, parseJson, parseJsonMember};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion, isSameForeign, plainForeignName};
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits, asciiLetters};
 import Foreign.ForeignModel.{foreignPython};
-import Foreign.PythonHome.{findPython, environmentIn, PythonHome};
+import Foreign.PythonHome.{findPython, environmentIn, environmentBase, PythonHome};
 import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, fileExists, getFileName, separator};
+import Host.FileSystem.{combine, fileExists, getFileName, getFullPath, separator};
 include std.cli as cli;
 include std.process as process;
 
-/// What starts pip, given to `python -I -c`: nothing of the folder that frog runs in is imported. In a Python whose expat does not load,
-/// as Homebrew's on a macOS older than the one it was built for, pip stops twice: Python cannot tell the version of macOS, and a
-/// module that pip imports and does not use wants an XML parser.
+/// What starts pip for the environment that is its first argument, given to `python -I -S -c` of the installation that the environment was made
+/// with: a folder just cloned may bring an environment, whose python, .pth files and pip are its author's, and none of them runs. In a
+/// Python whose expat does not load, as Homebrew's on a macOS older than the one it was built for, pip stops twice: Python cannot
+/// tell the version of macOS, and a module that pip imports and does not use wants an XML parser.
 fun pipStarter(): String {
-    return ["import os, runpy, sys",
+    return ["import sys",
+        "place = sys.argv.pop(1)",
+        "sys.prefix = sys.exec_prefix = place",
+        "sys.executable = place + '/bin/python'",
+        "import glob, os, runpy, site",
         "try:",
         "    import pyexpat",
         "except ImportError:",
@@ -34,25 +38,32 @@ fun pipStarter(): String {
         "    if sys.platform == 'darwin':",
         "        version = subprocess.run(['/usr/bin/sw_vers', '-productVersion'], capture_output=True, text=True).stdout.strip()",
         "        platform.mac_ver = lambda *_: (version, ('', '', ''), platform.machine())",
+        "wheels = []",
+        "try:",
+        "    import ensurepip",
+        "    for folder in (os.path.join(os.path.dirname(ensurepip.__file__), '_bundled'), getattr(ensurepip, '_WHEEL_PKG_DIR', None)):",
+        "        wheels += sorted(glob.glob(os.path.join(str(folder), 'pip-*.whl')))",
+        "except ImportError:",
+        "    pass",
+        "sys.path[:0] = wheels[-1:] or [folder for folder in site.getsitepackages([sys.base_prefix]) if os.path.isdir(os.path.join(folder, 'pip'))]",
+        "sys.path.append(os.path.join(place, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages'))",
         "try:",
         "    import pip",
         "except ImportError:",
-        "    import ensurepip, glob",
-        "    for place in (os.path.join(os.path.dirname(ensurepip.__file__), '_bundled'), getattr(ensurepip, '_WHEEL_PKG_DIR', None)):",
-        "        sys.path[:0] = sorted(glob.glob(os.path.join(str(place), 'pip-*.whl')))[-1:]",
+        "    sys.exit('This Python came without pip: on Debian and Ubuntu, `sudo apt install python3-venv` brings it.')",
         "runpy.run_module('pip', run_name='__main__', alter_sys=True)"].join("\n");
 }
 
-/// Runs the pip of the environment's Python: its exit code.
-fun runPip(python: String, words: List<String>): Int {
-    List<String> arguments = ["-I", "-c", pipStarter()];
+/// Runs pip for the environment `place`, by `python`, the installation it was made with: its exit code.
+fun runPip(job: PackageJob, place: String, python: String, words: List<String>): Int {
+    List<String> arguments = ["-I", "-S", "-c", pipStarter(), place];
     for (word in words) {
         arguments.add(word);
     }
     for (word in ["--quiet", "--disable-pip-version-check", "--no-input"]) {
         arguments.add(word);
     }
-    return process.run(python, arguments);
+    return runApart(job.folder, python, arguments);
 }
 
 /// The index that pip asks: that of its own settings, or FROG_PYPI_URL.
@@ -93,7 +104,6 @@ export fun installPython(job: PackageJob) {
     if (job.asked.length == 0 && place == "") {
         return;
     }
-    createFolder(job.folder);
     Bool isNew = place == "";
     if (isNew) {
         PythonHome? home = findPython(job.project);
@@ -103,7 +113,7 @@ export fun installPython(job: PackageJob) {
         }
         place = combine(job.project, ".venv");
         // Without pip: the one that comes with Python fills it.
-        if (process.run(home.executable, ["-I", "-m", "venv", "--without-pip", place]) != 0) {
+        if (runApart(job.folder, home.executable, ["-I", "-m", "venv", "--without-pip", place]) != 0) {
             job.refuse("${home.executable} did not make the environment ${place}: what it says is above.");
             process.run("rm", ["-rf", place]);
             return;
@@ -121,21 +131,21 @@ export fun installPython(job: PackageJob) {
         }
     }
     PythonHome? made = environmentIn(place);
-    String python = combine(place, "bin/python");
-    if (made == null || !fileExists(python)) {
-        job.refuse("the environment ${place} was made by a Python that is no longer there.", "Delete that folder, then `frog install` makes it again.");
+    String python = environmentBase(place)?.executable ?? "";
+    if (made == null || !fileExists(python) || getFullPath(python).toLower().startsWith(getFullPath(job.project).toLower() + "/")) {
+        job.refuse("the environment ${place} was made by a Python that is not on this machine.", "Delete that folder, then `frog install` makes it again.");
         return;
     }
     if (job.mayChoose) {
-        choosePackages(job, python);
+        choosePackages(job, place, python);
     } else {
         job.found = if (job.asked.length == 0) job.found else job.pinned;
     }
     if (job.error == null) {
-        placePackages(job, python, made);
+        placePackages(job, place, python, made);
     }
     if (job.error == null) {
-        dropPackages(job, python);
+        dropPackages(job, place, python);
     } else if (isNew) {
         // No environment that lacks what was asked for is left behind.
         process.run("rm", ["-rf", place]);
@@ -143,7 +153,7 @@ export fun installPython(job: PackageJob) {
 }
 
 /// Asks pip which packages and versions the project's lines give, those pinned staying as they are while they can.
-fun choosePackages(job: PackageJob, python: String) {
+fun choosePackages(job: PackageJob, place: String, python: String) {
     if (job.asked.length == 0) {
         return;
     }
@@ -175,7 +185,7 @@ fun choosePackages(job: PackageJob, python: String) {
     first.add("--constraint");
     first.add(pins);
     // What is pinned may stand in the way of what is asked now: chosen again without it.
-    if ((kept.length == 0 || runPip(python, first) != 0) && runPip(python, words) != 0) {
+    if ((kept.length == 0 || runPip(job, place, python, first) != 0) && runPip(job, place, python, words) != 0) {
         job.refuse("pip did not choose the packages that ${asked.join(", ")} takes: what it says is above.", if (job.isOffline) "Without --offline, pip asks the index."
             else "When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.");
         return;
@@ -267,7 +277,7 @@ fun addOtherFiles(job: PackageJob, chosen: List<String>) {
 }
 
 /// Puts what is found in the environment, each file held by pip to its hash; what is there already stays.
-fun placePackages(job: PackageJob, python: String, home: PythonHome) {
+fun placePackages(job: PackageJob, place: String, python: String, home: PythonHome) {
     List<String> here = packagesIn(home);
     String store = packageStore("wheels");
     List<String> kept = [];
@@ -329,7 +339,7 @@ fun placePackages(job: PackageJob, python: String, home: PythonHome) {
         for (word in indexWords()) {
             download.add(word);
         }
-        if (runPip(python, download) != 0) {
+        if (runPip(job, place, python, download) != 0) {
             job.refuse("pip did not download the packages that frog.lock pins: what it says is above.",
                 if (lines.length > 0 && !job.mayChoose) "When it says that no file has the hash, frog.lock was written for another system or the index changed a file: `frog update python` pins again." else null);
             return;
@@ -339,14 +349,15 @@ fun placePackages(job: PackageJob, python: String, home: PythonHome) {
     for (word in words) {
         install.add(word);
     }
-    if (runPip(python, install) != 0) {
+    if (runPip(job, place, python, install) != 0) {
         job.refuse("pip did not install the packages that frog.lock pins: what it says is above.");
     }
 }
 
 /// Takes out of the environment what frog put there and frog.lock no longer pins.
-fun dropPackages(job: PackageJob, python: String) {
-    String record = combine(job.folder, "installed.txt");
+fun dropPackages(job: PackageJob, place: String, python: String) {
+    // In the environment, which a project that is moved takes with it.
+    String record = combine(place, "frog-installed.txt");
     FileText? before = readAllText(record);
     List<String> names = [];
     for (package in job.found) {
@@ -363,7 +374,7 @@ fun dropPackages(job: PackageJob, python: String) {
         for (name in gone) {
             words.add(name);
         }
-        runPip(python, words);
+        runPip(job, place, python, words);
     }
     names.sort();
     writeAllText(record, names.join("\n") + "\n");

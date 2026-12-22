@@ -28,3 +28,4 @@ Installed
 $ frog install --offline --frozen
 Already up to date
   2 packages, all up to date
+no program of the clone was run
