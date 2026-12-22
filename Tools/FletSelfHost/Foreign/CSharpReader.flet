@@ -248,6 +248,10 @@ class CSharpTokens {
     }
 
     fun keep(kind: CSharpTokenKind, start: Int, line: Int, column: Int): CSharpToken {
+        if (this.at > this.codes.length) {
+            // A backslash was the last of the file.
+            this.at = this.codes.length;
+        }
         CSharpToken token = CSharpToken(kind, this.text.substring(start, this.at - start), line, column);
         if (this.doc.length > 0) {
             token.doc = this.doc.join("\n");

@@ -44,7 +44,7 @@ print(text, Math.Max(1.0, 2.5));
 
 **What it takes.** To build: the [.NET SDK](https://dotnet.microsoft.com/download), version 10 or later. To run what was
 built: the .NET runtime, version 10 or later. `frog check` starts nothing: it reads the C# file, and the SDK's own
-description of .NET when a program names a type of .NET.
+description of .NET when a program names a type of .NET. A project whose `project.pad` has a `capabilities` line adds `ffi` to it.
 
 ## Names
 
