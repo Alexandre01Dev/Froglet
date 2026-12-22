@@ -1,0 +1,106 @@
+import Machine.*
+
+fun parts(): Void {
+    Machine machine = Machine();
+    print("made ${Open()} ${machine.Owner()} ${machine.Label()} ${machine.Count()}");
+    machine.add_Changed(fun(name: String, count: Int) { print("  changed: ${name}, ${count}"); });
+    machine.Add(Wheel("front"));
+    machine.Add(Bolt("small", 0.5));
+    machine.set_Label("🐸");
+    machine.set_Speed(machine.Speed() + 3);
+    print("then ${machine.Label()} ${machine.Speed()} ${machine.get_Item(1).Name()}");
+    machine.set_Item("oil", "low");
+    print("notes ${machine.get_Item("oil")}");
+    IPart? found = machine.Find(fun(part: IPart): Bool => part.Weight(2) > 2.0);
+    print("found ${found?.Name()} ${found is Wheel} ${machine.Find(fun(part: IPart): Bool => false)}");
+    for (part in machine.Parts()) {
+        print("  ${part.Name()} weighs ${part.Weight(1)}, ${part.Shout()}");
+    }
+    Wheel wheel = machine.get_Item(0) as Wheel;
+    wheel.Turn(90);
+    IMoving moving = wheel;
+    moving.Turn(5);
+    print("turned ${wheel.Angle()}, the machine's own ${(machine.get_Item(0) as Wheel).Angle()}");
+    IPart hidden = Hidden();
+    print("of a class that is not offered: ${hidden.Name()} ${hidden.Shout()}");
+    print("total ${Total([machine, machine, Shared()])}");
+    machine.dispose();
+    print("open ${Open()}");
+}
+parts();
+
+fun engines(): Void {
+    Diesel diesel = Diesel("80");
+    diesel.Boost();
+    Engine engine = diesel;
+    print("${engine.Describe()}; ${engine.Power()}; ${engine}; ${Diesel(5).Power()} ${Diesel.from_double(7.9).Power()}");
+    Engine best = Shop.Best(true);
+    print("${best.Describe("loudly")} ${best is Turbo} ${best is Diesel} ${Shop.Best(false) is Turbo}");
+    Machine machine = Machine();
+    print("no engine ${machine.Engine()}");
+    machine.set_Engine(best);
+    print("the same one ${machine.Engine() == best} ${machine.Engine() == diesel} ${machine.Self() == machine}");
+    Map<Machine, String> names = {};
+    names[machine] = "mine";
+    print("found by its object ${names[machine.Self()]}");
+    machine.dispose();
+}
+engines();
+
+fun values(): Void {
+    Tally tally = Tally();
+    tally.Add(2);
+    tally.Add(3);
+    Tally other = Shop.Copied(tally);
+    print("a struct ${tally.Count()} ${other.Count()} ${tally == other}");
+    Bolt bolt = Bolt("b", 1.0);
+    print("a record with an interface ${bolt} ${bolt == Bolt("b", 1.0)} ${bolt.Size()}");
+}
+values();
+
+fun memory(): Void {
+    for (k in 0..1000) { Tracked(); }
+    print("all let go ${Tracked.Alive()}");
+    Tracked one = Tracked();
+    one.set_Next(Tracked());
+    print("held, and what it holds ${Tracked.Alive()}");
+    one.set_Next(null);
+    print("one ${Tracked.Alive()}");
+    one.dispose();
+    print("none ${Tracked.Alive()}");
+}
+memory();
+print("after the function ${Tracked.Alive()}");
+Int open = Open();
+using (var short = Machine()) {
+    print("using ${Open() - open}");
+}
+print("and disposed ${Open() - open}");
+
+fun refused(name: String, call: fun(): Void) {
+    try {
+        call();
+        print("${name}: accepted");
+    } catch (error: Error) {
+        print("${name}: ${error.code} ${error.message}");
+    }
+}
+refused("its own exception", fun() { Shop.Break("axle"); });
+refused("in LINQ", fun() { Shop.Deep([1, 0]); });
+refused("an argument", fun() { Machine().Add(Wheel("")); });
+refused("an index", fun() { Machine().get_Item(3); });
+refused("a constructor", fun() { Diesel("many"); });
+refused("dispose() that throws", fun() { Shared().dispose(); });
+Machine gone = Machine();
+gone.dispose();
+refused("after dispose()", fun() { gone.Count(); });
+refused("twice", fun() { gone.dispose(); });
+refused("given after dispose()", fun() { Total([gone]); });
+class Mine : IPart {
+    fun Name(): String { return "mine"; }
+    fun Weight(count: Int32): Float { return 1.0; }
+    fun Shout(): String { return "MINE"; }
+    fun dispose() { }
+}
+refused("an object of the program", fun() { Machine().Add(Mine()); });
+print("shared still here ${Shared().Owner()}");

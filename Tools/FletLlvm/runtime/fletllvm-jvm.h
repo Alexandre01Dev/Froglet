@@ -789,8 +789,7 @@ static bool flet_java_thrown(FletCall *call, FletJavaEnv env) {
     if (parked != 0 && parked == flet_java_parked_number && !flet_is_null(&flet_java_parked)) {
         FletValue error = flet_java_parked;
         flet_give_null(&flet_java_parked);
-        flet_fail_again(call, &error);
-        flet_drop(&error);
+        flet_throw(call, &error);
     } else {
         void *said = JNI(CallStaticObjectMethodA, flet_java.host, flet_java.methods[FLET_JAVA_HOST_FAILURE], &thrown);
         void *first = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 0);
@@ -1299,7 +1298,7 @@ static void *flet_java_take(FletCall *call, FletJavaEnv env, const FletJavaUnit 
         given[2].j = (int64_t)(intptr_t)type;
         void *made = kept == NULL ? NULL : flet_java_host_object(call, env, FLET_JAVA_HOST_FUNCTION, given);
         if (made == NULL && kept != NULL)
-            flet_release_callback(kept);
+            flet_forget(kept);
         return made;
     }
     case 'A': return flet_java_take_any(call, env, value);
@@ -1652,7 +1651,7 @@ static int64_t flet_java_open_hash(FletCall *call, void *held) {
 static void flet_java_let_go(FletJavaEnv env, void *host, int64_t kept) {
     (void)env;
     (void)host;
-    flet_release_callback((FletCallback *)(intptr_t)kept);
+    flet_forget((FletCallback *)(intptr_t)kept);
 }
 
 /* Host.call: a method of an interface that a function of the program stands for. Host has seen to the thread. */
@@ -1676,8 +1675,9 @@ static void *flet_java_called(FletJavaEnv env, void *host, int64_t kept, int64_t
     if (flet_failed(call)) {
         /* Java code may catch it, and go on: the Error leaves the call and waits beside its exception. */
         FletValue error;
+        flet_take_error(call, &error);
         const char *name, *message;
-        flet_take_failure(call, &error, &name, &message);
+        flet_error_texts(call, &error, &name, &message);
         if (flet_java_parked_number != 0)
             flet_drop(&flet_java_parked);
         flet_java_parked = error;

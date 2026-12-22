@@ -391,6 +391,9 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
         return if (value == null) null else csharpLiteral(value, type, fun(name: String): List<CSharpToken>? => null);
     }
     Bool plain = tokens.length == 1 && first.text == "default";
+    if (type.kind == ForeignKind.Any) {
+        return if (plain || (tokens.length == 1 && first.text == "null")) "null" else null;
+    }
     if (type.kind == ForeignKind.Bool) {
         return if (plain) "false" else if (tokens.length == 1 && (first.text == "true" || first.text == "false")) first.text else null;
     }
@@ -420,19 +423,36 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
     while (digits.endsWith("f") || digits.endsWith("d") || digits.endsWith("m")) {
         digits = digits.substring(0, digits.length - 1);
     }
-    if (digits.startsWith(".")) {
-        digits = "0" + digits;
+    if (digits.startsWith("0x")) {
+        return null;
     }
-    return if (digits.startsWith("0x")) null else sign + (if (digits.contains(".") || digits.contains("e")) digits else digits + ".0");
+    String? written = withoutExponent(digits);
+    return if (written == null) null else sign + written;
 }
 
-/// The words of a line, apart from one another by spaces.
-export fun csharpWords(line: String): List<String> {
-    List<String> words = [];
-    for (word in splitOn(line, " ")) {
-        if (word != "") {
-            words.add(word);
+/// `6.02e3` as `6020.0`: Froglet writes no exponent. Null for one of more than 30 digits.
+fun withoutExponent(number: String): String? {
+    Int mark = number.indexOf("e");
+    String digits = if (mark < 0) number else number.substring(0, mark);
+    String power = if (mark < 0) "0" else number.substring(mark + 1).replace("+", "");
+    Int? size = csharpInteger(power.replace("-", ""));
+    if (size == null || size > 30) {
+        return null;
+    }
+    Int point = digits.indexOf(".");
+    var whole = if (point < 0) digits else digits.substring(0, point);
+    var rest = if (point < 0) "" else digits.substring(point + 1);
+    for (step in 0..size) {
+        if (power.startsWith("-")) {
+            rest = (if (whole == "") "0" else whole.substring(whole.length - 1)) + rest;
+            whole = if (whole == "") "" else whole.substring(0, whole.length - 1);
+        } else {
+            whole += if (rest == "") "0" else rest.substring(0, 1);
+            rest = if (rest == "") "" else rest.substring(1);
         }
     }
-    return words;
+    while (whole.length > 1 && whole.startsWith("0")) {
+        whole = whole.substring(1);
+    }
+    return "${if (whole == "") "0" else whole}.${if (rest == "") "0" else rest}";
 }

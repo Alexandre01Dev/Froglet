@@ -50,7 +50,7 @@ export fun leftOutReason(module: ForeignModule, name: String, isAsked: Bool = tr
     for (skipped in module.skipped) {
         if (skipped.name == name) {
             ForeignPlace? at = skipped.place;
-            String line = if (at == null) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
+            String line = if (at == null || at.line == 0) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
             return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
         }
     }

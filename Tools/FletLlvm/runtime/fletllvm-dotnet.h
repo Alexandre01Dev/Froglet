@@ -6,6 +6,10 @@
 #ifndef FLETLLVM_DOTNET_H
 #define FLETLLVM_DOTNET_H
 
+/* Linux declares dladdr for this only. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
 #include "fletllvm-foreign.h"
 #include <dirent.h>
 #include <dlfcn.h>
@@ -53,17 +57,24 @@ typedef struct FletDotnet {
     extern const char flet_dotnet_##NUMBER##_start[], flet_dotnet_##NUMBER##_end[];
 #define FLET_DOTNET_FILE(NUMBER) { flet_dotnet_##NUMBER##_start, flet_dotnet_##NUMBER##_end }
 
+/* What C# prints goes with what the program prints, in the order of the calls; to a terminal, at once. */
+static void flet_dotnet_print(const char *text, int32_t length) {
+    fwrite(text, 1, (size_t)length, stdout);
+    if (isatty(STDOUT_FILENO))
+        fflush(stdout);
+}
+
 /* The functions the assembly calls, in the order of its own table (CSharpGlue.flet, `Functions`). */
 static const void *const flet_dotnet_functions[] = {
-    (const void *)flet_begin, (const void *)flet_end, (const void *)flet_failed, (const void *)flet_fail, (const void *)flet_take_failure,
-    (const void *)flet_fail_again, (const void *)flet_to_int, (const void *)flet_to_real, (const void *)flet_to_single, (const void *)flet_to_bool,
+    (const void *)flet_begin, (const void *)flet_end, (const void *)flet_failed, (const void *)flet_fail, (const void *)flet_take_error,
+    (const void *)flet_throw, (const void *)flet_error_texts, (const void *)flet_kind, (const void *)flet_number, (const void *)flet_to_int, (const void *)flet_to_real, (const void *)flet_to_single, (const void *)flet_to_bool,
     (const void *)flet_to_bytes, (const void *)flet_is_null, (const void *)flet_is_record, (const void *)flet_is_variant, (const void *)flet_field,
     (const void *)flet_count, (const void *)flet_item, (const void *)flet_next_entry, (const void *)flet_set_items, (const void *)flet_lend_numbers,
     (const void *)flet_load_ref, (const void *)flet_store_ref, (const void *)flet_drop, (const void *)flet_give_null, (const void *)flet_give_bool,
     (const void *)flet_give_int, (const void *)flet_give_unsigned, (const void *)flet_give_real, (const void *)flet_give_bytes, (const void *)flet_give_list,
     (const void *)flet_give_numbers, (const void *)flet_give_set, (const void *)flet_give_map, (const void *)flet_give_record, (const void *)flet_give_variant,
-    (const void *)flet_give_held, (const void *)flet_give_loose, (const void *)flet_to_held, (const void *)flet_peek_held, (const void *)flet_dispose_held,
-    (const void *)flet_hold_callback, (const void *)flet_release_callback, (const void *)flet_enter, (const void *)flet_call_back, (const void *)flet_leave,
+    (const void *)flet_give_error, (const void *)flet_give_held, (const void *)flet_give_loose, (const void *)flet_to_held, (const void *)flet_peek_held, (const void *)flet_dispose_held,
+    (const void *)flet_hold_callback, (const void *)flet_forget, (const void *)flet_enter, (const void *)flet_call_back, (const void *)flet_leave, (const void *)flet_dotnet_print,
 };
 
 /* ── What is said when it cannot start ── */
@@ -186,6 +197,21 @@ static bool flet_dotnet_look_registered(FletDotnetSearch *search, const char *pa
     return read && flet_dotnet_look(search, line, line);
 }
 
+/* Homebrew keeps each version in a folder of its own: dotnet, dotnet@10. */
+static bool flet_dotnet_look_brewed(FletDotnetSearch *search, const char *folder) {
+    DIR *open_folder = opendir(folder);
+    bool found = false;
+    if (open_folder == NULL)
+        return false;
+    for (struct dirent *entry; !found && (entry = readdir(open_folder)) != NULL;) {
+        char root[PATH_MAX];
+        snprintf(root, sizeof root, "%s/%s/libexec", folder, entry->d_name);
+        found = strncmp(entry->d_name, "dotnet", 6) == 0 && flet_dotnet_look(search, root, root);
+    }
+    closedir(open_folder);
+    return found;
+}
+
 static bool flet_dotnet_find(FletDotnetSearch *search, const char *built) {
 #if defined(__aarch64__)
     const char *own = getenv("DOTNET_ROOT_ARM64");
@@ -196,17 +222,17 @@ static bool flet_dotnet_find(FletDotnetSearch *search, const char *built) {
 #endif
     const char *root = own != NULL && own[0] != '\0' ? own : getenv("DOTNET_ROOT");
     if (root != NULL && root[0] != '\0') {
+        /* As for every program of .NET: no other place then. */
         char shown[PATH_MAX];
-        snprintf(shown, sizeof shown, "DOTNET_ROOT=%s", root);
-        if (flet_dotnet_look(search, root, shown))
-            return true;
+        snprintf(shown, sizeof shown, "DOTNET_ROOT, %s", root);
+        return flet_dotnet_look(search, root, shown);
     }
     if (flet_dotnet_look(search, built, built) || flet_dotnet_look_on_path(search) || flet_dotnet_look_registered(search, registered) ||
         flet_dotnet_look_registered(search, "/etc/dotnet/install_location"))
         return true;
     static const char *const usual[] = {
 #if defined(__APPLE__)
-        "/usr/local/share/dotnet", "/opt/homebrew/opt/dotnet/libexec", "/usr/local/opt/dotnet/libexec",
+        "/usr/local/share/dotnet",
 #else
         "/usr/share/dotnet", "/usr/lib/dotnet", "/usr/lib64/dotnet", "/snap/dotnet/current",
 #endif
@@ -215,6 +241,9 @@ static bool flet_dotnet_find(FletDotnetSearch *search, const char *built) {
         if (flet_dotnet_look(search, usual[k], usual[k]))
             return true;
     }
+    if (flet_dotnet_look_brewed(search, "/opt/homebrew/opt") || flet_dotnet_look_brewed(search, "/usr/local/opt") ||
+        flet_dotnet_look_brewed(search, "/home/linuxbrew/.linuxbrew/opt"))
+        return true;
     const char *home = getenv("HOME");
     char folder[PATH_MAX];
     snprintf(folder, sizeof folder, "%s/.dotnet", home != NULL ? home : "");
@@ -276,6 +305,10 @@ static int32_t flet_dotnet_initialize(FletDotnetInitialize initialize, const Fle
 }
 
 static bool flet_dotnet_load(FletDotnet *net, const FletDotnetSearch *search, FletDotnetText *why) {
+    /* A trace has a line for each method only when none is compiled into another. */
+    const char *traced = getenv("FROGLET_CSHARP_TRACE");
+    if (traced != NULL && strcmp(traced, "1") == 0)
+        setenv("DOTNET_JITMinOpts", "1", 0);
     void *library = dlopen(search->library, RTLD_NOW | RTLD_LOCAL);
     if (library == NULL) {
         flet_dotnet_say(why, " %s", dlerror());

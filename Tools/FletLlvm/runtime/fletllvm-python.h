@@ -421,7 +421,7 @@ static void flet_py_drop_left(void) {
     while (mine != NULL) {
         FletPyLeft *left = mine;
         mine = left->next;
-        flet_release_callback(left->kept);
+        flet_forget(left->kept);
         flet_drop(&left->value);
         free(left);
     }
@@ -432,7 +432,7 @@ static void flet_py_let_go(uint64_t owner, FletCallback *kept, FletValue *value)
     if (flet_py.has_ended)
         return;
     if (flet_py_thread != NULL && flet_py_thread->number == owner) {
-        flet_release_callback(kept);
+        flet_forget(kept);
         flet_drop(value);
         return;
     }
@@ -598,8 +598,7 @@ static void flet_py_fail_raised(FletCall *call) {
         return;
     }
     if (flet_py_own_error(raised, &own)) {
-        flet_fail_again(call, &own);
-        flet_drop(&own);
+        flet_throw(call, &own);
     } else {
         char *code = flet_py_type_name(raised);
         char *message = flet_py_text_of(raised, NULL);
@@ -856,8 +855,7 @@ static PyObject *flet_py_called(PyObject *capsule, PyObject *const *args, Py_ssi
     FletCall state, *call = flet_enter(callback->kept, &state, flet_py_called_name);
     /* Python may call while the call it runs in has failed: that failure is not this function's. */
     FletValue before, failure, back;
-    const char *code, *message;
-    bool had_failed = flet_take_failure(call, &before, &code, &message);
+    bool had_failed = flet_take_error(call, &before);
     FletValue *given = (FletValue *)flet_room(call, (size_t)count * sizeof *given);
     for (Py_ssize_t k = 0; given != NULL && k < count; k++)
         flet_py_in(call, callback->takes == NULL ? &flet_py_any : callback->takes->parameters[k], args[k], &given[k]);
@@ -868,7 +866,7 @@ static PyObject *flet_py_called(PyObject *capsule, PyObject *const *args, Py_ssi
     flet_py_take();
     flet_py_thread->inside--;
     PyObject *answer = flet_failed(call) ? NULL : flet_py_out(call, callback->takes == NULL ? &flet_py_any : callback->takes->result, &back);
-    if (flet_take_failure(call, &failure, &code, &message)) {
+    if (flet_take_error(call, &failure)) {
         PyObject *raised = flet_py_error_object(call, &failure);
         if (raised != NULL)
             py.PyErr_SetObject(py_known.froglet_error, raised);
@@ -881,10 +879,8 @@ static PyObject *flet_py_called(PyObject *capsule, PyObject *const *args, Py_ssi
         py.Py_DecRef(answer);
         answer = NULL;
     }
-    if (had_failed) {
-        flet_fail_again(call, &before);
-        flet_drop(&before);
-    }
+    if (had_failed)
+        flet_throw(call, &before);
     flet_leave(call, &back);
     return answer;
 }
@@ -912,7 +908,7 @@ static PyObject *flet_py_function(FletCall *call, const FletPythonTakes *takes, 
     callback->thread = flet_py_thread->number;
     PyObject *capsule = flet_py_made(call, py.PyCapsule_New(callback, FLET_PY_CALLED, flet_py_callback_ends));
     if (capsule == NULL) {
-        flet_release_callback(kept);
+        flet_forget(kept);
         free(callback);
         return NULL;
     }
@@ -2382,8 +2378,7 @@ static void flet_py_open_operate(FletCall *call, char operation, const FletValue
 /* The program's Result: what the call gave, or its failure. */
 static void flet_py_settle(FletCall *call, const FletPythonFunction *function, FletValue *result) {
     FletValue error, given = *result;
-    const char *code, *message;
-    bool failed = flet_take_failure(call, &error, &code, &message);
+    bool failed = flet_take_error(call, &error);
     if (failed)
         flet_drop(&given);
     flet_give_variant(call, result, *function->outcome, failed ? 1 : 0, failed ? &error : &given, 1);

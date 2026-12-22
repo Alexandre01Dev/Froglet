@@ -1,0 +1,4 @@
+$ "$frog" build --native main.flet -o here/program > build.txt 2>&1 || cat build.txt
+$ mkdir -p there && mv here/program there/program && rm -rf here Where.cs && cd / && "$dir/there/program"
+$ DOTNET_ROOT="$dir/nowhere" there/program
+$ FROGLET_CSHARP_TRACE=1 there/program fails 2>&1 | sed 's/ in .*Where\.cs/ in Where.cs/' | grep -v FrogletGlue

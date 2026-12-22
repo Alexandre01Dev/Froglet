@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignJava, symbolText};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
@@ -43,6 +43,8 @@ import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed,
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
+import Foreign.CSharpMetadata.{DotnetTypes, dotnetTypesIn};
+import Foreign.CSharpPlan.{loadCSharpUnit, loadCSharpType};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -1115,6 +1117,8 @@ export class SourceModuleGraphBuilder {
     /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
     var foreignUnits: List<ForeignUnit> = [];
     var javaPath: JavaPath? = null;
+    /// The types of .NET, once one is asked for.
+    var dotnet: DotnetTypes? = null;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1466,6 +1470,16 @@ export class SourceModuleGraphBuilder {
         Bool isFile = extension != null && extension.name == language.name;
         SyntaxToken? given = foreign.alias;
         String alias = if (given != null) given.text else if (isFile) getFileNameWithoutExtension(written).replace("-", "_") else foreign.localName();
+        if (!isFile && language.name == foreignCSharp) {
+            SourceModule? type = this.loadForeignName(module, language, written, place, module.package);
+            ForeignUnit? unit = if (type == null) null else type.foreign;
+            if (type != null && unit != null && unit.module.single != "") {
+                this.importSingle(module, foreign.span(), alias, type, unit.module.single, importedNames);
+            } else if (type != null && this.reserveAlias(module, foreign.span(), alias, importedNames)) {
+                this.addModuleExports(module, foreign.span(), alias, type, importedNames);
+            }
+            return;
+        }
         if (!this.reserveAlias(module, foreign.span(), alias, importedNames)) {
             return;
         }
@@ -1543,7 +1557,27 @@ export class SourceModuleGraphBuilder {
         }
         String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
         ForeignUnitSource? kept = this.host.foreignUnits;
-        ForeignUnit? unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+        ForeignUnit? unit = null;
+        if (language.name == foreignCSharp) {
+            DotnetTypes? types = this.dotnetTypes();
+            if (types == null) {
+                this.report("FLET1392", "C#'s '${name}' is read from the .NET SDK, version 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+            List<String> beside = this.dotnetNamesOf(module);
+            unit = loadCSharpType(types, name, beside);
+            if (unit != null) {
+                unit.namedBeside = beside;
+            }
+            if (unit == null) {
+                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\".", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+        } else {
+            unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+        }
         if (unit == null) {
             this.report("FLET1874", "This frog does not call ${language.shown}'s '${name}' yet.", module, place);
             this.foreignFailed.add(key);
@@ -1571,6 +1605,48 @@ export class SourceModuleGraphBuilder {
             if (statement is ForeignImportDeclarationSyntax foreign) {
                 if (foreign.language.text == foreignJava && foreignLanguageOf(foreign.moduleName()) == null) {
                     names.add(foreign.moduleName());
+                }
+            }
+        }
+        return names;
+    }
+
+    /// `import csharp "System.Text.StringBuilder"` names the class, as an import from a module does, and the functions of the
+    /// module that are named after it: `Vector2`, `Vector2_Dot`.
+    fun importSingle(module: SourceModule, span: TextSpan, alias: String, target: SourceModule, single: String, importedNames: Set<String>) {
+        for (name in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
+            if (name == single || name.startsWith(single + "_")) {
+                this.addResolvedImport(module, span, alias + name.substring(single.length), target, name, null, null, importedNames, false);
+            }
+        }
+        for (name in SourceModuleGraphBuilder.orderedConstantKeys(target.constantExports)) {
+            if (name.startsWith(single + "_")) {
+                this.addConstantImport(module, span, target.constantExports[name], target, importedNames);
+            }
+        }
+    }
+
+    fun dotnetTypes(): DotnetTypes? {
+        Optional<fun(): String> find = this.host.findDotnet;
+        String folder = if (this.dotnet != null || find == null) "" else find();
+        if (folder != "") {
+            this.dotnet = dotnetTypesIn(folder);
+        }
+        return this.dotnet;
+    }
+
+    /// The types of .NET that a file imports: each has the others in its functions.
+    fun dotnetNamesOf(module: SourceModule): List<String> {
+        ForeignUnit? unit = module.foreign;
+        if (unit != null) {
+            return unit.namedBeside;
+        }
+        List<String> names = [];
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                String name = foreign.moduleName();
+                if (foreign.language.text == foreignCSharp && foreignLanguageOf(name) == null && !names.contains(name)) {
+                    names.add(name);
                 }
             }
         }
@@ -3715,9 +3791,14 @@ export class SourceModuleGraphBuilder {
         }
         String symbol = this.foreignSymbol(moduleName, language);
         ForeignUnitSource? kept = this.host.foreignUnits;
+        List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
         ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava))
+            else if (named.length > 0) loadCSharpUnit(modulePath, symbol, this.dotnetTypes(), named)
             else if (kept == null) loadForeignUnit(language.name, modulePath, symbol, this.foreignPlatform(package), library)
             else kept.foreignUnitAt(language.name, modulePath, symbol, this.foreignPlatform(package), library);
+        if (loaded != null) {
+            loaded.namedBeside = named;
+        }
         if (loaded == null) {
             this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
             this.foreignFailed.add(key);

@@ -275,6 +275,8 @@ export class FletHost {
     var findJava: fun(): String;
     /// Where those files come from read, when something keeps them between compiles; null: each compile reads them.
     var foreignUnits: ForeignUnitSource? = null;
+    /// Finds the reference assemblies of .NET, "" when there are none; asked only by a program that names a type of .NET.
+    var findDotnet: Optional<fun(): String> = null;
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;

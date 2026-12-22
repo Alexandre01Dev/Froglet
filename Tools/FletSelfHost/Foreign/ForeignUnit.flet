@@ -66,6 +66,8 @@ export class ForeignUnit {
     /// The types an earlier unit declares that this module offers too, because they are what was asked for: an import of the
     /// module brings them.
     var offersAgain: Map<String, ForeignUnit> = {};
+    /// The types of its language that the program named beside it, when it was read (C#): a module it imports has the same.
+    var namedBeside: List<String> = [];
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
     /// The text parsed, once: a program checked again with the same unit does not parse it again.

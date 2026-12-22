@@ -1,0 +1,6 @@
+in there: 42
+FLET3110: C# needs .NET 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder. Looked in: DOTNET_ROOT, <dir>/nowhere.
+and again FLET3110
+System.DivideByZeroException: Attempted to divide by zero.
+   at Where.Fails(Int32 x) in Where.cs:line 8
+caught DivideByZeroException

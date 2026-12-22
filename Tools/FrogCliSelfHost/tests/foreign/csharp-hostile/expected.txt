@@ -1,0 +1,21 @@
+a constructor that calls back: FLET3108 A constructor called a function of the program while the arguments of a call were read.
+the list is whole 3
+and without: 3
+a constructor that is refused: FLET3108 A constructor called a function of the program while the arguments of a call were read.
+in and out 500 times: 500
+a text of 8 MB: true
+a million numbers: 999999
+let go inside its own call: 3
+heard 3
+afterwards: FLET3107 'Shy.Tell' was given a 'Shy' that holds nothing: it was disposed, or never filled.
+a text that throws: InvalidOperationException no text
+an equality that throws: false
+an exception that cannot speak: Exception An exception that cannot say what it is.
+a task that never starts: ArgumentNullException Value cannot be null. (Parameter 'text')
+a sequence that breaks: InvalidOperationException half way
+a map with a stranger: FLET2006 'Mixed' gave a StringBuilder, which no module of the program has.
+a task given back: 42
+a task that fails: DOWN below
+a class that does not start: FormatException The input string 'not a number' was not in a correct format.
+nor the second time: FormatException The input string 'not a number' was not in a correct format.
+20000 failures

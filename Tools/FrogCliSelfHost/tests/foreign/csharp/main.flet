@@ -1,0 +1,65 @@
+import Values.*
+
+print("constants ${Limit} ${Half} ${Billion} ${Tiny} ${Huge_() > Billion} ${Quote}${Largest} ${Built()}");
+print("fields ${Ages()} ${Low()} ${High()}");
+set_Counter(Counter() + 1);
+print("counter ${Counter()}");
+
+print("numbers ${Small(127)} ${Byte(1)} ${Short(65535)} ${Unsigned(4294967295)} ${Huge(false)} ${Long(-9223372036854775807)} ${Single(1.0)} ${Price(19.99)} ${Double(21)}");
+print("texts ${Next("a")} ${Not(true)} ${Text("été 🐸 日本")} ${Length("🐸")} ${Text("") == ""} ${Broken()} ${Zero().length}");
+String long_ = "0123456789".repeat(100000);
+print("a long text ${Text(long_) == long_}");
+print("nothing ${Maybe(null)} ${Maybe("x")} ${Add(1, null)} ${Add(1, 2)} ${Holes(["a", null])}");
+print("lists ${Sorted([3, 1, 2])} ${Sorted([])} ${Sum([1.5, 2.0])} ${Reverse([1, 2, 255])} ${Lines("a\nb")} ${Table(3)} ${Turns([1, 2, 3])} ${Fixed(["x", "y"])}");
+List<Int> mine = [3, 1, 2];
+Sorted(mine);
+print("a copy was sorted ${mine}");
+Map<String, List<Int>> index = Index(["a", "b", "a"]);
+fun set(items: List<Int>): Set<Int> {
+    var all = Set<Int>();
+    for (item in items) { all.add(item); }
+    return all;
+}
+print("maps ${index["a"]} ${index.length} ${Common(set([1, 2, 3]), set([2, 3, 4]))}");
+
+Place here = Place(X: 3.0, Y: 4.0, Label: null);
+print("records ${Move(here, 1.0)} ${Place_Distance(here, Place_Origin())} ${Place_IsOrigin(here)} ${Widen(Range(From: 1, To: 2))} ${Marked(Mark(Letter: "z", At: [1]))}");
+print("past other bodies ${Range_Twice(Range(From: 1, To: 2))} ${Past(fun(x: Int): Int => x)} ${Last()}");
+print("enums ${After(Sky.Clear)} ${After(After(Sky.Clear))} ${Grant(Rights_Write)} ${Grant(Rights_None, Rights_All)}");
+Report full = Full(Report(Sky: Sky.Rain, Where: here with { Label: "🐸" }, Ranges: { "a": Range(From: 0, To: 9) }, Numbers: [1, 2, 3]));
+print("all at once ${full.Sky} ${full.Where?.Label} ${full.Ranges["a"]} ${full.Numbers}");
+print("tuples ${Oldest([OldestPeople(Name: "Ada", Age: 36), OldestPeople(Name: "Alan", Age: 41)])} ${Pair().Item2}");
+print("times ${Later("2026-12-31T23:59:00", 90s)} ${Later("2026-12-31T23:00:00Z", 1.5s)} ${Day("2026-12-22T18:00:00+01:00")} ${Between("08:00", "09:30") == 90min} ${Same("A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11")} ${Host("https://example.org/a")}");
+
+Int value = 0;
+print("out ${TryParse("42", ref value)} ${value} ${TryParse("x", ref value)} ${value}");
+String a = "a";
+String b = "b";
+Swap(ref a, ref b);
+print("ref ${a} ${b}");
+print("options ${Options("x")} ${Options("x", 1, "end", Sky.Clear, 2.5, true, "?")} ${Options("x", loud: true)}");
+print("overloads ${Show("x")}, ${Show(1)}, ${Show_double(1.5)}, ${Show(true)}, ${Show([1, 2])}, ${Show(here)}, ${Show("a", 1)}, ${Show(1, ["a", "b"])}");
+
+fun refused(name: String, call: fun(): Void) {
+    try {
+        call();
+        print("${name}: accepted");
+    } catch (error: Error) {
+        print("${name}: ${error.code} ${error.message}");
+    }
+}
+refused("too large", fun() { Huge(true); });
+refused("null for a text", fun() { Lies(); });
+refused("null in a list", fun() { Lying(); });
+refused("a value without a name", fun() { Unknown(); });
+refused("two letters", fun() { Next("ab"); });
+refused("a frog", fun() { Next("🐸"); });
+refused("not a time", fun() { Later("yesterday", 1s); });
+refused("not a GUID", fun() { Same("12"); });
+refused("a constructor that throws", fun() { Widen(Range(From: 2, To: 1)); });
+refused("an empty list", fun() { Turns([]); });
+Any wide = 300;
+refused("a number too wide", fun() { Byte(wide); });
+Any numbers = [1, "two"];
+refused("a list of others", fun() { Sorted(numbers); });
+print("and it goes on ${Show(2)}");
