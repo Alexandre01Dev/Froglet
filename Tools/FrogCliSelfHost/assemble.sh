@@ -36,7 +36,8 @@ for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir
         "$root/Tools/FletLlvm/$rel" > "$out/Llvm/$rel"
 done
 
-# 4. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/).
+# 4. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, Host/System.flet, project.pad, main.flet,
+#    Cli/).
 cp -R "$here/src/." "$out/"
 rm -f "$out/Bench.flet"
 
