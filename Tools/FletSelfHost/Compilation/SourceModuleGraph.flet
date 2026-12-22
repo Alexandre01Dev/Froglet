@@ -2795,6 +2795,9 @@ export class SourceModuleGraphBuilder {
                     }
                 }
                 for (capability in FletCapabilities.normalize(reached)) {
+                    DefaultPlatformSelection? selection = this.platforms;
+                    PlatformChecks? across = if (selection == null) null else (selection as DefaultPlatformSelection).checks;
+                    if (across != null) { (across as PlatformChecks).usedCapabilities.add(capability); }
                     if (!devices.contains(capability) || requested.contains(capability) || !SourceModuleGraphBuilder.setAdd(reported, name + "|" + capability)) {
                         continue;
                     }

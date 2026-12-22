@@ -12,6 +12,7 @@ import Host.FileSystem.{fileExists, getFileName};
 import Host.Chars.{isLetterOrDigit};
 import Hosting.FletHost.{FletHost, FletModuleInfo};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletProjectPlatforms.{deviceRules, DeviceRules};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
 import Hosting.FletPlatforms.{nearestName, slotNames, platformNames, targetNames, slotsOf, hasSlot, slotSet, commonSlots, joinedSlots, slotsWithout, slotCount, slotsIn, slotsText, platformOfSlot, targetOfSlot, coverOf, isMorePrecise, unknownNameMessage};
 import Moss.MossText.{sortOrdinal};
@@ -215,6 +216,8 @@ export class PlatformChecks {
     var passes: List<PassDiagnostic> = [];
     var passIndex: Map<String, Int> = {};
     var permissionCalls: List<PermissionCall> = [];
+    /// The device capabilities the programs reach, requested or not (SourceModuleGraph.checkRequested).
+    var usedCapabilities: Set<String>;
     // Of the file being read:
     var text: SourceText;
     var fileTargeted: Int = 0;
@@ -226,6 +229,7 @@ export class PlatformChecks {
         this.seen = Set<String>();
         this.analyzed = Set<String>();
         this.checkedModules = Set<String>();
+        this.usedCapabilities = Set<String>();
         this.text = SourceText.from("");
     }
 
@@ -760,10 +764,21 @@ export class PlatformChecks {
 
     /// FletCapabilityChecks.CheckNames and the FLET4205 of CheckUses: the names of the project's `capability` lines, and
     /// the capabilities its programs ask the user for.
+    fun hasErrors(): Bool {
+        for (item in this.items) {
+            if (item.severity == FletDiagnosticSeverity.Error) { return true; }
+        }
+        for (pass in this.passes) {
+            if (pass.diagnostic.severity == FletDiagnosticSeverity.Error) { return true; }
+        }
+        return false;
+    }
+
     fun checkCapabilities(manifest: FletProjectManifest?, host: FletHost) {
         List<FletCapabilityRequest> none = [];
         List<FletCapabilityRequest> requests = if (manifest == null) none else (manifest as FletProjectManifest).capabilityRequests;
-        List<String> known = ["fs-read"];
+        // Froglet's own grants, and what frog registers for a LilyFrame project (FletDeviceCapabilities.cs).
+        List<String> known = ["fs-read", "pty", "node", "storage", "clipboard-read", "clipboard-write", "trusted-bytecode", "open-external", "plugin", "froglet-native"];
         for (name in FletCapabilities.all()) { known.add(name); }
         for (key in host.modules) {
             String? own = host.modules[key].capability;
@@ -778,6 +793,18 @@ export class PlatformChecks {
             String? nearest = nearestName(request.name, known, max(2, request.name.length / 3));
             this.reportIn(source as SourceText, "FLET4201", if (nearest == null) "'${request.name}' is not a capability: neither a device capability nor one this host registers." else
                 "'${request.name}' is not a capability; did you mean '${nearest as String}'?", request.nameSpan, 0, false);
+        }
+        for (request in requests) {
+            // One that a module stands for and nothing uses. What a program that does not compile uses is not known.
+            if (this.hasErrors() || source == null || !FletCapabilities.deviceNames().contains(request.name) || !deviceRules(request.name).hasModules) { continue; }
+            var used = this.usedCapabilities.contains(request.name) || (request.name == "location-background" && this.usedCapabilities.contains("location"));
+            for (call in this.permissionCalls) {
+                if (call.literal() == request.name) { used = true; }
+            }
+            if (!used) {
+                this.reportIn(source as SourceText, "FLET4203", "'capability ${request.name}' is requested, but no module the programs use reaches " +
+                    "${FletCapabilities.deviceSummary(request.name)}: remove the line, or it will be shown to users and stores for nothing.", request.nameSpan, 0, true);
+            }
         }
         for (call in this.permissionCalls) {
             String? literal = call.literal();

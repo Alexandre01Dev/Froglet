@@ -271,7 +271,11 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
     host.platform = platform;
     frontendBodyCache = bodies;
     checks.checkCapabilities(manifest, host);
-    List<Diagnostic> diagnostics = checks.merged();
+    List<Diagnostic> diagnostics = [];
+    if (manifest != null) {
+        for (warning in (manifest as FletProjectManifest).platformWarnings) { diagnostics.add(warning); }
+    }
+    for (diagnostic in checks.merged()) { diagnostics.add(diagnostic); }
     for (diagnostic in diagnostics) {
         if (diagnostic.severity == FletDiagnosticSeverity.Error) { return CompiledSource(null, diagnostics); }
     }
