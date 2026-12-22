@@ -1,0 +1,9 @@
+// A failure nothing catches: what was printed stays, the code and the message follow, the status is 2.
+include std.cli as cli;
+
+print("before", cli.args());
+fun half(n: Int): Int {
+    if (n % 2 == 1) { throw Error("ODD", "${n} is odd"); }
+    return n / 2;
+}
+print(half(half(6)));

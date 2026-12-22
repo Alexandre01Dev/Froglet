@@ -1,0 +1,8 @@
+// Everything a jar for Java 8 can hold, from a program that uses closures, records, collections and waiting.
+record Reading { place: String, degrees: Float }
+List<Reading> readings = [Reading(place: "pond", degrees: 14.5), Reading(place: "bank", degrees: 19.0)];
+Map<String, Float> warm = {};
+for (one in readings.filter(fun(r: Reading): Bool => r.degrees > 15.0)) { warm[one.place] = one.degrees; }
+print(readings, warm);
+async fun later(): Int { await sleep(1ms); return 8; }
+later().then(fun(result) { print("Java ${result}"); });

@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
 
-/** What a program has left to run once its code has ended: the continuations of its futures, and its timers. */
+/** What a thread has left to run once its code has ended: the continuations of its futures, and its timers. */
 public final class Loop {
     private static final class Task {
         final Fn callback;
@@ -21,8 +21,10 @@ public final class Loop {
         final long due;
         final long turn;
         final FFuture future;
+        private final Loop loop;
 
-        Timer(long due, long turn, FFuture future) {
+        Timer(Loop loop, long due, long turn, FFuture future) {
+            this.loop = loop;
             this.due = due;
             this.turn = turn;
             this.future = future;
@@ -35,24 +37,45 @@ public final class Loop {
         }
 
         boolean stop() {
-            return TIMERS.remove(this);
+            return loop.timers.remove(this);
         }
     }
 
-    private static final ArrayDeque<Task> TASKS = new ArrayDeque<>();
-    private static final PriorityQueue<Timer> TIMERS = new PriorityQueue<>();
-    private static final List<FFuture> FAILED = new ArrayList<>();
-    private static long turns;
+    private static final ThreadLocal<Loop> CURRENT = new ThreadLocal<>();
 
-    private Loop() {
+    private final ArrayDeque<Task> tasks = new ArrayDeque<>();
+    private final PriorityQueue<Timer> timers = new PriorityQueue<>();
+    private final List<FFuture> failed = new ArrayList<>();
+    private long turns;
+    /** What other threads tell this one, under Family.LOCK. */
+    final ArrayDeque<Runnable> posted = new ArrayDeque<>();
+    /** How many of them have something to tell it yet, and the workers it made. */
+    int awaited;
+    final List<FWorker> workers = new ArrayList<>();
+
+    Loop() {
+    }
+
+    /** Makes it the loop of this thread. */
+    void enter() {
+        CURRENT.set(this);
+    }
+
+    static Loop current() {
+        Loop loop = CURRENT.get();
+        if (loop == null) {
+            loop = new Loop();
+            CURRENT.set(loop);
+        }
+        return loop;
     }
 
     static void schedule(Fn callback, Object result) {
-        TASKS.add(new Task(callback, result));
+        current().tasks.add(new Task(callback, result));
     }
 
     static void failed(FFuture future) {
-        FAILED.add(future);
+        current().failed.add(future);
     }
 
     /** {@code sleep(duration)}. */
@@ -65,24 +88,59 @@ public final class Loop {
             throw Rt.fail("FLET3002", "sleep needs a finite Duration.");
         }
         FFuture future = new FFuture();
-        future.timer = new Timer(System.nanoTime() + (long) (Math.max(seconds, 0) * 1e9), turns++, future);
-        TIMERS.add(future.timer);
+        Loop loop = current();
+        future.timer = new Timer(loop, System.nanoTime() + (long) (Math.max(seconds, 0) * 1e9), loop.turns++, future);
+        loop.timers.add(future.timer);
         return future;
     }
 
     /** Runs what is scheduled until nothing is left, then fails when a future failed and nothing read it. */
     public static void run() {
-        while (true) {
-            Task task = TASKS.poll();
+        Loop loop = current();
+        loop.runUntil(null);
+        for (FFuture future : loop.failed) {
+            Object error = future.unreadError();
+            if (error != null) {
+                loop.failed.clear();
+                RuntimeException cause = Rt.thrown(error);
+                throw Rt.fail("FLET2032", "A Future failed and nothing awaited it: " + Rt.failure(cause).code() + ": "
+                    + cause.getMessage());
+            }
+        }
+        loop.failed.clear();
+        List<FWorker> ended = new ArrayList<>(loop.workers);
+        loop.workers.clear();
+        for (FWorker worker : ended) {
+            RuntimeException unread = worker.unread();
+            if (unread != null) {
+                throw unread;
+            }
+        }
+    }
+
+    /** Runs what is scheduled until {@code wanted} is complete, or with null until nothing is left. */
+    void runUntil(FFuture wanted) {
+        while (wanted == null || !wanted.isComplete()) {
+            if (awaited > 0) {
+                hear();
+            }
+            Task task = tasks.poll();
             if (task != null) {
                 task.callback.call(task.result);
                 continue;
             }
-            Timer timer = TIMERS.peek();
-            if (timer == null) {
-                break;
+            Timer timer = timers.peek();
+            if (timer == null && awaited == 0) {
+                if (wanted != null) {
+                    throw Rt.fail("FLET3112", "The function waits for a Future that nothing is left to complete.");
+                }
+                return;
             }
-            long wait = timer.due - System.nanoTime();
+            long wait = timer == null ? 0 : timer.due - System.nanoTime();
+            if (awaited > 0 && (timer == null || wait > 0)) {
+                Family.rest(this, wait);
+                continue;
+            }
             if (wait > 0) {
                 try {
                     Thread.sleep(wait / 1000000, (int) (wait % 1000000));
@@ -92,18 +150,22 @@ public final class Loop {
                 }
                 continue;
             }
-            TIMERS.remove(timer);
+            timers.remove(timer);
             timer.future.settle(Result.ok(null));
         }
-        for (FFuture future : FAILED) {
-            Object error = future.unreadError();
-            if (error != null) {
-                FAILED.clear();
-                RuntimeException cause = Rt.thrown(error);
-                throw Rt.fail("FLET2032", "A Future failed and nothing awaited it: " + Rt.failure(cause).code() + ": "
-                    + cause.getMessage());
+    }
+
+    /** Runs what other threads have posted. */
+    private void hear() {
+        while (true) {
+            Runnable news;
+            synchronized (Family.LOCK) {
+                news = posted.poll();
             }
+            if (news == null) {
+                return;
+            }
+            news.run();
         }
-        FAILED.clear();
     }
 }

@@ -1,6 +1,6 @@
 // The Java side of a native Froglet program that calls Java (Tools/FletSelfHost/Foreign/JavaPlan.flet). Build runs when the
-// program is built: it compiles the project's Java files and packs what the program carries. Loader and Host run in the Java
-// machine the program starts: the C side is fletllvm-jvm.h, whose calls name the methods below.
+// program is built: it compiles the project's Java files and packs what the program carries; Maven runs for `frog install`. Loader
+// and Host run in the Java machine the program starts: the C side is fletllvm-jvm.h, whose calls name the methods below.
 //
 // Compiled with --release 8, and written in what Java 8 has. No class is public, so that the file may have any name.
 package dev.froglet.host;
@@ -388,7 +388,7 @@ final class Host {
         if (value instanceof Character)
             return 'c';
         if (value instanceof Set)
-            return 'S';
+            return 'U';
         if (value instanceof Map)
             return 'M';
         if (value instanceof byte[])
@@ -683,7 +683,7 @@ final class Build {
         }
         Build build = new Build();
         build.readRequest(arguments[0]);
-        if (!build.checkJars() || !build.compile(arguments[1], arguments[2]))
+        if (!build.checkJars() || (!build.sources.isEmpty() && !build.compile(arguments[1], arguments[2])))
             System.exit(1);
     }
 
@@ -692,7 +692,7 @@ final class Build {
         Map<String, byte[]> classes = new TreeMap<>();
         File[] files = folder.toFile().listFiles();
         for (File file : files == null ? new File[0] : files)
-            if (file.getName().endsWith(".class") && !file.getName().startsWith("Build"))
+            if (file.getName().endsWith(".class") && !file.getName().startsWith("Build") && !file.getName().startsWith("Maven"))
                 classes.put("dev/froglet/host/" + file.getName(), Files.readAllBytes(file.toPath()));
         // The loader comes first, and what it is made of: the machine is given these one by one.
         List<byte[]> loader = new ArrayList<>();
@@ -728,14 +728,20 @@ final class Build {
     }
 
     /** `jar <SHA-256> <path>`: one that is not what frog.lock says does not go into a program. */
+    /** The SHA-256 of a file. */
+    static String hashOf(Path file) throws Exception {
+        StringBuilder hash = new StringBuilder();
+        for (byte part : MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))
+            hash.append(String.format("%02x", part));
+        return hash.toString();
+    }
+
     private boolean checkJars() throws Exception {
         for (int k = 0; k < jars.size(); k++) {
             String hash = jars.get(k).substring(0, 64);
             String path = jars.get(k).substring(65);
-            StringBuilder found = new StringBuilder();
-            for (byte part : MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(path))))
-                found.append(String.format("%02x", part));
-            if (!found.toString().equals(hash)) {
+            String found = hashOf(Paths.get(path));
+            if (!found.equals(hash)) {
                 System.err.println("error FLET1396: " + path + " is not the file frog.lock names: its SHA-256 is " + found + ", and " + hash +
                     " was expected. Delete it, then `frog install` downloads it again.");
                 return false;
@@ -927,5 +933,255 @@ final class Build {
             }
         }
         Files.move(made, Paths.get(to), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+}
+
+/**
+ * Puts the Maven dependencies of a project in frog's cache, for `frog install`:
+ *
+ * <pre>
+ *   java -cp folder dev.froglet.host.Maven cache repository answer group:artifact:version...
+ * </pre>
+ *
+ * It does not choose versions: every library that a library needs has to be asked for too, so that project.pad says all of
+ * them. What each one needs is read from its POM as Maven does (parents, properties, dependencyManagement, imported ones). When
+ * something is missing nothing is written, and the lines to add are printed. Else `answer` has a line for each jar: its name, its
+ * version, its SHA-256.
+ */
+final class Maven {
+    private final Path cache;
+    private final String repository;
+    private final Map<String, String> asked = new LinkedHashMap<>();
+    private final Map<String, Pom> read = new HashMap<>();
+
+    private Maven(String cache, String repository) {
+        this.cache = Paths.get(cache);
+        this.repository = repository.endsWith("/") ? repository.substring(0, repository.length() - 1) : repository;
+    }
+
+    /** What stops an install, in words for the developer. */
+    private static final class Refused extends Exception {
+        private static final long serialVersionUID = 1;
+
+        Refused(String message) {
+            super(message);
+        }
+    }
+
+    /** A library that a POM names. */
+    private static final class Needed {
+        String name = "";
+        String version = "";
+        String scope = "";
+        String type = "";
+        String classifier = "";
+        boolean isOptional;
+    }
+
+    /** A POM with what it inherits. */
+    private static final class Pom {
+        String packaging = "jar";
+        String moved = "";
+        final Map<String, String> properties = new HashMap<>();
+        final Map<String, Needed> managed = new LinkedHashMap<>();
+        final Map<String, Needed> needs = new LinkedHashMap<>();
+    }
+
+    public static void main(String[] arguments) throws Exception {
+        Locale.setDefault(Locale.ENGLISH);
+        Maven maven = new Maven(arguments[0], arguments[1]);
+        for (int k = 3; k < arguments.length; k++) {
+            String[] parts = arguments[k].split(":");
+            maven.asked.put(parts[0] + ":" + parts[1], parts[2]);
+        }
+        try {
+            Files.write(Paths.get(arguments[2]), maven.install(), StandardCharsets.UTF_8);
+        } catch (Refused refused) {
+            System.err.println(refused.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private List<String> install() throws Exception {
+        // library: who needs it, and the version they were made with
+        Map<String, String[]> missing = new LinkedHashMap<>();
+        for (Map.Entry<String, String> one : asked.entrySet()) {
+            Pom pom = pom(one.getKey(), one.getValue(), 0);
+            String shown = one.getKey() + " " + one.getValue();
+            if (!pom.moved.isEmpty())
+                throw new Refused(shown + " has moved: ask for maven:" + pom.moved + " instead.");
+            if (pom.packaging.equals("pom") || pom.packaging.equals("war") || pom.packaging.equals("ear"))
+                throw new Refused(shown + " is no library: Maven calls it a '" + pom.packaging + "'.");
+            for (Needed needed : pom.needs.values()) {
+                boolean isUsed = (needed.scope.isEmpty() || needed.scope.equals("compile") || needed.scope.equals("runtime")) && !needed.isOptional;
+                if (isUsed && (needed.type.isEmpty() || needed.type.equals("jar")) && needed.classifier.isEmpty() && !asked.containsKey(needed.name)
+                        && !missing.containsKey(needed.name))
+                    missing.put(needed.name, new String[] { shown, lowest(needed.version) });
+            }
+        }
+        if (!missing.isEmpty()) {
+            StringBuilder lines = new StringBuilder();
+            StringBuilder adds = new StringBuilder();
+            for (Map.Entry<String, String[]> one : missing.entrySet()) {
+                lines.append(one.getValue()[0]).append(" needs ").append(one.getKey()).append(", which project.pad does not ask for.\n");
+                adds.append("\n  dependency maven:").append(one.getKey()).append(' ').append(one.getValue()[1]);
+            }
+            throw new Refused(lines + "frog downloads what project.pad says and nothing else. Add:" + adds);
+        }
+        List<String> answer = new ArrayList<>();
+        for (Map.Entry<String, String> one : asked.entrySet()) {
+            answer.add(one.getKey() + " " + one.getValue() + " " + Build.hashOf(file(one.getKey(), one.getValue(), "jar")));
+        }
+        return answer;
+    }
+
+    /** `[1.0,2.0)` is a range: its first version. */
+    private static String lowest(String version) {
+        String plain = version.replace("[", "").replace("]", "").replace("(", "").replace(")", "");
+        int comma = plain.indexOf(',');
+        return (comma > 0 ? plain.substring(0, comma) : plain.replace(",", "")).trim();
+    }
+
+    /** The file of a library, downloaded when the cache does not have it. */
+    private Path file(String name, String version, String extension) throws Exception {
+        int colon = name.indexOf(':');
+        String artifact = name.substring(colon + 1);
+        for (String part : new String[] { name.substring(0, colon), artifact, version })
+            if (!part.matches("[A-Za-z0-9_.+-]+") || part.contains(".."))
+                throw new Refused("'" + name + " " + version + "' is not the name of a library.");
+        if (version.endsWith("-SNAPSHOT"))
+            throw new Refused(name + " " + version + " changes with each build of it: frog.lock cannot pin it. Ask for a published version.");
+        String path = name.substring(0, colon).replace('.', '/') + "/" + artifact + "/" + version + "/" + artifact + "-" + version + "." + extension;
+        Path kept = cache.resolve(path);
+        if (Files.exists(kept))
+            return kept;
+        URL url = new URI(repository + "/" + path).toURL();
+        URLConnection connection = url.openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(60000);
+        connection.setRequestProperty("User-Agent", "frog-install");
+        Files.createDirectories(kept.getParent());
+        Path part = Paths.get(kept + ".part");
+        try (InputStream from = connection.getInputStream()) {
+            Files.copy(from, part, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            long length = connection.getContentLengthLong();
+            if (length >= 0 && Files.size(part) != length)
+                throw new Refused("the download of " + url + " was cut: " + Files.size(part) + " bytes of " + length + ".");
+            Files.move(part, kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.FileNotFoundException absent) {
+            throw new Refused(name + " " + version + " is not in " + repository + ": no " + path + ".");
+        } catch (IOException failed) {
+            throw new Refused("cannot download " + url + ": " + failed + ".");
+        } finally {
+            Files.deleteIfExists(part);
+        }
+        if (extension.equals("jar"))
+            System.err.println("  downloaded " + url);
+        return kept;
+    }
+
+    private Pom pom(String name, String version, int depth) throws Exception {
+        Pom known = read.get(name + ":" + version);
+        if (known != null)
+            return known;
+        if (depth > 16)
+            throw new Refused("the POM of " + name + " " + version + " has too many parents.");
+        javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        // A POM is data of someone else: it reads no other file.
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        org.w3c.dom.Element root = factory.newDocumentBuilder().parse(file(name, version, "pom").toFile()).getDocumentElement();
+        Pom pom = new Pom();
+        org.w3c.dom.Element parent = child(root, "parent");
+        if (parent != null) {
+            Pom above = pom(text(parent, "groupId") + ":" + text(parent, "artifactId"), text(parent, "version"), depth + 1);
+            pom.properties.putAll(above.properties);
+            pom.managed.putAll(above.managed);
+            pom.needs.putAll(above.needs);
+            pom.properties.put("project.parent.version", text(parent, "version"));
+            pom.properties.put("project.parent.groupId", text(parent, "groupId"));
+        }
+        for (org.w3c.dom.Element property : children(child(root, "properties"), null))
+            pom.properties.put(property.getTagName(), property.getTextContent().trim());
+        String group = name.substring(0, name.indexOf(':'));
+        for (String prefix : new String[] { "project.", "pom.", "" }) {
+            pom.properties.put(prefix + "groupId", group);
+            pom.properties.put(prefix + "artifactId", name.substring(name.indexOf(':') + 1));
+            pom.properties.put(prefix + "version", version);
+        }
+        if (!text(root, "packaging").isEmpty())
+            pom.packaging = text(root, "packaging");
+        org.w3c.dom.Element moved = child(child(root, "distributionManagement"), "relocation");
+        if (moved != null)
+            pom.moved = or(filled(text(moved, "groupId"), pom), group) + ":" + or(filled(text(moved, "artifactId"), pom), name.substring(name.indexOf(':') + 1)) +
+                " " + or(filled(text(moved, "version"), pom), version);
+        for (org.w3c.dom.Element one : children(child(child(root, "dependencyManagement"), "dependencies"), "dependency")) {
+            Needed managed = needed(one, pom);
+            if (managed.scope.equals("import") && managed.type.equals("pom")) {
+                for (Map.Entry<String, Needed> brought : pom(managed.name, managed.version, depth + 1).managed.entrySet())
+                    if (!pom.managed.containsKey(brought.getKey()))
+                        pom.managed.put(brought.getKey(), brought.getValue());
+            } else {
+                pom.managed.put(managed.name, managed);
+            }
+        }
+        for (org.w3c.dom.Element one : children(child(root, "dependencies"), "dependency")) {
+            Needed needed = needed(one, pom);
+            Needed managed = pom.managed.get(needed.name);
+            if (managed != null) {
+                needed.version = or(needed.version, managed.version);
+                needed.scope = or(needed.scope, managed.scope);
+                needed.isOptional |= managed.isOptional;
+            }
+            pom.needs.put(needed.name, needed);
+        }
+        read.put(name + ":" + version, pom);
+        return pom;
+    }
+
+    private static Needed needed(org.w3c.dom.Element one, Pom pom) {
+        Needed needed = new Needed();
+        needed.name = filled(text(one, "groupId"), pom) + ":" + filled(text(one, "artifactId"), pom);
+        needed.version = filled(text(one, "version"), pom);
+        needed.scope = filled(text(one, "scope"), pom);
+        needed.type = filled(text(one, "type"), pom);
+        needed.classifier = filled(text(one, "classifier"), pom);
+        needed.isOptional = filled(text(one, "optional"), pom).equals("true");
+        return needed;
+    }
+
+    /** `${name}` as the property it names. */
+    private static String filled(String text, Pom pom) {
+        String made = text;
+        for (int times = 0; times < 16 && made.contains("${"); times++) {
+            int start = made.indexOf("${");
+            int end = made.indexOf('}', start);
+            String value = end < 0 ? null : pom.properties.get(made.substring(start + 2, end));
+            if (value == null)
+                break;
+            made = made.substring(0, start) + value + made.substring(end + 1);
+        }
+        return made;
+    }
+
+    private static String or(String text, String other) {
+        return text.isEmpty() ? other : text;
+    }
+
+    private static org.w3c.dom.Element child(org.w3c.dom.Element of, String name) {
+        List<org.w3c.dom.Element> found = children(of, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    private static List<org.w3c.dom.Element> children(org.w3c.dom.Element of, String name) {
+        List<org.w3c.dom.Element> found = new ArrayList<>();
+        for (org.w3c.dom.Node node = of == null ? null : of.getFirstChild(); node != null; node = node.getNextSibling())
+            if (node instanceof org.w3c.dom.Element && (name == null || ((org.w3c.dom.Element) node).getTagName().equals(name)))
+                found.add((org.w3c.dom.Element) node);
+        return found;
+    }
+
+    private static String text(org.w3c.dom.Element of, String name) {
+        org.w3c.dom.Element found = child(of, name);
+        return found == null ? "" : found.getTextContent().trim();
     }
 }

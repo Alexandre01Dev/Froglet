@@ -1,0 +1,34 @@
+import Anything.*
+
+print(Kind(null), Kind(1), Kind(1.5), Kind("text"), Kind(true));
+print(Named("x"), Named("x", null), Named("x", 2));
+print(Kind([1, "two", null]), Kind({ "a": 1, "b": [2] }));
+print(Kind(Pet(Name: "Rex", Legs: 4)), Kind(Size.Large));
+Box box = Box();
+box.set_Inside(box);
+print("itself ${box.Inside() == box} ${box.Inside() is Box}");
+print(Many());
+print(Same(Pet(Name: "Tom", Legs: 3)), Same([1, [2, null]]));
+print(Format("{0} and {1:0.00}", ["one", 2.5]));
+try { Strange(); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+try { Kind(fun() { }); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+record Own { a: Int }
+try { Kind(Own(a: 1)); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+
+print(Told(Error("MINE", "of the program")));
+Error kept = Failure();
+print("${kept.code} ${kept.message}");
+
+Alarm alarm = Alarm();
+alarm.add_Rang(fun(args: AlarmArgs) { print("rang at ${args.Level()}"); });
+alarm.add_Stopped(fun() { print("stopped"); });
+alarm.Ring(3);
+alarm.Stop();
+
+print("first");
+Print("second 🐸");
+print("third");
+Part("f");
+Part("o");
+print("urth");
+Print("fifth");

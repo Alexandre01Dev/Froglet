@@ -1,0 +1,104 @@
+/// Scores of a game.
+
+/// What `hits` and `misses` are worth.
+export fun score(hits: Int, misses: Int): Int { return hits * 10 - misses * 3; }
+
+/// The line shown for a player.
+export fun banner(name: String, points: Int, note: String? = null): String {
+    return if (note == null) "${name}: ${points}" else "${name}: ${points} (${note})";
+}
+
+export fun best(all: List<Int>): Int? {
+    var top: Int? = null;
+    for (one in all) {
+        if (top == null || one > top) { top = one; }
+    }
+    return top;
+}
+export fun ratio(hits: Int, misses: Int): Float { return Float(hits) / Float(hits + misses); }
+
+/// A place on the board.
+export record Point { x: Float, y: Float }
+
+export fun middle(a: Point, b: Point): Point { return Point(x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0); }
+
+/// What a shot can touch.
+export enum Hit { Bullseye, Ring(Int), Edge(Int, String) }
+
+export fun worth(hit: Hit): Int {
+    return match (hit) {
+        Hit.Bullseye => 50,
+        Hit.Ring(n) => 10 * n,
+        Hit.Edge(n, side) => n
+    };
+}
+
+/// Counts.
+export class Counter {
+    var count: Int = 0;
+    readonly name: String;
+    private var secret: Int = 7;
+
+    init(start: Int, name: String) { this.count = start; this.name = name; }
+    init named(name: String) { this.count = 0; this.name = name; }
+
+    /// Adds `by` & gives the new count: <never> less than 0.
+    fun bump(by: Int): Int { this.count = max(0, this.count + by); return this.count; }
+    // Names that Java's own objects, or frog's, have.
+    fun wait() { this.count = 0; }
+    fun kinds(): String { return "mine"; }
+    static fun zero(): Counter { return Counter(0, "zero"); }
+    fun toString(): String { return "Counter ${this.name} at ${this.count}"; }
+}
+
+export fun total(counters: List<Counter>): Int {
+    var sum = 0;
+    for (c in counters) { sum += c.count; }
+    return sum;
+}
+
+// Failures.
+export fun parse(text: String): Result<Int, Error> {
+    if (text == "") { return Err(Error("EMPTY", "nothing to read")); }
+    return Ok(text.length);
+}
+export fun half(n: Int): Int {
+    if (n % 2 == 1) { throw Error("ODD", "${n} is odd"); }
+    return n / 2;
+}
+export fun overflow(): Int { return 9223372036854775807 + score(1, 0); }
+
+// Collections, small numbers, functions.
+export fun counts(words: List<String>): Map<String, Int> {
+    Map<String, Int> out = {};
+    for (w in words) { out[w] = (out.get(w) ?? 0) + 1; }
+    return out;
+}
+export fun small(n: UInt8): UInt8 { return n; }
+export fun both(n: Int32, f: Float32): Float32 { return f; }
+export fun apply(f: fun(Int): Int, n: Int): Int { return f(n); }
+export fun pick(all: List<String>, keep: fun(String): Bool): List<String> {
+    List<String> out = [];
+    for (one in all) { if (keep(one)) { out.add(one); } }
+    return out;
+}
+export fun each(n: Int, seen: fun(Int): Void) { for (k in 0..n) { seen(k); } }
+export fun adder(by: Int): fun(Int): Int { return fun(n: Int): Int => n + by; }
+export fun guarded(f: fun(Int): Int): String {
+    try { return "gave ${f(1)}"; } catch (e: Error) { return "caught ${e.code}: ${e.message}"; }
+}
+
+// Defaults are shorter overloads; an async function is waited for.
+export fun greet(name: String, greeting: String = "Hello", times: Int = 1): String { return "${greeting} ${name}!".repeat(times); }
+export async fun slowly(n: Int): Int { await sleep(5ms); return n * 2; }
+export async fun fails(): Int { await sleep(1ms); throw Error("LATE", "too late"); }
+export async fun never(): Int { Future<Int> gate = Future.from(fun(done) { }); return await gate; }
+export async fun nothing() { await sleep(1ms); }
+
+// Left out, each with a warning.
+export fun first<T>(items: List<T>): T { return items[0]; }
+export interface Shape { fun area(): Float; }
+export fun shapes(): List<Shape> { return List<Shape>(); }
+export fun anything(value: Any): Int { return 1; }
+export var level: Int = 3;
+export struct Pixel { var red: Int = 0; }

@@ -16,6 +16,11 @@ export class CSharpProject {
     /// The types whose fields are being read: one that holds itself is an object.
     var building: List<String> = [];
 
+    /// The files at hand, one for each type of .NET that the program names.
+    init of(files: List<CSharpFile>) {
+        this.files = files;
+    }
+
     init(path: String) {
         this.files.add(readFile(path));
         String folder = getDirectoryName(path) ?? "";

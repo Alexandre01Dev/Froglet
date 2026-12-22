@@ -13,6 +13,7 @@ include Jvm.FullOps as op;
 
 const abstractAccess = 1024;
 const interfaceAccess = 512;
+const protectedAccess = 4;
 
 /// A method whose code uses no local of its own: `parameters`, by how each is held, after `this` when there is one.
 class SmallMethod {
@@ -69,14 +70,14 @@ fun textMethod(writer: ClassWriter, plan: Plan, name: String, text: String) {
     SmallMethod m = SmallMethod(writer, plan, false, noReps());
     pushText(m.code, writer.pool, text);
     m.code.op(op.areturn, -1);
-    m.end(accPublic(), name, "()Ljava/lang/String;");
+    m.end(protectedAccess, name, "()Ljava/lang/String;");
 }
 
 fun numberMethod(writer: ClassWriter, plan: Plan, name: String, letter: String, value: Int) {
     SmallMethod m = SmallMethod(writer, plan, false, noReps());
     pushInt(m.code, writer.pool, value);
     m.code.op(op.ireturn, -1);
-    m.end(accPublic(), name, "()${letter}");
+    m.end(protectedAccess, name, "()${letter}");
 }
 
 fun commaNames(names: List<String>): String {
@@ -150,7 +151,7 @@ fun giveBack(c: Code, plan: Plan, result: Int) {
 }
 
 /// After a call of the function `callee`: its result, as `wanted` holds it; null for none.
-fun convertResult(c: Code, w: ClassWriter, plan: Plan, callee: Int, wanted: Int) {
+export fun convertResult(c: Code, w: ClassWriter, plan: Plan, callee: Int, wanted: Int) {
     Int result = plan.flow.bodies[callee + 1].result;
     if (wanted == plan.types.nullType()) {
         return;
@@ -177,28 +178,26 @@ export fun classWriter(plan: Plan, k: Int): ClassWriter {
     ClassWriter w = ClassWriter(plan.classNames[k]);
     w.superName = if (c.baseClassId >= 0) plan.classNames[c.baseClassId] else plan.objectClass;
     w.access = accPublic() + accSuper();
-    for (i in 0..module.classes.length) {
-        if (module.classes[i].isInterface && c.compatibleClassIds.contains(module.classes[i].id)) {
-            w.interfaces.add(plan.classNames[i]);
-        }
+    for (i in plan.types.interfaces[k]) {
+        w.interfaces.add(plan.classNames[i]);
     }
     Int inherited = if (c.baseClassId >= 0) module.classes[c.baseClassId].fields.length else 0;
     for (i in inherited..c.fields.length) {
-        w.addField(accPublic(), plan.fieldNames[k][i], plan.letter(plan.flow.fieldTypes[k][i]));
+        w.addField(accPublic() + accSynthetic(), plan.fieldNames[k][i], plan.letter(plan.flow.fieldTypes[k][i]));
     }
     defaults(w, plan, k, inherited);
-    textMethod(w, plan, "typeName", shownTypeName(c.name));
+    textMethod(w, plan, "\$typeName", shownTypeName(c.name));
     List<String> kinds = c.assignableNames[:];
     kinds.add(c.name);
-    textMethod(w, plan, "kinds", commaNames(kinds));
+    textMethod(w, plan, "\$kinds", commaNames(kinds));
     List<String> names = [];
     for (field in c.fields) {
         names.add(field.name);
     }
-    textMethod(w, plan, "fieldNames", names.join(","));
+    textMethod(w, plan, "\$fieldNames", names.join(","));
     fieldAccess(w, plan, k, inherited);
     if (c.isStruct) {
-        numberMethod(w, plan, "isStruct", "Z", 1);
+        numberMethod(w, plan, "\$isStruct", "Z", 1);
         copyMethod(w, plan, k);
     }
     homeMethods(w, plan, k);
@@ -206,13 +205,19 @@ export fun classWriter(plan: Plan, k: Int): ClassWriter {
     return w;
 }
 
-/// The constructor: every field at its default. The init of the class runs after it.
+/// The constructor: every field at its default. The init of the class runs after it. Its parameter, always null, tells it from
+/// the ones a library offers.
 fun defaults(w: ClassWriter, plan: Plan, k: Int, inherited: Int) {
-    SmallMethod m = SmallMethod(w, plan, false, noReps());
+    SmallMethod m = SmallMethod(w, plan, false, [Rep.Any]);
     Code c = m.code;
     ClassDef definition = plan.module.classes[k];
     m.self();
-    invokeSpecial(c, w.pool, w.superName, "<init>", "()V");
+    if (definition.baseClassId >= 0) {
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.superName, "<init>", "(Ljava/lang/Void;)V");
+    } else {
+        invokeSpecial(c, w.pool, w.superName, "<init>", "()V");
+    }
     for (i in inherited..definition.fields.length) {
         ClassField field = definition.fields[i];
         Int type = plan.flow.fieldTypes[k][i];
@@ -232,7 +237,7 @@ fun defaults(w: ClassWriter, plan: Plan, k: Int, inherited: Int) {
         c.u2(w.pool.field(w.name, plan.fieldNames[k][i], plan.letter(type)));
     }
     c.op(op.vreturn, 0);
-    m.end(accPublic(), "<init>", "()V");
+    m.end(accPublic() + accSynthetic(), "<init>", "(Ljava/lang/Void;)V");
 }
 
 fun emptyCollection(c: Code, pool: ConstantPool, kind: Int) {
@@ -321,11 +326,11 @@ fun fieldAccess(w: ClassWriter, plan: Plan, k: Int, inherited: Int) {
     write.self();
     if (definition.baseClassId >= 0) {
         read.code.op(27, 1);
-        invokeSpecial(read.code, w.pool, w.superName, "field", "(I)${objectLetter}");
+        invokeSpecial(read.code, w.pool, w.superName, "\$field", "(I)${objectLetter}");
         read.code.op(op.areturn, -1);
         write.code.op(27, 1);
         write.code.op(44, 1);
-        invokeSpecial(write.code, w.pool, w.superName, "setField", "(I${objectLetter})V");
+        invokeSpecial(write.code, w.pool, w.superName, "\$setField", "(I${objectLetter})V");
         write.code.op(op.vreturn, 0);
     } else {
         read.code.op(op.popOne, -1);
@@ -334,8 +339,8 @@ fun fieldAccess(w: ClassWriter, plan: Plan, k: Int, inherited: Int) {
         write.code.op(op.popOne, -1);
         write.code.op(op.vreturn, 0);
     }
-    read.end(accPublic(), "field", "(I)${objectLetter}");
-    write.end(accPublic(), "setField", "(I${objectLetter})V");
+    read.end(protectedAccess, "\$field", "(I)${objectLetter}");
+    write.end(protectedAccess, "\$setField", "(I${objectLetter})V");
 }
 
 /// A struct's copy: a new instance with the same fields, a struct in one of them copied in its turn.
@@ -344,7 +349,8 @@ fun copyMethod(w: ClassWriter, plan: Plan, k: Int) {
     Code c = m.code;
     newObject(c, w.pool, w.name);
     c.op(op.dup, 1);
-    invokeSpecial(c, w.pool, w.name, "<init>", "()V");
+    c.op(op.aconstNull, 1);
+    invokeSpecial(c, w.pool, w.name, "<init>", "(Ljava/lang/Void;)V");
     for (i in 0..plan.module.classes[k].fields.length) {
         Int type = plan.flow.fieldTypes[k][i];
         Rep rep = plan.types.repOf(type);
@@ -360,7 +366,7 @@ fun copyMethod(w: ClassWriter, plan: Plan, k: Int) {
         c.u2(w.pool.field(w.name, plan.fieldNames[k][i], letter));
     }
     c.op(op.areturn, -1);
-    m.end(4, "copied", "()Ldev/froglet/rt/FObject;");
+    m.end(protectedAccess, "\$copied", "()Ldev/froglet/rt/FObject;");
 }
 
 /// The class's methods that are called by their name, and those the runtime calls to show, compare and file an instance,
@@ -406,11 +412,11 @@ fun hook(w: ClassWriter, plan: Plan, name: String, function: Int) {
     convertResult(m.code, w, plan, function, plan.types.anyType());
     m.code.op(op.areturn, -1);
     String java = match (name) {
-        "toString" => "textHook",
-        "equals" => "equalsHook",
-        _ => "hashHook"
+        "toString" => "\$text",
+        "equals" => "\$equals",
+        _ => "\$hashCode"
     };
-    m.end(accPublic(), java, if (isEquals) "(${objectLetter})${objectLetter}" else "()${objectLetter}");
+    m.end(protectedAccess, java, if (isEquals) "(${objectLetter})${objectLetter}" else "()${objectLetter}");
 }
 
 // ── Records ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -452,8 +458,13 @@ export fun recordWriter(plan: Plan, r: Int): ClassWriter {
     for (changed in 0..fields.length) {
         withField(w, plan, r, changed);
     }
-    textMethod(w, plan, "typeName", shownTypeName(record.name));
-    numberMethod(w, plan, "fieldCount", "I", fields.length);
+    textMethod(w, plan, "\$typeName", shownTypeName(record.name));
+    numberMethod(w, plan, "\$fieldCount", "I", fields.length);
+    List<String> names = [];
+    for (field in record.fields) {
+        names.add(field.name);
+    }
+    textMethod(w, plan, "\$fieldNames", names.join(","));
     readFields(w, plan, r);
     return w;
 }
@@ -503,7 +514,7 @@ fun readFields(w: ClassWriter, plan: Plan, r: Int) {
     }
     m.code.op(op.aconstNull, 1);
     m.code.op(op.areturn, -1);
-    m.end(accPublic(), "field", "(I)${objectLetter}");
+    m.end(protectedAccess, "\$field", "(I)${objectLetter}");
 }
 
 // ── Enums ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -529,11 +540,11 @@ export fun enumWriter(plan: Plan, e: Int): ClassWriter {
         Int count = definition.variants[v].payloadTypes.length;
         if (count == 0) {
             hasSingles = true;
-            w.addField(accPublic() + accStatic() + accFinal(), "\$v${v}", "L${w.name};");
+            w.addField(accPublic() + accStatic() + accFinal(), plan.variantField(e, v), "L${w.name};");
             newVariant(start.code, w, v, definition.variants[v].name);
             getStatic(start.code, w.pool, rt("FEnum"), "NONE", "[${objectLetter}", 1);
             invokeSpecial(start.code, w.pool, w.name, "<init>", made);
-            putStatic(start.code, w.pool, w.name, "\$v${v}", "L${w.name};", 1);
+            putStatic(start.code, w.pool, w.name, plan.variantField(e, v), "L${w.name};", 1);
             continue;
         }
         List<Rep> payload = [];
@@ -559,7 +570,7 @@ export fun enumWriter(plan: Plan, e: Int): ClassWriter {
         start.code.op(op.vreturn, 0);
         start.end(accStatic(), "<clinit>", "()V");
     }
-    textMethod(w, plan, "typeName", shownTypeName(definition.name));
+    textMethod(w, plan, "\$typeName", shownTypeName(definition.name));
     return w;
 }
 
@@ -568,6 +579,29 @@ fun newVariant(c: Code, w: ClassWriter, tag: Int, name: String) {
     c.op(op.dup, 1);
     pushInt(c, w.pool, tag);
     pushText(c, w.pool, name);
+}
+
+/// What the runtime asks of a function given to a worker: its name in a message, and the cells of what it captured.
+fun crossedParts(w: ClassWriter, plan: Plan, f: Function, count: Int) {
+    if (!f.name.startsWith("\$") && !f.name.contains("<")) {
+        textMethod(w, plan, "\$name", shownTypeName(f.name));
+    }
+    if (count > 0) {
+        SmallMethod m = SmallMethod(w, plan, false, noReps());
+        pushInt(m.code, w.pool, count);
+        m.code.op(op.anewarray, 0);
+        m.code.u2(w.pool.classRef(rt("Cell")));
+        for (k in 0..count) {
+            m.code.op(op.dup, 1);
+            pushInt(m.code, w.pool, k);
+            m.self();
+            m.code.op(op.getfield, 0);
+            m.code.u2(w.pool.field(w.name, "c${k}", cellLetter()));
+            m.code.op(op.aastore, -3);
+        }
+        m.code.op(op.areturn, -1);
+        m.end(protectedAccess, "\$cells", "()[${cellLetter()}");
+    }
 }
 
 // ── Function values ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -626,6 +660,9 @@ export fun closureWriter(plan: Plan, function: Int): ClassWriter {
         m.end(accPublic(), "callAll", "([${objectLetter})${objectLetter}");
     } else {
         m.end(accPublic(), "call", "(${objectLetter.repeat(count)})${objectLetter}");
+    }
+    if (plan.hasWorkers) {
+        crossedParts(w, plan, f, cells.length);
     }
     return w;
 }

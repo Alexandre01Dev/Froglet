@@ -3,7 +3,7 @@ package dev.froglet.rt;
 import java.util.Arrays;
 
 /** A Map: its entries in the order they were added, found through a table of their hashes. */
-public final class FMap implements Named, Shown, Indexed, Keyed {
+public final class FMap extends Value implements Indexed, Keyed {
     Object[] keys = new Object[8];
     Object[] values = new Object[8];
     private int[] hashes = new int[8];
@@ -16,7 +16,7 @@ public final class FMap implements Named, Shown, Indexed, Keyed {
     private static final Object GONE = new Object();
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Map";
     }
 
@@ -220,17 +220,17 @@ public final class FMap implements Named, Shown, Indexed, Keyed {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "{...}";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         settle();
         to.entries("{", keys, values, live, "}", depth);
     }

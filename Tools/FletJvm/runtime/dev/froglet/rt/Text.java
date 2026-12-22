@@ -101,21 +101,19 @@ public final class Text {
                 text((String) value);
             } else if (value instanceof Double) {
                 text(str((double) (Double) value));
-            } else if (value instanceof Shown) {
-                Shown shown = (Shown) value;
-                if (!shown.isComposite()) {
-                    shown.show(this, depth);
+            } else if (value instanceof Value) {
+                Value shown = (Value) value;
+                if (!shown.$isComposite()) {
+                    shown.$show(this, depth);
                 } else if (enter(value)) {
-                    shown.show(this, depth);
+                    shown.$show(this, depth);
                     leave();
                 } else {
-                    text(shown.cycle());
+                    text(shown.$cycle());
                 }
             } else if (value instanceof FrogletException) {
                 FrogletException error = (FrogletException) value;
                 text("Error(").text(error.code()).text("): ").text(String.valueOf(error.getMessage()));
-            } else if (value instanceof Ref) {
-                text("<ref>");
             } else {
                 text(value.toString());
             }

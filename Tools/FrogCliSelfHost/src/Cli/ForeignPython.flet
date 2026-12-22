@@ -4,22 +4,13 @@ import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Foreign.ForeignModel.{foreignPython};
 import Foreign.PythonHome.{pythonPlaces, pythonLibraries};
-import Foreign.PythonPlan.{cLiteral};
+import Foreign.PythonPlan.{cLiteral, cTexts};
 import Host.FileSystem.{combine};
 
 fun pythonStep(name: String, text: String, clang: String, runtime: String, folder: String): ForeignStep {
     String path = combine(folder, name + ".c");
     String object = combine(folder, name + ".o");
     return ForeignStep(path, object, text, "${quotedPath(clang)} -O2 -I${quotedPath(runtime)} -c ${quotedPath(path)} -o ${quotedPath(object)}");
-}
-
-fun cTexts(name: String, texts: List<String>): String {
-    List<String> all = [];
-    for (text in texts) {
-        all.add(cLiteral(text));
-    }
-    all.add("NULL");
-    return "static const char *const ${name}[] = { ${all.join(", ")} };";
 }
 
 export fun pythonSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {

@@ -1,0 +1,56 @@
+import loose.*
+
+// A method, an attribute, an index, a call, a loop: found by name when the program runs.
+Any date = day(2026, 12, 22);
+print("${date} ${date.year} ${date.isoformat()} ${date.replace(year: 2027)} ${date.weekday()}");
+print(date == day(2026, 12, 22));
+Any words = count(["a", "b", "a"]);
+print("${words["a"]} ${words.most_common(1)} ${words.length}");
+words["c"] = 5;
+print(words.total());
+for (word in words) { print("  ${word}"); }
+print("${money("1.10").quantize(money("0.1"))} ${part(3, 6)} ${part(1, 3).numerator}");
+Any queue = line([1, 2, 3]);
+queue.appendleft(0);
+queue.rotate(1);
+print("${queue} ${queue.length} ${queue.isEmpty}");
+
+Any cells = grid([[1, 2], [3, 4]]);
+print("${cells[1]} ${cells(10)} ${cells.scaled(2).rows}");
+Any large = cells.scaled(3, title: "large");
+print("${large.title} ${large.rows} ${large.length}");
+large.title = "again";
+large[0] = [9];
+print("${large.title} ${large.rows}");
+
+// Operators and slices are Python's, as soon as one side is such an object.
+Any half = part(1, 2);
+print("${half + 1} ${2 - half} ${half * half} ${half / 3} ${-half} ${7 % half}");
+print("${half < 1} ${half >= 2} ${1 > half} ${half <= half} ${half == 0.5} ${0.5 == half} ${half == null} ${half != "a"}");
+half += 1;
+print("${half} ${day(2027, 1, 1) - date} ${date < day(2027, 1, 1)} ${(words + words)["a"]}");
+print("${cells[0:1]} ${cells[1:]}");
+
+// A value that Froglet has is itself: a List, a String.
+Any plain = twice(fun(x: Any): Any => "${x}!", "hey");
+print("${plain} ${plain.length} ${plain.toUpper()}");
+Any numbers = twice(fun(x: Any): Any => x, [3, 1]);
+numbers.add(7);
+for (n in numbers) { print("  ${n}"); }
+
+fun attempt(name: String, action: fun(): Any): Void {
+    try { print("${name}: ${action()}"); } catch (e: Error) { print("${name}: ${e.code}: ${e.message}"); }
+}
+attempt("no such method", fun(): Any => date.nothing());
+attempt("no such attribute", fun(): Any => date.nothing);
+attempt("not an index", fun(): Any => date[0]);
+attempt("not a function", fun(): Any => date(1));
+attempt("wrong arguments", fun(): Any => date.isoformat(1));
+attempt("a String has no such method", fun(): Any => plain.nothing());
+attempt("its text fails", fun(): Any => "${broken()}");
+attempt("a function that fails", fun(): Any => twice(fun(x: Any): Any { throw Error("STOP", "with ${x}"); }, 1));
+attempt("no such operator", fun(): Any => half + date);
+attempt("no order", fun(): Any => half < date);
+attempt("no slice", fun(): Any => date[0:1]);
+attempt("Froglet's own values", fun(): Any => plain - 1);
+attempt("too few parameters", fun(): Any => twice(fun(): Any => 1, 1));

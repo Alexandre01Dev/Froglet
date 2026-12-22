@@ -1,0 +1,5 @@
+import csharp "System.Nope"
+import csharp "Nothing.cs" as nothing
+import Things.{Fine, Slice, Same, Box, Raw, Shout}
+
+print(Fine());

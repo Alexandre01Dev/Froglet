@@ -44,16 +44,26 @@ fun lastWord(written: String): String {
     return written.substring(start);
 }
 
-/// Why `name`, which the file declares, is not in its module, or null when it does not declare it.
-export fun leftOutReason(module: ForeignModule, name: String): String? {
+/// Why `name`, which the file declares, is not in its module, or null when it does not declare it. `isAsked`: a name that the program
+/// asks of this module, for which a language that has more than its text says tells how it is reached.
+export fun leftOutReason(module: ForeignModule, name: String, isAsked: Bool = true): String? {
     for (skipped in module.skipped) {
         if (skipped.name == name) {
             ForeignPlace? at = skipped.place;
-            String line = if (at == null) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
+            String line = if (at == null || at.line == 0) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
             return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
         }
     }
-    return null;
+    if (module.beyond == "" || !isAsked) {
+        return null;
+    }
+    for (one in offeredNames(module)) {
+        if (bareName(one) == bareName(name)) {
+            // Written in another way: foreignNameHint says which.
+            return null;
+        }
+    }
+    return "`${name}` is not a name that ${getFileName(module.path)} says it has. ${module.beyond.replace("%", name)}";
 }
 
 /// The hint of an error about the name that ends `written` (`sqlite.sqlite3_stmt`), written at `start`: the module offers it

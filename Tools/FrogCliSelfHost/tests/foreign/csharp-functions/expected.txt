@@ -1,0 +1,32 @@
+map [10, 20, 30]
+lazy [n0, n1, n2]
+sorted [ccc, bb, a]
+count 2
+say 3 frogs 🐸
+perhaps null x!
+both [2, 1]
+default -4 5
+captured 1
+C# catches it: FrogletException not 1 🐸
+it comes back as it was: MINE not 1 🐸
+with its own class: 7
+after finally: MINE 1
+wrapped by C#: InvalidOperationException wrapped: not 1 🐸
+while a list is made: LAZY at 0
+inside one another [4, 6]
+and an error of C# inside FrogletException too late
+kept as long as C# keeps it 4 5
+another 100
+let go -1
+ticks 3
+ticks of a task 303
+task now later 2 [0, 1, 4, 9]
+a task that fails: TimeoutException too late
+progress 3 [1, 2, 3]
+from other threads 380
+at once 500
+asked back question answered!
+stopped: STOP at 1
+FLET3108: 'FromAnotherThread' called a function of the program from another thread than the program's, which was not waiting for a Task: only a method that gives a Task may.
+100,000 functions given 99999
+2000 errors

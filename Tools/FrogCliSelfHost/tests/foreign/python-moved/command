@@ -1,0 +1,1 @@
+$ mkdir there && "$frog" build --native main.flet -o there/program > /dev/null && rm -r report.py parts helper.py main.flet && cd there && ./program

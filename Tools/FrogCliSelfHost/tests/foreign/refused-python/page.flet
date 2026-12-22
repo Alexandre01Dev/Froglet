@@ -1,0 +1,2 @@
+import tools.{known}
+print(known(1));

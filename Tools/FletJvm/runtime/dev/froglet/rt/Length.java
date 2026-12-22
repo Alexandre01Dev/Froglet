@@ -1,7 +1,7 @@
 package dev.froglet.rt;
 
 /** A length with its unit, {@code 4px}. */
-public final class Length implements Named, Same {
+public final class Length extends Value {
     public final double value;
     /** px, em, rem, vw, vh, %, fr. */
     public final int unit;
@@ -47,17 +47,17 @@ public final class Length implements Named, Same {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Length";
     }
 
     @Override
-    public boolean same(Object other) {
+    protected boolean $same(Object other) {
         return other instanceof Length && ((Length) other).unit == unit && Rt.equal(((Length) other).value, value);
     }
 
     @Override
-    public int sameHash() {
+    protected int $hash() {
         return unit;
     }
 

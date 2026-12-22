@@ -51,7 +51,7 @@ fun isValueOption(name: String): Bool {
 
 fun isKnownFlag(name: String): Bool {
     return name == "help" || name == "version" || name == "native" || name == "ccmel" ||
-           name == "llvm" || name == "vm" || name == "bytecode" || name == "lib" ||
+           name == "llvm" || name == "vm" || name == "bytecode" || name == "lib" || name == "java" ||
            name == "static" || name == "shared" || name == "dev" || name == "release" ||
            name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||

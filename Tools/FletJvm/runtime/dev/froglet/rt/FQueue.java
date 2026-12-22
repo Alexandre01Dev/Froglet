@@ -3,7 +3,7 @@ package dev.froglet.rt;
 import java.util.Arrays;
 
 /** A PriorityQueue: the lowest priority first, equal ones in the order they were pushed. */
-public final class FQueue implements Named, Shown, Counted {
+public final class FQueue extends Value implements Counted {
     private static final class Entry implements Comparable<Entry> {
         final Object item;
         final double priority;
@@ -25,7 +25,7 @@ public final class FQueue implements Named, Shown, Counted {
     private long turns;
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "PriorityQueue";
     }
 
@@ -59,18 +59,27 @@ public final class FQueue implements Named, Shown, Counted {
         heap.clear();
     }
 
+    Object[] items() {
+        Object[] items = new Object[heap.size()];
+        int k = 0;
+        for (Entry entry : heap) {
+            items[k++] = entry.item;
+        }
+        return items;
+    }
+
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "PriorityQueue[...]";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         Entry[] order = heap.toArray(new Entry[0]);
         Arrays.sort(order);
         to.text("PriorityQueue[");

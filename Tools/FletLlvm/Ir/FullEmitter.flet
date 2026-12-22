@@ -5180,11 +5180,19 @@ export class FullUnits {
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
-        Int n = module.functions.length;
+        // A function that nothing calls gives no code (emitBody): the module of a class of the JDK has a thousand of them, whose
+        // units would be compiled for nothing.
+        List<Int> called = [];
+        for (fi in 0..module.functions.length) {
+            if (this.facts.reached[fi]) {
+                called.add(fi);
+            }
+        }
+        Int n = called.length;
         if (this.batch == 1) {
             // A unit for each function, named from its symbol.
             Map<String, Bool> taken = {};
-            for (fi in 0..n) {
+            for (fi in called) {
                 String base = "unit_f" + hexDigits(stableHash(this.symbols[fi]));
                 var name = base;
                 var again = 2;
@@ -5211,7 +5219,7 @@ export class FullUnits {
             List<Int> none = [];
             byBucket.add(none);
         }
-        for (fi in 0..n) {
+        for (fi in called) {
             byBucket[stableHash(this.symbols[fi]) % b].add(fi);
         }
         for (k in 0..b) {

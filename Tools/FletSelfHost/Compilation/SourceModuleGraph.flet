@@ -35,14 +35,16 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignJava, symbolText};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
-import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
+import Foreign.CSharpMetadata.{DotnetTypes, dotnetTypesIn};
+import Foreign.CSharpPlan.{loadCSharpUnit, loadCSharpType};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -57,7 +59,8 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedJar, mavenJar};
+import ProjectSystem.FletProjectManifest.{FletProjectDependency, FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -553,6 +556,7 @@ export class DefaultPlatformSelection {
     var platform: String = "";
     /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
     var targetedMask: Int = 0;
+    var isForJvm: Bool = false;
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
     /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
@@ -607,7 +611,9 @@ export class DefaultPlatformSelection {
     /// The selection of a program for the JVM on `platform`: the jvm slots follow the platforms' own.
     static fun forJvm(platform: String): DefaultPlatformSelection {
         Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
-        return DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        DefaultPlatformSelection made = DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        made.isForJvm = true;
+        return made;
     }
 
     /// FletPlatforms.Platforms.
@@ -984,7 +990,9 @@ export class DefaultPlatformSelection {
     /// IsAvailable: whether the native module exists in this platform's program (§15.4.7).
     fun isAvailable(info: FletModuleInfo, alias: String? = null): Bool {
         Int available = info.availableOnMask;
-        Int index = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        // A jvm program is in one of the slots after the platforms' own (forJvm).
+        Int platform = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        Int index = if (this.isForJvm && platform >= 0) 6 + platform else platform;
         if (index >= 0 && DefaultPlatformSelection.hasBit(available, index)) {
             return true;
         }
@@ -1031,7 +1039,8 @@ export class DefaultPlatformSelection {
                     platforms.add(DefaultPlatformSelection.platformNames()[i]);
                 }
             }
-            String listed = if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
+            Bool isJvmOnly = platforms.length == 0 && DefaultPlatformSelection.intersect(where, DefaultPlatformSelection.nameMask("jvm", true)) != 0;
+            String listed = if (isJvmOnly) "the jvm target" else if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
             mapped.add(Diagnostic("FLET4123", "Module '${name}' is not available here: it exists on ${listed}. Use it from a 'when platform' arm, " +
                 "a per-platform file or an abstract function's variant.", diagnostic.filePath, diagnostic.span, diagnostic.position));
             String line = "${diagnostic.position.line} ${diagnostic.filePath}";
@@ -1079,6 +1088,17 @@ export class LocateModuleResult {
 
 enum VisitState { Visiting, Visited }
 
+/// A type of a foreign module that another one gives too: its module, and its name there.
+class OfferedAgain {
+    var module: SourceModule;
+    var name: String;
+
+    init(module: SourceModule, name: String) {
+        this.module = module;
+        this.name = name;
+    }
+}
+
 export class SourceModuleGraphBuilder {
     var host: FletHost;
     var projectSettings: FletProjectSettings;
@@ -1104,6 +1124,8 @@ export class SourceModuleGraphBuilder {
     /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
     var foreignUnits: List<ForeignUnit> = [];
     var javaPath: JavaPath? = null;
+    /// The types of .NET, once one is asked for.
+    var dotnet: DotnetTypes? = null;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1455,6 +1477,20 @@ export class SourceModuleGraphBuilder {
         Bool isFile = extension != null && extension.name == language.name;
         SyntaxToken? given = foreign.alias;
         String alias = if (given != null) given.text else if (isFile) getFileNameWithoutExtension(written).replace("-", "_") else foreign.localName();
+        if (!isFile && language.name == foreignCSharp) {
+            SourceModule? type = this.loadForeignName(module, language, written, place, module.package);
+            ForeignUnit? unit = if (type == null) null else type.foreign;
+            if (type != null && unit != null && unit.module.single != "") {
+                this.importSingle(module, foreign.span(), alias, type, unit.module.single, importedNames);
+            } else if (type != null && this.reserveAlias(module, foreign.span(), alias, importedNames)) {
+                this.addModuleExports(module, foreign.span(), alias, type, importedNames);
+            }
+            return;
+        }
+        if (!isFile && language.name == foreignJava) {
+            this.resolveJavaImport(module, foreign, alias, importedNames);
+            return;
+        }
         if (!this.reserveAlias(module, foreign.span(), alias, importedNames)) {
             return;
         }
@@ -1489,6 +1525,41 @@ export class SourceModuleGraphBuilder {
         }
     }
 
+    /// `import java "java.util.UUID"` names the class itself, as an import from a module does. A class without objects,
+    /// `java.lang.Math`, is a module of functions.
+    fun resolveJavaImport(module: SourceModule, foreign: ForeignImportDeclarationSyntax, alias: String, importedNames: Set<String>) {
+        ForeignLanguage language = foreignLanguageNamed(foreignJava) as ForeignLanguage;
+        String? own = if (module.foreign == null) this.javaClasses().dottedClass(foreign.moduleName()) else null;
+        for (unit in this.unitsOf(foreignJava)) {
+            // One that an earlier module declares is that module's.
+            String? declared = if (own == null) null else unit.declares.get(own);
+            SourceModule? home = if (declared == null) null else this.moduleOfUnit(unit);
+            if (declared != null && home != null && unit.asked != foreign.moduleName()) {
+                this.addResolvedImport(module, foreign.span(), alias, home, declared, null, null, importedNames, false);
+                return;
+            }
+        }
+        SourceModule? target = this.loadForeignName(module, language, foreign.moduleName(), foreign.moduleLiteral.span(), module.package);
+        ForeignUnit? unit = if (target == null) null else target.foreign;
+        if (target == null || unit == null) {
+            return;
+        }
+        if (unit.module.single != "" && module.foreign == null) {
+            this.addResolvedImport(module, foreign.span(), alias, target, unit.module.single, null, null, importedNames, false);
+        } else if (this.reserveAlias(module, foreign.span(), alias, importedNames)) {
+            this.addModuleExports(module, foreign.span(), alias, target, importedNames);
+        }
+    }
+
+    fun moduleOfUnit(unit: ForeignUnit): SourceModule? {
+        for (module in this.dependencyOrder) {
+            if (module.sourceIndex == unit.sourceIndex) {
+                return module;
+            }
+        }
+        return null;
+    }
+
     /// The libraries that the `native` lines of the project, or of `package`, name.
     fun nativeNames(package: FletInstalledPackage?): List<String> {
         List<String> none = [];
@@ -1516,11 +1587,17 @@ export class SourceModuleGraphBuilder {
         if (this.foreignFailed.contains(key)) {
             return null;
         }
+        if (this.isForWeb(language, "'${name}'", module, place)) {
+            this.foreignFailed.add(key);
+            return null;
+        }
         if (language.name == foreignJava) {
             ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
             if (java == null) {
-                ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
-                this.report(problem.code, problem.message, module, place);
+                if (!this.javaClasses().lacksJars) {
+                    ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
+                    this.report(problem.code, problem.message, module, place);
+                }
                 this.foreignFailed.add(key);
                 return null;
             }
@@ -1529,7 +1606,27 @@ export class SourceModuleGraphBuilder {
         // A package uses what the project that has it installed: its frog.lock pins it.
         String folder = if (package == null) this.sourceRoot ?? "" else this.projectSettings.projectDirectory ?? package.rootDirectory;
         ForeignUnitSource? kept = this.host.foreignUnits;
-        ForeignUnit? unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+        ForeignUnit? unit = null;
+        if (language.name == foreignCSharp) {
+            DotnetTypes? types = this.dotnetTypes();
+            if (types == null) {
+                this.report("FLET1392", "C#'s '${name}' is read from the .NET SDK, version 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+            List<String> beside = this.dotnetNamesOf(module);
+            unit = loadCSharpType(types, name, beside);
+            if (unit != null) {
+                unit.namedBeside = beside;
+            }
+            if (unit == null) {
+                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\".", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+        } else {
+            unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+        }
         this.notePackages(unit);
         if (unit == null) {
             this.report("FLET1874", "This frog does not call ${language.shown}'s '${name}' yet.", module, place);
@@ -1546,9 +1643,47 @@ export class SourceModuleGraphBuilder {
             return known;
         }
         List<String> jars = [];
-        JavaPath made = JavaPath(this.host.findJava(), 0, jars);
+        List<String> needs = [];
+        Bool hasAll = this.addMavenJars(jars, needs);
+        // Java 8 is the oldest that a program calls.
+        Int release = if (this.host.javaRelease > 0 && this.host.javaRelease < 8) 8 else this.host.javaRelease;
+        if (release > 0) {
+            needs.add("release ${release}");
+        }
+        JavaPath made = JavaPath(this.host.findJava(), release, jars);
+        made.needs = needs;
+        made.lacksJars = !hasAll;
         this.javaPath = made;
         return made;
+    }
+
+    /// The jars of the project's Maven dependencies, as frog.lock pins them, and what the build is told of each; false when one is
+    /// missing. Nothing is downloaded here: `frog install` does that.
+    fun addMavenJars(jars: List<String>, needs: List<String>): Bool {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null || manifest.package.maven.length == 0) {
+            return true;
+        }
+        SourceText source = manifest.source ?? SourceText.from("", manifest.filePath);
+        String path = combine(getDirectoryName(getFullPath(manifest.filePath)) ?? ".", FletDependencyLock.fileName);
+        FileText? file = readAllText(path);
+        FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
+        for (asked in manifest.package.maven) {
+            FletLockedJar? pinned = if (lock == null) null else lock.jar(asked.name);
+            String jar = mavenJar(this.host.mavenFolder, asked.name, asked.range);
+            String? problem = if (pinned == null || pinned.version != asked.range) "${FletDependencyLock.fileName} does not pin maven:${asked.name} ${asked.range}"
+                else if (!fileExists(jar)) "maven:${asked.name} ${asked.range} is not in frog's cache (${jar})" else null;
+            if (problem != null || pinned == null) {
+                Int start = if (asked.line <= source.lineCount()) source.getLineStart(asked.line - 1) else 0;
+                Int end = if (asked.line <= source.lineCount()) source.getLineEnd(asked.line - 1) else 0;
+                this.diagnostics.report(if (lock == null) "FLET1730" else if (pinned == null || pinned.version != asked.range) "FLET1732" else "FLET1733",
+                    "${problem}; run 'frog install'.", source, TextSpan.fromBounds(start, end));
+                continue;
+            }
+            jars.add(jar);
+            needs.add("jar ${pinned.hash} ${jar}");
+        }
+        return jars.length == manifest.package.maven.length;
     }
 
     /// The classes that a file asks Java for by name: they are read together, so that they are the same types everywhere.
@@ -1558,6 +1693,48 @@ export class SourceModuleGraphBuilder {
             if (statement is ForeignImportDeclarationSyntax foreign) {
                 if (foreign.language.text == foreignJava && foreignLanguageOf(foreign.moduleName()) == null) {
                     names.add(foreign.moduleName());
+                }
+            }
+        }
+        return names;
+    }
+
+    /// `import csharp "System.Text.StringBuilder"` names the class, as an import from a module does, and the functions of the
+    /// module that are named after it: `Vector2`, `Vector2_Dot`.
+    fun importSingle(module: SourceModule, span: TextSpan, alias: String, target: SourceModule, single: String, importedNames: Set<String>) {
+        for (name in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
+            if (name == single || name.startsWith(single + "_")) {
+                this.addResolvedImport(module, span, alias + name.substring(single.length), target, name, null, null, importedNames, false);
+            }
+        }
+        for (name in SourceModuleGraphBuilder.orderedConstantKeys(target.constantExports)) {
+            if (name.startsWith(single + "_")) {
+                this.addConstantImport(module, span, target.constantExports[name], target, importedNames);
+            }
+        }
+    }
+
+    fun dotnetTypes(): DotnetTypes? {
+        Optional<fun(): String> find = this.host.findDotnet;
+        String folder = if (this.dotnet != null || find == null) "" else find();
+        if (folder != "") {
+            this.dotnet = dotnetTypesIn(folder);
+        }
+        return this.dotnet;
+    }
+
+    /// The types of .NET that a file imports: each has the others in its functions.
+    fun dotnetNamesOf(module: SourceModule): List<String> {
+        ForeignUnit? unit = module.foreign;
+        if (unit != null) {
+            return unit.namedBeside;
+        }
+        List<String> names = [];
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                String name = foreign.moduleName();
+                if (foreign.language.text == foreignCSharp && foreignLanguageOf(name) == null && !names.contains(name)) {
+                    names.add(name);
                 }
             }
         }
@@ -1575,8 +1752,11 @@ export class SourceModuleGraphBuilder {
     }
 
     /// `include froglet.python;`: what a language offers to every program, beside its files.
-    fun isForeignBridge(module: SourceModule, name: String, span: TextSpan): Bool {
-        return false;
+    fun loadBridge(module: SourceModule, name: String, span: TextSpan): SourceModule? {
+        String key = "<${name}>";
+        SourceModule? existing = this.modulesByPath.get(key);
+        ForeignUnit? unit = if (existing == null) loadForeignBridge(name) else null;
+        return if (unit == null) existing else this.bindForeignUnit(unit, key, key, module, span, name, null);
     }
 
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
@@ -1595,9 +1775,10 @@ export class SourceModuleGraphBuilder {
             moduleSegments.add(importValue.pathSegments[i].text);
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
-        if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, importValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, importValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1651,9 +1832,9 @@ export class SourceModuleGraphBuilder {
                 this.addConstantImport(module, importValue.span(), constant, target, importedNames);
                 continue;
             }
-            SourceModule? home = this.homeOfferedAgain(target, symbolName);
+            OfferedAgain? home = this.offeredAgain(target, symbolName);
             if (home != null) {
-                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, home, symbolName, null, null, importedNames, false);
+                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, home.module, home.name, null, null, importedNames, false);
                 continue;
             }
             if (!target.exports.containsKey(symbolName)) {
@@ -1708,8 +1889,6 @@ export class SourceModuleGraphBuilder {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
             return;
         }
-        if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
-
         FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
         if (nativeInfo != null) {
             // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
@@ -1732,7 +1911,9 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, includeValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, includeValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1776,7 +1957,10 @@ export class SourceModuleGraphBuilder {
             this.addIncludedImport(module, span, alias, symbolName, target, selected, null, null, importedNames);
         }
         for (name in this.namesOfferedAgain(target)) {
-            this.addIncludedImport(module, span, alias, name, this.homeOfferedAgain(target, name) ?? target, name, null, null, importedNames);
+            OfferedAgain? home = this.offeredAgain(target, name);
+            if (home != null) {
+                this.addIncludedImport(module, span, alias, name, home.module, home.name, null, null, importedNames);
+            }
         }
 
         if (target.constantExports.length == 0) {
@@ -1800,8 +1984,8 @@ export class SourceModuleGraphBuilder {
         }
     }
 
-    /// The types of a foreign module that an earlier one of its language declares: the class `java.time.LocalTime`, asked for by its
-    /// name after `java.time.LocalDate`, whose module had it.
+    /// The types that a foreign module gives though another one of its language declares them: the class `java.time.LocalTime`, asked
+    /// for by its name after `java.time.LocalDate`, whose module had it; `app.User` of a package of Python, from `app/models.py`.
     fun namesOfferedAgain(target: SourceModule): List<String> {
         List<String> names = [];
         ForeignUnit? unit = target.foreign;
@@ -1809,19 +1993,29 @@ export class SourceModuleGraphBuilder {
             for (name in unit.offersAgain) {
                 names.add(name);
             }
+            for (name in unit.module.passedOn) {
+                names.add(name);
+            }
         }
         return names;
     }
 
-    fun homeOfferedAgain(target: SourceModule, name: String): SourceModule? {
+    /// Where `target` has such a type from, or null.
+    fun offeredAgain(target: SourceModule, name: String): OfferedAgain? {
         ForeignUnit? unit = target.foreign;
-        ForeignUnit? owner = if (unit == null) null else unit.offersAgain.get(name);
-        if (owner == null) {
+        if (unit == null) {
             return null;
         }
-        for (module in this.dependencyOrder) {
-            if (module.sourceIndex == owner.sourceIndex) {
-                return module;
+        ForeignUnit? owner = unit.offersAgain.get(name);
+        if (owner != null) {
+            SourceModule? home = this.moduleOfUnit(owner);
+            return if (home == null) null else OfferedAgain(home, name);
+        }
+        String? own = unit.module.passedOn.get(name);
+        for (importValue in target.imports) {
+            SourceModule? home = importValue.sourceModule;
+            if (own != null && home != null && importValue.localName == own) {
+                return OfferedAgain(home, importValue.sourceSymbolName ?? own);
             }
         }
         return null;
@@ -3676,17 +3870,21 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         ForeignLanguage language = foreignLanguageOf(modulePath) as ForeignLanguage;
-        if (this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web) {
-            this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        if (this.isForWeb(language, "`${getFileName(modulePath)}`", importer, place)) {
             this.foreignFailed.add(key);
             return null;
         }
         String symbol = this.foreignSymbol(moduleName, language);
         ForeignUnitSource? kept = this.host.foreignUnits;
+        List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
         ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava))
+            else if (named.length > 0) loadCSharpUnit(modulePath, symbol, this.dotnetTypes(), named)
             else if (kept == null) loadForeignUnit(language.name, modulePath, symbol, this.foreignPlatform(package), library)
             else kept.foreignUnitAt(language.name, modulePath, symbol, this.foreignPlatform(package), library);
         this.notePackages(loaded);
+        if (loaded != null) {
+            loaded.namedBeside = named;
+        }
         if (loaded == null) {
             this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
             this.foreignFailed.add(key);
@@ -3712,6 +3910,15 @@ export class SourceModuleGraphBuilder {
         }
         this.foreignSymbols.add(symbol);
         return symbol;
+    }
+
+    /// Whether the program is for a web page, which runs nothing of another language: reported.
+    fun isForWeb(language: ForeignLanguage, shown: String, importer: SourceModule, place: TextSpan): Bool {
+        if (!this.host.isForPage && this.host.buildTarget != FletBuildTarget.Web) {
+            return false;
+        }
+        this.report("FLET1395", "${shown} is ${language.shown}: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        return true;
     }
 
     /// The module of what `unit` offers, which the graph then visits as any other.

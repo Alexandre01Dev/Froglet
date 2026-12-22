@@ -1,7 +1,7 @@
 // The Froglet module that stands for a file of another language: ordinary source, which the compiler checks as any other and
 // the language server reads as any other. Each of its functions is an `extern "foreign"` whose name after `as` is a function
 // of the shim. `places` says where each name of it is written in the foreign file.
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage, isPlainName};
+import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage, isPlainName, parameterText};
 import Host.FileSystem.{getFileName};
 import Diagnostics.FixTable.{splitOn};
 
@@ -46,7 +46,8 @@ class ForeignTextWriter {
     }
 
     fun putName(name: String, place: ForeignPlace?) {
-        if (place != null) {
+        // A type of .NET is written in no file that can be shown.
+        if (place != null && place.line > 0) {
             this.out.places.add(ForeignTextPlace(this.length, this.length + name.length, place));
         }
         this.put(name);
@@ -65,7 +66,7 @@ class ForeignTextWriter {
         for (k in 0..parameters.length) {
             ForeignParameter parameter = parameters[k];
             String given = if (parameter.given == null) "" else " = ${parameter.given ?? ""}";
-            this.put("${if (k == 0) "" else ", "}${if (parameter.isRef) "ref " else ""}${parameter.name}: ${if (parameter.isRef) parameter.type.wide() else parameter.type.froglet()}${given}");
+            this.put("${if (k == 0) "" else ", "}${if (parameter.isRef) "ref " else ""}${parameter.name}: ${parameterText(parameter)}${given}");
         }
     }
 
@@ -111,12 +112,31 @@ class ForeignTextWriter {
         }
     }
 
+    /// A function with type parameters: the shim's takes and gives Any in their place.
+    fun putGeneric(function: ForeignFunction) {
+        String hidden = "foreign_${function.glue}";
+        List<String> given = [];
+        for (parameter in function.parameters) {
+            given.add("${parameter.name}: ${if (parameter.type.namesVariable()) "Any" else parameterText(parameter)}");
+        }
+        this.put("\nextern \"${foreignLibrary}\" fun ${hidden}(${given.join(", ")})");
+        this.put("${if (function.result.kind == ForeignKind.Void) "" else ": ${if (function.result.namesVariable()) "Any" else function.result.wide()}"} as \"${function.glue}\"\n\n");
+        this.putDoc(function.doc, "");
+        this.put("export fun ");
+        this.putName(function.name, function.place);
+        this.put("<${function.variables.join(", ")}>(");
+        this.putParameters(function.parameters);
+        this.put(")");
+        this.putResult(function.result);
+        this.put(" {\n    ${if (function.result.kind == ForeignKind.Void) "" else "return "}${hidden}(${givenNames(function)});\n}\n");
+    }
+
     fun writeText(): ForeignText {
         this.keepNamed();
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
         for (other in this.module.imports) {
-            this.put("import ${other.language} \"${other.name.replace("\\", "/")}\" as ${other.alias};\n");
+            this.put("${other.line()}\n");
         }
         for (constant in this.module.constants) {
             this.put("\n");
@@ -163,7 +183,11 @@ class ForeignTextWriter {
             this.putClass(held);
         }
         for (function in this.module.functions) {
-            this.putExtern(function, function.name, true, "");
+            if (function.variables.length > 0) {
+                this.putGeneric(function);
+            } else {
+                this.putExtern(function, function.name, true, "");
+            }
         }
         this.out.text = this.parts.join("");
         return this.out;
@@ -189,7 +213,7 @@ class ForeignTextWriter {
                 String name = "${hidden}${number}";
                 number += 1;
                 names[function.glue] = name;
-                Bool instance = function.glue != "" && (held.fills || !held.makers.contains(function)) && !held.statics.contains(function);
+                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
                 this.putExtern(function, name, false, if (instance) held.name else "");
             }
         }
@@ -203,6 +227,12 @@ class ForeignTextWriter {
             has.add(name);
         }
         this.put("${if (held.base == "") "" else " extends ${held.base}"}${if (has.length == 0) "" else " : ${has.join(", ")}"} {\n");
+        for (constant in held.constants) {
+            this.putDoc(constant.doc, "    ");
+            this.put("    static const ");
+            this.putName(constant.name, constant.place);
+            this.put(": ${constant.type} = ${constant.literal};\n");
+        }
         this.put(if (held.base == "" && !held.isStatic) "    private var held: Any? = null;\n" else "");
         if (held.isBase) {
             this.put("\n    /// For the classes made from this one.\n    init foreign(held: Any?) {\n        ${if (held.base == "") "this.held = held" else "super.foreign(held)"};\n    }\n");
@@ -222,7 +252,8 @@ class ForeignTextWriter {
             this.put(") {\n        ${if (held.fills) "${names[maker.glue]}(this${if (given == "") "" else ", " + given})" else if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
         }
         if (held.makers.length == 0 && !held.isStatic) {
-            this.put("\n    init() {\n    }\n");
+            this.put(if (held.startsEmpty) "\n    init() {\n    }\n" else
+                "\n    init() {\n        throw Error(\"FLET3107\", \"'${held.name}' has no constructor that a program may call: a function gives one.\");\n    }\n");
         }
         for (method in held.methods) {
             this.putMember(method, names[method.glue], false);

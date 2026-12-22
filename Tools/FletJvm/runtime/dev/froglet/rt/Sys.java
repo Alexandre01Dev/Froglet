@@ -125,6 +125,29 @@ public final class Sys {
         return System.getenv((String) name);
     }
 
+    // interop.jvm: what Java hands the program.
+
+    public static Object environment(Object name, Object otherwise) {
+        Object value = environment(name);
+        return value == null ? otherwise : value;
+    }
+
+    public static Object property(Object name, Object otherwise) {
+        return name instanceof String && !((String) name).isEmpty() ? System.getProperty((String) name, (String) otherwise) : otherwise;
+    }
+
+    public static Object version() {
+        return System.getProperty("java.version", "");
+    }
+
+    public static Object vendor() {
+        return System.getProperty("java.vendor", "");
+    }
+
+    public static long maxMemory() {
+        return Runtime.getRuntime().maxMemory();
+    }
+
     // The command line.
 
     public static FList arguments() {

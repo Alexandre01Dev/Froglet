@@ -46,7 +46,7 @@ foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode
 
 # 3b. Copy FletJvm's full back end under Jvm/ (assemble.sh says why)
 New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Jvm') | Out-Null
-foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'FullEmitter', 'FullFlow', 'FullNatives', 'FullOps', 'FullPlan', 'FullTypes', 'RuntimeClasses')) {
+foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'FullEmitter', 'FullFlow', 'FullNatives', 'FullOps', 'FullPlan', 'FullTypes', 'JavaApi', 'RuntimeClasses')) {
     Copy-Item -Force (Join-Path $RepoRoot "Tools\FletJvm\Jvm\$name.flet") (Join-Path $buildSrc "Jvm\$name.flet")
 }
 

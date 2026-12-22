@@ -1,0 +1,13 @@
+target jvm
+// The header is enough: `frog run` runs it on Java's machine. The Int of its entry function is the status.
+include interop.jvm as jvm;
+
+extern "java:java.lang.Math" fun max(a: Int, b: Int): Int
+extern "java:java.lang.Integer" fun parse(text: String, radix: Int): Int as "parseInt(Ljava/lang/String;I)I"
+extern "java:java.lang.System" fun property(name: String): String as "getProperty(Ljava/lang/String;)Ljava/lang/String;"
+
+print(max(3, 11), parse("ff", 16), jvm.property("no.such", "none"), jvm.version() != "");
+try { print(parse("zz", 10)); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+try { print(property("no.such")); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+
+fun main(): Int { return 7; }

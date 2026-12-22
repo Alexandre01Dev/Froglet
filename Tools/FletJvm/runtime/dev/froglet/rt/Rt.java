@@ -53,11 +53,11 @@ public final class Rt {
     }
 
     /**
-     * The Error a catch block of the program gets for what was thrown: Java's own failures become one too. What no
-     * program can go on from, a stack that is full or a memory that is, goes past every catch.
+     * The Error a catch block of the program gets for what was thrown: Java's own failures become one too. What the program
+     * cannot go on from, its own stack that is full or a memory that is, goes past every catch.
      */
     public static Object caught(Throwable thrown) {
-        if (thrown instanceof Error && !(thrown instanceof ExceptionInInitializerError)) {
+        if (thrown instanceof OutOfMemoryError || (thrown instanceof Error && isInProgram(thrown))) {
             throw (Error) thrown;
         }
         return thrown instanceof Thrown ? ((Thrown) thrown).value : failure(thrown);
@@ -72,12 +72,14 @@ public final class Rt {
             return failure(thrown.getCause());
         }
         FrogletException failure;
-        if (thrown instanceof StackOverflowError) {
+        if (thrown instanceof StackOverflowError && isInProgram(thrown)) {
             failure = fail("FLET5002", "The call stack is too deep: a function calls itself without end, or nests too many calls.");
-        } else if (thrown instanceof Error) {
+        } else if (thrown instanceof OutOfMemoryError) {
             throw (Error) thrown;
-        } else if (thrown instanceof NullPointerException && inProgram(thrown)) {
+        } else if (thrown instanceof NullPointerException && isInProgram(thrown)) {
             failure = fail("FLET2401", "Field access requires a Froglet object.");
+        } else if (thrown instanceof ClassCastException && isInProgram(thrown)) {
+            failure = fail("FLET2005", "A value is not of the type the program takes it for: " + thrown.getMessage());
         } else {
             String message = thrown.getMessage();
             failure = fail(thrown.getClass().getSimpleName(), message == null ? thrown.getClass().getName() : message);
@@ -87,11 +89,15 @@ public final class Rt {
         return failure;
     }
 
-    /** Whether it was thrown by the program's own code, not by a Java method it called. */
-    private static boolean inProgram(Throwable thrown) {
+    /** Whether the program's own code threw it, or the runtime for it: not a Java method that it called, nor its Java caller. */
+    static boolean isInProgram(Throwable thrown) {
         StackTraceElement[] trace = thrown.getStackTrace();
-        String file = trace.length > 0 ? trace[0].getFileName() : null;
-        return file != null && file.contains(".flet");
+        if (trace.length == 0) {
+            return false;
+        }
+        String file = trace[0].getFileName();
+        String owner = trace[0].getClassName();
+        return (file != null && file.contains(".flet")) || (owner.startsWith("dev.froglet.rt.") && !owner.startsWith("dev.froglet.rt.Bridge"));
     }
 
     /** A rethrow of a caught failure that the catch block's type does not take. */
@@ -121,8 +127,8 @@ public final class Rt {
         if (value instanceof String) {
             return "String";
         }
-        if (value instanceof Named) {
-            return ((Named) value).typeName();
+        if (value instanceof Value) {
+            return ((Value) value).$typeName();
         }
         if (value instanceof FrogletException) {
             return "Error";
@@ -186,7 +192,7 @@ public final class Rt {
 
     /** Whether it is a value of this enum and this variant of it. */
     public static boolean isVariant(Object value, Class<?> type, int tag) {
-        return type.isInstance(value) && ((FEnum) value).tag == tag;
+        return type.isInstance(value) && ((FEnum) value).$tag == tag;
     }
 
     /** A cast the program wrote, {@code value as T}: FLET2012. */
@@ -539,8 +545,8 @@ public final class Rt {
         if (a instanceof Double) {
             return isNumber(b) && equal((double) (Double) a, number(b));
         }
-        if (a instanceof Same) {
-            return ((Same) a).same(b);
+        if (a instanceof Value) {
+            return ((Value) a).$same(b);
         }
         if (a instanceof FrogletException) {
             return b instanceof FrogletException && ((FrogletException) a).code().equals(((FrogletException) b).code())
@@ -566,8 +572,8 @@ public final class Rt {
             long whole = (long) number;
             return whole == number && whole < EXACT && whole > -EXACT ? mixed(whole) : value.hashCode();
         }
-        if (value instanceof Same) {
-            return ((Same) value).sameHash();
+        if (value instanceof Value) {
+            return ((Value) value).$hash();
         }
         if (value instanceof FrogletException) {
             return ((FrogletException) value).code().hashCode();
@@ -604,7 +610,7 @@ public final class Rt {
     // Structs are copied where they are assigned; every other value is shared.
 
     public static Object copy(Object value) {
-        return value instanceof FObject && ((FObject) value).isStruct() ? ((FObject) value).copied() : value;
+        return value instanceof FObject && ((FObject) value).$isStruct() ? ((FObject) value).$copied() : value;
     }
 
     // Calls of function values.
@@ -649,7 +655,7 @@ public final class Rt {
     }
 
     public static FrogletException noMethod(Object object, String name) {
-        return fail("FLET2404", "Class '" + receiver(object).typeName() + "' has no method '" + name + "'.");
+        return fail("FLET2404", "Class '" + receiver(object).$typeName() + "' has no method '" + name + "'.");
     }
 
     // Indexes, slices, iteration.

@@ -13,8 +13,11 @@ const newestMinor = 30;
 
 /// The folders of installations, the usual ones first: `%` is the minor version, `~` the home folder, `*` the end of a name.
 export fun pythonPlaces(): List<String> {
-    return ["/opt/homebrew/opt/python@3.%", "/usr/local/opt/python@3.%", "/Library/Frameworks/Python.framework/Versions/3.%",
-        "/usr", "/usr/local", "~/.local/share/uv/python/cpython-3.%.*", "~/.pyenv/versions/3.%.*", "/home/linuxbrew/.linuxbrew/opt/python@3.%"];
+    // On a Mac, looking under /home asks the network for it, 15 ms each time.
+    return if (pythonSystem() == "darwin")
+        ["/opt/homebrew/opt/python@3.%", "/usr/local/opt/python@3.%", "/Library/Frameworks/Python.framework/Versions/3.%",
+            "~/.local/share/uv/python/cpython-3.%.*", "~/.pyenv/versions/3.%.*"]
+        else ["/usr", "/usr/local", "~/.local/share/uv/python/cpython-3.%.*", "~/.pyenv/versions/3.%.*", "/home/linuxbrew/.linuxbrew/opt/python@3.%"];
 }
 
 /// libpython in one of those folders.
@@ -38,6 +41,11 @@ export class PythonHome {
     }
 }
 
+/// sys.platform, here.
+export fun pythonSystem(): String {
+    return if (runsOnWindows()) "win32" else if (isDirectory("/System/Library")) "darwin" else "linux";
+}
+
 fun homeFolder(): String {
     return environmentVariable("HOME") ?? "";
 }
@@ -55,7 +63,7 @@ fun foldersOf(place: String, minor: Int): List<String> {
     String parent = getDirectoryName(path) ?? "";
     String start = getFileName(path);
     start = start.substring(0, start.length - 1);
-    if (!isDirectory(parent)) {
+    if (!fileExists(parent)) {
         return found;
     }
     List<String> names = listDir(parent) ?? found;
@@ -69,8 +77,17 @@ fun foldersOf(place: String, minor: Int): List<String> {
     return found;
 }
 
+/// Whether `folder` may hold that Python: asked for thirty versions in ten places, before looking for a library there.
+fun mayHold(folder: String, minor: Int): Bool {
+    String standard = "/lib/python3.${minor}";
+    return if (folder == "/usr" || folder == "/usr/local") fileExists(folder + standard) || fileExists("${folder}/lib64/python3.${minor}") else fileExists(folder);
+}
+
 /// The Python 3.`minor` installed in `folder`, or null.
 fun homeIn(folder: String, minor: Int): PythonHome? {
+    if (!mayHold(folder, minor)) {
+        return null;
+    }
     for (pattern in pythonLibraries()) {
         String library = combine(folder, pattern.replace("%", str(minor)));
         if (!fileExists(library)) {
@@ -135,9 +152,6 @@ export fun environmentIn(folder: String): PythonHome? {
 
 /// The Python FROG_PYTHON names: a python, an environment's folder, an installation's folder.
 fun namedHome(named: String): PythonHome? {
-    if (named == "") {
-        return null;
-    }
     String path = getFullPath(named);
     String above = if (isDirectory(path)) path else getDirectoryName(getDirectoryName(path) ?? "") ?? "";
     PythonHome? environment = environmentIn(above);
@@ -165,10 +179,11 @@ export fun findPython(folder: String): PythonHome? {
     if (runsOnWindows()) {
         return null;
     }
+    // Another one is not taken in its place. FROGLET_PYTHON is its name before.
     for (name in ["FROG_PYTHON", "FROGLET_PYTHON"]) {
-        PythonHome? named = namedHome(environmentVariable(name) ?? "");
-        if (named != null) {
-            return named;
+        String asked = environmentVariable(name) ?? "";
+        if (asked != "") {
+            return namedHome(asked);
         }
     }
     var project = folder;

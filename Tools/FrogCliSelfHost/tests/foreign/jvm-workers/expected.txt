@@ -1,0 +1,18 @@
+moved there: 499500
+handed back: [0, 1, 2, 3, 4, 9]
+failed there: TOOBIG 5 is too big
+item 0
+item 1
+item 2
+item 3
+item 4
+relayed 5
+ChannelClosed This WorkerChannel is closed.
+a pool: 2000 3996001
+-- a native program prints the same
+started
+FLET2041: Worker #1 (broken) failed and nothing joined it: LOST: nobody listens to 1
+status 2
+both started
+FLET2042: Deadlock: every runtime of this program waits — for a WorkerChannel value or a worker's end — and none of them can make progress. Close the channels a 'for await' reads once nothing more will be sent, and check that every receive has a sender.
+status 2

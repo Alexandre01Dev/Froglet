@@ -1165,7 +1165,7 @@ fun rustName(name: String): String {
 }
 
 /// A number of Rust: `1_000`, `0xFF`, `5u32`; null for one an Int does not hold.
-fun rustInteger(text: String): Int? {
+export fun rustInteger(text: String): Int? {
     var digits = text.replace("_", "").toLower();
     for (suffix in ["usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8"]) {
         if (digits.endsWith(suffix)) {

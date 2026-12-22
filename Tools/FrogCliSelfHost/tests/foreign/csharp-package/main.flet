@@ -1,0 +1,3 @@
+import Greeter.{Greet}
+
+print(Greet("frog"));

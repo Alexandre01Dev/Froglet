@@ -1,8 +1,205 @@
-# Froglet from Java
+# Froglet and Java
 
-A Froglet library is used from Java through **generated Java classes**: a Java developer adds one dependency and
-calls typed static methods and classes. Two engines run the same classes, and the Java source written against them
-does not change when the engine does:
+| You want | You type | You get |
+|---|---|---|
+| a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
+| a Froglet module in a Java program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
+| Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
+
+The jars hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
+Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
+three short files.
+
+This page is about `frog`, the one written in Froglet. The first frog, in C#, has a second engine and other options: they are
+at the end, under "The first frog".
+
+## A program as a jar
+
+```bash
+frog run --target jvm main.flet -- one two     # builds a jar in frog's cache, then runs java -jar on it
+frog build --target jvm main.flet              # writes build/main.jar (-o names another file)
+java -jar build/main.jar one two
+```
+
+- The whole language is compiled: classes, records, enums, closures, collections, `Result`, `async`, workers (each is a Java
+  thread), and the standard modules that read files, the environment and the command line.
+- A failure that nothing catches is printed on stderr as `CODE: message`, after what the program printed, and the status is 2,
+  as for a native program. `java -Dfroglet.trace=1 -jar …` prints the calls it came through too, with the lines of the `.flet`
+  files. The Int that the function named by `--entry` returns is the status.
+- A function that calls itself without end is `FLET5002`. The program runs on a thread with a stack of 1 GB, which holds a
+  recursion 100,000 deep.
+- The same source gives the same jar, byte for byte.
+- `frog run` finds Java in `JAVA_HOME`, then on `PATH`, then where installers put it (Homebrew, `/usr/lib/jvm`,
+  `/Library/Java/JavaVirtualMachines`); it never starts the `/usr/bin/java` of a Mac, which may only ask to install one. Without
+  any: `FLET1392`.
+
+A file headed `target jvm` needs no option: `frog run main.flet` sees the header and builds the jar. A command that names
+another target refuses such a file (`FLET4110`) instead of compiling nothing.
+
+What a jar cannot hold is refused when it is built, with the function and the line, and no jar is written (`FLETJVM1001`): a
+call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
+is not in the way.
+
+The elements of a `List<Float>` written with Ints, `[1, 2]`, are Floats when they are read, as in every place declared `Float`
+(FROGLET_SPEC.md §5.1). A native program and Froglet's own virtual machine still keep them as Ints: `xs[0] / 2` is 0 there, 0.5
+here.
+
+## A module for Java programs
+
+```bash
+frog build --lib --target jvm scoring.flet                                  # build/scoring.jar and build/scoring-sources.jar
+frog build --lib --target jvm --java-package com.acme.games scoring.flet    # in the package you choose
+javac -cp build/scoring.jar Main.java
+java -cp build/scoring.jar:. Main                                           # ; instead of : on Windows
+```
+
+`frog build --java scoring.flet` is the same command. What the file exports becomes Java:
+
+```froglet
+/// Where a dart landed: how far from the middle, in centimetres.
+export record Dart { player: String, distance: Float }
+
+/// What a dart is worth: 50 in the middle, 5 less for each 2 cm.
+export fun points(dart: Dart): Int { … }
+
+export class Board {
+    readonly goal: Int;
+    var points: Int = 0;
+    init(goal: Int) { this.goal = goal; }
+    fun add(dart: Dart, won: fun(Int): Void) { … }
+}
+```
+
+```java
+Dart dart = new Dart("ana", 1.5);
+long points = Scoring.points(dart);          // 50
+Board board = new Board(100);
+board.add(dart, total -> System.out.println("won with " + total));
+board.getPoints();                           // 50
+dart.withDistance(9).getDistance();          // 9.0: a record never changes
+```
+
+- **Names.** The functions are static methods of one class, named after the file: `price_rules.flet` gives `PriceRules`
+  (`PriceRulesLib` when the file exports a class of that name), in a package named after it too, `price_rules`. `--java-package`
+  and `--class` choose others. A name that Java keeps for itself gets a `_`: `default_`, and `wait_()` for a method `wait()`.
+- **For an editor.** The sources jar beside the library holds the signatures and the `///` comments as Javadoc; attached to it,
+  an editor shows them. The parameters have their names in the class files too.
+- **One version.** The runtime (`dev.froglet`) is in each jar. Several Froglet libraries go in one program, each with its own
+  variables; build them with the same frog, so that they share one runtime.
+
+### Types
+
+| Froglet | Java |
+|---|---|
+| `Int`, `Int64` | `long` |
+| `Int32` | `int` |
+| `Int8`, `Int16`, `UInt8`, `UInt16`, `UInt32` | `long`, refused when it does not fit (`FLET2005`) |
+| `Float`, `Float64` | `double` |
+| `Float32` | `float` |
+| `Bool` | `boolean` |
+| `String` | `String`, never null |
+| no result, `Void` | `void` |
+| `T?` | the same type, or its box (`Long`, `Double`…), and null |
+| `List<T>`, `Set<T>`, `Map<K, V>` | `java.util.List`, `Set`, `Map` of the boxes: a copy, each way |
+| `fun(A): R`, at most two parameters | `java.util.function.Function`, `BiFunction`, `Supplier`, `Consumer`, `Predicate`…, or `Runnable`: a lambda, each way |
+| an exported record | a final class: a constructor, `getX()`, `withX(value)`, `equals`, `hashCode`, `toString` |
+| an exported class | a class: `new Counter(5)`; `init named(…)` is the static method `named`; `getX()`, and `setX(value)` for a `var` |
+| an exported enum | a final class: `Hit.Bullseye`, `Hit.Ring(3)`; `isRing()`, `getRing()`, `variant()` for a `switch` on its name |
+| `Result<T, E>`, as a result | `T`; an `Err` is thrown |
+| `Future<T>`, `async fun` | `T`: the call returns once the result is there |
+| a parameter with a default | one more overload, without it |
+
+A Froglet object is the Java object itself: the instance that `new Counter(5)` makes is the one the Froglet code changes, and
+`==` in Java finds it again in a list that comes back. `equals` is Froglet's `==`: records compare their fields, and a List or a
+Map in one is equal to itself only.
+
+Anything else, an interface, a struct, a generic function, `Any`, an exported variable, is left out of the classes with a
+warning that says which and why (`FLETJ1001`), and the rest is built. Two exports that Java could not tell apart are
+`FLETJ1002`.
+
+### Failures
+
+```java
+try {
+    Scoring.points(new Dart("ana", -1));
+} catch (FrogletException error) {                  // dev.froglet.FrogletException, a RuntimeException
+    error.code();                                   // DISTANCE, the program's own code, or Froglet's: FLET2003 for an overflow
+}
+```
+
+- null where Froglet takes none is a `NullPointerException` that names the parameter, before any Froglet code runs. A raw
+  `List` that holds an Integer where Longs are declared is a `ClassCastException`.
+- An exception of your lambda comes back to you as it was; a Froglet `catch` on the way can take it, with the name of its class
+  as its code.
+- When the library's top-level code fails, each call of the library says why.
+
+### Threads
+
+Calls may come from several threads. Froglet code takes no lock: an object, or a variable of the module, that two threads
+change is for the Java program to guard, as with any Java class. What an `async` function started and did not wait for goes on
+when the same thread next calls an async function.
+
+## Java in the program
+
+A Java file beside the program is a module, and so is a class of the JDK, here as in a native program (`interop.md`):
+
+```froglet
+import Pond.{greet, Frog}                       // Pond.java, beside this file
+import java "java.time.LocalDate" as dates
+
+print(greet("ana"), Frog("bo").jump());
+print(dates.of(2026, 12, 22).plusDays(10));     // 2027-01-01
+```
+
+In a jar the calls are Java's own instructions, without a glue: `javac` compiles `Pond.java` when the program is built (this
+takes a JDK), and its classes are in the jar beside the program's. Numbers, Bool and String are passed as they are; lists, sets,
+maps, records and enums are copied; an object of Java stays that object, in an instance of the class that the module declares.
+The same program prints the same natively and as a jar.
+
+A single static method needs no import:
+
+```froglet
+target jvm
+include interop.jvm as jvm;
+
+extern "java:java.lang.Math" fun max(a: Int, b: Int): Int
+extern "java:java.lang.Integer" fun parse(text: String, radix: Int): Int as "parseInt(Ljava/lang/String;I)I"
+
+print(max(3, 11), parse("ff", 16), jvm.property("app.mode", "dev"));
+```
+
+- `extern "java:<class>"` names a public static method. Without `as`, its Java types follow from Froglet's: `Int` is `long`,
+  `Float` is `double`. With `as "name(descriptor)"`, they are the ones the descriptor says; an Int is narrowed to an `int`, a
+  `short` or a `byte`, and a Float to a `float`.
+- What the method throws is an Error a `catch` can take, whose code is the exception's class: `NumberFormatException`. A null
+  where a `String` was promised is `FLET3105`.
+- `interop.jvm` is what Java hands the program: `args()`, `property(name, fallback)` for `java -Dname=value`,
+  `env(name, fallback)`, `version()`, `vendor()` and `maxMemory()`. It exists on this target only, and a package reaches it with
+  the `env` capability.
+
+## Java 8
+
+`--java-release 8` writes class files of version 52, which call nothing newer, for a program and for a library. The tests check
+the version of every class file of both jars, list the methods of Java that the program's classes call, and compile a Java
+program against the library with `javac --release 8`. They run on a Java 25: no Java 8 has run these jars yet.
+
+## Codes
+
+| Code | When |
+|---|---|
+| FLETJVM1001 | something a jar cannot hold is called; nothing is written |
+| FLETJ1001, FLETJ1002 | an export left out of a library's Java classes, with the reason |
+| FLET1392 | no Java is found to run the program |
+| FLET4110 | the file's header names another target than the command |
+| FLET3105 | a Java method returned null where it promises a String |
+| FLET3112 | an async function called from Java waits for something that nothing is left to complete |
+
+`frog explain <code>` says more of each.
+
+## The first frog
+
+What follows is about `Tools/FrogCli`, the frog in C#, which is frozen. Its `frog build --java` writes Java sources, and has two
+engines:
 
 | Engine | What runs the Froglet code | Hot reload | Needs |
 |---|---|---|---|
@@ -11,7 +208,7 @@ does not change when the engine does:
 
 `frog build --java` writes the classes; `--engine embedded|jvm` picks what their bodies call.
 
-## The generated API (stable contract)
+### The generated API (stable contract)
 
 Both engines generate exactly this public surface, so either can replace the other.
 
@@ -36,7 +233,7 @@ public final class Counter {                               // export class Count
 }
 ```
 
-### Types
+#### Types
 
 | Froglet | Java parameter / result |
 |---|---|
@@ -57,18 +254,18 @@ Anything else (maps, records, enums, closures, generics, async, `ref`) is **left
 warning naming it (FLETJ1001), never generated wrong. Overloads get the Froglet name in Java too (Java overloads
 on the Java types); two overloads that map to the same Java signature are a refusal (FLETJ1002).
 
-### Errors
+#### Errors
 
 A Froglet failure (a `throw`, a runtime error such as FLET2003, an `Err`) throws
 `dev.froglet.FrogletException extends RuntimeException`, whose `code()` is the Froglet code (`FLET2003`, the
 program's own code) and whose message is the Froglet message.
 
-### Names
+#### Names
 
 Java names are the Froglet names. A Froglet name that is a Java keyword gets a trailing `_` (`default_`).
 Fields become `getX`/`setX` (`isX` is not used: `getX` for a Bool too, so a field rename never changes the prefix).
 
-## The embedded engine
+### The embedded engine
 
 - `Tools/FletVm/Embed.flet` is the embedding library: `load`, `reload`, `lookup`, arguments pushed one by one,
   `invoke`, typed results, handles for objects and lists. Its C ABI is the one of `frog build --lib`
@@ -83,7 +280,7 @@ Fields become `getX`/`setX` (`isX` is not used: `getX` for a Bool too, so a fiel
   generated classes plus one resource.
 - Calls are serialised on one lock: FletVm's runtime is one per process.
 
-### Hot reload (development)
+#### Hot reload (development)
 
 ```java
 Scoring.module().watch(Path.of("build/java/resources/com/acme/scoring/Scoring.fletbc")); // reload when it changes
@@ -102,7 +299,7 @@ global starts over from its initialiser. An object created before the reload bel
 throws `FrogletException` with code `FLETJ2001`. A function the new code no longer has throws `FLETJ2002`. When the
 new code cannot be read or its top level fails, the old code stays (`reload` throws; `watch` writes it to stderr).
 
-### Codes
+#### Codes
 
 | Code | When |
 |---|---|
@@ -116,7 +313,7 @@ new code cannot be read or its top level fails, the old code stays (`reload` thr
 | FLETJ2003 | wrong number of arguments (generated classes never do it) |
 | FLETJ2004, FLETJ2005, FLETJ2006 | a handle released, of another kind, or a list index out of range (the runtime's own checks) |
 
-## The JVM engine
+### The JVM engine
 
 `Tools/FletJvm` (written in Froglet, like `Tools/FletLlvm`) reads the `.fletbc` and writes JVM class files. Every
 module function becomes a `public static` method of the implementation class `<package>.<Class>$Impl`
@@ -136,7 +333,7 @@ itself: the binary `FROGLET_FLETJVM` names (a native build of `Tools/FletJvm/mai
 else `Tools/FletJvm/main.flet` of the checkout frog was built from. Overloads keep FletJvm's names
 (`area(Int,Int)` is `area$Int$Int`); the wrapper hides them. Loading the class runs the module's top-level code once.
 
-### Exported classes on the JVM engine
+#### Exported classes on the JVM engine
 
 An exported class `Counter` is the same public Java class `com.acme.scoring.Counter` on both engines (the API above).
 FletJvm compiles the Froglet class itself to `<Class>$Impl$Counter` (Tools/FletJvm/DESIGN.md, "Class ABI"), and the
@@ -176,7 +373,7 @@ prints under "FletJvm did not compile the module"; nothing is written then. `--e
 classes) for both engines, runs the same Java program on each (the jvm one under `-Xverify:all`) and checks both
 print `sample/expected-scalar.txt` and `sample/expected-classes.txt`.
 
-## A program on the JVM
+### A program on the JVM
 
 A Froglet program can be the Java program itself, with no Java written by hand:
 
@@ -193,7 +390,7 @@ and whose `Froglet-Main` names the program's class. Loading that class runs the 
 prints `error CODE: message` on stderr and exits with status 2, as `frog run` does. What FletJvm cannot compile yet
 is refused at build time (FLETJVM1001), never run wrongly. Example: `Examples/FrogletJava/program`.
 
-### The embedded engine in the jar
+#### The embedded engine in the jar
 
 `--engine embedded` puts FletVm itself in the jar instead of class files: the program runs as `frog run` runs it,
 with everything the language has (what FletJvm still refuses included), on Java 22 or newer (FFM).
@@ -223,7 +420,7 @@ libraries it loads) under `dev/froglet/native/<os>-<arch>/`, which the runtime c
   on a platform it does not carry says so (`UnsatisfiedLinkError`, naming the platform).
 - `--java-release` is 22 with this engine (the default); 8 and 17 are the jvm engine's.
 
-## Java from Froglet: `import java` and `extern "java:"`
+### Java from Froglet: `import java` and `extern "java:"`
 
 A jvm program calls Java's static methods directly: the class files FletJvm writes call them with `invokestatic`,
 with no glue and no reflection.
@@ -269,7 +466,7 @@ java -jar build/tour.jar
 frog java stubs java.lang.Math -o build/Math.fleti    # inspect the full interface separately
 ```
 
-## Java's parameters: `interop.jvm`
+### Java's parameters: `interop.jvm`
 
 A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm
 target only (from a `target jvm` file, an `@target(jvm)` variant or a `when target` jvm arm):

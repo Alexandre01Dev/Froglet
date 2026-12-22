@@ -41,6 +41,8 @@ bool flet_failed(const FletCall *call);
 /* The program's Error: a code and a message, copied. */
 void flet_fail(FletCall *call, const char *code, const char *message);
 void flet_fail_count(FletCall *call, size_t count, const char *type);
+/* Where the failure of the call comes from on the other side: a line shown after the Error when nothing catches it. */
+void flet_say_where(FletCall *call, const char *where);
 /* Memory of the call: zeros, freed when it ends. */
 void *flet_room(FletCall *call, size_t size);
 
@@ -67,6 +69,8 @@ typedef enum FletKind {
 FletKind flet_kind(const FletValue *value);
 /* The number in the program of the record, the enum or the class a value is of; -1 for any other value. */
 int32_t flet_number(FletCall *call, const FletValue *value);
+/* Whether the class numbered `klass` is `base`, or extends it. */
+bool flet_extends(FletCall *call, int32_t klass, int32_t base);
 /* The name of a value's type, for a message. */
 const char *flet_type_name(FletCall *call, const FletValue *value);
 
@@ -148,8 +152,24 @@ typedef struct FletOpen {
     void (*text)(FletCall *call, void *address, FletValue *to);
     bool (*equals)(FletCall *call, void *address, void *other);
     int64_t (*hash)(FletCall *call, void *address);
+    /* What answers when a program uses the object by the names of its members, through an Any: all of it, or `call` is NULL. */
+    /* Calls its method `name`, or itself when that is NULL. The last `named` arguments are given by the names of `names`. */
+    void (*call)(FletCall *call, void *address, const char *name, const FletValue *args, int32_t count, const char *const *names, int32_t named, FletValue *to);
+    void (*get)(FletCall *call, void *address, const char *name, FletValue *to);
+    void (*set)(FletCall *call, void *address, const char *name, const FletValue *value);
+    void (*item)(FletCall *call, void *address, const FletValue *key, FletValue *to);
+    void (*set_item)(FletCall *call, void *address, const FletValue *key, const FletValue *value);
+    /* What a `for` goes over, as a List. */
+    void (*items)(FletCall *call, void *address, FletValue *to);
+    /* address[start:end:step], each null when it is not given. */
+    void (*slice)(FletCall *call, void *address, const FletValue *start, const FletValue *end, const FletValue *step, FletValue *to);
+    /* An operator between two values, one of which is such an object: '+', '-', '*', '/', '%', '=' for ==, '<', '>', 'l' for <= and
+     * 'g' for >=; and '_', -left, without a right. */
+    void (*operate)(FletCall *call, char operation, const FletValue *left, const FletValue *right, FletValue *to);
 } FletOpen;
 void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen *open);
+/* Says that instances whose object `open->release` lets go are of this language: they answer by name too. */
+void flet_know_language(const FletOpen *open);
 /* The address `open`'s language holds in a value, an open object or an instance of a class frog wrote for it; NULL when the value
  * holds none of that language. */
 void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open);
@@ -161,20 +181,21 @@ void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *
 typedef struct FletCallback FletCallback;
 /* `stays`: for as long as the program runs; else until the call ends. */
 FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays);
-/* The same until flet_release_callback, on the thread that gave it, for a language that knows when it no longer needs one:
- * each call gives a number of its own. */
+/* Kept until flet_forget, by the same thread, for a language that says when it no longer needs one: each call gives a number of
+ * its own. */
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
-void flet_release_callback(FletCallback *kept);
+void flet_forget(FletCallback *kept);
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
 /* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
 void flet_leave(FletCall *call, FletValue *back);
-/* What made the call fail, taken out of it, for a language whose functions may go on after a failure: `error` holds the
- * Error, to give back with flet_drop, and its code and message last as long as it does. False when nothing failed, or when
- * what did cannot be caught. */
-bool flet_take_failure(FletCall *call, FletValue *error, const char **code, const char **message);
-/* Fails the call with an Error that was taken. */
-void flet_fail_again(FletCall *call, const FletValue *error);
+/* The Error a call failed with, as a value: the call has no longer failed. False, and null, when it had not, or when what
+ * failed is not to be caught. */
+bool flet_take_error(FletCall *call, FletValue *error);
+/* Fails the call with an Error that was taken, as itself; takes it. */
+void flet_throw(FletCall *call, FletValue *error);
+/* The texts of an Error, lent for the call. */
+void flet_error_texts(FletCall *call, const FletValue *error, const char **code, const char **message);
 
 /* The function `symbol` of a library of the machine, looked for once and kept in `address` (FLET3102, FLET3103): in `file`,
  * where it was when the program was built, or NULL, else where the system finds `library`. Without a call: NULL when there is

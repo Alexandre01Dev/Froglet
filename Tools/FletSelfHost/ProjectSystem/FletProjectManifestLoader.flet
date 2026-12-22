@@ -9,6 +9,7 @@
 // `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
 // nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
 // A word nobody knows is FLET1501 in the project's own manifest and skipped in a dependency's, as in C#.
+import Text.TextPosition.{TextPosition};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -692,6 +693,10 @@ export class FletProjectManifestLoader {
             return;
         }
         String name = words[1].text;
+        if (name.startsWith("maven:")) {
+            this.readMaven(name.substring(6), entry, nameSpan, code);
+            return;
+        }
         if (name.contains(":") && code == "FLET1516") {
             this.readForeign(entry, nameSpan);
             return;
@@ -811,6 +816,30 @@ export class FletProjectManifestLoader {
             }
         }
         this.package.foreign.add(dependency);
+    }
+
+    /// `dependency maven:com.google.code.gson:gson 2.11.0`: a library by the name Maven gives it, in one version.
+    fun readMaven(name: String, entry: FletManifestEntry, nameSpan: TextSpan, code: String) {
+        Int colon = name.indexOf(":");
+        String artifact = if (colon < 0) "" else name.substring(colon + 1);
+        if (colon < 1 || !isMavenName(name.substring(0, colon)) || !isMavenName(artifact)) {
+            this.report(code, "Invalid Maven dependency 'maven:${name}': a library is maven:<group>:<artifact>, for example maven:com.google.code.gson:gson.", nameSpan);
+            return;
+        }
+        FletManifestWord written = entry.words[2];
+        String version = written.text;
+        if (entry.words.length > 3 || !isMavenName(version)) {
+            this.report(code, "Invalid version for 'maven:${name}': give one version, as Maven Central writes it, for example 2.11.0. No range, so that every " +
+                "machine builds the same program.", written.span);
+            return;
+        }
+        for (existing in this.package.maven) {
+            if (existing.name == name) {
+                this.report(code, "Dependency 'maven:${name}' is already declared.", nameSpan);
+                return;
+            }
+        }
+        this.package.maven.add(FletProjectDependency(name, version, this.source.getPosition(nameSpan.start).line));
     }
 
     /// `capabilities net fs?`: what the package's own code may reach.
@@ -1063,4 +1092,16 @@ export class FletProjectManifestLoader {
         }
         return true;
     }
+}
+
+/// Whether `text` is a group, an artifact or a version of Maven: letters, digits, `_`, `-`, `.` and `+`, starting with a letter or a
+/// digit, and never `..`, since they are folders too.
+export fun isMavenName(text: String): Bool {
+    for (k in 0..text.length) {
+        String c = text.substring(k, 1).toLower();
+        if (!"abcdefghijklmnopqrstuvwxyz0123456789".contains(c) && (k == 0 || !"_-.+".contains(c))) {
+            return false;
+        }
+    }
+    return text != "" && !text.contains("..");
 }

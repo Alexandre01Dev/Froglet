@@ -1,0 +1,8 @@
+module statistics;
+
+/// The mean.
+native fun mean(values: List<Float>): Float;
+native fun median(values: Table): Float;
+native fun mode(values);
+native fun mean(values: List<Int>): Int;
+what is this

@@ -1,0 +1,240 @@
+// `python/<module>.fleti`: the types a project gives to a Python module, which win over what is read in it. A line is
+// `module math;`, a `///` comment, `native fun f(a: T): R;` or `native let name: T;`; `/// @python name` calls another name.
+import Foreign.PythonReader.{PythonFunction, PythonField, PythonParameter, PythonType};
+import Foreign.ForeignModel.{ForeignPlace, ForeignProblem};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText};
+
+export class PythonContract {
+    var path: String;
+    var functions: List<PythonFunction> = [];
+    var attributes: List<PythonField> = [];
+    /// The names in Python of those that have another here.
+    var symbols: Map<String, String> = {};
+    var problems: List<ForeignProblem> = [];
+
+    init(path: String) {
+        this.path = path;
+    }
+
+    fun declares(name: String): Bool {
+        for (function in this.functions) {
+            if (function.name == name) {
+                return true;
+            }
+        }
+        for (field in this.attributes) {
+            if (field.name == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// `text` cut at each comma outside brackets.
+fun partsOf(text: String): List<String> {
+    List<String> parts = [];
+    var depth = 0;
+    var start = 0;
+    for (k in 0..text.length) {
+        String c = text.substring(k, 1);
+        if (c == "<" || c == "(") {
+            depth += 1;
+        } else if (c == ">" || c == ")") {
+            depth -= 1;
+        } else if (c == "," && depth == 0) {
+            parts.add(text.substring(start, k - start).trim());
+            start = k + 1;
+        }
+    }
+    if (text.substring(start).trim() != "") {
+        parts.add(text.substring(start).trim());
+    }
+    return parts;
+}
+
+fun written(name: String, text: String, parts: List<PythonType>): PythonType {
+    PythonType type = PythonType(name);
+    type.written = text;
+    type.parts = parts;
+    return type;
+}
+
+/// A type of Froglet as the annotation that says the same; null for one that Python does not give.
+fun annotationOf(text: String): PythonType? {
+    List<PythonType> none = [];
+    if (text.endsWith("?")) {
+        PythonType? inner = annotationOf(text.substring(0, text.length - 1).trim());
+        return if (inner == null) null else written("Optional", text, [inner]);
+    }
+    Int open = text.indexOf("<");
+    if (open > 0 && text.endsWith(">")) {
+        String name = match (text.substring(0, open).trim()) {
+            "List" => "list",
+            "Set" => "set",
+            "Map" => "dict",
+            "Result" => "Result",
+            _ => ""
+        };
+        List<PythonType> inside = [];
+        for (part in partsOf(text.substring(open + 1, text.length - open - 2))) {
+            PythonType? one = if (part == "Error") written("Error", part, none) else annotationOf(part);
+            if (one == null) {
+                return null;
+            }
+            inside.add(one);
+        }
+        return if (name == "" || inside.length != (if (name == "dict" || name == "Result") 2 else 1)) null else written(name, text, inside);
+    }
+    String plain = match (text) {
+        "Int" => "int",
+        "Float" => "float",
+        "Bool" => "bool",
+        "String" => "str",
+        "Void" => "None",
+        "Any" => "Any",
+        "PyObject" => "PyObject",
+        _ => ""
+    };
+    return if (plain == "") null else written(plain, text, none);
+}
+
+fun isName(text: String): Bool {
+    if (text == "" || "0123456789".contains(text.substring(0, 1))) {
+        return false;
+    }
+    for (k in 0..text.length) {
+        if (!"abcdefghijklmnopqrstuvwxyz_0123456789".contains(text.substring(k, 1).toLower())) {
+            return false;
+        }
+    }
+    return true;
+}
+
+class ContractReader {
+    var contract: PythonContract;
+    var module: String;
+    var doc: List<String> = [];
+    var symbol: String = "";
+
+    init(contract: PythonContract, module: String) {
+        this.contract = contract;
+        this.module = module;
+    }
+
+    fun refuse(place: ForeignPlace, reason: String) {
+        this.contract.problems.add(ForeignProblem("FLET1875", reason, place));
+    }
+
+    fun typeOf(text: String, place: ForeignPlace): PythonType? {
+        PythonType? type = annotationOf(text.trim());
+        if (type == null) {
+            this.refuse(place, "'${text.trim()}' is not a type a Python module gives or takes: Int, Float, Bool, String, Any, PyObject, a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result.");
+        }
+        return type;
+    }
+
+    fun readLine(line: String, place: ForeignPlace) {
+        if (line.startsWith("///")) {
+            String said = line.substring(3).trim();
+            if (said.startsWith("@python ")) {
+                this.symbol = said.substring(8).trim();
+            } else {
+                this.doc.add(said);
+            }
+            return;
+        }
+        if (line.startsWith("module ") && line.endsWith(";")) {
+            String named = line.substring(7, line.length - 8).trim();
+            if (named != this.module) {
+                this.refuse(place, "This file gives types to the Python module '${this.module}', and says 'module ${named};'.");
+            }
+        } else if (line != "" && !line.startsWith("//")) {
+            this.readDeclaration(line, place);
+        }
+        this.doc = List<String>();
+        this.symbol = "";
+    }
+
+    fun readDeclaration(line: String, place: ForeignPlace) {
+        Bool isLet = line.startsWith("native let ");
+        String rest = if (line.endsWith(";") && (isLet || line.startsWith("native fun "))) line.substring(11, line.length - 12) else "";
+        Int open = rest.indexOf(if (isLet) ":" else "(");
+        String name = if (open > 0) rest.substring(0, open).trim() else "";
+        Int close = if (isLet || open < 0) open else closing(rest, open);
+        if (!isName(name) || close < 0) {
+            this.refuse(place, "A line of python/${this.module}.fleti is 'module ${this.module};', a '///' comment, 'native fun f(a: T): R;' or 'native let name: T;'.");
+            return;
+        }
+        if (["pyModule", "pyAttr", "pyCall"].contains(name)) {
+            this.refuse(place, "'${name}' is a function every Python module has: give this one another name, with '/// @python ${name}' above it.");
+            return;
+        }
+        if (this.contract.declares(name)) {
+            this.refuse(place, "'${name}' is declared twice.");
+            return;
+        }
+        if (this.symbol != "") {
+            this.contract.symbols[name] = this.symbol;
+        }
+        String after = rest.substring(close + 1).trim();
+        if (isLet) {
+            PythonType? type = this.typeOf(after, place);
+            if (type != null) {
+                PythonField field = PythonField(name, type, place);
+                field.doc = this.doc.join("\n");
+                this.contract.attributes.add(field);
+            }
+            return;
+        }
+        PythonFunction function = PythonFunction(name, place);
+        function.doc = this.doc.join("\n");
+        for (part in partsOf(rest.substring(open + 1, close - open - 1))) {
+            Int colon = part.indexOf(":");
+            String parameter = if (colon > 0) part.substring(0, colon).trim() else "";
+            if (!isName(parameter)) {
+                this.refuse(place, "'${part}' is not a parameter: 'name: Type'.");
+                return;
+            }
+            PythonType? type = this.typeOf(part.substring(colon + 1), place);
+            if (type == null) {
+                return;
+            }
+            function.parameters.add(PythonParameter(parameter, type));
+        }
+        function.result = this.typeOf(if (after.startsWith(":")) after.substring(1) else "Void", place);
+        if (function.result != null) {
+            this.contract.functions.add(function);
+        }
+    }
+}
+
+/// Where the bracket that opens at `open` closes, or -1.
+fun closing(text: String, open: Int): Int {
+    var depth = 0;
+    for (k in open..text.length) {
+        String c = text.substring(k, 1);
+        depth += if (c == "(") 1 else if (c == ")") -1 else 0;
+        if (depth == 0) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/// The contract at `path` for the Python module `module`; null when there is no such file.
+export fun readContract(path: String, module: String): PythonContract? {
+    FileText? text = readAllText(path);
+    if (text == null) {
+        return null;
+    }
+    PythonContract contract = PythonContract(path);
+    ContractReader reader = ContractReader(contract, module);
+    List<String> lines = splitOn(text.text, "\n");
+    for (k in 0..lines.length) {
+        String line = lines[k].trim();
+        reader.readLine(line, ForeignPlace(path, k + 1, 0, line.length));
+    }
+    return contract;
+}

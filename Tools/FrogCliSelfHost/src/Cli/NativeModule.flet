@@ -13,7 +13,8 @@ import Bytecode.OpCode.{OpCode};
 import Bytecode.Instruction.{Instruction};
 import Text.SourceText.{SourceText};
 import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
-import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Hosting.FletHost.{FletHost, FletBuildTarget, NativeFunctionDescriptor};
+import Compilation.BytecodeCompiler.{FletForeignLanguages};
 import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
@@ -102,7 +103,7 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
         // What each descriptor's name stands for, so that two externs share one only when they are the same.
         Map<String, String> handles = {};
         for (id in 0..module.externs.length) {
-            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles));
+            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles, host.buildTarget == FletBuildTarget.Jvm));
         }
     }
     return out;
@@ -126,11 +127,18 @@ fun isLibraryPath(library: String): Bool {
 }
 
 /// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), its parameters as `declared`,
-/// and where its library is looked for first, the folder of its source.
-fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+/// and where its library is looked for first, the folder of its source. A function of Java is a method that the classes of the
+/// jvm target call themselves.
+fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>, isForJvm: Bool): ExternDef {
     if (function.isShim) {
         // The code calls the shim's function itself. What it gives is known by its letter when it is a scalar or a text.
         return ExternDef(function.symbol, function.name, function.library, function.symbol, if (function.givesAny) "*" else crossingOf(function.returnType), "");
+    }
+    if (isForJvm && function.foreignLanguage == FletForeignLanguages.java) {
+        ExternDef method = ExternDef("", function.name, function.library, function.symbol, crossingOf(function.returnType), "");
+        String descriptor = function.foreignDescriptor ?? FletForeignLanguages.javaDescriptor(function.parameters, function.returnType);
+        method.jvm = "static ${(function.foreignOwner ?? "").replace(".", "/")} ${function.foreignMethod ?? function.name} ${descriptor}";
+        return method;
     }
     if (function.foreignLanguage != null) {
         throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");

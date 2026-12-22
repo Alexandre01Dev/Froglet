@@ -65,6 +65,7 @@ export enum ForeignKind { Void, Bool, Int, Float, Text, Bytes, List, Set, Map, O
 export class ForeignType {
     var kind: ForeignKind;
     /// Int and Float: Froglet's name of the width (Int32, CULong, Float32). Record, Enum and Object: the name in the module.
+    /// Any: `Any?` for a parameter or a field that takes null as it is written; the type parameter of the function that it is; or "".
     var name: String = "";
     /// List, Set and Option: the element. Map: the key, then the value. Result: the value, then the error. Function: the parameters, then the result.
     var parts: List<ForeignType> = [];
@@ -80,7 +81,7 @@ export class ForeignType {
     /// The type as a parameter or a field writes it: a number has the width the other side gives it, so that one too large is
     /// refused where it is written.
     fun froglet(): String {
-        return if (this.kind == ForeignKind.Int || this.kind == ForeignKind.Float) this.name else this.wide();
+        return if (this.kind == ForeignKind.Int || this.kind == ForeignKind.Float || (this.kind == ForeignKind.Any && this.name != "")) this.name else this.wide();
     }
 
     /// The type anywhere else, a result, a `ref`, what a list holds, what a function takes: an Int or a Float, as a program
@@ -97,13 +98,31 @@ export class ForeignType {
             ForeignKind.Set => "Set<${this.parts[0].wide()}>",
             ForeignKind.Map => "Map<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
             ForeignKind.Result => "Result<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
-            // `fun(Int): Int?` is a function that gives an `Int?`.
-            ForeignKind.Option => if (this.parts[0].kind == ForeignKind.Function) "Optional<${this.parts[0].wide()}>" else optional(this.parts[0].wide()),
+            ForeignKind.Option => optional(this.parts[0].wide()),
             ForeignKind.Address => "Pointer",
             ForeignKind.Function => functionText(this.parts),
-            ForeignKind.Any => "Any",
+            ForeignKind.Any => if (this.name == "") "Any" else this.name,
             _ => this.name
         };
+    }
+
+    /// Whether it is a type parameter, or is made of one.
+    fun namesVariable(): Bool {
+        var found = this.kind == ForeignKind.Any && this.name != "" && this.name != "Any?";
+        for (part in this.parts) {
+            found = found || part.namesVariable();
+        }
+        return found;
+    }
+
+    /// The same without type parameters: Any in their place.
+    fun forgetVariables() {
+        if (this.kind == ForeignKind.Any) {
+            this.name = "";
+        }
+        for (part in this.parts) {
+            part.forgetVariables();
+        }
     }
 
     fun isScalar(): Bool {
@@ -124,8 +143,9 @@ fun functionText(parts: List<ForeignType>): String {
     return "fun(${given.join(", ")}): ${parts[parts.length - 1].wide()}";
 }
 
+/// `T?`: an Any holds no null in Froglet, an `Any?` may.
 export fun foreignOption(inner: ForeignType): ForeignType {
-    if (inner.kind == ForeignKind.Option || inner.kind == ForeignKind.Any) {
+    if (inner.kind == ForeignKind.Option) {
         return inner;
     }
     ForeignType option = ForeignType(ForeignKind.Option, "", inner.written);
@@ -168,12 +188,34 @@ export class ForeignParameter {
     var isRef: Bool = false;
     /// The value of one the caller may leave out, as Froglet writes it.
     var given: String? = null;
+    /// A list or a map of anything takes a list of Int too: it is written as a view that is only read.
+    var isWide: Bool = false;
 
     init(name: String, type: ForeignType, isRef: Bool = false) {
         this.name = name;
         this.type = type;
         this.isRef = isRef;
     }
+}
+
+/// A parameter's type as the text of a function writes it.
+export fun parameterText(parameter: ForeignParameter): String {
+    ForeignType type = parameter.type;
+    if (parameter.isRef) {
+        return type.wide();
+    }
+    if (!parameter.isWide) {
+        return type.froglet();
+    }
+    if (type.kind == ForeignKind.List && type.parts[0].wide() == "Any") {
+        return "ReadList<Any>";
+    }
+    if (type.kind == ForeignKind.Map && type.parts[1].wide() == "Any" && type.parts[0].wide() != "Any") {
+        return "ReadMap<${type.parts[0].wide()}, Any>";
+    }
+    // No view takes a set, or a map with keys of another type.
+    Bool holdsAny = (type.kind == ForeignKind.Set || type.kind == ForeignKind.Map) && type.parts[0].wide() == "Any";
+    return if (holdsAny) "Any" else type.froglet();
 }
 
 /// A function, or a class's constructor, method or property.
@@ -183,12 +225,14 @@ export class ForeignFunction {
     var symbol: String;
     var parameters: List<ForeignParameter> = [];
     var result: ForeignType;
+    /// Its type parameters, which its types name.
+    var variables: List<String> = [];
     var doc: String = "";
     var place: ForeignPlace?;
     /// The C function of the shim that makes the call.
     var glue: String = "";
     /// How a program compiled to Java's classes calls it: `static java/lang/Math max (JJ)J`, or `virtual`, `interface`,
-    /// `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
+    /// `istatic` for a static method of an interface, `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
     var jvm: String = "";
 
     init(name: String, symbol: String, result: ForeignType, place: ForeignPlace?) {
@@ -266,6 +310,8 @@ export class ForeignClass {
     var written: String;
     /// Java: the JVM's name of its class.
     var jvm: String = "";
+    /// Its constants whose value the module knows.
+    var constants: List<ForeignConstant> = [];
     /// `init`s: the unnamed one has the class's name.
     var makers: List<ForeignFunction> = [];
     var methods: List<ForeignFunction> = [];
@@ -286,6 +332,8 @@ export class ForeignClass {
     var isHidden: Bool = false;
     /// The C function of the shim that lets it go.
     var release: String = "";
+    /// Without a constructor, a program may make an empty one all the same, which a function of the other side then fills.
+    var startsEmpty: Bool = true;
     /// Its constructors are given the instance and fill it, rather than give what it holds.
     var fills: Bool = false;
     /// The function of the shim that `dispose()` calls, when it does more than let it go: close() of a Java object.
@@ -344,16 +392,23 @@ export class ForeignProblem {
     }
 }
 
-/// Another foreign module whose types this one's functions use: `import csharp "Shapes.cs" as Shapes`.
+/// Another foreign module whose types this one's functions use: `import csharp "Shapes.cs" as Shapes`; or, without a language, the
+/// `names` it uses of a module: `import app.models.{User}`.
 export class ForeignImport {
     var language: String;
     var name: String;
     var alias: String;
+    var names: List<String> = [];
 
     init(language: String, name: String, alias: String) {
         this.language = language;
         this.name = name;
         this.alias = alias;
+    }
+
+    /// Its line in the module's text.
+    fun line(): String {
+        return if (this.language == "") "import ${this.name}.{${this.names.join(", ")}}" else "import ${this.language} \"${this.name.replace("\\", "/")}\" as ${this.alias};";
     }
 }
 
@@ -362,7 +417,18 @@ export class ForeignModule {
     /// The file the import found, and every file whose text the module depends on.
     var path: String;
     var files: List<String> = [];
+    /// The types of a module of `imports` that a program finds in this one too, as a package of Python gives those of its files:
+    /// the name here, and the name that import gives it.
+    var passedOn: Map<String, String> = {};
+    /// The functions that read a variable of the module: under an alias, `math.pi` is read without a call, as in its language.
+    var readers: List<String> = [];
+    /// What is said of a name it does not have, `%` standing for the name: how a program reaches what the text does not say. "":
+    /// nothing.
+    var beyond: String = "";
     var doc: String = "";
+    /// The only type it stands for, which the import then names: `import csharp "System.Text.StringBuilder"`. "": a module.
+    var single: String = "";
+    /// The modules whose types it uses, other files' of its language.
     var imports: List<ForeignImport> = [];
     var functions: List<ForeignFunction> = [];
     var records: List<ForeignRecord> = [];

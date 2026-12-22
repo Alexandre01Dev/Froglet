@@ -1,0 +1,3 @@
+import report.{report, broken}
+print(report("moved"));
+print(broken());
