@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# The page of a program (`frog build --target web main.flet`) that imports screens: it holds the templates their markup
+# clones (without them the page stops at its first screen, FLET3307) and the style sheets of their .moss files, whether
+# the page is the index.html the build makes or one the program includes. A page that holds the templates of an earlier
+# build gets the new ones in their place, once.
+#
+#   bash Tools/FrogCliSelfHost/tests/PageEntry.sh <native frog> <work folder>
+#
+# <native frog>: a frog built from this tree (selfcompile.sh's frog-next). What it writes is compared with the page the
+# same frog makes of the screen itself (`frog build --target web app.fletx`). One `FAIL` line per failing check, then
+# `N of M checks passed`; exit 0 when all do.
+set -u
+usage="usage: PageEntry.sh <native frog> <work folder>"
+frog=${1:?$usage}
+work=${2:?$usage}
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+mkdir -p "$work/home" "$work/p"; work=$(cd "$work" && pwd)
+export FROG_REPO_ROOT=$root HOME=$work/home USERPROFILE=$work/home
+p=$work/p
+passed=0; total=0
+check() { # check <name> <got file> <expected file>
+    total=$((total + 1))
+    if diff "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
+    else echo "FAIL $1: $(head -4 "$work/$1.diff" | tr '\n' ' ')"; fi
+}
+block() { sed -n '/<!--fletx-templates-->/,/<!--\/fletx-templates-->/p' "$1" | sed 's/^.*\(<!--fletx-templates-->\)/\1/'; }
+build() { # build <entry> <folder>
+    (cd "$p" && timeout 300 "$frog" build --target web "$1" -o "$work/$2" > "$work/$2.log" 2>&1) || echo "FAIL build $2: $(head -3 "$work/$2.log" | tr '\n' ' ')"
+}
+
+printf 'project rooms {\n    include std\n}\n' > "$p/project.pad"
+printf 'tokens {\n    color.wall: #3d63dd\n}\n\nstyle card {\n    display: flex\n    color: color.wall\n}\n' > "$p/room.moss"
+cat > "$p/room.fletx" <<'FLETX'
+include std.dom;
+include "room.moss" as s;
+
+export fun Room(name: String): Node {
+    return <section class={s.card}><h1>{name}</h1><img src="wall.png" alt="A wall"/></section>;
+}
+
+export fun App(): Node { return Room("alone"); }
+FLETX
+printf 'include std.dom;\nimport room.{Room};\n\ndocument.body.append(Room("The first room"));\n' > "$p/main.flet"
+printf 'include std.dom;\ninclude "home.html" as page;\nimport room.{Room};\n\ndocument.body.append(Room("The first room"));\n' > "$p/home.flet"
+printf '<!doctype html>\n<html><head><title>Home</title><link rel="stylesheet" href="room.css"></head>\n<body>\n<p>Before</p>\n<!--fletx-templates-->\n<template id="fx-000000000000">old</template>\n<!--/fletx-templates-->\n<p>After</p>\n</body></html>\n' > "$p/home.html"
+
+build room.fletx alone
+block "$work/alone/room.html" > "$work/templates.want"
+echo 1 > "$work/one.want"
+grep -c '<template id="fx-[0-9a-f]\{12\}"><section' "$work/templates.want" > "$work/screen.got"
+check a-screen-has-its-template "$work/screen.got" "$work/one.want"
+
+build main.flet made
+block "$work/made/index.html" > "$work/made.got"
+check made-page-templates "$work/made.got" "$work/templates.want"
+check made-page-sheet "$work/made/room.css" "$work/alone/room.css"
+grep -c '<link rel="stylesheet" href="room.css">' "$work/made/index.html" > "$work/link.got"
+check made-page-links-the-sheet "$work/link.got" "$work/one.want"
+awk '/<\/template>/ { t = NR } /<script/ { s = NR } END { print (t > 0 && t < s) ? "before" : "after" }' "$work/made/index.html" > "$work/order.got"
+echo before > "$work/order.want"
+check made-page-templates-before-the-script "$work/order.got" "$work/order.want"
+
+build home.flet included
+block "$work/included/home.html" > "$work/included.got"
+check included-page-templates "$work/included.got" "$work/templates.want"
+grep -c 'fletx-templates-->' "$work/included/home.html" > "$work/marks.got"; echo 2 > "$work/marks.want"
+check included-page-one-block "$work/marks.got" "$work/marks.want"
+grep -o '<p>[A-Za-z]*</p>' "$work/included/home.html" > "$work/text.got"; printf '<p>Before</p>\n<p>After</p>\n' > "$work/text.want"
+check included-page-text-kept "$work/text.got" "$work/text.want"
+check included-page-sheet "$work/included/room.css" "$work/alone/room.css"
+
+# A program that imports no screen gets the page it had: no block, no link.
+printf 'include std.dom;\ndocument.body.append(document.createElement("p"));\n' > "$p/plain.flet"
+build plain.flet plain
+grep -c 'template\|stylesheet' "$work/plain/index.html" > "$work/plain.got"; echo 0 > "$work/plain.want"
+check plain-page-unchanged "$work/plain.got" "$work/plain.want"
+
+echo "$passed of $total checks passed"
+[ "$passed" -eq "$total" ]
