@@ -17,7 +17,9 @@
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{startInputLog, stopInputLog, inputLogUnsafe, inputLogRecord, inputLogIndex, replayInputs};
 import Host.Files.{writeAllText, createFolder, environmentVariable};
-import Host.FileSystem.{combine, getFileNameWithoutExtension, currentDirectory, separator};
+import Host.FileSystem.{combine, getFileName, getDirectoryName, getFileNameWithoutExtension, currentDirectory, separator};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.ForeignFiles.{isSharedLibrary};
 import Cli.CliArgs.{CliArguments};
 import Cli.BuildStamp.{frogSourceStamp, emitterSourceStamp};
 include std.fs as fs;
@@ -167,6 +169,15 @@ export class BuildCache {
     fun recordPath(): String { return combine(this.slot, "record"); }
     fun artifactPath(): String { return combine(this.slot, this.artifactName); }
 
+    /// What the last build kept here read (Host/InputLog.inputLogIndex), or "".
+    fun index(): String {
+        try {
+            return fs.readText(this.indexPath());
+        } catch (e: Error) {
+            return "";
+        }
+    }
+
     /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
     fun reuse(outPath: String): Bool {
         String? record = this.unchanged();
@@ -274,6 +285,25 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
 /// Whether what a build reads (`record`, the text of its files) is small enough for its program to be one too.
 fun makesSmallProgram(record: String): Bool {
     return record.length < 1000000;
+}
+
+/// Puts beside `program` the project's shared libraries that it calls, which `index` (inputLogIndex) has among what its build
+/// read, and gives how to say it: the program finds them there once it is on another machine.
+export fun placeLibraries(index: String, program: String): String {
+    List<String> placed = [];
+    for (line in splitOn(index, "\n")) {
+        String library = if (line.startsWith("read\t")) line.substring(5) else "";
+        if (isSharedLibrary(library)) {
+            String name = getFileName(library);
+            String beside = combine(getDirectoryName(program) ?? "", name);
+            if (beside != library && !copyFile(library, beside, false)) {
+                cli.eprint("warning: cannot copy ${name} beside the program, which needs it there on another machine.");
+            } else {
+                placed.add(name);
+            }
+        }
+    }
+    return if (placed.length == 0) "" else ", with ${placed.join(", ")} beside it";
 }
 
 /// Copies a file, the executable bit kept, through a temporary file renamed into place (a running program can be

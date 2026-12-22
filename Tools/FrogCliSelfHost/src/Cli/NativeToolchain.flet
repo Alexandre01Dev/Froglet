@@ -2002,6 +2002,9 @@ export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<S
         } else {
             noteUnknownInputs();
         }
+        for (library in step.built) {
+            noteToolInput(library);
+        }
         String? own = if (step.knowsInputs) filesTag(step.inputs) else null;
         String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}\n${step.needs}";
         String clang = quotedPath(tc.clang);

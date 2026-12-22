@@ -25,7 +25,8 @@ import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
+import Host.InputLog.{inputLogIndex};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -963,11 +964,12 @@ fun cmdBuild(args: CliArguments): Int {
     }
     if (cache.reuse(cachedOut)) {
         endBuildObservation();
+        String placed = if (wantBytecode) "" else placeLibraries(cache.index(), cachedOut);
         if (args.hasFlag("verbose")) {
             print("  nothing the last build read has changed: its result reused in ${now() - started}");
         }
         if (!args.hasFlag("quiet")) {
-            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}");
+            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}${placed}");
         }
         return 0;
     }
@@ -1060,8 +1062,9 @@ fun cmdBuild(args: CliArguments): Int {
         if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, args.hasFlag("dev"), args.hasFlag("quiet"))) {
             return 1;
         }
+        String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));
         if (!args.hasFlag("quiet")) {
-            print("Built C library in ${outDir}");
+            print("Built C library in ${outDir}${placed}");
         }
         return 0;
     }
@@ -1090,8 +1093,9 @@ fun cmdBuild(args: CliArguments): Int {
             return 1;
         }
         cache.store(outPath);
+        String placed = placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
-            print("Built native executable: ${outPath}${exeAdded}");
+            print("Built native executable: ${outPath}${exeAdded}${placed}");
         }
         return 0;
     }

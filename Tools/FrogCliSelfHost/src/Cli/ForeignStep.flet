@@ -13,6 +13,8 @@ export class ForeignStep {
     var isLinked: Bool = true;
     /// Libraries of the machine that the program is linked with because of it.
     var links: List<String> = [];
+    /// Libraries of the project, compiled elsewhere, that the program calls: a change of one makes another program.
+    var built: List<String> = [];
     /// The files it depends on besides its text; when they are not known yet, the step runs.
     var inputs: List<String> = [];
     var knowsInputs: Bool = true;

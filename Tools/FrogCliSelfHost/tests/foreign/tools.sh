@@ -46,3 +46,17 @@ exported() { # <library...>: the functions each one shows, but those every libra
         echo "${library##*.}:" $(printf "%s\n" "$names" | awk "NF == 3 { print \$3 }" | sed "s/^_//" | grep -v -E "^_|_(runtime|string|memory|abi|error|object|live)_|_(runtime|string)\$" | sort)
     done | sed "s/^\(so\|dylib\):/shared:/;s/^a:/static:/"
 }
+
+static_library() { # <library.a> <source> <arguments>: a library of one C file, made anew
+    local library=$1 source=$2; shift 2
+    c -c "$source" "$@" -o "$library.o" && rm -f "$library" && archive "$library" "$library.o" && rm "$library.o"
+}
+
+shared_library() { # <name> <source> <arguments>: lib<name>.dylib or lib<name>.so of one C file
+    local name=$1 source=$2; shift 2
+    case "$(uname -s)" in Darwin) c -dynamiclib "$source" "$@" -o "lib$name.dylib" ;; *) c -shared -fPIC "$source" "$@" -o "lib$name.so" ;; esac
+}
+
+archive() { # <library.a> <object...>
+    if [ -n "${without_apple:-}" ]; then zig ar rcs "$@"; else ar rcs "$@"; fi
+}

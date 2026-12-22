@@ -13,7 +13,7 @@ import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf};
 import Foreign.PythonPlan.{loadPythonUnit};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
-import Host.FileSystem.{getDirectoryName, getFileName, getFullPath, combine, fileExists};
+import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
 /// `library`: the library a C header's functions are in, when they are not the project's. A Java file is read by loadJavaUnit,
@@ -194,10 +194,19 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
     }
     String prefix = "fletf_${symbolText(name)}";
     Bool alone = path.toLower().endsWith(".c");
+    List<String> built = if (library == null && !alone) builtLibrariesOf(declared, platform) else List<String>();
+    for (file in built) {
+        if (library == null && isSharedLibrary(file)) {
+            library = ForeignLibrary(libraryName(file), file);
+        }
+    }
     List<String> sources = if (library == null) readOwners(declared, platform) else List<String>();
     Bool hasCpp = library == null && noteCpp(declared, platform);
     CPlan plan = planC(declared, path, prefix, offered, alone, library);
     ForeignModule module = plan.module;
+    for (file in built) {
+        module.files.add(file);
+    }
     for (source in sources) {
         module.files.add(source);
     }
@@ -375,11 +384,19 @@ export fun cInputsOf(path: String, platform: CPlatform, natives: List<String>): 
     return inputs;
 }
 
+/// What defines the functions of a program's C headers.
+export class CDefinitions {
+    var sources: List<String> = [];
+    /// Libraries of the project, for the headers without a source.
+    var libraries: List<String> = [];
+}
+
 /// The .c and C++ files a program that uses the C file at `path` is compiled with, but the shim, which includes `path`: for each
-/// header of the project read from it, the .c file of the same name, else those of its folder that define what it declares;
-/// then the same for each of them.
-export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
-    List<String> sources = [];
+/// header of the project read from it, the .c file of the same name, else those of its folder that define what it declares, else a
+/// library with its name; then the same for each of them.
+export fun cDefinitionsOf(path: String, platform: CPlatform): CDefinitions {
+    CDefinitions made = CDefinitions();
+    List<String> sources = made.sources;
     List<String> headers = [];
     List<String> pending = [path];
     while (pending.length > 0) {
@@ -390,7 +407,12 @@ export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
                 continue;
             }
             headers.add(file);
-            for (source in cSourcesFor(file, k, declared, platform)) {
+            List<String> own = cSourcesFor(file, k, declared, platform);
+            String? library = if (own.length == 0) builtLibraryOf(file, platform) else null;
+            if (library != null && !made.libraries.contains(library)) {
+                made.libraries.add(library);
+            }
+            for (source in own) {
                 if (source != path && !sources.contains(source)) {
                     sources.add(source);
                     pending.add(source);
@@ -398,7 +420,52 @@ export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
             }
         }
     }
-    return sources;
+    return made;
+}
+
+export fun isSharedLibrary(path: String): Bool {
+    String lower = path.toLower();
+    return lower.endsWith(".dylib") || lower.endsWith(".so") || lower.endsWith(".dll");
+}
+
+/// `greet` for `lib/libgreet.dylib`.
+fun libraryName(path: String): String {
+    String name = getFileNameWithoutExtension(path);
+    return if (name.startsWith("lib") && name.length > 3) name.substring(3) else name;
+}
+
+/// The library that the project has instead of the source of its header at `path`, `greet.h`: `libgreet.a` or `greet.dll`, beside
+/// it or in a folder `lib`, made by another compiler: Go, Zig, Nim, Swift... Go calls the header `libgreet.h`. Null for none.
+fun builtLibraryOf(path: String, platform: CPlatform): String? {
+    String folder = getDirectoryName(path) ?? "";
+    String stem = getFileNameWithoutExtension(path);
+    // One file for the whole program where there is a choice; on Windows a .lib may only lead to its .dll.
+    for (extension in if (platform.system == "windows") [".dll", ".lib", ".a"] else if (platform.system == "macos") [".a", ".dylib", ".so"] else [".a", ".so"]) {
+        for (place in ["", "lib", "../lib"]) {
+            for (name in ["lib" + stem, stem]) {
+                String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), name + extension));
+                if (fileExists(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Those of the headers of the project that were read, when nothing here is their source.
+fun builtLibrariesOf(declared: CDeclarations, platform: CPlatform): List<String> {
+    List<String> found = [];
+    for (k in 0..declared.files.length) {
+        if (declared.system[k] || !declared.files[k].toLower().endsWith(".h")) {
+            continue;
+        }
+        String? built = builtLibraryOf(declared.files[k], platform);
+        if (built != null && !found.contains(built) && cSourcesFor(declared.files[k], k, declared, platform).length == 0) {
+            found.add(built);
+        }
+    }
+    return found;
 }
 
 /// The most files of a folder that are looked into for what a header declares.
