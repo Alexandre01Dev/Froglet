@@ -32,6 +32,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
+import Cli.Bindings.Bindings.{bindingNames};
 import Cli.LibBuild.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
@@ -78,7 +79,7 @@ fun printHelp() {
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
-    print("  build --lib --for <language> The same, as that language expects a library: cpp, csharp, python, rust, or all (python,rust: both)");
+    print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");

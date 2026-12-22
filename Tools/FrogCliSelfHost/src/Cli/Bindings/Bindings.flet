@@ -38,6 +38,13 @@ fun bindingLanguages(): List<BindingLanguage> {
     ];
 }
 
+/// The words that --for knows: `cpp, csharp`...
+export fun bindingNames(): String {
+    List<String> names = [];
+    for (language in bindingLanguages()) { names.add(language.name); }
+    return names.join(", ");
+}
+
 /// The languages `asked` names, `python,csharp` or `all`; an Error says which it does not know.
 export fun languagesAsked(asked: String): List<BindingLanguage> {
     List<BindingLanguage> known = bindingLanguages();
@@ -54,9 +61,7 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
             }
         }
         if (!isKnown) {
-            List<String> names = [];
-            for (language in known) { names.add(language.name); }
-            throw Error("FLETC1516", "--for knows ${names.join(", ")} and all, not '${word}'. A language that calls C functions uses the library's header.");
+            throw Error("FLETC1516", "--for knows ${bindingNames()} and all, not '${word}'. A language that calls C functions uses the library's header.");
         }
     }
     return found;
