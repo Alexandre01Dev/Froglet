@@ -3072,8 +3072,18 @@ static void fletllvm_bind_results(FletLlvmModule *mod) {
 }
 
 void fletllvm_is_enum_variant(const FrogletValue *val, int32_t enum_id, int32_t variant_idx, FrogletValue *out) {
-    (void)enum_id;
-    bool ok = val->kind == FROGLET_ENUM && froglet_as_record(*val)->header.definition->variant == variant_idx;
+    const FletLlvmModule *mod = fletllvm_active_mod;
+    bool ok = false;
+    if (val->kind == FROGLET_ENUM && mod != NULL && enum_id < mod->enum_count && variant_idx < mod->enums[enum_id].variant_count) {
+        const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
+        const FrogletRecordDef *asked = &mod->enums[enum_id].variant_defs[variant_idx];
+        ok = definition == asked;
+        if (!ok && strcmp(definition->name, asked->name) == 0) {
+            /* The virtual machine tells an enum by its name: two of one name are the same. */
+            const FletLlvmEnumDesc *made = fletllvm_enum_of(mod, definition);
+            ok = made != NULL && strcmp(made->name, mod->enums[enum_id].name) == 0;
+        }
+    }
     froglet_move(out, froglet_from_bool(ok));
 }
 

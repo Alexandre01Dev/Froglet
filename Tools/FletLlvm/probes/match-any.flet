@@ -1,0 +1,56 @@
+// A match on a value of unknown type by the variants of enums: each arm asks the variant and its enum, and an enum value
+// of the same rank in another enum, or of the same name, is not it.
+enum Color { Red, Green, Mixed(Int, Int) }
+enum Size { Small, Large, Exact(Int) }
+enum Light { Green, Red }
+enum Tree { Leaf, Bud, Twig, Node(Any, Any) }
+record Point { x: Int, y: Int }
+
+fun color(v: Any?): String {
+    return match (v) {
+        Color.Red => "red",
+        Color.Green => "green",
+        Color.Mixed(1, b) => "mixed 1 and ${b}",
+        Color.Mixed(a, b) => "mixed ${a} ${b}",
+        _ => "no color"
+    };
+}
+
+fun first(v: Any): String {
+    return match (v) {
+        Size.Exact(n) => "exact ${n}",
+        Color.Red => "red",
+        Light.Red => "a red light",
+        Tree.Node(Color.Red, _) => "a node on red",
+        Tree.Node(Tree.Leaf, right) => "a node on a leaf and ${right}",
+        3 => "three",
+        "s" => "a text",
+        _ => "other"
+    };
+}
+
+fun count(v: Any): Int {
+    var n = 0;
+    match (v) {
+        Size.Small => { n = 1; }
+        Size.Large => { n = 2; }
+        _ => { n = 3; }
+    }
+    return n;
+}
+
+fun kind(v: Color?): String {
+    return match (v) {
+        Color.Red => "red",
+        null => "none",
+        _ => "another"
+    };
+}
+
+List<Any> given = [Color.Red, Color.Green, Color.Mixed(1, 2), Color.Mixed(3, 4), Size.Small, Size.Large, Size.Exact(7), Light.Green, Light.Red,
+    Tree.Leaf, Tree.Node(Color.Red, 1), Tree.Node(Tree.Leaf, 2), Tree.Node(Light.Red, 2), 3, 4, "s", "t", Point(x: 1, y: 2), [Color.Red], true, 1.5];
+for (v in given) { print(color(v), "|", first(v), "|", count(v), "|", v is Color, v is Light, v == Color.Red, v == Light.Red); }
+print(color(null), kind(null), kind(Color.Red), kind(Color.Green));
+Any red = Color.Red;
+Any other = Light.Green;
+print(red == other, red == Color.Red, str(red), str(other), typeOf(red), typeOf(other));
