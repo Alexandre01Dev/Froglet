@@ -6,6 +6,7 @@ Shelf shelf = Shelf(3);
 shelf.Put("a book");
 shelf.All();
 shelf.Sorted();
+shelf.Listed();
 Shelf.Largest(shelf);
 Regex("a").Match("a");
 Regex.IsMatch("abc", "^b");

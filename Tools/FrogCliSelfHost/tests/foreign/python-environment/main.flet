@@ -11,6 +11,10 @@ print("${leaf.parse("12")} ${leaf.parse("ff", base: 16)} ${leaf.shape("oak").sec
 print(leaf.Tree(3).grow(by: 2).height());
 print(stem.cut("branch").length);
 
+// Installed from the folder where it is written, as `pip install -e` does.
+import python "root"
+print(root.grown(3));
+
 // What numpy asks of frog: a class for `[]` and `for` is used through an Any; a name whose type is called; overloads that
 // give their first place to different names.
 import python "grid"

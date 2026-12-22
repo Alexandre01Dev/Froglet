@@ -75,8 +75,15 @@ class Outer:
     def inner(self) -> "Outer.Inner":
         return Outer.Inner()
 
+    # Names that every class has in Froglet.
     def dispose(self) -> str:
         return "Python's dispose"
+
+    def equals(self, other: int) -> str:
+        return f"equals {other}"
+
+    def toString(self) -> int:
+        return 5
 
     def __call__(self, x: int) -> int:
         return x + 1
@@ -95,6 +102,19 @@ class Base:
 class More(Base):
     c: str = "c"
     a: int = 5
+
+
+class BaseModel:
+    """As pydantic's: it takes the fields of the class that extends it."""
+
+    def __init__(self, **data):
+        for name in type(self).__annotations__:
+            setattr(self, name, data[name] if name in data else getattr(type(self), name))
+
+
+class Settings(BaseModel):
+    host: str
+    port: int = 80
 
 
 def shapes() -> list[Shape]:

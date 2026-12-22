@@ -1,0 +1,10 @@
+// What C# gives a parameter that is left out, whatever way it is written.
+import Defaults.*
+
+print(Most(), Least(), Unsigned(), All());
+print(Path(), Accent(), Raw(), Joined());
+print(Other(), Mine(), Private(), Sum(), Internal(), Shift(), Minus());
+print(Named(), Which(), Text(), How(), Letter() == "\n", Yes());
+print(Real(), Infinite(), Small(), Half(), Wait());
+print(Maybe(), Many(1), Many(1, 3), Many(1, 3, [5, 6]));
+print(Path("x"), How(Mode.Slow), Half(2.0), Yes(false), Least(5), Holes("given"));

@@ -1,0 +1,18 @@
+$ "$frog" add rust 'evil; touch pwned'; echo "exit $?"
+$ "$frog" add rust ../../etc/passwd; echo "exit $?"
+$ "$frog" add rust --config; echo "exit $?"
+$ "$frog" add rust '$(touch pwned)'; echo "exit $?"
+$ "$frog" add rust 'regex@1.0; touch pwned'; echo "exit $?"
+$ "$frog" add python 'numpy`touch pwned`'; echo "exit $?"
+$ "$frog" add python numpy@git+https://example.org/evil; echo "exit $?"
+$ "$frog" add java guava; echo "exit $?"
+$ "$frog" add java 'com.google.guava:guava/../../x'; echo "exit $?"
+$ "$frog" add java 'com.google.guava:guava@[1.0,2.0)'; echo "exit $?"
+$ "$frog" add csharp 'Human&izer'; echo "exit $?"
+$ "$frog" add c 'sqlite;x'; echo "exit $?"
+$ "$frog" add cobol thing; echo "exit $?"
+$ "$frog" add rust; echo "exit $?"
+$ "$frog" remove rust regex; echo "exit $?"
+$ echo "made here: '$(ls -A | grep -v -E '\.pad$|^(command|main\.flet|expected\.txt)$')'"
+$ for name in names versions twice forbidden packed; do echo "== $name.pad"; mkdir "try-$name"; cp main.flet "try-$name"; cp "$name.pad" "try-$name/project.pad"; (cd "try-$name" && "$frog" check main.flet; echo "exit $?"); done
+$ echo "== a program is checked, and nothing is started"; mkdir plain && cp main.flet plain && cp plain.pad plain/project.pad && cd plain && PATH=/nowhere "$frog" check main.flet; echo "exit $?"; /bin/ls -A

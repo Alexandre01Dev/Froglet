@@ -225,8 +225,13 @@ A file headed `target jvm` needs no option: `frog run main.flet` sees the header
 another target refuses such a file (`FLET4110`) instead of compiling nothing.
 
 What a jar cannot hold is refused when it is built, with the function and the line, and no jar is written (`FLETJVM1001`): a
-call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
+call of a C library (`extern "m"`), or of a C or Rust file imported as a module, and `std.json`, `std.http` and `std.trace`, which
+the Java runtime does not have yet. A function that no code of the program reaches
 is not in the way.
+
+A module that the project grants no capability for is refused when compiling, as everywhere. What a grant narrows, the folder of
+`capability fs-read "data"` or the variable of `capability env HOME`, is not checked when a jar runs; nor is it in a native
+program. Froglet's own virtual machine checks it.
 
 `sin`, `cos`, `tan`, `exp`, `log`, `atan2` and powers that are not whole may differ from a native program in the last digit, which
 each C library rounds its own way. In a jar they give the same digits on every machine.
@@ -372,13 +377,14 @@ print(max(3, 11), parse("ff", 16), jvm.property("app.mode", "dev"));
 
 `--java-release 8` writes class files of version 52, which call nothing newer, for a program and for a library. The tests check
 the version of every class file of both jars, list the methods of Java that the program's classes call, and compile a Java
-program against the library with `javac --release 8`. They run on a Java 25: no Java 8 has run these jars yet.
+program against the library with `javac --release 8`. They have run on Java 25 and 27, not on a Java 8 yet.
 
 ## Codes
 
 | Code | When |
 |---|---|
 | FLETJVM1001 | something a jar cannot hold is called; nothing is written |
+| FLETJVM1003 | a function, or the top-level code, is larger than a class file's method can be: 64 KB, some thousands of lines |
 | FLETJ1001, FLETJ1002 | an export left out of a library's Java classes, with the reason |
 | FLET1392 | no Java is found to run the program |
 | FLET4110 | the file's header names another target than the command |

@@ -147,6 +147,8 @@ extern const FletPythonHome flet_python_home;
 #include <wchar.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#else
+#include <sys/syscall.h>
 #endif
 
 typedef struct PyObject PyObject;
@@ -1950,41 +1952,152 @@ static bool flet_py_initialize(void *handle, const char *executable, FletPyText 
     return true;
 }
 
-static bool flet_py_run_prelude(FletCall *call) {
-    PyObject *module = flet_py_made(call, py.PyImport_AddModule("_froglet"));
+/* `object`, or, when Python gave NULL, its reason added to `problem`. */
+static PyObject *flet_py_need(FletPyText *problem, PyObject *object) {
+    if (object == NULL && problem->length == 0) {
+        PyObject *raised = flet_py_raised();
+        char *name = raised == NULL ? NULL : flet_py_type_name(raised), *text = flet_py_text_of(raised, NULL);
+        flet_py_say(problem, "%s: %s", name != NULL ? name : "it does not say why", text != NULL ? text : "");
+        free(name);
+        free(text);
+        py.Py_DecRef(raised);
+    }
+    return object;
+}
+
+static bool flet_py_run_prelude(FletPyText *problem) {
+    PyObject *module = flet_py_need(problem, py.PyImport_AddModule("_froglet"));
     PyObject *names = module == NULL ? NULL : py.PyModule_GetDict(module);
-    PyObject *write = names == NULL ? NULL : flet_py_made(call, py.PyCFunction_NewEx(&flet_py_write_method, NULL, NULL));
+    PyObject *write = names == NULL ? NULL : flet_py_need(problem, py.PyCFunction_NewEx(&flet_py_write_method, NULL, NULL));
     PyObject *code = write == NULL || py.PyObject_SetAttrString(module, "_write", write) != 0 ? NULL
-        : flet_py_made(call, py.Py_CompileString(flet_py_prelude, "<froglet>", Py_file_input));
-    PyObject *done = code == NULL ? NULL : flet_py_made(call, py.PyEval_EvalCode(code, names, names));
+        : flet_py_need(problem, py.Py_CompileString(flet_py_prelude, "<froglet>", Py_file_input));
+    PyObject *done = code == NULL ? NULL : flet_py_need(problem, py.PyEval_EvalCode(code, names, names));
     py.Py_DecRef(write);
     py.Py_DecRef(code);
     py.Py_DecRef(done);
     if (done == NULL)
         return false;
-    py_known.froglet_error = flet_py_made(call, py.PyObject_GetAttrString(module, "FrogletError"));
-    py_known.add_files = flet_py_made(call, py.PyObject_GetAttrString(module, "add_files"));
-    py_known.enum_ = flet_py_made(call, py.PyObject_GetAttrString(module, "Enum"));
-    PyObject *own = flet_py.is_ours ? flet_py_made(call, py.PyObject_GetAttrString(module, "own_process")) : NULL;
-    done = own == NULL ? NULL : flet_py_made(call, py.PyObject_Vectorcall(own, NULL, 0, NULL));
+    py_known.froglet_error = flet_py_need(problem, py.PyObject_GetAttrString(module, "FrogletError"));
+    py_known.add_files = flet_py_need(problem, py.PyObject_GetAttrString(module, "add_files"));
+    py_known.enum_ = flet_py_need(problem, py.PyObject_GetAttrString(module, "Enum"));
+    PyObject *own = flet_py.is_ours ? flet_py_need(problem, py.PyObject_GetAttrString(module, "own_process")) : NULL;
+    done = own == NULL ? NULL : flet_py_need(problem, py.PyObject_Vectorcall(own, NULL, 0, NULL));
     py.Py_DecRef(own);
     py.Py_DecRef(done);
-    return !flet_failed(call);
+    return problem->length == 0;
+}
+
+/* Starts Python, on the thread that will end it. */
+static bool flet_py_begin(void *handle, const char *executable, FletPyText *problem) {
+    FletCall *none = NULL;
+    if (flet_py.is_ours && !flet_py_initialize(handle, executable, problem))
+        return false;
+    flet_py_look_up_errors(handle);
+    if (!flet_py_know_thread(none)) {
+        flet_py_say(problem, "there is no memory left");
+        return false;
+    }
+    flet_py.starter = flet_py_thread->number;
+    bool took = true;
+    if (flet_py.is_ours)
+        flet_py_thread->holds = true;
+    else
+        took = flet_py_take();
+    bool good = flet_py_run_prelude(problem);
+    flet_py_let(took);
+    return good;
+}
+
+/* Only the thread that started Python may end it. When a worker is the first to call it, which may be gone by then, Python has a
+ * thread of its own, which does nothing in between. */
+enum { FLET_PY_NOT_KEPT, FLET_PY_BEGINS, FLET_PY_FAILED, FLET_PY_RUNS, FLET_PY_ENDS };
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    pthread_t thread;
+    int32_t state;
+    void *handle;
+    const char *executable;
+    FletPyText *problem;
+} flet_py_keeper = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
+
+static void flet_py_keeper_is(int32_t state) {
+    pthread_mutex_lock(&flet_py_keeper.lock);
+    flet_py_keeper.state = state;
+    pthread_cond_broadcast(&flet_py_keeper.changed);
+    pthread_mutex_unlock(&flet_py_keeper.lock);
+}
+
+/* Waits until the keeper is no longer in `state`; what it is then. */
+static int32_t flet_py_keeper_after(int32_t state) {
+    pthread_mutex_lock(&flet_py_keeper.lock);
+    while (flet_py_keeper.state == state)
+        pthread_cond_wait(&flet_py_keeper.changed, &flet_py_keeper.lock);
+    int32_t now = flet_py_keeper.state;
+    pthread_mutex_unlock(&flet_py_keeper.lock);
+    return now;
+}
+
+static void *flet_py_keep(void *unused) {
+    (void)unused;
+    bool good = flet_py_begin(flet_py_keeper.handle, flet_py_keeper.executable, flet_py_keeper.problem);
+    flet_py_keeper_is(good ? FLET_PY_RUNS : FLET_PY_FAILED);
+    if (good && flet_py_keeper_after(FLET_PY_RUNS) == FLET_PY_ENDS) {
+        flet_py_take();
+        py.Py_FinalizeEx();
+    }
+    return NULL;
+}
+
+static bool flet_py_begin_apart(void *handle, const char *executable, FletPyText *problem) {
+    flet_py_keeper.handle = handle;
+    flet_py_keeper.executable = executable;
+    flet_py_keeper.problem = problem;
+    flet_py_keeper.state = FLET_PY_BEGINS;
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, (size_t)8 << 20);
+    bool made = pthread_create(&flet_py_keeper.thread, &attributes, flet_py_keep, NULL) == 0;
+    pthread_attr_destroy(&attributes);
+    if (!made) {
+        flet_py_keeper.state = FLET_PY_NOT_KEPT;
+        flet_py_say(problem, "there is no thread left for it");
+        return false;
+    }
+    bool good = flet_py_keeper_after(FLET_PY_BEGINS) == FLET_PY_RUNS;
+    if (!good)
+        pthread_join(flet_py_keeper.thread, NULL);
+    return good;
+}
+
+static bool flet_py_is_main_thread(void) {
+#ifdef __APPLE__
+    return pthread_main_np() != 0;
+#else
+    return (long)getpid() == syscall(SYS_gettid);
+#endif
 }
 
 /* The program ends: Python runs what was to run then (atexit), closes its files and waits for its threads, as when a program
- * of its own ends. Only the thread that started it may, and not from inside one of its calls. */
+ * of its own ends; not from inside one of its calls. */
 static void flet_py_end(void) {
     FletPyThread *thread = flet_py_thread;
-    if (flet_py.has_ended || thread == NULL || thread->number != flet_py.starter || thread->holds || thread->inside > 0)
+    if (flet_py.has_ended || (thread != NULL && (thread->holds || thread->inside > 0)))
         return;
-    flet_py_take();
-    flet_py.has_ended = true;
-    py.Py_FinalizeEx();
+    if (flet_py_keeper.state == FLET_PY_RUNS) {
+        flet_py.has_ended = true;
+        flet_py_keeper_is(FLET_PY_ENDS);
+        pthread_join(flet_py_keeper.thread, NULL);
+    } else if (thread != NULL && thread->number == flet_py.starter) {
+        flet_py_take();
+        flet_py.has_ended = true;
+        py.Py_FinalizeEx();
+    }
     fflush(stdout);
 }
 
 static bool flet_py_start_locked(FletCall *call) {
+    static bool has_key = false;
     FletPyText problem = { 0 };
     FletPyFound found = { 0 };
     /* A program that is a library may have been loaded by Python itself. */
@@ -1997,26 +2110,13 @@ static bool flet_py_start_locked(FletCall *call) {
         return false;
     }
     problem.length = 0;
-    if (!flet_py_look_up(handle, &problem) || (flet_py.is_ours && !flet_py_initialize(handle, found.executable, &problem))) {
+    has_key = has_key || pthread_key_create(&flet_py.ends, flet_py_thread_ends) == 0;
+    bool good = flet_py_look_up(handle, &problem) && (flet_py.is_ours && !flet_py_is_main_thread() ? flet_py_begin_apart(handle, found.executable, &problem)
+        : flet_py_begin(handle, found.executable, &problem));
+    if (!good)
         flet_py_fail_saying(call, "FLET3110", "The Python of %s cannot be used: %s.", found.library != NULL ? found.library : "this process", problem.text);
-        flet_py_let_found(&found);
-        free(problem.text);
-        return false;
-    }
-    flet_py_look_up_errors(handle);
     flet_py_let_found(&found);
     free(problem.text);
-    pthread_key_create(&flet_py.ends, flet_py_thread_ends);
-    if (!flet_py_know_thread(call))
-        return false;
-    flet_py.starter = flet_py_thread->number;
-    bool took = true;
-    if (flet_py.is_ours)
-        flet_py_thread->holds = true;
-    else
-        took = flet_py_take();
-    bool good = flet_py_run_prelude(call);
-    flet_py_let(took);
     if (good) {
         flet_know_language(&flet_py_open_kind);
         if (flet_py.is_ours) {

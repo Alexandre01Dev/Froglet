@@ -1,0 +1,232 @@
+/// A chess club: every kind of value a library gives another language, in one module.
+///
+/// The tests of the other languages build this file too.
+import places.{Spot}
+
+/// A table: a record of numbers that holds another.
+export record Table { from: Spot, open: Bool, size: Float32 }
+
+export enum Level { Beginner, Club, Master }
+
+/// How a game ended.
+export enum Ending {
+    /// Nobody won.
+    Draw,
+    Win(String),
+    Score(Int, Float),
+    Match(List<Ending>),
+    After(Ending, Level?)
+}
+
+/// Somebody who plays.
+export record Member {
+    /// As the club calls them.
+    name: String,
+    level: Level,
+    rating: Int?,
+    seat: Spot?,
+    friends: List<String>,
+    points: Map<String, Int>
+}
+
+/// A record that holds itself, in a list and by itself.
+export record Folder { name: String, inside: List<Folder>, next: Folder? }
+
+/// What has a label.
+export interface Named {
+    fun label(): String;
+}
+
+/// A game that is being played.
+export class Game : Named {
+    readonly title: String = "";
+    var moves: Int = 0;
+    static var made: Int = 0;
+
+    init(title: String, moves: Int = 0) {
+        this.title = title;
+        this.moves = moves;
+        Game.made += 1;
+    }
+    /// The game that is to be lost.
+    init blitz(minutes: Int) {
+        this.title = "blitz ${minutes}";
+    }
+
+    /// Plays some moves, and says how many there are.
+    fun play(count: Int = 1): Int {
+        if (count < 0) {
+            throw Error("NO_WAY_BACK", "A move is not taken back.");
+        }
+        this.moves += count;
+        return this.moves;
+    }
+    fun label(): String {
+        return "game ${this.title}";
+    }
+    static fun limit(): Int {
+        return 50;
+    }
+}
+
+/// A game with a clock.
+export class Timed extends Game {
+    var seconds: Float = 60.0;
+
+    init(title: String, seconds: Float) {
+        super(title);
+        this.seconds = seconds;
+    }
+    fun label(): String {
+        return "timed ${this.title}";
+    }
+}
+
+/// A game and what is said of it.
+export record Entry { game: Game, note: String? }
+
+export fun area(size: Float): Float {
+    return size * size;
+}
+export fun area(width: Float, height: Float): Float {
+    return width * height;
+}
+
+/// Numbers of every width: their sum.
+export fun widths(a: Int8, b: UInt16, c: UInt32, d: UInt64, e: Float32, f: Bool): Float {
+    return 1.0 * a + b + c + d + e + (if (f) 1.0 else 0.0);
+}
+export fun greeting(name: String = "you", times: Int = 1, warmly: Bool = false, note: String? = null): String {
+    return "${"hello ".repeat(times)}${name}${if (warmly) "!" else ""}${if (note == null) "" else " (${note})"}";
+}
+export fun turned(table: Table): Table {
+    return Table(from: Spot(row: table.from.row + 1, seat: table.from.seat), open: !table.open, size: table.size * 2.0);
+}
+export fun next(level: Level?): Level? {
+    return if (level == null) Level.Beginner else if (level == Level.Beginner) Level.Club else if (level == Level.Club) Level.Master else null;
+}
+export fun half(n: Int?): Int? {
+    return if (n == null) null else n / 2;
+}
+export fun promote(member: Member): Member {
+    Map<String, Int> points = {};
+    for (key in member.points) { points[key] = member.points[key] + 1; }
+    points["promoted"] = 1;
+    List<String> friends = member.friends[:];
+    friends.add("the club");
+    return Member(name: member.name.toUpper(), level: Level.Master, rating: (member.rating ?? 900) + 100, seat: null, friends: friends, points: points);
+}
+export fun ratings(members: List<Member>): Map<String, Int?> {
+    Map<String, Int?> found = {};
+    for (m in members) { found[m.name] = m.rating; }
+    return found;
+}
+export fun levels(members: List<Member>): Set<Level> {
+    Set<Level> found = Set<Level>();
+    for (m in members) { found.add(m.level); }
+    return found;
+}
+export fun byLevel(names: Map<Level, List<String>>): Int {
+    var count = 0;
+    for (level in names) { count += names[level].length; }
+    return count;
+}
+export fun told(ending: Ending): String {
+    return match (ending) {
+        Ending.Draw => "a draw",
+        Ending.Win(name) => "${name} won",
+        Ending.Score(points, share) => "${points} points, ${share}",
+        Ending.Match(games) => "${games.length} games: ${games.map(fun(g: Ending): String => told(g)).join("; ")}",
+        Ending.After(first, level) => "${told(first)}, then ${if (level == null) "nothing" else "${level}"}"
+    };
+}
+export fun endings(): List<Ending> {
+    return [Ending.Draw, Ending.Win("Zoé"), Ending.Score(3, 0.5), Ending.Match([Ending.Draw, Ending.Win("Kim")]), Ending.After(Ending.Draw, Level.Club)];
+}
+export fun deepest(folder: Folder): Folder {
+    return Folder(name: folder.name + "/", inside: [folder, folder], next: folder);
+}
+export fun games(count: Int): List<Game> {
+    List<Game> made = [];
+    for (k in 0..count) {
+        if (k % 2 == 0) { made.add(Game("g${k}")); } else { made.add(Timed("t${k}", 1.5)); }
+    }
+    return made;
+}
+export fun labels(entries: List<Entry>): List<String> {
+    List<String> found = [];
+    for (e in entries) { found.add("${e.game.label()}: ${e.note ?? "-"}"); }
+    return found;
+}
+export fun busiest(a: Game?, b: Game?): Game? {
+    return if (a == null) b else if (b == null || a.moves >= b.moves) a else b;
+}
+export fun labelOf(named: Named): String {
+    return named.label();
+}
+export fun reversed(data: List<UInt8>): List<UInt8> {
+    List<UInt8> made = [];
+    for (k in 0..data.length) { made.add(data[data.length - 1 - k]); }
+    return made;
+}
+/// Its name is a word that other languages keep.
+export fun lambda(class_: Int, import_: Int): Int {
+    return class_ * 10 + import_;
+}
+export fun parse(text: String): Result<Int, Error> {
+    if (text == "") {
+        return Err(Error("EMPTY", "There is no number."));
+    }
+    return Ok(text.length);
+}
+
+/// Tells `say` each name and its place, and adds up what it answers.
+export fun each(names: List<String>, say: fun(String, Int): Int): Int {
+    var total = 0;
+    for (k in 0..names.length) { total += say(names[k], k); }
+    return total;
+}
+export fun chosen(games: List<Game>, keep: fun(Game): Bool): List<Game> {
+    return games.filter(keep);
+}
+/// Has `change` make another member of this one, twice.
+export fun changed(member: Member, change: fun(Member): Member): Member {
+    return change(change(member));
+}
+/// Asks for a game, and plays it.
+export fun played(make: fun(): Game?): Int {
+    Game? game = make();
+    return if (game == null) -1 else game.play();
+}
+/// Tries `risky`, and says how it went.
+export fun attempt(risky: fun(): Void): String {
+    try {
+        risky();
+        return "it went well";
+    } catch (wrong: Error) {
+        return "${wrong.code}: ${wrong.message}";
+    }
+}
+
+/// A bell keeps what it calls.
+export class Bell {
+    var presses: Int = 0;
+    private var rings: List<fun(Int): Void> = [];
+
+    init(ring: fun(Int): Void) {
+        this.rings.add(ring);
+    }
+    fun press(): Int {
+        this.presses += 1;
+        for (ring in this.rings) { ring(this.presses); }
+        return this.presses;
+    }
+    fun silence() {
+        this.rings.clear();
+    }
+}
+
+/// Nothing crosses that may be anything.
+export fun anything(values: List<Any>): Int {
+    return values.length;
+}
