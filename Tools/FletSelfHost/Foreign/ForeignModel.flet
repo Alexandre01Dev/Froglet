@@ -132,7 +132,7 @@ export class ForeignType {
 
 fun optional(inner: String): String {
     // `fun(Int): Int?` is a function that may give nothing.
-    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
+    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?")) inner else inner + "?";
 }
 
 fun functionText(parts: List<ForeignType>): String {
