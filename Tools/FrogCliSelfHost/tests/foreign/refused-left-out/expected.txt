@@ -5,22 +5,22 @@ error FLET1390: `nowhere.h` is not in the project, nor a header of a library tha
   | ^^^^^^^^^^^^^^^^^^^^
 
 error FLET1391: `log_all` (odd.h:4) cannot be used from Froglet: it takes `...`: write a C function with the parameters you need, and call that.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:1:20
   |
 1 | import odd.{known, log_all, keep}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                    ^^^^^^^
 
 error FLET1391: `keep` (odd.h:6) cannot be used from Froglet: it takes a `union Any`, and a union does not say which of its fields it holds.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:1:29
   |
 1 | import odd.{known, log_all, keep}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                             ^^^^
 
 error FLET1306: Module 'odd' does not export 'nothing'.
-  --> <dir>/main.flet:2:1
+  --> <dir>/main.flet:2:13
   |
 2 | import odd.{nothing}
-  | ^^^^^^^^^^^^^^^^^^^^
+  |             ^^^^^^^
 
 error: Compilation failed: 4 error(s)
 help: Froglet's rules in one page: frog brief

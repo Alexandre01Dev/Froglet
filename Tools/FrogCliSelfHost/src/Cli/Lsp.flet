@@ -17,9 +17,9 @@ import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
-import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
+import Cli.LspNavigation.{NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
-import Cli.LspModules.{NamedModule, modulesNamedBy, modulesSeenBy};
+import Cli.LspModules.{modulesNamedBy, modulesSeenBy, namesBrought};
 import Cli.LspTypes.{MemberItem, offeredBy};
 import Cli.LspRename.{RenameEdit, renameEdits, renameTargetRefusal};
 import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
@@ -41,6 +41,11 @@ export fun lspServerVersion(): String {
 /// host implements, in lines that a program cannot hold, so that compiling it finds errors that are none.
 fun isFrogletSource(path: String): Bool {
     return endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx");
+}
+
+/// Whether requests about the file are answered from its Froglet tree: a contract's too, for what of it reads as Froglet.
+fun hasFrogletTree(path: String): Bool {
+    return isFrogletSource(path) || endsWithIgnoreCase(path, ".fleti");
 }
 
 export class LspServer {
@@ -183,6 +188,7 @@ export class LspServer {
     }
 
     fun take(item: String) {
+        this.workspace.startTurn();
         if (item == "e") {
             this.inputEnded = true;
         } else if (item == "t") {
@@ -291,8 +297,13 @@ export class LspServer {
         if (found != null && isIncludedSheet((found as LspDocument).path)) {
             return this.answerSheet(method, params, found as LspDocument);
         }
-        if (found == null || !isFrogletSource((found as LspDocument).path)) {
+        if (found == null) {
             return this.emptyAnswer(method);
+        }
+        if (!hasFrogletTree((found as LspDocument).path)) {
+            // A header, a Rust file: held for the programs that name it. `null`, not an empty list, leaves what its own
+            // server says of it alone.
+            return if (this.emptyAnswer(method) == null) null else "null";
         }
         LspDocument doc = found as LspDocument;
         JsonValue? position = member(params, "position");
@@ -332,7 +343,7 @@ export class LspServer {
             return foldingRangesJson(file);
         }
         if (method == "textDocument/semanticTokens/full") {
-            return semanticTokensJson(file);
+            return semanticTokensJson(file, namesBrought(file, this.workspace));
         }
         if (method == "textDocument/completion") {
             return completionJson(file, offset, this.workspace, this.completionAsked(params));
@@ -822,7 +833,8 @@ export class LspServer {
                 }
             }
         }
-        // An editor that does not tell of the files changed on the disk is not asked again: they are looked at now.
+        // Not every editor tells of the files that change on the disk: at a save, what the checks saw is looked at again.
+        this.workspace.forgetProjectFiles();
         for (uri in this.documents) {
             LspDocument one = this.documents[uri];
             if (one.isStale || !stillObserved(one.observed)) {
@@ -1013,13 +1025,25 @@ export class LspServer {
         LspAnalysis? made = null;
         List<Observation> observed = [];
         doc.isStale = false;
-        observeInto(observed, fun() { made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost); });
-        LspAnalysis analysis = made as LspAnalysis;
+        try {
+            observeInto(observed, fun() { made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost); });
+        } catch (error: Error) {
+            cli.eprint("frog lsp: the check of " + doc.path + " failed: " + error.message);
+        }
         doc.observed = observed;
         this.workspace.forgetModuleFiles();
+        this.workspace.startTurn();
+        if (made == null) {
+            // What was published stays; the next edit is checked as any other.
+            return;
+        }
+        LspAnalysis analysis = made as LspAnalysis;
         this.lastAnalysisMillis = millisSince(started);
         this.recordTiming(doc.uri, this.lastAnalysisMillis);
         this.log("checked " + doc.path + " v" + str(doc.version) + " in " + str(this.lastAnalysisMillis) + " ms");
+        for (phase in analysis.phases) {
+            this.log("  " + phase);
+        }
         // The requests that came during the check are answered before its result is published.
         this.drainInbox();
         LspDocument? still = this.documents.get(doc.uri);
@@ -1085,22 +1109,24 @@ export class LspServer {
         for (d in this.visible(analysis.of(doc.path))) {
             items.add(diagnosticJson(d, doc.source, this.relatedOf(d, file)));
         }
+        List<String> said = [];
         for (one in modulesNamedBy(file, this.workspace)) {
             ForeignUnit? unit = one.module?.foreign;
             for (path in if (unit == null) List<String>() else unit.module.files) {
                 List<Diagnostic> found = this.visible(analysis.of(path));
-                SourceText? source = if (found.length == 0) null else sourceOf(path);
+                SourceText? source = if (found.length == 0 || said.contains(path)) null else sourceOf(path);
                 if (source == null) {
                     continue;
                 }
+                said.add(path);
                 List<String> related = [];
                 for (d in found) {
                     related.add(this.relatedJson(ProjectHit(path, source, d.span), d.message));
                 }
-                Diagnostic said = Diagnostic(found[0].code, "${getFileName(path)}:${found[0].position.line}: ${found[0].message}" +
+                Diagnostic shown = Diagnostic(found[0].code, "${getFileName(path)}:${found[0].position.line}: ${found[0].message}" +
                     (if (found.length == 1) "" else " And ${found.length - 1} more in that file."), doc.path, one.named.writtenSpan, found[0].position);
-                said.severity = found[0].severity;
-                items.add(diagnosticJson(said, doc.source, if (this.showsRelated) related else List<String>()));
+                shown.severity = found[0].severity;
+                items.add(diagnosticJson(shown, doc.source, if (this.showsRelated) related else List<String>()));
             }
         }
         this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(items))]));
@@ -1120,7 +1146,7 @@ export class LspServer {
         name = name.substring(0, name.indexOf("`"));
         for (module in modulesSeenBy(file, this.workspace)) {
             MemberItem? item = offeredBy(module, name);
-            for (place in if (item == null || item.refused == null) List<ProjectHit>() else placesOfItem(item)) {
+            for (place in if (item == null || item.refused == null) List<ProjectHit>() else placesOfItem(item, this.workspace)) {
                 related.add(this.relatedJson(place, "`${name}` is declared here."));
             }
         }

@@ -43,6 +43,9 @@ export class ForeignUnit {
     var sourceIndex: Int;
     /// The text parsed, once: a program checked again with the same unit does not parse it again.
     var tree: SyntaxTree? = null;
+    /// Which of its statements declares each name, and those that each one needs (Compilation/ForeignUse.flet).
+    var statementOf: Map<String, Int> = {};
+    var needsOf: Map<Int, List<Int>> = {};
 
     init(module: ForeignModule, prefix: String) {
         this.module = module;

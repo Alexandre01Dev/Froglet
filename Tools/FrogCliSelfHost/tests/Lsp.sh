@@ -11,6 +11,9 @@
 # - hover, definition, typeDefinition, references, documentSymbol, foldingRange, semanticTokens/full, completion
 #   (names, members after a dot), signatureHelp, prepareRename and rename (and the names it refuses), codeAction
 #   (frog fix's certain repair, an import of a name another file exports);
+# - names of other files, Froglet's, C's and Rust's: hover, signatures, places, completion, rename, their errors; what an
+#   edit, a save, a file made or removed does to the programs that name it; the time a header of 10,000 lines takes; that
+#   no process is started;
 # - froglet/introspect/document, froglet/introspect/analysis, froglet/contractAccess;
 # - messages over 16 KiB both ways (a large file opened, its semantic tokens), positions in UTF-16 after an emoji,
 #   and that no file is written.

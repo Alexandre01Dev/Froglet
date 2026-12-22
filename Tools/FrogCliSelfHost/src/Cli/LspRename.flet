@@ -6,9 +6,8 @@ import Host.FileSystem.{getFileName};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageNamed};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Cli.LspSymbols.{Declaration, ModuleUse};
-import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace};
-import Cli.LspModules.{NamedModule};
-import Cli.LspNames.{NameTarget, usesOf, targetOf};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace};
+import Cli.LspNames.{NameTarget, usesOf};
 import Cli.LspTypes.{MemberItem};
 
 /// A place, and what is written there instead.

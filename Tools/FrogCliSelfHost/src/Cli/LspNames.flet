@@ -8,8 +8,7 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, CallExpressionSyntax, RecordWithExpressionSyntax};
-import Host.Files.{readAllText, readTextAlone, FileText};
-import Host.FileSystem.{fileExists, getFileName, getFullPath, lastIndexOf};
+import Host.FileSystem.{getFileName};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed};
 import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
@@ -17,9 +16,9 @@ import Foreign.ForeignNames.{bareName};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Html.HtmlModule.{HtmlPageMember};
 import Cli.LspForeign.{wordIn};
-import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, declarationFor, declarationText, identifierAt, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
-import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, baseTypeName, builtInTypes, declaredHover, hoverJson, isTypeKind};
-import Cli.LspModules.{NamedModule, moduleNamed};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind};
+import Cli.LspModules.{modulesNamedBy};
 import Cli.LspTypes.{MemberItem, broughtName, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
 
 export class NameTarget {
@@ -47,26 +46,27 @@ export class NameTarget {
 
 /// What the name at `offset` is, or null when there is no name there.
 export fun targetAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): NameTarget? {
-    for (named in file.uses) {
-        if (containsOffset(named.writtenSpan, offset)) {
-            NameTarget target = NameTarget(named.written, named.writtenSpan);
-            target.module = moduleNamed(file, named, workspace);
+    for (one in modulesNamedBy(file, workspace)) {
+        if (containsOffset(one.named.writtenSpan, offset)) {
+            NameTarget target = NameTarget(one.named.written, one.named.writtenSpan);
+            target.module = one;
             return target;
         }
     }
-    SyntaxToken? token = identifierAt(file.tree.root, offset);
+    // Between two names there is nothing to look for in the tree.
+    Bool isName = (offset < file.text.length && isPartOfName(file.text.substring(offset, 1))) || (offset > 0 && isPartOfName(file.text.substring(offset - 1, 1)));
+    SyntaxToken? token = if (isName) identifierAt(file.tree.root, offset) else null;
     return if (token == null) null else targetOf(file, token.text, token.span(), workspace);
 }
 
 /// What `name`, written at `span` in `file`, is.
 export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: LspWorkspace): NameTarget {
     NameTarget target = NameTarget(name, span);
-    for (named in file.uses) {
-        if (!containsOffset(named.span, span.start)) {
+    for (behind in modulesNamedBy(file, workspace)) {
+        if (!containsOffset(behind.named.span, span.start)) {
             continue;
         }
-        NamedModule behind = moduleNamed(file, named, workspace);
-        for (asked in named.names) {
+        for (asked in behind.named.names) {
             if (asked.span().start == span.start) {
                 target.item = askedOf(behind, name, workspace);
                 return target;
@@ -80,7 +80,7 @@ export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: L
         target.isUnknownMember = target.item == null;
         return target;
     }
-    NamedArgumentSyntax? argument = argumentNamed(file, span.start);
+    NamedArgumentSyntax? argument = if (isBeforeColon(file.text, span.end())) argumentNamed(file, span.start) else null;
     if (argument != null) {
         target.item = parameterItem(file, argument, workspace);
         target.isUnknownMember = target.item == null;
@@ -114,7 +114,7 @@ fun memberOfExpression(file: ParsedFile, nameStart: Int, name: String, workspace
             if (access.nameToken.span().start == nameStart) {
                 String? type = typeOfExpression(access.receiver, file, nameStart, workspace);
                 if (type != null) {
-                    for (item in membersOfType(file, type, workspace, false, file)) {
+                    for (item in membersOfType(file, type, workspace, false, file, name)) {
                         if (item.name == name) {
                             return item;
                         }
@@ -124,6 +124,10 @@ fun memberOfExpression(file: ParsedFile, nameStart: Int, name: String, workspace
         }
     }
     return null;
+}
+
+fun isBeforeColon(text: String, at: Int): Bool {
+    return at < text.length && text.substring(at, if (text.length - at < 40) text.length - at else 40).trim().startsWith(":");
 }
 
 /// The argument whose name (`dt` in `step(dt: 0.5)`) starts at `start`.
@@ -154,7 +158,7 @@ fun parameterItem(file: ParsedFile, argument: NamedArgumentSyntax, workspace: Ls
         }
     }
     if (copied != null) {
-        for (item in membersOfType(file, copied, workspace, false, file)) {
+        for (item in membersOfType(file, copied, workspace, false, file, name)) {
             if (item.name == name) {
                 return item;
             }
@@ -214,7 +218,7 @@ export fun hoverAnswer(file: ParsedFile, offset: Int, workspace: LspWorkspace): 
     }
     MemberItem? item = target.item;
     if (item != null) {
-        return hoverJson(itemSignature(item, workspace), itemDocumentation(item), file.source, target.span);
+        return hoverJson(itemSignature(item, workspace), itemDocumentation(item, workspace), file.source, target.span);
     }
     if (target.isUnknownMember) {
         return null;
@@ -237,7 +241,7 @@ export fun itemSignature(item: MemberItem, workspace: LspWorkspace): String {
 }
 
 /// Its comment, then what its own language writes and where, for a name of another language; its file, for a Froglet one.
-export fun itemDocumentation(item: MemberItem): String? {
+export fun itemDocumentation(item: MemberItem, workspace: LspWorkspace): String? {
     List<String> parts = [];
     String? written = documentationOf(item);
     if (written != null) {
@@ -248,7 +252,7 @@ export fun itemDocumentation(item: MemberItem): String? {
     if (unit != null) {
         ForeignPlace? place = placeOfItem(item);
         if (place != null) {
-            String declaration = writtenAt(place);
+            String declaration = writtenAt(place, workspace);
             if (declaration != "") {
                 parts.add("```${unit.module.language}\n${declaration}\n```");
             }
@@ -262,21 +266,21 @@ export fun itemDocumentation(item: MemberItem): String? {
 }
 
 /// The declaration at a place as its file writes it: the line, and those it goes on over while a parenthesis is open.
-fun writtenAt(place: ForeignPlace): String {
-    String? text = readTextAlone(place.file);
-    if (text == null) {
+fun writtenAt(place: ForeignPlace, workspace: LspWorkspace): String {
+    SourceText? source = workspace.sourceOf(place.file);
+    if (source == null) {
         return "";
     }
-    List<String> lines = splitOn(text, "\n");
     List<String> shown = [];
     var depth = 0;
-    for (k in place.line - 1..lines.length) {
-        String line = lines[k].trim();
+    Int first = clamp(place.line - 1, 0, source.lineCount() - 1);
+    for (k in first..source.lineCount()) {
+        String line = source.getText(TextSpan.fromBounds(source.getLineStart(k), source.getLineEnd(k))).trim();
         if (shown.length > 11) {
             shown.add("...");
             break;
         }
-        shown.add(if (k == place.line - 1) line else "    " + line);
+        shown.add(if (k == first) line else "    " + line);
         for (open in ["(", "["]) {
             depth += splitOn(line, open).length - 1;
         }
@@ -319,12 +323,6 @@ fun moduleHover(file: ParsedFile, behind: NamedModule, target: NameTarget): Stri
 }
 
 // ---- places ----
-
-/// The text of a file as a SourceText: the editor's when it is open.
-fun sourceOfFile(path: String): SourceText? {
-    FileText? loaded = readAllText(path);
-    return if (loaded == null) null else SourceText.fromCodes(loaded.text, loaded.codes, path);
-}
 
 /// Where the file of another language writes an item.
 fun placeOfItem(item: MemberItem): ForeignPlace? {
@@ -395,12 +393,12 @@ fun isPartOfName(c: String): Bool {
 
 /// Where an item is declared: in its Froglet file, in the file of another language it is read from, in the page. Nothing for
 /// the library's.
-export fun placesOfItem(item: MemberItem): List<ProjectHit> {
+export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<ProjectHit> {
     List<ProjectHit> hits = [];
     HtmlPageMember? page = item.page;
     ParsedFile? holder = item.file;
     if (page != null || holder == null) {
-        SourceText? source = if (page == null) null else sourceOfFile(item.pagePath ?? "");
+        SourceText? source = if (page == null) null else workspace.sourceOf(item.pagePath ?? "");
         if (page != null && source != null) {
             hits.add(ProjectHit(source.filePath, source, page.span));
         }
@@ -415,7 +413,7 @@ export fun placesOfItem(item: MemberItem): List<ProjectHit> {
         return hits;
     }
     ForeignPlace? place = placeOfItem(item);
-    SourceText? source = sourceOfFile(if (place == null) origin else place.file);
+    SourceText? source = workspace.sourceOf(if (place == null) origin else place.file);
     if (source == null) {
         return hits;
     }
@@ -429,11 +427,11 @@ export fun placesOfItem(item: MemberItem): List<ProjectHit> {
 }
 
 /// The file a module is, at its start.
-fun placesOfModule(behind: NamedModule): List<ProjectHit> {
+fun placesOfModule(behind: NamedModule, workspace: LspWorkspace): List<ProjectHit> {
     List<ProjectHit> hits = [];
     ParsedFile? module = behind.module;
     String path = if (module == null) "" else module.generatedFrom ?? module.path;
-    SourceText? source = if (path == "" || path.startsWith("<")) null else sourceOfFile(path);
+    SourceText? source = if (path == "" || path.startsWith("<")) null else workspace.sourceOf(path);
     if (source != null) {
         hits.add(ProjectHit(path, source, TextSpan(0, 0)));
     }
@@ -454,10 +452,10 @@ export fun definitionsAt(file: ParsedFile, offset: Int, files: List<String>, wor
     }
     NamedModule? module = target.module;
     if (module != null) {
-        return placesOfModule(module);
+        return placesOfModule(module, workspace);
     }
     MemberItem? item = target.item;
-    return if (item != null) placesOfItem(item) else guessedDeclarations(file, target, files, workspace);
+    return if (item != null) placesOfItem(item, workspace) else guessedDeclarations(file, target, files, workspace);
 }
 
 /// Where a name that cannot be told may be declared: the members of that name when it follows a dot, else what the other
@@ -495,11 +493,11 @@ export fun typeDefinitionsAt(file: ParsedFile, offset: Int, workspace: LspWorksp
     }
     ParsedFile holder = target.item?.file ?? file;
     if (isTypeKind(d.kind)) {
-        return placesOfItem(declarationItem(d, holder));
+        return placesOfItem(declarationItem(d, holder), workspace);
     }
     String? type = if (isValueKind(d.kind)) detailOf(d, holder, workspace) else d.valueType;
     MemberItem? found = if (type == null) null else typeDeclaration(holder, type, workspace) ?? typeDeclaration(file, type, workspace);
-    return if (found == null) none else placesOfItem(found);
+    return if (found == null) none else placesOfItem(found, workspace);
 }
 
 // ---- references ----
@@ -509,7 +507,7 @@ fun identityOf(target: NameTarget, file: ParsedFile): String {
     Declaration? d = target.declared();
     if (d != null) {
         ParsedFile holder = target.item?.file ?? file;
-        return "${holder.generatedFrom ?? holder.path}:${d.nameSpan.start}";
+        return "${holder.generatedFrom ?? holder.path}:${overloadsOf(d, holder.declarations)[0].nameSpan.start}";
     }
     NamedModule? module = target.module;
     if (module != null) {
@@ -558,7 +556,7 @@ export fun usesOf(file: ParsedFile, target: NameTarget, files: List<String>, wor
     }
     MemberItem? item = target.item;
     if (item != null && item.file?.generatedFrom != null) {
-        for (hit in placesOfItem(item)) {
+        for (hit in placesOfItem(item, workspace)) {
             hits.add(hit);
         }
     }

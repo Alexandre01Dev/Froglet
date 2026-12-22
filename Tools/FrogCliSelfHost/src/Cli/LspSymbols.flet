@@ -36,6 +36,8 @@ export class Declaration {
     /// What a variable starts as, or, `isElement`, what a loop goes through to give it.
     var value: ExpressionSyntax? = null;
     var isElement = false;
+    /// A constant's literal.
+    var literal: String? = null;
     /// The library an extern is of, and the symbol it has there when it is written.
     var library: String? = null;
     var symbol: String? = null;
@@ -105,22 +107,76 @@ fun inScopeInto(declarations: List<Declaration>, offset: Int, found: List<Declar
     }
 }
 
-/// The declaration a use of `name` at `offset` reaches: a binding of part of the code wins, else the outermost.
+/// The declaration a use of `name` at `offset` reaches, or the one whose name is there: the innermost in scope, a binding of
+/// part of the code before the names around it. Of two of the same scope (two blocks, each with its `var t`), the one
+/// written last before the use; of functions of one name, the first. A member of a type is not reached by its name alone.
 export fun declarationFor(declarations: List<Declaration>, name: String, offset: Int): Declaration? {
-    Declaration? first = null;
-    Declaration? lastBinding = null;
-    for (d in inScopeAt(declarations, offset)) {
-        if (d.name != name) {
+    Declaration? here = null;
+    Declaration? bound = null;
+    Declaration? inside = null;
+    for (d in declarations) {
+        if (d.hasVisibleWithin && !containsOffset(d.visibleWithin, offset)) {
             continue;
         }
-        if (first == null) {
-            first = d;
+        if (d.name == name) {
+            if (containsOffset(d.nameSpan, offset)) {
+                return d;
+            }
+            if (d.hasVisibleWithin) {
+                bound = d;
+            } else if (here == null || (d.nameSpan.start <= offset && !(isFunctionKind(d.kind) && isFunctionKind(here.kind)))) {
+                here = d;
+            }
         }
-        if (d.hasVisibleWithin) {
-            lastBinding = d;
+        if (!containsOffset(d.fullSpan, offset)) {
+            continue;
+        }
+        for (s in d.scoped) {
+            if (s.name == name) {
+                inside = s;
+            }
+        }
+        Bool isType = d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Struct || d.kind == DeclarationKind.Interface ||
+            d.kind == DeclarationKind.Record || d.kind == DeclarationKind.Enum;
+        Declaration? deeper = if (isType) memberFor(d.children, name, offset) else declarationFor(d.children, name, offset);
+        inside = deeper ?? inside;
+    }
+    return inside ?? bound ?? here;
+}
+
+/// In a type's members: the one whose name is at `offset`, or what is in scope inside the one around it.
+fun memberFor(members: List<Declaration>, name: String, offset: Int): Declaration? {
+    for (member in members) {
+        if (containsOffset(member.fullSpan, offset)) {
+            List<Declaration> one = [member];
+            Declaration? found = declarationFor(one, name, offset);
+            return if (found == member && !containsOffset(member.nameSpan, offset)) null else found;
         }
     }
-    return lastBinding ?? first;
+    return null;
+}
+
+export fun isFunctionKind(kind: DeclarationKind): Bool {
+    return kind == DeclarationKind.Function || kind == DeclarationKind.Method;
+}
+
+/// The functions of one name that `d` is one of, `d` alone when it is no function: those of the same type, or of the file.
+export fun overloadsOf(d: Declaration, declarations: List<Declaration>): List<Declaration> {
+    List<Declaration> found = [];
+    if (isFunctionKind(d.kind) && declarations.contains(d)) {
+        for (other in declarations) {
+            if (other.name == d.name && isFunctionKind(other.kind)) {
+                found.add(other);
+            }
+        }
+        return found;
+    }
+    for (owner in declarations) {
+        if (owner.children.contains(d) && isFunctionKind(d.kind)) {
+            return overloadsOf(d, owner.children);
+        }
+    }
+    return [d];
 }
 
 fun exported(d: Declaration): Declaration {
@@ -128,9 +184,9 @@ fun exported(d: Declaration): Declaration {
     return d;
 }
 
-/// The declaration as one line of Froglet: `fun total(a: Int, b: Int = 0): Int`, `const LIMIT: Int`.
+/// The declaration as one line of Froglet: `fun total(a: Int, b: Int = 0): Int`, `const LIMIT: Int = 12`.
 export fun declarationText(d: Declaration, detail: String?): String {
-    String text = kindWord(d.kind) + " " + d.name + (if (detail == null) "" else formatDetail(d.kind, detail));
+    String text = kindWord(d.kind) + " " + d.name + (if (detail == null) "" else formatDetail(d.kind, detail)) + (if (d.literal == null) "" else " = ${d.literal ?? ""}");
     String? library = d.library;
     if (library == null || library == foreignLibrary || d.kind == DeclarationKind.Class) {
         return text;
@@ -343,12 +399,15 @@ fun loopBindings(node: SyntaxNode): List<Declaration> {
             Declaration d = Declaration(loop.identifier.text, DeclarationKind.Variable, loop.identifier.span(), loop.span(), null, none);
             d.value = if (loop.additionalIdentifiers.length == 0) loop.collection else null;
             d.isElement = true;
+            d.hasVisibleWithin = true;
             found.add(d);
         }
         for (extra in loop.additionalIdentifiers) {
             if (extra.text.length > 0) {
                 List<Declaration> none = [];
-                found.add(Declaration(extra.text, DeclarationKind.Variable, extra.span(), loop.span(), null, none));
+                Declaration d = Declaration(extra.text, DeclarationKind.Variable, extra.span(), loop.span(), null, none);
+                d.hasVisibleWithin = true;
+                found.add(d);
             }
         }
     }
@@ -495,7 +554,9 @@ fun describe(node: SyntaxNode): Declaration? {
         Bool isConst = keyword != null && (keyword as SyntaxToken).kind == SyntaxKind.ConstKeyword;
         String? detail = if (variable.type != null) typeText(variable.type) else castTypeOf(variable.initializer);
         Declaration d = Declaration(variable.identifier.text, if (isConst) DeclarationKind.Constant else DeclarationKind.Variable, variable.identifier.span(), variable.span(), detail, none);
-        d.value = variable.initializer;
+        ExpressionSyntax? initializer = variable.initializer;
+        d.value = initializer;
+        d.literal = if (isConst && (initializer is LiteralExpressionSyntax || initializer is UnaryExpressionSyntax)) defaultText(initializer as ExpressionSyntax) else null;
         return d;
     }
     if (node is ExternHandleDeclarationSyntax handle) {
@@ -745,7 +806,12 @@ export fun nameTokenOf(node: SyntaxNode): SyntaxToken? {
 
 /// The name under `offset`: a use or a declaration (SyntaxNavigator.IdentifierAt).
 export fun identifierAt(root: SyntaxNode, offset: Int): SyntaxToken? {
-    for (node in root.descendantsAndSelf()) {
+    // The nodes around the offset hold it but for a few, whose span leaves out a name of theirs: then all are looked at.
+    return nameAmong(pathTo(root, offset), offset) ?? nameAmong(root.descendantsAndSelf(), offset);
+}
+
+fun nameAmong(nodes: List<SyntaxNode>, offset: Int): SyntaxToken? {
+    for (node in nodes) {
         SyntaxToken? token = nameTokenOf(node);
         if (token != null) {
             if (token.text.length > 0 && containsOffset(token.span(), offset)) {
@@ -840,8 +906,8 @@ export class ClassifiedToken {
 }
 
 /// The tokens of a document, classified: keywords, strings, numbers and operators from the lexer, names from the
-/// declarations (a name used takes the kind of the declaration of that name).
-export fun classifyTokens(source: SourceText, tree: SyntaxTree): List<ClassifiedToken> {
+/// declarations (a name used takes the kind of the declaration of that name). `brought`: the names that imports bring.
+export fun classifyTokens(source: SourceText, tree: SyntaxTree, brought: Map<String, DeclarationKind>): List<ClassifiedToken> {
     Map<Int, Int> roleType = {};
     Map<Int, Bool> roleDeclares = {};
     Map<String, Int> byName = {};
@@ -851,6 +917,11 @@ export fun classifyTokens(source: SourceText, tree: SyntaxTree): List<Classified
         roleDeclares[d.nameSpan.start] = true;
         if (d.name.length > 0 && !byName.containsKey(d.name)) {
             byName[d.name] = declaredType;
+        }
+    }
+    for (name in brought) {
+        if (!byName.containsKey(name)) {
+            byName[name] = typeIndexOf(brought[name]);
         }
     }
     for (node in tree.root.descendantsAndSelf()) {

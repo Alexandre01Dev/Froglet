@@ -29,9 +29,9 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, BlockStatementSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, InterpolatedStringExpressionSyntax, MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, TypePatternSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, TypeReferenceSyntax, CastExpressionSyntax, ParenthesizedExpressionSyntax};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletNarrowingAnalysis, FletNarrowingFact, FletLostNarrowing};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
-import Cli.LspSymbols.{ModuleUse, moduleUsesOf, declarationText, documentationAt, isValueKind, Declaration, DeclarationKind, declarationsOf, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt, spansNamed, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
-import Cli.LspDocuments.{rangeJson, positionJson};
-import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspSymbols.{ModuleUse, moduleUsesOf, declarationText, documentationAt, isValueKind, Declaration, DeclarationKind, declarationsOf, flatten, declarationFor, containsOffset, pathTo, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
+import Cli.LspDocuments.{rangeJson};
+import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, lspQuote};
 
 /// A file parsed for navigation: its text and its declarations.
 export class ParsedFile {
@@ -56,15 +56,37 @@ export class ParsedFile {
         this.uses = moduleUsesOf(this.tree.root);
     }
 
-    /// The names it offers to a file that imports it. All those of a page or a style sheet, which export nothing.
+    var offeredOnce: List<Declaration>? = null;
+
+    /// The names it offers to a file that imports it: those it exports; all those of a page or a style sheet, whose modules
+    /// export nothing.
     fun offered(): List<Declaration> {
+        List<Declaration>? known = this.offeredOnce;
+        if (known != null) {
+            return known;
+        }
         List<Declaration> names = [];
         for (d in this.declarations) {
-            if (d.isExported || (this.generatedFrom != null && this.foreign == null)) {
+            if (d.isExported) {
                 names.add(d);
             }
         }
+        if (names.length == 0 && this.generatedFrom != null && this.foreign == null) {
+            names = this.declarations;
+        }
+        this.offeredOnce = names;
         return names;
+    }
+}
+
+/// An import or an include, and what it names: a module read as Froglet source, or a module the host implements.
+export class NamedModule {
+    var named: ModuleUse;
+    var module: ParsedFile? = null;
+    var library: String? = null;
+
+    init(named: ModuleUse) {
+        this.named = named;
     }
 }
 
@@ -136,6 +158,31 @@ export class LspWorkspace {
     var machine: CPlatform? = null;
     /// The file each module name was found to be, "" for none, until files may have changed (Cli/LspModules.moduleFile).
     var moduleFiles: Map<String, String> = {};
+    /// What the imports of each file name, for the time of one request: every module is looked at once (startTurn).
+    var namedBy: Map<String, List<NamedModule>> = {};
+    var sources: Map<String, SourceText> = {};
+
+    /// A request, or a check, starts: files may have changed since the last one.
+    fun startTurn() {
+        if (this.namedBy.length > 0) {
+            this.namedBy = Map<String, List<NamedModule>>();
+        }
+    }
+
+    /// The text of a file, the editor's when it is open; the same object while it does not change.
+    fun sourceOf(path: String): SourceText? {
+        String? text = readTextAlone(path);
+        if (text == null) {
+            return null;
+        }
+        SourceText? known = this.sources.get(path);
+        if (known != null && known.toString() == text) {
+            return known;
+        }
+        SourceText source = SourceText.fromCodes(text, codeUnitsOf(text), path);
+        this.sources[path] = source;
+        return source;
+    }
 
     /// The module the file at `path` (a full path) is: a .flet or .fletx file itself, any other file as the Froglet module
     /// the compiler generates for it (Html/, Css/, Moss/, Dew/, Foreign/). Made again only when something its reading
@@ -505,7 +552,7 @@ export fun baseTypeName(typeText: String): String {
 
 /// The types every program knows (the C# server's FrogletBuiltInTypes).
 export fun builtInTypes(): List<String> {
-    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
+    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "CLong", "CULong", "Float32", "Float64"];
 }
 
 export fun hoverJson(signature: String, documentation: String?, source: SourceText, span: TextSpan): String {
@@ -749,11 +796,11 @@ export fun semanticTokensLegendJson(): String {
 
 /// textDocument/semanticTokens/full: the classified tokens, relative to each other as the protocol encodes them; a
 /// token over a line break is left out (the protocol cannot say it).
-export fun semanticTokensJson(file: ParsedFile): String {
+export fun semanticTokensJson(file: ParsedFile, brought: Map<String, DeclarationKind>): String {
     List<String> data = [];
     var lastLine = 0;
     var lastStart = 0;
-    for (token in classifyTokens(file.source, file.tree)) {
+    for (token in classifyTokens(file.source, file.tree, brought)) {
         // A .fletx file's markup is lexed into tokens of glue code that lie outside the file's text, or before a
         // token already given: they have no place in the file and are left out.
         if (token.span.start < 0 || token.span.end() > file.source.length()) {

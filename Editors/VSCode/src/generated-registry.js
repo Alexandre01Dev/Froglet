@@ -51,6 +51,19 @@ module.exports = {
       "language": "moss"
     }
   ],
+  "namedFiles": [
+    ".c",
+    ".cs",
+    ".css",
+    ".dew",
+    ".h",
+    ".htm",
+    ".html",
+    ".java",
+    ".moss",
+    ".py",
+    ".rs"
+  ],
   "tokenTypes": [
     {
       "id": "styleName",

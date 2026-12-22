@@ -50,8 +50,16 @@ export class KeptForeignUnits extends ForeignUnitSource {
         }
         List<Observation> observed = [];
         KeptUnit now = KeptUnit(null, observed);
-        observeInto(observed, fun() { now.unit = read(); });
         ForeignUnit? earlier = before?.unit;
+        try {
+            observeInto(observed, fun() { now.unit = read(); });
+        } catch (error: Error) {
+            // A reader that fails on a text it did not expect does not take the server with it.
+            if (earlier == null) {
+                throw error;
+            }
+            now.unit = earlier;
+        }
         ForeignUnit? fresh = now.unit;
         if (earlier != null && fresh != null && anyUnsaved(fresh) && isUnfinished(earlier.module, fresh.module, readTextAlone(path) ?? "")) {
             earlier.module.problems = fresh.module.problems;

@@ -20,6 +20,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
+import Compilation.ForeignUse.{keepUsedForeign};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
@@ -287,6 +288,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     if (!graph.isSuccess()) {
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
         return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
+    }
+    if (host.foreignUnits != null) {
+        keepUsedForeign(graph.graph as SourceModuleGraph);
     }
     FletProjectManifest? manifest = settings.manifest;
     FletEdition edition = if (manifest == null) FletEdition.Gradual else manifest.edition;

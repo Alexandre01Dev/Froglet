@@ -6,7 +6,7 @@ import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource, CompiledSource};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.AnalysisSession.{machinePlatform};
 import Cli.ForeignTools.{claimForeignFiles};
@@ -14,7 +14,7 @@ import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Cli.LspDocuments.{rangeJson, visibleSpan};
-import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField, lspQuote};
+import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField};
 
 /// The host `frog check` compiles with (Commands.loadHost without --surface): the standard surface, and the .moss,
 /// .html and .css files claimed.
@@ -42,6 +42,8 @@ export class LspAnalysis {
     var files: List<String> = [];
     var byFile: Map<String, List<Diagnostic>> = {};
     var millis: Int = 0;
+    /// How long each phase of the compile took, for --verbose.
+    var phases: List<String> = [];
     var compiled: Bool = false;
 
     fun add(d: Diagnostic) {
@@ -72,6 +74,7 @@ export fun analyzeFile(path: String, text: FileText, host: FletHost): LspAnalysi
         analysis.add(d);
     }
     analysis.compiled = compiled.module != null;
+    analysis.phases = lastPhaseTimes();
     analysis.millis = millisSince(start);
     return analysis;
 }

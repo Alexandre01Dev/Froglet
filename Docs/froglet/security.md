@@ -24,6 +24,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | Tool | Reads | Writes | Runs the folder's code | Starts processes | Loads assemblies or native libraries | Network |
 |---|---|---|---|---|---|---|
 | Language server (`froglet-lsp`) | `.flet`, `.fleti`, `project.pad`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
+| Language server of the frog written in Froglet (`frog lsp`) | `.flet`, `.fletx`, `project.pad`, `frog.lock`, `.frog/packages`; the pages, style sheets, shaders and files of C, Rust and other languages that a program names, with the headers they include, those of the machine's libraries among them | nothing | no | no | no | no |
 | Compiler (`FletCompilation`, the project system) | the same | no | no | no | no | no |
 | MCP server (`frog mcp`): `frog_check`, `frog_explain`, `frog_definition`, `frog_references`, `frog_hover` | the same | no | no | no | no | no |
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |
@@ -53,6 +54,11 @@ symbolic link on the way: a cloned repository whose `obj` points elsewhere gets 
 The server moves its own working directory to the folder it is installed in as soon as it starts, so a folder it
 analyses is never its current directory (on Windows, a process's current directory is one of the places native
 libraries are searched).
+
+`frog lsp` holds to the same rule and writes nothing at all. A header or a Rust file that a program names is read as text, by
+readers written in Froglet (`Tools/FletSelfHost/Foreign`): no compiler, no `pkg-config`, no `cargo` is started, no build script
+runs, and no library is loaded. What only a build could tell is not shown. The compilers of those languages run when you ask for
+`frog build`, `frog run` or `frog test`.
 
 ### What `project.pad` can point to
 
@@ -225,6 +231,7 @@ construct. The amendment to `FROGLET_PLUGIN_HANDOFFS/04-json-language-modding.md
 | `Tests/Froglet.Mcp.Tests/HostileProjectTests.cs` | The MCP tools on the same folder: the reading tools load nothing from it; `frog_test` refuses its native libraries (`FLET1850`); with `AllowNativeLibraries` the same call loads the planted library (the positive control); the tool list tells the truth about it. |
 | `Tests/Froglet.Tests/PackageLimitsTests.cs` | One test per limit and per rule (`FLET1740`–`FLET1746`, `FLET1706` paths including symbolic links), limits accepted exactly at their value, the budget against exponential expression and statement expansions, the parser against nested empty repeats and 50 000 nested constructs, and seeded random inputs: 3 000 mutated documents over the reader and 250 random packages and sources over lowering. Every test runs under a timeout. |
 | `Tests/Froglet.Tests/FrogDiagnosticCatalogTests.cs` | `frog explain` has an entry for every new code, and each failing example really reports its code while each fixed one compiles and runs. |
+| `Tools/FrogCliSelfHost/tests/Lsp.sh` | `frog lsp`, on a program that names C, Rust and Froglet files, starts no process and writes no file. |
 | `Editors/VSCode/test/froglet-lsp-resolve.test.js`, `froglet-debug-resolve.test.js`, `froglet-workspace-trust.test.js` | Folder-chosen programs are skipped when untrusted and marked when trusted; `package.json` restricts every setting that names a program; only the two known places start processes, behind their checks. |
 | `Editors/PondEmbed/protocol-v1/*.json`, `Editors/VSCode/test/pond-*.test.js`, `Editors/JetBrains/src/test/java/com/frogengine/froglet/pond/` | Both editors accept and refuse the page's messages for the same reasons (paths out of the project, drive letters, `..`, streams, oversized or malformed messages, unknown types); `open` never leaves the project or the workspace, links included; pond starts from home with the agreed arguments, a batch file is refused, and pond stops when its stdin closes. |
 | `Editors/Neovim/test/trust.lua` | A planted build is not started without the user's opt-in; the current folder is never searched; the server starts from home. |

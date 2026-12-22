@@ -57,6 +57,11 @@ nvim --headless --clean -l Editors/Neovim/test/moss.lua
 nvim --headless --clean -l Editors/Neovim/test/languages.lua
 ```
 
+With `frog lsp`, the plugin also sends the server the open files of other languages that a program can name (`physics.h`,
+`words.rs`, `page.html`: `named_files` in `lua/froglet/registry.lua`), under the project's root. An edit of a header then shows at
+once in the programs that import it, saved or not. Those buffers keep their filetype and their own servers. For files changed
+outside Neovim the server asks to watch them; Neovim does not watch files on Linux by default.
+
 ## 1. Build the server
 
 From the repository root:

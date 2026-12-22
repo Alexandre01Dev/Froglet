@@ -3,7 +3,7 @@
 // while the line does not parse, then followed name by name through the declarations of the file, the modules it names
 // (Cli/LspModules.flet: another Froglet file, a page, a C header, all as Froglet source) and the host's library.
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, ClassDeclarationSyntax, ExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -11,9 +11,9 @@ import Host.FileSystem.{getFileName, lastIndexOf};
 import Html.HtmlModule.{HtmlModuleResult, HtmlPageMember};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, flatten, declarationFor, pathTo, documentationAt, isValueKind};
-import Cli.LspNavigation.{ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
-import Cli.LspModules.{NamedModule, moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, documentationAt, isValueKind};
+import Cli.LspNavigation.{NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
+import Cli.LspModules.{modulesNamedBy, modulesSeenBy};
 
 /// One name of a receiver chain: called (`f()`), indexed (`xs[0]`) or neither.
 export class ChainStep {
@@ -197,9 +197,9 @@ export fun elementTypeOf(typeText: String): String? {
 
 /// The module that `alias` stands for in `file`, or null.
 export fun moduleBehind(file: ParsedFile, alias: String, workspace: LspWorkspace): NamedModule? {
-    for (named in file.uses) {
-        if (named.alias == alias) {
-            return moduleNamed(file, named, workspace);
+    for (one in modulesNamedBy(file, workspace)) {
+        if (one.named.alias == alias) {
+            return one;
         }
     }
     return null;
@@ -299,13 +299,12 @@ fun indexedReceiver(r: Receiver?, step: ChainStep): Receiver? {
 
 /// The class around `offset`, for `this`.
 fun enclosingClass(file: ParsedFile, offset: Int): String? {
-    String? found = null;
-    for (node in pathTo(file.tree.root, offset)) {
-        if (node is ClassDeclarationSyntax owner) {
-            found = owner.identifier.text;
+    for (d in file.declarations) {
+        if ((d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Struct) && containsOffset(d.fullSpan, offset)) {
+            return d.name;
         }
     }
-    return found;
+    return null;
 }
 
 /// The name `name` of a module: a declaration it offers, or one that Froglet cannot use.
@@ -428,8 +427,8 @@ export fun typeDeclaration(file: ParsedFile, typeName: String, workspace: LspWor
         }
     }
     for (f in files) {
-        for (d in flatten(f.declarations)) {
-            if (isTypeKind(d.kind) && d.name == name) {
+        for (d in f.declarations) {
+            if (d.name == name && isTypeKind(d.kind)) {
                 return declarationItem(d, f);
             }
         }
@@ -477,8 +476,9 @@ export fun documentationOf(item: MemberItem): String? {
 
 /// The members of the type `typeName`: those its declaration in the project lists (with its base class's), then the
 /// library's. `staticOnly` (a type named, not a value): an enum's variants and every member.
-/// library's; `asker`: the file that asks, which sees the private members of its own types only.
-export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile): List<MemberItem> {
+/// library's; `asker`: the file that asks, which sees the private members of its own types only; `only`: the one name wanted,
+/// "" for all.
+export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile, only: String = ""): List<MemberItem> {
     List<MemberItem> items = [];
     List<String> seen = [];
     var current: String? = typeName;
@@ -497,7 +497,7 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
             Declaration d = found.declaration as Declaration;
             ParsedFile holder = found.file as ParsedFile;
             for (child in d.children) {
-                if (child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != asker)) {
+                if ((only == "" || child.name == only) && child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != asker)) {
                     items.add(declarationItem(child, holder));
                 }
             }
@@ -510,7 +510,9 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
         List<LibraryEntry>? library = workspace.membersByType.get(name);
         if (library != null) {
             for (entry in library as List<LibraryEntry>) {
-                items.add(libraryItem(entry, if (entry.isProperty) 10 else 2));
+                if (only == "" || entry.name == only) {
+                    items.add(libraryItem(entry, if (entry.isProperty) 10 else 2));
+                }
             }
         }
     }
@@ -542,7 +544,7 @@ export fun membersOfModule(module: ParsedFile, workspace: LspWorkspace): List<Me
 }
 
 /// The members a receiver offers after a dot: a module's names, a library module's functions, a type's members.
-export fun membersOfReceiver(file: ParsedFile, r: Receiver, workspace: LspWorkspace): List<MemberItem> {
+export fun membersOfReceiver(file: ParsedFile, r: Receiver, workspace: LspWorkspace, only: String = ""): List<MemberItem> {
     List<MemberItem> items = [];
     ParsedFile? module = r.module;
     if (module != null) {
@@ -556,12 +558,12 @@ export fun membersOfReceiver(file: ParsedFile, r: Receiver, workspace: LspWorksp
         return items;
     }
     String? type = r.typeName;
-    return if (type == null) items else membersOfType(r.holder ?? file, type, workspace, r.isTypeName, file);
+    return if (type == null) items else membersOfType(r.holder ?? file, type, workspace, r.isTypeName, file, only);
 }
 
 /// The member named `name` of a receiver, for the next step of a chain and for hover and definition.
 export fun memberNamed(file: ParsedFile, r: Receiver, name: String, workspace: LspWorkspace): MemberItem? {
-    for (item in membersOfReceiver(file, r, workspace)) {
+    for (item in membersOfReceiver(file, r, workspace, name)) {
         if (item.name == name) {
             return item;
         }

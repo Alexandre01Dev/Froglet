@@ -1,0 +1,159 @@
+// `frog doc physics.h`: what a file of another language offers to Froglet, as a program sees it, and what was left out with
+// the reason. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
+import Cli.ForeignTools.{foreignMachine};
+import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignC};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Host.FileSystem.{fileExists, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// Past this many names, the comments are shown when they are asked for, with --all or a word.
+const shortPage = 40;
+
+export class ForeignPage {
+    var text: String;
+    var code: Int;
+
+    init(text: String, code: Int) {
+        this.text = text;
+        this.code = code;
+    }
+}
+
+/// The page of `query`, `physics.h` or `sqlite3.h open` (the names that hold a word), or null when it names no such file.
+/// `all`: with the comments, however long.
+export fun foreignPage(query: String, all: Bool): ForeignPage? {
+    List<String> words = splitOn(query.trim(), " ");
+    ForeignLanguage? language = foreignLanguageOf(words[0]);
+    if (language == null) {
+        return null;
+    }
+    CPlatform machine = foreignMachine();
+    String? path = if (fileExists(getFullPath(words[0]))) getFullPath(words[0])
+        else if (language.name == foreignC && !isPathRooted(words[0])) foreignHeader(words[0], machine) else null;
+    if (path == null) {
+        return ForeignPage(if (language.name == foreignC) missingHeader(words[0]).replace("beside this file", "in the folder you are in") else "'${words[0]}' is not in the folder you are in.", 1);
+    }
+    String module = getFileNameWithoutExtension(path);
+    ForeignUnit? unit = loadForeignUnit(language.name, path, module, machine, null);
+    if (unit == null) {
+        return ForeignPage("${getFileName(path)} is a ${language.shown} file, which this frog does not call yet.", 1);
+    }
+    List<String> wanted = words[1:];
+    return ForeignPage(pageOf(unit, language, module, path == getFullPath(words[0]), wanted, all), 0);
+}
+
+fun isWanted(name: String, wanted: List<String>): Bool {
+    for (word in wanted) {
+        if (name.toLower().contains(word.toLower())) {
+            return true;
+        }
+    }
+    return wanted.length == 0;
+}
+
+fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBeside: Bool, wanted: List<String>, all: Bool): String {
+    String file = getFileName(unit.module.path);
+    SourceText source = SourceText.from(unit.text.text, "<${file}>");
+    List<Declaration> offered = [];
+    // Two names and a word, for the examples the page gives.
+    List<String> some = [];
+    var word = "";
+    var count = 0;
+    for (d in declarationsOf(SyntaxTree.parse(source).root)) {
+        if (d.isExported) {
+            count += 1;
+            if (isWanted(d.name, wanted)) {
+                offered.add(d);
+            }
+            if (some.length < 2 && d.kind != DeclarationKind.Constant) {
+                some.add(d.name);
+            }
+            if (word == "" && d.kind == DeclarationKind.Method) {
+                word = d.name.substring(lastIndexOf(d.name, "_") + 1).toLower();
+            }
+        }
+    }
+    Bool withComments = all || wanted.length > 0 || count <= shortPage;
+    List<String> lines = ["// ${file}, a ${language.shown} file: ${count} names for Froglet."];
+    lines.add(if (isBeside) "// In a program beside it: import ${module}.{${some.join(", ")}}" else "// In a program: import ${language.name} \"${file}\" as ${module};");
+    if (withComments && unit.module.doc != "") {
+        lines.add("//");
+        for (row in splitOn(unit.module.doc, "\n")) {
+            lines.add("// ${row}");
+        }
+    }
+    for (d in offered) {
+        if (withComments) {
+            lines.add("");
+        }
+        addDeclaration(lines, d, source, withComments);
+    }
+    List<String> left = [];
+    for (skipped in unit.module.skipped) {
+        if (isWanted(skipped.name, wanted)) {
+            ForeignPlace? at = skipped.place;
+            left.add("//   ${skipped.name}${if (at == null) "" else " (${getFileName(at.file)}:${at.line})"}: ${skipped.reason}.");
+        }
+    }
+    if (left.length > 0) {
+        lines.add("");
+        lines.add("// ${if (left.length == 1) "1 name" else "${left.length} names"} that Froglet cannot use:");
+        for (one in left) {
+            lines.add(one);
+        }
+    }
+    for (problem in unit.module.problems) {
+        ForeignPlace? at = problem.place;
+        lines.add("");
+        lines.add("// ${problem.code}${if (at == null) "" else " (${getFileName(at.file)}:${at.line})"}: ${problem.message}");
+    }
+    if (!withComments) {
+        lines.add("");
+        lines.add("// With their comments: frog doc ${file} --all, or those that hold a word: frog doc ${file} ${if (word == "") "open" else word}");
+    }
+    return lines.join("\n");
+}
+
+fun addComment(lines: List<String>, d: Declaration, source: SourceText, indent: String) {
+    for (row in splitOn(documentationAt(source, d.fullSpan.start), "\n")) {
+        if (row != "") {
+            lines.add("${indent}/// ${row}");
+        }
+    }
+}
+
+fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool) {
+    if (withComments) {
+        addComment(lines, d, source, "");
+    }
+    if (d.kind != DeclarationKind.Class && d.kind != DeclarationKind.Enum) {
+        lines.add(declarationText(d, d.detail));
+        return;
+    }
+    lines.add("${declarationText(d, d.detail)} {");
+    for (child in d.children) {
+        if (child.kind == DeclarationKind.EnumMember) {
+            addMember(lines, child, source, withComments, child.name + (child.detail ?? ""));
+        } else if (child.kind == DeclarationKind.Constructor && child.parameters.length > 0) {
+            addMember(lines, child, source, withComments, "init${if (child.name == "init") "" else " " + child.name}${child.detail ?? "()"}");
+        } else if (child.kind != DeclarationKind.Constructor && !child.isPrivate) {
+            addMember(lines, child, source, withComments, declarationText(child, child.detail));
+        }
+    }
+    lines.add("}");
+}
+
+fun addMember(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, text: String) {
+    if (withComments) {
+        addComment(lines, d, source, "    ");
+    }
+    lines.add("    " + text);
+}
