@@ -40,6 +40,10 @@ What a jar cannot hold is refused when it is built, with the function and the li
 call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
 is not in the way.
 
+A module that the project grants no capability for is refused when compiling, as everywhere. What a grant narrows, the folder of
+`capability fs-read "data"` or the variable of `capability env "HOME"`, is not checked when a jar runs; nor is it in a native
+program. Froglet's own virtual machine checks it.
+
 `sin`, `cos`, `tan`, `exp`, `log`, `atan2` and powers that are not whole may differ from a native program in the last digit, which
 each C library rounds its own way. In a jar they give the same digits on every machine.
 
