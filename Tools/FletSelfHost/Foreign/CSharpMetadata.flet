@@ -639,6 +639,30 @@ export class DotnetTypes {
         return names;
     }
 
+    /// The public types that have the last word of `fullName`, whatever their namespace: `System.Text.StringBuilder` for
+    /// `StringBuilder`.
+    fun namedLike(fullName: String): List<String> {
+        List<Int> name = codeUnitsOf(simpleTypeName(fullName));
+        List<String> found = [];
+        for (entry in fs.list(this.folder)) {
+            String file = getFileName(entry);
+            MetadataFile? assembly = if (file.endsWith(".dll")) this.fileNamed(file) else null;
+            if (assembly == null) {
+                continue;
+            }
+            for (row in 1..assembly.counts[2] + 1) {
+                if (assembly.cell(2, row, 0) % 8 == 1 && assembly.isText(assembly.cell(2, row, 1), name)) {
+                    String full = assembly.nameOfType(row * 4);
+                    if (!found.contains(full)) {
+                        found.add(full);
+                    }
+                }
+            }
+        }
+        found.sort();
+        return found;
+    }
+
     /// What the documentation of the assembly `name` says of the members of `type`, which follow it there.
     fun documentsOf(name: String, type: String): String {
         String? known = this.documents.get(type);
