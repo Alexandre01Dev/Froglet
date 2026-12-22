@@ -1,0 +1,60 @@
+// The steps of a program's C files: the shim of each, which includes it, then the project's .c files that go with them.
+import Llvm.Bytecode.Module.{ShimDef};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.BuildCache.{textTag};
+import Cli.ForeignTools.{foreignMachine};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{CInputs, cInputsOf, cSourcesOf};
+import Foreign.ForeignModel.{foreignC};
+import Host.FileSystem.{combine};
+
+/// The step that compiles `text`, which includes `source`. `extra`: more options.
+fun cStep(source: String, text: String, name: String, extra: String, natives: List<String>, linked: Bool, clang: String, folder: String, machine: CPlatform): ForeignStep {
+    String path = combine(folder, name + ".c");
+    String object = combine(folder, name + ".o");
+    CInputs inputs = cInputsOf(source, machine, natives);
+    String options = extra;
+    for (headers in inputs.folders) {
+        // Last, so that no header of the C library is taken from there.
+        options += " -idirafter ${quotedPath(headers)}";
+    }
+    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+    step.inputs = inputs.files;
+    if (linked) {
+        step.links = inputs.libraries;
+    }
+    return step;
+}
+
+export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    List<String> compiled = [];
+    CPlatform? known = null;
+    for (shim in shims) {
+        if (shim.language != foreignC) {
+            continue;
+        }
+        CPlatform machine = known ?? foreignMachine();
+        known = machine;
+        // The functions of an installed library are looked up when the program runs: nothing to link, nothing to compile.
+        Bool installed = false;
+        for (headers in machine.includes) {
+            installed = installed || shim.path.startsWith(headers + "/");
+        }
+        for (packages in machine.packages) {
+            installed = installed || shim.path.startsWith(packages + "/");
+        }
+        steps.add(cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)}", shim.needs, !installed, clang, folder, machine));
+        if (installed) {
+            continue;
+        }
+        for (source in cSourcesOf(shim.path, machine)) {
+            if (!compiled.contains(source)) {
+                compiled.add(source);
+                // Compiled through a file of one line, so that a change of what it includes is seen as one of a shim is.
+                steps.add(cStep(source, "#include \"${source.replace("\\", "/")}\"\n", "c_${textTag(source)}", "", shim.needs, true, clang, folder, machine));
+            }
+        }
+    }
+    return steps;
+}

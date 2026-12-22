@@ -130,9 +130,10 @@ FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
 void flet_leave(FletCall *call, FletValue *back);
 
-/* The function `symbol` of a library of the system, looked for once and kept in `address` (FLET3102, FLET3103). Without a
- * call: NULL when there is none. */
-void *flet_library_function(FletCall *call, void **address, const char *library, const char *symbol);
+/* The function `symbol` of a library of the machine, looked for once and kept in `address` (FLET3102, FLET3103): in `file`,
+ * where it was when the program was built, or NULL, else where the system finds `library`. Without a call: NULL when there is
+ * none. */
+void *flet_library_function(FletCall *call, void **address, const char *library, const char *file, const char *symbol);
 
 #ifdef __cplusplus
 }

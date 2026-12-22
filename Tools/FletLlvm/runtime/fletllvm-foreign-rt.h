@@ -778,7 +778,7 @@ void flet_leave(FletCall *call, FletValue *back) {
 
 /* ── Libraries of the system ── */
 
-void *flet_library_function(FletCall *call, void **address, const char *library, const char *symbol) {
+void *flet_library_function(FletCall *call, void **address, const char *library, const char *file, const char *symbol) {
     void *known = __atomic_load_n(address, __ATOMIC_ACQUIRE);
     if (known != NULL || (call != NULL && flet_failed(call)))
         return known;
@@ -786,11 +786,13 @@ void *flet_library_function(FletCall *call, void **address, const char *library,
     memset(&asked, 0, sizeof asked);
     asked.name = asked.symbol = symbol;
     asked.library = library;
-    if (strchr(library, '/') != NULL || strchr(library, '\\') != NULL)
-        asked.file = library;
     FrogletStatus quiet = FROGLET_OK;
     FrogletStatus *status = call == NULL ? &quiet : FLET_STATUS(call);
-    void *handle = fletllvm_library_of(&asked, status);
+    FletLlvmText tried = { NULL, 0 };
+    void *handle = file == NULL ? NULL : fletllvm_try_library(&tried, NULL, "", file, "");
+    free(tried.text);
+    if (handle == NULL)
+        handle = fletllvm_library_of(&asked, status);
     known = handle == NULL ? NULL : fletllvm_symbol_of(&asked, handle, symbol);
     if (handle != NULL && known == NULL)
         fletllvm_fail_extern(status, "FLET3103", &asked, ": Native library '%s' does not export a symbol named '%s'.", library, symbol);

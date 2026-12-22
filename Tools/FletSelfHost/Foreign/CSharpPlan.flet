@@ -1,0 +1,7 @@
+// How what a C# file offers crosses into Froglet, and the shim that makes it cross.
+import Foreign.ForeignUnit.{ForeignUnit};
+
+/// The unit of the C# file at `path`, the module `name`; null when this frog does not call C# yet.
+export fun loadCSharpUnit(path: String, name: String): ForeignUnit? {
+    return null;
+}

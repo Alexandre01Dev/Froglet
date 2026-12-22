@@ -15359,7 +15359,7 @@ export class BytecodeCompiler {
         FletExternFunction made = FletExternFunction(function.identifier.text, foreignLibrary, function.externSymbolName() ?? "", none,
             result ?? FletExternType(FletExternScalar.Void, false), this.currentModule.source.sourceIndex, this.mapGlueSpan(function.span()), null);
         made.isShim = true;
-        made.givesAny = declared != null && result == null;
+        made.givesAny = declared != null && (result == null || result.isList || result.scalar == FletExternScalar.Pointer);
         return made;
     }
 

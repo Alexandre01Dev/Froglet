@@ -1,0 +1,3 @@
+import c "nowhere.h" as nowhere
+import c "stdio.h" as stdio
+print(nowhere.x());

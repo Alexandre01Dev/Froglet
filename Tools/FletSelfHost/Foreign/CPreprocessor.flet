@@ -7,7 +7,7 @@
 // FILE, time_t. Another header of the system is read in the folders of `CPlatform.includes`.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, readCTokens};
 import Foreign.CReader.{conditionHolds};
-import Host.Files.{readAllText, FileText};
+import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
 
 /// The machine the program is for, as C sees it.
@@ -17,6 +17,9 @@ export class CPlatform {
     var processor: String;
     /// The folders `#include <name.h>` looks in, for the headers this file does not know.
     var includes: List<String> = [];
+    /// The folders that hold one folder per installed package, each with its `include` (Homebrew's opt): looked in last. The
+    /// `include` of a package one of whose headers was read joins `includes`.
+    var packages: List<String> = [];
 
     init(system: String, processor: String) {
         this.system = system;
@@ -27,6 +30,30 @@ export class CPlatform {
     fun shortLong(): Bool {
         return this.system == "windows";
     }
+}
+
+/// The file `#include <name>` finds for `platform`, or null.
+export fun headerIn(name: String, platform: CPlatform): String? {
+    for (folder in platform.includes) {
+        String candidate = combine(folder, name);
+        if (fileExists(candidate)) {
+            return candidate;
+        }
+    }
+    List<String> none = [];
+    for (holder in platform.packages) {
+        List<String> packages = listDir(holder) ?? none;
+        packages.sort();
+        for (package in packages) {
+            String folder = combine(combine(holder, getFileName(package)), "include");
+            String candidate = combine(folder, name);
+            if (fileExists(candidate)) {
+                platform.includes.add(folder);
+                return candidate;
+            }
+        }
+    }
+    return null;
 }
 
 /// The most a file and what it includes may be: more is not read, so that no folder keeps an editor busy.
@@ -240,8 +267,13 @@ export class CPreprocessor {
             this.readOnce(found, true, isImport);
             return;
         }
-        if (!isSystem && !this.out.missing.contains(name)) {
-            this.out.missing.add(name);
+        if (!isSystem) {
+            for (missing in this.out.missing) {
+                if (missing.text == name) {
+                    return;
+                }
+            }
+            this.out.missing.add(CToken(CTokenKind.Text, name, token.file, token.line));
         }
     }
 
@@ -268,13 +300,7 @@ export class CPreprocessor {
     }
 
     fun inFolders(name: String): String? {
-        for (folder in this.platform.includes) {
-            String candidate = combine(folder, name);
-            if (fileExists(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
+        return headerIn(name, this.platform);
     }
 
     /// Whether the condition of an `#if` holds. What only a compiler knows is false.
@@ -529,6 +555,11 @@ fun builtInMacros(platform: CPlatform): List<String> {
         lines.add("__SSE2__ 1");
     }
     return lines;
+}
+
+/// Whether `name` is a header of the C library.
+export fun isStandardHeader(name: String): Bool {
+    return standardHeader(name, CPlatform("linux", "x86_64")) != null;
 }
 
 /// What a header of the C library declares that a signature or a constant can name; null for a header not known here.

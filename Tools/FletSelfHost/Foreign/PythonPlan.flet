@@ -1,0 +1,7 @@
+// How what a Python file offers crosses into Froglet, and the shim that makes it cross.
+import Foreign.ForeignUnit.{ForeignUnit};
+
+/// The unit of the Python file at `path`, the module `name`; null when this frog does not call Python yet.
+export fun loadPythonUnit(path: String, name: String): ForeignUnit? {
+    return null;
+}

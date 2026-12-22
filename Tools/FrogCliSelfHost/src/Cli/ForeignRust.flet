@@ -1,0 +1,63 @@
+// The step of a program's Rust files: one crate, a static library that the program is linked with.
+import Llvm.Bytecode.Module.{ShimDef};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.ForeignTools.{findRustc};
+import Foreign.ForeignFiles.{rustCrate};
+import Foreign.ForeignModel.{foreignRust};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getFileName};
+
+/// The files rustc said a crate is made of when it last compiled it (`--emit dep-info`), or null.
+fun rustInputs(path: String): List<String>? {
+    FileText? text = readAllText(path);
+    if (text == null) {
+        return null;
+    }
+    List<String> files = [];
+    for (line in splitOn(text.text, "\n")) {
+        // `file.rs:` alone on its line names an input.
+        if (line.endsWith(":") && !line.contains(": ")) {
+            files.add(line.substring(0, line.length - 1).replace("\\ ", " "));
+        }
+    }
+    return if (files.length == 0) null else files;
+}
+
+export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    List<String> prefixes = [];
+    List<String> paths = [];
+    List<String> texts = [];
+    for (shim in shims) {
+        if (shim.language == foreignRust) {
+            prefixes.add(shim.name);
+            paths.add(shim.path);
+            texts.add(shim.text);
+        }
+    }
+    if (paths.length == 0) {
+        return steps;
+    }
+    String? rustc = findRustc();
+    if (rustc == null) {
+        throw Error("FLET1392", "${getFileName(paths[0])} is compiled by rustc, which is not installed: https://rustup.rs installs it, or set RUSTC to where it is.");
+    }
+    String root = combine(folder, "foreign.rs");
+    String library = combine(folder, "libfroglet_foreign.a");
+    String known = combine(folder, "foreign.d");
+    ForeignStep step = ForeignStep(root, library, rustCrate(prefixes, paths, texts, runtime),
+        "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
+    List<String>? inputs = rustInputs(known);
+    step.knowsInputs = inputs != null;
+    if (inputs != null) {
+        for (input in inputs) {
+            if (input != root) {
+                step.inputs.add(input);
+            }
+        }
+    }
+    step.needs = rustc;
+    steps.add(step);
+    return steps;
+}

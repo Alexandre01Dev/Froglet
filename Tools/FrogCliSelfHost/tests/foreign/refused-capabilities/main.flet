@@ -1,0 +1,2 @@
+import physics.{mean}
+print(mean([1.0, 3.0]));

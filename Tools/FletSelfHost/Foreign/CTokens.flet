@@ -57,8 +57,8 @@ export class CTokens {
     var macros: Map<String, CMacro> = {};
     /// The names of `macros` in the order they were defined.
     var macroNames: List<String> = [];
-    /// The headers asked for that no folder has.
-    var missing: List<String> = [];
+    /// The headers the project's files ask for that no folder has, each at its `#include`.
+    var missing: List<CToken> = [];
 
     init() {
     }

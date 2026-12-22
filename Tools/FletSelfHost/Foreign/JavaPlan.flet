@@ -1,0 +1,7 @@
+// How what a Java file offers crosses into Froglet, and the shim that makes it cross.
+import Foreign.ForeignUnit.{ForeignUnit};
+
+/// The unit of the Java file at `path`, the module `name`; null when this frog does not call Java yet.
+export fun loadJavaUnit(path: String, name: String): ForeignUnit? {
+    return null;
+}

@@ -6,6 +6,7 @@
 // structs, texts and arrays, and a function pointer takes a Froglet function.
 import Foreign.CReader.{functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
 import Foreign.CTokens.{CMacro};
+import Foreign.ForeignUnit.{ForeignLibrary};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignC};
 import Host.Chars.{codeUnitsOf};
 import Runtime.FletTypeFacts.{FletTypeFacts};
@@ -165,7 +166,7 @@ class CPlanner {
     /// Whether a file's functions are the module's to offer, by its number.
     var offered: List<Bool>;
     /// The library the functions are looked up in when the program runs, or none when they are linked into it.
-    var library: String?;
+    var library: ForeignLibrary?;
     var helpers: List<String> = [];
     var bodies: List<String> = [];
     /// Records that cross by value, by their C spelling: the name in Froglet, or "" while and when they cannot.
@@ -176,7 +177,7 @@ class CPlanner {
     var taken: Set<String>;
     var serial: Int = 0;
 
-    init(declared: CDeclarations, module: ForeignModule, prefix: String, offered: List<Bool>, library: String?) {
+    init(declared: CDeclarations, module: ForeignModule, prefix: String, offered: List<Bool>, library: ForeignLibrary?) {
         this.declared = declared;
         this.module = module;
         this.plan = CPlan(module);
@@ -362,7 +363,7 @@ class CPlanner {
             return "the file does not say what it holds";
         }
         if (record.isUnion) {
-            return "it is a union";
+            return "a union does not say which of its fields it holds";
         }
         if (record.shownName() == "") {
             return "it has no name";
@@ -592,7 +593,7 @@ class CPlanner {
         if (this.library != null) {
             // The library is a file of the system, looked for when the first of its functions is called.
             out.add("    static void *address = NULL;");
-            out.add("    __typeof__(&${function.name}) function = (__typeof__(&${function.name}))flet_library_function(call, &address, \"${this.library ?? ""}\", \"${function.name}\");");
+            out.add("    __typeof__(&${function.name}) function = (__typeof__(&${function.name}))flet_library_function(call, &address, ${(this.library as ForeignLibrary).words()}, \"${function.name}\");");
             callee = "function";
         }
         for (line in before) {
@@ -841,7 +842,7 @@ class CPlanner {
             this.helpers.add("static void ${helper}(void *held) {");
             if (this.library != null) {
                 this.helpers.add("    static void *address = NULL;");
-                this.helpers.add("    __typeof__(&${closer}) function = (__typeof__(&${closer}))flet_library_function(NULL, &address, \"${this.library ?? ""}\", \"${closer}\");");
+                this.helpers.add("    __typeof__(&${closer}) function = (__typeof__(&${closer}))flet_library_function(NULL, &address, ${(this.library as ForeignLibrary).words()}, \"${closer}\");");
                 this.helpers.add("    if (function != NULL) function((${record.spelling()} *)held);");
             } else {
                 this.helpers.add("    ${closer}((${record.spelling()} *)held);");
@@ -1108,7 +1109,7 @@ fun described(type: CType): String {
 
 /// How what `declared` offers crosses. `offered`: the files whose declarations are the module's. `definedOnly`: a .c file
 /// without a header offers the functions it defines. `library`: where the functions are when they are not in the program.
-export fun planC(declared: CDeclarations, path: String, prefix: String, offered: List<Bool>, definedOnly: Bool, library: String?): CPlan {
+export fun planC(declared: CDeclarations, path: String, prefix: String, offered: List<Bool>, definedOnly: Bool, library: ForeignLibrary?): CPlan {
     ForeignModule module = ForeignModule(foreignC, path);
     return CPlanner(declared, module, prefix, offered, library).makePlan(definedOnly);
 }

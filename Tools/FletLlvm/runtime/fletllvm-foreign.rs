@@ -107,6 +107,7 @@ pub fn null() -> Value {
 /// Runs one function of the shim: `body` reads the arguments, calls, and gives the result.
 pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, body: impl FnOnce(&Here) -> Taken<Value>) {
     let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut() };
+    quiet();
     let here = Here(unsafe { flet_begin(&mut state, module, status, name.as_ptr()) });
     match catch_unwind(AssertUnwindSafe(|| body(&here))) {
         Ok(Ok(value)) => unsafe { *result = value },
@@ -136,7 +137,7 @@ fn said(panic: &(dyn Any + Send)) -> String {
 struct Stopped;
 
 /// Panics are told by the Error they become: nothing is printed for those of the shim's calls.
-pub fn quiet() {
+fn quiet() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let before = std::panic::take_hook();

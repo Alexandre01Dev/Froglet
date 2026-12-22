@@ -1,0 +1,32 @@
+// One thing a build makes for the files of other languages a program calls: a text frog writes, the command that compiles it,
+// what comes out. A step runs again when its text, its command or one of its inputs has changed.
+import Host.Files.{readAllText, FileText};
+
+export class ForeignStep {
+    /// The file the text is written to, and the one the command makes.
+    var path: String;
+    var product: String;
+    var text: String;
+    var command: String;
+    /// The product is an object or a static library that the program is linked with.
+    var isLinked: Bool = true;
+    /// Libraries of the machine that the program is linked with because of it.
+    var links: List<String> = [];
+    /// The files it depends on besides its text; when they are not known yet, the step runs.
+    var inputs: List<String> = [];
+    var knowsInputs: Bool = true;
+    /// What else it depends on: a compiler's path, a version.
+    var needs: String = "";
+
+    init(path: String, product: String, text: String, command: String) {
+        this.path = path;
+        this.product = product;
+        this.text = text;
+        this.command = command;
+    }
+}
+
+/// `path` as a command line writes it.
+export fun quotedPath(path: String): String {
+    return "\"${path}\"";
+}

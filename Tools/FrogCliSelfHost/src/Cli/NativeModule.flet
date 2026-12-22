@@ -71,6 +71,7 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (unit in module.foreignUnits) {
         ShimDef shim = ShimDef(unit.prefix, unit.shim, unit.module.language, unit.module.path);
         shim.files = copyStrings(unit.module.files);
+        shim.needs = copyStrings(unit.needs);
         for (id in unit.recordIds) {
             shim.records.add(placeOf(id, module.records.length, fun(k: Int): Int => module.records[k].id));
         }

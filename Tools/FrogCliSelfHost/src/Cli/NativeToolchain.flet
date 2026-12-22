@@ -2,16 +2,15 @@
 import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
+import Host.InputLog.{noteToolInput, noteUnknownInputs};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
-import Llvm.Ir.ExternCalls.{externFile, shimTables};
+import Llvm.Ir.ExternCalls.{externFile};
 import Llvm.Bytecode.Module.{ExternDef, ShimDef, isShimHandle};
-import Foreign.CPreprocessor.{CPlatform};
-import Foreign.ForeignUnit.{cFilesOf, cSourcesOf, rustCrate};
-import Foreign.ForeignModel.{foreignC, foreignRust};
-import Cli.ForeignTools.{foreignMachine, findRustc};
+import Cli.ForeignStep.{ForeignStep};
+import Cli.ForeignBuild.{foreignSteps};
 include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
@@ -1943,101 +1942,39 @@ fun filesTag(files: List<String>): String? {
     return textTag(texts.join("\n"));
 }
 
-/// The files rustc said a crate is made of when it last compiled it (`--emit dep-info`), or null.
-fun rustInputs(depPath: String): List<String>? {
-    String text = "";
-    try {
-        text = fs.readText(depPath);
-    } catch (e: Error) {
-        return null;
-    }
-    List<String> files = [];
-    for (line in splitOn(text, "\n")) {
-        // `file.rs:` alone on its line names an input.
-        if (line.endsWith(":") && !line.contains(": ")) {
-            files.add(line.substring(0, line.length - 1).replace("\\ ", " "));
-        }
-    }
-    return if (files.length == 0) null else files;
-}
-
-/// The program's Rust files, one crate: a static library the program is linked with.
-fun scheduleRust(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
-    List<String> prefixes = [];
-    List<String> paths = [];
-    List<String> texts = [];
-    for (shim in shims) {
-        if (shim.language == foreignRust) {
-            prefixes.add(shim.name);
-            paths.add(shim.path);
-            texts.add(shim.text);
-        }
-    }
-    if (paths.length == 0) {
-        return true;
-    }
-    String? rustc = findRustc();
-    if (rustc == null) {
-        cli.eprint("error FLET1392: ${paths[0]} is compiled by rustc, which is not installed: https://rustup.rs installs it, or set RUSTC.");
-        return false;
-    }
-    String root = combine(workDir, "foreign.rs");
-    String library = combine(workDir, "libfroglet_foreign.a");
-    String inputs = combine(workDir, "foreign.d");
-    String? own = null;
-    List<String>? files = rustInputs(inputs);
-    if (files != null && runtimeTag != null) {
-        String? tag = filesTag(files);
-        own = if (tag == null) null else "${tag}\n${runtimeTag}\n${rustc}";
-    }
-    String command = "\"${rustc}\" --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --emit link=\"${library}\",dep-info=\"${inputs}\" \"${root}\"";
-    if (!cache.scheduleC(root, library, command, rustCrate(prefixes, paths, texts, tc.llvmRtDir), own, cmds)) {
-        return false;
-    }
-    objects.add(library);
-    return true;
-}
-
-/// The files of other languages the program calls: the shim of each, then the project's C files that go with it, each one
-/// an object the program is linked with.
+/// The files of other languages the program calls (Cli/ForeignBuild.flet): each step compiled when what it is made from has
+/// changed, and its product linked.
 fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
     if (shims.length == 0) {
         return true;
     }
-    CPlatform machine = foreignMachine();
-    List<String> compiled = [];
-    String tables = combine(workDir, "shims.o");
-    if (!cache.scheduleC(combine(workDir, "shims.c"), tables, "\"${tc.clang}\" -O2 -ffreestanding -c \"${combine(workDir, "shims.c")}\" -o \"${tables}\"", shimTables(shims), "", cmds)) {
+    List<ForeignStep> steps = [];
+    try {
+        steps = foreignSteps(shims, tc.clang, tc.llvmRtDir, workDir);
+    } catch (e: Error) {
+        cli.eprint("error ${e.code}: ${e.message}");
         return false;
     }
-    objects.add(tables);
-    if (!scheduleRust(tc, cache, shims, workDir, runtimeTag, objects, cmds)) {
-        return false;
-    }
-    for (shim in shims) {
-        if (shim.language != foreignC) {
-            continue;
+    for (step in steps) {
+        if (step.knowsInputs) {
+            for (input in step.inputs) {
+                noteToolInput(input);
+            }
+        } else {
+            noteUnknownInputs();
         }
-        String cPath = combine(workDir, "${shim.name}.c");
-        String object = combine(workDir, "${shim.name}.o");
-        String? own = filesTag(shim.files);
-        String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}";
-        if (!cache.scheduleC(cPath, object, "\"${tc.clang}\" -O2 -I\"${tc.llvmRtDir}\" -c \"${cPath}\" -o \"${object}\"", shim.text, tag, cmds)) {
+        String? own = if (step.knowsInputs) filesTag(step.inputs) else null;
+        String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}\n${step.needs}";
+        if (!cache.scheduleC(step.path, step.product, step.command, step.text, tag, cmds)) {
             return false;
         }
-        objects.add(object);
-        for (source in cSourcesOf(shim.path, machine)) {
-            if (compiled.contains(source)) {
-                continue;
+        if (step.isLinked) {
+            objects.add(step.product);
+        }
+        for (library in step.links) {
+            if (!objects.contains(library)) {
+                objects.add(library);
             }
-            compiled.add(source);
-            // Compiled through a file of one line, so that a change of what it includes is seen as one of the shim is.
-            String place = combine(workDir, "c_${textTag(source)}");
-            if (!cache.scheduleC(place + ".c", place + ".o", "\"${tc.clang}\" -O2 -c \"${place}.c\" -o \"${place}.o\"", "#include \"${source.replace("\\", "/")}\"\n",
-                    filesTag(cFilesOf(source, machine)), cmds)) {
-                return false;
-            }
-            objects.add(place + ".o");
         }
     }
     return true;

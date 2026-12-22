@@ -1,0 +1,16 @@
+Vec2(0.5, 8.77375)  g = 9.81, at most 16
+mean 3
+[2, 4, 6]
+true: -1 to 8.5
+Bonjour Ada 🐸
+Vec2(11, 22)
+Body(frog, Vec2(11, 22), [0, 1, 0.5], false)
+  frog at 22
+  stone at 3
+heights 25, worlds alive 1
+worlds alive after 0
+[1, 2, 3]
+FLET3107 'world_body' was given a 'World' that holds nothing: it was disposed, or never filled.
+STOP from the callback
+FLET2005 'world_add' takes a list of 3 elements, and was given 1.
+worlds alive at the end 1

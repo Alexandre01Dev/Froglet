@@ -1,16 +1,24 @@
 // A file of another language in a program: what it offers (ForeignModel), the Froglet module that stands for it
-// (ForeignModuleText) and what the build makes its calls with, the shim and the files it goes with. Reading one starts no
-// process and runs nothing of the project.
-import Foreign.ForeignModel.{ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignC, symbolText};
-import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
-import Foreign.CTokens.{CTokens};
-import Foreign.CPreprocessor.{CPlatform, preprocessC};
-import Foreign.CReader.{CDeclarations, CFunction, readC};
-import Foreign.CPlan.{CPlan, planC};
-import Foreign.RustReader.{RustFile, readRust};
-import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
-import Host.Files.{readAllText, FileText, listDir};
-import Host.FileSystem.{getDirectoryName, getFileName, getFullPath, combine, fileExists};
+// (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
+import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignModuleText.{ForeignText};
+
+/// A library of the machine: the name the system finds it by, and its file when it is known.
+export class ForeignLibrary {
+    var name: String;
+    var file: String?;
+
+    init(name: String, file: String? = null) {
+        this.name = name;
+        this.file = file;
+    }
+
+    /// Both, as arguments of flet_library_function.
+    fun words(): String {
+        String? file = this.file;
+        return "\"${this.name}\", ${if (file == null) "NULL" else "\"${file}\""}";
+    }
+}
 
 export class ForeignUnit {
     var module: ForeignModule;
@@ -26,6 +34,9 @@ export class ForeignUnit {
     var recordIds: List<Int> = [];
     var classIds: List<Int> = [];
     var enumIds: List<Int> = [];
+    /// What its build takes besides: the names of the `native` lines of the project.pad it is in, for a C file; the class path,
+    /// for Java.
+    var needs: List<String> = [];
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
 
@@ -39,151 +50,4 @@ export class ForeignUnit {
     fun language(): String {
         return this.module.language;
     }
-}
-
-/// The unit of the C file at `path`, the module `name`. `library`: the library of the system its functions are in, for a
-/// header that is not the project's.
-export fun loadCUnit(path: String, name: String, platform: CPlatform, library: String?): ForeignUnit {
-    CTokens tokens = preprocessC(path, platform);
-    CDeclarations declared = readC(tokens, platform.shortLong());
-    List<Bool> offered = [];
-    for (k in 0..declared.files.length) {
-        offered.add(!declared.system[k]);
-    }
-    String prefix = "fletf_${symbolText(name)}";
-    Bool alone = path.toLower().endsWith(".c");
-    CPlan plan = planC(declared, path, prefix, offered, alone, library);
-    ForeignModule module = plan.module;
-    for (k in 0..declared.files.length) {
-        if (!declared.system[k] && !module.files.contains(declared.files[k])) {
-            module.files.add(declared.files[k]);
-        }
-    }
-    for (missing in tokens.missing) {
-        module.problems.add(ForeignProblem("FLET1390", "`${missing}`, which ${getFileName(path)} includes, is not in the project nor in a folder of headers frog knows: " +
-            "what it declares is unknown here."));
-    }
-    ForeignUnit unit = ForeignUnit(module, prefix);
-    unit.text = foreignModuleText(module);
-    unit.recordNames = plan.recordNames;
-    unit.classNames = plan.classNames;
-    // The project's file comes first, as in a file of its own: what it defines is seen by nothing written before it.
-    unit.shim = "/* Written by frog: the calls of ${getFileName(path)} from Froglet. */\n#include \"${path.replace("\\", "/")}\"\n" +
-        "#include <stdlib.h>\n#include <string.h>\n#include \"fletllvm-foreign.h\"\n\n${plan.shim}";
-    return unit;
-}
-
-/// The unit of the Rust file at `path`, the module `name`. Its shim is a part of the crate that the program's Rust files are
-/// compiled in (rustCrate).
-export fun loadRustUnit(path: String, name: String): ForeignUnit {
-    FileText? text = readAllText(path);
-    String prefix = "fletf_${symbolText(name)}";
-    RustPlan plan = planRust(readRust(if (text == null) "" else text.text, path), prefix, rustHome(prefix));
-    ForeignUnit unit = ForeignUnit(plan.module, prefix);
-    unit.text = foreignModuleText(plan.module);
-    unit.recordNames = plan.recordNames;
-    unit.classNames = plan.classNames;
-    unit.enumNames = plan.enumNames;
-    unit.shim = rustShimModule(plan, prefix, rustHome(prefix));
-    return unit;
-}
-
-/// The module of the crate that a Rust file is.
-fun rustHome(prefix: String): String {
-    return "m" + prefix.substring(5);
-}
-
-/// The crate of a program's Rust files: the support of the runtime's folder, then each file and its shim.
-export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
-    List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
-        "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
-    for (k in 0..prefixes.length) {
-        out.add("#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
-        out.add(shims[k]);
-    }
-    return out.join("\n");
-}
-
-/// The files of the project that the C file at `path` is made of: itself and what it includes.
-export fun cFilesOf(path: String, platform: CPlatform): List<String> {
-    CTokens tokens = preprocessC(path, platform);
-    List<String> files = [];
-    for (k in 0..tokens.files.length) {
-        if (!tokens.system[k]) {
-            files.add(tokens.files[k]);
-        }
-    }
-    return files;
-}
-
-/// The .c files a program that uses the C file at `path` is compiled with, but the shim, which includes `path`: for each
-/// header of the project read from it, the .c file of the same name, else those of its folder that define what it declares;
-/// then the same for each of them.
-export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
-    List<String> sources = [];
-    List<String> headers = [];
-    List<String> pending = [path];
-    while (pending.length > 0) {
-        CDeclarations declared = readC(preprocessC(pending.pop(), platform), platform.shortLong());
-        for (k in 0..declared.files.length) {
-            String file = declared.files[k];
-            if (declared.system[k] || !file.toLower().endsWith(".h") || headers.contains(file)) {
-                continue;
-            }
-            headers.add(file);
-            for (source in cSourcesFor(file, k, declared, platform)) {
-                if (source != path && !sources.contains(source)) {
-                    sources.add(source);
-                    pending.add(source);
-                }
-            }
-        }
-    }
-    return sources;
-}
-
-fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: CPlatform): List<String> {
-    List<String> found = [];
-    String folder = getDirectoryName(header) ?? "";
-    String stem = getFileName(header);
-    stem = stem.substring(0, stem.length - 2);
-    for (place in ["", "src", "../src", ".."]) {
-        String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + ".c"));
-        if (fileExists(candidate)) {
-            found.add(candidate);
-            return found;
-        }
-    }
-    // The functions it declares and no text read so far defines.
-    List<String> wanted = [];
-    for (function in declared.functions) {
-        if (function.file == number && !function.isDefined && !function.isInline) {
-            wanted.add(function.name);
-        }
-    }
-    if (wanted.length == 0) {
-        return found;
-    }
-    List<String> names = listDir(folder) ?? found;
-    names.sort();
-    for (entry in names) {
-        String name = getFileName(entry);
-        if (!name.toLower().endsWith(".c")) {
-            continue;
-        }
-        String candidate = getFullPath(combine(folder, name));
-        CDeclarations other = readC(preprocessC(candidate, platform), platform.shortLong());
-        var defines = false;
-        var starts = false;
-        for (function in other.functions) {
-            if (function.isDefined && !function.isStatic) {
-                starts = starts || function.name == "main";
-                defines = defines || wanted.contains(function.name);
-            }
-        }
-        if (defines && !starts) {
-            found.add(candidate);
-        }
-    }
-    return found;
 }

@@ -267,6 +267,8 @@ export class FletHost {
     /// `#include <name.h>` looks in, and the processor the program is for. Set only by the self-hosted `frog`, as mossProvider.
     var foreignProvider: Bool = false;
     var foreignIncludes: List<String> = [];
+    /// Folders with one folder per installed package, whose `include` is looked in last.
+    var foreignPackages: List<String> = [];
     var processor: String = "";
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.

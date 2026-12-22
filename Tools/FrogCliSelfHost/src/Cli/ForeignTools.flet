@@ -40,12 +40,17 @@ export fun foreignMachine(): CPlatform {
     String system = if (name == "macos" || name == "windows") name else "linux";
     CPlatform machine = CPlatform(system, processorOf(system));
     machine.includes = headerFolders(system);
+    for (holder in ["/opt/homebrew/opt", "/usr/local/opt"]) {
+        if (system == "macos" && isDirectory(holder)) {
+            machine.packages.add(holder);
+        }
+    }
     return machine;
 }
 
 /// The program `name`, looked for in the folders of PATH, then in `others`; null when there is none. The folder a command
 /// runs in is never one of them.
-fun programIn(name: String, others: List<String>): String? {
+export fun programIn(name: String, others: List<String>): String? {
     Bool windows = platform.name() == "windows";
     List<String> folders = [];
     for (folder in splitOn(environmentVariable("PATH") ?? "", if (windows) ";" else ":")) {
@@ -93,5 +98,6 @@ export fun claimForeignFiles(host: FletHost) {
     CPlatform machine = foreignMachine();
     host.foreignProvider = true;
     host.foreignIncludes = machine.includes;
+    host.foreignPackages = machine.packages;
     host.processor = machine.processor;
 }

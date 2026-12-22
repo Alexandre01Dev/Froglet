@@ -72,6 +72,20 @@ export fun noteUnsafeInput(): Void {
     }
 }
 
+/// Adds to a finished record a file that a tool reads after the compiler (a C compiler, rustc), as it is now: before the
+/// tool starts, so that one changed meanwhile is seen as changed.
+export fun noteToolInput(path: String): Void {
+    Bool was = recording;
+    recording = true;
+    noteInput("read", path, observedText(path));
+    recording = was;
+}
+
+/// A tool runs that has not said yet what it reads: this build is not reused.
+export fun noteUnknownInputs(): Void {
+    unsafe = true;
+}
+
 fun observationText(kind: String, path: String, value: String): String {
     return "${kind}\t${path}\t${value.length}\n${value}\n";
 }

@@ -1,0 +1,8 @@
+// The steps of a program's C# files.
+import Llvm.Bytecode.Module.{ShimDef};
+import Cli.ForeignStep.{ForeignStep};
+
+export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    return steps;
+}
