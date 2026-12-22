@@ -4,7 +4,7 @@
   parity.py run   --frog cs|new|node [--set site,examples,conformance,evals] [--match TEXT] [--jobs 2] [--seconds 55] [--again]
   parity.py table [--write]      # the counts and the differences by cause; --write: Docs/design/frog-parity.{md,tsv}
   parity.py show  <case id>      # both answers of one case
-  parity.py import <report>...   # the C# frog's answers for `site` and `evals`, from `frog examples check <folder> --json --output`
+  parity.py import <report>...   # the C# frog's answers for `site`, `evals` and `tests`, from `frog examples check <folder> --json --output`
 
   CSFROG  the C# frog (the reference)      NEWFROG  the frog written in Froglet
   NODEFROG  the folder node/build.sh made: the frog written in Froglet, run by Node
@@ -19,7 +19,8 @@ for the web, and Node runs it. The table takes a case's native answer when there
 cannot run (native code, files, threads) is only checked there, and waits for a native answer.
 
 Cases: `site`, Site/examples/** with what example.json and expected.txt say; `examples`, each program of Examples/;
-`conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares. A case is the same when
+`conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares; `tests`, the programs
+written in the C# tests. A case is the same when
 the exit code, the first diagnostic code and, for a program that ends well, the output are the C# frog's. `causes.tsv`
 beside this script names the cause of a difference by what the new frog says.
 """
@@ -138,7 +139,32 @@ def evals():
             yield Case("evals", f"evals/{suite}/{task}", folder, entry)
 
 
-GROUPS = {"site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals}
+def tests():
+    '''The programs written in the C# tests (Tests/**/*.cs, texts between """ that read as Froglet), each as a file of its own.
+    What the test does with one is not known here: both frogs are given the same file and must say the same of it.'''
+    program = re.compile(r"\bprint\(|\bfun \w+|\bclass \w+|\brecord \w+|\bvar \w+ =|\b(Int|String|Float|Bool) \w+ =|\benum \w+")
+    # Left out: what would write files, start programs or wait for a caller, on whoever's machine runs this.
+    other = re.compile(r"^\s*[<{\[]|using System|namespace |^#include|public static|std\.process|writeText|writeBytes|createFolder|HttpServer|listen\(")
+    seen = set()
+    for path in sorted(glob.glob(ROOT + "/Tests/**/*.cs", recursive=True)):
+        text, n = read(path).lstrip("\ufeff").replace("\r\n", "\n"), 0
+        for m in re.finditer(r'(?<![$"])"""(?!")[^\n]*\n(.*?)\n([ \t]*)"""(?!")', text, re.S):
+            source = "\n".join(l[len(m[2]):] if not l[:len(m[2])].strip() else l for l in m[1].split("\n")) + "\n"
+            if not program.search(source) or other.search(source) or source in seen:
+                continue
+            seen.add(source)
+            n += 1
+            name = os.path.basename(path)[:-3]
+            folder = f"{WORK}/tests/{name}/{n:03}"
+            if not os.path.exists(folder + "/main.flet") or read(folder + "/main.flet") != source:
+                os.makedirs(folder, exist_ok=True)
+                open(folder + "/main.flet", "w", encoding="utf-8").write(source)
+                open(folder + "/expected.txt", "w").write("?\n")
+                json.dump({"id": f"tests/{name}/{n:03}"}, open(folder + "/example.json", "w"))
+            yield Case("tests", f"tests/{name}/{n:03}", folder, "main.flet")
+
+
+GROUPS = {"site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "tests": tests}
 
 
 def cases(names, match=""):
@@ -325,7 +351,7 @@ def verdict(case, cs, new):
     if case.group == "site" and (new["exit"] == 0) == (case.exit == 0) and (
             set(case.codes) & set(new["codes"]) if case.codes else case.exit != 0 or same_text(new["stdout"], case.expected)):
         return "same", ""  # what the page says: its runner allows no native code, which the C# frog itself runs
-    if case.group in ("examples", "conformance") and want_exit != 0 and new["exit"] == 0:
+    if case.group in ("examples", "conformance", "tests") and want_exit != 0 and new["exit"] == 0:
         return "beyond", ""  # the C# frog refuses it or has not what it needs; the new one runs it
     problems = []
     if (new["exit"] == 0) != (want_exit == 0):
@@ -396,7 +422,7 @@ def table(args):
 
 def import_reports(args):
     """One process of the C# frog runs a whole folder of examples: far cheaper than one a case."""
-    known = {c.id: c for c in cases(["site", "evals"])}
+    known = {c.id: c for c in cases(["site", "evals", "tests"])}
     _, frog = frog_of("cs")
     n = 0
     for report in args.reports:
