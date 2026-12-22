@@ -149,23 +149,17 @@ export class PythonSources {
         return if (written.module == "") package else if (package == "") written.module else "${package}.${written.module}";
     }
 
-    /// The files of the project that an import of `source` names.
-    fun importedBy(source: PythonSource, written: PythonImport): List<PythonSource> {
-        List<PythonSource> found = [];
+    /// The file of the project whose names an import of `source` takes, or null: for `from . import db`, `db.py` and not the package.
+    fun importedBy(source: PythonSource, written: PythonImport): PythonSource? {
         String module = this.moduleOf(source, written);
-        for (name in [module, if (module == "") written.name else "${module}.${written.name}"]) {
-            PythonSource? one = this.named(name);
-            if (one != null) {
-                found.add(one);
-            }
-        }
-        return found;
+        PythonSource? inside = if (written.name == "") null else this.named(if (module == "") written.name else "${module}.${written.name}");
+        return inside ?? this.named(module);
     }
 
     /// Whether `source` imports `other` at its first level.
     fun importsFirst(source: PythonSource, other: PythonSource): Bool {
         for (written in source.runs) {
-            if (written.isNamed && this.importedBy(source, written).contains(other)) {
+            if (written.isNamed && this.importedBy(source, written) == other) {
                 return true;
             }
         }
@@ -178,16 +172,12 @@ export class PythonSources {
         var at = 0;
         while (at < seen.length) {
             for (written in seen[at].runs) {
-                for (one in this.importedBy(seen[at], written)) {
-                    if (isFirst && !written.isNamed) {
-                        continue;
-                    }
-                    if (one == to) {
-                        return true;
-                    }
-                    if (!seen.contains(one)) {
-                        seen.add(one);
-                    }
+                PythonSource? one = if (isFirst && !written.isNamed) null else this.importedBy(seen[at], written);
+                if (one == to) {
+                    return true;
+                }
+                if (one != null && !seen.contains(one)) {
+                    seen.add(one);
                 }
             }
             at += 1;
