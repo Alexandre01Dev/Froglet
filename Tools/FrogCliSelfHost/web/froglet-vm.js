@@ -72,7 +72,9 @@ const D="std.dom.";
 // backend. std.webgl is the browser's own WebGL2: its objects are used as they are, their members through $mem, and the
 // table holds what is not a member of one. $gv is a Froglet value as the browser takes it, $gr what the browser gives
 // back. onPixels gives the size of an element in pixels of the screen, exact where the browser says it, else its size
-// times the density. copyPicture takes the bottom left corner of its canvas, where WebGL draws a picture smaller than
+// times the density. onContent says that elements came into one or left it. loadBytes gives the bytes behind an address,
+// or null when there are none, when the site refuses this page, or past the length it is given, where it stops reading;
+// imageOf the image held in bytes, or null. copyPicture takes the bottom left corner of its canvas, where WebGL draws a picture smaller than
 // it. A matrix is 16 numbers, column after column, computed in place: `into` may be one of the others; matrixPlace is the
 // size, then the turns around x, y and z, then the position.
 const $ma=(f,x)=>new $F(f($fu(x)));
@@ -175,6 +177,11 @@ const NATIVE={
 "std.webgl.onPixels":(e,f)=>{$gf(f);const o=new ResizeObserver(l=>{const b=l[l.length-1],d=b.devicePixelContentBoxSize?.[0],c=b.contentBoxSize[0],r=globalThis.devicePixelRatio||1;
 $gc(f,d?d.inlineSize:Math.round(c.inlineSize*r),d?d.blockSize:Math.round(c.blockSize*r))});
 try{o.observe($nn(e),{box:"device-pixel-content-box"})}catch{o.observe(e)}return null},
+"std.webgl.onContent":(e,f)=>{$gf(f);new MutationObserver(()=>$gc(f)).observe($nn(e),{childList:true,subtree:true});return null},
+"std.webgl.loadBytes":(u,m,f)=>{$gf(f);(async()=>{const r=await fetch(u);if(!r.ok||!r.body)return null;const d=r.body.getReader(),k=[];let n=0;
+for(;;){const p=await d.read();if(p.done)break;n+=p.value.length;if(n>Number(m)){d.cancel();return null}k.push(p.value)}
+const o=new Uint8Array(n);let i=0;for(const p of k){o.set(p,i);i+=p.length}return o})().catch(()=>null).then(b=>$gc(f,b));return null},
+"std.webgl.imageOf":(b,t,f)=>{$gf(f);Promise.resolve().then(()=>createImageBitmap(new Blob([b],{type:t}))).catch(()=>null).then(i=>$gc(f,i));return null},
 "std.webgl.lessMotion":()=>matchMedia("(prefers-reduced-motion: reduce)").matches,
 "std.webgl.copyPicture":(a,b,w,h)=>{if(b.width!==w)b.width=w;if(b.height!==h)b.height=h;const c=b.getContext("2d");c.globalCompositeOperation="copy";c.drawImage(a,0,a.height-h,w,h,0,0,w,h);return null},
 "std.webgl.matrixProduct":(o,a,b)=>{$m4(o,a,b);const t=$mt;for(let c=0;c<16;c+=4)for(let r=0;r<4;r++)t[c+r]=a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3];o.set(t);return null},

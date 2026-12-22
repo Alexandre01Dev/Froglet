@@ -14,3 +14,8 @@ const persp=new Float32Array([1.2,0,0,0,0,1.5,0,0,0,0,-1.01,-1,0,0,-.2,0]); N['s
 console.log('no inverse',N['std.webgl.matrixInverse'](i,new Float32Array(16)));
 const a=N['std.webgl.Float32Array'](4); $mem(a,'set',[1,f(2.5)]); $mem(a,'setAll',[[1,f(.5)],2]); console.log([...a],$mem(a,'get',[1]) instanceof $F,$mem(a,'length',[],true)); const n=$mem(a,'asInts',[]); $mem(n,'set',[0,7]); console.log(new Int32Array(a.buffer)[0],$mem($mem(a,'part',[1,3]),'length',[],true));
 for(const g of[()=>$mem(a,'get',[4]),()=>$mem(a,'set',[-1,0]),()=>$mem(a,'setAll',[[1,2],3]),()=>N['std.webgl.Float32Array'](-1),()=>N['std.webgl.matrixProduct'](a,a,a)])try{g();console.log('no error')}catch(e){console.log(e.message)}
+const wait=(name,...a)=>new Promise(done=>N['std.webgl.'+name](...a,v=>done(v)));
+let seen=null; globalThis.MutationObserver=class{constructor(f){this.f=f}observe(e,o){seen=[e,o.childList,o.subtree];this.f()}}; let heard=0; N['std.webgl.onContent'](7,()=>{heard++}); console.log('content',heard,...seen);
+const parts=[[1,2],[3,4,5]]; let read=0; globalThis.fetch=async u=>({ok:u!='/none',body:{getReader(){let i=0;return{read:async()=>i<parts.length?(read++,{done:false,value:new Uint8Array(parts[i++])}):{done:true},cancel(){}}}}});
+console.log('bytes',[...await wait('loadBytes','/a',5)],await wait('loadBytes','/none',5)); read=0; console.log('too long',await wait('loadBytes','/a',1),read); globalThis.fetch=async()=>{throw Error('refused')}; console.log('refused',await wait('loadBytes','/a',5));
+globalThis.createImageBitmap=async b=>{if(b.type!='image/png')throw Error('no image');return b.size}; console.log('image',await wait('imageOf',new Uint8Array(3),'image/png'),await wait('imageOf',new Uint8Array(3),'text/html'));

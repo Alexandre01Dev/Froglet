@@ -316,6 +316,10 @@ export fun start() {
 - `matrixProduct`, `matrixInverse` and `matrixPlace` compute 4 by 4 matrices in place, in a `Float32Array` of 16.
 - `requestAnimationFrame`, `onScreen` (is the element seen?), `onPixels` (its size in pixels of the screen),
   `lessMotion` and `copyPicture` (from one canvas to another).
+- `onContent(element, changed)` calls `changed` when elements came into it or left it, at any depth.
+- `loadBytes(address, most, done)` gives `done` the bytes as a `Uint8Array`. It gives null when there are none, when
+  the site refuses this page, or when there are more than `most`. `imageOf(bytes, type, done)` gives an image that
+  `texImage2D` takes, or null.
 
 A page that uses none of it does not carry it. A native program has no `std.webgl`. Shaders are written in
 [DEW](shader.md) or in GLSL.
