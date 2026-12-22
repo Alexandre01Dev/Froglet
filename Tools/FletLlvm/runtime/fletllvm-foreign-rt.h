@@ -227,6 +227,52 @@ bool flet_is_null(const FletValue *value) {
     return value->kind == FROGLET_NULL;
 }
 
+FletKind flet_kind(const FletValue *value) {
+    FrogletValue given = FLET_VALUE(value);
+    switch (given.kind) {
+    case FROGLET_NULL: return FLET_IS_NULL;
+    case FROGLET_BOOL: return FLET_IS_BOOL;
+    case FROGLET_INTEGER: return FLET_IS_INT;
+    case FROGLET_FLOAT: return FLET_IS_REAL;
+    case FROGLET_STRING: return FLET_IS_TEXT;
+    case FROGLET_LIST: return FLET_IS_LIST;
+    case FROGLET_SET: return FLET_IS_SET;
+    case FROGLET_MAP: return FLET_IS_MAP;
+    case FROGLET_RECORD: return FLET_IS_RECORD;
+    case FROGLET_ENUM: return FLET_IS_ENUM;
+    case FROGLET_FUNCTION: return FLET_IS_FUNCTION;
+    case FROGLET_ERROR: return FLET_IS_ERROR;
+    case FROGLET_OBJECT: return froglet_is_error_value(given) ? FLET_IS_ERROR : FLET_IS_OBJECT;
+    default: return FLET_IS_OTHER;
+    }
+}
+
+int32_t flet_number(FletCall *call, const FletValue *value) {
+    FletLlvmModule *module = FLET_MODULE(call);
+    FrogletValue given = FLET_VALUE(value);
+    if (given.kind == FROGLET_RECORD) {
+        for (int32_t k = 0; k < module->record_count; k++) {
+            if (froglet_as_record(given)->header.definition == &module->records[k].rt_def)
+                return k;
+        }
+    } else if (given.kind == FROGLET_ENUM) {
+        const FrogletRecordDef *definition = froglet_as_record(given)->header.definition;
+        for (int32_t k = 0; k < module->enum_count; k++) {
+            const FletLlvmEnumDesc *of = &module->enums[k];
+            if (definition >= of->variant_defs && definition < of->variant_defs + of->variant_count)
+                return k;
+        }
+    } else if (given.kind == FROGLET_OBJECT) {
+        FletLlvmClassDesc *found = fletllvm_class_of(froglet_as_object(given)->klass);
+        return found == NULL ? -1 : (int32_t)(found - module->classes);
+    }
+    return -1;
+}
+
+const char *flet_type_name(FletCall *call, const FletValue *value) {
+    return fletllvm_shown_name(fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value)));
+}
+
 bool flet_is_record(FletCall *call, const FletValue *value, int32_t record) {
     FletLlvmModule *module = FLET_MODULE(call);
     if (flet_failed(call))
@@ -415,6 +461,12 @@ void flet_drop(FletValue *value) {
     froglet_release((FrogletValue *)(void *)value);
 }
 
+FletValue flet_hold_value(const FletValue *value) {
+    FletValue out;
+    flet_put(&out, froglet_retain(FLET_VALUE(value)));
+    return out;
+}
+
 /* ── Values made ── */
 
 void flet_give_null(FletValue *to) {
@@ -541,6 +593,7 @@ typedef struct FletHeld {
     void (*release)(void *address);
     int32_t calls;      /* that use it now */
     bool manual;        /* let go by the program only */
+    const FletOpen *open;   /* of one an Any holds, without an instance */
 } FletHeld;
 
 static void flet_let_go(FletHeld *held) {
@@ -657,6 +710,7 @@ static void flet_hold_in(FletCall *call, FrogletValue *field, void *address, voi
         held->release = release;
         held->calls = 0;
         held->manual = manual;
+        held->open = NULL;
     }
     froglet_release(field);
     *field = made;
@@ -698,6 +752,78 @@ void flet_give_loose(FletCall *call, FletValue *to, void *address, void (*releas
     flet_put(to, field);
 }
 
+/* ── Objects an Any holds ── */
+
+static FletHeld *flet_open_of(FrogletValue value);
+
+static FrogletValue flet_open_to_string(FrogletValue self, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self);
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "toString");
+    FletValue made;
+    flet_give_null(&made);
+    held->open->text(call, held->address, &made);
+    flet_end(call);
+    return FLET_VALUE(&made);
+}
+
+static bool flet_open_equals(FrogletValue self, FrogletValue other, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self), *against = flet_open_of(other);
+    if (against == NULL || against->open != held->open || held->open->equals == NULL)
+        return against == held;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "equals");
+    bool same = held->open->equals(call, held->address, against->address);
+    flet_end(call);
+    return same;
+}
+
+static int64_t flet_open_hash(FrogletValue self, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self);
+    if (held->open->hash == NULL)
+        return (int64_t)(intptr_t)held->address >> 4;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "hashCode");
+    int64_t hash = held->open->hash(call, held->address);
+    flet_end(call);
+    return hash;
+}
+
+static const FrogletClassDef flet_open_class = {
+    .name = "Foreign", .cell_size = sizeof(FletHeld), .methods = flet_held_methods, .equals = flet_open_equals,
+    .to_string = flet_open_to_string, .hash_code = flet_open_hash, .order = FROGLET_CLASS_OF_FOREIGN
+};
+
+static FletHeld *flet_open_of(FrogletValue value) {
+    bool open = value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass == &flet_open_class;
+    return open ? (FletHeld *)(void *)froglet_as_object(value) : NULL;
+}
+
+void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen *open) {
+    FrogletValue made = froglet_null();
+    if (!flet_failed(call))
+        made = froglet_object_new(&flet_open_class, FLET_STATUS(call));
+    if (made.kind == FROGLET_OBJECT && !flet_failed(call)) {
+        FletHeld *held = (FletHeld *)(void *)froglet_as_object(made);
+        held->address = address;
+        held->release = open->release;
+        held->calls = 0;
+        held->manual = false;
+        held->open = open;
+    } else if (open->release != NULL) {
+        open->release(address);
+    }
+    flet_put(to, made);
+}
+
+void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open) {
+    FrogletValue given = FLET_VALUE(value);
+    if (flet_failed(call) || given.kind != FROGLET_OBJECT)
+        return NULL;
+    FletHeld *held = flet_open_of(given);
+    FletLlvmClassDesc *of = held == NULL ? fletllvm_class_of(froglet_as_object(given)->klass) : NULL;
+    if (of != NULL && of->field_count > 0)
+        held = flet_held_of(&((FletLlvmObjectCell *)(void *)froglet_as_object(given))->fields[0]);
+    return held != NULL && held->release == open->release ? held->address : NULL;
+}
+
 /* dispose(), a function of every module with objects. */
 void flet_foreign_dispose(void *module, const FletValue *args, FletValue *result, void *status);
 
@@ -725,7 +851,7 @@ struct FletCallback {
 typedef struct FletKept {
     FletCallback callback;
     uint32_t uses;
-    bool live;
+    bool live, stays;
     /* The next free place, when this one is; -1: none. */
     int32_t next;
 } FletKept;
@@ -787,6 +913,7 @@ static FletCallback *flet_place_callback(FletCall *call, FrogletValue function) 
     kept->callback.module = FLET_MODULE(call);
     kept->uses += 1;
     kept->live = true;
+    kept->stays = false;
     return flet_number_of((uint32_t)index, kept->uses);
 }
 
@@ -811,12 +938,14 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
         return NULL;
     FrogletValue given = FLET_VALUE(function);
     for (uint32_t k = 0; stays && k < flet_kept_count; k++) {
-        /* The same function kept again is the same number. */
-        if (flet_kept[k]->live && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
+        /* The same function kept again is the same number; not that of one lent to a call, which forgets it. */
+        if (flet_kept[k]->live && flet_kept[k]->stays && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
             return flet_number_of(k, flet_kept[k]->uses);
     }
     FletLent *lent = stays ? NULL : flet_lend(call, 0);
     FletCallback *number = flet_failed(call) ? NULL : flet_place_callback(call, given);
+    if (number != NULL)
+        flet_find_callback(number)->stays = stays;
     if (lent != NULL)
         lent->callback = number;
     return number;

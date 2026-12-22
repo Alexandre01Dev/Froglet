@@ -21984,7 +21984,7 @@ export class BytecodeCompiler {
             for (name in unit.recordNames) {
                 records.add(-1);
                 for (record in this.recordBuilders) {
-                    if (record.name == name && record.module.source == source) {
+                    if (unit.namesType(name, record.name, record.module.source.sourceIndex)) {
                         records[records.length - 1] = record.id;
                     }
                 }
@@ -21993,7 +21993,7 @@ export class BytecodeCompiler {
             for (name in unit.classNames) {
                 classes.add(-1);
                 for (held in this.classBuilders) {
-                    if (held.name == name && held.module.source == source) {
+                    if (unit.namesType(name, held.name, held.module.source.sourceIndex)) {
                         classes[classes.length - 1] = held.id;
                     }
                 }
@@ -22002,7 +22002,7 @@ export class BytecodeCompiler {
             for (name in unit.enumNames) {
                 enums.add(-1);
                 for (enumeration in this.enumBuilders) {
-                    if (enumeration.name == name && (enumeration.isBuiltInResult || enumeration.module.source == source)) {
+                    if (if (enumeration.isBuiltInResult) enumeration.name == name else unit.namesType(name, enumeration.name, enumeration.module.source.sourceIndex)) {
                         enums[enums.length - 1] = enumeration.id;
                     }
                 }

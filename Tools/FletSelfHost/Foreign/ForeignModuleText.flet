@@ -177,7 +177,9 @@ class ForeignTextWriter {
             return;
         }
         String hidden = "foreign${held.name}";
-        if (held.base == "" && !held.isStatic) {
+        // One that extends another has its base's dispose(), unless it has more to do.
+        Bool disposes = !held.isStatic && (held.base == "" || held.disposal != "");
+        if (disposes) {
             this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"${if (held.disposal == "") "flet_foreign_dispose" else held.disposal}\"\n");
         }
         var number = 0;
@@ -187,7 +189,7 @@ class ForeignTextWriter {
                 String name = "${hidden}${number}";
                 number += 1;
                 names[function.glue] = name;
-                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
+                Bool instance = function.glue != "" && (held.fills || !held.makers.contains(function)) && !held.statics.contains(function);
                 this.putExtern(function, name, false, if (instance) held.name else "");
             }
         }
@@ -215,8 +217,9 @@ class ForeignTextWriter {
             }
             this.put("(");
             this.putParameters(maker.parameters);
-            String made = "${names[maker.glue]}(${givenNames(maker)})";
-            this.put(") {\n        ${if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
+            String given = givenNames(maker);
+            String made = "${names[maker.glue]}(${given})";
+            this.put(") {\n        ${if (held.fills) "${names[maker.glue]}(this${if (given == "") "" else ", " + given})" else if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
         }
         if (held.makers.length == 0 && !held.isStatic) {
             this.put("\n    init() {\n    }\n");
@@ -233,9 +236,10 @@ class ForeignTextWriter {
         for (writer in held.writers) {
             this.putMember(writer, names[writer.glue], false);
         }
-        if (held.base == "" && !held.isStatic) {
-            this.put("\n    /// Lets it go now. Without this call it goes when its last use does.\n");
-            this.put("    fun dispose() {\n        ${hidden}Dispose(this);\n    }\n");
+        if (disposes) {
+            Bool closes = held.disposal != "";
+            this.put("\n    /// ${if (closes) "Closes it and lets it go" else "Lets it go now"}. Without this call it goes when its last use does${if (closes) ", and is not closed" else ""}.\n");
+            this.put("    ${if (held.base == "") "" else "override "}fun dispose() {\n        ${hidden}Dispose(this);\n    }\n");
         }
         this.put("}\n");
     }

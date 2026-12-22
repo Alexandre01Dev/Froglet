@@ -1,0 +1,5 @@
+// Geometry.java is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+import Geometry.{area, describe, SIDES}
+
+print("a square has ${SIDES} sides");
+print(describe("the garden", area(3.0, 4.5)));

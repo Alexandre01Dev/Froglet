@@ -97,7 +97,8 @@ export class ForeignType {
             ForeignKind.Set => "Set<${this.parts[0].wide()}>",
             ForeignKind.Map => "Map<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
             ForeignKind.Result => "Result<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
-            ForeignKind.Option => optional(this.parts[0].wide()),
+            // `fun(Int): Int?` is a function that gives an `Int?`.
+            ForeignKind.Option => if (this.parts[0].kind == ForeignKind.Function) "Optional<${this.parts[0].wide()}>" else optional(this.parts[0].wide()),
             ForeignKind.Address => "Pointer",
             ForeignKind.Function => functionText(this.parts),
             ForeignKind.Any => "Any",
@@ -186,6 +187,9 @@ export class ForeignFunction {
     var place: ForeignPlace?;
     /// The C function of the shim that makes the call.
     var glue: String = "";
+    /// How a program compiled to Java's classes calls it: `static java/lang/Math max (JJ)J`, or `virtual`, `interface`,
+    /// `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
+    var jvm: String = "";
 
     init(name: String, symbol: String, result: ForeignType, place: ForeignPlace?) {
         this.name = name;
@@ -212,6 +216,8 @@ export class ForeignField {
 export class ForeignRecord {
     var name: String;
     var written: String;
+    /// Java: the JVM's name of its class.
+    var jvm: String = "";
     var fields: List<ForeignField> = [];
     var doc: String = "";
     var place: ForeignPlace?;
@@ -240,6 +246,8 @@ export class ForeignVariant {
 export class ForeignEnum {
     var name: String;
     var written: String;
+    /// Java: the JVM's name of its class.
+    var jvm: String = "";
     var variants: List<ForeignVariant> = [];
     var doc: String = "";
     var place: ForeignPlace?;
@@ -256,6 +264,8 @@ export class ForeignEnum {
 export class ForeignClass {
     var name: String;
     var written: String;
+    /// Java: the JVM's name of its class.
+    var jvm: String = "";
     /// `init`s: the unnamed one has the class's name.
     var makers: List<ForeignFunction> = [];
     var methods: List<ForeignFunction> = [];
@@ -263,7 +273,8 @@ export class ForeignClass {
     /// Properties: read by the first function, written by the second when there is one.
     var readers: List<ForeignFunction> = [];
     var writers: List<ForeignFunction> = [];
-    /// The class it is made from, as the module writes its name, and whether others are made from it.
+    /// The class it extends, as the module writes its name, or "": what an instance holds is then the base's to keep; and whether
+    /// others extend it.
     var base: String = "";
     var isBase: Bool = false;
     /// Only what its classes have in common; `interfaces`: those a class has, as the module writes their names.
@@ -275,7 +286,9 @@ export class ForeignClass {
     var isHidden: Bool = false;
     /// The C function of the shim that lets it go.
     var release: String = "";
-    /// The function of the shim that `dispose()` calls, when it does more than let it go.
+    /// Its constructors are given the instance and fill it, rather than give what it holds.
+    var fills: Bool = false;
+    /// The function of the shim that `dispose()` calls, when it does more than let it go: close() of a Java object.
     var disposal: String = "";
     var doc: String = "";
     var place: ForeignPlace?;
@@ -392,4 +405,50 @@ export fun symbolText(name: String): String {
         parts.add(if (plain) c else "_");
     }
     return parts.join("");
+}
+
+/// `text` as a String of Froglet is written, or "" when it holds a character that has no escape.
+export fun quotedText(text: String): String {
+    for (c in codeUnitsOf(text)) {
+        if (c < 32 && c != 9 && c != 10 && c != 13) {
+            return "";
+        }
+    }
+    String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$");
+    return "\"${escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// `value` as a Float of Froglet is written, without an exponent, which it has not; "" for one that is infinite or no number.
+export fun floatLiteral(value: Float): String {
+    String text = "${value}";
+    if (text.contains("n") || text.contains("N")) {
+        return "";
+    }
+    Int at = text.indexOf("E");
+    if (at < 0) {
+        return if (text.contains(".")) text else text + ".0";
+    }
+    String sign = if (text.startsWith("-")) "-" else "";
+    String digits = text.substring(sign.length, at - sign.length);
+    Int point = if (digits.contains(".")) digits.indexOf(".") else digits.length;
+    digits = digits.replace(".", "");
+    var power = 0;
+    for (c in codeUnitsOf(text.substring(at + 2))) {
+        power = power * 10 + c - 48;
+    }
+    List<String> zeros = [];
+    if (text.substring(at + 1, 1) == "-") {
+        for (k in 0..power - point) {
+            zeros.add("0");
+        }
+        return "${sign}0.${zeros.join("")}${digits}";
+    }
+    Int whole = power + point;
+    if (digits.length > whole) {
+        return "${sign}${digits.substring(0, whole)}.${digits.substring(whole)}";
+    }
+    for (k in 0..whole - digits.length) {
+        zeros.add("0");
+    }
+    return "${sign}${digits}${zeros.join("")}.0";
 }

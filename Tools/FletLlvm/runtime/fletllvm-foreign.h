@@ -59,6 +59,17 @@ void flet_to_characters(FletCall *call, const FletValue *value, char *to, size_t
 void *flet_to_address(FletCall *call, const FletValue *value);
 bool flet_is_null(const FletValue *value);
 
+/* What a value is, for a place that takes any. An instance of a class that extends Error is an Error. */
+typedef enum FletKind {
+    FLET_IS_NULL, FLET_IS_BOOL, FLET_IS_INT, FLET_IS_REAL, FLET_IS_TEXT, FLET_IS_LIST, FLET_IS_SET, FLET_IS_MAP, FLET_IS_RECORD, FLET_IS_ENUM,
+    FLET_IS_OBJECT, FLET_IS_FUNCTION, FLET_IS_ERROR, FLET_IS_OTHER
+} FletKind;
+FletKind flet_kind(const FletValue *value);
+/* The number in the program of the record, the enum or the class a value is of; -1 for any other value. */
+int32_t flet_number(FletCall *call, const FletValue *value);
+/* The name of a value's type, for a message. */
+const char *flet_type_name(FletCall *call, const FletValue *value);
+
 /* What a value holds is borrowed: valid as long as the value is, and never given back. */
 bool flet_is_record(FletCall *call, const FletValue *value, int32_t record);
 FletValue flet_field(const FletValue *record, int32_t index);
@@ -82,6 +93,8 @@ void flet_refill_list(FletCall *call, const FletValue *list, FletValue *items, i
 FletValue flet_load_ref(FletCall *call, const FletValue *ref);
 void flet_store_ref(FletCall *call, const FletValue *ref, FletValue *value);
 void flet_drop(FletValue *value);
+/* Another hold of the same value, to give back with flet_drop. */
+FletValue flet_hold_value(const FletValue *value);
 
 /* ── Values made, in a place that holds nothing yet ── */
 
@@ -106,7 +119,6 @@ void flet_give_variant(FletCall *call, FletValue *to, int32_t enumeration, int32
 
 /* An Error of the program, as a value: what a Result.Err holds. */
 void flet_give_error(FletCall *call, FletValue *to, const char *code, const char *message);
-
 /* ── Objects of the other side ──
  * The program holds one by an instance of the class frog wrote for it, whose first field keeps the address. `release`, or
  * NULL when nothing is to be done, is called once: by dispose(), or when the last use of the instance is gone. */
@@ -127,6 +139,20 @@ void *flet_peek_held(FletCall *call, const FletValue *value, int32_t klass);
 /* Makes an instance hold `address`, as flet_give_manual: what it held is not released, as when C writes over a pointer. */
 void flet_hold(FletCall *call, const FletValue *value, void *address, void (*release)(void *address));
 void flet_dispose_held(FletCall *call, const FletValue *value);
+
+/* An object whose class the program does not know, which an Any holds: its language answers for it. A function that is NULL is
+ * something the language does not do; one that fails says so in the call. */
+typedef struct FletOpen {
+    const char *language;
+    void (*release)(void *address);
+    void (*text)(FletCall *call, void *address, FletValue *to);
+    bool (*equals)(FletCall *call, void *address, void *other);
+    int64_t (*hash)(FletCall *call, void *address);
+} FletOpen;
+void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen *open);
+/* The address `open`'s language holds in a value, an open object or an instance of a class frog wrote for it; NULL when the value
+ * holds none of that language. */
+void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open);
 
 /* ── Functions of the program that the other side calls ──
  * One is kept by a number, which the other side is given as its context: a number that is no longer kept, or that another
