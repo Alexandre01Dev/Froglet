@@ -2,3 +2,6 @@ build --lib --target jvm --java-package com.acme.games scoring.flet -o out/scori
 $ javac -Xlint:all -cp out/scoring.jar Main.java && java -Xverify:all -Xmx64m -cp out/scoring.jar:. Main
 $ unzip -q -o out/scoring-sources.jar -d sources && cat sources/com/acme/games/Counter.java && mkdir check && javac -Xlint:all -cp out/scoring.jar -d check $(find sources -name '*.java') && echo "-- the sources compile"
 $ members() { javap -public -cp "$1" "com.acme.games.$2" | grep ';' | grep -v '[$]\|java.lang.Void' | sort; }; for c in Scoring Point Hit Counter; do members out/scoring.jar $c > jar.txt; members check $c > sources.txt; diff jar.txt sources.txt && echo "-- $c: $(wc -l < jar.txt | tr -d ' ') members, the same in its source"; done
+build --java price_rules.flet
+$ javac -Xlint:all -cp build/price_rules.jar Types.java && java -Xverify:all -cp build/price_rules.jar:. Types
+$ "$frog" build --java --quiet price_rules.flet -o again.jar && cmp build/price_rules.jar again.jar && echo "-- the same jar twice"

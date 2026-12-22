@@ -334,7 +334,17 @@ public final class Bridge {
      * called by the program threw goes on as it is.
      */
     public static RuntimeException failed(Throwable thrown) {
-        return thrown instanceof RuntimeException && !Rt.isInProgram(thrown) ? (RuntimeException) thrown : Rt.failure(thrown);
+        RuntimeException failure = thrown instanceof RuntimeException && !Rt.isInProgram(thrown) ? (RuntimeException) thrown
+            : Rt.failure(thrown);
+        // The function that frog writes for each member is no step of anyone's program.
+        List<StackTraceElement> calls = new ArrayList<>();
+        for (StackTraceElement call : failure.getStackTrace()) {
+            if (!call.getMethodName().startsWith("__flet_c_")) {
+                calls.add(call);
+            }
+        }
+        failure.setStackTrace(calls.toArray(new StackTraceElement[0]));
+        return failure;
     }
 
     /** The failure of the library's top-level code, for each call that comes after it. */

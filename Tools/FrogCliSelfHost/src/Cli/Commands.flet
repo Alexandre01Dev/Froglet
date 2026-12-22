@@ -77,7 +77,9 @@ fun printHelp() {
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
+    print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
+    print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
@@ -496,11 +498,33 @@ fun readHeader(args: CliArguments, entryPath: String) {
     }
 }
 
-/// `frog build --target jvm`, and `frog run --target jvm` with `runs`: the program as a jar, then `java -jar`.
-fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
+/// The Java the jar is for, once the options of the command agree with `--target jvm`; 0, the reason printed, when they do not.
+fun jvmRelease(args: CliArguments): Int {
+    for (flag in ["native", "llvm", "ccmel", "bytecode", "static", "shared", "compare"]) {
+        if (args.hasFlag(flag)) {
+            cli.eprint("error: --${flag} is not for --target jvm, which makes a jar.");
+            return 0;
+        }
+    }
+    if (args.getValue("name") != null) {
+        cli.eprint("error: --name is not for --target jvm: -o names the jar, and --class the class of a library.");
+        return 0;
+    }
+    if ((args.getValue("engine") ?? "jvm") != "jvm") {
+        cli.eprint("error: --engine ${args.getValue("engine") ?? ""} is not something this frog has: its jar holds the program compiled to Java's classes. Leave --engine out.");
+        return 0;
+    }
     Int release = javaRelease(args.getValue("java-release"));
     if (release == 0) {
         cli.eprint("error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.");
+    }
+    return release;
+}
+
+/// `frog build --target jvm`, and `frog run --target jvm` with `runs`: the program as a jar, then `java -jar`.
+fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
+    Int release = jvmRelease(args);
+    if (release == 0) {
         return 1;
     }
     FrontendResult res = compileEntry(target.entryPath, args);
@@ -540,9 +564,8 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
 
 /// `frog build --lib --target jvm`: the module as a jar for Java programs.
 fun javaLibrary(args: CliArguments, target: ResolvedTarget): Int {
-    Int release = javaRelease(args.getValue("java-release"));
+    Int release = jvmRelease(args);
     if (release == 0) {
-        cli.eprint("error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.");
         return 1;
     }
     for (option in ["java-package", "class"]) {
@@ -1495,6 +1518,10 @@ export fun runCli(rawArgs: List<String>): Int {
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
+    if (args.command == "test" && args.getValue("target") == "jvm") {
+        cli.eprint("error: frog test runs the tests as native programs: --target jvm is for build, run and check.");
+        return 1;
+    }
     if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
     if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
     if ((args.command == "check" || args.command == "build" || args.command == "run") && !projectInstalled(args)) {

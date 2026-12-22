@@ -350,14 +350,38 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1345") {
         return "FLET1345: A choice of an included CSS file has no option of this name.\nThe options of `BadgeTone` are the values the CSS file gives `[data-tone=\"...\"]` on `.badge`, in camelCase. The help lists the nearest options.";
     }
-    if (c == "FLETJVM1001") {
-        return "FLETJVM1001: The JVM backend (FletJvm) cannot compile this construct yet.\nFletJvm compiles Int, Float, Bool, String, Lists of those, records and classes; a Map, a closure, an enum value or the text of an object is refused at compile time, naming the function and the instruction. Run the program with --vm or build it with --native instead.";
+    String? java = explainJavaDiagnostic(c);
+    if (java != null) {
+        return java;
     }
     if (c.startsWith("FLETVM0")) {
         return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
+fun explainJavaDiagnostic(c: String): String? {
+    if (c == "FLETJVM1001") {
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. What no code of the program reaches is not refused.";
+    }
+    if (c.startsWith("FLETJVM9")) {
+        return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
+    }
+    if (c == "FLETJ1001") {
+        return "FLETJ1001: An export is not in the Java classes of a library.\n`frog build --lib --target jvm` offers functions, classes, records and enums whose types Java has: numbers, Bool, String, lists, sets and maps of those, functions of at most two parameters, `T?`, a Result as what a function gives. An interface, a struct, a generic function or `Any` has no Java type here. The rest of the library is built; the message says which export is left out and why.";
+    }
+    if (c == "FLETJ1002") {
+        return "FLETJ1002: Two exports would be the same Java method.\nJava tells two methods of one name apart by the types of their parameters, and `Int` and `Int64` are both `long` there. The second is left out: give it another name.";
+    }
+    if (c == "FLET3112") {
+        return "FLET3112: An async function called from Java waits for a Future that nothing will complete.\nThe Java call of an async function runs what it waits for until its result is there. Nothing is left to run, no timer and no worker, and the Future is still pending: complete it, or do not await it.";
+    }
+    if (c == "FLET4110") {
+        return "FLET4110: The file is for another target than this command's.\nA file headed `target jvm` is a program for Java's machine: `frog run` and `frog build` see the header and build a jar, and a command that names another target (`--native`, `--lib`, `--target web`) refuses it instead of compiling nothing. Name the target the file is for, or remove the header.";
     }
     return null;
 }
