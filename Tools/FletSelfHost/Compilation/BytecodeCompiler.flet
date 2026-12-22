@@ -2513,7 +2513,7 @@ export class BytecodeCompiler {
             (FletTypeFacts.isNullableType(inferredExpressionType) && this.host.isKnownType(FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) && !FletTypeFacts.isBuiltIn(FletTypeFacts.getNonNullableTypeName(inferredExpressionType))) ||
             inferredExpressionType == FletTypeFacts.string || FletTypeFacts.isFunctionType(inferredExpressionType) || FletTypeFacts.isListType(inferredExpressionType) || FletTypeFacts.isMapType(inferredExpressionType) || FletTypeFacts.isElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.tryGetKeyedCollectionType(inferredExpressionType) != null || FletTypeFacts.tryGetOptionalValueType(inferredExpressionType) != null || FletTypeFacts.isFutureTypeName(inferredExpressionType) || FletTypeFacts.isSharedWorkerTypeName(inferredExpressionType) ||
-            inferredExpressionType == FletTypeFacts.workerStep;
+            inferredExpressionType == FletTypeFacts.workerStep || (isReadOnly && this.isOwnTypeOrNull(inferredExpressionType));
         String? inferredTypeName = null;
         Bool isState = keyword != null && (keyword.value == "state" || keyword.value == "derived") && inferredExpressionType != FletTypeFacts.any;
         if (isKnownReferenceType || isState || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
@@ -2557,6 +2557,18 @@ export class BytecodeCompiler {
             this.reserveFreshLoopCell(symbol, variable.span(), true);
         }
         this.emitOp(OpCode.StoreGlobal, slot, variable.span());
+    }
+
+    /// `Thing?` for a class, a record, an enum or a newtype the module sees: `const up = this.parent;` keeps it, as
+    /// `const up: Thing? = this.parent;` does. Without it a member of `up` was looked for among the host's own. Not
+    /// for a `var`: nothing holds what is assigned to it later to the type of its first value.
+    fun isOwnTypeOrNull(typeName: String): Bool {
+        if (!FletTypeFacts.isNullableType(typeName)) {
+            return false;
+        }
+        String present = FletTypeFacts.getNonNullableTypeName(typeName);
+        return this.currentModule.classes.containsKey(present) || this.tryResolveRecord(present) != null ||
+            this.tryResolveEnum(present) != null || this.tryResolveNewtype(present) != null;
     }
 
     /// IsConstantInitializer: a literal, a negated literal, or a list or map of those.
