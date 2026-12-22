@@ -1,0 +1,441 @@
+// The native library of this package, and how JavaScript's values reach it. Nothing here is for others to use.
+"use strict";
+
+const { Buffer } = require("node:buffer");
+const { types } = require("node:util");
+
+class @ERROR@ extends Error {
+    constructor(code, message) {
+        super(message);
+        this.code = code;
+    }
+}
+Object.defineProperty(@ERROR@.prototype, "name", { value: "@ERROR@", writable: true, configurable: true });
+
+function load() {
+    const machine = `${process.platform}-${process.arch}`;
+    let native;
+    try {
+        native = require(`./prebuilds/${machine}/@NAME@.node`);
+    } catch (reason) {
+        throw new Error(`@PACKAGE@ has no native library that works on this machine (${machine}): build it here with ` +
+            `\`frog build --lib --for javascript\`. ${reason.message.split("\n")[0]}`, { cause: reason });
+    }
+    if (native.built !== "@BUILT@") {
+        throw new Error(`the JavaScript files of @PACKAGE@ and its native library for ${machine} were not built together`);
+    }
+    return native;
+}
+
+const native = load();
+
+// ── Failures ──
+
+// What a function given to the library threw last, and what the library was told of it.
+let thrown = null;
+
+native.onFailure((code, message) => {
+    const last = thrown;
+    thrown = null;
+    // A failure of such a function comes out as itself.
+    return last !== null && last.code === code && last.message === message ? last.error : new @ERROR@(code, message);
+});
+
+function kindOf(value) {
+    if (value === null || value === undefined) return String(value);
+    if (Array.isArray(value)) return "an array";
+    if (types.isPromise(value)) return "a Promise: the library does not wait";
+    if (typeof value !== "object") return `a ${typeof value}`;
+    const name = value.constructor?.name;
+    return typeof name !== "string" || name === "" || name === "Object" ? "an object" : named(name);
+}
+
+const named = (name) => `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+const wrong = (name, wanted, value) => new TypeError(`${name} must be ${wanted}, not ${kindOf(value)}`);
+const tooLarge = (made) => new RangeError(`the library gave ${made}, which a number does not hold exactly: where the Froglet file says Int64 instead of Int, it is a bigint`);
+
+// ── What is given as it is ──
+
+function whole(value, name, least = Number.MIN_SAFE_INTEGER, most = Number.MAX_SAFE_INTEGER) {
+    if (typeof value !== "number") throw wrong(name, "a number", value);
+    if (!Number.isInteger(value)) throw new RangeError(`${name} is ${value}, which is not a whole number`);
+    if (value < least || value > most) throw new RangeError(`${name} is ${value}, outside ${least}..${most}`);
+    return value;
+}
+
+function big(value, name, least = -(2n ** 63n)) {
+    if (Number.isSafeInteger(value)) value = BigInt(value);
+    if (typeof value !== "bigint") throw wrong(name, "a bigint", value);
+    if (value < least || value >= 2n ** 63n) throw new RangeError(`${name} is ${value}, outside ${least}..${2n ** 63n - 1n}`);
+    return value;
+}
+
+function real(value, name) {
+    if (typeof value !== "number") throw wrong(name, "a number", value);
+    return value;
+}
+
+function single(value, name) {
+    if (Number.isFinite(real(value, name)) && !Number.isFinite(Math.fround(value))) throw new RangeError(`${name} is ${value}, too large for a Float32`);
+    return value;
+}
+
+function truth(value, name) {
+    if (typeof value !== "boolean") throw wrong(name, "a boolean", value);
+    return value;
+}
+
+// Node has isWellFormed since 20.
+const isWellFormed = typeof "".isWellFormed === "function" ? (text) => text.isWellFormed() : (text) => !/\p{Surrogate}/u.test(text);
+
+function text(value, name) {
+    if (typeof value !== "string") throw wrong(name, "a string", value);
+    if (!isWellFormed(value)) throw new TypeError(`${name} has half of a character: a surrogate without the other`);
+    return value;
+}
+
+/** The place among `names`, the cases of an enum, of the one that `value` is. */
+function place(value, name, names, kind) {
+    const found = names.indexOf(value);
+    if (found < 0) {
+        const shown = typeof value === "string" ? JSON.stringify(value) : kindOf(value);
+        throw new TypeError(`${name} must be ${named(kind)}, one of ${names.map((one) => JSON.stringify(one)).join(", ")}, not ${shown}`);
+    }
+    return found;
+}
+
+// ── What the library gives as it is ──
+
+function fits(made) {
+    if (typeof made === "bigint") throw tooLarge(made);
+    return made;
+}
+
+// ── Objects ──
+
+// Runs when nothing uses an object any more, once the program has a moment. A number let go of already is told from the others.
+const registry = new FinalizationRegistry((number) => native.release(number));
+
+const className = (kind) => {
+    const name = Object.getOwnPropertyDescriptor(kind, "name")?.value;
+    return typeof name === "string" ? name : "object of @PACKAGE@";
+};
+
+/** Something the library holds for JavaScript. */
+class Held {
+    #number;
+
+    constructor(number) {
+        this.#number = number;
+        registry.register(this, number);
+    }
+
+    static numberOf(value, name, kind) {
+        if (typeof value !== "object" || value === null || !(#number in value) || !(value instanceof kind)) throw wrong(name, named(className(kind)), value);
+        if (value.#number === 0) throw new TypeError(`${name} was let go of by its dispose(): the library has it no more`);
+        return value.#number;
+    }
+
+    dispose() {
+        const number = this.#number;
+        this.#number = 0;
+        if (number !== 0) native.release(number);
+    }
+
+    /** What console.log shows: its properties, as those of an object of JavaScript. */
+    [Symbol.for("nodejs.util.inspect.custom")](depth, options, inspect) {
+        const name = className(this.constructor);
+        if (this.#number === 0) return `${name} (let go of)`;
+        if (depth < 0) return `[${name}]`;
+        const kinds = [];
+        for (let kind = Object.getPrototypeOf(this); kind !== Held.prototype; kind = Object.getPrototypeOf(kind)) kinds.unshift(kind);
+        const shown = {};
+        for (const [key, { get }] of kinds.flatMap((kind) => Object.entries(Object.getOwnPropertyDescriptors(kind)))) {
+            if (get !== undefined) shown[key] = this[key];
+        }
+        return `${name} ${inspect(shown, { ...options, depth: options.depth === null ? null : options.depth - 1 })}`;
+    }
+}
+
+// Its own function: a class of the library may have a dispose of another meaning. Node has the symbol since 18.18.
+if (Symbol.dispose) Object.defineProperty(Held.prototype, Symbol.dispose, { value: Held.prototype.dispose, writable: true, configurable: true });
+
+const held = Held.numberOf;
+const maybeHeld = (value, name, kind) => (value === null || value === undefined ? 0 : held(value, name, kind));
+
+const notNew = (kind) => new TypeError(`${named(kind)} is not made with new: the library gives it`);
+
+/** The object of `kind` that the library knows as `number`: the constructor of `kind` makes another, so it does not run. */
+const adopt = (kind, number) => Reflect.construct(Held, [number], kind);
+const maybe = (kind, number) => (number === 0 ? null : adopt(kind, number));
+
+// Its classes by their numbers: what it gives as an object of one may be of another that extends it.
+const kinds = new Map();
+const adoptAny = (kind, number) => adopt(kinds.get(native.type(number)) ?? kind, number);
+const maybeAny = (kind, number) => (number === 0 ? null : adoptAny(kind, number));
+
+/** Makes `value instanceof kind` say whether the class of `value` implements `kind`, an interface. */
+function isInterface(kind, ...others) {
+    const mark = Symbol(className(kind));
+    for (const one of [kind, ...others]) Object.defineProperty(one.prototype, mark, { value: true });
+    Object.defineProperty(kind, Symbol.hasInstance, { value: (value) => typeof value === "object" && value !== null && mark in value });
+}
+
+// ── Values as bytes (Docs/froglet/c-abi.md) ──
+
+const spare = [];
+
+class Writer {
+    constructor() {
+        this.become(1024);
+        this.at = 0;
+    }
+
+    become(size) {
+        const memory = new ArrayBuffer(size);
+        this.data = Buffer.from(memory);
+        this.view = new DataView(memory);
+    }
+
+    /** Makes room for `size` bytes more. */
+    room(size) {
+        if (this.at + size <= this.data.length) return;
+        const before = this.data;
+        this.become(Math.max(before.length * 2, this.at + size));
+        before.copy(this.data, 0, 0, this.at);
+    }
+
+    /** The bytes, for a call that reads them before anything else runs: the writer is then free for others. */
+    shut() {
+        if (this.data.length <= 65536) spare.push(this);
+        return this.data;
+    }
+}
+
+/** A writer; `objects` gets those that are written, for a call that finds them later. */
+function open(objects) {
+    const out = spare.pop() ?? new Writer();
+    out.at = 0;
+    out.objects = objects;
+    return out;
+}
+
+function putWord(out, value) {
+    out.room(8);
+    out.view.setInt32(out.at, value, true);
+    out.view.setInt32(out.at + 4, Math.floor(value / 4294967296), true);
+    out.at += 8;
+}
+
+const putWhole = (out, value, name, least, most) => putWord(out, whole(value, name, least, most));
+
+function putBig(out, value, name, least) {
+    value = big(value, name, least);
+    out.room(8);
+    out.view.setBigInt64(out.at, value, true);
+    out.at += 8;
+}
+
+function putReal(out, value, name) {
+    real(value, name);
+    out.room(8);
+    out.view.setFloat64(out.at, value, true);
+    out.at += 8;
+}
+
+const putSingle = (out, value, name) => putReal(out, single(value, name), name);
+
+function putTruth(out, value, name) {
+    truth(value, name);
+    out.room(1);
+    out.data[out.at++] = value ? 1 : 0;
+}
+
+function putText(out, value, name) {
+    text(value, name);
+    // Three bytes at most for each unit of the string.
+    const most = value.length < 1024 ? value.length * 3 : Buffer.byteLength(value);
+    out.room(8 + most);
+    const length = out.data.write(value, out.at + 8, most);
+    putWord(out, length);
+    out.at += length;
+}
+
+function putData(out, value, name) {
+    if (!types.isUint8Array(value)) throw wrong(name, "a Uint8Array", value);
+    putWord(out, value.length);
+    out.room(value.length);
+    out.data.set(value, out.at);
+    out.at += value.length;
+}
+
+const putCase = (out, value, name, names, kind) => putWord(out, place(value, name, names, kind));
+
+function putObject(out, value, name, kind) {
+    putWord(out, held(value, name, kind));
+    out.objects?.push(value);
+}
+
+const putMaybeObject = (out, value, name, kind) => (value === null || value === undefined ? putWord(out, 0) : putObject(out, value, name, kind));
+
+function putMaybe(out, value, name, put) {
+    const isThere = value !== null && value !== undefined;
+    putTruth(out, isThere, name);
+    if (isThere) put(out, value, name);
+}
+
+/** `value` when it is an object, as a record is. */
+function record(value, name, kind) {
+    if (typeof value !== "object" || value === null) throw wrong(name, named(kind), value);
+    return value;
+}
+
+function putMany(out, values, name, put) {
+    if (Array.isArray(values)) {
+        const count = values.length;
+        putWord(out, count);
+        for (let k = 0; k < count; k++) put(out, values[k], name);
+        return;
+    }
+    if (typeof values !== "object" || values === null || typeof values[Symbol.iterator] !== "function") throw wrong(name, "an array", values);
+    // A Set, a generator, a typed array: how many there are is known at the end.
+    const start = out.at;
+    let count = 0;
+    putWord(out, 0);
+    for (const value of values) {
+        put(out, value, name);
+        count++;
+    }
+    const end = out.at;
+    out.at = start;
+    putWord(out, count);
+    out.at = end;
+}
+
+function putMap(out, values, name, putKey, putValue) {
+    if (!types.isMap(values)) throw wrong(name, "a Map", values);
+    putWord(out, values.size);
+    for (const [key, value] of values) {
+        putKey(out, key, `a key of ${name}`);
+        putValue(out, value, name);
+    }
+}
+
+/** A map whose keys are texts may be an object too: `{ a: 1 }`. */
+function putNames(out, values, name, putKey, putValue) {
+    const isObject = typeof values === "object" && values !== null && [Object.prototype, null].includes(Object.getPrototypeOf(values));
+    putMap(out, isObject ? new Map(Object.entries(values)) : values, name, putKey, putValue);
+}
+
+// What is read: what the last call gave, until `done`.
+const memory = Buffer.from(native.memory), memoryView = new DataView(native.memory);
+let data = memory, view = memoryView, at = 0;
+// A number that does not fit, said once all is read: the objects among the bytes are held by then.
+let unfit = null;
+
+function read(made) {
+    at = 0;
+    if (typeof made === "number") return;
+    data = Buffer.from(made);
+    view = new DataView(made);
+}
+
+function done(value) {
+    data = memory;
+    view = memoryView;
+    if (unfit === null) return value;
+    const made = unfit;
+    unfit = null;
+    throw tooLarge(made);
+}
+
+function takeWhole() {
+    const made = view.getInt32(at + 4, true) * 4294967296 + view.getUint32(at, true);
+    if (!Number.isSafeInteger(made)) unfit = view.getBigInt64(at, true);
+    at += 8;
+    return made;
+}
+
+function takeBig() {
+    at += 8;
+    return view.getBigInt64(at - 8, true);
+}
+
+function takeReal() {
+    at += 8;
+    return view.getFloat64(at - 8, true);
+}
+
+const takeTruth = () => data[at++] === 1;
+
+function takeText() {
+    const length = takeWhole();
+    at += length;
+    return data.toString("utf8", at - length, at);
+}
+
+function takeData() {
+    const length = takeWhole();
+    at += length;
+    return new Uint8Array(view.buffer.slice(at - length, at));
+}
+
+function takeObject(kind) {
+    const number = takeWhole();
+    if (number === 0) return null;
+    native.hold(number);
+    return adopt(kind, number);
+}
+
+function takeAny(kind) {
+    const number = takeWhole();
+    if (number === 0) return null;
+    native.hold(number);
+    return adoptAny(kind, number);
+}
+
+const takeMaybe = (take) => (takeTruth() ? take() : null);
+
+function takeMany(take) {
+    const values = [];
+    for (let left = takeWhole(); left > 0; left--) values.push(take());
+    return values;
+}
+
+function takeSet(take) {
+    const values = new Set();
+    for (let left = takeWhole(); left > 0; left--) values.add(take());
+    return values;
+}
+
+function takeMap(takeKey, takeValue) {
+    const values = new Map();
+    for (let left = takeWhole(); left > 0; left--) {
+        const key = takeKey();
+        values.set(key, takeValue());
+    }
+    return values;
+}
+
+// ── Enums ──
+
+const cases = (names) => Object.freeze(Object.fromEntries(names.map((name) => [name, name])));
+const { freeze } = Object;
+const noCase = (value, name, kind) => new TypeError(`${name} must be ${named(kind)}, and its kind is ${typeof value.kind === "string" ? JSON.stringify(value.kind) : kindOf(value.kind)}`);
+
+// ── Calls on another thread ──
+
+// What such calls were given, held until they end: the library is to find their objects.
+const running = new Set();
+
+async function later(promise, ...given) {
+    running.add(given);
+    try {
+        return await promise;
+    } catch (error) {
+        // Made again here, where its stack goes back to who waits for it.
+        throw error instanceof @ERROR@ ? new @ERROR@(error.code, error.message) : error;
+    } finally {
+        running.delete(given);
+    }
+}

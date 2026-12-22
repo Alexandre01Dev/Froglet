@@ -3523,6 +3523,18 @@ export class BytecodeCompiler {
             return true;
         }
 
+        // A class, an interface or an enum is one, whatever each module calls it: `Shape` where it is declared, `shapes.Shape` in a
+        // class of another module that has the interface.
+        ClassBuilder? leftClass = leftModule.classes.get(leftType);
+        ClassBuilder? rightClass = rightModule.classes.get(rightType);
+        if (leftClass != null && rightClass != null) {
+            return leftClass == rightClass;
+        }
+        EnumBuilder? leftEnum = leftModule.enums.get(leftType);
+        EnumBuilder? rightEnum = rightModule.enums.get(rightType);
+        if (leftEnum != null && rightEnum != null) {
+            return leftEnum == rightEnum;
+        }
         return leftType == rightType;
     }
 

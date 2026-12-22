@@ -1,0 +1,91 @@
+9 10 9.5
+hello you | hello hello Zoé 🐸! (ça va) | hello hello hello you | 9
+{ from: { row: 2, seat: 2 }, open: true, size: 3 }
+Beginner Master null 4 null null
+{
+  name: 'KIM',
+  level: 'Master',
+  rating: 1000,
+  seat: null,
+  friends: [ 'Zoé', 'Lou', 'the club' ],
+  points: Map(3) { 'a' => 2, 'b' => 3, 'promoted' => 1 }
+}
+Map(2) { 'Kim' => null, 'KIM' => 1000 } Set(1) { 'Club' } 2
+Map(2) { 'x' => 0, 'promoted' => 1 }
+[
+  'a draw',
+  'Zoé won',
+  '3 points, 0.5',
+  '2 games: a draw; Kim won',
+  'a draw, then Club'
+]
+3 games: a draw; x won, then nothing; 1 points, 2.5
+a draw true
+score 3 0.5
+Uint8Array(4) [ 0, 99, 98, 97 ] Uint8Array(0) [] 12 4
+[
+  Game { title: 'g0', moves: 0 },
+  Timed { title: 't1', moves: 0, seconds: 1.5 }
+] true 1.5 timed t1
+[ 'timed t1: -', 'game blitz 5: fast' ]
+null g0
+4 50 50 12
+clock 2 timed clock true true false
+4 timed quick true
+Timed (let go of)
+a game let go of: TypeError: this was let go of by its dispose(): the library has it no more
+a game let go of, given: TypeError: b was let go of by its dispose(): the library has it no more
+[ 'a', 0 ]
+[ 'Zoé 🐸', 1 ]
+7
+[ 't1' ]
+2
+5 -1
+it went well | TypeError: Cannot read properties of null (reading 'x') | EMPTY: There is no number. | : a text
+[ 1, 2 ] 36
+100000
+itself: true
+no number: ClubError: There is no number.
+a move back: ClubError: A move is not taken back.
+an Int8 of 200: RangeError: a is 200, outside -128..127
+a UInt64 of -1: RangeError: d is -1, outside 0..9223372036854775807
+a UInt64 above the greatest Int: RangeError: d is 9223372036854775808, outside 0..9223372036854775807
+a Float32 too large: RangeError: e is 1e+300, too large for a Float32
+half a number: RangeError: n is 2.5, which is not a whole number
+no number at all: RangeError: n is NaN, which is not a whole number
+2 ** 53: RangeError: n is 9007199254740992, outside -9007199254740991..9007199254740991
+a text for a number: TypeError: n must be a number, not a string
+a number for a text: TypeError: name must be a string, not a number
+a number for a truth: TypeError: warmly must be a boolean, not a number
+half a character: TypeError: name has half of a character: a surrogate without the other
+a level of 3: TypeError: level must be a Level, one of "Beginner", "Club", "Master", not a number
+a level that is not one: TypeError: level must be a Level, one of "Beginner", "Club", "Master", not "Expert"
+a member for what has a label: TypeError: named must be a Named, not an object
+a bell for a game: TypeError: a must be a Game, not a Bell
+a bell for what has a label: TypeError: named must be a Named, not a Bell
+one member for several: TypeError: members must be an array, not an object
+a text for a list: TypeError: entries must be an array, not a string
+a list with a hole: TypeError: names must be a string, not undefined
+a seat of 300: RangeError: seat is 300, outside 0..255
+a table without a seat: TypeError: seat must be a number, not undefined
+an ending that is none: TypeError: ending must be an Ending, and its kind is "Lost"
+an ending that is a number: TypeError: ending must be an Ending, not a number
+a list for a map: TypeError: names must be a Map, not an array
+a level that is no key: TypeError: a key of names must be a Level, one of "Beginner", "Club", "Master", not "x"
+a list for bytes: TypeError: data must be a Uint8Array, not an array
+a number for a function: TypeError: say must be a function, not a number
+a function that gives a text: TypeError: what say gives must be a number, not a string
+a function that gives a promise: TypeError: what say gives must be a number, not a Promise: the library does not wait
+a function that fails: TypeError: Cannot read properties of null (reading 'x')
+a Named made: TypeError: a Named is not made with new: the library gives it
+a method without its object: TypeError: this must be a Game, not undefined
+a folder in itself: RangeError: Maximum call stack size exceeded
+its code: EMPTY true true true
+4 hello Zoé 🐸 { from: { row: 2, seat: 2 }, open: true, size: 3 }
+[ 1, 3, 6 ] [ 'game a: a', 'game b: b' ] timed t1 6
+NO_WAY_BACK true
+FLET3108 A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
+true 1000000 [] 100000
+left: 0
+dropped: true left: 0
+8 threads: 0 wrong answers

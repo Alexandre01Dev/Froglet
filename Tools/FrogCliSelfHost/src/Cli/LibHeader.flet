@@ -186,6 +186,9 @@ export fun renderHeader(lib: LibWriter): String {
         }
         h.add("};");
         h.add("${api} int32_t ${lib.typeSymbol}(const void *handle);");
+        h.add("/* Which object it is: the same number for two handles of one object, and for no others, while they are held. 0 for one");
+        h.add(" * that nobody holds. */");
+        h.add("${api} int64_t ${lib.identitySymbol}(const void *handle);");
         h.add("");
     }
     for (handle in lib.handles) {

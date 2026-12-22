@@ -1,15 +1,18 @@
 // `frog build --lib --for python,csharp`: the library as each of those languages expects one, in `<out>/<language>/`. A writer
 // makes it from the library's description alone (Cli/Bindings/README.md says how one is added).
 import Cli.Bindings.Description.{BoundLibrary, readDescription};
-import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile};
+import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile, BindingBridge};
 import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
+import Cli.Bindings.Go.{goPackage};
+import Cli.Bindings.Java.{javaPackage};
+import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{writeAllText, createFolder};
-import Host.FileSystem.{combine, currentDirectory, getDirectoryName};
+import Host.Files.{writeAllText, writeAllBytes, createFolder};
+import Host.FileSystem.{combine, currentDirectory, getDirectoryName, getFullPath};
 include std.cli as cli;
 
 export class BindingLanguage {
@@ -33,6 +36,9 @@ fun bindingLanguages(): List<BindingLanguage> {
     return [
         BindingLanguage("cpp", "C++", true, cppPackage),
         BindingLanguage("csharp", "C#", false, csharpPackage),
+        BindingLanguage("go", "Go", true, goPackage),
+        BindingLanguage("java", "Java and Kotlin", true, javaPackage),
+        BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("rust", "Rust", true, rustPackage)
     ];
@@ -68,8 +74,8 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
 }
 
 /// Writes the packages of `languages` under `outDir`, where the library and its description are already; false, said, when a
-/// file cannot be written.
-export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool): Bool {
+/// file cannot be written. `compile`: compiles the bridge of a language, by its name, with the library; null, said, when it cannot.
+export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool, compile: fun(String, BindingBridge): List<UInt8>?): Bool {
     for (language in languages) {
         // Read again for each: a writer is given the description's text and nothing else.
         BoundLibrary? library = readDescription(description);
@@ -77,7 +83,15 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             cli.eprint("error: the library's description cannot be read back.");
             return false;
         }
-        if (!writePackage(language.write(library as BoundLibrary, target), outDir, language.name, "the library for ${language.shown}", quiet)) {
+        BindingPackage made = language.write(library as BoundLibrary, target);
+        for (warning in made.warnings) { cli.eprint("warning ${warning}"); }
+        if (made.bridge != null) {
+            BindingBridge bridge = made.bridge as BindingBridge;
+            List<UInt8>? compiled = compile(language.name, bridge);
+            if (compiled == null) { return false; }
+            bridge.finish(compiled as List<UInt8>);
+        }
+        if (!writePackage(made, outDir, language.name, "the library for ${language.shown}", quiet)) {
             return false;
         }
     }
@@ -92,7 +106,8 @@ export fun writePackage(made: BindingPackage, outDir: String, name: String, what
         String path = combine(folder, file.path);
         createFolder(getDirectoryName(path) ?? folder);
         // A program stays one: its bit is copied with it.
-        if (!(if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false))) {
+        Bool written = if (file.data != null) writeAllBytes(path, file.data as List<UInt8>) else if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false);
+        if (!written) {
             cli.eprint("error: cannot write ${path}.");
             return false;
         }
@@ -102,7 +117,7 @@ export fun writePackage(made: BindingPackage, outDir: String, name: String, what
         String here = currentDirectory() + "/";
         String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
         print("  ${shown}: ${what}. To use it:");
-        for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
+        for (line in made.tryIt) { print("    ${line.replace("{}", shown).replace("{full}", getFullPath(folder))}"); }
     }
     return true;
 }

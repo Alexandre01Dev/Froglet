@@ -1,0 +1,24 @@
+// Functions given to the library.
+
+typedef struct {
+    int32_t (*call)(uintptr_t context, char *arguments, size_t length, go_@NAME@_text *result);
+    uintptr_t context;
+    void (*release)(uintptr_t context);
+} go_@NAME@_function;
+
+int32_t @SET@(go_@NAME@_text *text, const char *bytes, size_t length);
+
+// Written in Go.
+extern int32_t go_@NAME@_call(uintptr_t context, char *arguments, size_t length, go_@NAME@_text *result);
+extern void go_@NAME@_release(uintptr_t context);
+
+static inline go_@NAME@_function go_@NAME@_give(uintptr_t context) {
+    go_@NAME@_function given = { go_@NAME@_call, context, go_@NAME@_release };
+    return given;
+}
+
+// A number that no other living thread has.
+static inline uintptr_t go_@NAME@_thread(void) {
+    static __thread char own;
+    return (uintptr_t)&own;
+}

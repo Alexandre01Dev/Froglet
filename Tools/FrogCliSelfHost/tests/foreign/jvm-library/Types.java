@@ -22,6 +22,10 @@ public class Types {
         steps.add(2L);
         rate.getSteps().add(3L);
         System.out.println(rate + " " + rate.equals(new Rate("copied", Arrays.asList(1L))));
+        Label label = new Label("a");
+        System.out.println(label + " " + label.text() + " " + label.equals(new Label("a")) + " " + label.equals(new Label("b")) + " " + label.copied().text()
+            + " " + label.kinds() + " " + label.isStruct() + " " + label.show() + " " + label.hash() + " " + label.variant());
+        System.out.println(PriceRulesLib.textOf(label));
         PriceRulesLib.starts();
         System.out.println("started");
         System.out.println(PriceRulesLib.waits());
