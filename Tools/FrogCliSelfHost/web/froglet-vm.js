@@ -143,6 +143,13 @@ const NATIVE={
 // std.project in a page, as the C# frog's web build has it: a web page cannot run frog, available() says so
 // beforehand and a call fails with FLET3006 (StandardProjectModule.cs), so a window of frog's shows its notice.
 "nativeproject.available":()=>false,"nativeproject.ask":()=>$E("FLET3006","std.project: a web page cannot run frog."),
+"std.toUtf8":s=>[...new TextEncoder().encode($sa(s,"toUtf8 expects a String."))],"std.fromUtf8":b=>new TextDecoder().decode(Uint8Array.from(b,Number)),
+"std.json.parse":s=>$fj.parse(s),"std.json.tryParse":s=>$fj.tryParse(s),"std.json.quote":s=>JSON.stringify(s),
+"std.json.$Json.get":(j,k)=>$fj.get($nn(j),k),"std.json.$Json.at":(j,i)=>$fj.at($nn(j),i),"std.json.$Json.has":(j,k)=>$fj.has($nn(j),k),
+"std.json.$Json.keys":j=>$fj.keys($nn(j)),"std.json.$Json.items":j=>$fj.items($nn(j)),"std.json.$Json.length":j=>$fj.length($nn(j)),
+"std.json.$Json.text":j=>$fj.text($nn(j)),"std.json.$Json.int":j=>$fj.int($nn(j)),"std.json.$Json.float":j=>$fj.float($nn(j)),"std.json.$Json.bool":j=>$fj.bool($nn(j)),
+"std.json.$Json.isNull":j=>$fj.kind($nn(j))==0,"std.json.$Json.isString":j=>$fj.kind($nn(j))==3,"std.json.$Json.isNumber":j=>$fj.kind($nn(j))==2,
+"std.json.$Json.isArray":j=>$fj.kind($nn(j))==4,"std.json.$Json.isObject":j=>$fj.kind($nn(j))==5,
 "std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$tn,
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
 "std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
