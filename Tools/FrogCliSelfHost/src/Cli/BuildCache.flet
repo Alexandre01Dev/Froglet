@@ -113,6 +113,37 @@ fun firstDigest(text: String): String? {
     return digest;
 }
 
+/// Whether no other running frog uses `folder`: this one then holds it until it ends. Windows only, where the runtime
+/// answers it (FROGLET_ALONE); elsewhere yes: a build takes a lock of its own there (NativeToolchain, lockWorkDir).
+export fun aloneIn(folder: String): Bool {
+    if (separator() != "\\") {
+        return true;
+    }
+    return (environmentVariable("FROGLET_ALONE:" + textTag(folder.toLower())) ?? "yes") != "no";
+}
+
+/// Sixteen hexadecimal digits from `text`: two hashes of it.
+export fun textTag(text: String): String {
+    var a = 7;
+    var b = 11;
+    for (code in codeUnitsOf(text)) {
+        a = (a * 31 + code) % 2147483647;
+        b = (b * 131 + code) % 2147483629;
+    }
+    return hexOf(a, 8) + hexOf(b, 8);
+}
+
+/// `value` in `digits` lowercase hexadecimal digits.
+fun hexOf(value: Int, digits: Int): String {
+    var text = "";
+    var rest = value;
+    for (i in 0..digits) {
+        text = "0123456789abcdef".substring(rest % 16, 1) + text;
+        rest = rest / 16;
+    }
+    return text;
+}
+
 /// A short number from `text`, to name a slot (not a key: the key file holds the whole key).
 export fun slotNumber(text: String): Int {
     var h = 7;
@@ -137,7 +168,8 @@ export class BuildCache {
     /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
     fun reuse(outPath: String): Bool {
         String? record = this.unchanged();
-        return record != null && copyFile(this.artifactPath(), outPath, makesSmallProgram(record as String));
+        // The key is read again after the copy: another build may have taken the slot meanwhile.
+        return record != null && copyFile(this.artifactPath(), outPath, makesSmallProgram(record as String)) && this.unchanged() != null;
     }
 
     /// What the last build of this slot read, when this one would read the same and its artifact stands; else null.
@@ -157,9 +189,9 @@ export class BuildCache {
     }
 
     /// Takes the slot for a build that writes its artifact there itself: from now on no key matches it, until store.
-    /// False when the slot cannot be used.
+    /// False when the slot cannot be used: another frog may be writing there, or running the program it has.
     fun claim(): Bool {
-        if (!this.enabled) {
+        if (!this.enabled || !aloneIn(this.slot)) {
             return false;
         }
         createFolder(this.slot);

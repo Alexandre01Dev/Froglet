@@ -3,7 +3,7 @@ import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariabl
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
 import Llvm.Bytecode.Module.{Module, readModule};
-import Cli.BuildCache.{cachesDisabled, copyFile, emitterIdentity, slotNumber};
+import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 include std.cli as cli;
@@ -155,12 +155,17 @@ fun compilerFound(cc: String): Bool {
     return findOnPath(cc) != null || (isWindowsHost() && findOnPath(cc + ".exe") != null);
 }
 
-/// The folder of the running frog: the one its host names (std.cli.frogPath), else, outside Windows, the executable of
-/// this process (the parent of a shell it starts: /proc on Linux, ps on macOS), else the first frog on PATH.
+/// The folder of the running frog: the one its host names (std.cli.frogPath), else its own program's (FROGLET_PROGRAM,
+/// which the runtime of a native program answers on Windows and Linux), else, outside Windows, the executable of this
+/// process (the parent of a shell it starts: /proc on Linux, ps on macOS), else the first frog on PATH.
 fun frogFolder(): String? {
     String? named = cli.frogPath();
     if (named != null && named.length > 0) {
         return getDirectoryName(named);
+    }
+    String own = textVariable("FROGLET_PROGRAM");
+    if (own != "" && fileExists(own)) {
+        return getDirectoryName(own);
     }
     if (!isWindowsHost()) {
         var exe = "";
@@ -258,10 +263,27 @@ export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?, cla
 }
 
 /// The native build's caches: ~/.frog/cache/selfhost-rt (USERPROFILE, else HOME). The runtime objects, the LLVM units'
-/// objects (work_<name>) and the build cache (builds, Cli/BuildCache.flet) are all under it.
+/// objects (work_<name>-<tag>, workFolder) and the build cache (builds, Cli/BuildCache.flet) are all under it.
 export fun toolchainCacheDir(): String {
     String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
     return combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
+}
+
+/// The folder where a build of the program at `entryPath` keeps its units: `<kind>_<name>-<a hash of the path>`, for two
+/// programs of the same name are two programs. On Windows, when another running frog has it (this one's own watch, a
+/// second terminal), the first free one of `…-2`, `…-3`…: never the same files at once, and each keeps its units.
+/// Elsewhere buildNativeFromModule takes a lock.
+export fun workFolder(tc: ToolchainPaths, kind: String, name: String, entryPath: String): String {
+    String folder = combine(tc.cacheDir, "${kind}_${name}-${textTag(entryPath)}");
+    if (aloneIn(folder)) {
+        return folder;
+    }
+    for (n in 2..64) {
+        if (aloneIn("${folder}-${n}")) {
+            return "${folder}-${n}";
+        }
+    }
+    return folder;
 }
 
 /// FROG_RUNTIME_GC_THRESHOLD, internal to the toolchain: when it holds a positive number of candidates, the program's
@@ -1461,28 +1483,6 @@ fun runtimePrebuiltName(name: String, sources: String, flags: String): String {
     return "${name}-${textTag(flags + "\n" + sources)}.o";
 }
 
-/// Sixteen hexadecimal digits from `text`: two hashes of it.
-fun textTag(text: String): String {
-    var a = 7;
-    var b = 11;
-    for (code in codeUnitsOf(text)) {
-        a = (a * 31 + code) % 2147483647;
-        b = (b * 131 + code) % 2147483629;
-    }
-    return hexOf(a, 8) + hexOf(b, 8);
-}
-
-/// `value` in `digits` lowercase hexadecimal digits.
-fun hexOf(value: Int, digits: Int): String {
-    var text = "";
-    var rest = value;
-    for (i in 0..digits) {
-        text = "0123456789abcdef".substring(rest % 16, 1) + text;
-        rest = rest / 16;
-    }
-    return text;
-}
-
 /// Whether lld is installed beside clang (lld-link.exe on Windows, ld.lld elsewhere): `-fuse-ld=lld` then finds it.
 fun lldBesideClang(tc: ToolchainPaths): Bool {
     String? folder = getDirectoryName(tc.clang);
@@ -1765,7 +1765,7 @@ fun windowsDigests(paths: List<String>): List<String?> {
 /// The process id of this frog (the shell's parent: process.output starts the program directly).
 fun ownProcessId(): String {
     if (isWindowsHost()) {
-        // No lock is taken on Windows (lockWorkDir), and no shell is started for an id nothing uses.
+        // No lock is taken on Windows (lockWorkDir: workFolder has given a folder nothing else uses), and no shell is started for an id nothing uses.
         return "0";
     }
     try {
@@ -1777,7 +1777,7 @@ fun ownProcessId(): String {
 
 /// Takes `<workDir>.lock` for this build: a folder holding the frog's process id, made under a temporary name and
 /// renamed into place, so that it never exists without its id. A lock whose process has ended is taken over. False
-/// when another running build holds it. Windows: no lock is taken (true).
+/// when another running build holds it. Windows: true, workFolder has seen to it.
 fun lockWorkDir(workDir: String, pid: String): Bool {
     if (isWindowsHost()) {
         return true;

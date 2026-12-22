@@ -30,7 +30,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 include std.cli as cli;
 include std.process as process;
 
@@ -556,7 +556,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
         return 1;
     }
     String name = getFileNameWithoutExtension(entryPath);
-    String workDir = combine(tc.cacheDir, "contracts_${name}");
+    String workDir = workFolder(tc, "contracts", name, entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
     String binPath = combine(workDir, "${name}_contracts${ext}");
     if (!buildNativeFromBytecode(tc, writeBytecode(module as BytecodeModule, host), binPath, null, true, 128, workDir, false)) {
@@ -678,7 +678,7 @@ export fun runCompared(args: CliArguments, host: FletHost): Int {
         return 1;
     }
     String name = getFileNameWithoutExtension(entryPath);
-    String workDir = combine(tc.cacheDir, "compare_${name}");
+    String workDir = workFolder(tc, "compare", name, entryPath);
     createFolder(workDir);
     List<UInt8> bytes = writeBytecode(compiled.module as BytecodeModule, host);
     String bcPath = combine(workDir, "${name}.fletbc");

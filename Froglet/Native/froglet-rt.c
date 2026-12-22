@@ -6598,10 +6598,26 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
     MultiByteToWideChar(CP_UTF8, 0, utf8, (int)name_len, wname, wlen);
     wname[wlen] = 0;
     free(utf8);
+    /* FROGLET_ALONE:<name>: "yes" when no other running program holds this name, and this one holds it from then on, until
+     * it ends (the kernel sees to that, however it ends); "no" when one does. */
+    if (wcsncmp(wname, L"FROGLET_ALONE:", 14) == 0 && wlen > 14) {
+        wchar_t held[128];
+        _snwprintf(held, 128, L"Local\\froglet-%ls", wname + 14);
+        held[127] = 0;
+        free(wname);
+        HANDLE mutex = CreateMutexW(NULL, FALSE, held);
+        DWORD got = mutex == NULL ? WAIT_FAILED : WaitForSingleObject(mutex, 0);
+        if (mutex != NULL && got != WAIT_OBJECT_0 && got != WAIT_ABANDONED)
+            CloseHandle(mutex);
+        return got == WAIT_TIMEOUT ? froglet_text_from_utf8((const uint8_t *)"no", 2, status)
+            : froglet_text_from_utf8((const uint8_t *)"yes", 3, status);
+    }
     /* PWD: the current folder, as froglet_cli_sync_pwd makes it elsewhere. Windows does not set it, and a shell that
      * does (Git's) writes it its own way. */
     bool folder = wcscmp(wname, L"PWD") == 0;
-    DWORD needed = folder ? GetCurrentDirectoryW(0, NULL) : GetEnvironmentVariableW(wname, NULL, 0);
+    /* FROGLET_PROGRAM: the running program's own file. */
+    bool program = wcscmp(wname, L"FROGLET_PROGRAM") == 0;
+    DWORD needed = program ? 32767 : folder ? GetCurrentDirectoryW(0, NULL) : GetEnvironmentVariableW(wname, NULL, 0);
     if (needed == 0 && (folder || GetLastError() == ERROR_ENVVAR_NOT_FOUND)) {
         free(wname);
         return froglet_null();
@@ -6612,7 +6628,8 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading environment variable.");
         return froglet_null();
     }
-    DWORD got = folder ? GetCurrentDirectoryW(needed + 1, wval) : GetEnvironmentVariableW(wname, wval, needed + 1);
+    DWORD got = program ? GetModuleFileNameW(NULL, wval, needed + 1)
+        : folder ? GetCurrentDirectoryW(needed + 1, wval) : GetEnvironmentVariableW(wname, wval, needed + 1);
     free(wname);
     int u8len = WideCharToMultiByte(CP_UTF8, 0, wval, (int)got, NULL, 0, NULL, NULL);
     char *u8val = (char *)malloc((size_t)u8len + 1);
@@ -6628,6 +6645,14 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
     free(u8val);
     return result;
 #else
+#if defined(__linux__)
+    if (strcmp(utf8, "FROGLET_PROGRAM") == 0) { /* the running program's own file */
+        char self[PATH_MAX];
+        ssize_t length = readlink("/proc/self/exe", self, sizeof self);
+        free(utf8);
+        return length > 0 ? froglet_text_from_utf8((const uint8_t *)self, (size_t)length, status) : froglet_null();
+    }
+#endif
     const char *val = getenv(utf8);
     free(utf8);
     if (val == NULL)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of `frog build --native --dev` in place of clang
-# on x86-64 Windows, and what frog does with it (Cli/NativeToolchain.flet, writeUnits). On one small program:
+# fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of `frog build` and links them in place of clang
+# and lld on x86-64 Windows, and what frog does with it (Cli/NativeToolchain.flet, writeUnits, link). On one small
+# program:
 #   written     every unit written by fletobj, none compiled by clang; the program prints what clang's prints
 #   changed     one function's body changed: its unit written again (and the initialization, whose constants changed), the
 #               others reused; same bytes as from scratch
@@ -9,6 +10,12 @@
 #   broken      a fletobj that cannot run: clang compiles the units, the program is right
 #   level       FROG_DEV_OPT=1: clang compiles the units, fletobj is not called
 #   folder      a project folder with spaces
+#   linked      the first program was linked by fletobj, and imports kernel32.dll and ucrtbase.dll only
+#   unlinked    an object fletobj does not link (not one of x86-64): said; with frog, lld then links the program (refused,
+#               broken: that fletobj does not link either)
+#   clang       --clang: no unit of fletobj's, no link of fletobj's, the same output
+#   arguments   arguments with accents and another script reach the program
+#   zeros       a program run a hundred times at once does what it does alone (the start-up code, the threads' data)
 #   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
 #               the good one beside them written
 #
@@ -32,7 +39,6 @@ export FROG_REPO_ROOT="$root"
 export FROG_JOBS="${FROG_JOBS:-4}"
 unset FROG_DEV_OPT FROG_NO_CACHE
 cache="$work/home/.frog/cache/selfhost-rt"
-units="$cache/work_p"
 rm -rf "$work/home" "$work/scratch" "$work/p" "$work/out"
 mkdir -p "$work/scratch" "$cache" "$work/p" "$work/out"
 passed=0
@@ -100,7 +106,7 @@ build() {
     local name="$1" source="$2" home="$work/home"
     shift 2
     [ "$name" = scratch ] && home="$work/scratch"
-    env "$@" HOME="$home" USERPROFILE="$home" "$frog" build --native --dev --verbose --chunks 2 --entry main \
+    env "$@" HOME="$home" USERPROFILE="$home" sh -c 'exec "$@" ${ADD:-}' sh "$frog" build --native --dev --verbose --chunks 2 --entry main \
         -o "$work/out/$name" "$source" > "$work/$name.log" 2>&1
 }
 
@@ -117,9 +123,30 @@ prints() {
 right="25 2.5 -2.5 fine too big: 7"
 write_program "$work/p/p.flet" "x * x"
 build written "$work/p/p.flet"
+units=$(ls -d "$cache"/work_p-* | head -1)
 all=$(line written "fletobj wrote" | sed -E 's/fletobj wrote ([0-9]+) of ([0-9]+) objects/\1 \2/')
 [ "${all% *}" = "${all#* }" ] && [ "${all% *}" -gt 3 ] && prints written "$right"
 case_is written $? "$(line written "fletobj wrote") / $("$work/out/written.exe" 2>&1 | head -3)"
+
+line written "linked by fletobj" | grep -q '^linked by fletobj in'
+case_is linked $? "$(line written "linked")"
+dlls=$(LC_ALL=C grep -aoiE '[a-z0-9_-]+\.dll' "$work/out/written.exe" | tr 'A-Z' 'a-z' | sort -u | tr '\n' ' ')
+[ "$dlls" = "kernel32.dll ucrtbase.dll " ]
+case_is imports $? "$dlls"
+
+runs=$(seq 100 | xargs -P 16 -I{} sh -c '"$1" 2>&1 | tr -d "\r"' sh "$work/out/written.exe" | sort | uniq -c | sed 's/^ *//')
+[ "$runs" = "100 $right" ]
+case_is zeros $? "$runs"
+
+cat > "$work/p/words.flet" <<'END'
+include std.cli as cli;
+fun main() {
+    for (word in cli.args()) { print(word, word.length); }
+}
+END
+build words "$work/p/words.flet"
+[ "$("$work/out/words.exe" 'héhé' '' 'a b"c' 'Ωμ' | tr -d '\r' | tr '\n' '|')" = 'héhé 4| 0|a b"c 5|Ωμ 2|' ]
+case_is arguments $? "$("$work/out/words.exe" 'héhé' '' 'a b"c' 'Ωμ')"
 
 write_program "$work/p/p.flet" "x * x + 1"
 build changed "$work/p/p.flet"
@@ -178,6 +205,10 @@ build level "$work/p/p.flet" FROG_DEV_OPT=1
 ! grep -q 'fletobj wrote\|did not run' "$work/level.log" && prints level "27 2.5 -2.5 fine too big: 7"
 case_is level $? "$(line level fletobj)"
 
+build clang "$work/p/p.flet" ADD=--clang
+! grep -q 'fletobj' "$work/clang.log" && prints clang "27 2.5 -2.5 fine too big: 7"
+case_is clang $? "$(line clang fletobj)"
+
 mkdir -p "$work/Mes programmes"
 write_program "$work/Mes programmes/un essai.flet" "x"
 build folder "$work/Mes programmes/un essai.flet"
@@ -195,6 +226,13 @@ code=$?
 said=$(cut -c1-7 "$work/report.txt" | tr -d '\r' | tr '\n' '|')
 [ $code = 0 ] && [ "$said" = "refused|ok $(sha256sum "$work/good.o" | cut -c1-4)|refused|failed |" ]
 case_is shapes $? "exit $code: $(cut -c1-120 "$work/report.txt")"
+
+printf '%s\n' "$place/none.exe" "$place/good.o" "$place/list.txt" > "$work/link.txt"
+printf 'an object of no machine, longer than the header of one\0' > "$work/list.txt"
+"$work/fletobj.exe" -j 2 -link "$place/link.txt" -report "$place/report.txt"
+code=$?
+[ $code = 0 ] && grep -q '^unlinked not an object of x86-64 Windows' "$work/report.txt" && [ ! -e "$work/none.exe" ]
+case_is unlinked $? "exit $code: $(cut -c1-120 "$work/report.txt")"
 
 echo "Fletobj.sh: $passed of $total cases"
 [ "$passed" = "$total" ]

@@ -15,7 +15,7 @@ import Compilation.BodyRecords.{BodyCache};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -916,7 +916,7 @@ fun cmdBuild(args: CliArguments): Int {
             entryFn = proj.startupFunction;
         }
         Int chunks = chunksFor(args, mod.functions.length);
-        String workDir = combine(tc.cacheDir, "work_${baseName}");
+        String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
         Module native = nativeModuleOf(mod, res.host);
         if (args.hasFlag("verbose")) {
@@ -1061,7 +1061,7 @@ fun cmdRun(args: CliArguments): Int {
         return 1;
     }
     Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
-    String workDir = combine(tc.cacheDir, "run_${baseName}");
+    String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     String? entryFn = args.getValue("entry");
     ProjectManifest? runProj = target.project;
@@ -1132,7 +1132,7 @@ fun cmdTest(args: CliArguments): Int {
             continue;
         }
         Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
-        String workDir = combine(tc.cacheDir, "test_${name}");
+        String workDir = workFolder(tc, "test", name, file);
         String binPath = combine(workDir, "${name}${ext}");
         if (!buildNativeFromModule(tc, native, null, binPath, null, true, 128, workDir, false)) {
             cli.eprint("FAIL ${name} (native build error)");
