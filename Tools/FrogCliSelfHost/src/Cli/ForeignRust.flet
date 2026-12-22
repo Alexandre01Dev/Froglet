@@ -1,15 +1,19 @@
 // The step of a program's Rust files: one crate, a static library that the program is linked with. rustc makes it, or cargo when
-// one of the files is the library of a Cargo package, which the crate then depends on.
+// the project uses crates of crates.io (project.pad) or one of the files is the library of a Cargo package.
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
-import Cli.ForeignTools.{findRustc, programIn};
+import Cli.ForeignTools.{findRustc};
 import Cli.BuildCache.{textTag, copyFile};
+import Cli.PackagesRust.{findCargo, rustManifest, rustLock, rustRoots, cargoSettings, missingCrate, CargoPins};
 import Foreign.ForeignFiles.{rustCrate};
 import Foreign.ForeignModel.{foreignRust};
-import Foreign.RustPackage.{RustPackage, rustPackageOf};
+import Foreign.RustPackage.{RustPackage, rustPackageOf, isInRegistry};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import Host.FileSystem.{combine, getFileName, getDirectoryName, fileExists};
+include std.process as process;
 
 /// The files a crate was made of when it was last compiled, from the file rustc or cargo wrote then
 /// (`library: a.rs b.rs`, the spaces of a name written `\\ `), or null.
@@ -33,41 +37,110 @@ fun rustInputs(path: String, own: String): List<String>? {
     return files;
 }
 
-/// The step that has cargo compile the crate at `root`, which depends on `packages`.
-fun cargoStep(rustc: String, root: String, crate: String, packages: List<RustPackage>, folder: String): ForeignStep {
-    String beside = combine(getDirectoryName(rustc) ?? "", getFileName(rustc).replace("rustc", "cargo"));
-    List<String> nowhere = [];
-    String? cargo = if (fileExists(beside)) beside else programIn("cargo", nowhere);
+/// The packages of a program's Rust: the crates of crates.io that its project asks for, as frog.lock pins them, and the project's
+/// own Cargo packages that it imports.
+class RustUses {
+    /// The project's folder, "" for a program of none.
+    var project: String = "";
+    var asked: List<FletForeignDependency> = [];
+    var pinned: List<FletLockedForeign> = [];
+    var packages: List<RustPackage> = [];
+
+    /// Whether cargo compiles the crate, and not rustc alone.
+    fun usesCargo(): Bool {
+        return this.asked.length > 0 || this.packages.length > 0;
+    }
+
+    fun readLock(needs: List<String>) {
+        for (need in needs) {
+            if (need.startsWith("project ") && this.project == "") {
+                this.project = need.substring(8);
+                FletDependencyLock? lock = FletDependencyLock.of(this.project);
+                this.asked = if (lock == null) this.asked else lock.askedOf(foreignRust);
+                this.pinned = if (lock == null) this.pinned else lock.pinnedOf(foreignRust);
+            }
+        }
+    }
+}
+
+/// Writes `text` at `path` unless it is there: cargo compiles again what is newer than what it made.
+fun writeChanged(path: String, text: String) {
+    FileText? there = readAllText(path);
+    if (there == null || there.text != text) {
+        writeAllText(path, text);
+    }
+}
+
+/// The step that has cargo compile the crate at `root`, with the crates that `uses` pins and nothing else: it downloads nothing.
+fun cargoStep(rustc: String, root: String, crate: String, uses: RustUses, folder: String): ForeignStep {
+    String? cargo = findCargo(rustc);
+    String first = if (uses.asked.length > 0) uses.asked[0].key() else uses.packages[0].name;
     if (cargo == null) {
-        throw Error("FLET1392", "${packages[0].name} is a Cargo package, and cargo is not installed: https://rustup.rs installs it with rustc.");
+        throw Error("FLET1392", "${first} is compiled by cargo, which is not installed: https://rustup.rs installs it with rustc.");
+    }
+    FletLockedForeign? missing = missingCrate(uses.asked, uses.pinned);
+    if (missing != null) {
+        throw Error("FLET1733", "${missing.key()} is in frog.lock and not on this machine: `frog install` downloads it.");
     }
     String place = combine(folder, "cargo");
-    createFolder(combine(place, "target/release"));
-    writeAllText(root, crate);
-    String settings = combine(place, "config.toml");
-    writeAllText(settings, "[build]\nrustc = \"${rustc.replace("\\", "/")}\"\ntarget-dir = \"${combine(place, "target").replace("\\", "/")}\"\n");
-    List<String> manifest = ["[package]", "name = \"froglet_foreign\"", "version = \"0.0.0\"", "edition = \"2021\"", "", "[lib]",
-        "crate-type = [\"staticlib\"]", "path = \"${root.replace("\\", "/")}\"", "", "[workspace]", "", "[dependencies]"];
-    for (package in packages) {
-        manifest.add("${package.name} = { path = \"${package.folder.replace("\\", "/")}\" }");
-    }
-    // The versions its author chose, the first time.
-    String lock = combine(place, "Cargo.lock");
-    String chosen = combine(packages[0].folder, "Cargo.lock");
-    if (packages.length == 1 && !fileExists(lock) && fileExists(chosen)) {
-        copyFile(chosen, lock, true);
-    }
+    // The crates are compiled once for all the programs of a project, each of which is a library of its own name.
+    String shared = if (uses.project == "") place else combine(getDirectoryName(folder) ?? folder, "cargo-${textTag(uses.project)}");
+    String name = "frog_${textTag(folder)}";
+    createFolder(place);
+    createFolder(combine(shared, "target/release"));
+    writeChanged(root, crate);
+    List<String> settings = cargoSettings(shared, rustc);
     String path = combine(place, "Cargo.toml");
-    ForeignStep step = ForeignStep(path, combine(place, "target/release/libfroglet_foreign.a"), manifest.join("\n") + "\n",
-        "${quotedPath(cargo)} build --release --quiet --config ${quotedPath(settings)} --manifest-path ${quotedPath(path)}");
-    List<String>? inputs = rustInputs(combine(place, "target/release/libfroglet_foreign.d"), root);
+    String lock = combine(place, "Cargo.lock");
+    String manifest = rustManifest(root, uses.asked, uses.packages).replace("[lib]\n", "[lib]\nname = \"${name}\"\n");
+    writeChanged(path, manifest);
+    String pins = rustLock(uses.pinned, rustRoots(uses.asked, uses.pinned));
+    String chosen = if (uses.packages.length == 1) combine(uses.packages[0].folder, "Cargo.lock") else "";
+    if (uses.project == "" && chosen != "" && fileExists(chosen)) {
+        // A program of no project: the versions that the package's author chose.
+        copyFile(chosen, lock, true);
+    } else {
+        writeChanged(lock, pins);
+    }
+    if (uses.packages.length > 0) {
+        checkOwnPackages(cargo, settings, path, lock, uses);
+    }
+    String made = combine(shared, "target/release/lib${name}");
+    ForeignStep step = ForeignStep(path, made + ".a", manifest,
+        "${quotedPath(cargo)} build --release --quiet --locked --offline --config ${quotedPath(settings[1])} --manifest-path ${quotedPath(path)}");
+    List<String>? inputs = rustInputs(made + ".d", root);
+    List<String> none = [];
     step.knowsInputs = inputs != null;
-    step.inputs = inputs ?? nowhere;
-    for (package in packages) {
+    step.inputs = inputs ?? none;
+    for (package in uses.packages) {
         step.inputs.add(combine(package.folder, "Cargo.toml"));
     }
-    step.needs = "${rustc}\n${textTag(crate)}";
+    step.needs = "${rustc}\n${textTag(crate)}\n${textTag(pins)}";
     return step;
+}
+
+/// Has cargo complete its lock with the project's own Cargo packages, offline, and holds it to frog.lock: a crate that one of them
+/// needs, and frog.lock does not pin, is not taken from what happens to be on this machine.
+fun checkOwnPackages(cargo: String, settings: List<String>, path: String, lock: String, uses: RustUses) {
+    String shown = "${uses.packages[0].name}'s Cargo.toml";
+    String fix = if (uses.project == "") "`cargo fetch --manifest-path ${combine(uses.packages[0].folder, "Cargo.toml")}` downloads what it needs" else "`frog install` pins and downloads what it needs";
+    if (process.run(cargo, ["fetch", "--quiet", "--offline", settings[0], settings[1], "--manifest-path", path]) != 0) {
+        throw Error("FLET1733", "a crate that ${shown} asks for is not on this machine: ${fix}.");
+    }
+    FileText? made = readAllText(lock);
+    CargoPins pins = CargoPins(if (made == null) "" else made.text);
+    if (pins.error != null) {
+        throw Error("FLET1733", pins.error as String);
+    }
+    for (crate in if (uses.project == "") List<FletLockedForeign>() else pins.crates) {
+        var isPinned = false;
+        for (known in uses.pinned) {
+            isPinned = isPinned || (known.key() == crate.key() && known.hash == crate.hash);
+        }
+        if (!isPinned) {
+            throw Error("FLET1732", "${shown} needs ${crate.name} ${crate.version}, which frog.lock does not pin: ${fix}.");
+        }
+    }
 }
 
 export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): List<ForeignStep> {
@@ -75,15 +148,16 @@ export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): Lis
     List<String> prefixes = [];
     List<String> paths = [];
     List<String> texts = [];
-    List<RustPackage> packages = [];
+    RustUses uses = RustUses();
     for (shim in shims) {
         if (shim.language == foreignRust) {
             prefixes.add(shim.name);
             paths.add(shim.path);
             texts.add(shim.text);
+            uses.readLock(shim.needs);
             RustPackage? package = rustPackageOf(shim.path);
-            if (package != null) {
-                packages.add(package);
+            if (package != null && !isInRegistry(package.folder)) {
+                uses.packages.add(package);
             }
         }
     }
@@ -96,8 +170,8 @@ export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): Lis
     }
     String root = combine(folder, "foreign.rs");
     String crate = rustCrate(prefixes, paths, texts, runtime);
-    if (packages.length > 0) {
-        steps.add(cargoStep(rustc, root, crate, packages, folder));
+    if (uses.usesCargo()) {
+        steps.add(cargoStep(rustc, root, crate, uses, folder));
         return steps;
     }
     String library = combine(folder, "libfroglet_foreign.a");

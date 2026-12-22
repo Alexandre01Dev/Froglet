@@ -2,7 +2,9 @@
 // `frog install` (Install.flet): what each language's tool is asked, and what frog.lock then pins.
 import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
-import Cli.PackagesRust.{installRust, ownCargoPackages};
+import Cli.PackagesRust.{installRust, ownCargoPackages, missingCrate};
+import Cli.PackagesPython.{installPython};
+import Foreign.PythonPackages.{missingPackage};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletForeignAsked, FletLockedForeign, foreignKey, foreignLanguageIn, packageLanguages};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
@@ -67,16 +69,14 @@ export class ForeignInstall {
         }
         for (language in packageLanguages()) {
             List<FletForeignDependency> wanted = asked.ofLanguage(language);
-            if (wanted.length == 0 && (language != foreignRust || ownCargoPackages(project).length == 0)) {
+            // The project's own Cargo packages may need crates; an environment may hold packages that nothing asks for any more.
+            Bool hasMore = (language == foreignRust && ownCargoPackages(project).length > 0) || (language == foreignPython && current != null && current.pinnedOf(language).length > 0);
+            if (wanted.length == 0 && !hasMore) {
                 continue;
             }
-            List<FletLockedForeign> pinned = [];
+            List<FletLockedForeign> none = [];
+            List<FletLockedForeign> pinned = if (current == null) none else current.pinnedOf(language);
             var isPinned = true;
-            for (package in if (current == null) pinned else current.foreign) {
-                if (package.language == language) {
-                    pinned.add(package);
-                }
-            }
             for (dependency in wanted) {
                 String? known = if (current == null) null else current.foreignRequires.get(dependency.key());
                 isPinned = isPinned && known == dependency.requirement() && PackageJob.versionIn(pinned, language, dependency.name) != null;
@@ -126,5 +126,21 @@ fun installWith(job: PackageJob) {
         installRust(job);
         return;
     }
+    if (job.language == foreignPython) {
+        installPython(job);
+        return;
+    }
     job.refuse("this frog does not install packages of ${job.language} yet.");
+}
+
+/// Whether a build of the project at `root` finds `package`, which `lock` pins, on this machine. A crate that only another crate needs
+/// may be for another system: it is not missing.
+export fun isPackageHere(root: String, package: FletLockedForeign, lock: FletDependencyLock): Bool {
+    if (package.language == foreignRust) {
+        return missingCrate(lock.askedOf(foreignRust), [package]) == null;
+    }
+    if (package.language == foreignPython) {
+        return missingPackage(root, lock.askedOf(foreignPython), [package]) == null;
+    }
+    return true;
 }

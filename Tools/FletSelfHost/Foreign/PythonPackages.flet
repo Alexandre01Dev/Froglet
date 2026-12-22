@@ -1,0 +1,63 @@
+// The Python packages of a project, in its virtual environment: whether the environment holds what frog.lock pins. Read from the
+// folders that pip writes, without starting Python: a check and the editor ask it too.
+import Foreign.PythonHome.{findPython, PythonHome};
+import Foreign.ForeignModel.{foreignPython};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
+import Host.Files.{listDir};
+import Host.FileSystem.{combine, fileExists, getFileName, isDirectory};
+
+/// The virtual environment of the project in `folder`, `.venv` or `venv`; "" when it has none.
+export fun projectEnvironment(folder: String): String {
+    for (name in [".venv", "venv"]) {
+        String place = combine(folder, name);
+        if (fileExists(combine(place, "pyvenv.cfg"))) {
+            return place;
+        }
+    }
+    return "";
+}
+
+/// The packages in the folders where `home` looks for modules: `numpy 2.5.5` each, from numpy-2.5.5.dist-info.
+export fun packagesIn(home: PythonHome): List<String> {
+    List<String> found = [];
+    List<String> none = [];
+    for (folder in home.folders) {
+        for (entry in if (folder.endsWith("-packages") && isDirectory(folder)) listDir(folder) ?? none else none) {
+            String name = getFileName(entry);
+            Int dash = name.indexOf("-");
+            if (name.endsWith(".dist-info") && dash > 0) {
+                found.add("${name.substring(0, dash)} ${name.substring(dash + 1, name.length - dash - 11)}");
+            }
+        }
+    }
+    return found;
+}
+
+/// Whether `packages`, a list of packagesIn, has `package` in its version.
+export fun hasPackage(packages: List<String>, package: FletLockedForeign): Bool {
+    for (one in packages) {
+        Int space = one.indexOf(" ");
+        if (one.substring(space + 1) == package.version && isSameForeign(foreignPython, one.substring(0, space), package.name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The first of the packages asked for that is pinned and that the Python of the project in `folder` does not have, or null.
+export fun missingPackage(folder: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
+    PythonHome? home = if (asked.length == 0) null else findPython(folder);
+    if (asked.length == 0) {
+        return null;
+    }
+    List<String> none = [];
+    List<String> here = if (home == null) none else packagesIn(home);
+    for (dependency in asked) {
+        for (package in pinned) {
+            if (isSameForeign(foreignPython, package.name, dependency.name) && !hasPackage(here, package)) {
+                return package;
+            }
+        }
+    }
+    return null;
+}

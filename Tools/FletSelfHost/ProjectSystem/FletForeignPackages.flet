@@ -35,6 +35,14 @@ export class FletForeignDependency {
     fun requirement(): String {
         return if (this.features.length == 0) this.range else "${this.range} features ${this.features.join(" ")}";
     }
+
+    /// The dependency that frog.lock records as `key` and `requirement`.
+    static fun recorded(key: String, requirement: String): FletForeignDependency {
+        List<String> parts = splitText(requirement, " features ");
+        FletForeignDependency made = FletForeignDependency(foreignLanguageIn(key), key.substring(key.indexOf(":") + 1), parts[0], 0);
+        made.features = if (parts.length > 1) splitText(parts[1], " ") else made.features;
+        return made;
+    }
 }
 
 /// A package of another language that frog.lock pins.

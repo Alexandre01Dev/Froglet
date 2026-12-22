@@ -4,7 +4,7 @@
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
 import Cli.PackageJob.{PackageJob, toolFailed};
 import Cli.ForeignTools.{findRustc, programIn};
-import Cli.Fetch.{registryAddress, isOfThisMachine};
+import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
 import Foreign.ForeignModel.{foreignRust};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};

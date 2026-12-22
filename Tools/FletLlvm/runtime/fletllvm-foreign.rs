@@ -548,6 +548,15 @@ macro_rules! maps {
 }
 maps! { HashMap BTreeMap }
 
+/// A value that is made already.
+pub struct Given(pub Value);
+
+impl Give for Given {
+    fn give(self, _: &Here) -> Value {
+        self.0
+    }
+}
+
 pub fn give_record(here: &Here, record: i32, fields: &mut [Value]) -> Value {
     let mut value = null();
     unsafe { flet_give_record(here.0, &mut value, record, fields.as_mut_ptr(), fields.len() as i32) };

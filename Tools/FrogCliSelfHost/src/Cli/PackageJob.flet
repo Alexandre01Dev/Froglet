@@ -1,6 +1,7 @@
 // What `frog add`, `install`, `update` and `remove` ask of the tool of one language, and what it gives back. Each language has its own
 // file, PackagesRust.flet and its like; Packages.flet has what is common to them.
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign, foreignKey};
+import Host.Files.{environmentVariable};
 import Host.FileSystem.{combine};
 
 export class PackageJob {
@@ -66,6 +67,11 @@ export class PackageJob {
 /// Where frog keeps what it makes for the packages of `language` in a project: all of it can be made again from frog.lock.
 export fun packageFolder(project: String, language: String): String {
     return combine(combine(combine(project, ".frog"), "foreign"), language);
+}
+
+/// Where this machine keeps what it downloaded for every project, when the language's tool has no such folder of its own: ~/.frog/<name>.
+export fun packageStore(name: String): String {
+    return combine(combine(environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? ".", ".frog"), name);
 }
 
 /// What a tool that failed is said to have done, in one sentence.

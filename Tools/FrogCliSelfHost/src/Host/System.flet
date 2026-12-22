@@ -5,3 +5,8 @@ include std.platform as platform;
 export fun runsOnWindows(): Bool {
     return platform.name() == "windows";
 }
+
+/// The system: macos, windows, linux.
+export fun hostSystem(): String {
+    return platform.name();
+}

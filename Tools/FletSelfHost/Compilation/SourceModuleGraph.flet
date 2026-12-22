@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignJava, symbolText};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignJava, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
@@ -1526,9 +1526,11 @@ export class SourceModuleGraphBuilder {
             }
             return this.bindForeignUnit(java, key, "<java ${name}>", module, place, name, package);
         }
-        String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
+        // A package uses what the project that has it installed: its frog.lock pins it.
+        String folder = if (package == null) this.sourceRoot ?? "" else this.projectSettings.projectDirectory ?? package.rootDirectory;
         ForeignUnitSource? kept = this.host.foreignUnits;
         ForeignUnit? unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+        this.notePackages(unit);
         if (unit == null) {
             this.report("FLET1874", "This frog does not call ${language.shown}'s '${name}' yet.", module, place);
             this.foreignFailed.add(key);
@@ -3684,12 +3686,21 @@ export class SourceModuleGraphBuilder {
         ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava))
             else if (kept == null) loadForeignUnit(language.name, modulePath, symbol, this.foreignPlatform(package), library)
             else kept.foreignUnitAt(language.name, modulePath, symbol, this.foreignPlatform(package), library);
+        this.notePackages(loaded);
         if (loaded == null) {
             this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
             this.foreignFailed.add(key);
             return null;
         }
         return this.bindForeignUnit(loaded, key, "<" + getFileName(modulePath) + ">", importer, place, moduleName, package);
+    }
+
+    /// Tells the build of `unit` where the frog.lock is that pins the packages its language may use (Cli/ForeignRust.flet).
+    fun notePackages(unit: ForeignUnit?) {
+        String? project = this.projectSettings.projectDirectory;
+        if (unit != null && project != null && unit.language() == foreignRust) {
+            unit.needs = ["project ${project}"];
+        }
     }
 
     /// What the names of a foreign file's shim are made from: the module's name, with its language after it when another file

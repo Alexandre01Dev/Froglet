@@ -6,6 +6,8 @@
 //   Vec, slices, arrays, sets, maps     List, Set, Map, copied; `&mut` ones are written back
 //   Option<T>, Result<T, E>             T?, Result<T, E>: an E that does not cross is an Error with its text
 //   a struct whose fields are all pub   a record; with methods, or a hidden field: a class, which holds the Rust value
+//   a struct that borrows, `Match<'h>`  a record, given only: its pub fields, and what its functions without arguments give; a list
+//                                       when it is an iterator
 //   an enum                             an enum, with its parts
 //   Fn, FnMut, Box<dyn Fn>              a function of the program
 //   a panic                             an Error whose code is "Panic"
@@ -14,6 +16,7 @@ import Foreign.RustReader.{RustFile, RustFunction, RustParameter, RustStruct, Ru
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust};
 import Foreign.CPlan.{staysAfter};
 import Runtime.FletTypeFacts.{FletTypeFacts};
+import Diagnostics.FixTable.{splitOn};
 
 export class RustPlan {
     var module: ForeignModule;
@@ -43,6 +46,8 @@ class RustGiven {
 
 class RustPlanner {
     var file: RustFile;
+    /// The file is a crate of another author: nobody writes a function in it.
+    var isCrate: Bool;
     var module: ForeignModule;
     var plan: RustPlan;
     var prefix: String;
@@ -53,10 +58,13 @@ class RustPlanner {
     var classes: Map<String, RustStruct> = {};
     var enums: Map<String, RustEnum> = {};
     var building: List<String> = [];
-    var tuples: Int = 0;
+    /// The structs that borrow, and those of them that are records of the module.
+    var borrowed: Map<String, RustStruct> = {};
+    var views: Map<String, ForeignRecord> = {};
 
-    init(file: RustFile, prefix: String, home: String) {
+    init(file: RustFile, prefix: String, home: String, isCrate: Bool) {
         this.file = file;
+        this.isCrate = isCrate;
         this.module = ForeignModule(foreignRust, file.path);
         this.plan = RustPlan(this.module);
         this.prefix = prefix;
@@ -65,6 +73,11 @@ class RustPlanner {
 
     fun leaveOut(name: String, reason: String, place: ForeignPlace?) {
         this.module.skipped.add(ForeignSkipped(name, reason, place));
+    }
+
+    /// `a function of the types you need`, which has to be in a file of the project when the crate is not.
+    fun writing(what: String): String {
+        return if (this.isCrate) "write ${what}, in a .rs file of the project that uses the crate" else "write ${what}";
     }
 
     fun makePlan(): RustPlan {
@@ -81,8 +94,10 @@ class RustPlanner {
             if (!struct_.isPublic) {
                 continue;
             }
-            if (struct_.isGeneric) {
-                this.leaveOut(struct_.name, "it is generic: write a struct of the types you need", struct_.place);
+            if (struct_.lifetimes > 0) {
+                this.borrowed[struct_.name] = struct_;
+            } else if (struct_.isGeneric) {
+                this.leaveOut(struct_.name, "it is generic: ${this.writing("a struct of the types you need")}", struct_.place);
             } else if (this.isRecord(struct_)) {
                 this.records[struct_.name] = struct_;
             } else {
@@ -113,13 +128,121 @@ class RustPlanner {
                 this.module.functions.add(made);
             }
         }
+        for (name in this.borrowed) {
+            RustStruct struct_ = this.borrowed[name];
+            if (!this.views.containsKey(name) && struct_.item == null) {
+                this.leaveOut(name, "it borrows what it is made from: ${this.writing("a function that gives what you need of it")}", struct_.place);
+            }
+        }
         this.plan.shim = this.out.join("\n") + "\n";
         return this.plan;
     }
 
+    // ── What borrows ──
+
+    /// The type of a result that crosses by copy, or null: what typeOf gives, and what borrows from the call, which is read before it ends.
+    fun resultOf(type: RustType): ForeignType? {
+        ForeignType? copied = this.typeOf(type);
+        if (copied != null || type.kind != RustKind.Path) {
+            return copied;
+        }
+        if (["Option", "Vec", "Iterator"].contains(type.name) && type.parts.length == 1 && this.structNamed(type.name) == null) {
+            ForeignType? inner = this.resultOf(type.parts[0]);
+            return if (inner == null || inner.kind == ForeignKind.Void) null else if (type.name == "Option") foreignOption(inner) else foreignList(inner, type.written);
+        }
+        if (type.name == "Box" && type.parts.length == 1) {
+            return this.resultOf(type.parts[0]);
+        }
+        RustStruct? struct_ = this.borrowed.get(type.name);
+        // One that holds itself, a node and its parent, has no end.
+        if (struct_ == null || this.building.contains(type.name)) {
+            return null;
+        }
+        RustType? item = struct_.item;
+        if (item != null) {
+            this.building.add(type.name);
+            ForeignType? element = this.resultOf(item);
+            this.building.pop();
+            return if (element == null || element.kind == ForeignKind.Void) null else foreignList(element, type.written);
+        }
+        return if (this.planView(struct_) == null) null else ForeignType(ForeignKind.Record, this.typeName(type.name), type.written);
+    }
+
+    /// The expression that gives `value`, of `type`, for which resultOf has a type.
+    fun giving(type: RustType, value: String): String {
+        if (type.kind == RustKind.Path) {
+            Bool isIterator = type.name == "Iterator" || this.borrowed.get(type.name)?.item != null;
+            Bool holdsIterator = type.parts.length == 1 && this.giving(type.parts[0], "each") != "each.give(here)";
+            if (isIterator || (type.name == "Box" && type.parts.length == 1 && type.parts[0].name == "Iterator")) {
+                RustType? item = if (type.parts.length == 1 && type.name == "Iterator") type.parts[0] else this.borrowed.get(type.name)?.item;
+                String each = if (item == null) "each.give(here)" else this.giving(item, "each");
+                return if (each == "each.give(here)") "${value}.collect::<Vec<_>>().give(here)" else "flet::list(here, ${value}.map(|each| flet::Given(${each})))";
+            }
+            if (holdsIterator && type.name == "Option") {
+                return "match ${value} { Some(each) => ${this.giving(type.parts[0], "each")}, None => flet::null() }";
+            }
+            if (holdsIterator && type.name == "Vec") {
+                return "flet::list(here, ${value}.into_iter().map(|each| flet::Given(${this.giving(type.parts[0], "each")})))";
+            }
+        }
+        return "${value}.give(here)";
+    }
+
+    /// The record of a struct that borrows, made the first time a result is one; null when nothing of it crosses.
+    fun planView(struct_: RustStruct): ForeignRecord? {
+        ForeignRecord? known = this.views.get(struct_.name);
+        if (known != null) {
+            return known;
+        }
+        String name = this.typeName(struct_.name);
+        ForeignRecord made = ForeignRecord(name, struct_.name, struct_.place);
+        made.doc = struct_.doc;
+        List<String> gives = [];
+        this.building.add(struct_.name);
+        for (field in struct_.fields) {
+            ForeignType? type = if (field.isPublic && !struct_.isTuple) this.typeOf(field.type) else null;
+            if (type != null) {
+                ForeignField kept = ForeignField(frogletName(field.name), type, field.place);
+                kept.doc = field.doc;
+                made.fields.add(kept);
+                gives.add("(&self.${rustName(field.name)}).give(here)");
+            }
+        }
+        for (function in struct_.functions) {
+            var isTaken = function.parameters.length > 0 || function.receiver != "&" || function.isGeneric || function.isAsync || function.isUnsafe;
+            for (field in made.fields) {
+                isTaken = isTaken || field.name == frogletName(function.name);
+            }
+            ForeignType? type = if (isTaken) null else this.resultOf(function.result);
+            if (type == null || type.kind == ForeignKind.Void) {
+                continue;
+            }
+            ForeignField kept = ForeignField(frogletName(function.name), type, function.place);
+            kept.doc = function.doc;
+            made.fields.add(kept);
+            gives.add(this.giving(function.result, "self.${rustName(function.name)}()"));
+        }
+        this.building.pop();
+        if (made.fields.length == 0) {
+            return null;
+        }
+        this.views[struct_.name] = made;
+        this.module.records.add(made);
+        List<String> lifetimes = [];
+        for (k in 0..struct_.lifetimes) {
+            lifetimes.add("'a${k}");
+        }
+        this.out.add("impl<${lifetimes.join(", ")}> flet::Give for ${this.home}::${struct_.name}<${lifetimes.join(", ")}> {");
+        this.out.add("    fn give(self, here: &Here) -> Value {");
+        this.out.add("        flet::give_record(here, records()[${this.recordNumber(name)}], &mut [${gives.join(", ")}])");
+        this.out.add("    }");
+        this.out.add("}");
+        return made;
+    }
+
     /// A struct that is only its fields: all pub, of types that cross, and without a method.
     fun isRecord(struct_: RustStruct): Bool {
-        if (struct_.isTuple || struct_.fields.length == 0) {
+        if (struct_.isTuple || struct_.fields.length == 0 || (this.isCrate && struct_.derives.contains("non_exhaustive"))) {
             return false;
         }
         for (function in struct_.functions) {
@@ -337,7 +460,7 @@ class RustPlanner {
 
     fun planEnum(enumeration: RustEnum) {
         if (enumeration.isGeneric) {
-            this.leaveOut(enumeration.name, "it is generic: write an enum of the types you need", enumeration.place);
+            this.leaveOut(enumeration.name, "it is generic: ${this.writing("an enum of the types you need")}", enumeration.place);
             return;
         }
         String name = this.typeName(enumeration.name);
@@ -395,7 +518,7 @@ class RustPlanner {
         this.out.add("}");
         this.giveOwned(path);
         for (function in enumeration.functions) {
-            this.leaveOut("${enumeration.name}.${function.name}", "it is a function of an enum: write a function of the file that takes one", function.place);
+            this.leaveOut("${enumeration.name}.${function.name}", "it is a function of an enum: ${this.writing("a function that takes one")}", function.place);
         }
     }
 
@@ -515,8 +638,8 @@ class RustPlanner {
     /// `owner`: the struct whose impl holds it; `held`: that struct's class, when it is one.
     fun planFunction(function: RustFunction, owner: String, held: ForeignClass?): ForeignFunction? {
         String shown = if (owner == "") function.name else "${owner}.${function.name}";
-        String reason = if (function.isAsync) "it is async: write a function that waits for it" else if (function.isUnsafe) "it is unsafe: write a safe function that calls it" else
-            if (function.isGeneric) "it is generic: write a function of the types you need" else if (function.receiver == "other") "its `self` has a type of its own" else "";
+        String reason = if (function.isAsync) "it is async: ${this.writing("a function that waits for it")}" else if (function.isUnsafe) "it is unsafe: ${this.writing("a safe function that calls it")}" else
+            if (function.isGeneric) "it is generic: ${this.writing("a function of the types you need")}" else if (function.receiver == "other") "its `self` has a type of its own" else "";
         if (reason != "") {
             this.leaveOut(shown, reason, function.place);
             return null;
@@ -758,6 +881,11 @@ class RustPlanner {
     /// The expression that makes the function's result of `answer`, and its type in `made`; "" when it does not cross.
     fun planResult(function: RustFunction, owner: String, held: ForeignClass?, made: ForeignFunction): String {
         RustType type = function.result;
+        if (type.kind == RustKind.Reference && type.isMutable && function.receiver == "&mut" && owner != "" && this.classOf(type.parts[0], owner) == owner) {
+            // `fn case_insensitive(&mut self, yes: bool) -> &mut Self`: the object itself, which the program has.
+            made.result = ForeignType(ForeignKind.Void, "", type.written);
+            return "{ let _ = answer; flet::null() }";
+        }
         String own = this.classOf(type, owner);
         if (own != "") {
             if (held != null && own == held.written && function.receiver == "" && type.kind == RustKind.Path) {
@@ -791,15 +919,12 @@ class RustPlanner {
             made.result = ForeignType(ForeignKind.Record, this.typeName(owner), owner);
             return "answer.give(here)";
         }
-        ForeignType? copied = this.typeOf(type);
+        ForeignType? copied = this.resultOf(type);
         if (copied == null) {
             return "";
         }
         made.result = copied;
-        if (type.name == "Iterator" || (type.name == "Box" && type.parts.length == 1 && type.parts[0].name == "Iterator")) {
-            return "answer.collect::<Vec<_>>().give(here)";
-        }
-        return "answer.give(here)";
+        return this.giving(type, "answer");
     }
 
     /// Result<T, E>: a Result of the program, whose error is E when it crosses, else an Error with E's name and text.
@@ -1016,7 +1141,8 @@ fun splitName(name: String): List<String> {
 /// The code of the Error a Rust error becomes: its type's name; `Box<dyn Error>` is "Error".
 fun errorName(type: RustType): String {
     if (type.kind == RustKind.Path && type.name != "Box") {
-        return type.name;
+        // `?ParseIntError`: a type that is not the crate's (RustCrate.settle).
+        return type.name.replace("?", "");
     }
     return "Error";
 }
@@ -1073,23 +1199,63 @@ fun rustInteger(text: String): Int? {
 }
 
 /// How what `file` offers crosses. `prefix`: the first characters of the shim's functions; `home`: the file's module in the
-/// crate.
-export fun planRust(file: RustFile, prefix: String, home: String): RustPlan {
-    return RustPlanner(file, prefix, home).makePlan();
+/// crate. `isCrate`: it is a crate that the project uses.
+export fun planRust(file: RustFile, prefix: String, home: String, isCrate: Bool = false): RustPlan {
+    return RustPlanner(file, prefix, home, isCrate).makePlan();
 }
 
-/// The module of the crate that holds a file's shim.
-export fun rustShimModule(plan: RustPlan, prefix: String, home: String): String {
+/// The part of a shim that makes one call, by the function it exports: compiled when the program makes that call.
+export class RustPart {
+    var name: String;
+    var text: String;
+
+    init(name: String, text: String) {
+        this.name = name;
+        this.text = text;
+    }
+}
+
+/// Takes the exported functions out of `shim`, each a part in a module of its own; what stays is what they share.
+fun partsOf(shim: String, prefix: String, home: String, parts: List<RustPart>): String {
+    const start = "#[unsafe(no_mangle)]";
+    List<String> shared = [];
+    List<String> part = [];
+    var name = "";
+    var isInPart = false;
+    for (line in splitOn(shim, "\n")) {
+        if (line == start) {
+            isInPart = true;
+            part = List<String>();
+        } else if (!isInPart) {
+            shared.add(line);
+        } else {
+            if (part.length == 0) {
+                // pub unsafe extern "C" fn fletf_words_first(module: ...
+                Int from = line.indexOf(" fn ") + 4;
+                name = line.substring(from, line.indexOf("(") - from);
+            }
+            part.add(line);
+            if (line == "}") {
+                parts.add(RustPart(name, "mod ${name}_call {\nuse super::${prefix}::*;\nuse super::${home};\n${start}\n${part.join("\n")}\n}"));
+                isInPart = false;
+            }
+        }
+    }
+    return shared.join("\n");
+}
+
+/// The module of the crate that holds a file's shim, less the functions the program calls, which go to `parts`.
+export fun rustShimModule(plan: RustPlan, prefix: String, home: String, parts: List<RustPart>): String {
     List<String> out = ["mod ${prefix} {",
-        "use super::flet::{self, Give, Here, Taken, Value};",
+        "pub(super) use super::flet::{self, Give, Here, Taken, Value};",
         "use super::${home};",
-        "use std::ffi::c_void;",
+        "pub(super) use std::ffi::c_void;",
         "unsafe extern \"C\" { static ${prefix}_records: [i32; ${plan.recordNames.length + 1}]; static ${prefix}_classes: [i32; ${plan.classNames.length + 1}]; static ${prefix}_enums: [i32; ${plan.enumNames.length + 1}]; }",
-        "fn records() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_records) } }",
-        "fn classes() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_classes) } }",
-        "fn enums() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_enums) } }",
-        "struct Held<T>(T, i32);",
+        "pub(super) fn records() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_records) } }",
+        "pub(super) fn classes() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_classes) } }",
+        "pub(super) fn enums() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_enums) } }",
+        "pub(super) struct Held<T>(pub(super) T, pub(super) i32);",
         "impl<T> Give for Held<T> { fn give(self, here: &Here) -> Value { flet::hold(here, self.1, self.0) } }",
-        plan.shim, "}"];
+        partsOf(plan.shim, prefix, home, parts), "}"];
     return out.join("\n") + "\n";
 }
