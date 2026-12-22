@@ -20,6 +20,7 @@ import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifes
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
+import Cli.PackageSearch.{runSearch};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
@@ -1595,6 +1596,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
+    if (args.command == "search") { return runSearch(args); }
     if (args.command == "add") { return runAdd(args); }
     if (args.command == "remove") { return runRemove(args); }
     if (args.command == "update") { return runUpdate(args); }

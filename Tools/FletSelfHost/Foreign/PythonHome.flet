@@ -124,7 +124,7 @@ fun settingOf(text: String, name: String): String? {
 }
 
 /// The virtual environment in `folder`, with the Python it was made from; null when it is not one, or that Python is gone.
-fun environmentIn(folder: String): PythonHome? {
+export fun environmentIn(folder: String): PythonHome? {
     FileText? settings = if (folder == "") null else readAllText(combine(folder, "pyvenv.cfg"));
     if (settings == null) {
         return null;

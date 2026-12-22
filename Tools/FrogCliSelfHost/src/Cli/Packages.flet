@@ -5,6 +5,7 @@
 import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
 import Cli.PackageInstall.{ForeignInstall};
+import Cli.PackagesC.{SystemLibrary};
 import Cli.Install.{Installer, InstallOutcome, InstallProject, AllowedCapabilities, printRefusal, plural};
 import Cli.ManifestEdit.{ManifestEdit, newManifest};
 import Cli.ProjectManifest.{findProjectRoot};
@@ -15,7 +16,7 @@ import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletVersions.{splitText};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignRust, foreignPython, foreignJava};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -33,7 +34,8 @@ class PackageSpec {
     init(language: String, written: String) {
         this.name = written;
         // `numpy==2.5` and `group:artifact:1.0` are how their own tools write it.
-        Int at = written.indexOf("@");
+        // A formula of Homebrew may have a version in its name, `openssl@3`.
+        Int at = if (language == foreignC) -1 else written.indexOf("@");
         Int equals = written.indexOf("==");
         List<String> parts = splitText(written, ":");
         if (at > 0) {
@@ -68,7 +70,12 @@ fun useOf(language: String, name: String): String {
         String crate = name.replace("-", "_");
         return "import rust \"${name}\" as ${crate}, or `use ${crate}::...;` in a .rs file of the project.";
     }
-    return "import ${language} \"${name}\"";
+    if (language == foreignPython) {
+        String module = name.toLower().replace("-", "_").replace(".", "_");
+        return "import python \"${module}\" as ${module}, or `import ${module}` in a .py file of the project.";
+    }
+    return if (language == foreignJava) "import java \"<a class of it, with its package>\", or `import` it in a .java file of the project."
+        else "`using` a namespace of it in a .cs file of the project, or import csharp \"<a type of it, with its namespace>\".";
 }
 
 /// The project a command changes: its folder, its manifest and the manifest's text.
@@ -188,7 +195,7 @@ class PackageChange {
         InstallOutcome outcome = installer.run();
         if (outcome.error != null) {
             printRefusal(outcome.title, outcome.error as String, outcome.hint);
-            cli.eprint("  Nothing was changed.");
+            cli.eprint("  project.pad and frog.lock are as they were.");
             return false;
         }
         this.outcome = outcome;
@@ -204,9 +211,62 @@ class PackageChange {
     }
 }
 
+/// `frog add c zstd`: how to install it, or how to use it once it is there.
+fun addLibrary(name: String): Int {
+    SystemLibrary library = SystemLibrary(name);
+    if (library.install != "") {
+        print("${name} is not on this machine, and frog installs nothing of the system's. This does:\n\n  ${library.install}\n\nThen `frog add c ${name}` says how to use it.");
+        return 1;
+    }
+    if (library.headers.length == 0) {
+        print("${name} is on this machine, and brings no header: a program cannot call it.");
+        return 1;
+    }
+    EditedProject project = EditedProject(true);
+    FletProjectManifest? manifest = project.manifest();
+    if (manifest == null) {
+        return 1;
+    }
+    String? refusal = refusedBy(manifest);
+    if (refusal != null) {
+        cli.eprint("error: ${refusal}");
+        return 1;
+    }
+    String header = library.headers[0];
+    String alias = getFileName(header).replace(".h", "").replace("-", "_").replace(".", "_");
+    print("${name} is on this machine: ${combine(library.folder, header)}");
+    if (library.libraries.length == 1) {
+        if (!manifest.nativeLibraries.contains(library.libraries[0])) {
+            project.edit.addNative(library.libraries[0]);
+            if (project.edit.error != null || !writeAllText(project.path, project.edit.text)) {
+                cli.eprint("error: ${project.edit.error ?? "cannot write ${project.path}."}");
+                return 1;
+            }
+            print("  project.pad  native \"${library.libraries[0]}\", since its library is not called as its header is");
+        }
+    } else if (library.libraries.length > 1) {
+        print("  It has several libraries: ${library.libraries.join(", ")}. A line of project.pad says which one the program uses: native \"${library.libraries[0]}\"");
+    }
+    print("  To use it: import c \"${header}\" as ${alias}");
+    if (library.headers.length > 1) {
+        List<String> others = library.headers[1:];
+        print("  Its other headers: ${if (others.length > 6) "${others[:6].join(", ")} and ${others.length - 6} more" else others.join(", ")}");
+    }
+    return 0;
+}
+
 /// `frog add <language> <package>[@<version>]... [--features a,b] [--allow-build <package>] [--offline]`.
 export fun runAdd(args: CliArguments): Int {
     PackageWords words = PackageWords("add", args.positionals);
+    if (words.error == null && words.language == foreignC && words.specs.length > 0) {
+        for (spec in words.specs) {
+            Int done = addLibrary(spec.name);
+            if (done != 0) {
+                return done;
+            }
+        }
+        return 0;
+    }
     if (words.error != null || words.specs.length == 0) {
         cli.eprint("frog add: ${words.error ?? "name the package: frog add ${words.language} <package>. frog search ${words.language} <words> finds one."}");
         return 2;
@@ -276,12 +336,17 @@ export fun runAdd(args: CliArguments): Int {
     print("Added ${added.join(", ")}");
     print("  project.pad  ${lines.join(", ")}${if (project.isNew) " (this file is new)" else ""}");
     List<String> others = [];
+    var files = 0;
     for (package in outcome.lock.foreign) {
-        if (package.language == language && !direct.contains(package.name)) {
-            others.add("${package.name} ${package.version}");
+        if (package.language == language) {
+            files += package.files.length;
+            if (!direct.contains(package.name)) {
+                others.add("${package.name} ${package.version}");
+            }
         }
     }
-    print("  frog.lock    ${if (others.length == 0) "its version and its hash" else "with ${others.length} that ${if (direct.length == 1) "it needs" else "they need"}, each by its version and its hash: ${others.join(", ")}"}");
+    String pinned = if (files > 0) "the hash of each of its files, one for each system" else "its hash";
+    print("  frog.lock    its version and ${pinned}${if (others.length == 0) "" else "; the same for ${others.length} that ${if (direct.length == 1) "it needs" else "they need"}: ${others.join(", ")}"}");
     print("  ${meaningOf(language)}");
     for (note in foreign.notes) {
         print("  ${note}");
@@ -293,6 +358,10 @@ export fun runAdd(args: CliArguments): Int {
 /// `frog remove <language> <package>...`.
 export fun runRemove(args: CliArguments): Int {
     PackageWords words = PackageWords("remove", args.positionals);
+    if (words.error == null && words.language == foreignC) {
+        cli.eprint("frog remove: a library of C is the system's, and project.pad only names it, `native <library>`: take that line out.");
+        return 2;
+    }
     if (words.error != null || words.specs.length == 0) {
         cli.eprint("frog remove: ${words.error ?? "name the package: frog remove ${words.language} <package>. frog list shows them."}");
         return 2;
@@ -342,8 +411,8 @@ export fun runUpdate(args: CliArguments): Int {
         foreign.fresh.add("*");
     } else {
         PackageWords words = PackageWords("update", args.positionals);
-        if (words.error != null) {
-            cli.eprint("frog update: ${words.error}");
+        if (words.error != null || words.language == foreignC) {
+            cli.eprint("frog update: ${words.error ?? "a library of C is the system's, which updates it."}");
             return 2;
         }
         for (spec in words.specs) {
@@ -358,6 +427,17 @@ export fun runUpdate(args: CliArguments): Int {
         return 1;
     }
     InstallOutcome outcome = change.outcome as InstallOutcome;
+    // A version that was written alone is the new one.
+    var isWritten = false;
+    for (dependency in (change.manifest as FletProjectManifest).package.foreign) {
+        if (foreign.open.contains(dependency.key())) {
+            change.project.edit.setDependency(dependency.written, dependency.range, dependency.features);
+            isWritten = true;
+        }
+    }
+    if (isWritten && !change.save()) {
+        return 1;
+    }
     List<String> none = [];
     print(if (outcome.changes.length == 0) "Everything is the newest that project.pad allows." else "Updated");
     printChanges(outcome, none);

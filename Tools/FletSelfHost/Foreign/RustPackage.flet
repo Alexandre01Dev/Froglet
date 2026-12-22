@@ -66,6 +66,11 @@ export fun cargoHome(): String {
     return if (asked != "") asked else combine(environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "", ".cargo");
 }
 
+/// Whether `folder` is where cargo unpacked a crate it downloaded.
+export fun isInRegistry(folder: String): Bool {
+    return folder.replace("\\", "/").startsWith("${combine(cargoHome(), "registry").replace("\\", "/")}/");
+}
+
 /// Where cargo unpacked the crate `name`, in `version`, or null: it has a folder for each registry it was asked.
 export fun crateFolder(name: String, version: String): String? {
     String sources = combine(combine(cargoHome(), "registry"), "src");

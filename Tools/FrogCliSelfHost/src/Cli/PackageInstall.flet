@@ -2,12 +2,16 @@
 // `frog install` (Install.flet): what each language's tool is asked, and what frog.lock then pins.
 import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
-import Cli.PackagesRust.{installRust, ownCargoPackages};
-import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletForeignAsked, FletLockedForeign, foreignKey, foreignLanguageIn, packageLanguages};
+import Cli.PackagesRust.{installRust, ownCargoPackages, missingCrate};
+import Cli.PackagesPython.{installPython};
+import Cli.PackagesCSharp.{installCSharp, missingNuget};
+import Foreign.PythonPackages.{missingPackage, projectEnvironment};
+import Foreign.PythonHome.{environmentIn};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletForeignAsked, FletLockedForeign, foreignKey, foreignLanguageIn, isForeignVersion, packageLanguages};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits};
-import Foreign.ForeignModel.{foreignRust, foreignPython};
+import Foreign.ForeignModel.{foreignRust, foreignPython, foreignJava, foreignCSharp};
 
 /// The versions that project.pad asks for once `version` is chosen: those its registry's custom calls compatible for a crate or a
 /// Python package, that one for the others, whose tools take the lowest that will do.
@@ -36,6 +40,8 @@ export class ForeignInstall {
     var error: String? = null;
     var hint: String? = null;
     var notes: List<String> = [];
+    /// What was not on this machine, or in the project's environment, and is now: `rust:regex 1.13.2`.
+    var placed: List<String> = [];
 
     init(args: CliArguments) {
         this.isOffline = args.hasFlag("offline");
@@ -67,22 +73,28 @@ export class ForeignInstall {
         }
         for (language in packageLanguages()) {
             List<FletForeignDependency> wanted = asked.ofLanguage(language);
-            if (wanted.length == 0 && (language != foreignRust || ownCargoPackages(project).length == 0)) {
+            // The project's own Cargo packages may need crates; an environment may hold packages that nothing asks for any more.
+            Bool hasMore = (language == foreignRust && ownCargoPackages(project).length > 0) || (language == foreignPython && current != null && current.pinnedOf(language).length > 0);
+            if (wanted.length == 0 && !hasMore) {
                 continue;
             }
-            List<FletLockedForeign> pinned = [];
-            var isPinned = true;
-            for (package in if (current == null) pinned else current.foreign) {
-                if (package.language == language) {
-                    pinned.add(package);
-                }
-            }
+            List<FletLockedForeign> none = [];
+            List<FletLockedForeign> pinned = if (current == null) none else current.pinnedOf(language);
+            // As many are asked for as when they were pinned: one that is taken out takes with it what only it needed.
+            var isPinned = current != null && current.askedOf(language).length == wanted.length;
             for (dependency in wanted) {
                 String? known = if (current == null) null else current.foreignRequires.get(dependency.key());
                 isPinned = isPinned && known == dependency.requirement() && PackageJob.versionIn(pinned, language, dependency.name) != null;
             }
             PackageJob job = PackageJob(language, project, wanted, pinned);
             job.fresh = this.freshOf(language);
+            for (dependency in wanted) {
+                // Java's and .NET's tools take the version that is written, not a later one: a newer one is written instead.
+                if ((language == foreignJava || language == foreignCSharp) && job.isFresh(dependency.name) && isForeignVersion(dependency.range)) {
+                    this.open.add(dependency.key());
+                    dependency.range = "*";
+                }
+            }
             job.mayChoose = !isPinned || job.fresh.length > 0;
             job.isOffline = this.isOffline;
             job.allowed = this.allowed;
@@ -113,6 +125,9 @@ export class ForeignInstall {
             for (note in job.notes) {
                 this.notes.add(note);
             }
+            for (key in job.placed) {
+                this.placed.add(key);
+            }
         }
         for (dependency in asked.packages) {
             target.foreignRequires[dependency.key()] = dependency.requirement();
@@ -126,5 +141,29 @@ fun installWith(job: PackageJob) {
         installRust(job);
         return;
     }
+    if (job.language == foreignPython) {
+        installPython(job);
+        return;
+    }
+    if (job.language == foreignCSharp) {
+        installCSharp(job);
+        return;
+    }
     job.refuse("this frog does not install packages of ${job.language} yet.");
+}
+
+/// Whether a build of the project at `root` finds `package`, which `lock` pins, on this machine. A crate that only another crate needs
+/// may be for another system: it is not missing.
+export fun isPackageHere(root: String, package: FletLockedForeign, lock: FletDependencyLock): Bool {
+    if (package.language == foreignRust) {
+        return missingCrate(lock.askedOf(foreignRust), [package]) == null;
+    }
+    if (package.language == foreignPython) {
+        String place = projectEnvironment(root);
+        return missingPackage(if (place == "") null else environmentIn(place), lock.askedOf(foreignPython), [package]) == null;
+    }
+    if (package.language == foreignCSharp) {
+        return missingNuget([package]) == null;
+    }
+    return true;
 }

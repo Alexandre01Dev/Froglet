@@ -17,7 +17,7 @@ include std.platform as platform;
 const oldestDotnet: Int = 10;
 
 /// An SDK of .NET: its folder, and the versions in it.
-class DotnetSdk {
+export class DotnetSdk {
     var root: String;
     /// `10.0.405`, the SDK; `10.0.16`, its reference assemblies.
     var version: String;
@@ -145,7 +145,7 @@ export fun dotnetFolders(): List<String> {
     return folders;
 }
 
-fun findSdk(): DotnetSdk? {
+export fun findSdk(): DotnetSdk? {
     for (folder in dotnetFolders()) {
         DotnetSdk? found = if (isDirectory(combine(folder, "sdk"))) sdkIn(folder) else null;
         if (found != null) {

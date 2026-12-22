@@ -2,18 +2,23 @@
 // nothing of the project (Docs/froglet/security.md).
 import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignLanguages, foreignC, foreignRust, foreignPython, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
-import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
 import Foreign.CTokens.{CTokens, CToken};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
-import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
-import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf};
+import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, crateFolder};
+import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
-import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists};
+import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory};
+import Host.System.{hostSystem};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
 /// `library`: the library a C header's functions are in, when they are not the project's. A Java file is read by loadJavaUnit,
@@ -34,7 +39,17 @@ export fun loadForeignUnit(language: String, path: String, name: String, platfor
 /// The unit of what `language` calls `name`, for a program whose sources are in `folder`: a Python module, a Java class, a C#
 /// type, a crate; null when this frog does not call it yet.
 export fun loadForeignNamed(language: String, name: String, folder: String): ForeignUnit? {
-    return if (language == foreignPython) loadPythonModule(name, folder) else null;
+    return if (language == foreignPython) loadPythonModule(name, folder) else if (language == foreignRust) loadRustCrate(name, folder) else null;
+}
+
+/// The folder of the project that `folder` is in: the one of its project.pad; "" when there is none.
+fun projectAbove(folder: String): String {
+    var at = if (folder == "") "" else getFullPath(folder);
+    while (at != "" && FletProjectManifest.findIn(at) == null) {
+        String? parent = getDirectoryName(at);
+        at = if (parent == null || parent == at) "" else parent;
+    }
+    return at;
 }
 
 /// Whether `name` is a module of what a language offers beside its files: `froglet.python`.
@@ -357,13 +372,70 @@ fun loadRustUnit(path: String, name: String, platform: CPlatform): ForeignUnit {
     if (package != null) {
         plan.module.files.add(combine(package.folder, "Cargo.toml"));
     }
+    return rustUnit(plan, prefix, "");
+}
+
+/// The unit of what `plan` has; `first` goes before its shim.
+fun rustUnit(plan: RustPlan, prefix: String, first: String): ForeignUnit {
     ForeignUnit unit = ForeignUnit(plan.module, prefix);
     unit.text = foreignModuleText(plan.module);
     unit.recordNames = plan.recordNames;
     unit.classNames = plan.classNames;
     unit.enumNames = plan.enumNames;
-    unit.shim = rustShimModule(plan, prefix, rustHome(prefix));
+    List<RustPart> parts = [];
+    unit.shim = first + rustShimModule(plan, prefix, rustHome(prefix), parts);
+    for (part in parts) {
+        unit.parts.add(ForeignPart(part.name, part.text));
+    }
     return unit;
+}
+
+/// What `import rust "regex"` names, for a program in `folder`: a crate that project.pad asks for, or one of its modules,
+/// `regex::bytes`. It is read where cargo unpacked it, in the version that frog.lock pins; what is missing is said.
+fun loadRustCrate(written: String, folder: String): ForeignUnit {
+    List<String> words = splitPath(written);
+    String name = if (words.length == 0) written else words[0];
+    String prefix = "fletf_${symbolText(written)}";
+    String project = projectAbove(folder);
+    FletDependencyLock? lock = if (project == "") null else FletDependencyLock.of(project);
+    FletForeignDependency? asked = null;
+    for (dependency in if (lock == null) List<FletForeignDependency>() else lock.askedOf(foreignRust)) {
+        asked = if (isSameForeign(foreignRust, dependency.name, name)) dependency else asked;
+    }
+    FletLockedForeign? pinned = null;
+    for (crate in if (lock == null) List<FletLockedForeign>() else lock.pinnedOf(foreignRust)) {
+        pinned = if (asked != null && isSameForeign(foreignRust, crate.name, asked.name)) crate else pinned;
+    }
+    String? place = if (pinned == null) null else crateFolder(pinned.name, pinned.version);
+    RustPackage? package = if (place == null) null else rustPackageIn(place);
+    if (pinned == null || place == null || package == null || !fileExists(package.root)) {
+        ForeignUnit none = ForeignUnit(ForeignModule(foreignRust, written), prefix);
+        none.module.files = List<String>();
+        none.module.problems.add(if (pinned == null) ForeignProblem("FLET1302", "'${name}' is not a crate that this project asks for: `frog add rust ${name}` adds it. A file is written with its extension, import rust \"${name}.rs\".")
+            else ForeignProblem("FLET1733", "${pinned.key()} is in frog.lock and not on this machine: `frog install` downloads it."));
+        none.text = foreignModuleText(none.module);
+        return none;
+    }
+    RustCrate crate = RustCrate(package, hostSystem(), hostProcessor(), cargoFeatures(place, asked?.features ?? List<String>()));
+    String inside = words[1:].join("::");
+    RustFile? file = crate.asFile(inside);
+    RustPlan plan = planRust(file ?? RustFile(package.root), prefix, rustHome(prefix), true);
+    if (file == null) {
+        plan.module.problems.add(ForeignProblem("FLET1302", "the crate ${name} ${pinned.version} has no module '${inside}'."));
+    }
+    // Its files change only when it is another version, which is another folder.
+    plan.module.files = [combine(place, "Cargo.toml")];
+    return rustUnit(plan, prefix, "pub use ::${package.crate}${if (inside == "") "" else "::" + inside} as ${rustHome(prefix)};\n");
+}
+
+/// The processor of this machine, as Rust names it: Homebrew's folder says it on a Mac, the C library's on Linux.
+fun hostProcessor(): String {
+    for (folder in ["/opt/homebrew", "/lib/aarch64-linux-gnu", "/usr/lib/aarch64-linux-gnu"]) {
+        if (isDirectory(folder)) {
+            return "aarch64";
+        }
+    }
+    return "x86_64";
 }
 
 /// The module of the crate that a Rust file is.
@@ -378,8 +450,11 @@ export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<St
         "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
     for (k in 0..prefixes.length) {
         RustPackage? package = rustPackageOf(paths[k]);
-        out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
-            else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+        // The shim of a crate that the project uses names it itself (loadRustCrate).
+        if (!shims[k].startsWith("pub use ::")) {
+            out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
+                else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+        }
         out.add(shims[k]);
     }
     return out.join("\n");

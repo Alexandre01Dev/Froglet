@@ -10,7 +10,8 @@
 //   reaches     host modules the code includes or imports whose module needs a capability (std.fs: fs)
 //   checks      checks turned off or changed: `@allow(code, reason: ...)`, `edition`, `contracts`, `syntax`,
 //               `syntax.deny`, `extensions`, `fix`, a file that does not parse (read only in part)
-//   dependency  project.pad's dependencies, frog.lock's exact versions and grants, libraries with their own project.pad
+//   dependency  project.pad's dependencies, frog.lock's exact versions and grants, the packages of other languages it pins with
+//               their hashes, libraries with their own project.pad
 //
 // `--format agent`: one line per item, `<section> <file>:<line> <text>`. `--update` writes audit.lock beside project.pad:
 // each item without its line, sorted, so that moving code changes nothing. `--strict` exits 1 when an item is not in
@@ -33,6 +34,7 @@ import Hosting.FletHost.{FletHost, FletModuleInfo};
 import Cli.CliArgs.{CliArguments};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Sha256.{sha256OfText};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
 include std.cli as cli;
@@ -413,7 +415,9 @@ class PadReader {
                 this.pos += 1;
                 return;
             }
-            if (t.kind != 1) {
+            // `"rust:regex" = "1.13"`: a key may be in quotes.
+            Bool isQuotedKey = t.kind == 2 && this.pos + 1 < this.tokens.length && this.tokens[this.pos + 1].kind == 3 && ["=", "{"].contains(this.tokens[this.pos + 1].text);
+            if (t.kind != 1 && !isQuotedKey) {
                 this.pos += 1;
                 continue;
             }
@@ -424,7 +428,7 @@ class PadReader {
     fun readEntry(path: String) {
         PadToken keyToken = this.tokens[this.pos];
         this.pos += 1;
-        String key = keyToken.text;
+        String key = unquoted(keyToken.text);
         List<String> words = [];
         if (this.isPunct("=")) {
             this.pos += 1;
@@ -568,17 +572,30 @@ fun scanLock(root: String, items: List<AuditItem>) {
         items.add(AuditItem("dependency", "lock", "frog.lock", 0, "frog.lock is not JSON: run frog install"));
         return;
     }
+    JsonValue? foreign = parsed.get("foreign")?.get("packages");
+    for (k in 0..(foreign?.keys?.length ?? 0)) {
+        JsonValue entry = (foreign as JsonValue).items[k];
+        // A version whose files are no longer the same ones is another package.
+        String hash = entry.get("hash")?.text ?? "";
+        List<String> files = [];
+        for (file in entry.get("files")?.items ?? List<JsonValue>()) {
+            files.add(file.text);
+        }
+        String shown = if (hash != "") hash else "sha256:${sha256OfText(files.join("\n"))} of its ${files.length} files";
+        items.add(AuditItem("dependency", "locked", "frog.lock", 0, "${(foreign as JsonValue).keys[k]} ${shown}"));
+    }
     JsonValue? packages = parsed.get("packages");
     if (packages == null) {
         return;
     }
-    for (p in packages.items) {
-        JsonValue? name = p.get("name");
+    for (k in 0..packages.items.length) {
+        JsonValue p = packages.items[k];
+        String name = if (packages.kind == 5) packages.keys[k] else p.get("name")?.text ?? "";
         JsonValue? version = p.get("version");
-        if (name == null) {
+        if (name == "") {
             continue;
         }
-        var text = name.text + " " + (if (version != null) version.text else "(no version)");
+        var text = name + " " + (if (version != null) version.text else "(no version)");
         JsonValue? granted = p.get("capabilities");
         if (granted != null && granted.items.length > 0) {
             List<String> names = [];

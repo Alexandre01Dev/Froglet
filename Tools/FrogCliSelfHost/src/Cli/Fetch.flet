@@ -5,13 +5,13 @@
 //
 // An answer is not trusted: what is shown of it goes through shownText, and a name through its registry's own rules
 // (ProjectSystem/FletForeignPackages.flet) before it reaches a file or a command line.
-import Host.Files.{readAllText, FileText, environmentVariable, createFolder};
+import Host.Files.{readAllText, FileText, createFolder};
 import Host.FileSystem.{combine, separator, fileExists};
 import Host.Chars.{utf8Bytes, codeUnitsOf, stringFromUtf8};
 import Foreign.CTokens.{wholeNumber};
 import Cli.Json.{JsonValue, parseJson};
-import Cli.NativeToolchain.{ownProcessId, toolchainCacheDir};
 include std.process as process;
+include std.env as env;
 
 /// One address asked, and what it gave.
 export class Answer {
@@ -33,25 +33,6 @@ export class Answer {
 /// The most seconds and kilobytes of one answer: PyPI's of numpy is 3.8 MB.
 const longestAnswer = 20;
 const largestAnswer = 12000;
-
-/// The address of a registry: the environment's, for a mirror or a test, else the usual one.
-export fun registryAddress(variable: String, usual: String): String {
-    var address = environmentVariable(variable) ?? "";
-    while (address.endsWith("/")) {
-        address = address.substring(0, address.length - 1);
-    }
-    return if (address == "") usual else address;
-}
-
-/// Whether `address` is of this machine, the only one asked without https.
-export fun isOfThisMachine(address: String): Bool {
-    for (start in ["http://127.0.0.1", "http://localhost", "http://[::1]"]) {
-        if (address == start || address.startsWith(start + ":") || address.startsWith(start + "/")) {
-            return true;
-        }
-    }
-    return false;
-}
 
 /// `text` as one word of an address.
 export fun urlWord(text: String): String {
@@ -95,10 +76,11 @@ export fun fetchAll(urls: List<String>): List<Answer> {
     if (urls.length == 0) {
         return answers;
     }
-    String folder = combine(toolchainCacheDir(), "fetch-${ownProcessId()}");
-    createFolder(folder);
+    Bool windows = separator() == "\\";
     try {
-        if (separator() == "\\") {
+        String folder = if (windows) combine(env.get("TEMP") ?? ".", "frog-fetch") else process.output("mktemp", ["-d"]).trim();
+        createFolder(folder);
+        if (windows) {
             for (k in 0..urls.length) {
                 String proto = if (urls[k].startsWith("https:")) "=https" else "=http";
                 answers[k].status = 200;
@@ -124,7 +106,7 @@ export fun fetchAll(urls: List<String>): List<Answer> {
                 answers[k].problem = "its answer is not text";
             }
         }
-        process.run(if (separator() == "\\") "cmd" else "rm", if (separator() == "\\") ["/d", "/c", "rmdir", "/s", "/q", folder] else ["-rf", folder]);
+        process.run(if (windows) "cmd" else "rm", if (windows) ["/d", "/c", "rmdir", "/s", "/q", folder] else ["-rf", folder]);
     } catch (error: Error) {
         for (answer in answers) {
             answer.problem = if (answer.text == "") "curl, which asks it, could not be started" else answer.problem;

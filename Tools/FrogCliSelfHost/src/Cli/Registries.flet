@@ -1,0 +1,28 @@
+// Where each language's packages are. A company's mirror, or a test, changes an address with a variable of the environment; the user's own
+// settings of cargo, pip, NuGet and Maven are honoured by those tools, which frog starts.
+//
+//   FROG_CRATES_URL    https://crates.io                         searched; packages come from FROG_CRATES_INDEX, else cargo's own
+//   FROG_PYPI_URL      https://pypi.org                          its /pypi/<name>/json, and its /simple/ for pip
+//   FROG_MAVEN_SEARCH  https://search.maven.org                  searched; packages come from FROG_MAVEN_URL
+//   FROG_NUGET_SEARCH  https://azuresearch-usnc.nuget.org        searched; packages come from FROG_NUGET_URL
+//   FROG_BREW_URL      https://formulae.brew.sh                  what a C library is called
+import Host.Files.{environmentVariable};
+
+/// The address of a registry: the environment's, for a mirror or a test, else the usual one.
+export fun registryAddress(variable: String, usual: String): String {
+    var address = environmentVariable(variable) ?? "";
+    while (address.endsWith("/")) {
+        address = address.substring(0, address.length - 1);
+    }
+    return if (address == "") usual else address;
+}
+
+/// Whether `address` is of this machine, the only one asked without https.
+export fun isOfThisMachine(address: String): Bool {
+    for (start in ["http://127.0.0.1", "http://localhost", "http://[::1]"]) {
+        if (address == start || address.startsWith(start + ":") || address.startsWith(start + "/")) {
+            return true;
+        }
+    }
+    return false;
+}

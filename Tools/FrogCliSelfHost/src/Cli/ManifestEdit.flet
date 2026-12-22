@@ -104,6 +104,19 @@ export class ManifestEdit {
         this.text = this.text.substring(0, at) + newline + line + newline + indent + this.text.substring(close);
     }
 
+    /// Lets the project load the library `name`: `native pcre2-8`.
+    fun addNative(name: String) {
+        if (!this.isBlock()) {
+            this.text = this.text + (if (this.text == "" || this.text.endsWith("\n")) "" else "\n") + "native ${name}\n";
+            return;
+        }
+        FletManifestDocument? document = this.parsed();
+        if (document == null) {
+            return;
+        }
+        this.insertBefore(document.close.start, "    native ${inQuotes(name)}", if (this.text.contains("\r\n")) "\r\n" else "\n", "");
+    }
+
     /// Removes `name` from the dependencies; false when it is not one.
     fun removeDependency(name: String): Bool {
         if (!this.isBlock()) {

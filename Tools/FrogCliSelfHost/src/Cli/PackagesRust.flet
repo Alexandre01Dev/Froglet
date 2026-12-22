@@ -4,7 +4,7 @@
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
 import Cli.PackageJob.{PackageJob, toolFailed};
 import Cli.ForeignTools.{findRustc, programIn};
-import Cli.Fetch.{registryAddress, isOfThisMachine};
+import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
 import Foreign.ForeignModel.{foreignRust};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};
@@ -219,7 +219,7 @@ export fun ownCargoPackages(folder: String, depth: Int = 0): List<RustPackage> {
 
 /// Has cargo choose the versions, when it may, and download the crates.
 export fun installRust(job: PackageJob) {
-    String shown = if (job.asked.length > 0) job.asked[0].key() else "the crates of the project's Cargo packages";
+    String shown = if (job.asked.length == 1) job.asked[0].key() else if (job.asked.length > 1) "the project's crates" else "the crates of the project's Cargo packages";
     String? rustc = findRustc();
     String? cargo = if (rustc == null) null else findCargo(rustc);
     if (rustc == null || cargo == null) {
@@ -256,7 +256,7 @@ export fun installRust(job: PackageJob) {
             }
         }
         if (process.run(cargo, words) != 0) {
-            job.refuse("cargo did not update ${shown}: what it says is above.", null);
+            job.refuse("cargo did not update ${shown}: what it says is above.");
             return;
         }
     }
@@ -269,6 +269,7 @@ export fun installRust(job: PackageJob) {
         words.add("--target");
         words.add(target);
     }
+    List<FletLockedForeign> absent = job.pinned.filter(fun(each: FletLockedForeign): Bool => crateFolder(each.name, each.version) == null);
     // The project's own Cargo packages may have changed since frog.lock was written: only cargo knows.
     if (!job.mayChoose && packages.length == 0) {
         words.add("--locked");
@@ -284,6 +285,12 @@ export fun installRust(job: PackageJob) {
         return;
     }
     job.found = pins.crates;
+    for (crate in absent) {
+        // One that is for another system stays where it is.
+        if (crateFolder(crate.name, crate.version) != null) {
+            job.placed.add(crate.key());
+        }
+    }
     noteCratesThatRun(job);
 }
 

@@ -11,7 +11,8 @@
 // - The nested locks of `tools` are kept as they are written (their text, re-indented by the writer), and checked for
 //   their shape only: nothing here runs a tool.
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import ProjectSystem.FletForeignPackages.{FletLockedForeign, foreignLanguageIn, foreignNameRefusal, isForeignVersion, foreignInOrder};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignLanguageIn, foreignNameRefusal, isForeignVersion, foreignInOrder};
+import Host.Files.{readAllText, FileText};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata};
@@ -660,6 +661,27 @@ export class FletDependencyLock {
     static fun isForeignHash(text: String): Bool {
         return FletDependencyLock.isIntegrity(text) || (text.length == 95 && text.startsWith("sha512:") && text.endsWith("==") &&
             madeOf(text.substring(7, 86), asciiLetters() + asciiDigits() + "+/"));
+    }
+
+    /// The packages of `language` that are asked for, and all those pinned for them.
+    fun askedOf(language: String): List<FletForeignDependency> {
+        List<FletForeignDependency> asked = [];
+        for (key in this.foreignRequires) {
+            if (foreignLanguageIn(key) == language) {
+                asked.add(FletForeignDependency.recorded(key, this.foreignRequires[key]));
+            }
+        }
+        return orderByOrdinal(asked, fun(each: FletForeignDependency): String => each.name);
+    }
+
+    fun pinnedOf(language: String): List<FletLockedForeign> {
+        return this.foreign.filter(fun(each: FletLockedForeign): Bool => each.language == language);
+    }
+
+    /// The lock of the project in `folder`, or null when it has none that reads.
+    static fun of(folder: String): FletDependencyLock? {
+        FileText? text = readAllText(FletDependencyLock.lockPath(folder));
+        return if (text == null) null else FletDependencyLock.read(text.text).lock;
     }
 
     /// The package that `needs` names `memchr 2.8.4` in a package of `language`, or null.
