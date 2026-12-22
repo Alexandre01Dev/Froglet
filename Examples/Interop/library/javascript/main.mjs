@@ -1,5 +1,5 @@
 // frog build --lib --for javascript scoring.flet && node javascript/main.mjs
-import { Card, podium } from "../build/javascript/scoring/index.cjs";
+import { Card, podium } from "../build/javascript/scoring/index.mjs";
 
 const kim = new Card("Kim"), lou = new Card("Lou");
 console.log(kim.add({ distance: 120, height: 30, clean: true }), "points for", kim.player, kim.medal());
