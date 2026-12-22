@@ -10,6 +10,15 @@ import Dew.DewFold.{dewFold, dewNumberText, partAt};
 
 /// Why `def` cannot run in Froglet, or "" when it can.
 export fun dewOnlyOnCard(def: DewDef): String {
+    List<DewDef> seen = [];
+    return whyOnlyOnCard(def, seen);
+}
+
+fun whyOnlyOnCard(def: DewDef, seen: List<DewDef>): String {
+    if (seen.contains(def)) {
+        return "";
+    }
+    seen.add(def);
     if (def.readsSurface) {
         return "it reads the surface";
     }
@@ -26,7 +35,7 @@ export fun dewOnlyOnCard(def: DewDef): String {
         return "it holds an 'on'";
     }
     for (each in def.callees) {
-        String why = dewOnlyOnCard(each);
+        String why = whyOnlyOnCard(each, seen);
         if (why.length > 0) {
             return why;
         }

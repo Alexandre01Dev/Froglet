@@ -20,6 +20,10 @@ export fun floatBits(value: Float): Int {
     Int sign = if (value < 0.0) 2147483648 else 0;
     var rest = if (value < 0.0) -value else value;
     var power = 0;
+    // Infinity halves to itself: it has no power to look for.
+    if (rest / 2.0 == rest) {
+        return sign + 2139095040;
+    }
     while (rest >= 2.0) {
         rest = rest / 2.0;
         power += 1;

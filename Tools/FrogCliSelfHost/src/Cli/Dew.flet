@@ -3,20 +3,24 @@
 //     frog dew world.dew                     the shaders and functions of the file
 //     frog dew world.dew World               the GLSL of World, both stages, as the web takes it
 //     frog dew world.dew World --target vulkan
-//     frog dew world.dew World -o folder     the same, in folder/World.vert and folder/World.frag
+//     frog dew world.dew World -o folder     the same, in folder/World.vert and folder/World.frag; with --target vulkan,
+//                                            metal, d3d11 or d3d12 the SPIR-V too, in World.vert.spv and World.frag.spv
 //     frog dew world.dew --targets           which targets the file is right for, its exceptions and its GLSL blocks
-import std.cli as cli;
+include std.cli as cli;
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
-import Host.Files.{writeAllText, createFolder};
+import Host.Files.{writeAllText, writeAllBytes, createFolder};
 import Host.FileSystem.{getFullPath, getDirectoryName, combine, currentDirectory};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Compilation.DewFiles.{DewFiles};
-import Dew.DewLanguage.{DewTarget, DewProblem, DewLimits, dewTargets, dewTargetName, dewTargetNamed, dewLimitsOf, dewExtension, dewName};
-import Dew.DewSyntax.{DewFile, DewDef, DewStatement};
+import Dew.DewLanguage.{DewTarget, DewType, DewProblems, DewProblem, DewLimits, dewTargets, dewTargetName, dewTargetNamed, dewLimitsOf, dewExtension, dewName};
+import Dew.DewSyntax.{DewFile, DewDef, DewParameter, DewVariable, DewTypeName, DewStatement};
+import Dew.DewProgram.{IrProgram, IrStage};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewModule.{DewPass, dewBuild, dewIsClass, dewLeast};
 import Dew.DewGlsl.{dewGlsl};
+import Dew.DewSpirv.{dewSpirv};
+import Ccmel.ByteSink.{ByteSink};
 import Cli.CliArgs.{CliArguments};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.ProjectManifest.{findProjectRoot};
@@ -150,8 +154,27 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?): Int {
             return 1;
         }
         print("${name}.vert, ${name}.frag");
+        // GLSL inside the .dew file has no SPIR-V: frog holds no compiler of GLSL, and starts none.
+        if (target == DewTarget.Web || target == DewTarget.OpenGl || pass.program.hasGlsl) {
+            continue;
+        }
+        if (!writeAllBytes(name + ".vert.spv", bytesOf(dewSpirv(pass.program, pass.program.vertex, target, pass.layout))) ||
+            !writeAllBytes(name + ".frag.spv", bytesOf(dewSpirv(pass.program, pass.program.pixel, target, pass.layout)))) {
+            cli.eprint("error: cannot write in '${folder}'.");
+            return 1;
+        }
+        print("${name}.vert.spv, ${name}.frag.spv");
     }
     return 0;
+}
+
+/// Words of 32 bits as bytes, the low one first.
+fun bytesOf(words: List<Int>): List<UInt8> {
+    ByteSink sink = ByteSink();
+    for (word in words) {
+        sink.uint32(word);
+    }
+    return sink.bytes;
 }
 
 /// Every piece and function `def` is made of, itself first.
