@@ -23,7 +23,7 @@ export fun loadForeignUnit(language: String, path: String, name: String, platfor
         return loadCUnit(path, name, platform, library);
     }
     if (language == foreignRust) {
-        return loadRustUnit(path, name);
+        return loadRustUnit(path, name, platform);
     }
     if (language == foreignPython) {
         return loadPythonUnit(path, name);
@@ -263,10 +263,10 @@ const mostOfSource = 400000;
 
 /// The unit of the Rust file at `path`, the module `name`: a file alone, or the root of a Cargo package's library. Its shim is a
 /// part of the crate that the program's Rust files are compiled in (rustCrate).
-fun loadRustUnit(path: String, name: String): ForeignUnit {
+fun loadRustUnit(path: String, name: String, platform: CPlatform): ForeignUnit {
     FileText? text = readAllText(path);
     String prefix = "fletf_${symbolText(name)}";
-    RustPlan plan = planRust(readRust(if (text == null) "" else text.text, path), prefix, rustHome(prefix));
+    RustPlan plan = planRust(readRust(if (text == null) "" else text.text, path, platform.system, platform.processor), prefix, rustHome(prefix));
     RustPackage? package = rustPackageOf(path);
     if (package != null) {
         plan.module.files.add(combine(package.folder, "Cargo.toml"));

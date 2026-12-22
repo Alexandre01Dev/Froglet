@@ -413,6 +413,30 @@ impl Give for &String {
     }
 }
 
+impl Take for std::path::PathBuf {
+    fn take(here: &Here, value: &Value) -> Taken<Self> {
+        String::take(here, value).map(std::path::PathBuf::from)
+    }
+}
+
+impl Give for &std::path::Path {
+    fn give(self, here: &Here) -> Value {
+        self.to_string_lossy().give(here)
+    }
+}
+
+impl Give for &std::path::PathBuf {
+    fn give(self, here: &Here) -> Value {
+        self.as_path().give(here)
+    }
+}
+
+impl Give for std::path::PathBuf {
+    fn give(self, here: &Here) -> Value {
+        self.as_path().give(here)
+    }
+}
+
 impl Give for std::borrow::Cow<'_, str> {
     fn give(self, here: &Here) -> Value {
         (&*self).give(here)

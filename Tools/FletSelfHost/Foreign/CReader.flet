@@ -1772,7 +1772,7 @@ fun characterCode(literal: String): Int? {
 }
 
 /// A C number with a point or an exponent as Froglet writes it, or null for another.
-fun realLiteral(text: String): String? {
+export fun realLiteral(text: String): String? {
     var body = text.toLower();
     if (body.startsWith("0x") || !(body.contains(".") || body.contains("e"))) {
         return null;
@@ -1831,7 +1831,7 @@ fun plainNumber(number: String, power: String): String? {
 }
 
 /// The inside of C text literals as a Froglet literal; null when it holds an escape Froglet does not write.
-fun frogletText(inner: String): String? {
+export fun frogletText(inner: String): String? {
     List<String> parts = ["\""];
     var k = 0;
     while (k < inner.length) {

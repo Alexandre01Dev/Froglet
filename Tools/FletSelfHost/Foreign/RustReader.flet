@@ -416,8 +416,13 @@ class RustParser {
     var file: RustFile;
     /// The bounds of the type parameters of the function being read that are functions: `F: Fn(i32) -> i32`.
     var bounds: Map<String, RustType> = {};
+    /// macos, linux or windows; aarch64 or x86_64.
+    var system: String;
+    var processor: String;
 
-    init(tokens: List<RustToken>, path: String) {
+    init(tokens: List<RustToken>, path: String, system: String, processor: String) {
+        this.system = system;
+        this.processor = processor;
         this.tokens = tokens;
         this.file = RustFile(path);
     }
@@ -525,7 +530,7 @@ class RustParser {
         return this.file;
     }
 
-    /// Past `#[...]`; the names a `derive` lists go to `derives`. False when the item is for tests only.
+    /// Past `#[...]`; the names a `derive` lists go to `derives`. False when the item is for tests, or for another system.
     fun readAttributes(derives: List<String>): Bool {
         var used = true;
         while (this.sees("#")) {
@@ -539,13 +544,49 @@ class RustParser {
                     if (name == "derive" && this.tokens[k].kind == RustTokenKind.Name) {
                         derives.add(this.tokens[k].text);
                     }
-                    if (name == "cfg" && this.tokens[k].text == "test") {
-                        used = false;
-                    }
+                }
+                if (name == "cfg") {
+                    Int end = this.at;
+                    this.at = from + 3;
+                    used = used && this.readsCondition();
+                    this.at = end;
                 }
             }
         }
         return used;
+    }
+
+    /// The condition of a `#[cfg(...)]` that starts here: what a program compiled on this machine, without its tests, has.
+    fun readsCondition(): Bool {
+        String name = this.token().text;
+        this.skipOne();
+        if (this.accepts("(")) {
+            var all = true;
+            var any = false;
+            while (!this.atEnd() && !this.sees(")")) {
+                Bool one = this.readsCondition();
+                all = all && one;
+                any = any || one;
+                this.accepts(",");
+            }
+            this.accepts(")");
+            return if (name == "not") !any else if (name == "any") any else all;
+        }
+        if (this.accepts("=")) {
+            String value = this.token().text.replace("\"", "");
+            this.skipOne();
+            return match (name) {
+                "target_os" => value == this.system,
+                "target_family" => value == (if (this.system == "windows") "windows" else "unix"),
+                "target_arch" => value == this.processor,
+                "target_pointer_width" => value == "64",
+                "target_endian" => value == "little",
+                "target_vendor" => value == "apple" && this.system == "macos",
+                "panic" => value == "unwind",
+                _ => false
+            };
+        }
+        return if (name == "unix") this.system != "windows" else name == "windows" && this.system == "windows";
     }
 
     fun readItem() {
@@ -684,9 +725,11 @@ class RustParser {
         return isGeneric;
     }
 
-    /// `Fn(i32) -> i32 + Send + 'static`: the function, or null for another bound.
+    /// `Fn(i32) -> i32 + Send + 'static`: the function; or what stands for the bound, a text for `Into<String>`, a list for an
+    /// iterator; null for another one.
     fun readBound(): RustType? {
         RustType? function = null;
+        RustType? stands = null;
         while (!this.atEnd()) {
             if (this.token().kind == RustTokenKind.Lifetime) {
                 if (function != null && this.token().text == "'static") {
@@ -698,13 +741,15 @@ class RustParser {
                 RustType bound = this.readPath();
                 if (bound.kind == RustKind.Function) {
                     function = bound;
+                } else if (stands == null) {
+                    stands = standsFor(bound);
                 }
             }
             if (!this.accepts("+")) {
                 break;
             }
         }
-        return function;
+        return function ?? stands;
     }
 
     fun readWhere(): Bool {
@@ -1106,10 +1151,10 @@ class RustParser {
         }
         if (this.accepts("impl") || this.accepts("dyn")) {
             String form = this.tokens[this.at - 1].text;
-            RustType? function = this.readBound();
-            if (function != null) {
-                function.form = form;
-                return function;
+            RustType? bound = this.readBound();
+            if (bound != null) {
+                bound.form = form;
+                return bound;
             }
             return RustType(RustKind.Other, "`${form} ...`");
         }
@@ -1161,9 +1206,13 @@ class RustParser {
                     if (this.token().kind == RustTokenKind.Lifetime || this.token().kind == RustTokenKind.Number) {
                         this.skipOne();
                     } else if (this.token().kind == RustTokenKind.Name && this.ahead(1).text == "=") {
+                        Bool isItem = this.sees("Item");
                         this.skipOne();
                         this.skipOne();
-                        this.readType();
+                        RustType associated = this.readType();
+                        if (isItem) {
+                            path.result = associated;
+                        }
                     } else {
                         given.add(this.readType());
                     }
@@ -1224,9 +1273,25 @@ class RustParser {
     }
 }
 
-export fun readRust(text: String, path: String): RustFile {
+/// The type a value of a trait crosses as: `impl Into<String>` is given a String, `impl Iterator<Item = T>` a list.
+fun standsFor(bound: RustType): RustType? {
+    RustType? item = bound.result;
+    if (item != null && ["Iterator", "IntoIterator", "ExactSizeIterator", "DoubleEndedIterator"].contains(bound.name)) {
+        RustType list = RustType(RustKind.Path, "Iterator");
+        list.parts.add(item);
+        return list;
+    }
+    String made = if (bound.parts.length == 1) bound.parts[0].name else "";
+    if (bound.name == "ToString" || bound.name == "Display" || ((bound.name == "Into" || bound.name == "AsRef") && (made == "String" || made == "str"))) {
+        return RustType(RustKind.Path, "String");
+    }
+    return if ((bound.name == "Into" || bound.name == "AsRef") && (made == "PathBuf" || made == "Path")) RustType(RustKind.Path, "PathBuf") else null;
+}
+
+/// What a Rust file declares, compiled for `system` (macos, linux, windows) and `processor` (aarch64, x86_64).
+export fun readRust(text: String, path: String, system: String, processor: String): RustFile {
     RustTokens tokens = RustTokens(text);
-    RustParser parser = RustParser(tokens.readAll(), path);
+    RustParser parser = RustParser(tokens.readAll(), path, system, processor);
     RustFile file = parser.readFile();
     parser.placeLate();
     file.doc = tokens.fileDoc.join("\n");
