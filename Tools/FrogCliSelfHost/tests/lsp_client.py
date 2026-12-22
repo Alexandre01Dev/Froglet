@@ -584,6 +584,7 @@ def run_checks(frog, repo, work):
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
     check_life(c, frog, work)
+    check_languages(c, frog, work)
     check_every_rename(c, frog, work)
     check_long_header(c, frog, work)
     print("%d of %d checks pass" % (c.passed, c.total))
@@ -742,6 +743,13 @@ class Program:
     def ask(self, method, name, needle, occurrence=0, delta=0, **more):
         return self.client.request("textDocument/" + method, {
             "textDocument": {"uri": self.uri(name)}, "position": position_of(self.texts[name], needle, occurrence, delta), **more}).get("result")
+
+    def errors_now(self, name, timeout=60):
+        """The codes of a file as everything sent until now makes it: those published for a new version of the same text."""
+        since = self.edit(name, self.texts[name])
+        told = self.client.wait(lambda m: m.get("method") == "textDocument/publishDiagnostics" and m["params"].get("version") == self.version
+                                and same_uri(m["params"]["uri"], self.uri(name)), since, timeout)
+        return None if told is None else [d["code"] for d in told["params"]["diagnostics"]]
 
     def hover(self, name, needle, occurrence=0, delta=0):
         return ((self.ask("hover", name, needle, occurrence, delta) or {}).get("contents") or {}).get("value", "")
@@ -988,6 +996,44 @@ def check_life(c, frog, work):
     program.client.stop()
 
 
+# One function in each language that frog may call: its file, its name, what the file holds.
+SQUARES = {
+    "C": ("shapes.h", "side_of", "/** The side of a square. */\ndouble side_of(double area);\n"),
+    "Rust": ("shapes.rs", "side_of", "/// The side of a square.\npub fn side_of(area: f64) -> f64 {\n    area.sqrt()\n}\n"),
+    "Python": ("shapes.py", "side_of", 'def side_of(area: float) -> float:\n    """The side of a square."""\n    return area ** 0.5\n'),
+    "Java": ("Shapes.java", "sideOf", "public class Shapes {\n    /** The side of a square. */\n    public static double sideOf(double area) {\n"
+                                      "        return Math.sqrt(area);\n    }\n}\n"),
+    "C#": ("Shapes.cs", "SideOf", "public static class Shapes\n{\n    /// <summary>The side of a square.</summary>\n"
+                                  "    public static double SideOf(double area) => System.Math.Sqrt(area);\n}\n"),
+}
+
+
+def check_languages(c, frog, work):
+    """The same answers whatever the language: the type and the comment of a function, its place, an edit that takes it away."""
+    for language, (file, function, text) in SQUARES.items():
+        module = file.split(".")[0]
+        program = Program(frog, work, "square in " + language.replace("#", "sharp"),
+                          {file: text, "main.flet": "import %s.{%s}\n\nprint(%s(4.0));\n" % (module, function, function)})
+        said = subprocess.run([frog, "doc", file], cwd=program.folder, env=server_env(work), capture_output=True, text=True).stdout
+        if "does not call yet" in said:
+            print("     skip %s: this frog does not call it" % language)
+            program.client.stop()
+            continue
+        d = program.errors("main.flet", program.open("main.flet"))
+        h = program.hover("main.flet", function + "(", 0, 1)
+        p = program.places("definition", "main.flet", function + "(", 0, 1)
+        items = [(i["label"], i["detail"]) for i in program.complete("main.flet", "import %s.{|}" % module, "{")]
+        program.open(file, language=language.lower())
+        program.errors_now("main.flet")
+        gone = program.errors("main.flet", program.edit(file, text.replace(function, function + "2")))
+        back = program.errors("main.flet", program.edit(file, text))
+        line = text[:text.index(function)].count("\n") + 1
+        c.check("%s: hover, definition, completion and an edit not saved, on a function of %s" % (language, file),
+                d == [] and "fun %s(area: Float): Float" % function in h and "The side of a square." in h and p == [(file, line, function)]
+                and items[:1] == [(function, "(area: Float): Float")] and gone == ["FLET1306"] and back == [], (d, h, p, items[:2], gone, back))
+        program.client.stop()
+
+
 RENAMED_MAIN = """import physics.{step, Vec2, GRAVITY}
 import words.{most_used}
 import util.{increase, Shape, Place, LIMIT}
@@ -1051,35 +1097,22 @@ def check_every_rename(c, frog, work):
         if name == "main.flet":
             c.check("the program whose names are renamed: no diagnostic", d == [], d)
     kept = dict(program.texts)
-
-    def errors_after(edit):
-        since = program.client.mark()
-        edit()
-        # Two answers: what the edits made stale was checked between them.
-        for _ in range(2):
-            program.client.request("froglet/introspect/analysis", {"uri": program.uri("main.flet")})
-        last = {}
-        with program.client.changed:
-            for message in program.client.notifications[since:]:
-                if message.get("method") == "textDocument/publishDiagnostics":
-                    last[message["params"]["uri"]] = [d["message"] for d in message["params"]["diagnostics"] if d["severity"] == 1]
-        return [m for messages in last.values() for m in messages]
-
     done, refused, broken = 0, set(), []
     for name in names:
         plain = re.sub(r'"[^"\n]*"|//[^\n]*', lambda found: " " * len(found.group()), kept[name])
         for word in re.finditer(r"[A-Za-z_]\w*", plain):
-            answer = []
             place = utf16_position(plain, word.start())
-            wrong = errors_after(lambda: answer.append(program.rename_at(name, place, "zz_new")))
-            if isinstance(answer[0], dict):
-                done += 1
-                if wrong:
-                    broken.append((name, place["line"] + 1, word.group(), wrong[:2]))
-                for changed in answer[0]:
-                    program.edit(changed, kept[changed])
-            else:
+            changed = program.rename_at(name, place, "zz_new")
+            if not isinstance(changed, dict):
                 refused.add(word.group())
+                continue
+            done += 1
+            for file in sorted({"main.flet", *changed}):
+                wrong = program.errors_now(file)
+                if wrong != []:
+                    broken.append((name, place["line"] + 1, word.group(), file, wrong))
+            for file in changed:
+                program.edit(file, kept[file])
     c.check("every name of a program renamed in turn (%d): it compiles each time" % done, done > 100 and broken == [], broken[:6])
     c.check("the names of C, of Rust and of the library are the ones refused", {"step", "Vec2", "GRAVITY", "most_used", "word", "print", "Float"} <= refused
             and not {"Shape", "size", "by", "scale", "total", "Custom", "File", "power", "exponent", "grow", "c"} & refused, sorted(refused))
