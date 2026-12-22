@@ -4888,6 +4888,9 @@ FROGLET_RT_API double froglet_futures_run(void);
 FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
 /* A program's entry point as it returns: everything queued, and every timer waited for, then the first failure. */
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
+/* The same for a program that goes on: its top-level code has ended and its entry function comes next. The workers that
+ * still run are left to it. */
+FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status);
 /* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
 FROGLET_RT_API void froglet_futures_release(void);
 

@@ -344,6 +344,26 @@ check "an entry the program does not declare is refused before anything runs" $?
 in_dir start run main.flet --entry takes
 [ "$code" = 1 ] && says "$out" "the entry function takes parameters: 'takes'" && ! says "$out" "top level"
 check "so is one that takes parameters" $? "exit $code: $out"
+file start/other.flet 'fun second() { print("the second of another file"); }\nexport fun one(): Int { return 1; }\n'
+file start/both.flet 'import other.{one};\nprint("top level", one());\nfun second() { print("second"); }\n'
+in_dir start run both.flet --entry second
+[ "$code" = 1 ] && says "$out" "error FLET4009: Function name 'second' is ambiguous: this program has 2 of them" && says "$out" "other.flet" && says "$out" "both.flet" && ! says "$out" "top level"
+check "a name two functions have is refused, an imported file's private one included" $? "exit $code: $out"
+in_dir start build both.flet --entry second -o "$work/start/both.out"
+[ "$code" = 1 ] && says "$out" "FLET4009" && [ ! -e "$work/start/both.out" ]
+check "by frog build too" $? "exit $code: $out"
+package lib/tool acme.tool ''
+file lib/tool/tool.flet 'export fun help(): String { return "help"; }\nfun main() { print("private to the package"); }\n'
+file mains/project.pad 'project mains {\n    include std\n    startup { file = "main.flet", function = main }\n    dependencies { acme.tool { path = "../lib/tool" } }\n}\n'
+file mains/main.flet 'import acme.tool.{help};\nfun main() { print("the project", help()); }\n'
+in_dir mains run
+[ "$code" = 1 ] && says "$out" "FLET4009: Function name 'main' is ambiguous" && ! says "$out" "private to the package"
+check "a package's private main never runs in place of the project's" $? "exit $code: $out"
+file start/later.flet 'var ready = false;\nasync fun setup() { await sleep(20ms); ready = true; print("setup done"); }\nsetup();\nfun second() { print("ready", ready); }\n'
+in_dir start run later.flet --entry second
+[ "$code" = 0 ] && [ "$out" = "setup done
+ready true" ]
+check "the entry waits for the asynchronous work of the top-level code" $? "exit $code: $out"
 in_dir start run main.flet --entry fails
 [ "$code" != 0 ] && says "$out" "FLET4000: refused"
 check "an entry that fails fails the run" $? "exit $code: $out"

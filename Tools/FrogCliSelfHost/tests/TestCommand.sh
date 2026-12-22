@@ -99,9 +99,40 @@ EOF
 diff "$work/want.txt" "$work/out.txt" > "$work/kinds.diff" 2>&1 && [ "$code" = 0 ]
 check "the test… functions of the file run, in order, each with a fresh state; no other function does" $? "exit $code: $(cat "$work/kinds.diff") $err"
 
-programs=$(find "$work/home" -path '*all_test*' -name 'all_test*' -type f \( -perm -u+x -o -name '*.exe' \) | wc -l | tr -d ' ')
-[ "$programs" = 1 ]
-check "one program is built for the file's five tests" $? "$programs programs"
+frog_test "$work/kinds" --verbose all_test.flet
+links=$(grep -c '^  linked ' "$work/out.txt")
+[ "$links" = 1 ] && says "$out" "5 tests passed"
+check "one program is built for the file's five tests" $? "$links links: $out"
+
+# As the C# machine's Execute: what the top-level code left to the scheduler and to its workers ends first.
+cat > "$work/kinds/setup_test.flet" <<'EOF'
+include std.workers;
+
+var ready = false;
+async fun setup() { await sleep(20ms); ready = true; }
+setup();
+
+fun answer(outbox: WorkerChannel<Int>) { outbox.sendBlocking(42); }
+var answered = WorkerChannel<Int>(1);
+var worker = Worker.spawn(answer, answered);
+
+fun testReady() { assert(ready, "the top-level code has not finished"); }
+
+fun testWorkerOfTheTopLevel() {
+    assert(!worker.isRunning(), "the worker of the top-level code still runs");
+    assert(answered.receiveBlocking() == 42);
+    var again = Worker.spawn(answer, answered);
+    assert(answered.receiveBlocking() == 42);
+    again.joinBlocking();
+}
+EOF
+frog_test "$work/kinds" setup_test.flet
+[ "$code" = 0 ] && says "$out" "2 tests passed"
+check "a test starts once the asynchronous work and the workers of the top-level code have ended" $? "exit $code: $out $err"
+printf 'async fun late() { await sleep(1ms); throw "the setup fails"; }\nlate();\nfun testX() { }\n' > "$work/kinds/sub/late_test.flet"
+frog_test "$work/kinds" sub/late_test.flet
+[ "$code" = 1 ] && says "$out" "FAIL  sub/late_test.flet › testX" && says "$err" "the setup fails"
+check "a file whose asynchronous work fails fails its tests" $? "exit $code: $out $err"
 
 # ── failures ──
 cat > "$work/kinds/sub/fails_test.flet" <<'EOF'

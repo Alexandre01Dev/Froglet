@@ -21,7 +21,7 @@ import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
-import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
@@ -175,7 +175,7 @@ fun projectInstalled(args: CliArguments): Bool {
 }
 
 /// The function a program starts from after its top-level code: --entry, else the one project.pad's `startup` names when
-/// it is project.pad that gave the file. `error` when the program declares no such function that takes nothing.
+/// it is project.pad that gave the file. `error` when the program cannot start from it (entryRefusal).
 class EntryFunction {
     var name: String? = null;
     var error: String? = null;
@@ -186,21 +186,9 @@ class EntryFunction {
         if (this.name == null && project != null && (given == null || isDirectory(getFullPath(given)))) {
             this.name = project.startupFunction;
         }
-        if (this.name == null) {
-            return;
+        if (this.name != null) {
+            this.error = entryRefusal(module, this.name as String);
         }
-        var found = false;
-        for (function in module.functions) {
-            FletFunction one = function;
-            if (one.name == this.name) {
-                if (one.parameters.length == 0) {
-                    return;
-                }
-                found = true;
-            }
-        }
-        this.error = if (found) "the entry function takes parameters: '${this.name}' is called without arguments."
-            else "there is no function '${this.name}' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it.";
     }
 }
 
@@ -978,7 +966,7 @@ fun cmdBuild(args: CliArguments): Int {
         String outPath = cachedOut;
         EntryFunction entry = EntryFunction(args, proj, mod);
         if (entry.error != null) {
-            cli.eprint("error: ${entry.error}");
+            cli.eprint("error ${entry.error}");
             return 1;
         }
         String? entryFn = entry.name;
@@ -1129,7 +1117,7 @@ fun cmdRun(args: CliArguments): Int {
     }
     EntryFunction entry = EntryFunction(args, target.project, res.module as BytecodeModule);
     if (entry.error != null) {
-        cli.eprint("error: ${entry.error}");
+        cli.eprint("error ${entry.error}");
         return 1;
     }
     Module native = nativeModuleOf(res.module as BytecodeModule, res.host);

@@ -69,6 +69,36 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     return out;
 }
 
+/// Why a program cannot start from the function `name` after its top-level code, as `FLETnnnn: message` with the virtual
+/// machine's code, or null when it can: the program, its modules and packages included, has one function of that name,
+/// which takes nothing. Of two, a private one of a package must not run in place of the project's.
+export fun entryRefusal(module: BytecodeModule, name: String): String? {
+    List<FletFunction> named = [];
+    List<String> places = [];
+    for (function in module.functions) {
+        FletFunction one = function;
+        if (one.name != name) {
+            continue;
+        }
+        named.add(one);
+        Int entry = one.entryPoint;
+        if (entry >= 0 && entry < module.instructions.length) {
+            Instruction first = module.instructions[entry];
+            SourceText source = module.sources[first.sourceIndex];
+            if (!places.contains(source.filePath)) {
+                places.add(source.filePath);
+            }
+        }
+    }
+    if (named.length == 0) {
+        return "FLET4008: there is no function '${name}' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it.";
+    }
+    if (named.length > 1) {
+        return "FLET4009: Function name '${name}' is ambiguous: this program has ${named.length} of them, in ${places.join(" and ")}. Give the one to start from a name of its own.";
+    }
+    return if (named[0].parameters.length > 0) "FLET4010: the entry function takes parameters: '${name}' is called without arguments." else null;
+}
+
 fun copyStrings(values: List<String>): List<String> {
     List<String> out = [];
     for (value in values) {

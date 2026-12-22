@@ -2630,6 +2630,7 @@ static FROGLET_RT_TLS FrogletStatus froglet_continuation_failure;
 
 /* A failure that waits while other code runs keeps its texts: they may be an Error's, which goes with who held it. */
 #ifdef FROGLET_RT_WORKERS
+static void froglet_workers_drain(FrogletStatus *status);
 static const char *froglet_keep_text_as(const char *text, bool exact);
 #define FROGLET_KEPT_FAILURE(failure) \
     ((FrogletStatus){ froglet_keep_text_as((failure).code, true), \
@@ -2980,9 +2981,9 @@ static void froglet_futures_wait(double seconds) {
 #endif
 }
 
-FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
+FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
 #ifdef FROGLET_RT_WORKERS
-    froglet_workers_settle(status);
+    froglet_workers_drain(status);
     return;
 #endif
     for (;;) {
@@ -2993,6 +2994,14 @@ FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
             froglet_futures_wait(wait);
     }
     froglet_futures_take_failure(status);
+}
+
+FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    froglet_workers_settle(status);
+    return;
+#endif
+    froglet_futures_drain(status);
     froglet_futures_release();
 }
 
@@ -5937,7 +5946,7 @@ static void froglet_workers_wait(double seconds) {
     froglet_unlock(&inbox->lock);
 }
 
-FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
+static void froglet_workers_drain(FrogletStatus *status) {
     for (;;) {
         froglet_inbox_drain();
         double wait = froglet_futures_run();
@@ -5967,6 +5976,10 @@ FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
     }
     froglet_futures_take_failure(status);
     froglet_workers_take_unobserved(status);
+}
+
+FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
+    froglet_workers_drain(status);
     froglet_workers_cancel();
     froglet_inbox_drain();
     froglet_has_continuation_failure = false;

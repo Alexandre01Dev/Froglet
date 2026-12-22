@@ -30,7 +30,8 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost};
+import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 include std.cli as cli;
 include std.process as process;
 
@@ -561,7 +562,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
     String workDir = workFolder(tc, "contracts", name, entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
     String binPath = combine(workDir, "${name}_contracts${ext}");
-    if (!buildNativeFromBytecode(tc, writeBytecode(module as BytecodeModule, host), binPath, null, true, 128, workDir, false)) {
+    if (!buildNativeFromModule(tc, nativeModuleOf(module as BytecodeModule, host), null, binPath, null, true, 128, workDir, false)) {
         cli.eprint("error: the contracts driver of ${given} did not build.");
         return 1;
     }
@@ -674,6 +675,12 @@ export fun runCompared(args: CliArguments, host: FletHost): Int {
     if (compiled.module == null || errors > 0) {
         return 1;
     }
+    String? entry = args.getValue("entry");
+    String? refusal = if (entry == null) null else entryRefusal(compiled.module as BytecodeModule, entry);
+    if (refusal != null) {
+        cli.eprint("error ${refusal}");
+        return 1;
+    }
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
@@ -690,7 +697,7 @@ export fun runCompared(args: CliArguments, host: FletHost): Int {
     }
     String ext = if (isWindowsHost()) ".exe" else "";
     String binPath = combine(workDir, "${name}${ext}");
-    if (!buildNativeFromBytecode(tc, bytes, binPath, args.getValue("entry"), true, 128, workDir, false)) {
+    if (!buildNativeFromModule(tc, nativeModuleOf(compiled.module as BytecodeModule, host), bytes, binPath, entry, true, 128, workDir, false)) {
         return 1;
     }
     if (args.passthrough.length > 0) {
