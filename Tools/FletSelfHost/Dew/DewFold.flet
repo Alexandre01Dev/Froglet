@@ -97,11 +97,25 @@ export fun partAt(letter: String): Int {
     };
 }
 
-/// A number as Froglet and GLSL read it: with a point.
+/// A number as Froglet reads it: with a point, and never with an exponent.
 export fun dewNumberText(value: Float): String {
-    String text = str(value);
-    if (text.contains(".") || text.contains("E") || text.contains("e")) {
-        return text;
+    String text = str(value).toLower();
+    Int cut = text.indexOf("e");
+    if (cut < 0) {
+        return if (text.contains(".")) text else text + ".0";
     }
-    return text + ".0";
+    Bool negative = text.startsWith("-");
+    String written = text.substring(if (negative) 1 else 0, cut - (if (negative) 1 else 0));
+    Float power = tryParseFloat(text.substring(cut + 1, text.length - cut - 1).replace("+", "")) ?? 0.0;
+    Int point = written.indexOf(".");
+    String digits = written.replace(".", "");
+    Int place = (if (point < 0) written.length else point) + Int(power);
+    while (place <= 0) {
+        digits = "0" + digits;
+        place += 1;
+    }
+    while (digits.length <= place) {
+        digits = digits + "0";
+    }
+    return (if (negative) "-" else "") + digits.substring(0, place) + "." + digits.substring(place, digits.length - place);
 }

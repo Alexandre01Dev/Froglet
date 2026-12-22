@@ -4,6 +4,9 @@ FNR == 1 { stage++ }
     sub(/\/\/.*/, "")
     if ($0 ~ /^layout\(std140\)/) { block = 1; next }
     if (block && $0 ~ /^\}/) block = 0
+    # The fields of a struct are part of the block's layout: a stage declares them whether it reads them or not.
+    if ($0 ~ /^struct /) struct = 1
+    if (struct) { if ($0 ~ /^\}/) struct = 0; next }
     line = $0
     while (match(line, /[A-Za-z_][A-Za-z_0-9]*/)) {
         word = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)

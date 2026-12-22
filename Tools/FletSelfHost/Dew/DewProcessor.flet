@@ -149,8 +149,10 @@ export class DewProcessor {
             IrVariable variable = statement.variable as IrVariable;
             List<String> values = this.expr(statement.value as IrExpr);
             List<String> names = this.namesOf(variable);
+            // With its type: a `var` without one keeps none for a number.
+            List<String> types = this.scalars(variable.type);
             for (i in 0..names.length) {
-                this.line("var ${names[i]} = ${values[i]};");
+                this.line("var ${names[i]}: ${types[i]} = ${values[i]};");
             }
             this.known[variable.name] = names;
         } else if (statement.kind == IrDo.Assign) {
@@ -274,7 +276,7 @@ export class DewProcessor {
             IrOp.Field => this.partOf(expr, this.names(expr.args[0])),
             IrOp.Part => this.partOf(expr, this.names(expr.args[0])),
             IrOp.At => this.at(expr),
-            IrOp.Negate => this.each(expr.args[0], "-"),
+            IrOp.Negate => this.each(expr.args[0], if (expr.args[0].type.isInt()) "-1 * " else "-1.0 * "),
             IrOp.Not => this.each(expr.args[0], "!"),
             IrOp.Binary => this.binary(expr),
             IrOp.Call => this.call(expr),
@@ -523,11 +525,13 @@ export class DewProcessor {
         String x = args[0];
         String zero = if (whole) "0" else "0.0";
         String one = if (whole) "1" else "1.0";
+        // Froglet's min and max give a Number.
+        String type = if (whole) "Int" else "Float";
         if (name == "min" || name == "max") {
-            return "${name}(${x}, ${args[1]})";
+            return "${type}(${name}(${x}, ${args[1]}))";
         }
         if (name == "clamp") {
-            return "min(max(${x}, ${args[1]}), ${args[2]})";
+            return "${type}(min(${type}(max(${x}, ${args[1]})), ${args[2]}))";
         }
         if (name == "abs") {
             return "(if (${x} < ${zero}) -${x} else ${x})";
@@ -548,7 +552,7 @@ export class DewProcessor {
             return "(if (${args[1]} < ${x}) 0.0 else 1.0)";
         }
         if (name == "smoothstep") {
-            String t = this.keep("min(max((${args[2]} - ${x}) / (${args[1]} - ${x}), 0.0), 1.0)");
+            String t = this.keep("Float(min(Float(max((${args[2]} - ${x}) / (${args[1]} - ${x}), 0.0)), 1.0))");
             return "(${t} * ${t} * (3.0 - 2.0 * ${t}))";
         }
         if (name == "inversesqrt") {
@@ -559,10 +563,10 @@ export class DewProcessor {
             return this.math("atan2", "${x}, ${if (args.length == 2) args[1] else "1.0"}");
         }
         if (name == "asin") {
-            return this.math("atan2", "${x}, ${this.math("sqrt", "max(1.0 - ${x} * ${x}, 0.0)")}");
+            return this.math("atan2", "${x}, ${this.math("sqrt", "Float(max(1.0 - ${x} * ${x}, 0.0))")}");
         }
         if (name == "acos") {
-            return this.math("atan2", "${this.math("sqrt", "max(1.0 - ${x} * ${x}, 0.0)")}, ${x}");
+            return this.math("atan2", "${this.math("sqrt", "Float(max(1.0 - ${x} * ${x}, 0.0))")}, ${x}");
         }
         return this.math(name, args.join(", "));
     }

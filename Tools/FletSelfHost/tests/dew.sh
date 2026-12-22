@@ -21,6 +21,11 @@ mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
 examples=$root/Examples/Froglet/shaders
 passed=0; total=0
+# The script a page build wrote in a folder: named after the project, or after the file.
+script() {
+    ls "$1"/*.js | grep -v froglet-vm.js | head -1
+}
+
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
     if diff "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
@@ -105,12 +110,12 @@ if [ "$only" != parser ]; then
     if command -v node > /dev/null; then
         mkdir -p "$work/page" "$work/world-page"
         (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
-        timeout 30 node "$here/shortcuts_web.mjs" "$work/page/calls.js" > "$work/page.got" 2>&1
+        timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/page")" > "$work/page.got" 2>&1
         check page-functions "$work/page.got" "$here/dew/functions.want"
         node "$here/webgl_runtime.mjs" > "$work/webgl-runtime.got" 2>&1
         check page-webgl-runtime "$work/webgl-runtime.got" "$here/dew/webgl_runtime.want"
         (cd "$examples" && timeout 300 "$frog" build --target web main.flet -o "$work/world-page" > "$work/world-page.log" 2>&1)
-        timeout 30 node "$here/shortcuts_web.mjs" "$work/world-page/main.js" > "$work/world-page.got" 2>&1
+        timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/world-page")" > "$work/world-page.got" 2>&1
         check page-example "$work/world-page.got" "$examples/expected.txt"
         grep -lr "ju4j\|jwgmyD" "$work/world-page" > "$work/spirv-page.got"; : > "$work/spirv-page.want"
         check page-without-spirv "$work/spirv-page.got" "$work/spirv-page.want"
@@ -128,11 +133,13 @@ if [ "$only" != parser ]; then
     cat > "$work/carried/main.flet" <<'FLET'
 import graphic.shader.{Program, Shader, Spirv, Target};
 import world.{World};
-const spirv = World(time: 0.0).program().spirvFor(Target.Metal);
-if (spirv != null) {
+fun show() {
+    const spirv: Spirv? = World(time: 0.0).program().spirvFor(Target.Metal);
+    if (spirv == null) { return; }
     for (word in spirv.vertex()) { print(word); }
     for (word in spirv.pixel()) { print(word); }
 }
+show();
 FLET
     (cd "$work/carried" && timeout 300 "$frog" run main.flet > "$work/carried.got" 2>&1)
     cat "$work/World-vulkan/World.vert.spv" "$work/World-vulkan/World.frag.spv" | od -An -v -t u4 | tr -s ' ' '\n' | grep . > "$work/carried.want"
