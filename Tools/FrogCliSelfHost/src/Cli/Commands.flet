@@ -487,7 +487,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (leftOut != null) {
         cli.eprint("error FLET4110: '${getFileName(entryPath)}' is headed '${leftOut}', and this ${args.command} is for ${args.getValue("target") ?? "native"}: nothing of it is compiled.");
         if (leftOut.startsWith("target ")) {
-            cli.eprint("hint: frog ${args.command} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
+            cli.eprint("hint: frog ${args.command}${if (args.hasFlag("lib")) " --lib" else ""} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
         }
         errors += 1;
     }
@@ -548,6 +548,11 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     if (release == 0) {
         return 1;
     }
+    String? java = if (runs) javaProgram("java") else "";
+    if (java == null) {
+        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
+        return 1;
+    }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -569,11 +574,6 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
             print("Built the Java program: ${path} (java -jar, Java ${release} or later)");
         }
         return 0;
-    }
-    String? java = javaProgram("java");
-    if (java == null) {
-        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
-        return 1;
     }
     List<String> words = ["-jar", path];
     for (argument in args.passthrough) {

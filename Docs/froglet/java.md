@@ -355,7 +355,8 @@ print(dates.of(2026, 12, 22).plusDays(10));     // 2027-01-01
 ```
 
 Only the way differs. The calls are Java's own instructions, without JNI: `javac` compiles `Pond.java` when the program is built
-(this takes a JDK), and its classes are in the jar beside the program's. A list that Java gets is a `java.util.ArrayList`.
+(this takes a JDK), and its classes are in the jar beside the program's, with those of the
+[Java libraries](#java-libraries) of project.pad: `java -jar` needs nothing else. A list that Java gets is a `java.util.ArrayList`.
 
 A single static method needs no import:
 
