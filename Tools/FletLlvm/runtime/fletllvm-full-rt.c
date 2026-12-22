@@ -1495,12 +1495,14 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
 #ifdef FROGLET_RT_WORKERS
         if (c == NULL) {
             const FrogletClassDef *k = ((FrogletObject *)val->payload.reference)->klass;
+            /* The qualified name in WorkerChannel<Delivery> is its argument's. */
+            const char *outer = bare[0] == '\x1F' ? display_bare : bare;
             if (k == &froglet_channel_class)
-                return strncmp(display_bare, "WorkerChannel", 13) == 0;
+                return strncmp(outer, "WorkerChannel", 13) == 0;
             if (k == &froglet_worker_class)
-                return strncmp(display_bare, "Worker", 6) == 0 && display_bare[6] != 'C';
+                return strncmp(outer, "Worker", 6) == 0 && outer[6] != 'C';
             if (k == &froglet_worker_step_class)
-                return strncmp(display_bare, "WorkerStep", 10) == 0 || strncmp(display_bare, "Step", 4) == 0;
+                return strncmp(outer, "WorkerStep", 10) == 0 || strncmp(outer, "Step", 4) == 0;
         }
 #endif
         if (c == NULL)
@@ -2157,7 +2159,10 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else if (dk == 3) {
             froglet_move(&obj->fields[i], fletllvm_new_map(&fletllvm_any_set_def, status));
         } else if (dk >= 4) {
-            froglet_move(&obj->fields[i], froglet_list_new(&fletllvm_any_list_def, 0, status));
+            /* A Deque, a PriorityQueue, a SortedSet, a SortedMap, a SlotMap, a PersistentList, a PersistentMap, by the
+             * number of its value kind. */
+            static const uint8_t kinds[] = { 18, 19, 22, 23, 24, 20, 21 };
+            fletllvm_create_collection(kinds[dk - 4], &obj->fields[i], status);
         } else {
             bool text = own != NULL && cls->fields[i].default_value.kind == FROGLET_STRING;
             froglet_assign(&obj->fields[i], text ? own[i].default_value : cls->fields[i].default_value);
@@ -2968,6 +2973,10 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
         froglet_move(out, fletllvm_text_range(s, i, 1, status));
         return;
     }
+    if (container->kind == FROGLET_DEQUE) {
+        froglet_move(out, froglet_dynamic_get_index(*container, *index, status));
+        return;
+    }
     froglet_fail(status, "FLET2005", "Value cannot be indexed.");
 }
 
@@ -3070,7 +3079,9 @@ void fletllvm_iter_version(const FrogletValue *container, FrogletValue *out, Fro
         froglet_move(out, froglet_from_i64((int64_t)froglet_as_sorted(*container)->version));
         return;
     }
-    if (container->kind == FROGLET_LIST)
+    if (container->kind == FROGLET_DEQUE)
+        froglet_move(out, froglet_from_i64(froglet_dynamic_iteration_version(*container, status)));
+    else if (container->kind == FROGLET_LIST)
         froglet_move(out, froglet_from_i64(froglet_as_list(*container)->version));
     else if (container->kind == FROGLET_MAP || container->kind == FROGLET_SET)
         froglet_move(out, froglet_from_i64(froglet_as_map(*container)->version));
@@ -3088,7 +3099,9 @@ void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *vers
         froglet_move(out, froglet_from_i64(froglet_sorted_count(tree)));
         return;
     }
-    if (container->kind == FROGLET_LIST) {
+    if (container->kind == FROGLET_DEQUE) {
+        froglet_move(out, froglet_from_i64(froglet_dynamic_iteration_count(*container, ver, status)));
+    } else if (container->kind == FROGLET_LIST) {
         FrogletList *l = froglet_as_list(*container);
         if (l->version != ver) { froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated."); return; }
         froglet_move(out, froglet_from_i64(l->count));
@@ -3115,6 +3128,10 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
             return;
         }
         froglet_move(out, fletllvm_sorted_key_value(tree->definition, froglet_sorted_key_at(tree, tree->definition, pos)));
+        return;
+    }
+    if (container->kind == FROGLET_DEQUE) {
+        froglet_move(out, froglet_dynamic_iteration_item(*container, pos, ver, status));
         return;
     }
     if (container->kind == FROGLET_LIST) {
@@ -3235,6 +3252,17 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
             "-9223372036854775808..9223372036854775807.", shown);
     fletllvm_fail_with(status, "FLET2009", fletllvm_copied(message));
     return 0;
+}
+
+/* A String's UTF-8 and its length, U+0000 included; NULL when out of memory. */
+static char *fletllvm_utf8_of(FrogletValue text, size_t *length) {
+    *length = 0;
+    if (froglet_os_string_has_nul(froglet_as_text(text)))
+        return froglet_lib_text_to_utf8(text, length);
+    char *utf8 = froglet_text_to_cstr(froglet_as_text(text));
+    if (utf8 != NULL)
+        *length = strlen(utf8);
+    return utf8;
 }
 
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
@@ -3459,8 +3487,8 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         return;
     }
     if (id == FLETLLVM_N_std_toUtf8 && argc == 1 && args[0].kind == FROGLET_STRING) {
-        char *utf8 = froglet_text_to_cstr(froglet_as_text(args[0]));
-        size_t len = utf8 ? strlen(utf8) : 0;
+        size_t len;
+        char *utf8 = fletllvm_utf8_of(args[0], &len);
         FrogletValue v = froglet_list_new(&fletllvm_any_list_def, (int64_t)len, status);
         if (!froglet_failed(status)) {
             FrogletList *l = froglet_as_list(v);
@@ -3755,10 +3783,9 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         return;
     }
     if (receiver->kind == FROGLET_STRING && strcmp(prop, "utf8Length") == 0) {
-        char *utf8 = froglet_text_to_cstr(froglet_as_text(*receiver));
-        int64_t n = utf8 ? (int64_t)strlen(utf8) : 0;
-        free(utf8);
-        froglet_move(out, froglet_from_i64(n));
+        size_t n;
+        free(fletllvm_utf8_of(*receiver, &n));
+        froglet_move(out, froglet_from_i64((int64_t)n));
         return;
     }
     if (receiver->kind == FROGLET_LIST && (strcmp(prop, "last") == 0 || strcmp(prop, "first") == 0)) {

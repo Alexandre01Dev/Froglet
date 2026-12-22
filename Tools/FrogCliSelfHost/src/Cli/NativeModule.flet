@@ -320,7 +320,14 @@ fun classOf(definition: FletClass): ClassDef {
     List<ClassField> fields = [];
     for (field in definition.fields) {
         Int defaultKind = tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind");
-        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, constantOf(field.defaultValue)));
+        // An empty persistent collection is a value to the compiler, one more kind of empty collection to the runtime:
+        // 9 and 10, after those a bytecode file has (fieldDefaultNames).
+        String valueKind = memberName(str(field.defaultValue.kind));
+        Bool persistent = valueKind == "PersistentList" || valueKind == "PersistentMap";
+        if (persistent) {
+            defaultKind = if (valueKind == "PersistentList") 9 else 10;
+        }
+        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, if (persistent) Constant(0, 0, "") else constantOf(field.defaultValue)));
     }
     List<ClassStaticField> staticFields = [];
     for (field in definition.staticFields) {
