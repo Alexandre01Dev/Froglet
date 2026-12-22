@@ -233,11 +233,12 @@ class FrogletWriter {
     fun program(program: IrProgram, layout: DewLayout, index: Int) {
         String name = "p${index}";
         this.line("    const ${name} = Program(${quoted(program.name)});");
-        this.line("    ${name}.webVertex = ${quoted(dewGlsl(program, program.vertex, DewTarget.Web, layout))};");
-        this.line("    ${name}.webPixel = ${quoted(dewGlsl(program, program.pixel, DewTarget.Web, layout))};");
+        // Added with +, never inside ${...}: a displayed value stops at 16 KiB.
+        this.line("    ${name}.webVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.Web, layout)) + ";");
+        this.line("    ${name}.webPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.Web, layout)) + ";");
         if (program.hasExceptions) {
-            this.line("    ${name}.openGlVertex = ${quoted(dewGlsl(program, program.vertex, DewTarget.OpenGl, layout))};");
-            this.line("    ${name}.openGlPixel = ${quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout))};");
+            this.line("    ${name}.openGlVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.OpenGl, layout)) + ";");
+            this.line("    ${name}.openGlPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
         }
         this.line("    ${name}.block = \"Dew\";");
         this.line("    ${name}.blockSize = ${layout.size};");

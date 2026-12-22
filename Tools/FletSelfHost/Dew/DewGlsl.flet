@@ -89,7 +89,8 @@ class GlslWriter {
             this.fileGlsl(block);
         }
         for (constant in this.stage.constants) {
-            this.line("const ${declared(constant.type, constant.name)} = ${this.expr(constant.value as IrExpr, 0)};");
+            // Added with +: a native program displays, inside ${...}, no more than 16 KiB of a text.
+            this.line("const " + declared(constant.type, constant.name) + " = " + this.expr(constant.value as IrExpr, 0) + ";");
         }
         if (this.stage.constants.length > 0) {
             this.line("");
@@ -179,9 +180,9 @@ class GlslWriter {
     fun statement(statement: IrStatement) {
         if (statement.kind == IrDo.Declare) {
             IrVariable variable = statement.variable as IrVariable;
-            this.line("${declared(variable.type, variable.name)} = ${this.expr(statement.value as IrExpr, 0)};");
+            this.line(declared(variable.type, variable.name) + " = " + this.expr(statement.value as IrExpr, 0) + ";");
         } else if (statement.kind == IrDo.Assign) {
-            this.line("${this.expr(statement.target as IrExpr, 0)} ${statement.text} ${this.expr(statement.value as IrExpr, 0)};");
+            this.line(this.expr(statement.target as IrExpr, 0) + " " + statement.text + " " + this.expr(statement.value as IrExpr, 0) + ";");
         } else if (statement.kind == IrDo.If) {
             this.line("if (${this.expr(statement.value as IrExpr, 0)}) {");
             this.body(statement.body);
@@ -193,7 +194,7 @@ class GlslWriter {
             this.line("}");
         } else if (statement.kind == IrDo.Return) {
             IrExpr? value = statement.value;
-            this.line(if (value == null) "return;" else "return ${this.expr(value, 0)};");
+            this.line(if (value == null) "return;" else "return " + this.expr(value, 0) + ";");
         } else if (statement.kind == IrDo.Invoke) {
             this.line("${this.expr(statement.value as IrExpr, 0)};");
         } else if (statement.kind == IrDo.On) {
@@ -330,7 +331,7 @@ class GlslWriter {
         if (expr.op == IrOp.Invoke) {
             return "${(expr.function as IrFunction).name}(${this.arguments(expr.args)})";
         }
-        return "${glslType(expr.type)}(${this.arguments(expr.args)})";
+        return glslType(expr.type) + "(" + this.arguments(expr.args) + ")";
     }
 
     fun arguments(args: List<IrExpr>): String {

@@ -143,8 +143,8 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?): Int {
         String vertex = dewGlsl(pass.program, pass.program.vertex, target, pass.layout);
         String pixel = dewGlsl(pass.program, pass.program.pixel, target, pass.layout);
         if (folder == null) {
-            print(vertex);
-            print(pixel);
+            // Not print: it stops at 16 KiB.
+            cli.writeText(vertex + "\n" + pixel + "\n");
             continue;
         }
         createFolder(folder);

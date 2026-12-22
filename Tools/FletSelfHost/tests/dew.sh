@@ -71,7 +71,16 @@ if [ "$only" != parser ]; then
         done
     done
 
-    # 4. The library's text is the surface's.
+    # 4. A long text is never cut: 4,000 numbers in one constant, more than the 16 KiB a native program displays.
+    {
+        printf 'const MANY: Float[4000] = [0.5'; for i in $(seq 1 3999); do printf ', %s.25' "$i"; done; printf ']\n'
+        printf 'export shader Long(at: Int) {\n    pixel { color.r = MANY[min(max(at, 0), 3999)] }\n}\n'
+    } > "$work/long.dew"
+    timeout 60 "$frog" dew "$work/long.dew" Long > "$work/long.out" 2>&1
+    grep -o '[0-9]*\.25' "$work/long.out" | wc -l | tr -d ' ' > "$work/long.got"; echo 3999 > "$work/long.want"
+    check text-long "$work/long.got" "$work/long.want"
+
+    # 5. The library's text is the surface's.
     grep "^generatedSource	graphic.shader	" "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.got"
     check library-surface "$work/surface.got" "$root/Tools/FletSelfHost/Bundled/graphic.shader/shader.flet"
 fi
