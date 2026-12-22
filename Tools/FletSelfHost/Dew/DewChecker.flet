@@ -5,9 +5,11 @@ import Text.TextSpan.{TextSpan};
 import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseInt};
 import Moss.MossText.{suggestBest};
-import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewTarget, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewSlot, dewNone, dewUnknown, dewArrayOf, dewVectorOf, dewNamedType, dewSameType, dewSharedNamed, dewSharedValues, dewSurfaceFields, dewBuiltinNamed, dewBuiltins, dewMaker, dewReadyNames, dewConditionNames, dewUseWords, dewBlends, dewMaxDepth, dewMaxUses, dewMaxTurns, dewMaxUnroll, dewStageName, dewExtension};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewTarget, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewSlot, dewNone, dewUnknown, dewArrayOf, dewVectorOf, dewNamedType, dewSameType, dewSharedNamed, dewSharedValues, dewSurfaceFields, dewBuiltinNamed, dewBuiltins, dewMaker, dewReadyNames, dewConditionNames, dewUseWords, dewBlends, dewMaxDepth, dewMaxUses, dewMaxTurns, dewMaxUnroll, dewStageName, dewExtension, dewIsFrogletName};
 import Dew.DewLexer.{dewGlslWords, DewGlslWord};
 import Dew.DewParser.{dewParse};
+import Dew.DewNames.{dewCheckNames};
 import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewCheckState, DewImport, DewStructDef, DewConstDef, DewGlslDef, DewParameter, DewTypeName, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind};
 
 /// Where the files of a compilation come from. The module graph of the compiler and `frog dew` each have their own.
@@ -21,6 +23,30 @@ export class DewLoader {
     }
 
     fun read(path: String): SourceText? {
+        return null;
+    }
+
+    /// The words that name the file at `path` in the import of a Froglet module, from the root of its project; null when
+    /// there are none, or when they could name another file.
+    fun wordsOf(path: String): List<String>? {
+        List<String> parts = splitOn(path.replace("\\", "/"), "/");
+        String file = parts[parts.length - 1];
+        parts[parts.length - 1] = file.substring(0, file.length - dewExtension.length);
+        List<String> words = [];
+        for (at in 1..parts.length) {
+            words = parts[parts.length - at:];
+            if (!dewIsFrogletName(words[0])) {
+                return null;
+            }
+            // Asked from a folder that is not there: only what is found from the root counts.
+            if (this.locate(words, path + "/none") == path) {
+                // A Froglet file of that name comes first. And Froglet reads a package from its `sources` folder, where
+                // DEW does not.
+                SourceText? pad = this.read(parts[:parts.length - at].join("/") + "/project.pad");
+                Bool moved = pad != null && pad.toString().contains("sources");
+                return if (moved || this.read(parts.join("/") + ".flet") != null) null else words;
+            }
+        }
         return null;
     }
 }
@@ -65,6 +91,7 @@ export class DewCompilation {
             DewChecker checker = DewChecker(this, def, []);
             checker.run();
         }
+        dewCheckNames(file, this.files, this.problems);
         return file;
     }
 
@@ -532,6 +559,18 @@ export class DewChecker {
         }
     }
 
+    /// What only the top of a body may declare, met inside an `if` or a `for`: an error, and declared all the same, so that
+    /// its uses are not errors too.
+    fun misplaced(items: List<DewItem>) {
+        for (item in items) {
+            if (item.kind == DewItemKind.Vary || item.kind == DewItemKind.Attribute || item.kind == DewItemKind.Texture) {
+                String word = if (item.kind == DewItemKind.Vary) "vary" else if (item.kind == DewItemKind.Attribute) "attribute" else "texture";
+                this.error("FLET1380", "'${word}' stands at the top of a shader or of a slot, not inside an if or a for: write it above.", item.span);
+            }
+        }
+        this.declarations(items);
+    }
+
     fun items(items: List<DewItem>) {
         for (item in items) {
             item.id = this.all.nextId();
@@ -557,6 +596,8 @@ export class DewChecker {
             } else if (item.kind == DewItemKind.If) {
                 this.freshBars();
                 this.valueOf(item.value as DewExpr, dewBool(), "a condition");
+                this.misplaced(item.body);
+                this.misplaced(item.other);
                 this.open();
                 this.items(item.body);
                 this.close();
@@ -637,6 +678,7 @@ export class DewChecker {
         }
         Int uses = this.def.uses;
         Int turns = this.turns;
+        this.misplaced(item.body);
         this.items(item.body);
         Int times = max(0, item.to - item.from);
         this.def.uses = uses + (this.def.uses - uses) * times;

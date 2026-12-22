@@ -51,6 +51,10 @@ echo "exit $?" > "$work/mistakes.exit"; echo "exit 1" > "$work/mistakes.exit.wan
 check checker-refuses "$work/mistakes.exit" "$work/mistakes.exit.want"
 places "$work/mistakes.out" > "$work/mistakes.got"
 check checker-places "$work/mistakes.got" "$here/dew/mistakes.want"
+# What the merged program would drop, or the Froglet module could not hold, is said at its place too.
+timeout 60 "$frog" dew "$here/dew/refused.dew" > "$work/refused.out" 2>&1
+places "$work/refused.out" > "$work/refused.got"
+check checker-refused "$work/refused.got" "$here/dew/refused.want"
 for name in noise sea land world lamps blur; do
     timeout 60 "$frog" dew "$examples/$name.dew" > "$work/list-$name.log" 2>&1
     is "checker-accepts-$name" $?
@@ -116,7 +120,7 @@ if [ "$only" != parser ]; then
     # What an engine wants reaches the text and the program, and one that is not there is an error. `normal` has the place
     # of `position`, which takes the next one.
     mkdir -p "$work/engine"; cp "$here/dew/functions.dew" "$here/dew/rules.dew" "$work/engine/"
-    printf 'project engine {\n    include std\n    dew { targets = [vulkan, metal]  engine = rules.frog }\n}\n' > "$work/engine/project.pad"
+    printf 'project engine {\n    include std\n    dew {\n        targets = [vulkan, metal]\n        engine = rules.frog\n    }\n}\n' > "$work/engine/project.pad"
     cat > "$work/engine/main.flet" <<'FLET'
 import functions.{Placed};
 import graphic.shader.{Attribute, Program, TextureSlot};
@@ -152,12 +156,32 @@ FLET
     mkdir -p "$work/functions"; cp "$here/dew/functions.dew" "$here/dew/calls.flet" "$examples/project.pad" "$work/functions/"
     (cd "$work/functions" && timeout 300 "$frog" run calls.flet > "$work/functions.got" 2>&1)
     check froglet-functions "$work/functions.got" "$here/dew/functions.want"
+    #    Small numbers, defaults, arrays and structs of every kind. The numbers of numbers.want were computed outside of
+    #    DEW too.
+    mkdir -p "$work/numbers"; cp "$here/dew/numbers.dew" "$here/dew/exchange.flet" "$examples/project.pad" "$work/numbers/"
+    (cd "$work/numbers" && timeout 300 "$frog" run exchange.flet > "$work/numbers.got" 2>&1)
+    check froglet-numbers "$work/numbers.got" "$here/dew/numbers.want"
+    #    A struct of one file that another uses is one class.
+    mkdir -p "$work/together"; cp "$here/dew/lantern.dew" "$here/dew/street.dew" "$here/dew/together.flet" "$examples/project.pad" "$work/together/"
+    (cd "$work/together" && timeout 300 "$frog" run together.flet > "$work/together.got" 2>&1)
+    check froglet-together "$work/together.got" "$here/dew/together.want"
     # The same on a page: std.math is in its runtime, and it carries no SPIR-V.
     if command -v node > /dev/null; then
         mkdir -p "$work/page" "$work/world-page"
         (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/page")" > "$work/page.got" 2>&1
         check page-functions "$work/page.got" "$here/dew/functions.want"
+        for pair in numbers:exchange together:together; do
+            folder=${pair%%:*}; main=${pair##*:}
+            (cd "$work/$folder" && timeout 300 "$frog" build --target web "$main.flet" -o "$work/$folder/page" > "$work/$folder-page.log" 2>&1)
+            timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/$folder/page")" > "$work/$folder-page.got" 2>&1
+            check "page-$folder" "$work/$folder-page.got" "$here/dew/$folder.want"
+        done
+        # The example of WebGL2 in the guide of the web is a program that compiles.
+        mkdir -p "$work/guide"; cp "$examples/project.pad" "$work/guide/"
+        awk '/^### WebGL2/ { section = 1 } text && /^```$/ { exit } text { print } section && /^```froglet$/ { text = 1 }' "$root/Docs/froglet/web.md" > "$work/guide/main.flet"
+        grep -q 'webgl2(' "$work/guide/main.flet" && (cd "$work/guide" && timeout 300 "$frog" build --target web main.flet -o "$work/guide/page" > "$work/guide-webgl.log" 2>&1)
+        is guide-webgl $?
         mkdir -p "$work/classes"; cp "$here/dew/animals.flet" "$here/dew/classes.flet" "$examples/project.pad" "$work/classes/"
         (cd "$work/classes" && timeout 300 "$frog" build --target web classes.flet -o "$work/classes/page" > "$work/classes.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/classes/page")" > "$work/classes.got" 2>&1

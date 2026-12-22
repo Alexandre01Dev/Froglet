@@ -660,7 +660,7 @@ class FletManifestLowering {
 
     /// The settings no code written in Froglet reads from these entries (see the header).
     static fun isLeftOut(key: String): Bool {
-        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "fix",
+        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
             "languages", "datasets", "rename", "replace", "profile"].contains(key);
     }
 

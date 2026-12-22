@@ -303,7 +303,9 @@ include std.webgl;
 include std.webgl.names as GL;
 
 export fun start() {
-    const gl = webgl2(document.getElementById("screen"));
+    const screen = document.getElementById("screen");
+    if (screen == null) { return; }             // no such element in the page
+    const gl = webgl2(screen);
     if (gl == null) { return; }                 // no WebGL2 here
     gl.clearColor(0.1, 0.2, 0.3, 1.0);
     gl.clear(GL.COLOR_BUFFER_BIT);
