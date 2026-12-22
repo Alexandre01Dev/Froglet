@@ -475,9 +475,8 @@ export fun documentationOf(item: MemberItem): String? {
 }
 
 /// The members of the type `typeName`: those its declaration in the project lists (with its base class's), then the
-/// library's. `staticOnly` (a type named, not a value): an enum's variants and every member.
-/// library's; `asker`: the file that asks, which sees the private members of its own types only; `only`: the one name wanted,
-/// "" for all.
+/// library's. `staticOnly` (a type named, not a value): an enum's variants and every member. `asker`: the file that asks,
+/// which sees the private members of its own types only. `only`: the one name wanted, "" for all.
 export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile, only: String = ""): List<MemberItem> {
     List<MemberItem> items = [];
     List<String> seen = [];
@@ -500,6 +499,10 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
                 if ((only == "" || child.name == only) && child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != asker)) {
                     items.add(declarationItem(child, holder));
                 }
+            }
+            if (d.library != null && d.kind == DeclarationKind.Class && (only == "" || only == "dispose")) {
+                // A handle's one method, which the compiler writes (Compilation/FletExternGlueSynthesis.flet).
+                items.add(MemberItem("dispose", 2, "dispose()", "Releases it now. Using it afterwards throws an error."));
             }
             String? detail = d.detail;
             if (detail != null && detail.startsWith("extends ")) {
