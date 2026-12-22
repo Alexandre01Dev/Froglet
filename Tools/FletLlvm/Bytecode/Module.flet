@@ -306,6 +306,8 @@ export class ExternDef {
     var takes: List<ExternParameter> = [];
     /// The record it gives, or -1.
     var record: Int;
+    /// For the jvm target, the Java method it is: `static java/lang/Math max (JJ)J`; "" for a function of a native library.
+    var jvm: String = "";
 
     init(handle: String, name: String, library: String, symbol: String, returns: String, parameters: String) {
         this.record = -1;

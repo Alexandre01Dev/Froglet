@@ -12,7 +12,7 @@ import Host.Files.{readAllText, FileText};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf};
 
-export enum FletBuildTarget { Native, Web }
+export enum FletBuildTarget { Native, Web, Jvm }
 
 export enum NativeMemberKind { Property, Method }
 

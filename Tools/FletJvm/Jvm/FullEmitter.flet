@@ -1,0 +1,199 @@
+// The full JVM back end: a bytecode module of any program as the classes of a jar. FullPlan.flet names everything,
+// FullFlow.flet works out the types, FullBody.flet writes each function, FullClasses.flet the types of the program; the
+// operations the JVM has no instruction for are Java, compiled beforehand (Tools/FletJvm/runtime, RuntimeClasses.flet).
+//
+// What it cannot compile is refused with its place (Plan.refusal): no class is written then.
+import Llvm.Bytecode.Module.{Module, ClassDef};
+import Jvm.Code.{Code};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accStatic, accFinal, accSuper, accSynthetic};
+import Jvm.Asm.{invokeStatic, invokeSpecial, newObject};
+import Jvm.FullFlow.{Flow, Body};
+import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan};
+import Jvm.FullBody.{BodyWriter, rt, cellLetter};
+import Jvm.FullClasses.{classWriter, interfaceWriter, recordWriter, enumWriter, closureWriter, objectClassWriter};
+include Jvm.FullOps as op;
+
+/// The name of the method that runs the top-level code, and of the one that makes sure it ran (a library's).
+export const startMethod = "\$start";
+export const readyMethod = "\$ready";
+
+export class FullEmitter {
+    var plan: Plan;
+    var classes: List<ClassWriter> = [];
+    var codeClasses: Map<String, ClassWriter> = {};
+    var isWritten: Set<String>;
+
+    init(module: Module, target: JvmTarget) {
+        this.plan = Plan(module, target);
+        this.isWritten = Set<String>();
+    }
+
+    /// The class that holds the code of a file, made the first time it is asked for.
+    fun codeClass(name: String): ClassWriter {
+        ClassWriter? known = this.codeClasses.get(name);
+        if (known != null) {
+            return known as ClassWriter;
+        }
+        ClassWriter w = ClassWriter(name);
+        w.access = accPublic() + accFinal() + accSuper() + (if (this.plan.target.hidden == "") 0 else accSynthetic());
+        for (k in 0..this.plan.fileClasses.length) {
+            if (this.plan.fileClasses[k] == name) {
+                w.sourceFile = fileName(this.plan.target.files[k]);
+            }
+        }
+        this.codeClasses[name] = w;
+        this.classes.add(w);
+        return w;
+    }
+
+    /// Writes the code: the top-level code, then every function that can run.
+    fun writeCode() {
+        Plan plan = this.plan;
+        ClassWriter main = this.codeClass(plan.fileClasses[0]);
+        for (g in 0..plan.globalNames.length) {
+            Int type = plan.flow.placeType(g);
+            main.addField(accPublic() + accStatic(), plan.globalNames[g], if (plan.flow.isGlobalCell[g]) cellLetter() else plan.letter(type));
+        }
+        BodyWriter top = BodyWriter(plan, plan.flow.bodies[0], main.pool);
+        main.addMethod(accStatic(), startMethod, "()V", top.write());
+        this.cellsOfGlobals(main);
+        for (id in 0..plan.functions.length) {
+            if (!plan.isReachable[id]) {
+                continue;
+            }
+            FunctionPlan function = plan.functions[id];
+            ClassWriter owner = this.codeClass(function.owner);
+            Code code = BodyWriter(plan, plan.flow.bodies[id + 1], owner.pool).write();
+            owner.addMethod(accPublic() + accStatic(), function.name, function.descriptor, code);
+        }
+    }
+
+    /// The globals a closure or a reference shares have their cell before any code runs.
+    fun cellsOfGlobals(main: ClassWriter) {
+        Code c = Code(0);
+        var hasCells = false;
+        for (g in 0..this.plan.globalNames.length) {
+            if (this.plan.flow.isGlobalCell[g]) {
+                hasCells = true;
+                newObject(c, main.pool, rt("Cell"));
+                c.op(op.dup, 1);
+                c.op(op.aconstNull, 1);
+                invokeSpecial(c, main.pool, rt("Cell"), "<init>", "(Ljava/lang/Object;)V");
+                c.op(179, -1);
+                c.u2(main.pool.field(main.name, this.plan.globalNames[g], cellLetter()));
+            }
+        }
+        Bool isLibrary = this.plan.target.hidden != "";
+        if (isLibrary) {
+            // The library's top-level code runs once, before the first of its functions.
+            invokeStatic(c, main.pool, main.name, startMethod, "()V");
+            Code ready = Code(0);
+            ready.op(op.vreturn, 0);
+            main.addMethod(accStatic(), readyMethod, "()V", ready);
+        }
+        if (hasCells || isLibrary) {
+            c.op(op.vreturn, 0);
+            main.addMethod(accStatic(), "<clinit>", "()V", c);
+        }
+    }
+
+    /// `main(String[])`, and the `run()` it hands to the runtime: the top-level code, then the entry function when one is named.
+    fun programMethods(entry: Int) {
+        Plan plan = this.plan;
+        ClassWriter w = this.codeClass(plan.fileClasses[0]);
+        w.interfaces.add("java/lang/Runnable");
+        Code make = Code(1);
+        make.op(42, 1);
+        invokeSpecial(make, w.pool, "java/lang/Object", "<init>", "()V");
+        make.op(op.vreturn, 0);
+        w.addMethod(2, "<init>", "()V", make);
+        Code start = Code(1);
+        newObject(start, w.pool, w.name);
+        start.op(op.dup, 1);
+        invokeSpecial(start, w.pool, w.name, "<init>", "()V");
+        start.op(42, 1);
+        invokeStatic(start, w.pool, rt("Program"), "start", "(Ljava/lang/Runnable;[Ljava/lang/String;)V");
+        start.op(op.vreturn, 0);
+        w.addMethod(accPublic() + accStatic(), "main", "([Ljava/lang/String;)V", start);
+        Code run = Code(1);
+        invokeStatic(run, w.pool, w.name, startMethod, "()V");
+        if (entry >= 0) {
+            FunctionPlan function = plan.functions[entry];
+            invokeStatic(run, w.pool, function.owner, function.name, function.descriptor);
+        }
+        run.op(op.vreturn, 0);
+        w.addMethod(accPublic(), "run", "()V", run);
+    }
+
+    /// Writes the classes that those written name, until none is missing.
+    fun writeTypes() {
+        Plan plan = this.plan;
+        var isMore = true;
+        while (isMore) {
+            isMore = false;
+            for (function in 0..plan.functions.length) {
+                String name = plan.closureNames.get(function) ?? "";
+                if (name != "" && this.isWritten.add(name)) {
+                    this.classes.add(closureWriter(plan, function));
+                    isMore = true;
+                }
+            }
+            for (k in 0..plan.classNames.length) {
+                if (this.isMissing(plan.classNames[k])) {
+                    this.classes.add(if (plan.module.classes[k].isInterface) interfaceWriter(plan, k) else classWriter(plan, k));
+                    isMore = true;
+                }
+            }
+            for (r in 0..plan.recordNames.length) {
+                if (this.isMissing(plan.recordNames[r])) {
+                    this.classes.add(recordWriter(plan, r));
+                    isMore = true;
+                }
+            }
+            for (e in 0..plan.enumNames.length) {
+                if (!plan.enumNames[e].startsWith("dev/froglet/") && this.isMissing(plan.enumNames[e])) {
+                    this.classes.add(enumWriter(plan, e));
+                    isMore = true;
+                }
+            }
+            if (this.isMissing(plan.objectClass)) {
+                this.classes.add(objectClassWriter(plan));
+                isMore = true;
+            }
+        }
+    }
+
+    /// Whether a class written so far names this one, which is not written yet.
+    fun isMissing(name: String): Bool {
+        if (this.isWritten.contains(name)) {
+            return false;
+        }
+        for (w in this.classes) {
+            if (w.superName == name || w.interfaces.contains(name) || w.pool.keys.containsKey("C${name}")) {
+                this.isWritten.add(name);
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// The classes of the program `module`, which starts at its top-level code and then calls the function `entry` (-1: none).
+export fun compileProgram(module: Module, target: JvmTarget, entry: Int): List<ClassWriter> {
+    FullEmitter emitter = FullEmitter(module, target);
+    emitter.writeCode();
+    emitter.programMethods(entry);
+    emitter.writeTypes();
+    return emitter.classes;
+}
+
+fun fileName(path: String): String {
+    var from = 0;
+    for (k in 0..path.length) {
+        String unit = path.substring(k, 1);
+        if (unit == "/" || unit == "\\") {
+            from = k + 1;
+        }
+    }
+    return path.substring(from);
+}

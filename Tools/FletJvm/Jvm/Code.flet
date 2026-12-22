@@ -35,6 +35,9 @@ export class Code {
     var tryEnd: List<Int> = [];
     var tryHandler: List<Int> = [];
     var tryType: List<Int> = [];
+    /// The lines of the source: from which byte on, which line.
+    var lineOffsets: List<Int> = [];
+    var lineNumbers: List<Int> = [];
 
     init(maxLocals: Int) {
         this.maxLocals = maxLocals;
@@ -42,6 +45,20 @@ export class Code {
 
     fun offset(): Int {
         return this.bytes.length;
+    }
+
+    /// The code from here on is of this line of the source; the format holds lines up to 65535.
+    fun markLine(number: Int) {
+        Int count = this.lineNumbers.length;
+        if (number < 1 || number > 65535 || (count > 0 && this.lineNumbers[count - 1] == number)) {
+            return;
+        }
+        if (count > 0 && this.lineOffsets[count - 1] == this.bytes.length) {
+            this.lineNumbers[count - 1] = number;
+            return;
+        }
+        this.lineOffsets.add(this.bytes.length);
+        this.lineNumbers.add(number);
     }
 
     /// An opcode that changes the stack depth by `delta` slots.

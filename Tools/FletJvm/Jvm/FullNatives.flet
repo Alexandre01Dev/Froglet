@@ -1,0 +1,333 @@
+// The functions and members of the standard library that the full JVM back end calls by their Java method
+// (Tools/FletJvm/runtime), with the type of what each gives. A row is a method, its descriptor, where O stands for
+// Ljava/lang/Object; and S for Ljava/lang/String;, and the result's type: a type's name, or T, K, V for the parts of the
+// receiver's type (List<T>, Map<K, V>). A member without a method of its own is found by its name when the program runs.
+import Jvm.FullTypes.{TypeTable, TypeKind, Rep, runtimePackage};
+
+/// A call of a static method.
+export class JavaCall {
+    var owner: String;
+    var method: String;
+    var descriptor: String;
+    var result: Int;
+
+    init(owner: String, method: String, descriptor: String, result: Int) {
+        this.owner = owner;
+        this.method = method;
+        this.descriptor = descriptor;
+        this.result = result;
+    }
+}
+
+fun words(row: String): List<String> {
+    List<String> out = [];
+    var from = 0;
+    for (k in 0..row.length) {
+        if (row.substring(k, 1) == " " && out.length < 2) {
+            out.add(row.substring(from, k - from));
+            from = k + 1;
+        }
+    }
+    out.add(row.substring(from));
+    return out;
+}
+
+/// The row's descriptor as the JVM writes it.
+export fun fullDescriptor(short: String): String {
+    return short.replace("O", "Ljava/lang/Object;").replace("S", "Ljava/lang/String;");
+}
+
+fun callOf(row: String, result: Int): JavaCall {
+    List<String> parts = words(row);
+    Int dot = parts[0].indexOf(".");
+    String owner = parts[0].substring(0, dot);
+    return JavaCall(if (owner == "Math" || owner == "Double") "java/lang/" + owner else runtimePackage() + owner,
+        parts[0].substring(dot + 1), fullDescriptor(parts[1]), result);
+}
+
+fun resultOf(types: TypeTable, row: String, receiver: Int): Int {
+    String name = words(row)[2];
+    return match (name) {
+        "T" => types.part(receiver, 0),
+        "K" => types.part(receiver, 0),
+        "V" => types.part(receiver, 1),
+        "T?" => types.orNull(types.part(receiver, 0)),
+        "V?" => types.orNull(types.part(receiver, 1)),
+        "self" => types.notNull(receiver),
+        "List<T>" => types.generic("PersistentList", [types.part(receiver, 0)]),
+        _ => types.named(name)
+    };
+}
+
+fun allOf(types: TypeTable, given: List<Int>, kind: TypeKind): Bool {
+    for (type in given) {
+        if (types.kindOf(type) != kind || types.isNullable(type)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun allNumbers(types: TypeTable, given: List<Int>): Bool {
+    for (type in given) {
+        if (!types.isNumber(type) || types.isNullable(type)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The function `name` called with values of these types, or null when no Java method stands for it.
+export fun nativeCall(types: TypeTable, name: String, given: List<Int>): JavaCall? {
+    var row = "";
+    Int count = given.length;
+    if (name == "std.min" || name == "std.max" || name == "std.clamp") {
+        String short = name.substring(4);
+        if (count >= 2 && allOf(types, given, TypeKind.Int)) {
+            row = if (count == 2) "Math.${short} (JJ)J Int" else "Std.clamp (JJJ)J Int";
+        } else if (count >= 2 && allNumbers(types, given)) {
+            row = if (count == 2) "Math.${short} (DD)D Float" else "Std.clamp (DDD)D Float";
+        } else {
+            row = "Std.${short} (${"O".repeat(count)})O Any";
+        }
+    } else if (name.startsWith("nativemath.")) {
+        String short = name.substring(11);
+        row = match (short) {
+            "isNaN" => "Double.isNaN (D)Z Bool",
+            "isFinite" => "Double.isFinite (D)Z Bool",
+            "round" => "Std.round (D)D Float",
+            "pow" => "Std.pow (DD)D Float",
+            "atan2" => "Math.atan2 (DD)D Float",
+            "hypot" => "Math.hypot (DD)D Float",
+            _ => "Math.${short} (D)D Float"
+        };
+    } else {
+        row = nativeRow("${name}/${count}", if (count == 1) types.repOf(given[0]) else Rep.Any);
+    }
+    return if (row == "") null else callOf(row, resultOf(types, row, types.anyType()));
+}
+
+fun nativeRow(called: String, first: Rep): String {
+    return match (called) {
+        "std.str/1" => textRow(first),
+        "std.String/1" => textRow(first),
+        "std.typeOf/1" => "Rt.typeName (O)S String",
+        "std.len/1" => "Std.len (O)J Int",
+        "std.Int/1" => if (first == Rep.Float) "Std.toInt (D)J Int" else "Std.toInt (O)J Int",
+        "std.Float/1" => "Std.toFloat (O)D Float",
+        "std.cpuCount/0" => "Std.cpuCount ()J Int",
+        "std.toUtf8/1" => "Std.toUtf8 (O)Ldev/froglet/rt/FList; List<UInt8>",
+        "std.fromUtf8/1" => "Std.fromUtf8 (O)S String",
+        "std.range/2" => "Std.range (OO)Ldev/froglet/rt/FList; List<Int>",
+        "std.range/3" => "Std.range (OOO)Ldev/froglet/rt/FList; List<Int>",
+        "std.panic/1" => "Std.panic (O)O Any",
+        "std.assert/1" => "Std.check (O)V Void",
+        "std.assert/2" => "Std.check (OO)V Void",
+        "std.now/0" => "Std.now ()D Duration",
+        "std.sleep/1" => "Loop.sleep (O)Ldev/froglet/rt/FFuture; Future<Void>",
+        "std.fs.readText/1" => "Sys.readText (O)S String",
+        "std.fs.writeText/2" => "Sys.writeText (OO)V Void",
+        "std.fs.exists/1" => "Sys.exists (O)Z Bool",
+        "std.fs.list/1" => "Sys.list (O)Ldev/froglet/rt/FList; List<String>",
+        "std.fs.readBytes/1" => "Sys.readBytes (O)Ldev/froglet/rt/FList; List<UInt8>",
+        "std.fs.writeBytes/2" => "Sys.writeBytes (OO)V Void",
+        "std.fs.createFolder/1" => "Sys.createFolder (O)V Void",
+        "std.env.get/1" => "Sys.environment (O)O String?",
+        "std.cli.args/0" => "Sys.arguments ()Ldev/froglet/rt/FList; List<String>",
+        "std.cli.eprint/1" => "Sys.printError (O)V Void",
+        "std.cli.readLine/0" => "Sys.readLine ()O String?",
+        "std.cli.readAll/0" => "Sys.readAll ()S String",
+        "std.cli.readText/1" => "Sys.readInput (O)O String?",
+        "std.cli.writeText/1" => "Sys.writeOutput (O)V Void",
+        "std.cli.isTerminal/0" => "Sys.isTerminal ()Z Bool",
+        "std.cli.frogPath/0" => "Sys.frogPath ()O String?",
+        "std.process.run/1" => "Sys.run (O)J Int",
+        "std.process.run/2" => "Sys.run (OO)J Int",
+        "std.process.output/1" => "Sys.output (O)S String",
+        "std.process.output/2" => "Sys.output (OO)S String",
+        "nativeplatform.name/0" => "Sys.platform ()S String",
+        "nativeplatform.form/0" => "Sys.form ()S String",
+        "nativememory.collect/0" => "Sys.collect ()J Int",
+        "nativememory.collectFor/1" => "Sys.collect (O)J Int",
+        "nativememory.bytes/0" => "Sys.memory ()J Int",
+        "nativememory.underPressure/0" => "Sys.isMemoryShort ()Z Bool",
+        "nativesystem.available/0" => "Sys.hasPage ()Z Bool",
+        "nativeproject.available/0" => "Sys.hasPage ()Z Bool",
+        "nativeunbound.available/0" => "Sys.hasPage ()Z Bool",
+        "nativesystem.ask/2" => "Sys.ask (OO)S String",
+        "nativeproject.ask/2" => "Sys.ask (OO)S String",
+        "nativeunbound.ask/2" => "Sys.ask (OO)S String",
+        _ => ""
+    };
+}
+
+fun textRow(first: Rep): String {
+    return match (first) {
+        Rep.Int => "Text.str (J)S String",
+        Rep.Float => "Text.str (D)S String",
+        Rep.Bool => "Text.str (Z)S String",
+        Rep.Any => "Text.str (O)S String"
+    };
+}
+
+export fun nativeResult(types: TypeTable, name: String, given: List<Int>): Int {
+    if (name == "std.print") {
+        return types.nullType();
+    }
+    JavaCall? call = nativeCall(types, name, given);
+    return if (call == null) types.anyType() else (call as JavaCall).result;
+}
+
+/// The row of the member `name` of a receiver of this kind, "" when the type has none of that name: `-` for the method of
+/// one that is found by its name.
+fun memberRow(kind: TypeKind, name: String, count: Int): String {
+    String member = "${name}/${count}";
+    if (kind == TypeKind.String) {
+        return match (member) {
+            "contains/1" => "Direct.contains (OO)Z Bool",
+            "startsWith/1" => "Direct.startsWith (OO)Z Bool",
+            "endsWith/1" => "Direct.endsWith (OO)Z Bool",
+            "indexOf/1" => "Direct.indexOf (OO)J Int",
+            "substring/1" => "Direct.substring (OJ)S String",
+            "substring/2" => "Direct.substring (OJJ)S String",
+            "trim/0" => "Direct.trim (O)S String",
+            _ => "- - String"
+        };
+    }
+    if (kind == TypeKind.List) {
+        return match (member) {
+            "add/1" => "Direct.add (OO)V Void",
+            "pop/0" => "Direct.pop (O)O T",
+            "removeAt/1" => "Direct.removeAt (OO)O T",
+            "contains/1" => "Direct.listContains (OO)Z Bool",
+            "indexOf/1" => "Direct.listIndexOf (OO)J Int",
+            "clear/0" => "Direct.clear (O)V Void",
+            "join/0" => "- - String",
+            "join/1" => "- - String",
+            _ => "- - Void"
+        };
+    }
+    if (kind == TypeKind.Map) {
+        return match (member) {
+            "containsKey/1" => "Direct.containsKey (OO)Z Bool",
+            "get/1" => "Direct.get (OO)O V?",
+            "get/2" => "Direct.get (OOO)O V",
+            "set/2" => "Direct.set (OOO)O V",
+            "remove/1" => "Direct.remove (OO)Z Bool",
+            _ => "- - Void"
+        };
+    }
+    if (kind == TypeKind.Set) {
+        return match (member) {
+            "add/1" => "Direct.setAdd (OO)Z Bool",
+            "contains/1" => "Direct.setContains (OO)Z Bool",
+            "remove/1" => "Direct.setRemove (OO)Z Bool",
+            _ => "- - Void"
+        };
+    }
+    if (kind == TypeKind.Deque) {
+        return match (member) {
+            "pushBack/1" => "Direct.pushBack (OO)V Void",
+            "pushFront/1" => "Direct.pushFront (OO)V Void",
+            "popFront/0" => "Direct.popFront (O)O T",
+            "popBack/0" => "Direct.popBack (O)O T",
+            _ => "- - Void"
+        };
+    }
+    if (kind == TypeKind.Queue) {
+        return if (name == "pop" || name == "peek") "- - T" else "- - Void";
+    }
+    if (kind == TypeKind.Slots) {
+        return match (name) {
+            "insert" => "- - Int",
+            "handleAt" => "- - Int",
+            "get" => "- - T?",
+            "clear" => "- - Void",
+            _ => "- - Bool"
+        };
+    }
+    if (kind == TypeKind.Vector) {
+        return if (name == "contains") "- - Bool" else "- - self";
+    }
+    if (kind == TypeKind.Dict) {
+        return match (member) {
+            "containsKey/1" => "- - Bool",
+            "get/1" => "- - V?",
+            "get/2" => "- - V",
+            _ => "- - self"
+        };
+    }
+    if (kind == TypeKind.SortedSet || kind == TypeKind.SortedMap) {
+        return match (member) {
+            "get/1" => "- - V?",
+            "get/2" => "- - V",
+            "set/2" => "- - V",
+            "floor/1" => "- - T?",
+            "ceiling/1" => "- - T?",
+            "range/2" => "- - List<T>",
+            "clear/0" => "- - Void",
+            _ => "- - Bool"
+        };
+    }
+    if (kind == TypeKind.Int || kind == TypeKind.Float) {
+        return "- - String";
+    }
+    if (kind == TypeKind.Future) {
+        return if (name == "cancel") "- - Bool" else "- - Void";
+    }
+    return "";
+}
+
+export fun memberResult(types: TypeTable, receiver: Int, name: String, given: List<Int>): Int {
+    String row = memberRow(types.kindOf(receiver), name, given.length);
+    return if (row == "") types.anyType() else resultOf(types, row, receiver);
+}
+
+/// The Java method of the member `name`, its receiver first; null for one that is found by its name.
+export fun memberCall(types: TypeTable, receiver: Int, name: String, count: Int): JavaCall? {
+    String row = memberRow(types.kindOf(receiver), name, count);
+    return if (row == "" || row.startsWith("-")) null else callOf(row, resultOf(types, row, receiver));
+}
+
+fun propertyRow(kind: TypeKind, name: String): String {
+    if (kind == TypeKind.String) {
+        return match (name) {
+            "length" => "Direct.length (O)J Int",
+            "isEmpty" => "Direct.isEmpty (O)Z Bool",
+            _ => "- - Int"
+        };
+    }
+    if (kind == TypeKind.Error || kind == TypeKind.Object) {
+        return match (name) {
+            "code" => "Members.errorCode (O)S String",
+            "message" => "Members.errorMessage (O)S String",
+            _ => "- - Any?"
+        };
+    }
+    if (kind == TypeKind.Any || kind == TypeKind.Null || kind == TypeKind.Value) {
+        return "";
+    }
+    if (name == "length") {
+        return if (kind == TypeKind.List) "Direct.size (O)J Int" else "Std.len (O)J Int";
+    }
+    return if (kind == TypeKind.List && name == "last") "Direct.last (O)O T" else "- - T";
+}
+
+export fun propertyResult(types: TypeTable, receiver: Int, name: String): Int {
+    String row = propertyRow(types.kindOf(receiver), name);
+    return if (row == "") types.anyType() else resultOf(types, row, receiver);
+}
+
+export fun propertyCall(types: TypeTable, receiver: Int, name: String): JavaCall? {
+    String row = propertyRow(types.kindOf(receiver), name);
+    return if (row == "" || row.startsWith("-")) null else callOf(row, resultOf(types, row, receiver));
+}
+
+/// Whether some Java method stands for the function `name` when it is given `count` values.
+export fun hasNative(types: TypeTable, name: String, count: Int): Bool {
+    List<Int> given = [];
+    for (k in 0..count) {
+        given.add(types.anyType());
+    }
+    return name == "std.print" || nativeCall(types, name, given) != null;
+}

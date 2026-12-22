@@ -1,0 +1,378 @@
+// The names the full JVM back end gives: which class holds each function, what its method is called, which method stands for
+// a call by name, which functions are compiled at all. Worked out once, before any code is written.
+//
+// A function of the program is a static method, whatever it is there: `this` is its first parameter, and the values a
+// closure captured come before all. The methods of a class are found through virtual methods that call them.
+import Llvm.Bytecode.Module.{Module, Function, Constant, ClassDef, ClassField, ClassMethod, EnumDef, RecordDef, EventHandlerDef};
+import Jvm.FullTypes.{TypeTable, TypeKind, Rep, FullType, shownTypeName, afterLastDot, runtimePackage};
+import Jvm.FullFlow.{Flow, Body, Selector, isHook};
+include Jvm.FullOps as op;
+
+/// What a build asks for.
+export class JvmTarget {
+    /// The package of the classes, `com/acme/scoring/`, or "" for a program.
+    var package: String = "";
+    /// The class that holds the code of the entry file.
+    var mainName: String = "Main";
+    /// Before the name of what a library does not offer, `Scoring$`; "" for a program, where everything has its own name.
+    var hidden: String = "";
+    /// The types a library offers, by their name in the program.
+    var offered: List<String> = [];
+    /// The functions called from outside: a program's entry function, a library's exports.
+    var entries: List<Int> = [];
+    /// Per instruction, the file it was written in and the line there.
+    var fileOf: List<Int> = [];
+    var lineOf: List<Int> = [];
+    var files: List<String> = [];
+}
+
+/// Names no two of which are the same when their case is ignored: a jar may be unpacked where it is.
+export class JvmNames {
+    var taken: Set<String>;
+
+    init() {
+        this.taken = Set<String>();
+    }
+
+    fun take(wanted: String): String {
+        var name = wanted;
+        var again = 2;
+        while (!this.taken.add(name.toLower())) {
+            name = "${wanted}${again}";
+            again += 1;
+        }
+        return name;
+    }
+}
+
+/// `text` as part of a Java name: a letter, a digit and '_' stay, and every other character is '_'.
+export fun javaWord(text: String): String {
+    List<UInt8> out = [];
+    for (b in toUtf8(text)) {
+        Int c = b;
+        Bool isKept = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 128;
+        out.add(if (isKept) b else 95);
+    }
+    String word = fromUtf8(out);
+    return if (word == "") "_" else if ("0123456789".contains(word.substring(0, 1))) "_" + word else word;
+}
+
+export fun capitalised(text: String): String {
+    return if (text == "") text else text.substring(0, 1).toUpper() + text.substring(1);
+}
+
+/// The class of a source file: `Host/Files.flet` is Files, `<generated:std.math>` StdMath.
+fun fileClass(path: String): String {
+    var from = 0;
+    for (k in 0..path.length) {
+        if ("/\\:".contains(path.substring(k, 1))) {
+            from = k + 1;
+        }
+    }
+    var name = path.substring(from).replace(">", "");
+    if (name.endsWith(".flet")) {
+        name = name.substring(0, name.length - 5);
+    }
+    List<String> parts = [];
+    var start = 0;
+    for (k in 0..name.length + 1) {
+        if (k == name.length || ".-_ ".contains(name.substring(k, 1))) {
+            parts.add(capitalised(name.substring(start, k - start)));
+            start = k + 1;
+        }
+    }
+    return javaWord(parts.join(""));
+}
+
+export class FunctionPlan {
+    var owner: String;
+    var name: String;
+    var descriptor: String;
+
+    init(owner: String, name: String, descriptor: String) {
+        this.owner = owner;
+        this.name = name;
+        this.descriptor = descriptor;
+    }
+}
+
+/// How a method is called by its name on a receiver whose class is known when the program runs only: a static method of the
+/// class `home` that every class with such a method extends, which calls the virtual one.
+export class SelectorPlan {
+    var selector: Selector;
+    /// The class of the program that is the home, or -1 for the base of all of them.
+    var place: Int;
+    var home: String;
+    var method: String;
+    /// What every one of the methods takes and gives, without the receiver.
+    var parameters: List<Int>;
+    var result: Int;
+
+    init(selector: Selector, place: Int, home: String, method: String, parameters: List<Int>, result: Int) {
+        this.selector = selector;
+        this.place = place;
+        this.home = home;
+        this.method = method;
+        this.parameters = parameters;
+        this.result = result;
+    }
+}
+
+export class Plan {
+    var module: Module;
+    var target: JvmTarget;
+    var types: TypeTable;
+    var flow: Flow;
+    var names: JvmNames;
+    /// The JVM class of each file's code, of each class, record and enum, of each closure, and the base of all objects.
+    var fileClasses: List<String> = [];
+    var classNames: List<String> = [];
+    var recordNames: List<String> = [];
+    var enumNames: List<String> = [];
+    var closureNames: Map<Int, String> = {};
+    var objectClass: String = "";
+    var functions: List<FunctionPlan> = [];
+    var globalNames: List<String> = [];
+    /// Per class, the names of its fields, those of the class it extends first.
+    var fieldNames: List<List<String>> = [];
+    var isReachable: List<Bool> = [];
+    var selectors: Map<String, SelectorPlan> = {};
+    var hasStructs: Bool = false;
+
+    init(module: Module, target: JvmTarget) {
+        this.module = module;
+        this.target = target;
+        this.names = JvmNames();
+        for (k in 0..target.files.length) {
+            this.fileClasses.add(this.className(if (k == 0) target.mainName else fileClass(target.files[k]), k == 0));
+        }
+        for (c in module.classes) {
+            this.classNames.add(this.typeName(c.name));
+            this.hasStructs = this.hasStructs || c.isStruct;
+        }
+        for (r in module.records) {
+            this.recordNames.add(this.typeName(r.name));
+        }
+        for (e in module.enums) {
+            this.enumNames.add(if (shownTypeName(e.name) == "Result") runtimePackage() + "Result" else this.typeName(e.name));
+        }
+        this.objectClass = this.className("Object", false);
+        this.types = TypeTable(module, this.classNames, this.recordNames, this.enumNames);
+        this.flow = Flow(module, this.types);
+        this.findReachable();
+        this.nameFunctions();
+        this.planSelectors();
+    }
+
+    fun className(name: String, isMain: Bool): String {
+        return this.target.package + this.names.take(if (isMain) name else this.target.hidden + name);
+    }
+
+    fun typeName(name: String): String {
+        String shown = shownTypeName(name);
+        String word = javaWord(afterLastDot(shown));
+        return this.target.package + this.names.take(if (this.target.offered.contains(shown)) word else this.target.hidden + word);
+    }
+
+    /// The code that runs: from the top-level code and what is called from outside.
+    fun findReachable() {
+        Module module = this.module;
+        for (f in module.functions) {
+            this.isReachable.add(false);
+        }
+        List<Int> next = [];
+        for (entry in this.target.entries) {
+            next.add(entry);
+        }
+        for (handler in module.events) {
+            next.add(handler.functionId);
+        }
+        this.noteUses(this.flow.bodies[0], next);
+        while (next.length > 0) {
+            Int function = next.pop();
+            if (function < 0 || this.isReachable[function]) {
+                continue;
+            }
+            this.isReachable[function] = true;
+            this.noteUses(this.flow.bodies[function + 1], next);
+        }
+    }
+
+    fun noteUses(body: Body, next: List<Int>) {
+        Module module = this.module;
+        for (ip in body.start..body.end) {
+            if (!body.reached(ip)) {
+                continue;
+            }
+            Int code = module.ops[ip];
+            Int operand = module.operands[ip];
+            if (code == op.callFunction || code == op.makeClosure) {
+                next.add(operand);
+            } else if (code == op.createObject) {
+                for (method in module.classes[operand].methods) {
+                    if (isHook(method.name)) {
+                        next.add(method.functionId);
+                    }
+                }
+            } else if (code == op.callMethod) {
+                Selector? selector = this.flow.selectors.get("${module.constants[operand].text} ${module.operands2[ip]}");
+                if (selector != null) {
+                    List<Int> before = body.stackAt(ip);
+                    for (function in this.flow.targetsOf(selector, before[before.length - 1 - module.operands2[ip]])) {
+                        next.add(function);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Descriptors ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// How a value of the type is passed.
+    fun letter(type: Int): String {
+        return match (this.types.repOf(type)) {
+            Rep.Bool => "Z",
+            Rep.Int => "J",
+            Rep.Float => "D",
+            Rep.Any => "Ljava/lang/Object;"
+        };
+    }
+
+    fun letters(types: List<Int>): String {
+        List<String> parts = [];
+        for (type in types) {
+            parts.add(this.letter(type));
+        }
+        return parts.join("");
+    }
+
+    /// How a result is given: nothing for null.
+    fun resultLetter(type: Int): String {
+        return if (type == this.types.nullType()) "V" else this.letter(if (type < 0) this.types.anyType() else type);
+    }
+
+    fun nameFunctions() {
+        Module module = this.module;
+        Map<String, JvmNames> methods = {};
+        for (id in 0..module.functions.length) {
+            Function f = module.functions[id];
+            Body body = this.flow.bodies[id + 1];
+            String owner = this.fileClasses[if (f.entryPoint < this.target.fileOf.length) this.target.fileOf[f.entryPoint] else 0];
+            JvmNames? known = methods.get(owner);
+            JvmNames taken = known ?? JvmNames();
+            if (known == null) {
+                methods[owner] = taken;
+                // The method that runs a program (FullEmitter.programMethods).
+                taken.take("run");
+            }
+            String cells = "Ldev/froglet/rt/Cell;".repeat(f.captures.length);
+            String descriptor = "(${cells}${this.letters(body.locals[0:f.parameters.length])})${this.resultLetter(body.result)}";
+            String name = if (f.name.startsWith("\$lambda")) "lambda" else methodWord(shownTypeName(f.name));
+            this.functions.add(FunctionPlan(owner, taken.take(name), descriptor));
+        }
+        JvmNames globals = JvmNames();
+        for (name in module.globalNames) {
+            this.globalNames.add(globals.take(javaWord(shownTypeName(name))));
+        }
+        for (k in 0..module.classes.length) {
+            this.fieldNames.add(this.namesOfFields(k));
+        }
+    }
+
+    fun namesOfFields(k: Int): List<String> {
+        ClassDef c = this.module.classes[k];
+        List<String> names = [];
+        if (c.baseClassId >= 0) {
+            names = this.namesOfFields(c.baseClassId);
+        }
+        for (i in names.length..c.fields.length) {
+            names.add("${javaWord(c.fields[i].name)}\$${i}");
+        }
+        return names;
+    }
+
+    fun closureName(function: Int): String {
+        String known = this.closureNames.get(function) ?? "";
+        if (known != "") {
+            return known;
+        }
+        String owner = this.functions[function].owner;
+        String made = this.target.package + this.names.take("${owner.substring(this.target.package.length)}\$${this.functions[function].name}");
+        this.closureNames[function] = made;
+        return made;
+    }
+
+    // ── Methods called by their name ────────────────────────────────────────────────────────────────────────────
+
+    fun planSelectors() {
+        JvmNames taken = JvmNames();
+        for (key in this.flow.selectors) {
+            Selector selector = this.flow.selectors[key];
+            List<Int> parameters = [];
+            for (p in 0..selector.arguments) {
+                parameters.add(-1);
+            }
+            var result = -1;
+            for (function in selector.functions) {
+                Body body = this.flow.bodies[function + 1];
+                for (p in 0..selector.arguments) {
+                    parameters[p] = this.sharedType(parameters[p], body.locals[p + 1]);
+                }
+                result = this.sharedType(result, if (body.result < 0) this.types.anyType() else body.result);
+            }
+            for (p in 0..selector.arguments) {
+                parameters[p] = if (parameters[p] < 0) this.types.anyType() else parameters[p];
+            }
+            Int place = this.homeOf(selector.classes);
+            this.selectors[key] = SelectorPlan(selector, place, if (place < 0) this.objectClass else this.classNames[place],
+                taken.take("\$" + methodWord(selector.name)), parameters, if (result < 0) this.types.anyType() else result);
+        }
+    }
+
+    /// The type every one of the methods can take or give: Any as soon as two of them do not hold it alike.
+    fun sharedType(a: Int, b: Int): Int {
+        Int joined = this.types.joinTypes(a, b);
+        return if (a >= 0 && this.types.repOf(a) != this.types.repOf(b)) this.types.anyType() else joined;
+    }
+
+    /// The class that all these classes are or extend, the closest one, or -1.
+    fun homeOf(classes: List<Int>): Int {
+        if (classes.length == 0) {
+            return -1;
+        }
+        var at = classes[0];
+        while (at >= 0) {
+            var holdsAll = true;
+            for (k in classes) {
+                holdsAll = holdsAll && this.types.isSubclass(k, at);
+            }
+            if (holdsAll) {
+                return at;
+            }
+            at = this.module.classes[at].baseClassId;
+        }
+        return -1;
+    }
+
+    /// Where the instruction was written, for a message.
+    fun placeOf(ip: Int): String {
+        if (ip >= this.target.lineOf.length || this.target.lineOf[ip] == 0) {
+            return "";
+        }
+        return "${this.target.files[this.target.fileOf[ip]]}:${this.target.lineOf[ip]}";
+    }
+
+    /// What the back end cannot compile: the code, what it is, the place and the function.
+    fun refusal(body: Body, ip: Int, what: String): Error {
+        return Error("FLETJVM1001", "${what}, in ${this.flow.bodyName(body)}\n  --> ${this.placeOf(ip)}");
+    }
+}
+
+/// A function's name as a method's: `area(Circle,Int)` is area_Circle_Int, `Counter.bump` Counter_bump.
+export fun methodWord(name: String): String {
+    var word = javaWord(name);
+    while (word.endsWith("_") && word.length > 1) {
+        word = word.substring(0, word.length - 1);
+    }
+    return word;
+}
