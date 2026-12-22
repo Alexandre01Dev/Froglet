@@ -128,5 +128,5 @@ main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 .onglets small{color:var(--gris);font-size:12.5px;margin-left:6px}
 .jeu{grid-template-columns:minmax(0,1fr) auto;align-items:end}.coffre{display:flex;align-items:end;gap:20px}.coffre p{font-weight:700;margin-bottom:8px}.tresor,.tresor img{height:136px}
 /* le defilement les tire un peu */
-.mini,.tresor img,.dormeur{translate:0 var(--tire,0px)}
+.mini,.tresor img,.dormeur{transform-origin:50% 100%;translate:0 min(0px,calc(var(--tire,0px)*2.6));scale:calc(1 + var(--pli,0)*.05) calc(1 - var(--pli,0)*.12)}
 @media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{margin-top:56px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}

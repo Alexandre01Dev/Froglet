@@ -5,7 +5,7 @@ export function ressort(quand) {
   let y = scrollY, s = 0, v = 0, t0 = 0, marche = false
   const pas = t => {
     const dt = min(.034, max(.004, (t - t0) / 1000)), y1 = scrollY, d = max(-2400, min(2400, (y1 - y) / dt)); t0 = t; y = y1
-    v += (-115 * s - 13 * v + d * .5) * dt; s = max(-9, min(9, s + v * dt)); quand(s, d, dt)
+    v += (-105 * s - 10.5 * v + d * .85) * dt; s = max(-10, min(10, s + v * dt)); quand(s, d, dt)
     if (d || abs(s) > .04 || abs(v) > .6) requestAnimationFrame(pas); else { marche = false; quand(0, 0, dt) }
   }
   addEventListener('scroll', () => { if (!marche) { marche = true; t0 = performance.now() - 16; requestAnimationFrame(pas) } }, { passive: true })

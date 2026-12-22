@@ -1,7 +1,7 @@
-import { scene } from './marche.js?v=8'
-import { tadpole } from './tadpole.js?v=8'
-import { ressort } from './ressort.js?v=8'
-import { ligneDeau } from './ligne.js?v=8'
+import { scene } from './marche.js?v=14'
+import { tadpole } from './tadpole.js?v=14'
+import { ressort } from './ressort.js?v=14'
+import { ligneDeau } from './ligne.js?v=14'
 const $ = i => document.getElementById(i)
 const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
@@ -132,7 +132,8 @@ const dd = volet($('danse'), td.code(), { change: t => etatDanse(td.recoit(t)) }
 $('lance').onclick = () => td.lance(); for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
 addEventListener('resize', () => { danseuse.cadre(cadre2()); td.range() }); td.range()
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
-ressort((s, d, dt) => { document.documentElement.style.setProperty('--tire', s.toFixed(2) + 'px'); mare.tire(d * dt); sc.tire(s / 26); danseuse.tire(s / 26) })
+const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); danseuse.tire(s / 8, d) }
+ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }
 // ---------- les autres langages : les programmes de Examples/Interop
 const A = [
   ['Rust', 'words.rs', 'rust', `/// The words written most, the most frequent first.
