@@ -1,0 +1,56 @@
+// std.dotenv: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.dotenv as dotenv;
+include std.json as json;
+
+/// A refusal, with its reason.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message;
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(dotenv.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(dotenv.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("# c\nA=1\nexport B=\"x\\ny\"\nC='q \$x' # t\nD= a b # c\nE=\n");
+read("1A=2");
+read("A=1\nA=2");
+read("A=\"x");
+read("A=\"x\" y");
+read("A=\"\\q\"");
+read("A");
+read("");
+read("A=\"\\u00e9\\\\\"\nB='it'x\n");
+read("A=\"\"\nB=''\nexport\tC=3\n");
+read("A=x#y\nB=\"a#b\" #c\n");
+read("A B=1\n");
+read("A =1\n");
+read("A=\"a\\\"b\"\n");
+read("=1\n");
+read("export A\n");
+read("A=\"x\ty\"\n");
+write("{\"a\":1}");
+write("{\"b\":\"x\",\"t\":{\"k\":1.50,\"u\":{\"z\":true}},\"a\":[1,2],\"e\":[],\"o\":{}}");
+write("{\"a\":null}");
+write("{\"a\":{\"b\":[{\"c\":1},{\"c\":2,\"d\":{\"e\":1}}]}}");
+write("{\"a b\":1,\"\":2,\"é\":3,\"a.b\":4,\"\\\"q\":5}");
+write("{\"s\":\"\",\"s1\":\" x\",\"s2\":\"a\\nb\",\"s3\":\"a\\\"b\\\\c\",\"s4\":\"tab\\t\",\"s5\":\"é😀\",\"s6\":\"true\",\"s7\":\"1\",\"s8\":\"null\",\"s9\":\"a: b\",\"s10\":\"# c\",\"s11\":\"-\",\"s12\":\"1.5\",\"s13\":\"~\",\"s14\":\"'x'\",\"s15\":\"\\u0001\"}");
+write("{\"n\":1.0,\"n2\":1e3,\"n3\":12345678901234567890,\"n4\":-0.5,\"n5\":1e300,\"n6\":0.00001,\"n7\":100000000000000000000}");
+write("{\"m\":[[1,2],[3]],\"x\":[1,\"a\",true,1.5]}");
+write("{\"a\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":2}],\"b\":1}");
+write("{\"A\":\"x\\\"y\\\\z\",\"B\":\"é😀<>&'+`/\",\"C\":\"a\\nb\\tc\\r\\b\\f\\u0001\\u007f\",\"D\":true,\"E\":1.50}");
+write("{\"1A\":1}");
+write("{\"A\":[1]}");
+write("{\"A\":null}");
+write("{}");

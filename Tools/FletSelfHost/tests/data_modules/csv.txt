@@ -1,0 +1,32 @@
+[{"id":1,"name":"a \"q\" b"},{"id":2,"name":"c"}]
+FLET3309: Invalid csv input. Wrong number of fields in CSV row 2.
+FLET3309: Invalid csv input. Missing CSV header.
+FLET3309: Invalid csv input. CSV headers must be nonempty and unique.
+FLET3309: Invalid csv input. CSV headers must be nonempty and unique.
+FLET3309: Invalid csv input. Unclosed CSV quote.
+FLET3309: Invalid csv input. Unexpected character in CSV field.
+[{"a":1,"b":true},{"a":2500,"b":false}]
+[{"a":"l1\nl2"}]
+[{"a":1,"b":""},{"a":"","b":2}]
+[{"a":1.5},{"a":" 5"},{"a":"007"},{"a":"-0"},{"a":"1e400"},{"a":0.5},{"a":5}]
+[]
+[{"a":""}]
+[{"a":1,"b,c":2},{"a":3,"b,c":4}]
+[{"é":"😀","b":"ü"}]
+a,b
+1,x
+2,y|
+a,b,c
+"x,y","q""r","l
+m"|
+FLET3309: Cannot write csv. Inconsistent CSV fields.
+FLET3309: Cannot write csv. The given key was not present in the dictionary.
+FLET3309: Cannot write csv. Expected a string, number or boolean.
+FLET3309: Cannot write csv. Expected a string, number or boolean.
+a,b,c
+1.50,true,|
+
+|
+
+
+|

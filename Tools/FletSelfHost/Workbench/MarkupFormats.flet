@@ -310,11 +310,7 @@ export class XmlReader {
                 while (cursor.codeHere() >= 0 && cursor.codeHere() != 60) {
                     cursor.at += 1;
                 }
-                String raw = cursor.since(start);
-                // White space alone between two tags is dropped, written as a reference it is kept.
-                if (trimmed(raw).length > 0) {
-                    element.texts.add(this.decoded(raw));
-                }
+                element.texts.add(this.decoded(cursor.since(start)));
             }
         }
     }

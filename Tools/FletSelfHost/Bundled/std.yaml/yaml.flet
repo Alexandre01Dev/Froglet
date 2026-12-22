@@ -1,0 +1,798 @@
+// std.yaml (Docs/DATA.md): YAML text as a Json value, and back. An ordinary module on std.json. Its text is also in
+// the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid yaml input. " + message);
+}
+
+fun cannotWrite(message: String): Error {
+    return Error("FLET3309", "Cannot write yaml. " + message);
+}
+
+/// One document of maps with scalar keys, lists and scalars. true, false, null and numbers without quotes are read as
+/// such. Tags, anchors, aliases and `? key` are refused.
+export fun parse(text: String): Json {
+    if (text.length > 4194304) {
+        throw invalid("Data input exceeds four million characters.");
+    }
+    Source source = Source(text.replace("\r\n", "\n").replace("\r", "\n"));
+    if (source.code() == 239) {
+        source.at = 3;
+    }
+    while (source.code() == 37) {
+        source.at = lineEnd(source, source.at) + 1;
+    }
+    var content = toContent(source);
+    if (!content && !source.starts("---")) {
+        throw invalid("Expected 'DocumentStart', got 'StreamEnd' (at Line: 1, Col: 1, Idx: 0).");
+    }
+    if (!content) {
+        for (i in 0..3) {
+            source.bytes[source.at + i] = 32;
+        }
+        content = toContent(source);
+    }
+    String value = if (content) readBlock(source, 0, 0) else "null";
+    while (toContent(source) || source.code() >= 0) {
+        if (!source.starts("...")) {
+            throw wrong(source, "Expected one document, and nothing after it.");
+        }
+        source.at = lineEnd(source, source.at) + 1;
+    }
+    return json.parse(value);
+}
+
+/// The text's UTF-8 bytes, and how far they are read.
+class Source {
+    var bytes: List<UInt8> = [];
+    var at: Int = 0;
+
+    init(text: String) {
+        this.bytes = toUtf8(text);
+    }
+
+    /// The byte `ahead` of the place, -1 past the end.
+    fun code(ahead: Int = 0): Int {
+        return if (this.at + ahead < this.bytes.length) this.bytes[this.at + ahead] else -1;
+    }
+
+    fun starts(text: String): Bool {
+        List<UInt8> wanted = toUtf8(text);
+        for (i in 0..wanted.length) {
+            if (this.code(i) != wanted[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun skip(text: String): Bool {
+        Bool found = this.starts(text);
+        this.at += if (found) text.length else 0;
+        return found;
+    }
+
+    fun since(start: Int): String {
+        return fromUtf8(this.bytes[start:this.at]);
+    }
+
+    /// Line and column of the place, as `(3,7)`.
+    fun place(): String {
+        var line = 1;
+        var start = 0;
+        for (i in 0..(if (this.at < this.bytes.length) this.at else this.bytes.length)) {
+            if (this.bytes[i] == 10) {
+                line += 1;
+                start = i + 1;
+            }
+        }
+        return "(${line},${this.at - start + 1})";
+    }
+}
+
+/// `value`, a JSON text, under a key that `table` must not have.
+fun addField(table: Map<String, String>, key: String, value: String) {
+    if (table.containsKey(key)) {
+        throw invalid("An item with the same key has already been added. Key: " + key);
+    }
+    table[key] = value;
+}
+
+fun objectText(table: Map<String, String>): String {
+    List<String> fields = [];
+    for (key in table) {
+        fields.add(json.quote(key) + ":" + table[key]);
+    }
+    return "{" + fields.join(",") + "}";
+}
+
+fun wrong(source: Source, message: String): Error {
+    return invalid(source.place() + ": " + message);
+}
+
+fun lineEnd(source: Source, from: Int): Int {
+    var at = from;
+    while (at < source.bytes.length && source.bytes[at] != 10) {
+        at += 1;
+    }
+    return at;
+}
+
+fun pastSpaces(source: Source, from: Int): Int {
+    var at = from;
+    while (at < source.bytes.length && (source.bytes[at] == 32 || source.bytes[at] == 9)) {
+        at += 1;
+    }
+    return at;
+}
+
+/// Whether only a comment, or nothing, is left on the line.
+fun isBlank(source: Source, from: Int): Bool {
+    Int at = pastSpaces(source, from);
+    return at >= source.bytes.length || source.bytes[at] == 10 || (source.bytes[at] == 35 && (at > from || at == 0 || source.bytes[at - 1] == 10));
+}
+
+/// Whether the byte ends a word: white space, a line break or the end.
+fun endsWord(source: Source, at: Int): Bool {
+    return at >= source.bytes.length || source.bytes[at] == 32 || source.bytes[at] == 9 || source.bytes[at] == 10;
+}
+
+fun isDash(source: Source, at: Int): Bool {
+    return at < source.bytes.length && source.bytes[at] == 45 && endsWord(source, at + 1);
+}
+
+/// At the start of a line: passes blank lines, and answers whether one of this document is left.
+fun toContent(source: Source): Bool {
+    while (source.at < source.bytes.length) {
+        if ((source.starts("---") || source.starts("...")) && endsWord(source, source.at + 3)) {
+            return false;
+        }
+        if (!isBlank(source, source.at)) {
+            return true;
+        }
+        source.at = lineEnd(source, source.at) + 1;
+    }
+    return false;
+}
+
+/// The node of the current line, which holds something, and of those under it.
+fun readBlock(source: Source, column: Int, depth: Int): String {
+    Int at = pastSpaces(source, source.at);
+    if (isDash(source, at)) {
+        return readList(source, at - source.at, depth);
+    }
+    if (keyEnd(source, at) >= 0) {
+        return readMap(source, at - source.at, depth);
+    }
+    return readInline(source, at, column - 1, depth);
+}
+
+fun readList(source: Source, column: Int, depth: Int): String {
+    List<String> items = [];
+    while (toContent(source)) {
+        Int at = pastSpaces(source, source.at);
+        if (at - source.at != column || !isDash(source, at)) {
+            if (at - source.at > column) {
+                throw wrong(source, "Did not find expected '-' indicator.");
+            }
+            break;
+        }
+        // The rest of the line is a node of its own, where it is written.
+        source.bytes[at] = 32;
+        if (isBlank(source, at)) {
+            source.at = lineEnd(source, at) + 1;
+            items.add(readBelow(source, column, false, depth));
+        } else {
+            items.add(readBlock(source, column + 1, depth + 1));
+        }
+    }
+    return "[" + items.join(",") + "]";
+}
+
+/// The node on the lines under a key or a dash; null when there is none.
+fun readBelow(source: Source, column: Int, underKey: Bool, depth: Int): String {
+    if (!toContent(source)) {
+        return "null";
+    }
+    Int at = pastSpaces(source, source.at);
+    if (at - source.at > column || (underKey && at - source.at == column && isDash(source, at))) {
+        return readBlock(source, column + 1, depth + 1);
+    }
+    return "null";
+}
+
+fun readMap(source: Source, column: Int, depth: Int): String {
+    Map<String, String> table = {};
+    while (toContent(source)) {
+        Int at = pastSpaces(source, source.at);
+        if (at - source.at < column) {
+            break;
+        }
+        Int colon = keyEnd(source, at);
+        if (at - source.at > column || colon < 0 || isDash(source, at)) {
+            throw wrong(source, "While parsing a block mapping, did not find expected key.");
+        }
+        Int first = source.bytes[at];
+        if (first == 38 || first == 42 || first == 33) {
+            throw invalid("Tagged or anchored YAML keys are unsupported.");
+        }
+        var key = fromUtf8(source.bytes[at:colon]).trim();
+        if (first == 34 || first == 39) {
+            Source quotedKey = Source(key);
+            key = json.parse(readQuoted(quotedKey)).text;
+        }
+        if (isBlank(source, colon + 1)) {
+            source.at = lineEnd(source, colon) + 1;
+            addField(table, key, readBelow(source, column, true, depth));
+        } else {
+            addField(table, key, readInline(source, pastSpaces(source, colon + 1), column, depth + 1));
+        }
+    }
+    return objectText(table);
+}
+
+/// Where the `:` after a key is on the line, -1 when no key starts at `from`.
+fun keyEnd(source: Source, from: Int): Int {
+    var at = from;
+    Int first = if (at < source.bytes.length) source.bytes[at] else -1;
+    if (first == 91 || first == 123 || first == 124 || first == 62) {
+        return -1;
+    }
+    if (first == 34 || first == 39) {
+        at += 1;
+        while (at < source.bytes.length && source.bytes[at] != 10 && source.bytes[at] != first) {
+            at += if (first == 34 && source.bytes[at] == 92) 2 else 1;
+        }
+        at = pastSpaces(source, at + 1);
+        return if (at < source.bytes.length && source.bytes[at] == 58 && endsWord(source, at + 1)) at else -1;
+    }
+    while (at < source.bytes.length && source.bytes[at] != 10) {
+        if (source.bytes[at] == 58 && endsWord(source, at + 1)) {
+            return at;
+        }
+        if (source.bytes[at] == 35 && (source.bytes[at - 1] == 32 || source.bytes[at - 1] == 9)) {
+            return -1;
+        }
+        at += 1;
+    }
+    return -1;
+}
+
+/// The value written from `from` on, and on the lines indented past `column`.
+fun readInline(source: Source, from: Int, column: Int, depth: Int): String {
+    Int first = source.bytes[from];
+    if (depth > 60 || first == 38 || first == 42 || first == 33) {
+        throw notPlain();
+    }
+    if (first == 124 || first == 62) {
+        return json.quote(readBlockText(source, from, column));
+    }
+    if (first == 64 || first == 96 || first == 37) {
+        throw wrong(source, "While scanning for the next token, found character that cannot start any token.");
+    }
+    if (isDash(source, from) || (first == 63 && endsWord(source, from + 1))) {
+        throw wrong(source, "A list or a `? key` is not allowed in this context.");
+    }
+    if (first == 34 || first == 39 || first == 91 || first == 123) {
+        source.at = from;
+        String value = if (first == 34 || first == 39) readQuoted(source) else readFlow(source, depth);
+        if (!isBlank(source, source.at)) {
+            throw wrong(source, "Did not find expected end of the value.");
+        }
+        source.at = lineEnd(source, source.at) + 1;
+        return value;
+    }
+    if (keyEnd(source, from) >= 0) {
+        throw wrong(source, "While scanning a plain scalar value, found invalid mapping.");
+    }
+    var end = plainEnd(source, from);
+    var text = fromUtf8(source.bytes[from:end]).trim();
+    source.at = lineEnd(source, from) + 1;
+    // The next lines go on with the text: one line break is a space, more of them are one less.
+    while (end == source.at - 1) {
+        var next = source.at;
+        var breaks = "";
+        while (next < source.bytes.length && lineEnd(source, next) == pastSpaces(source, next)) {
+            breaks = breaks + "\n";
+            next = lineEnd(source, next) + 1;
+        }
+        Int start = pastSpaces(source, next);
+        if (start >= source.bytes.length || start - next <= column || source.bytes[start] == 35) {
+            break;
+        }
+        source.at = next;
+        if (!toContent(source)) {
+            break;
+        }
+        if (keyEnd(source, start) >= 0) {
+            throw wrong(source, "While scanning a multi-line plain scalar, found a mapping.");
+        }
+        end = plainEnd(source, start);
+        text = text + (if (breaks == "") " " else breaks) + fromUtf8(source.bytes[start:end]).trim();
+        source.at = lineEnd(source, start) + 1;
+    }
+    return plainText(text);
+}
+
+fun notPlain(): Error {
+    return invalid("Expected plain YAML data, at most 60 levels deep, without tags, anchors or aliases.");
+}
+
+fun plainText(text: String): String {
+    return if (text == "null" || text == "~" || text == "") "null" else scalar(text);
+}
+
+/// The end of the line, or of what comes before its comment.
+fun plainEnd(source: Source, from: Int): Int {
+    var at = from;
+    while (at < source.bytes.length && source.bytes[at] != 10 && !(source.bytes[at] == 35 && at > from && (source.bytes[at - 1] == 32 || source.bytes[at - 1] == 9))) {
+        at += 1;
+    }
+    return at;
+}
+
+/// After `|`, which keeps the line breaks, or `>`, which joins lines. `-` drops the last break, `+` keeps them all.
+fun readBlockText(source: Source, from: Int, column: Int): String {
+    String header = fromUtf8(source.bytes[from:plainEnd(source, from)]).trim();
+    Bool folded = header.startsWith(">");
+    String chomp = if (header.contains("-")) "-" else if (header.contains("+")) "+" else "";
+    String size = header.substring(1).replace("-", "").replace("+", "");
+    if (size.length > 1 || !"123456789".contains(size)) {
+        throw wrong(source, "While scanning a block scalar, did not find expected comment or line break.");
+    }
+    var indent = if (size == "") -1 else (if (column < 0) 0 else column) + json.parse(size).int;
+    source.at = lineEnd(source, from) + 1;
+    var text = "";
+    var breaks = "";
+    var deeper = true;
+    while (source.at < source.bytes.length) {
+        Int end = lineEnd(source, source.at);
+        Int start = pastSpaces(source, source.at);
+        if (start == end && (indent < 0 || end - source.at <= indent)) {
+            breaks = breaks + "\n";
+            source.at = end + 1;
+            continue;
+        }
+        if (indent < 0) {
+            indent = if (start - source.at > column) start - source.at else column + 1;
+        }
+        if (start - source.at < indent) {
+            break;
+        }
+        String line = fromUtf8(source.bytes[source.at + indent:end]);
+        Bool isDeeper = line.startsWith(" ") || line.startsWith("\t");
+        // `>` joins two lines unless one is indented further.
+        text = text + (if (folded && !deeper && !isDeeper && breaks != "") (if (breaks == "\n") " " else breaks.substring(1)) else breaks) + line;
+        deeper = isDeeper;
+        breaks = "\n";
+        source.at = end + 1;
+    }
+    return text + (if (chomp == "+") breaks else if (chomp == "-" || text == "") "" else "\n");
+}
+
+fun skipFlowSpace(source: Source) {
+    while (true) {
+        source.at = pastSpaces(source, source.at);
+        if (source.code() == 35 && source.at > 0 && endsWord(source, source.at - 1)) {
+            source.at = lineEnd(source, source.at);
+        }
+        if (source.code() != 10) {
+            return;
+        }
+        source.at += 1;
+    }
+}
+
+/// [a, b], {a: 1} or a scalar inside one of them.
+fun readFlow(source: Source, depth: Int): String {
+    Int first = source.code();
+    if (depth > 60 || first == 38 || first == 42 || first == 33) {
+        throw notPlain();
+    }
+    if (first == 34 || first == 39) {
+        return readQuoted(source);
+    }
+    if (first != 91 && first != 123) {
+        return plainText(readFlowWord(source));
+    }
+    String close = if (first == 91) "]" else "}";
+    List<String> items = [];
+    Map<String, String> table = {};
+    source.at += 1;
+    skipFlowSpace(source);
+    while (!source.skip(close)) {
+        Int start = source.at;
+        Bool quoted = source.code() == 34 || source.code() == 39;
+        Bool nested = source.code() == 91 || source.code() == 123;
+        if (nested || (first == 91 && !quoted)) {
+            items.add(readFlow(source, depth + 1));
+        } else if (first == 91) {
+            items.add(readQuoted(source));
+        }
+        skipFlowSpace(source);
+        if (first == 123 || source.code() == 58) {
+            // A key, or the only one of an object inside a list.
+            source.at = start;
+            String key = if (quoted) json.parse(readQuoted(source)).text else readFlowWord(source);
+            skipFlowSpace(source);
+            var value = "null";
+            if (source.skip(":")) {
+                skipFlowSpace(source);
+                value = if (source.code() == 44 || source.starts(close)) "null" else readFlow(source, depth + 1);
+            }
+            if (first == 123) {
+                addField(table, key, value);
+            } else {
+                items[items.length - 1] = "{" + json.quote(key) + ":" + value + "}";
+            }
+            skipFlowSpace(source);
+        }
+        if (!source.skip(",") && !source.starts(close)) {
+            throw wrong(source, "While parsing a flow collection, did not find expected ',' or '" + close + "'.");
+        }
+        skipFlowSpace(source);
+    }
+    return if (first == 91) "[" + items.join(",") + "]" else objectText(table);
+}
+
+fun readFlowWord(source: Source): String {
+    Int start = source.at;
+    while (source.code() >= 0 && !",[]{}".contains(if (source.code() < 128) fromUtf8([source.bytes[source.at]]) else "?")) {
+        Int next = source.code(1);
+        if ((source.code() == 58 && (next == 44 || next == 91 || next == 93 || next == 123 || next == 125 || endsWord(source, source.at + 1))) || (source.code() == 35 && source.at > start && endsWord(source, source.at - 1))) {
+            break;
+        }
+        source.at += 1;
+    }
+    if (source.at == start) {
+        throw wrong(source, "While parsing a flow node, did not find expected node content.");
+    }
+    var text = source.since(start);
+    while (text.contains("\n")) {
+        Int at = text.indexOf("\n");
+        text = text.substring(0, at).trim() + " " + text.substring(at + 1).trim();
+    }
+    return text.trim();
+}
+
+/// 'text', where '' is one quote, or "text" with escapes, as a JSON string. Lines are joined as in a plain text.
+fun readQuoted(source: Source): String {
+    Int quote = source.code();
+    source.at += 1;
+    List<String> parts = [];
+    var start = source.at;
+    while (source.code() != quote || (quote == 39 && source.code(1) == 39)) {
+        Int code = source.code();
+        if (code < 0) {
+            throw wrong(source, "While scanning a quoted scalar, found unexpected end of stream.");
+        }
+        if (code == 10) {
+            var end = source.at;
+            while (end > start && (source.bytes[end - 1] == 32 || source.bytes[end - 1] == 9)) {
+                end -= 1;
+            }
+            parts.add(inside(fromUtf8(source.bytes[start:end])));
+            source.at += 1;
+            var breaks = "";
+            while (pastSpaces(source, source.at) < source.bytes.length && source.bytes[pastSpaces(source, source.at)] == 10) {
+                source.at = pastSpaces(source, source.at) + 1;
+                breaks = breaks + "\\n";
+            }
+            source.at = pastSpaces(source, source.at);
+            start = source.at;
+            parts.add(if (breaks == "") " " else breaks);
+        } else if (code == 39 && quote == 39) {
+            parts.add(inside(source.since(start)) + "'");
+            source.at += 2;
+            start = source.at;
+        } else if (code == 92 && quote == 34) {
+            parts.add(inside(source.since(start)));
+            source.at += 2;
+            parts.add(readEscape(source, fromUtf8(source.bytes[source.at - 1:source.at])));
+            start = source.at;
+        } else {
+            source.at += 1;
+        }
+    }
+    parts.add(inside(source.since(start)));
+    source.at += 1;
+    return "\"" + parts.join() + "\"";
+}
+
+/// After a backslash and `escape`.
+fun readEscape(source: Source, escape: String): String {
+    if (escape == "\n") {
+        source.at = pastSpaces(source, source.at);
+        return "";
+    }
+    if ("btnfr\"/\\".contains(escape)) {
+        return "\\" + escape;
+    }
+    if (escape == " " || escape == "\t") {
+        return if (escape == " ") " " else "\\t";
+    }
+    Int known = "0aveN_LP".indexOf(escape);
+    if (known >= 0) {
+        return "\\u" + ["0000", "0007", "000b", "001b", "0085", "00a0", "2028", "2029"][known];
+    }
+    Int digits = if (escape == "x") 2 else if (escape == "u") 4 else if (escape == "U") 8 else 0;
+    if (digits == 0 || source.code(digits - 1) < 0) {
+        throw wrong(source, "While parsing a quoted scalar, found unknown escape character.");
+    }
+    source.at += digits;
+    return characterText(source.since(source.at - digits));
+}
+
+/// `text` inside a JSON string.
+fun inside(text: String): String {
+    String quoted = json.quote(text);
+    return quoted.substring(1, quoted.length - 2);
+}
+
+/// The character of a hexadecimal code point, inside a JSON string.
+fun characterText(digits: String): String {
+    var code = 0;
+    for (i in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1).toLower());
+        code = if (digit < 0 || code < 0) -1 else code * 16 + digit;
+    }
+    if (digits == "" || code < 0 || code > 1114111) {
+        throw invalid("While parsing a quoted scalar, did not find expected hexadecimal number.");
+    }
+    if (code < 65536) {
+        return "\\u" + hex4(code);
+    }
+    return "\\u" + hex4(55296 + (code - 65536) / 1024) + "\\u" + hex4(56320 + (code - 65536) % 1024);
+}
+
+fun hex4(code: Int): String {
+    var digits = "";
+    var rest = code;
+    for (i in 0..4) {
+        digits = "0123456789abcdef".substring(rest % 16, 1) + digits;
+        rest = rest / 16;
+    }
+    return digits;
+}
+
+/// `text` as a JSON value: true, false, an Int as Froglet writes it, a finite Float, else a String.
+fun scalar(text: String): String {
+    String? number = if (text == "true" || text == "false") null else decimal(text.trim());
+    if (number == null) {
+        return if (text == "true" || text == "false") text else json.quote(text);
+    }
+    if (!text.contains(".") && !text.contains("e") && !text.contains("E")) {
+        return if (number == text && text != "-0" && fitsInt(text)) text else json.quote(text);
+    }
+    Float value = json.parse(number).float;
+    return if (value - value == 0.0) str(value) else json.quote(text);
+}
+
+/// The JSON number `text` writes, a sign, zeros in front and a bare point allowed; null when it is no number.
+fun decimal(text: String): String? {
+    List<UInt8> bytes = toUtf8(text);
+    Bool signed = text.startsWith("-") || text.startsWith("+");
+    Int start = if (signed) 1 else 0;
+    var at = pastDigits(bytes, start);
+    var whole = text.substring(start, at - start);
+    var fraction = "";
+    if (at < bytes.length && bytes[at] == 46) {
+        Int point = at;
+        at = pastDigits(bytes, at + 1);
+        fraction = if (at == point + 1) "" else text.substring(point, at - point);
+    }
+    if (whole + fraction == "") {
+        return null;
+    }
+    var exponent = "";
+    if (at < bytes.length && (bytes[at] == 69 || bytes[at] == 101)) {
+        Int mark = at;
+        at += if (at + 1 < bytes.length && (bytes[at + 1] == 43 || bytes[at + 1] == 45)) 2 else 1;
+        Int digits = at;
+        at = pastDigits(bytes, at);
+        if (at == digits) {
+            return null;
+        }
+        exponent = text.substring(mark, at - mark);
+    }
+    if (at < bytes.length) {
+        return null;
+    }
+    while (whole.length > 1 && whole.startsWith("0")) {
+        whole = whole.substring(1);
+    }
+    return (if (text.startsWith("-")) "-" else "") + (if (whole == "") "0" else whole) + fraction + exponent;
+}
+
+fun pastDigits(bytes: List<UInt8>, start: Int): Int {
+    var at = start;
+    while (at < bytes.length && bytes[at] >= 48 && bytes[at] <= 57) {
+        at += 1;
+    }
+    return at;
+}
+
+/// Whether an Int holds the digits of `text`.
+fun fitsInt(text: String): Bool {
+    String digits = if (text.startsWith("-")) text.substring(1) else text;
+    if (digits.length != 19) {
+        return digits.length < 19;
+    }
+    List<String> ordered = [digits, if (text.startsWith("-")) "9223372036854775808" else "9223372036854775807"];
+    ordered.sort();
+    return ordered[0] == digits;
+}
+
+/// Maps and lists are written in block form, two spaces a level.
+export fun stringify(value: Json): String {
+    if (value.isNull || (value.isString && value.text == "")) {
+        return if (value.isNull) "--- \n" else "--- \"\"\n";
+    }
+    List<String> parts = [];
+    writeValue(parts, value, "", true);
+    return parts.join();
+}
+
+/// `value` after a `- ` (`inLine`) or a key, and its line break. `indent` is where its own lines start.
+fun writeValue(parts: List<String>, value: Json, indent: String, inLine: Bool) {
+    if (isEmpty(value) || (!value.isArray && !value.isObject)) {
+        parts.add((if (value.isArray) "[]" else if (value.isObject) "{}" else scalarText(value, if (indent == "") "  " else indent)) + "\n");
+        return;
+    }
+    var before = if (inLine) "" else indent;
+    if (value.isArray) {
+        for (item in value.items()) {
+            parts.add(before + "- ");
+            before = indent;
+            writeValue(parts, item, indent + "  ", true);
+        }
+        return;
+    }
+    for (key in value.keys()) {
+        Json item = value.get(key) as Json;
+        Bool below = (item.isArray || item.isObject) && !isEmpty(item);
+        parts.add(before + stringText(key, null) + (if (below) ":\n" else ": "));
+        before = indent;
+        // A list under a key starts where the key does.
+        writeValue(parts, item, if (below && item.isArray) indent else indent + "  ", false);
+    }
+}
+
+fun isEmpty(value: Json): Bool {
+    return (value.isArray && value.items().length == 0) || (value.isObject && value.keys().length == 0);
+}
+
+fun scalarText(value: Json, indent: String): String {
+    if (value.isString) {
+        return stringText(value.text, indent);
+    }
+    if (!value.isNumber || isInt(value)) {
+        return if (value.isNull) "" else if (value.text == "-0") "0" else value.text;
+    }
+    Float number = value.float;
+    return if (number - number == 0.0) floatText(number) else if (number > 0.0) ".inf" else "-.inf";
+}
+
+/// A String as it is when it reads back as itself; folded over lines, `indent` before each, when it has line breaks;
+/// else in single quotes, or in double ones. A key (`indent` is null) stays on its line.
+fun stringText(text: String, indent: String?): String {
+    Bool broken = text.contains("\n") || text.contains("\r");
+    Bool leads = (text + ".").trim() != text + ".";
+    Bool trails = text.endsWith(" ") || text.endsWith("\t");
+    Int second = if (text == "") -1 else text.substring(1).indexOf("\n");
+    if (text == "" || readsOtherwise(text) || hasControls(text) || (leads && (second < 0 || second == text.length - 2)) || (broken && trails)) {
+        return doubleQuoted(text);
+    }
+    if (broken) {
+        return if (indent == null) doubleQuoted(text) else foldedText(text.replace("\r\n", "\n").replace("\r", "\n"), indent);
+    }
+    if (!trails && !isMarked(text)) {
+        return text;
+    }
+    return if (text.contains("'")) doubleQuoted(text) else "'" + text + "'";
+}
+
+/// Whether the text without quotes would be null, a boolean or a number to a reader of YAML.
+fun readsOtherwise(text: String): Bool {
+    if (["null", "Null", "NULL", "~", "true", "True", "TRUE", "false", "False", "FALSE", ".nan", ".NaN", ".NAN"].contains(text) || decimal(text) != null) {
+        return true;
+    }
+    if ([".inf", ".Inf", ".INF"].contains(if (text.startsWith("-") || text.startsWith("+")) text.substring(1) else text)) {
+        return true;
+    }
+    String digits = if (text.startsWith("0x")) "0123456789abcdefABCDEF" else if (text.startsWith("0o")) "01234567" else "";
+    for (i in 2..text.length) {
+        if (!digits.contains(text.substring(i, 1))) {
+            return false;
+        }
+    }
+    return digits != "" && text.length > 2;
+}
+
+/// Whether the text without quotes would start or hold another part of YAML: a list, a key, a comment...
+fun isMarked(text: String): Bool {
+    String spaced = text.replace("\t", " ") + " ";
+    return "#,[]{}&*!|>\"%@`'".contains(text.substring(0, 1)) || text.startsWith("---") || text.startsWith("...") ||
+        spaced.startsWith("? ") || spaced.startsWith("- ") || spaced.contains(": ") || spaced.contains(" #");
+}
+
+/// Whether the text has a character YAML escapes: a control character, or one of four bytes, as C#'s writer does.
+fun hasControls(text: String): Bool {
+    List<UInt8> bytes = toUtf8(text);
+    for (i in 0..bytes.length) {
+        Int code = bytes[i];
+        if ((code < 32 && code != 9 && code != 10 && code != 13) || code == 127 || code >= 240 || (code == 194 && bytes[i + 1] < 160)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fun foldedText(text: String, indent: String): String {
+    List<String> lines = [];
+    var rest = text;
+    while (rest.contains("\n")) {
+        lines.add(rest.substring(0, rest.indexOf("\n")));
+        rest = rest.substring(rest.indexOf("\n") + 1);
+    }
+    if (rest != "") {
+        lines.add(rest);
+    }
+    String chomp = if (!text.endsWith("\n")) "-" else if (text.endsWith("\n\n")) "+" else "";
+    List<String> parts = [">" + (if ("\n\t ".contains(text.substring(0, 1))) "2" else "") + chomp];
+    var joins = false;
+    for (line in lines) {
+        Bool deeper = line.startsWith(" ") || line.startsWith("\t");
+        // A line break alone would be read as a space.
+        parts.add(if (line == "") "" else (if (joins && !deeper) "\n" else "") + indent + line);
+        joins = if (line == "") joins else !deeper;
+    }
+    return parts.join("\n");
+}
+
+fun doubleQuoted(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<String> parts = [];
+    var start = 0;
+    var at = 0;
+    while (at < bytes.length) {
+        Int first = bytes[at];
+        Int count = if (first >= 240) 4 else if (first == 194 && bytes[at + 1] < 160) 2 else 1;
+        if (count == 1 && (first >= 32 || first == 9) && first != 34 && first != 92 && first != 127) {
+            at += 1;
+            continue;
+        }
+        parts.add(fromUtf8(bytes[start:at]));
+        var code = if (count == 4) first % 8 else if (count == 2) bytes[at + 1] else first;
+        for (i in 1..(if (count == 4) 4 else 1)) {
+            code = code * 64 + bytes[at + i] % 64;
+        }
+        Int known = [0, 7, 8, 10, 11, 12, 13, 27, 34, 92, 133].indexOf(code);
+        String digits = (hex4(code / 65536) + hex4(code % 65536)).toUpper();
+        parts.add("\\" + (if (known >= 0) "0abnvfre\"\\N".substring(known, 1) else if (count == 4) "U" + digits else "x" + digits.substring(6)));
+        at += count;
+        start = at;
+    }
+    parts.add(fromUtf8(bytes[start:]));
+    return "\"" + parts.join() + "\"";
+}
+
+fun isInt(number: Json): Bool {
+    return !number.text.contains(".") && !number.text.contains("e") && !number.text.contains("E") && fitsInt(number.text);
+}
+
+/// A Float as C#'s writers show it: the shortest digits that read back, an exponent from 1E+17 on.
+fun floatText(value: Float): String {
+    String text = str(value);
+    for (power in [15, 16]) {
+        if (text.endsWith("E+${power}")) {
+            var digits = text.substring(0, text.length - 4).replace(".", "");
+            while (digits.replace("-", "").length <= power) {
+                digits = digits + "0";
+            }
+            return digits;
+        }
+    }
+    return text;
+}
