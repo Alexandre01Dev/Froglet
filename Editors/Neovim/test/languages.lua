@@ -66,6 +66,8 @@ check(link_of('@lsp.type.designToken') == '@lsp.type.variable', 'designToken sho
 do
   local folder = vim.fs.normalize(vim.fn.tempname())
   vim.fn.mkdir(folder .. '/native', 'p')
+  -- Neovim names a buffer by its real path, which a Mac's temporary folder is not.
+  folder = vim.fs.normalize((vim.uv or vim.loop).fs_realpath(folder))
   vim.fn.writefile({ 'int one(void);' }, folder .. '/native/one.h')
   vim.fn.writefile({ 'int two(void);' }, folder .. '/two.txt')
   local attached = {}

@@ -7,9 +7,10 @@ import Host.FileSystem.{getFileName, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
-/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same.
+/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same, and so do CSS's
+/// `card-title` and `cardTitle`.
 export fun bareName(name: String): String {
-    return name.replace("_", "").toLower();
+    return name.replace("_", "").replace("-", "").toLower();
 }
 
 /// The names a module offers.

@@ -1102,6 +1102,9 @@ fun lentLetter(type: CType): String {
 /// A type that does not cross, in a message.
 fun described(type: CType): String {
     if (type.kind == CKind.Unknown) {
+        if (type.reason == "") {
+            return "of a type that is not finished";
+        }
         return if (type.reason.contains(" ") || type.reason == "va_list") type.reason else "a `${type.reason}`";
     }
     return "a `${type.written()}`";
