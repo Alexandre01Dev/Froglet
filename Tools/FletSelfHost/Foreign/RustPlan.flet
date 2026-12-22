@@ -344,7 +344,7 @@ class RustPlanner {
         ForeignEnum made = ForeignEnum(name, enumeration.name, enumeration.place);
         made.doc = enumeration.doc;
         for (variant in enumeration.variants) {
-            ForeignVariant kept = ForeignVariant(variant.name, variant.name, variant.place);
+            ForeignVariant kept = ForeignVariant(frogletName(variant.name), variant.name, variant.place);
             kept.doc = variant.doc;
             for (field in variant.fields) {
                 ForeignType? type = this.typeOf(field.type);

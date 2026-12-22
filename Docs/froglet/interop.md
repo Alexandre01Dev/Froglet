@@ -53,7 +53,8 @@ Froglet a library that other languages use, see [libraries](libraries.md).
 | `Result`, an `Error` | | `Result`, a panic |
 
 Names are those of the file, so its documentation still applies; a C type that starts with a small letter gets a capital
-(`sqlite3_stmt` is `Sqlite3Stmt`). The comment above a function is its documentation in the editor.
+(`sqlite3_stmt` is `Sqlite3Stmt`). The comment above a function is its documentation in the editor. In a terminal, `frog doc physics.h`
+prints everything a file offers, as Froglet sees it, and what it cannot offer with the reason.
 
 A number that does not fit the other side's type is an error, never a wrong number:
 `FLET2005 Parameter 'count' expects 'Int32', but received 'Int'.`
@@ -108,6 +109,26 @@ need, and call that.
 
 Give the C++ file a header in C, and drop both: `bag.h` and `bag.cpp`. An exception that leaves one of its functions is a Froglet
 `Error`, whose code is the exception's type: `length_error: a word longer than 12 bytes`.
+
+### A library compiled elsewhere
+
+Go, Zig, Nim, Swift and many other languages make C libraries. Put the library and its header beside the program: when no source of the
+header is there, frog takes the file of its name, `libgreet.a`, `libgreet.dylib`, `libgreet.so` or `greet.dll`, beside it or in `lib/`.
+In Go, which writes the header itself:
+
+```bash
+go build -buildmode=c-shared -o libgreet.dylib greet.go
+```
+
+```froglet
+import libgreet.{Greet, Fib}
+
+print(Greet("ada") ?? "");
+```
+
+A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
+program, and the two travel together. Its functions are looked up when they are first called: one that is missing is `FLET3102`, with the
+places where frog looked.
 
 ## Rust
 

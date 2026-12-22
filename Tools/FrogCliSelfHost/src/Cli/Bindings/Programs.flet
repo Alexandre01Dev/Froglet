@@ -1,0 +1,38 @@
+// `frog build --for python hello.flet`, when hello.flet exports nothing: the program itself as a package of that language's
+// installer, `pip install` then `hello`. The package holds the native program; whoever installs it needs no frog.
+import Cli.Bindings.Bindings.{writePackage};
+import Cli.Bindings.Description.{BoundLibrary};
+import Cli.Bindings.Files.{BindingTarget, BindingPackage};
+import Cli.Bindings.Python.{pythonText, pythonWheel};
+import Diagnostics.FixTable.{splitOn};
+import Host.FileSystem.{combine, getDirectoryName, getFileName};
+include std.cli as cli;
+
+/// The Python package of a program: the module `name`, which runs `command`, the file of the program.
+fun pythonProgram(name: String, command: String, about: String, target: BindingTarget): BindingPackage {
+    BoundLibrary library = BoundLibrary();
+    library.name = name;
+    String file = if (target.system == "windows") command + ".exe" else command;
+    BindingPackage made = BindingPackage();
+    made.add("${name}/__init__.py", [target.template("python-program", library, { "ABOUT": about, "COMMAND": command, "DISTRIBUTION": pythonText(command), "PACKAGE_VERSION": pythonText(target.version) })]);
+    made.add("${name}/__main__.py", ["from ${name} import _main", "", "_main()"]);
+    made.copy(file, "${name}/bin/${file}");
+    pythonWheel(made, library, target, command, about, ["__init__.py", "__main__.py"], file);
+    made.tryIt = ["pip install {}"];
+    return made;
+}
+
+/// Writes the packages of the program at `program` for the languages `asked` names, beside it; false, said, when one cannot be.
+export fun writeProgramPackages(asked: String, program: String, name: String, about: String, target: BindingTarget, quiet: Bool): Bool {
+    String folder = getDirectoryName(program) ?? "";
+    String file = getFileName(program);
+    String command = if (file.toLower().endsWith(".exe")) file.substring(0, file.length - 4) else file;
+    String shown = if (about == "") "The program ${command}." else about;
+    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) {
+        if (word != "python" && word != "all") {
+            cli.eprint("error: this file exports nothing, so it is a program, and --for makes a package of a program for python only. To make a library of it, write `export` before what ${word} should call.");
+            return false;
+        }
+    }
+    return writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet);
+}

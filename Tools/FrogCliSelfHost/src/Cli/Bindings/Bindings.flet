@@ -6,11 +6,11 @@ import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
+import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, createFolder};
 import Host.FileSystem.{combine, currentDirectory, getDirectoryName};
 include std.cli as cli;
-include std.fs as fs;
 
 export class BindingLanguage {
     /// The word of `--for`, which is also its folder's name, and how a sentence calls it.
@@ -77,29 +77,32 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             cli.eprint("error: the library's description cannot be read back.");
             return false;
         }
-        BindingPackage made = language.write(library as BoundLibrary, target);
-        String folder = combine(outDir, language.name);
-        for (file in made.files) {
-            String path = combine(folder, file.path);
-            createFolder(getDirectoryName(path) ?? folder);
-            try {
-                if (file.copyOf == "") {
-                    if (!writeAllText(path, file.text)) { throw Error("FLET3305", "cannot write it"); }
-                } else {
-                    fs.writeBytes(path, fs.readBytes(combine(outDir, file.copyOf)));
-                }
-            } catch (e: Error) {
-                cli.eprint("error: ${path}: ${e.message}");
-                return false;
-            }
+        if (!writePackage(language.write(library as BoundLibrary, target), outDir, language.name, "the library for ${language.shown}", quiet)) {
+            return false;
         }
-        if (!quiet) {
-            // As it is typed from here.
-            String here = currentDirectory() + "/";
-            String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
-            print("  ${shown}: the library for ${language.shown}. To use it:");
-            for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
+    }
+    return true;
+}
+
+/// Writes a package in the folder `name` of `outDir`, which holds what it copies; false, said, when a file cannot be written.
+/// `what`: what the folder is, when it is said.
+export fun writePackage(made: BindingPackage, outDir: String, name: String, what: String, quiet: Bool): Bool {
+    String folder = combine(outDir, name);
+    for (file in made.files) {
+        String path = combine(folder, file.path);
+        createFolder(getDirectoryName(path) ?? folder);
+        // A program stays one: its bit is copied with it.
+        if (!(if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false))) {
+            cli.eprint("error: cannot write ${path}.");
+            return false;
         }
+    }
+    if (!quiet) {
+        // As it is typed from here.
+        String here = currentDirectory() + "/";
+        String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
+        print("  ${shown}: ${what}. To use it:");
+        for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
     }
     return true;
 }

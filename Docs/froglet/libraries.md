@@ -180,6 +180,22 @@ each, built there:
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
 
+## A whole program, for pip
+
+A file that exports nothing is a program, and `--for python` makes a package of the program itself: a command that anybody installs
+with pip, without frog.
+
+```bash
+frog build --for python jump-count.flet
+pip install build/python
+jump-count one two
+```
+
+The program in it is the native one: Python is not started when the command runs. A Python program calls it with
+`jump_count.run("one", "two")`, which gives what `subprocess.run` does, and `python3 -m jump_count` works too. The name is the one of
+the file or of the project, `-` included; `description` and `version` come from `project.pad`. A package is for one system, as above.
+With `--native`, a file that has exports is packaged as a program too.
+
 ## What does not cross
 
 `Any`, a function that is given back or is in a list, a generic or `async` function, a parameter without a type, a `struct`. A function that

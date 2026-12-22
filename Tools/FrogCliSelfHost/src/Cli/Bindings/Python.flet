@@ -15,7 +15,7 @@ fun pythonName(name: String): String {
 }
 
 /// A text in Python's quotes.
-fun pythonText(text: String): String {
+export fun pythonText(text: String): String {
     return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
 }
 
@@ -535,6 +535,24 @@ fun trimmed(lines: List<String>): List<String> {
     return lines[:end];
 }
 
+/// What pip reads to install the package `library.name`, which holds `files`, as `distribution`, and the program that makes its
+/// wheel. `program`: the file of the command it installs, or "".
+export fun pythonWheel(made: BindingPackage, library: BoundLibrary, target: BindingTarget, distribution: String, about: String, files: List<String>, program: String) {
+    made.add("pyproject.toml", ["[build-system]", "requires = []", "build-backend = \"make_wheel\"", "backend-path = [\".\"]", "",
+        "[project]", "name = ${pythonText(distribution)}", "version = ${pythonText(target.version)}", "description = ${pythonText(about)}", "requires-python = \">=3.10\""]);
+    List<String> quoted = [];
+    for (file in files) { quoted.add(pythonText(file)); }
+    made.add("make_wheel.py", [target.template("python-wheel", library, {
+        "DISTRIBUTION": pythonText(distribution),
+        "PACKAGE_VERSION": pythonText(target.version),
+        "SUMMARY": pythonText(about),
+        "FILES": "(${quoted.join(", ")})",
+        "PROGRAM": program,
+        "SYSTEM": if (target.system == "macos") "macosx" else if (target.system == "windows") "win" else "linux",
+        "PROCESSORS": if (target.processor == "arm64") "(\"arm64\", \"aarch64\", \"universal2\")" else "(\"x86_64\", \"amd64\", \"universal2\")"
+    })]);
+}
+
 /// The Python package of `library`.
 export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
@@ -544,15 +562,7 @@ export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingP
     made.add("${name}/py.typed", []);
     made.copy(target.sharedFile, "${name}/${target.sharedFile}");
     String about = if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0];
-    made.add("pyproject.toml", ["[build-system]", "requires = []", "build-backend = \"make_wheel\"", "backend-path = [\".\"]", "",
-        "[project]", "name = ${pythonText(name)}", "version = ${pythonText(target.version)}", "description = ${pythonText(about)}", "requires-python = \">=3.10\""]);
-    made.add("make_wheel.py", [target.template("python-wheel", library, {
-        "PACKAGE_VERSION": pythonText(target.version),
-        "SUMMARY": pythonText(about),
-        "LIBRARY": target.sharedFile,
-        "SYSTEM": if (target.system == "macos") "macosx" else if (target.system == "windows") "win" else "linux",
-        "PROCESSORS": if (target.processor == "arm64") "(\"arm64\", \"aarch64\", \"universal2\")" else "(\"x86_64\", \"amd64\", \"universal2\")"
-    })]);
+    pythonWheel(made, library, target, name, about, ["__init__.py", "_library.py", "py.typed", target.sharedFile], "");
     made.tryIt = ["PYTHONPATH={} python3 -c \"import ${name}; help(${name})\""];
     return made;
 }

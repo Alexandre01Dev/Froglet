@@ -68,6 +68,11 @@ pub fn read(path: &str) -> std::io::Result<String> { std::fs::read_to_string(pat
 // Structs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item { pub name: String, pub tags: Vec<String>, pub price: Option<f64>, pub size: Size }
+/// `on` is a word of Froglet.
+#[allow(non_camel_case_types)]
+pub enum Switch { on, off }
+pub fn flip(switch: Switch) -> Switch { match switch { Switch::on => Switch::off, Switch::off => Switch::on } }
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Size { #[default] Small, Large(u32) }
 pub struct Meters(pub f64);
