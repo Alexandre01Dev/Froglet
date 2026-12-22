@@ -189,7 +189,7 @@ print(max(3, 11), parse("ff", 16), jvm.property("app.mode", "dev"));
 
 `--java-release 8` writes class files of version 52, which call nothing newer, for a program and for a library. The tests check
 the version of every class file of both jars, list the methods of Java that the program's classes call, and compile a Java
-program against the library with `javac --release 8`. They run on a Java 25: no Java 8 has run these jars yet.
+program against the library with `javac --release 8`. They have run on Java 25 and 27, not on a Java 8 yet.
 
 ## Codes
 
