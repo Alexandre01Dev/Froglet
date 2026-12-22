@@ -4,7 +4,10 @@
 //   the class the file is named after    the module: its static methods and constants are functions and constants
 //   a record                             a record, copied; its methods are functions that take one first
 //   an enum                              an enum, the same
-//   any other class, an interface        a class: an instance holds the Java object, and extends the class it extends in Java
+//   any other class                      a class: an instance holds the Java object; it extends the class it extends in Java
+//   an interface                         an interface, and a class that is not offered, `ShapeObject`: it holds an object of
+//                                        Java that has the interface and is of no class the module declares
+//   an enum of a library with methods    a class, whose constants are functions: ChronoUnit.DAYS().between(a, b)
 //   numbers, boolean, String, char       Int, Float, Bool, String; a box is the same as what it holds
 //   arrays, List, Set, Map...            List, Set, Map, copied; a list or an array that the method changes is changed here
 //   Optional<T>, @Nullable T             T?
@@ -18,11 +21,12 @@
 import Foreign.JavaModel.{JavaClass, JavaForm, JavaMethod, JavaField, JavaParameter, JavaType, JavaKind, JavaVariable, simpleJavaName, javaPackageOf, javaClassType};
 import Foreign.JavaPath.{JavaPath, descriptorOf, outerJavaName};
 import Foreign.JavaReader.{JavaSource, JavaToken};
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignJava};
+import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, parameterText, symbolText, foreignJava};
 import Foreign.ForeignModuleText.{foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Diagnostics.FixTable.{splitOn};
+import Host.Chars.{codeUnitsOf, isLetterOrDigit};
 
 /// Classes of a library are followed from one to the next this far: a class the module names, one its members name, and one
 /// theirs do, the nearest ones first, up to a number that a program compiles quickly. Those of the project are all followed.
@@ -76,7 +80,8 @@ class JavaOffer {
     fun types(): List<ForeignType> {
         List<ForeignType> types = [];
         for (parameter in this.function.parameters) {
-            types.add(parameter.type);
+            // As the text of the module has it: a map whose keys are anything is Any there.
+            types.add(if (parameterText(parameter) == "Any") ForeignType(ForeignKind.Any, "", parameter.type.written) else parameter.type);
         }
         return types;
     }
@@ -472,7 +477,7 @@ class JavaPlanner {
 
     /// Java's own name, unless Froglet or another module of the program has a type of that name.
     fun freeName(name: String): String {
-        String simple = frogletName(simpleJavaName(name));
+        String simple = javaName(simpleJavaName(name));
         List<String> tries = [simple];
         if (isFrogletType(simple)) {
             tries = ["Java" + simple];
@@ -654,8 +659,7 @@ class JavaPlanner {
         return "";
     }
 
-    /// The class `made` extends or, `isInterface`, the nearest interfaces it has, itself or by a class it extends that the modules
-    /// do not declare.
+    /// The interfaces of the modules that `made` names, or that those it names and the modules lack are made from.
     fun gatherInterfaces(made: JavaClass, found: List<String>, depth: Int) {
         for (base in made.interfaces) {
             if (this.formOf(base.name) == "interface") {
@@ -756,14 +760,21 @@ class JavaPlanner {
     /// Whether what has the methods `own`, those of `settled` with the types they have there, can have those that are `asked`.
     fun fitsMethods(asked: Map<String, JavaInherited>, settled: Map<String, JavaInherited>, own: Map<String, JavaInherited>): Bool {
         for (key in asked) {
+            // Froglet takes all the methods of a name from one class or one interface: `accept(int)` of one and `accept(long)` of
+            // another cannot meet (FLET1425).
+            String known = groupOf(settled, asked[key].method.name);
+            if (known != "" && known != groupOf(asked, asked[key].method.name)) {
+                return false;
+            }
             JavaInherited? fixed = settled.get(key);
             JavaInherited? has = if (fixed == null) own.get(key) else fixed;
             if (has == null || typesKey(has) != typesKey(asked[key])) {
                 return false;
             }
-            JavaType gives = substituted(has.method.result, has.bound);
-            JavaType wanted = substituted(asked[key].method.result, asked[key].bound);
-            if (typeKey(gives) != typeKey(wanted) && !(fixed == null && this.formOf(wanted.name) != "" && this.isMadeFrom(gives.name, wanted.name, 0))) {
+            JavaType gives = firstBound(substituted(has.method.result, has.bound), has);
+            JavaType wanted = firstBound(substituted(asked[key].method.result, asked[key].bound), asked[key]);
+            // A class that no module declares is no obstacle: a method that gives one crosses nowhere.
+            if (typeKey(gives) != typeKey(wanted) && !(fixed == null && !isPlainJava(wanted.name) && this.isMadeFrom(gives.name, wanted.name, 0))) {
                 return false;
             }
         }
@@ -1049,7 +1060,7 @@ class JavaPlanner {
                 this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.shown()}`: ${this.trouble}", method.place);
                 return null;
             }
-            var name = if (parameter.name == "") letterName(k) else frogletName(parameter.name, k);
+            var name = if (parameter.name == "") letterName(k) else javaName(parameter.name, k);
             while (names.contains(name)) {
                 name = name + "_";
             }
@@ -1059,7 +1070,7 @@ class JavaPlanner {
             String code = crossing.code;
             if (method.isVarargs && k == method.parameters.length - 1 && crossing.type.kind == ForeignKind.List) {
                 // The only list that a default may write is one of anything.
-                Bool any = crossing.type.parts[0].kind == ForeignKind.Any;
+                Bool any = crossing.type.parts[0].kind == ForeignKind.Any && crossing.type.parts[0].name == "";
                 given.given = if (any) "[]" else "null";
                 given.type = if (any) crossing.type else foreignOption(crossing.type);
                 code = if (any) code else "*" + code;
@@ -1135,7 +1146,7 @@ class JavaPlanner {
         }
         for (offer in ordered) {
             Bool isMaker = offer.how == "n";
-            String plain = if (isMaker) offer.name else frogletName(offer.name);
+            String plain = if (isMaker) offer.name else javaName(offer.name);
             var name = plain;
             List<ForeignType> types = offer.types();
             JavaOffer? clash = if (offer.wanted == "") clashIn(named, name, offer) else null;
@@ -1261,7 +1272,9 @@ class JavaPlanner {
         for (offer in this.settleNames(offers, none, reserved)) {
             this.module.functions.add(offer.function);
             if (offer.home != "") {
-                this.belongsTo(offer.home, offer.function.name);
+                List<String> members = this.unit.members.get(offer.home) ?? List<String>();
+                members.add(offer.function.name);
+                this.unit.members[offer.home] = members;
             }
             if (this.staticsApart && offer.owner == this.main.name && offer.how != "v" && offer.function.variables.length == 0) {
                 this.shared.add(offer);
@@ -1272,14 +1285,6 @@ class JavaPlanner {
         for (name in this.order) {
             this.planInOrder(name, done);
         }
-    }
-
-    /// Notes that the function or the constant `name` of the module is a member of the class `home`.
-    fun belongsTo(home: String, name: String) {
-        if (!this.unit.members.containsKey(home)) {
-            this.unit.members[home] = List<String>();
-        }
-        this.unit.members[home].add(name);
     }
 
     fun hasStatics(made: JavaClass): Bool {
@@ -1308,7 +1313,7 @@ class JavaPlanner {
             if (!field.isStatic || !field.isPublic) {
                 continue;
             }
-            if (field.literal != "" && frogletName(field.name) == field.name) {
+            if (field.literal != "" && javaName(field.name) == field.name) {
                 ForeignConstant constant = ForeignConstant(field.name, field.constantType, field.literal, field.place);
                 constant.doc = field.doc;
                 constants.add(constant);
@@ -1374,7 +1379,7 @@ class JavaPlanner {
             if (offer == null) {
                 continue;
             }
-            List<ForeignParameter> all = [ForeignParameter(frogletName(small), ForeignType(kind, this.names[made.name], shown))];
+            List<ForeignParameter> all = [ForeignParameter(javaName(small), ForeignType(kind, this.names[made.name], shown))];
             for (parameter in offer.function.parameters) {
                 if (parameter.name == all[0].name) {
                     all[0].name = all[0].name + "_";
@@ -1399,7 +1404,6 @@ class JavaPlanner {
         for (constant in this.gatherStatics(made, statics)) {
             constant.name = "${small}_${constant.name}";
             this.module.constants.add(constant);
-            this.belongsTo(made.name, constant.name);
         }
         for (offer in statics) {
             if (!except.contains(offer.member)) {
@@ -1418,7 +1422,7 @@ class JavaPlanner {
         for (k in 0..made.components.length) {
             JavaField component = made.components[k];
             JavaCrossing crossing = this.crossJava(component.type, made.variables, false) as JavaCrossing;
-            ForeignField field = ForeignField(frogletName(component.name, k), crossing.type, component.place);
+            ForeignField field = ForeignField(javaName(component.name, k), crossing.type, component.place);
             field.doc = component.doc;
             record.fields.add(field);
             except.add(component.name);
@@ -1439,7 +1443,7 @@ class JavaPlanner {
         enumeration.jvm = made.name;
         enumeration.doc = made.doc;
         for (constant in made.constants) {
-            ForeignVariant variant = ForeignVariant(frogletName(constant.name), constant.name, constant.place);
+            ForeignVariant variant = ForeignVariant(javaName(constant.name), constant.name, constant.place);
             variant.doc = constant.doc;
             enumeration.variants.add(variant);
         }
@@ -1463,7 +1467,7 @@ class JavaPlanner {
         view.doc = "The same object, as the `${simpleJavaName(base)}` it is.";
         if (this.formOf(made.name) == "enum") {
             String shown = made.simpleName();
-            view.parameters.add(ForeignParameter(frogletName(shown.substring(0, 1).toLower() + shown.substring(1)), ForeignType(ForeignKind.Enum, this.names[made.name], shown)));
+            view.parameters.add(ForeignParameter(javaName(shown.substring(0, 1).toLower() + shown.substring(1)), ForeignType(ForeignKind.Enum, this.names[made.name], shown)));
         }
         view.jvm = "static java/util/Objects requireNonNull (Ljava/lang/Object;)Ljava/lang/Object;";
         return JavaOffer(view, view.name, "s", "java/util/Objects", "requireNonNull", "(Ljava/lang/Object;)Ljava/lang/Object;", this.receiverCode(made.name), "H${this.declaredRow(base)};", "${made.simpleName()} as ${word}");
@@ -1502,7 +1506,9 @@ class JavaPlanner {
         }
 
         List<JavaOffer> none = [];
-        List<String> taken = ["held", "foreign"];
+        // What the text of a class has of its own.
+        List<String> hooks = ["toString", "equals", "hashCode", "dispose", "held", "foreign"];
+        List<String> taken = hooks[0:];
         List<JavaOffer> makers = [];
         for (method in made.methods) {
             if (method.name != "<init>" || method.isSynthetic || made.isAbstract || isInterface || !method.isPublic) {
@@ -1578,7 +1584,7 @@ class JavaPlanner {
             settled.add(offer);
             taken.add(offer.function.name);
         }
-        List<JavaOffer> added = this.settleNames(offers, settled, ["toString", "equals", "hashCode", "dispose", "held", "foreign"]);
+        List<JavaOffer> added = this.settleNames(offers, settled, hooks);
         Map<String, String> names = {};
         for (key in inherited) {
             names[key] = inherited[key];
@@ -1836,6 +1842,17 @@ fun isObjectMethod(method: JavaMethod): Bool {
     };
 }
 
+/// A name of Java in Froglet, whose own are letters, digits and `_`: a class file may have `$` and `-` in them, and Kotlin calls
+/// `$this$lines` what its function `lines` is called on.
+fun javaName(name: String, position: Int = 0): String {
+    for (code in codeUnitsOf(name)) {
+        if (!isLetterOrDigit(code) && code != 95) {
+            return if (name.startsWith("\$this")) "receiver" else frogletName(symbolText(name), position);
+        }
+    }
+    return frogletName(name, position);
+}
+
 /// The classes that Java itself makes the others from.
 fun isRootJava(name: String): Bool {
     return name == "java/lang/Object" || name == "java/lang/Record" || name == "java/lang/Enum";
@@ -1848,6 +1865,34 @@ fun methodKey(found: JavaInherited): String {
         given.add(descriptorOf(substituted(parameter.type, found.bound), found.owner.variables));
     }
     return "${found.method.name}(${given.join("")})";
+}
+
+/// What tells apart the methods of `methods` that have the name `name`, and when they are several, who declares them; "" for none.
+fun groupOf(methods: Map<String, JavaInherited>, name: String): String {
+    List<String> keys = [];
+    List<String> owners = [];
+    for (key in methods) {
+        if (methods[key].method.name == name) {
+            keys.add(key);
+            if (!owners.contains(methods[key].owner.name)) {
+                owners.add(methods[key].owner.name);
+            }
+        }
+    }
+    keys.sort();
+    return keys.join(" ") + (if (owners.length < 2) "" else " of ${owners.join(" ")}");
+}
+
+/// A type parameter of `of` or of its class as the class that it can only be: `T extends Shape` is a Shape.
+fun firstBound(type: JavaType, of: JavaInherited): JavaType {
+    for (variables in [of.method.variables, of.owner.variables]) {
+        for (variable in variables) {
+            if (type.kind == JavaKind.Variable && variable.name == type.name && variable.bounds.length > 0) {
+                return variable.bounds[0];
+            }
+        }
+    }
+    return type;
 }
 
 /// The types a method takes, those of its class's type parameters as Object: what Froglet has of them.
@@ -1870,9 +1915,9 @@ fun typeKey(type: JavaType): String {
     for (part in type.parts) {
         parts.add(typeKey(part));
     }
-    // A Collection and a List are one type here.
-    String kind = collectionCode(type.name, false);
-    return "${if (kind == "") type.name else kind.substring(0, 1)}<${parts.join(", ")}>";
+    // A Collection and a List are one type here, and a CharSequence is a text.
+    String kind = if (type.name == "java/lang/CharSequence") "java/lang/String" else collectionCode(type.name, false);
+    return "${if (kind == "") type.name else if (kind.startsWith("java")) kind else kind.substring(0, 1)}<${parts.join(", ")}>";
 }
 
 fun implementsJava(made: JavaClass, name: String): Bool {
@@ -2159,7 +2204,8 @@ fun planJava(path: JavaPath, main: JavaClass, roots: List<String>, name: String,
         declared.add(main.name);
     }
     for (root in roots) {
-        if (!declared.contains(root)) {
+        JavaClass? made = path.findJavaClass(root);
+        if (made != null && !declared.contains(root) && !isPlainJava(root) && !planner.isOnlyStatic(made) && !planner.isThrowable(made)) {
             declared.add(root);
         }
     }

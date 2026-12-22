@@ -1,0 +1,5 @@
+import java "java.lang.Maths" as math;
+import java "StringBuilder";
+import Empty.{nothing};
+
+print(math.max(1, 2));

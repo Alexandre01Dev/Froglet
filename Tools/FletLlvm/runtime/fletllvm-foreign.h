@@ -37,6 +37,8 @@ bool flet_failed(const FletCall *call);
 /* The program's Error: a code and a message, copied. */
 void flet_fail(FletCall *call, const char *code, const char *message);
 void flet_fail_count(FletCall *call, size_t count, const char *type);
+/* Where the failure of the call comes from on the other side: a line shown after the Error when nothing catches it. */
+void flet_say_where(FletCall *call, const char *where);
 /* Memory of the call: zeros, freed when it ends. */
 void *flet_room(FletCall *call, size_t size);
 

@@ -309,8 +309,9 @@ final class Host {
         Thread.currentThread().setContextClassLoader(Host.class.getClassLoader());
     }
 
+    /** The class, not initialized: its first use does it, and a program may only ask whether an object is of it. */
     static Class<?> find(String name) throws ClassNotFoundException {
-        return Class.forName(name.replace('/', '.'), true, Host.class.getClassLoader());
+        return Class.forName(name.replace('/', '.'), false, Host.class.getClassLoader());
     }
 
     // ── Errors ──
@@ -323,10 +324,10 @@ final class Host {
         return thrown instanceof FrogletError ? ((FrogletError) thrown).number : 0;
     }
 
-    /** The code and the message of the Error that `thrown` becomes. */
+    /** The code and the message of the Error that `thrown` becomes, and where in Java it was thrown, or null. */
     static String[] failure(Throwable thrown) {
         if (thrown instanceof FrogletError)
-            return new String[] { ((FrogletError) thrown).code, thrown.getMessage() };
+            return new String[] { ((FrogletError) thrown).code, thrown.getMessage(), null };
         Class<?> type = thrown.getClass();
         while (type.getSimpleName().isEmpty())
             type = type.getSuperclass();
@@ -338,7 +339,27 @@ final class Host {
         } catch (Throwable another) {
             message = type.getName();
         }
-        return new String[] { type.getSimpleName(), message == null ? type.getName() : message };
+        return new String[] { type.getSimpleName(), message == null ? type.getName() : message, place(thrown.getStackTrace()) };
+    }
+
+    /** Whether the class is of the project or of its libraries. */
+    private static boolean isOwn(String name) {
+        ClassLoader own = Host.class.getClassLoader();
+        try {
+            return !name.startsWith("dev.froglet.host.") && Class.forName(name, false, own).getClassLoader() == own;
+        } catch (ClassNotFoundException | LinkageError elsewhere) {
+            return false;
+        }
+    }
+
+    /** The first line of the project's Java, or of its libraries, on the way to where it was thrown; else the JDK's own. */
+    private static String place(StackTraceElement[] trace) {
+        StackTraceElement at = trace.length == 0 ? null : trace[0];
+        for (int k = trace.length - 1; k >= 0; k--)
+            if (isOwn(trace[k].getClassName()))
+                at = trace[k];
+        return at == null ? null : "at " + at.getClassName() + "." + at.getMethodName() + (at.getFileName() == null ? "" :
+            " (" + at.getFileName() + (at.getLineNumber() > 0 ? ":" + at.getLineNumber() : "") + ")");
     }
 
     // ── Values ──

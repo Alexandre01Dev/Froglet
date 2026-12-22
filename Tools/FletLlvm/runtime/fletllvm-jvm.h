@@ -806,13 +806,19 @@ static bool flet_java_thrown(FletCall *call, FletJavaEnv env) {
         void *said = JNI(CallStaticObjectMethodA, flet_java.host, flet_java.methods[FLET_JAVA_HOST_FAILURE], &thrown);
         void *first = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 0);
         void *second = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 1);
+        void *third = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 2);
         char *code = first == NULL ? NULL : flet_java_read_text(env, first, NULL);
         char *message = second == NULL ? NULL : flet_java_read_text(env, second, NULL);
+        char *where = third == NULL ? NULL : flet_java_read_text(env, third, NULL);
         flet_fail(call, code == NULL ? "Throwable" : code, message == NULL ? "" : message);
+        if (where != NULL)
+            flet_say_where(call, where);
         free(code);
         free(message);
+        free(where);
         JNI(DeleteLocalRef, first);
         JNI(DeleteLocalRef, second);
+        JNI(DeleteLocalRef, third);
         JNI(DeleteLocalRef, said);
     }
     JNI(ExceptionClear);

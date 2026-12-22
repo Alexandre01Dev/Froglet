@@ -1,0 +1,6 @@
+// Classes of two Java libraries, one of which gives objects of the other, and a Java file of the project that uses one.
+import java "com.acme.words.Words" as words;
+import java "com.acme.text.Text";
+import Shout.{loud};
+
+print("${words.all()} ${Text("pond").twice()} ${loud(words.all()[0])}");

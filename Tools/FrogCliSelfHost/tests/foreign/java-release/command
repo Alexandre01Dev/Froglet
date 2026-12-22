@@ -1,0 +1,5 @@
+run main.flet --java-release 8
+run run-newer.flet
+run run-newer.flet --java-release 8
+check http.flet
+check http.flet --java-release 8

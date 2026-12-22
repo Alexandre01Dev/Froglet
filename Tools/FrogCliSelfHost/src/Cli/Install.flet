@@ -643,12 +643,19 @@ export fun runList(root: String): Int {
     }
     FletPackageMetadata own = manifest.package;
     print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
-    if (own.dependencies.length == 0) {
+    if (own.dependencies.length == 0 && own.maven.length == 0) {
         print("  (no dependencies)");
         return 0;
     }
     FileText? file = readAllText(FletDependencyLock.lockPath(project.directory));
     FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
+    for (asked in own.maven) {
+        FletLockedJar? pinned = if (lock == null) null else lock.jar(asked.name);
+        print("  maven:${asked.name} ${asked.range}${if (pinned == null || pinned.version != asked.range) " (not in ${FletDependencyLock.fileName}: run frog install)" else ""}");
+    }
+    if (own.dependencies.length == 0) {
+        return 0;
+    }
     if (lock == null || !lock.matchesManifest(own)) {
         for (dependency in own.dependencies) {
             print("  ${dependency.name} ${dependency.requirement()}");

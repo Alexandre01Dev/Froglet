@@ -1,0 +1,2 @@
+build main.flet -o load
+$ JAVA_TOOL_OPTIONS=-Xmx64m ./load 2>&1 | grep -v JAVA_TOOL_OPTIONS

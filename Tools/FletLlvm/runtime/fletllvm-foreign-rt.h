@@ -80,6 +80,22 @@ void flet_fail(FletCall *call, const char *code, const char *message) {
     froglet_release(&parts[1]);
 }
 
+/* The last failure that said where it came from. An Error that ends the program is told to be that one by its message. */
+static FROGLET_RT_TLS char flet_where[1024];
+static FROGLET_RT_TLS char flet_where_message[256];
+
+void flet_say_where(FletCall *call, const char *where) {
+    const FrogletStatus *status = FLET_STATUS(call);
+    snprintf(flet_where, sizeof flet_where, "%s", where);
+    snprintf(flet_where_message, sizeof flet_where_message, "%s", status->message != NULL ? status->message : "");
+}
+
+static void flet_show_where(const FrogletStatus *status) {
+    const char *message = status->message != NULL ? status->message : "";
+    if (flet_where[0] != '\0' && strncmp(message, flet_where_message, sizeof flet_where_message - 1) == 0)
+        fprintf(stderr, "  %s\n", flet_where);
+}
+
 void flet_fail_count(FletCall *call, size_t count, const char *type) {
     flet_fail_saying(call, "FLET2005", " was given a list of %lld elements, more than its count, a '%s', can hold.", (long long)count, type);
 }
