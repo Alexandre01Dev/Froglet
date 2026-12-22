@@ -411,6 +411,43 @@ static bool fletllvm_lib_do(FletLibErrand run, void *with) {
 
 /* ── The runtime's life ── */
 
+/* What froglet_lib_leave does at the end of a call, but that it does not look for cycles each time when that is long. To find
+ * those a call left, the collector walks all that the cells it was told of reach: a method of an object that holds a million
+ * others would cost what a million do. A walk that found next to nothing is made up for by the calls that follow,
+ * FLET_LIB_WALK cells each, before there is another; a buffer that fills up is collected all the same
+ * (froglet_cycle_candidate). */
+#define FLET_LIB_WALK 16u
+static uint64_t fletllvm_lib_owed;
+
+static void fletllvm_lib_ends(void) {
+    const FrogletWorld *world = fletllvm_lib.world;
+    if (froglet_cycle_root_count == 0) {
+        froglet_lib_leave();
+        return;
+    }
+    if (fletllvm_lib_owed > FLET_LIB_WALK) {
+        fletllvm_lib_owed -= FLET_LIB_WALK;
+        froglet_cycle_root_count = 0;
+        froglet_lib_leave();
+        froglet_cycle_root_count = world->roots.count;
+        return;
+    }
+    uint64_t collections = world->collections, freed = world->cycle_cells_freed, walked = 0;
+    /* The collector counts the cells that can be on a cycle: what else a list or a map holds is walked too. */
+    for (size_t k = 0; k < world->roots.count; k++) {
+        FrogletNode root = world->roots.items[k];
+        if (root.type == FROGLET_LIST)
+            walked += (uint64_t)((const FrogletList *)root.cell)->count;
+        else if (root.type == FROGLET_MAP || root.type == FROGLET_SET)
+            walked += (uint64_t)((const FrogletMap *)root.cell)->count;
+    }
+    froglet_lib_leave();
+    if (world->collections != collections) {
+        walked += world->gc_last_walked;
+        fletllvm_lib_owed = (world->cycle_cells_freed - freed) * 4u < walked ? walked : 0;
+    }
+}
+
 /* The caught-error stack of the call that just ended: a failed call can leave entries a catch would have popped. */
 static void fletllvm_lib_reset_caught(int32_t count) {
     for (int32_t i = count; i < fletllvm_caught_count; i++)
@@ -550,6 +587,7 @@ static int32_t fletllvm_lib_start(FletLibView *view, const FrogletWorldConfig *c
     }
     fletllvm_lib_reset_caught(0);
     froglet_lib_leave();
+    fletllvm_lib_owed = 0;
     return FROGLET_LIB_OK;
 }
 
@@ -860,11 +898,14 @@ static void fletllvm_lib_run(void *with) {
 #endif
     fletllvm_lib_sweep();
     call->outcome = call->body(view, fletllvm_lib.module, call->with);
+    /* A call from inside this one, by a function of the caller, may have left its error. */
+    if (call->outcome == FROGLET_LIB_OK)
+        froglet_lib_clear(&view->base);
     fletllvm_lib_reset_caught(caught);
     /* Inside another call, whose errors and cycles are in use. */
     if (--fletllvm_lib.running == 0) {
         fletllvm_lib_sweep();
-        froglet_lib_leave();
+        fletllvm_lib_ends();
         if (fletllvm_lib.ending)
             fletllvm_lib_stop();
     }
@@ -919,7 +960,15 @@ int32_t fletllvm_lib_text_out(void *runtime, const FrogletValue *value, FletLlvm
 }
 
 FrogletValue fletllvm_lib_scalar_in_i64(int64_t value) { return froglet_from_i64(value); }
-FrogletValue fletllvm_lib_scalar_in_u64(uint64_t value) { return froglet_from_i64((int64_t)value); }
+int32_t fletllvm_lib_unsigned_in(void *runtime, uint64_t value, FrogletValue *out, const char *about) {
+    if (value <= INT64_MAX) {
+        *out = froglet_from_i64((int64_t)value);
+        return FROGLET_LIB_OK;
+    }
+    char told[512];
+    snprintf(told, sizeof told, "%s is above 9223372036854775807, the greatest number that Froglet holds.", about);
+    return froglet_lib_misuse((FrogletLibRuntime *)runtime, told);
+}
 FrogletValue fletllvm_lib_scalar_in_f64(double value) { return froglet_from_f64(value); }
 FrogletValue fletllvm_lib_scalar_in_bool(bool value) { return froglet_from_bool(value); }
 
@@ -954,7 +1003,12 @@ int32_t fletllvm_lib_scalar_out(void *runtime, const FrogletValue *value, int32_
     int64_t whole = froglet_as_i64(*value);
     switch (kind) {
     case FLETLLVM_LIB_I64: if (result != NULL) *(int64_t *)result = whole; return FROGLET_LIB_OK;
-    case FLETLLVM_LIB_U64: if (result != NULL) *(uint64_t *)result = (uint64_t)whole; return FROGLET_LIB_OK;
+    case FLETLLVM_LIB_U64:
+        if (whole < 0)
+            return froglet_lib_fail_text(state, FROGLET_KIND_MISMATCH, "The function's result is below 0, which no UInt64 is.");
+        if (result != NULL)
+            *(uint64_t *)result = (uint64_t)whole;
+        return FROGLET_LIB_OK;
     default: break;
     }
 #define FLETLLVM_LIB_NARROW(KIND, SUFFIX, TYPE) \
@@ -1040,6 +1094,17 @@ int32_t fletllvm_lib_handle_in(void *runtime, uint32_t magic, void *handle, cons
     return froglet_lib_misuse(state, refusal);
 }
 
+void fletllvm_lib_handle_back(uint32_t magic, const void *handle, FrogletValue *value) {
+    uint32_t place, uses;
+    const FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    if (slot == NULL || !froglet_is_reference(*value) || (value->auxiliary & FROGLET_AUX_FRAME) ||
+            slot->value.kind != value->kind || slot->value.payload.reference != value->payload.reference)
+        return;
+    /* The slot holds it, so this was not the last hold: no cycle can be left by it, and nobody is asked to look for one. */
+    --*froglet_references_of(*value);
+    *value = froglet_null();
+}
+
 /* The handle type of the class of `value`, or of the nearest class above it that `type` accepts; else that of `type`. */
 static uint32_t fletllvm_lib_type_of(FletLlvmModule *mod, const FletLlvmLibType *type, FrogletValue value) {
     const FletLlvmClassDesc *klass = value.kind == FROGLET_OBJECT && type->accepted_count > 1
@@ -1089,7 +1154,7 @@ static void fletllvm_lib_sweep_now(void *with) {
         froglet_world_enter(fletllvm_lib.world);
     fletllvm_lib_sweep();
     if (fletllvm_lib.module != NULL)
-        froglet_lib_leave();
+        fletllvm_lib_ends();
 }
 
 void fletllvm_lib_handle_release(uint32_t magic, void *handle) {
@@ -1440,6 +1505,8 @@ static FrogletValue fletllvm_lib_read_number(FletLibBytes *from, const FletLlvmL
     if (type->scalar >= FLETLLVM_LIB_I8 && type->scalar <= FLETLLVM_LIB_U32 && (whole > most[type->scalar] ||
             whole < (type->scalar <= FLETLLVM_LIB_I32 ? least[type->scalar] : 0)))
         from->wrong = "a number is outside its type";
+    if (type->scalar == FLETLLVM_LIB_U64 && whole < 0)
+        from->wrong = "a UInt64 is above the greatest number that Froglet holds";
     return froglet_from_i64(whole);
 }
 

@@ -51,7 +51,7 @@ class PythonWriter {
         }
         if (isWhole(type)) {
             List<String> range = rangeOf(type);
-            return if (type.name == "Int" || type.name == "Int64" || way == "read") (if (type.name == "UInt64") "_l.read_unsigned" else "_l.${way}_whole") else "_l.write_within(${range[0]}, ${range[1]})";
+            return if (type.name == "Int" || type.name == "Int64" || way == "read") "_l.${way}_whole" else "_l.write_within(${range[0]}, ${range[1]})";
         }
         if (isReal(type)) { return "_l.${way}_real"; }
         if (type.name == "Bool") { return "_l.${way}_truth"; }

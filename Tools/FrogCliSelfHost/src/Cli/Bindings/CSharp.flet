@@ -72,7 +72,8 @@ class CSharpWriter {
         };
     }
 
-    /// The type as C# writes it. `place`: "given" to a function, "made" by one, or "held" by a record.
+    /// The type as C# writes it. `place`: "given" to a function, "made" by one, or "held" by a record. What a dictionary holds
+    /// is always of the type a function makes: C# lets no other in its place.
     fun typeName(type: LibType, place: String): String {
         if (type.name == "fun") {
             List<String> parts = [];
@@ -84,7 +85,7 @@ class CSharpWriter {
         String core = if (isWhole(type) || isReal(type) || type.name == "Bool") this.numberName(type) else if (type.name == "String") "string" else
             if (type.isBytes()) "byte[]" else if (type.name == "List") "${if (place == "given") "IEnumerable" else if (place == "made") "List" else "IReadOnlyList"}<${this.typeName(type.parts[0], place)}>" else
             if (type.name == "Set") "${if (place == "given") "IEnumerable" else if (place == "made") "HashSet" else "IReadOnlySet"}<${this.typeName(type.parts[0], place)}>" else
-            if (type.name == "Map") "${if (place == "made") "Dictionary" else "IReadOnlyDictionary"}<${this.typeName(type.parts[0], place)}, ${this.typeName(type.parts[1], place)}>" else this.className(type.name);
+            if (type.name == "Map") "${if (place == "made") "Dictionary" else "IReadOnlyDictionary"}<${this.typeName(type.parts[0], "made")}, ${this.typeName(type.parts[1], "made")}>" else this.className(type.name);
         return core + (if (type.isNullable) "?" else "");
     }
 
@@ -314,6 +315,7 @@ class CSharpWriter {
                 given.add("${own}Utf8");
                 given.add("(nuint)${own}Utf8.Length");
             } else if (p.cross == "bytes") {
+                if (!p.type.isNullable && !this.isValue(p.type)) { this.out.add("${indent}ArgumentNullException.ThrowIfNull(${name});"); }
                 this.out.add("${indent}var ${own}Bytes = Writer.Bytes(${name}, static (writer, value) => ${this.writingOf(p.type, "writer", "value", 1)}, out var ${own}Held);");
                 given.add("${own}Bytes");
                 given.add("(nuint)${own}Bytes.Length");

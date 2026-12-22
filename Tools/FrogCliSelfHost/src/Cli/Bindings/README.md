@@ -84,7 +84,7 @@ things.
 | Type | Bytes |
 |---|---|
 | `Bool` | one, 0 or 1 |
-| `Int` and every whole number | eight, signed; a `UInt64` above the greatest Int is the Int of the same bits |
+| `Int` and every whole number | eight, signed; a `UInt64` too, which Froglet holds none of above the greatest Int |
 | `Float`, `Float32` | eight, a `double` |
 | `String` | the count of its UTF-8 bytes in eight, then they |
 | `T?` | one byte, 0 for null; 1, then the value |

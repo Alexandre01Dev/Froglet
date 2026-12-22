@@ -407,7 +407,6 @@ export fun scalarKindOf(cType: String): String {
 export fun boxingOf(cType: String): String {
     if (cType == "bool") { return "fletllvm_lib_scalar_in_bool"; }
     if (cType == "double" || cType == "float") { return "fletllvm_lib_scalar_in_f64"; }
-    if (cType == "uint64_t") { return "fletllvm_lib_scalar_in_u64"; }
     return "fletllvm_lib_scalar_in_i64";
 }
 
