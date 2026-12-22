@@ -1,72 +1,25 @@
-import { scene } from './marche.js?v=44'
-import { tadpole, ENUMS } from './tadpole.js?v=44'
-import { danse } from './danse.js?v=44'
-import { coffre } from './coffre.js?v=44'
-import { cirque } from './cirque.js?v=44'
-import { lien, mot as mot_ } from './lien.js?v=44'
-import { filet } from './filet.js?v=44'
-import { DE } from './langues-du-de.js?v=44'
-import { REFLEXES } from './reflexes.js?v=44'
-import { robot } from './robot.js?v=44'
-import { terminal } from './terminal.js?v=44'
-import { magie } from './magie.js?v=44'
-import { rayon } from './rayon.js?v=44'
-import { SORTIES, LIVRES } from './sorties.js?v=44'
-import { etapes } from './etapes.js?v=44'
-import { INTEROP, ROUE_FLET } from './interop.js?v=44'
-import { menu } from './menu.js?v=44'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=44'
-import { ressort } from './ressort.js?v=44'
-import { ligneDeau } from './ligne.js?v=44'
+import { scene } from './marche.js?v=46'
+import { tadpole, ENUMS } from './tadpole.js?v=46'
+import { danse } from './danse.js?v=46'
+import { coffre } from './coffre.js?v=46'
+import { cirque } from './cirque.js?v=46'
+import { lien, mot as mot_ } from './lien.js?v=46'
+import { filet } from './filet.js?v=46'
+import { DE } from './langues-du-de.js?v=46'
+import { REFLEXES } from './reflexes.js?v=46'
+import { robot } from './robot.js?v=46'
+import { terminal } from './terminal.js?v=46'
+import { magie } from './magie.js?v=46'
+import { rayon } from './rayon.js?v=46'
+import { SORTIES, LIVRES } from './sorties.js?v=46'
+import { etapes } from './etapes.js?v=46'
+import { INTEROP, ROUE_FLET } from './interop.js?v=46'
+import { ech, teinte, volet } from './code.js?v=46'
+import { menu } from './menu.js?v=46'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=46'
+import { ressort } from './ressort.js?v=46'
+import { ligneDeau } from './ligne.js?v=46'
 const $ = i => document.getElementById(i)
-const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-// ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
-const L = {
-  froglet: ['state derived effect fun var const return for in if else while match import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
-  rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 f64 str Count Result Self'],
-  python: ['def return import from for in if else try except raise class as with None True False', 'str int float list dict'],
-  c: ['return struct typedef const if else for while auto using namespace', 'Vec2 double int void char float wheel_runtime std'],
-  java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int Wheel'],
-  cs: ['public static record class return new var', 'List Count int string double Wheel'],
-  js: ['import from export const let function return if else for of in new class async await', 'number string'], go: ['package import func return var const for if else range', 'float64 string int error'], swift: ['import func return let var if else for in struct class try', 'Double String Int'],
-  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep match', 'NUMBER WORD EOF Int String module'],
-}
-const ens = {}; for (const k in L) ens[k] = L[k].map(s => new Set(s.split(' ')))
-function teinte(txt, l) {
-  const [kw, ty] = ens[l], com = l === 'python' ? '#.*' : l === 'loot' ? '\\u0000' : '\\/\\*[\\s\\S]*?\\*\\/|\\/\\/.*'
-  const re = new RegExp(`(${com})|("""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])')|(<\\/?[a-z][\\w-]*|\\/>)|(\\b\\d+(?:\\.\\d+)?\\b%?)|([A-Za-z_@]\\w*)|([{}()\\[\\];,.:])|([^\\sA-Za-z_\\d"'])`, 'g')
-  const b = (c, s) => `<span class="${c}">${ech(s)}</span>`
-  return txt.replace(/[\s\S]+/, t => {
-    let o = '', i = 0, m
-    while ((m = re.exec(t))) {
-      o += ech(t.slice(i, m.index)); i = re.lastIndex; const s = m[0]
-      if (m[1]) o += b('co', s)
-      else if (m[2]) o += l === 'froglet' && /\$\{/.test(s) ? s.split(/(\$\{[^}]*\})/).map(p => p.startsWith('${') ? b('op', '${') + teinte(p.slice(2, -1), l) + b('op', '}') : p ? b('st', p) : '').join('') : l === 'fgram' && s.startsWith('"""') ? b('st', s) : b('st', s)
-      else if (m[3]) o += l === 'froglet' ? b('tg', s) : s.length > 1 && s[0] === '<' ? b('op', '<') + teinte(s.slice(1), l) : b('op', s)
-      else if (m[4]) o += b('nu2', s)
-      else if (m[5]) o += kw.has(s) ? b('kw', s) : ty.has(s) ? b('ty', s) : t[i] === '(' ? b('fn', s) : t[i] === '=' && t[i + 1] !== '=' && /<[a-z][^>]*$/.test(t.slice(0, m.index)) ? b('at', s) : t[m.index - 1] === '.' ? b('pr', s) : ech(s)
-      else o += b(m[6] ? 'pu' : 'op', s)
-    }
-    return o + ech(t.slice(i))
-  })
-}
-// ---------- un volet de Ribbit : numeros, couleurs, et le texte qu'on modifie
-function volet(el, texte, { langue = el.dataset.langue, change, apres = h => h } = {}) {
-  el.innerHTML = '<div class="num" aria-hidden="true"></div><div class="defile"><div style="position:relative;width:max-content;min-width:100%"><pre><code></code></pre></div></div>'
-  const code = el.querySelector('code'), num = el.querySelector('.num'), pre = code.parentNode.parentNode; let zone
-  const peins = t => { code.innerHTML = apres(teinte(t, langue)) + (t.endsWith('\n') ? ' ' : ''); num.textContent = t.split('\n').map((_, i) => i + 1).join('\n') }
-  if (el.hasAttribute('data-modifiable')) {
-    zone = document.createElement('textarea'); zone.spellcheck = false; zone.autocapitalize = 'off'; zone.setAttribute('aria-label', 'Code modifiable'); pre.append(zone)
-    zone.oninput = () => { peins(zone.value); change?.(zone.value) }
-    zone.onkeydown = e => {                                                    // haut et bas changent le nombre sous le curseur
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-      const v = zone.value, p = zone.selectionStart, a = v.slice(0, p).match(/\d*$/)[0].length, z = v.slice(p).match(/^\d*/)[0].length; if (!a && !z) return
-      e.preventDefault(); const n = Math.max(0, +v.slice(p - a, p + z) + (e.key === 'ArrowUp' ? 1 : -1)); zone.value = v.slice(0, p - a) + n + v.slice(p + z); zone.selectionStart = zone.selectionEnd = p - a + String(n).length; zone.oninput()
-    }
-  }
-  const mets = t => { if (zone) zone.value = t; peins(t) }; mets(texte)
-  return { mets, zone, get texte() { return zone ? zone.value : code.textContent } }
-}
 // ---------- la roue
 const ECRAN = `include std.dom;
 import roue.{corners}
