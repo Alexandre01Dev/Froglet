@@ -1,6 +1,6 @@
 // The Python packages of a project, in its virtual environment: whether the environment holds what frog.lock pins. Read from the
 // folders that pip writes, without starting Python: a check and the editor ask it too.
-import Foreign.PythonHome.{findPython, PythonHome};
+import Foreign.PythonHome.{PythonHome};
 import Foreign.ForeignModel.{foreignPython};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
 import Host.Files.{listDir};
@@ -44,9 +44,8 @@ export fun hasPackage(packages: List<String>, package: FletLockedForeign): Bool 
     return false;
 }
 
-/// The first of the packages asked for that is pinned and that the Python of the project in `folder` does not have, or null.
-export fun missingPackage(folder: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
-    PythonHome? home = if (asked.length == 0) null else findPython(folder);
+/// The first of the packages asked for that is pinned and that `home`, the Python of the project, does not have; null when it has all.
+export fun missingPackage(home: PythonHome?, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
     if (asked.length == 0) {
         return null;
     }

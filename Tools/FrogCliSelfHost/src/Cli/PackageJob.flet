@@ -28,6 +28,8 @@ export class PackageJob {
     var hint: String? = null;
     /// What to know once about a package that is added.
     var notes: List<String> = [];
+    /// The packages that were not here before: `rust:regex 1.13.2`.
+    var placed: List<String> = [];
 
     init(language: String, project: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>) {
         this.language = language;

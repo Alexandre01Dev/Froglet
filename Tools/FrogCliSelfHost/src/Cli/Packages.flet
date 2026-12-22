@@ -70,7 +70,12 @@ fun useOf(language: String, name: String): String {
         String crate = name.replace("-", "_");
         return "import rust \"${name}\" as ${crate}, or `use ${crate}::...;` in a .rs file of the project.";
     }
-    return "import ${language} \"${name}\"";
+    if (language == foreignPython) {
+        String module = name.toLower().replace("-", "_").replace(".", "_");
+        return "import python \"${module}\" as ${module}, or `import ${module}` in a .py file of the project.";
+    }
+    return if (language == foreignJava) "import java \"<a class of it, with its package>\", or `import` it in a .java file of the project."
+        else "`using` a namespace of it in a .cs file of the project, or import csharp \"<a type of it, with its namespace>\".";
 }
 
 /// The project a command changes: its folder, its manifest and the manifest's text.
@@ -422,6 +427,17 @@ export fun runUpdate(args: CliArguments): Int {
         return 1;
     }
     InstallOutcome outcome = change.outcome as InstallOutcome;
+    // A version that was written alone is the new one.
+    var isWritten = false;
+    for (dependency in (change.manifest as FletProjectManifest).package.foreign) {
+        if (foreign.open.contains(dependency.key())) {
+            change.project.edit.setDependency(dependency.written, dependency.range, dependency.features);
+            isWritten = true;
+        }
+    }
+    if (isWritten && !change.save()) {
+        return 1;
+    }
     List<String> none = [];
     print(if (outcome.changes.length == 0) "Everything is the newest that project.pad allows." else "Updated");
     printChanges(outcome, none);

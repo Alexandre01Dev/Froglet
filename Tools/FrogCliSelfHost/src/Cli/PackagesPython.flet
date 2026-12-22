@@ -13,7 +13,7 @@ import Cli.Json.{JsonValue, parseJson, parseJsonMember};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion, isSameForeign, plainForeignName};
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits, asciiLetters};
 import Foreign.ForeignModel.{foreignPython};
-import Foreign.PythonHome.{findPython, PythonHome};
+import Foreign.PythonHome.{findPython, environmentIn, PythonHome};
 import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
 import Host.FileSystem.{combine, fileExists, getFileName};
@@ -88,7 +88,8 @@ export fun installPython(job: PackageJob) {
         return;
     }
     createFolder(job.folder);
-    if (place == "") {
+    Bool isNew = place == "";
+    if (isNew) {
         PythonHome? home = findPython(job.project);
         if (home == null) {
             job.refuse("${shown} is installed by pip, which comes with Python 3.9 or later, and no Python was found on this machine.", "https://python.org installs it, or set FROG_PYTHON to where it is.");
@@ -98,11 +99,17 @@ export fun installPython(job: PackageJob) {
         // Without pip: the one that comes with Python fills it.
         if (process.run(home.executable, ["-I", "-m", "venv", "--without-pip", place]) != 0) {
             job.refuse("${home.executable} did not make the environment ${place}: what it says is above.");
+            process.run("rm", ["-rf", place]);
             return;
         }
         job.notes.add(".venv, made with Python 3.${home.minor}, holds it: leave this folder out of version control, `frog install` makes it again.");
+        try {
+            process.output(home.executable, ["-I", "-c", "import pyexpat"]);
+        } catch (error: Error) {
+            job.notes.add("This Python 3.${home.minor} cannot load its XML parser, pyexpat: what reads XML in it fails. `brew reinstall python@3.${home.minor}`, or an update of macOS, repairs it.");
+        }
     }
-    PythonHome? made = findPython(job.project);
+    PythonHome? made = environmentIn(place);
     String python = combine(place, "bin/python");
     if (made == null || !fileExists(python)) {
         job.refuse("the environment ${place} was made by a Python that is no longer there.", "Delete that folder, then `frog install` makes it again.");
@@ -111,13 +118,16 @@ export fun installPython(job: PackageJob) {
     if (job.mayChoose) {
         choosePackages(job, python);
     } else {
-        job.found = job.pinned;
+        job.found = if (job.asked.length == 0) job.found else job.pinned;
     }
     if (job.error == null) {
         placePackages(job, python, made);
     }
     if (job.error == null) {
         dropPackages(job, python);
+    } else if (isNew) {
+        // No environment that lacks what was asked for is left behind.
+        process.run("rm", ["-rf", place]);
     }
 }
 
@@ -155,8 +165,8 @@ fun choosePackages(job: PackageJob, python: String) {
     first.add(pins);
     // What is pinned may stand in the way of what is asked now: chosen again without it.
     if ((kept.length == 0 || runPip(python, first) != 0) && runPip(python, words) != 0) {
-        job.refuse("pip found no versions that answer ${asked.join(", ")}: what it says is above.",
-            "A package without a wheel for this machine is built from its source, which runs its author's code: --allow-build <name> accepts it.");
+        job.refuse("pip did not choose the packages that ${asked.join(", ")} takes: what it says is above.", if (job.isOffline) "Without --offline, pip asks the index."
+            else "When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.");
         return;
     }
     FileText? text = readAllText(report);
@@ -273,6 +283,7 @@ fun placePackages(job: PackageJob, python: String, home: PythonHome) {
         }
         isStored = isStored && hasFile;
         lines.add("${package.name}==${package.version} ${hashes.join(" ")}");
+        job.placed.add(package.key());
     }
     if (lines.length == 0) {
         return;

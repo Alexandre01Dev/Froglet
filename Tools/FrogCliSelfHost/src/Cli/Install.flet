@@ -187,9 +187,6 @@ export class Installer {
             if (foreign.error != null) {
                 return this.outcome.refuse(foreign.error as String, foreign.hint);
             }
-            for (note in foreign.notes) {
-                this.outcome.notices.add(note);
-            }
         }
         String text = target.toText();
         // Compared with the lock as it would be written, as in C#: a lock written by hand in another layout is current.
@@ -612,19 +609,25 @@ export fun runInstall(args: CliArguments, root: String): Int {
         return 1;
     }
     Installer installer = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen"));
-    installer.foreign = ForeignInstall(args);
+    ForeignInstall foreign = ForeignInstall(args);
+    installer.foreign = foreign;
     InstallOutcome outcome = installer.run();
     if (outcome.error != null) {
         printRefusal(outcome.title, outcome.error as String, outcome.hint);
         return 1;
     }
     Int total = outcome.lock.packages.length + outcome.lock.foreign.length;
-    print(if (outcome.changes.length == 0) "Already up to date" else "Installed");
+    // What frog.lock pinned already and this machine lacked, a project just cloned.
+    List<String> placed = foreign.placed.filter(fun(key: String): Bool => !outcome.changes.contains("+ ${key}"));
+    print(if (outcome.changes.length == 0 && placed.length == 0) "Already up to date" else "Installed");
     for (change in outcome.changes) {
         print("  ${change}");
     }
+    for (key in placed) {
+        print("  ${key}, as ${FletDependencyLock.fileName} pins it");
+    }
     String count = plural(total, "package", "packages");
-    print("  " + (if (outcome.changes.length > 0) count else if (total == 0) "No dependencies" else "${count}, all up to date"));
+    print("  " + (if (outcome.changes.length > 0 || placed.length > 0) count else if (total == 0) "No dependencies" else "${count}, all up to date"));
     for (grant in outcome.granted) {
         print("  granted: ${grant}");
     }
@@ -633,6 +636,9 @@ export fun runInstall(args: CliArguments, root: String): Int {
     }
     for (warning in outcome.warnings) {
         print("  warning: ${warning}");
+    }
+    for (note in foreign.notes) {
+        print("  ${note}");
     }
     return 0;
 }
