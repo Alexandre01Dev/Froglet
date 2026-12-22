@@ -36,6 +36,7 @@ import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
 import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
+import Cli.Dew.{runDew};
 import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
@@ -61,6 +62,7 @@ fun printHelp() {
     print("  fix --hook                   Claude Code's PostToolUse hook: the edited file from the hook's JSON on stdin");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  migrate [folder] [--to <ed>]  Move a project to the current edition with certain rewrites, or refuse (--check, --list)");
+    print("  dew <file.dew> [Name]        Print the GLSL a DEW shader becomes (--target, -o <folder>); --targets: where the file is right");
     print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
     print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
     print("                               --update writes audit.lock, --strict fails on an item it does not list");
@@ -511,7 +513,7 @@ fun applicationsUnder(folder: String, relative: String, outDir: String, found: L
             continue;
         }
         String lower = entry.toLower();
-        if (lower.endsWith(".flet") || lower.endsWith(".moss")) {
+        if (lower.endsWith(".flet") || lower.endsWith(".moss") || lower.endsWith(".dew")) {
             continue;
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
@@ -1359,6 +1361,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
     if (args.command == "fix") { return if (args.hasFlag("hook")) runHook(args, loadHost(args)) else runFix(args, loadHost(args)); }
+    if (args.command == "dew") { return runDew(args); }
     if (args.command == "migrate") { return runMigrate(args, loadHost(args)); }
     if (args.command == "audit") { return runAudit(args, loadHost(args)); }
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }

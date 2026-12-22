@@ -1,0 +1,80 @@
+// A .dew file as the Froglet module `import world.{World}` binds, and the programs of each of its shaders.
+import Text.SourceText.{SourceText};
+import Dew.DewLanguage.{DewProblems, DewProblem, DewTarget, DewLimits, dewTargets, dewTargetName, dewLimitsOf};
+import Dew.DewSyntax.{DewFile, DewDef};
+import Dew.DewChecker.{DewCompilation, DewLoader};
+import Dew.DewProgram.{IrProgram};
+import Dew.DewMerge.{dewMerge};
+import Dew.DewFlow.{dewFlow};
+import Dew.DewLayout.{DewLayout};
+import Dew.DewFroglet.{dewFroglet};
+
+/// One program of a shader: its only one, or a pass of an effect.
+export class DewPass {
+    var program: IrProgram;
+    var layout: DewLayout;
+
+    init(program: IrProgram, layout: DewLayout) {
+        this.program = program;
+        this.layout = layout;
+    }
+}
+
+export class DewModuleResult {
+    var problems: List<DewProblem> = [];
+    /// The Froglet text, or null when there is an error.
+    var source: String? = null;
+    /// The .dew files read.
+    var files: List<String> = [];
+
+    init() {
+    }
+}
+
+/// The least of what `targets` give; every target's when the list is empty.
+export fun dewLeast(targets: List<DewTarget>): DewLimits {
+    DewLimits least = DewLimits(1000, 1000, 100000);
+    for (target in if (targets.length == 0) dewTargets() else targets) {
+        DewLimits limits = dewLimitsOf(target);
+        least.textures = min(least.textures, limits.textures);
+        least.varyings = min(least.varyings, limits.varyings);
+        least.uniformRows = min(least.uniformRows, limits.uniformRows);
+    }
+    return least;
+}
+
+/// The programs of `def`, a shader without a slot or an effect. Problems go to the compilation's.
+export fun dewBuild(all: DewCompilation, def: DewDef, limits: DewLimits): List<DewPass> {
+    List<DewPass> passes = [];
+    for (program in dewMerge(all, def, limits)) {
+        if (all.problems.hasErrors()) {
+            List<DewPass> none = [];
+            return none;
+        }
+        dewFlow(program, all.problems);
+        passes.add(DewPass(program, DewLayout(program)));
+    }
+    return passes;
+}
+
+/// Whether Froglet sees `def` as a class.
+export fun dewIsClass(def: DewDef): Bool {
+    return !def.givesValue() && !def.hasSlots();
+}
+
+export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>): DewModuleResult {
+    DewModuleResult result = DewModuleResult();
+    DewCompilation all = DewCompilation(loader);
+    DewFile file = all.check(source.filePath, source);
+    if (!all.problems.hasErrors()) {
+        String text = dewFroglet(all, file, dewLeast(targets));
+        if (!all.problems.hasErrors()) {
+            result.source = text;
+        }
+    }
+    result.problems = all.problems.items;
+    for (each in all.files) {
+        result.files.add(each.path);
+    }
+    return result;
+}

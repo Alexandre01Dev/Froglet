@@ -194,6 +194,42 @@ export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, la
     return errors;
 }
 
+/// The codes of a .dew file (Docs/froglet/shader.md).
+fun explainDewDiagnostic(c: String): String? {
+    if (c == "FLET1380") {
+        return "FLET1380: A .dew file is not written as DEW reads it.\nThe message says what was expected at this place. A shader is `shader Name(parameters) { ... }`, with `vertex { }`, `pixel { }` and the pieces it uses inside. A statement ends with its line.\n\n    export shader Red() {\n        pixel { color = #f00 }\n    }";
+    }
+    if (c == "FLET1381") {
+        return "FLET1381: A name that DEW does not know here.\nDeclare it, import it (`import noise.{Noise}`, and `export` before it there), or correct it. There is no hidden value: a time is a parameter, `time: Float`. A name of DEW's own (dew..., gl_..., `__`) cannot be declared.\n\n    shader Wave(time: Float) {\n        vertex { position.y += sin(time) }\n    }";
+    }
+    if (c == "FLET1382") {
+        return "FLET1382: A value of a type that does not fit.\nAn Int becomes a Float by itself; nothing else does. A Color is made with rgb(...), rgba(...) or #3af. A matrix stands before what it moves.\n\n    color = rgb(1.0, 0.5, 0.0)\n    const moved = matrix * vec4(position, 1.0)";
+    }
+    if (c == "FLET1383") {
+        return "FLET1383: Arguments that do not match the parameters.\nThe message lists the parameters. A value goes between parentheses, with or without its name; a slot (a parameter of type `shader`) is filled between braces.\n\n    Mask(amount: 0.5) {\n        below { Ocean(time: time) }\n        above { Terrain() }\n    }";
+    }
+    if (c == "FLET1384") {
+        return "FLET1384: Something of one stage is needed in the other.\nThe vertex stage runs once for each point and moves it; the pixel stage runs once for each pixel and colors it. A `vary` carries a value from the first to the second. `dFdx`, `dFdy` and `fwidth` compare neighbours: compute them before an `if` that only some pixels enter.\n\n    vary height: Float\n    vertex { height = position.y }\n    pixel { color.rgb *= height }";
+    }
+    if (c == "FLET1385") {
+        return "FLET1385: A loop whose end the compiler cannot see.\nA graphics card that loops for ever stops the machine, so every loop has ends that are numbers, or that are held between numbers.\n\n    for i in 0..min(count, 8) { ... }";
+    }
+    if (c == "FLET1386") {
+        return "FLET1386: A shader that uses itself.\nThe message gives the chain. A graphics card has no recursion: write a `for`, or a second shader for what both need.\n\n    for i in 0..4 { Ring(radius: Float(i)) }";
+    }
+    if (c == "FLET1387") {
+        return "FLET1387: Reading or changing the finished picture in the wrong kind of shader.\nA `shader` colors a surface; an `effect` changes a picture already drawn, and only an effect has picture().\n\n    export effect Dim() {\n        pixel { color = picture(uv) * 0.5 }\n    }";
+    }
+    if (c == "FLET1388") {
+        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad.";
+    }
+    if (c == "FLET1389") {
+        return "FLET1389: A warning: something is written and never seen.\nThe shader still works. Use the value, or remove what computes it.";
+    }
+    return null;
+}
+
+
 /// The codes of `requires` and `ensures` (DESIGN-CONTRACTS.md §6): the Froglet-written compiler's own, not in the
 /// frozen C# registry.
 fun explainContractDiagnostic(c: String): String? {
@@ -230,6 +266,10 @@ export fun explainDiagnostic(code: String): String? {
     String? contract = explainContractDiagnostic(c);
     if (contract != null) {
         return contract;
+    }
+    String? shader = explainDewDiagnostic(c);
+    if (shader != null) {
+        return shader;
     }
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";

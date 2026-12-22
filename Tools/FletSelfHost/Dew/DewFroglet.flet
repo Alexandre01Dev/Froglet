@@ -1,0 +1,412 @@
+// Writes the Froglet module of a .dew file: a class for each exported shader, that extends graphic.shader's Shader.
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewLanguage.{DewField, DewProblems, DewType, DewTypeKind, DewTarget, DewLimits, dewName};
+import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewParameter, DewVariable, DewExpr, DewStructDef};
+import Dew.DewChecker.{DewCompilation};
+import Dew.DewProgram.{IrExpr, IrOp, IrProgram, IrFunction, IrUniform, IrTexture, IrVarying, IrStage, IrVariable};
+import Dew.DewMerge.{dewMerge, dewConstantOf, dewFunctions};
+import Dew.DewProcessor.{DewProcessor, dewOnlyOnCard, dewMatrixHelpers};
+import Dew.DewFlow.{dewFlow};
+import Dew.DewFold.{dewFold, dewNumberText};
+import Dew.DewLayout.{DewLayout, DewPlace, dewBytes, dewFieldPlaces};
+import Dew.DewGlsl.{dewGlsl};
+
+export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits): String {
+    FrogletWriter writer = FrogletWriter(all, file, limits);
+    return writer.write();
+}
+
+fun frogletType(type: DewType): String {
+    return match (type.kind) {
+        DewTypeKind.Texture => "Texture?",
+        DewTypeKind.Array => "List<${frogletType(type.element as DewType)}>",
+        _ => type.name
+    };
+}
+
+fun quoted(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "") + "\"";
+}
+
+class FrogletWriter {
+    var all: DewCompilation;
+    var file: DewFile;
+    var limits: DewLimits;
+    var lines: List<String> = [];
+    var structs: List<DewType> = [];
+
+    init(all: DewCompilation, file: DewFile, limits: DewLimits) {
+        this.all = all;
+        this.file = file;
+        this.limits = limits;
+    }
+
+    fun line(text: String) {
+        this.lines.add(text);
+    }
+
+    fun write(): String {
+        this.line("// ${this.file.shortName()}, written by ${dewName}.");
+        this.line("import graphic.shader.{Shader, Program, Uniform, TextureSlot, Attribute, UniformWriter, Texture, Vec2, Vec3, Vec4, Color, Mat3, Mat4, Mat3Of, Mat4Of};");
+        for (def in this.file.defs) {
+            if (def.exported && !def.givesValue() && !def.hasSlots()) {
+                this.shader(def);
+            }
+        }
+        this.functions();
+        for (each in this.file.structs) {
+            DewType? type = each.type;
+            if (each.exported && type != null) {
+                this.useStruct(type);
+            }
+        }
+        for (type in this.structs) {
+            this.structOf(type);
+        }
+        return this.lines.join("\n") + "\n";
+    }
+
+    /// The exported functions a processor can run too, as Froglet functions of the same names.
+    fun functions() {
+        List<DewDef> defs = [];
+        for (def in this.file.defs) {
+            if (def.exported && def.givesValue() && dewOnlyOnCard(def) == "") {
+                defs.add(def);
+            }
+        }
+        if (defs.length == 0) {
+            return;
+        }
+        DewProcessor processor = DewProcessor();
+        processor.functions(dewFunctions(this.all, this.file, defs));
+        if (processor.usesMath) {
+            // After the import, before everything else.
+            this.lines[1] = this.lines[1] + "\ninclude std.math as dewMath;";
+        }
+        if (processor.usesMatrix) {
+            for (line in dewMatrixHelpers()) {
+                this.line(line);
+            }
+        }
+        for (line in processor.lines) {
+            this.line(line);
+        }
+        for (def in defs) {
+            this.wrapper(def, processor);
+        }
+    }
+
+    /// `Noise(p: Vec2, scale: Float = 8.0)`, that hands the numbers of its arguments over.
+    fun wrapper(def: DewDef, processor: DewProcessor) {
+        List<String> parameters = [];
+        List<String> given = [];
+        for (parameter in def.parameters) {
+            DewVariable variable = parameter.variable as DewVariable;
+            this.useStruct(variable.type);
+            String type = frogletType(variable.type);
+            String? value = this.fallback(parameter, variable.type);
+            var name = parameter.name;
+            if (value == null) {
+                parameters.add("${name}: ${type}");
+            } else if (variable.type.isNumber() || variable.type.isBool()) {
+                parameters.add("${name}: ${type} = ${value}");
+            } else {
+                parameters.add("${name}: ${type}? = null");
+                name = "(${name} ?? ${value})";
+            }
+            this.numbersOf(variable.type, name, given);
+        }
+        for (line in splitOn(def.doc, "\n")) {
+            if (line.trim().length > 0) {
+                this.line("/// ${line.trim()}");
+            }
+        }
+        this.useStruct(def.result);
+        this.line("export fun ${def.name}(${parameters.join(", ")}): ${frogletType(def.result)} {");
+        String call = "dew${def.name}(${given.join(", ")})";
+        if (processor.numbers(def.result) == 1) {
+            this.line("    return ${call};");
+        } else {
+            this.line("    const all = ${call};");
+            List<Int> at = [0];
+            this.line("    return ${this.rebuilt(def.result, at)};");
+        }
+        this.line("}");
+    }
+
+    /// The numbers of `value`, one expression each.
+    fun numbersOf(type: DewType, value: String, out: List<String>) {
+        if (type.kind == DewTypeKind.Struct) {
+            for (field in type.fields) {
+                this.numbersOf(field.type, "${value}.${field.name}", out);
+            }
+        } else if (type.isMatrix()) {
+            for (i in 0..(if (type.kind == DewTypeKind.Mat3) 9 else 16)) {
+                out.add("${value}.values[${i}]");
+            }
+        } else if (type.isVector()) {
+            List<String> names = if (type.kind == DewTypeKind.Color) ["r", "g", "b", "a"] else ["x", "y", "z", "w"];
+            for (i in 0..type.size()) {
+                out.add("${value}.${names[i]}");
+            }
+        } else {
+            out.add(value);
+        }
+    }
+
+    /// The value of `type` whose numbers stand in the list `all`, from `at[0]`.
+    fun rebuilt(type: DewType, at: List<Int>): String {
+        List<String> parts = [];
+        if (type.kind == DewTypeKind.Struct) {
+            for (field in type.fields) {
+                parts.add(this.rebuilt(field.type, at));
+            }
+            return "${type.name}(${parts.join(", ")})";
+        }
+        if (type.isMatrix()) {
+            Int count = if (type.kind == DewTypeKind.Mat3) 9 else 16;
+            at[0] = at[0] + count;
+            return "${type.name}Of(all[${at[0] - count}:${at[0]}])";
+        }
+        for (i in 0..type.size()) {
+            parts.add("all[${at[0]}]");
+            at[0] = at[0] + 1;
+        }
+        return if (type.isVector()) "${type.name}(${parts.join(", ")})" else parts[0];
+    }
+
+    fun useStruct(type: DewType) {
+        if (type.kind == DewTypeKind.Array) {
+            this.useStruct(type.element as DewType);
+        } else if (type.kind == DewTypeKind.Struct && !this.structs.contains(type)) {
+            for (field in type.fields) {
+                this.useStruct(field.type);
+            }
+            this.structs.add(type);
+        }
+    }
+
+    fun structOf(type: DewType) {
+        List<String> parameters = [];
+        for (field in type.fields) {
+            parameters.add("${field.name}: ${frogletType(field.type)}");
+        }
+        this.line("export class ${type.name} {");
+        for (field in type.fields) {
+            this.line("    var ${field.name}: ${frogletType(field.type)};");
+        }
+        this.line("    init(${parameters.join(", ")}) {");
+        for (field in type.fields) {
+            this.line("        this.${field.name} = ${field.name};");
+        }
+        this.line("    }");
+        this.line("}");
+    }
+
+    fun shader(def: DewDef) {
+        List<IrProgram> programs = dewMerge(this.all, def, this.limits);
+        if (this.all.problems.hasErrors()) {
+            return;
+        }
+        List<DewLayout> layouts = [];
+        for (program in programs) {
+            dewFlow(program, this.all.problems);
+            layouts.add(DewLayout(program));
+        }
+        String cache = "dewPassesOf${def.name}";
+        this.line("var ${cache}Made: List<Program>? = null;");
+        this.line("fun ${cache}(): List<Program> {");
+        this.line("    const made = ${cache}Made;");
+        this.line("    if (made != null) {");
+        this.line("        return made;");
+        this.line("    }");
+        this.line("    List<Program> passes = [];");
+        for (i in 0..programs.length) {
+            this.program(programs[i], layouts[i], i);
+        }
+        this.line("    ${cache}Made = passes;");
+        this.line("    return passes;");
+        this.line("}");
+        this.classOf(def, programs, layouts, cache);
+    }
+
+    fun program(program: IrProgram, layout: DewLayout, index: Int) {
+        String name = "p${index}";
+        this.line("    const ${name} = Program(${quoted(program.name)});");
+        this.line("    ${name}.webVertex = ${quoted(dewGlsl(program, program.vertex, DewTarget.Web, layout))};");
+        this.line("    ${name}.webPixel = ${quoted(dewGlsl(program, program.pixel, DewTarget.Web, layout))};");
+        if (program.hasExceptions) {
+            this.line("    ${name}.openGlVertex = ${quoted(dewGlsl(program, program.vertex, DewTarget.OpenGl, layout))};");
+            this.line("    ${name}.openGlPixel = ${quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout))};");
+        }
+        this.line("    ${name}.block = \"Dew\";");
+        this.line("    ${name}.blockSize = ${layout.size};");
+        this.line("    ${name}.size = ${layout.size};");
+        for (place in layout.items) {
+            this.line("    ${name}.uniforms.add(Uniform(${quoted(place.name)}, ${quoted(place.variable.type.name)}, ${place.offset}));");
+        }
+        for (texture in layout.textures) {
+            var path = "";
+            for (each in program.textures) {
+                if (each.variable == texture) {
+                    path = each.path;
+                }
+            }
+            this.line("    ${name}.textures.add(TextureSlot(${quoted(texture.name)}, ${layout.textureBinding(texture)}, ${quoted(path)}));");
+        }
+        for (attribute in layout.attributes) {
+            this.line("    ${name}.attributes.add(Attribute(${quoted(attribute.name)}, ${attribute.type.size()}, ${layout.attributePlace(attribute)}));");
+        }
+        if (program.picture != null) {
+            this.line("    ${name}.readsPicture = true;");
+        }
+        this.line("    passes.add(${name});");
+    }
+
+    fun classOf(def: DewDef, programs: List<IrProgram>, layouts: List<DewLayout>, cache: String) {
+        List<String> parameters = [];
+        List<String> sets = [];
+        for (line in splitOn(def.doc, "\n")) {
+            if (line.trim().length > 0) {
+                this.line("/// ${line.trim()}");
+            }
+        }
+        this.line("export class ${def.name} extends Shader {");
+        for (parameter in def.parameters) {
+            DewVariable variable = parameter.variable as DewVariable;
+            String type = frogletType(variable.type);
+            this.useStruct(variable.type);
+            this.line("    var ${parameter.name}: ${type};");
+            String? value = this.fallback(parameter, variable.type);
+            Bool plain = variable.type.isNumber() || variable.type.isBool();
+            if (variable.type.kind == DewTypeKind.Texture) {
+                parameters.add("${parameter.name}: Texture? = null");
+                sets.add("        this.${parameter.name} = ${parameter.name};");
+            } else if (value == null) {
+                parameters.add("${parameter.name}: ${type}");
+                sets.add("        this.${parameter.name} = ${parameter.name};");
+            } else if (plain) {
+                parameters.add("${parameter.name}: ${type} = ${value}");
+                sets.add("        this.${parameter.name} = ${parameter.name};");
+            } else {
+                parameters.add("${parameter.name}: ${type}? = null");
+                sets.add("        this.${parameter.name} = ${parameter.name} ?? ${value};");
+            }
+        }
+        this.line("    init(${parameters.join(", ")}) {");
+        this.line("        super();");
+        for (set in sets) {
+            this.line(set);
+        }
+        this.line("    }");
+        this.line("    override fun passes(): List<Program> {");
+        this.line("        return ${cache}();");
+        this.line("    }");
+        this.line("    override fun write(to: UniformWriter, pass: Int = 0) {");
+        for (i in 0..programs.length) {
+            List<String> writes = this.writes(programs[i], layouts[i]);
+            if (writes.length == 0) {
+                continue;
+            }
+            if (programs.length > 1) {
+                this.line("        if (pass == ${i}) {");
+            }
+            for (write in writes) {
+                this.line("${if (programs.length > 1) "    " else ""}        ${write}");
+            }
+            if (programs.length > 1) {
+                this.line("        }");
+            }
+        }
+        this.line("    }");
+        this.line("}");
+    }
+
+    fun writes(program: IrProgram, layout: DewLayout): List<String> {
+        List<String> out = [];
+        for (place in layout.items) {
+            if (place.id > 0) {
+                this.writeOf(place.variable.type, "this.${place.name}", "${place.offset}", out, 0);
+            }
+        }
+        for (texture in program.textures) {
+            if (texture.id > 0) {
+                out.add("to.texture(${layout.textures.indexOf(texture.variable)}, this.${texture.name});");
+            }
+        }
+        return out;
+    }
+
+    fun writeOf(type: DewType, value: String, place: String, out: List<String>, depth: Int) {
+        if (type.kind == DewTypeKind.Array) {
+            DewType element = type.element as DewType;
+            String i = "i${depth}";
+            Int step = (dewBytes(element) + 15) / 16 * 16;
+            List<String> inner = [];
+            this.writeOf(element, "${value}[${i}]", "${place} + ${i} * ${step}", inner, depth + 1);
+            out.add("for (${i} in 0..min(${type.count}, ${value}.length)) {");
+            for (each in inner) {
+                out.add("    " + each);
+            }
+            out.add("}");
+        } else if (type.kind == DewTypeKind.Struct) {
+            List<Int> places = dewFieldPlaces(type);
+            for (i in 0..type.fields.length) {
+                this.writeOf(type.fields[i].type, "${value}.${type.fields[i].name}", "${place} + ${places[i]}", out, depth);
+            }
+        } else {
+            String call = match (type.kind) {
+                DewTypeKind.Float => "float",
+                DewTypeKind.Int => "int",
+                DewTypeKind.Bool => "bool",
+                DewTypeKind.Vec2 => "vec2",
+                DewTypeKind.Vec3 => "vec3",
+                DewTypeKind.Vec4 => "vec4",
+                DewTypeKind.Color => "color",
+                DewTypeKind.Mat3 => "mat3",
+                _ => "mat4"
+            };
+            out.add("to.${call}(${place}, ${value});");
+        }
+    }
+
+    /// What a parameter is without an argument, as Froglet.
+    fun fallback(parameter: DewParameter, type: DewType): String? {
+        DewExpr? fallback = parameter.fallback;
+        if (fallback == null || type.kind == DewTypeKind.Texture) {
+            return null;
+        }
+        List<Float>? values = dewFold(dewConstantOf(this.all, this.file, fallback));
+        if (values == null) {
+            this.all.problems.error("FLET1382", "The value '${parameter.name}' has by default is worked out when compiling: numbers, colors, and + - * / between them.", this.file.source, fallback.span);
+            return null;
+        }
+        return this.literal(type, values, 0);
+    }
+
+    /// The numbers of `values` from `at`, as a value of `type`.
+    fun literal(type: DewType, values: List<Float>, at: Int): String {
+        if (type.isBool()) {
+            return if (values[at] != 0.0) "true" else "false";
+        }
+        if (type.isInt()) {
+            return str(Int(values[at]));
+        }
+        if (type.isFloat()) {
+            return dewNumberText(values[at]);
+        }
+        List<String> parts = [];
+        if (type.kind == DewTypeKind.Array) {
+            DewType element = type.element as DewType;
+            Int step = values.length / type.count;
+            for (i in 0..type.count) {
+                parts.add(this.literal(element, values, at + i * step));
+            }
+            return "[${parts.join(", ")}]";
+        }
+        for (i in 0..type.size()) {
+            parts.add(dewNumberText(values[at + i]));
+        }
+        return "${type.name}(${parts.join(", ")})";
+    }
+}

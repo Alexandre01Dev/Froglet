@@ -1,0 +1,61 @@
+// Every form the parser knows, none of them wrong: tests/dew.sh reads the list `frog dew` prints for this file.
+export const PALE = #eef
+const TURN: Float = 6.283185
+
+export struct Wind {
+    from: Vec2
+    force: Float
+}
+
+/// A wave of the sea.
+export fun swell(p: Vec2, wind: Wind, time: Float = 0.0): Float {
+    var sum = 0.0
+    for i in 0..4 {
+        const f = Float(i + 1)
+        if i == 2 { continue }
+        sum += sin(dot(p, wind.from) * f + time * TURN) / f
+    }
+    return if (wind.force > 0.0) sum * wind.force else 0.0
+}
+
+export shader Tint(color: Color = PALE): Color {
+    return color
+}
+
+shader Bend(force: Float) {
+    vary bend: Float
+    vertex {
+        bend = force * position.y
+        position.x += bend
+    }
+    pixel { color.rgb *= 1.0 - clamp(bend, 0.0, 0.5) }
+}
+
+shader Two(amount: Float, low: shader, high: shader) {
+    vertex { position = mix(low.position, high.position, amount) }
+    pixel { color = mix(low.color, high.color, amount) }
+}
+
+export shader Grass(time: Float, wind: Wind, image: Texture) {
+    pixel {
+        const weights: Float[3] = [0.25, 0.5, 0.25]
+        var sum = vec4(0.0, 0.0, 0.0, 0.0)
+        for i in 0..3 { sum += texture(image, uv + vec2(Float(i - 1) * 0.01, 0.0)) * weights[i] }
+        color = sum
+    }
+    Two(amount: 0.5) {
+        low { Bend(force: swell(uv, wind, time)) }
+        high { pixel { color *= Tint() } }
+    }
+    pixel {
+        on metal { color.a = 1.0 } else { color.a = 1.0 }
+    }
+}
+
+export effect Grey(amount: Float = 1.0) {
+    pixel {
+        const seen = picture(uv)
+        const light = dot(seen.rgb, vec3(0.299, 0.587, 0.114))
+        color = vec4(mix(seen.rgb, vec3(light), amount), seen.a)
+    }
+}

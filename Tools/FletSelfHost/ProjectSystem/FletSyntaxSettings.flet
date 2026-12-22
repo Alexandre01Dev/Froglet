@@ -30,6 +30,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
 import Host.Numbers.{tryParseInt};
+import Dew.DewLanguage.{dewTargets, dewTargetName, dewTargetNamed};
 
 /// One name of a project's `syntax` or `syntax.deny` list, with the manifest line that wrote it.
 export class FletSyntaxSetting {
@@ -109,6 +110,8 @@ export class FletSyntaxSettings {
     var contractInputs: Int? = null;
     /// `contracts { prove = [f, g] }`: the functions whose `ensures` must be proved when compiling.
     var contractProve: List<String> = [];
+    /// `dew { targets = [vulkan, metal, d3d12] }`: where the project's shaders run; empty for everywhere.
+    var shaderTargets: List<String> = [];
     /// The dated edition the manifest states (`edition = 2026`), as written; null when it states none.
     var editionStated: String? = null;
     /// The 1-based line of the manifest that states it, the line as written, and the edition's span.
@@ -428,6 +431,10 @@ export class FletSyntaxSettings {
                 index = FletSyntaxSettings.readContracts(tokens, keyEnd, source, settings, diagnostics);
                 continue;
             }
+            if (key == "dew" && blockFormat) {
+                index = FletSyntaxSettings.readShaders(tokens, keyEnd, source, settings, diagnostics);
+                continue;
+            }
             if (key == "edition") {
                 Int editionLine = source.getPosition(token.position).line;
                 List<ManifestWord> editionWords = [];
@@ -559,6 +566,47 @@ export class FletSyntaxSettings {
                     "'${name}' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6), " +
                     "or solver, solverTimeout and solverPath for the package contracts.z3.",
                     source, span);
+            }
+        }
+        if (index < tokens.length) {
+            index += 1;
+        }
+        return index;
+    }
+
+    /// `dew { targets = [vulkan, metal, d3d12] }` (Docs/froglet/shader.md), a wrong one FLET1756. Returns the index of
+    /// the first token after the block.
+    static fun readShaders(tokens: List<SyntaxToken>, start: Int, source: SourceText, settings: FletSyntaxSettings, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            Int nameEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (nameEnd == index) {
+                index += 1;
+                continue;
+            }
+            SyntaxToken nameToken = tokens[index];
+            String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
+            List<ManifestWord> words = [];
+            index = FletSyntaxSettings.readWords(tokens, nameEnd, words);
+            TextSpan span = TextSpan.fromBounds(nameToken.position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
+            if (name != "targets") {
+                diagnostics.report(FletSyntaxSettings.malformedCode, "'${name}' is not a dew setting: write targets.", source, span);
+                continue;
+            }
+            for (word in words) {
+                if (dewTargetNamed(word.text) == null) {
+                    List<String> names = [];
+                    for (target in dewTargets()) {
+                        names.add(dewTargetName(target));
+                    }
+                    diagnostics.report(FletSyntaxSettings.malformedCode, "'${word.text}' is not a target of a shader: ${names.join(", ")}.", source, span);
+                } else {
+                    settings.shaderTargets.add(word.text);
+                }
             }
         }
         if (index < tokens.length) {

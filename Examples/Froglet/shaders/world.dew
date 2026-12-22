@@ -1,0 +1,14 @@
+import noise.{Noise}
+import sea.{Ocean, Mask}
+import land.{Terrain, Light, Fog}
+
+/// One shader over all the others: land and sea, then the light and the fog over both.
+export shader World(time: Float, level: Float = 0.45, haze: Color = #c8d4e0) {
+    const relief = Noise(uv, scale: 5.0)
+    Mask(amount: smoothstep(level, level + 0.04, relief)) {
+        below { Ocean(time: time) }
+        above { Terrain(relief: relief) }
+    }
+    Light(from: vec3(0.4, 0.8, 0.3))
+    Fog(tint: haze, density: 0.35)
+}

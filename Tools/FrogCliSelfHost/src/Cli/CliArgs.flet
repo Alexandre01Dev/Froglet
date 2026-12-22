@@ -56,7 +56,8 @@ fun isKnownFlag(name: String): Bool {
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
-           name == "watch" || name == "replay-check" || name == "no-cache";
+           name == "watch" || name == "replay-check" || name == "no-cache" ||
+           name == "targets";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

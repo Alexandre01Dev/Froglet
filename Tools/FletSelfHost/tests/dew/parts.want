@@ -1,0 +1,6 @@
+value     swell(p: Vec2, wind: Wind, time: Float = ...): Float
+value     Tint(color: Color = ...): Color
+shader    Bend(force: Float)
+slots     Two(amount: Float, low: shader, high: shader)
+shader    Grass(time: Float, wind: Wind, image: Texture)
+shader    Grey(amount: Float = ...)

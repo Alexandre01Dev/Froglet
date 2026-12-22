@@ -1,0 +1,30 @@
+import noise.{Noise}
+
+const SAND = #d9c48f
+const GRASS = #5b8c3a
+const ROCK = #7d7468
+
+/// Sand, then grass, then rock, as the ground rises.
+export shader Terrain(relief: Float) {
+    vertex { position.y += relief * 0.2 }
+    pixel {
+        const grain = Noise(uv, scale: 60.0) * 0.15
+        color = mix(SAND, GRASS, smoothstep(0.5, 0.6, relief + grain))
+        color = mix(color, ROCK, smoothstep(0.68, 0.78, relief + grain))
+    }
+}
+
+/// One light, far away.
+export shader Light(from: Vec3, ambient: Float = 0.35) {
+    pixel {
+        const lit = max(dot(normalize(normal), normalize(from)), 0.0)
+        color.rgb *= ambient + (1.0 - ambient) * lit
+    }
+}
+
+export shader Fog(tint: Color, density: Float) {
+    pixel {
+        const far = clamp(1.0 - uv.y, 0.0, 1.0)
+        color = mix(color, tint, far * far * density)
+    }
+}

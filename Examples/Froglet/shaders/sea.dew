@@ -1,0 +1,30 @@
+import noise.{Noise}
+
+/// Moves the points up and down, and whitens the crests.
+export shader Waves(time: Float, strength: Float = 0.1) {
+    vary height: Float
+    vertex {
+        height = sin(position.x * 4.0 + time) * strength
+        position.y += height
+    }
+    pixel { color = mix(color, white, clamp(height * 2.0, 0.0, 1.0)) }
+}
+
+export shader Foam(time: Float) {
+    pixel {
+        const n = Noise(uv + vec2(time * 0.02, 0.0), scale: 40.0)
+        color = mix(color, white, smoothstep(0.75, 0.9, n))
+    }
+}
+
+export shader Ocean(time: Float) {
+    pixel { color = mix(#3af, #024, uv.y) }
+    Waves(time: time, strength: 0.08)
+    Foam(time: time)
+}
+
+/// Two looks, and how much of the second.
+export shader Mask(amount: Float, below: shader, above: shader) {
+    vertex { position = mix(below.position, above.position, amount) }
+    pixel { color = mix(below.color, above.color, amount) }
+}

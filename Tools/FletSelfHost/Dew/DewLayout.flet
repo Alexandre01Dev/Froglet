@@ -1,0 +1,125 @@
+// Where each value of a program stands: its place in the block of numbers (std140, the same on every target), the
+// binding of each texture and the place of each attribute.
+import Dew.DewLanguage.{DewField, DewType, DewTypeKind};
+import Dew.DewProgram.{IrVariable, IrUniform, IrTexture, IrVarying, IrProgram};
+
+export class DewPlace {
+    /// The name the program is given it by: the parameter's, or that of a value of the target (`dewCamera`).
+    var name: String;
+    var variable: IrVariable;
+    var offset: Int;
+    var id: Int;
+
+    init(name: String, variable: IrVariable, offset: Int, id: Int) {
+        this.name = name;
+        this.variable = variable;
+        this.offset = offset;
+        this.id = id;
+    }
+}
+
+export class DewLayout {
+    var items: List<DewPlace> = [];
+    /// The bytes of the block, a multiple of 16.
+    var size: Int = 0;
+    var textures: List<IrVariable> = [];
+    var attributes: List<IrVariable> = [];
+
+    init(program: IrProgram) {
+        for (variable in program.system) {
+            this.place(variable.name, variable, 0);
+        }
+        for (uniform in program.uniforms) {
+            this.place(uniform.name, uniform.variable, uniform.id);
+        }
+        this.size = up(this.size, 16);
+        IrVariable? picture = program.picture;
+        if (picture != null) {
+            this.textures.add(picture);
+        }
+        for (texture in program.textures) {
+            this.textures.add(texture.variable);
+        }
+        for (attribute in program.attributes) {
+            this.attributes.add(attribute);
+        }
+    }
+
+    fun place(name: String, variable: IrVariable, id: Int) {
+        Int at = up(this.size, dewAlignment(variable.type));
+        this.items.add(DewPlace(name, variable, at, id));
+        this.size = at + dewBytes(variable.type);
+    }
+
+    /// The block is binding 0.
+    fun textureBinding(texture: IrVariable): Int {
+        return this.textures.indexOf(texture) + 1;
+    }
+
+    fun attributePlace(attribute: IrVariable): Int {
+        if (attribute.name == "dewVertexPosition") {
+            return 0;
+        }
+        if (attribute.name == "dewVertexNormal") {
+            return 1;
+        }
+        if (attribute.name == "dewVertexUv") {
+            return 2;
+        }
+        var place = 3;
+        for (each in this.attributes) {
+            if (each == attribute) {
+                return place;
+            }
+            if (!each.name.startsWith("dewVertex")) {
+                place += 1;
+            }
+        }
+        return place;
+    }
+}
+
+fun up(value: Int, step: Int): Int {
+    return (value + step - 1) / step * step;
+}
+
+export fun dewAlignment(type: DewType): Int {
+    return match (type.kind) {
+        DewTypeKind.Float => 4,
+        DewTypeKind.Int => 4,
+        DewTypeKind.Bool => 4,
+        DewTypeKind.Vec2 => 8,
+        _ => 16
+    };
+}
+
+/// The bytes a value takes in the block, before what is lost to align the next one.
+export fun dewBytes(type: DewType): Int {
+    if (type.kind == DewTypeKind.Array) {
+        return type.count * up(dewBytes(type.element as DewType), 16);
+    }
+    if (type.kind == DewTypeKind.Struct) {
+        var size = 0;
+        for (field in type.fields) {
+            size = up(size, dewAlignment(field.type)) + dewBytes(field.type);
+        }
+        return up(size, 16);
+    }
+    return match (type.kind) {
+        DewTypeKind.Mat3 => 48,
+        DewTypeKind.Mat4 => 64,
+        _ => type.size() * 4
+    };
+}
+
+/// Where each field of a struct stands from its start.
+export fun dewFieldPlaces(type: DewType): List<Int> {
+    List<Int> places = [];
+    var size = 0;
+    for (field in type.fields) {
+        Int at = up(size, dewAlignment(field.type));
+        places.add(at);
+        size = at + dewBytes(field.type);
+    }
+    return places;
+}

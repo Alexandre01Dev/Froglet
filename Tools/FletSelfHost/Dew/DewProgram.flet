@@ -1,0 +1,248 @@
+// The merged program: one typed tree for a shader and all its pieces, that the GLSL writer (DewGlsl.flet) and the
+// SPIR-V writer both start from. DewMerge.flet makes it.
+import Text.TextSpan.{TextSpan};
+import Dew.DewSyntax.{DewFile};
+import Dew.DewLanguage.{DewType, DewTypeKind, DewStage, dewFloat, dewInt, dewBool, dewColor, dewNone, dewVectorOf};
+
+export enum IrRole { Parameter, Local, Constant, Uniform, Texture, Attribute, Varying, Output }
+
+export class IrVariable {
+    /// Its name in the program, free there.
+    var name: String;
+    var type: DewType;
+    var role: IrRole;
+    /// A parameter that hands its value back.
+    var changed: Bool = false;
+    /// What a constant of the program is worth.
+    var value: IrExpr? = null;
+    /// The value differs from one pixel to the next (DewFlow.flet).
+    var varies: Bool = false;
+
+    init(name: String, type: DewType, role: IrRole) {
+        this.name = name;
+        this.type = type;
+        this.role = role;
+    }
+
+    /// Seen by every function, so never handed over.
+    fun isGlobal(): Bool {
+        return this.role != IrRole.Parameter && this.role != IrRole.Local;
+    }
+}
+
+/// Given: a value of the target itself (`size`, `front`...). Spread: one number as a vector. Part: `.xy`. At: `[i]`.
+export enum IrOp { Number, Whole, Truth, Variable, Field, Part, At, Negate, Not, Binary, Call, Invoke, Make, Convert, Choose, Spread, Given, List }
+
+export class IrExpr {
+    var op: IrOp;
+    var type: DewType;
+    var text: String = "";
+    var args: List<IrExpr> = [];
+    var variable: IrVariable? = null;
+    var function: IrFunction? = null;
+    /// For a call that depends on the neighbour pixels: where it is written.
+    var file: DewFile? = null;
+    var span: TextSpan? = null;
+
+    init(op: IrOp, type: DewType, text: String, args: List<IrExpr>) {
+        this.op = op;
+        this.type = type;
+        this.text = text;
+        this.args = args;
+    }
+
+    /// Nothing to compute: it can be written twice.
+    fun isSimple(): Bool {
+        if (this.op == IrOp.Field || this.op == IrOp.Part) {
+            return this.args[0].isSimple();
+        }
+        return this.op == IrOp.Number || this.op == IrOp.Whole || this.op == IrOp.Truth || this.op == IrOp.Variable;
+    }
+}
+
+export fun irNumber(value: String): IrExpr {
+    String text = if (value.contains(".") || value.contains("e") || value.contains("E")) value else value + ".0";
+    return IrExpr(IrOp.Number, dewFloat(), if (text.startsWith(".")) "0" + text else text, []);
+}
+
+export fun irWhole(value: Int): IrExpr {
+    return IrExpr(IrOp.Whole, dewInt(), str(value), []);
+}
+
+export fun irVariable(variable: IrVariable): IrExpr {
+    IrExpr expr = IrExpr(IrOp.Variable, variable.type, variable.name, []);
+    expr.variable = variable;
+    return expr;
+}
+
+export fun irCall(name: String, type: DewType, args: List<IrExpr>): IrExpr {
+    return IrExpr(IrOp.Call, type, name, args);
+}
+
+export fun irMake(type: DewType, args: List<IrExpr>): IrExpr {
+    return IrExpr(IrOp.Make, type, "", args);
+}
+
+export fun irBinary(left: IrExpr, operator: String, right: IrExpr, type: DewType): IrExpr {
+    return IrExpr(IrOp.Binary, type, operator, [left, right]);
+}
+
+export fun irPart(whole: IrExpr, part: String): IrExpr {
+    return IrExpr(IrOp.Part, dewVectorOf(part.length), part, [whole]);
+}
+
+export fun irInvoke(function: IrFunction, args: List<IrExpr>): IrExpr {
+    IrExpr expr = IrExpr(IrOp.Invoke, function.result, function.name, args);
+    expr.function = function;
+    return expr;
+}
+
+/// Group: its statements stand in the list around it. Scope: they stand in a scope of their own. Note: a comment.
+export enum IrDo { Declare, Assign, If, For, Return, Discard, Break, Continue, Invoke, On, Glsl, Group, Scope, Note }
+
+/// A word of a GLSL block and what it stands for.
+export class IrWord {
+    var word: String;
+    var expr: IrExpr;
+
+    init(word: String, expr: IrExpr) {
+        this.word = word;
+        this.expr = expr;
+    }
+}
+
+export class IrStatement {
+    var kind: IrDo;
+    var text: String = "";
+    var variable: IrVariable? = null;
+    var target: IrExpr? = null;
+    var value: IrExpr? = null;
+    var end: IrExpr? = null;
+    var body: List<IrStatement> = [];
+    var other: List<IrStatement> = [];
+    var words: List<IrWord> = [];
+    /// For a GLSL block: the file and the line its text starts at.
+    var file: String = "";
+    var line: Int = 0;
+    /// For a GLSL block: what it changes.
+    var changes: List<IrExpr> = [];
+
+    init(kind: IrDo) {
+        this.kind = kind;
+    }
+}
+
+export class IrFunction {
+    var name: String;
+    var parameters: List<IrVariable> = [];
+    var result: DewType;
+    var body: List<IrStatement> = [];
+    /// Where it comes from, for the comment above it.
+    var note: String = "";
+    /// The parts of the surface it gives a value.
+    var writes: Set<String>;
+    /// Some pixels run it and their neighbours do not (DewFlow.flet).
+    var partly: Bool = false;
+
+    init(name: String) {
+        this.name = name;
+        this.result = dewNone();
+        this.writes = Set<String>();
+    }
+}
+
+/// The GLSL a file declares for its own blocks, and the free names of what it declares.
+export class IrGlsl {
+    var text: String;
+    var file: String;
+    var line: Int;
+    var words: Map<String, String> = {};
+
+    init(text: String, file: String, line: Int) {
+        this.text = text;
+        this.file = file;
+        this.line = line;
+    }
+}
+
+export class IrStage {
+    var stage: DewStage;
+    var structs: List<DewType> = [];
+    var constants: List<IrVariable> = [];
+    var glsl: List<IrGlsl> = [];
+    var functions: List<IrFunction> = [];
+    var main: IrFunction;
+    /// The parts of the surface the pieces read or write, and the values of the target they read.
+    var fields: Set<String>;
+    var given: Set<String>;
+    var textures: List<IrVariable> = [];
+
+    init(stage: DewStage) {
+        this.stage = stage;
+        this.main = IrFunction("main");
+        this.fields = Set<String>();
+        this.given = Set<String>();
+    }
+}
+
+/// A value the program can be given. `name` is the parameter's, `variable.name` the one in the program.
+export class IrUniform {
+    var name: String;
+    var variable: IrVariable;
+    var id: Int;
+
+    init(name: String, variable: IrVariable, id: Int) {
+        this.name = name;
+        this.variable = variable;
+        this.id = id;
+    }
+}
+
+export class IrTexture {
+    var name: String;
+    var variable: IrVariable;
+    /// The parameter's number, or 0 for a texture of a piece, read from `path`.
+    var id: Int;
+    var path: String;
+    var owner: String;
+
+    init(name: String, variable: IrVariable, id: Int, path: String, owner: String) {
+        this.name = name;
+        this.variable = variable;
+        this.id = id;
+        this.path = path;
+        this.owner = owner;
+    }
+}
+
+export class IrVarying {
+    var variable: IrVariable;
+    var owner: String;
+
+    init(variable: IrVariable, owner: String) {
+        this.variable = variable;
+        this.owner = owner;
+    }
+}
+
+export class IrProgram {
+    var name: String;
+    var vertex: IrStage;
+    var pixel: IrStage;
+    var uniforms: List<IrUniform> = [];
+    var textures: List<IrTexture> = [];
+    /// The program reads the finished picture, through this texture.
+    var picture: IrVariable? = null;
+    var attributes: List<IrVariable> = [];
+    var varyings: List<IrVarying> = [];
+    /// What the target sets for every shader: dewCamera, dewModel, dewEye, dewSize.
+    var system: List<IrVariable> = [];
+    var hasGlsl: Bool = false;
+    var hasExceptions: Bool = false;
+
+    init(name: String) {
+        this.name = name;
+        this.vertex = IrStage(DewStage.Vertex);
+        this.pixel = IrStage(DewStage.Pixel);
+    }
+}

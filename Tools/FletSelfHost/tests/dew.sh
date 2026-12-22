@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Proves DEW, the shader language of .dew files (Docs/froglet/shader.md): what the parser accepts and lists, every
+# mistake of tests/dew/mistakes.dew with its code and its place, the text of each example for each target, that text
+# read by a compiler of GLSL, and the library graphic.shader kept in step with the host surface.
+#
+#   Tools/FletSelfHost/tests/dew.sh <native frog> <work folder> [parser]
+#
+# <native frog>: a frog built from Tools/FrogCliSelfHost (selfcompile.sh's frog-next). <work folder>: a new folder.
+# With `parser`, only the parser and the checker. glslc is a reference of the tests, never a tool of frog: without it
+# those checks are skipped, and said. One `FAIL` line per failing check, then `N of M checks passed`; exit 0 when all do.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+usage="usage: dew.sh <native frog> <work folder> [parser]"
+frog=${1:?$usage}
+work=${2:?$usage}
+only=${3:-}
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+mkdir -p "$work/home"; work=$(cd "$work" && pwd)
+export FROG_REPO_ROOT=$root HOME=$work/home
+examples=$root/Examples/Froglet/shaders
+passed=0; total=0
+check() { # check <name> <got file> <expected file>
+    total=$((total + 1))
+    if diff "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
+    else echo "FAIL $1: $(head -4 "$work/$1.diff" | tr '\n' ' ')"; fi
+}
+is() { # is <name> <exit status>: a check that only asks for success
+    total=$((total + 1))
+    if [ "$2" = 0 ]; then passed=$((passed + 1)); echo "ok   $1"
+    else echo "FAIL $1: $(head -3 "$work/$1.log" | tr '\n' ' ')"; fi
+}
+# places <file>: `<code> <line>:<column>` of each problem frog printed there.
+places() {
+    awk '/^(error|warning) FLET/ { code = $2; sub(":", "", code) } /--> / { n = split($NF, at, ":"); print code, at[n - 1] ":" at[n] }' "$1"
+}
+
+# 1. The parser: every form is read, and listed with its types.
+timeout 60 "$frog" dew "$here/dew/parts.dew" > "$work/parts.got" 2>&1
+check parser-forms "$work/parts.got" "$here/dew/parts.want"
+
+# 2. The checker: each mistake is said once, at its place, and what follows from it is not said again.
+timeout 60 "$frog" dew "$here/dew/mistakes.dew" > "$work/mistakes.out" 2>&1
+echo "exit $?" > "$work/mistakes.exit"; echo "exit 1" > "$work/mistakes.exit.want"
+check checker-refuses "$work/mistakes.exit" "$work/mistakes.exit.want"
+places "$work/mistakes.out" > "$work/mistakes.got"
+check checker-places "$work/mistakes.got" "$here/dew/mistakes.want"
+for name in noise sea land world blur; do
+    timeout 60 "$frog" dew "$examples/$name.dew" > "$work/list-$name.log" 2>&1
+    is "checker-accepts-$name" $?
+done
+
+if [ "$only" != parser ]; then
+    # 3. The text of each shader for each target, read by a compiler of GLSL.
+    glslc=$(command -v glslc || true)
+    [ -n "$glslc" ] || echo "skip glslc: not installed"
+    for pair in sea:Waves sea:Foam sea:Ocean land:Terrain land:Light land:Fog world:World blur:Blur; do
+        file=${pair%%:*}; name=${pair##*:}
+        for target in web opengl vulkan metal d3d12; do
+            out=$work/$name-$target
+            timeout 60 "$frog" dew "$examples/$file.dew" "$name" --target "$target" -o "$out" > "$work/text-$name-$target.log" 2>&1
+            is "text-$name-$target" $?
+            [ -n "$glslc" ] || continue
+            case $target in web|opengl) client=--target-env=opengl ;; *) client=--target-env=vulkan1.0 ;; esac
+            for stage in vert frag; do
+                # glslc reads no GLSL ES 3.00: the web's text is read as 3.10, which holds it. A browser is its true test.
+                sed '1s/^#version 300 es$/#version 310 es/' "$out/$name.$stage" > "$out/$name.read.$stage"
+                "$glslc" $client -fauto-map-locations -fauto-bind-uniforms -fshader-stage=$stage "$out/$name.read.$stage" -o "$out/$name.$stage.reference" > "$work/glslc-$name-$target-$stage.log" 2>&1
+                is "glslc-$name-$target-$stage" $?
+            done
+        done
+    done
+
+    # 4. The library's text is the surface's.
+    grep "^generatedSource	graphic.shader	" "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.got"
+    check library-surface "$work/surface.got" "$root/Tools/FletSelfHost/Bundled/graphic.shader/shader.flet"
+fi
+
+echo "$passed of $total checks passed"
+[ "$passed" -eq "$total" ]

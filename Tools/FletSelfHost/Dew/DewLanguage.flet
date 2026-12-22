@@ -1,0 +1,474 @@
+// DEW, the shader language of .dew files (Docs/froglet/shader.md): its name, its types, its words, its limits and its
+// problems. The other files of this folder read them here, so that a word or a limit is written once.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// The one place that names the language and its files.
+export const dewName = "DEW";
+export const dewLongName = "Declarative Effects Weaver";
+export const dewExtension = ".dew";
+
+export const dewMaxDepth = 32;
+export const dewMaxUses = 1024;
+export const dewMaxTurns = 65536;
+export const dewMaxUnroll = 64;
+
+export enum DewTypeKind { Float, Int, Bool, Vec2, Vec3, Vec4, Color, Mat3, Mat4, Texture, Slot, Struct, Array, None, Unknown }
+
+/// A field of a struct.
+export class DewField {
+    var name: String;
+    var type: DewType;
+
+    init(name: String, type: DewType) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+/// A type. A struct and an array carry what they are made of.
+export class DewType {
+    var kind: DewTypeKind;
+    var name: String;
+    var fields: List<DewField> = [];
+    var element: DewType? = null;
+    var count: Int = 0;
+
+    init(kind: DewTypeKind, name: String) {
+        this.kind = kind;
+        this.name = name;
+    }
+
+    /// How many numbers a Float, a vector or a colour has; 0 for the rest.
+    fun size(): Int {
+        return match (this.kind) {
+            DewTypeKind.Float => 1,
+            DewTypeKind.Int => 1,
+            DewTypeKind.Bool => 1,
+            DewTypeKind.Vec2 => 2,
+            DewTypeKind.Vec3 => 3,
+            DewTypeKind.Vec4 => 4,
+            DewTypeKind.Color => 4,
+            _ => 0
+        };
+    }
+
+    fun isVector(): Bool {
+        return this.size() > 1;
+    }
+    fun isFloats(): Bool {
+        return this.kind == DewTypeKind.Float || this.size() > 1;
+    }
+    fun isNumber(): Bool {
+        return this.kind == DewTypeKind.Float || this.kind == DewTypeKind.Int;
+    }
+    fun isMatrix(): Bool {
+        return this.kind == DewTypeKind.Mat3 || this.kind == DewTypeKind.Mat4;
+    }
+    fun isUnknown(): Bool {
+        return this.kind == DewTypeKind.Unknown;
+    }
+    fun isInt(): Bool {
+        return this.kind == DewTypeKind.Int;
+    }
+    fun isFloat(): Bool {
+        return this.kind == DewTypeKind.Float;
+    }
+    fun isBool(): Bool {
+        return this.kind == DewTypeKind.Bool;
+    }
+
+    fun field(name: String): DewField? {
+        for (field in this.fields) {
+            if (field.name == name) {
+                return field;
+            }
+        }
+        return null;
+    }
+}
+
+const theFloat = DewType(DewTypeKind.Float, "Float");
+const theInt = DewType(DewTypeKind.Int, "Int");
+const theBool = DewType(DewTypeKind.Bool, "Bool");
+const theVec2 = DewType(DewTypeKind.Vec2, "Vec2");
+const theVec3 = DewType(DewTypeKind.Vec3, "Vec3");
+const theVec4 = DewType(DewTypeKind.Vec4, "Vec4");
+const theColor = DewType(DewTypeKind.Color, "Color");
+const theMat3 = DewType(DewTypeKind.Mat3, "Mat3");
+const theMat4 = DewType(DewTypeKind.Mat4, "Mat4");
+const theTexture = DewType(DewTypeKind.Texture, "Texture");
+const theSlot = DewType(DewTypeKind.Slot, "shader");
+const theNone = DewType(DewTypeKind.None, "nothing");
+const theUnknown = DewType(DewTypeKind.Unknown, "?");
+
+export fun dewFloat(): DewType {
+    return theFloat;
+}
+export fun dewInt(): DewType {
+    return theInt;
+}
+export fun dewBool(): DewType {
+    return theBool;
+}
+export fun dewVec2(): DewType {
+    return theVec2;
+}
+export fun dewVec3(): DewType {
+    return theVec3;
+}
+export fun dewVec4(): DewType {
+    return theVec4;
+}
+export fun dewColor(): DewType {
+    return theColor;
+}
+export fun dewMat3(): DewType {
+    return theMat3;
+}
+export fun dewMat4(): DewType {
+    return theMat4;
+}
+export fun dewTexture(): DewType {
+    return theTexture;
+}
+export fun dewSlot(): DewType {
+    return theSlot;
+}
+export fun dewNone(): DewType {
+    return theNone;
+}
+export fun dewUnknown(): DewType {
+    return theUnknown;
+}
+
+export fun dewArrayOf(element: DewType, count: Int): DewType {
+    DewType type = DewType(DewTypeKind.Array, "${element.name}[${count}]");
+    type.element = element;
+    type.count = count;
+    return type;
+}
+
+export fun dewVectorOf(size: Int): DewType {
+    return match (size) {
+        1 => dewFloat(),
+        2 => dewVec2(),
+        3 => dewVec3(),
+        _ => dewVec4()
+    };
+}
+
+export fun dewNamedType(name: String): DewType? {
+    return match (name) {
+        "Float" => dewFloat(),
+        "Int" => dewInt(),
+        "Bool" => dewBool(),
+        "Vec2" => dewVec2(),
+        "Vec3" => dewVec3(),
+        "Vec4" => dewVec4(),
+        "Color" => dewColor(),
+        "Mat3" => dewMat3(),
+        "Mat4" => dewMat4(),
+        "Texture" => dewTexture(),
+        "shader" => dewSlot(),
+        _ => null
+    };
+}
+
+/// The same type: a Color and a Vec4 are the same four numbers.
+export fun dewSameType(a: DewType, b: DewType): Bool {
+    if (a.kind == DewTypeKind.Unknown || b.kind == DewTypeKind.Unknown) {
+        return true;
+    }
+    if (a.size() == 4 && b.size() == 4) {
+        return true;
+    }
+    if (a.kind != b.kind) {
+        return false;
+    }
+    if (a.kind == DewTypeKind.Struct) {
+        return a == b;
+    }
+    if (a.kind == DewTypeKind.Array) {
+        return a.count == b.count && dewSameType(a.element as DewType, b.element as DewType);
+    }
+    return true;
+}
+
+export enum DewStage { Vertex, Pixel }
+
+export fun dewStageName(stage: DewStage): String {
+    return if (stage == DewStage.Vertex) "vertex" else "pixel";
+}
+
+/// A value every piece shares: what the pieces before left, or what the target gives.
+export class DewShared {
+    var name: String;
+    var type: DewType;
+    /// Where it can be read, and where it can be written.
+    var inVertex: Bool;
+    var inPixel: Bool;
+    var setVertex: Bool;
+    var setPixel: Bool;
+
+    init(name: String, type: DewType, inVertex: Bool, inPixel: Bool, setVertex: Bool, setPixel: Bool) {
+        this.name = name;
+        this.type = type;
+        this.inVertex = inVertex;
+        this.inPixel = inPixel;
+        this.setVertex = setVertex;
+        this.setPixel = setPixel;
+    }
+
+    fun readIn(stage: DewStage): Bool {
+        return if (stage == DewStage.Vertex) this.inVertex else this.inPixel;
+    }
+    fun setIn(stage: DewStage): Bool {
+        return if (stage == DewStage.Vertex) this.setVertex else this.setPixel;
+    }
+}
+
+const sharedValues: List<DewShared> = [
+    DewShared("position", dewVec3(), true, false, true, false),
+    DewShared("normal", dewVec3(), true, true, true, true),
+    DewShared("uv", dewVec2(), true, true, true, true),
+    DewShared("color", dewColor(), false, true, false, true),
+    DewShared("alpha", dewFloat(), false, true, false, true),
+    DewShared("roughness", dewFloat(), false, true, false, true),
+    DewShared("metalness", dewFloat(), false, true, false, true),
+    DewShared("glow", dewColor(), false, true, false, true),
+    DewShared("world", dewVec3(), false, true, false, false),
+    DewShared("view", dewVec3(), false, true, false, false),
+    DewShared("size", dewVec2(), true, true, false, false),
+    DewShared("pixelAt", dewVec2(), false, true, false, false),
+    DewShared("front", dewBool(), false, true, false, false),
+    DewShared("instance", dewInt(), true, false, false, false),
+    DewShared("vertexNumber", dewInt(), true, false, false, false),
+    DewShared("pointSize", dewFloat(), true, false, true, false)
+];
+
+export fun dewSharedValues(): List<DewShared> {
+    return sharedValues;
+}
+
+export fun dewSharedNamed(name: String): DewShared? {
+    for (value in sharedValues) {
+        if (value.name == name) {
+            return value;
+        }
+    }
+    return null;
+}
+
+/// The shared values a piece's own copy of the surface holds, in the order they are written.
+export fun dewSurfaceFields(stage: DewStage): List<String> {
+    if (stage == DewStage.Vertex) {
+        return ["position", "normal", "uv", "pointSize"];
+    }
+    return ["color", "normal", "uv", "roughness", "metalness", "glow"];
+}
+
+// What a word of the language does with its arguments.
+export enum DewShape { Each, Pair, Three, Mix, Step, Smoothstep, Length, Distance, Dot, Cross, Normalize, Reflect, Matrix, Determinant, Texture, TextureLod, TexelFetch, TextureSize, Picture }
+
+export class DewBuiltin {
+    var name: String;
+    var shape: DewShape;
+    var count: Int;
+    var pixelOnly: Bool;
+
+    init(name: String, shape: DewShape, count: Int, pixelOnly: Bool = false) {
+        this.name = name;
+        this.shape = shape;
+        this.count = count;
+        this.pixelOnly = pixelOnly;
+    }
+}
+
+const builtins: List<DewBuiltin> = [
+    DewBuiltin("sin", DewShape.Each, 1), DewBuiltin("cos", DewShape.Each, 1), DewBuiltin("tan", DewShape.Each, 1),
+    DewBuiltin("asin", DewShape.Each, 1), DewBuiltin("acos", DewShape.Each, 1), DewBuiltin("exp", DewShape.Each, 1),
+    DewBuiltin("log", DewShape.Each, 1), DewBuiltin("sqrt", DewShape.Each, 1), DewBuiltin("abs", DewShape.Each, 1),
+    DewBuiltin("sign", DewShape.Each, 1), DewBuiltin("floor", DewShape.Each, 1), DewBuiltin("ceil", DewShape.Each, 1),
+    DewBuiltin("round", DewShape.Each, 1), DewBuiltin("fract", DewShape.Each, 1),
+    DewBuiltin("dFdx", DewShape.Each, 1, true), DewBuiltin("dFdy", DewShape.Each, 1, true), DewBuiltin("fwidth", DewShape.Each, 1, true),
+    DewBuiltin("atan", DewShape.Pair, 2), DewBuiltin("pow", DewShape.Pair, 2), DewBuiltin("mod", DewShape.Pair, 2),
+    DewBuiltin("min", DewShape.Pair, 2), DewBuiltin("max", DewShape.Pair, 2), DewBuiltin("clamp", DewShape.Three, 3),
+    DewBuiltin("mix", DewShape.Mix, 3), DewBuiltin("step", DewShape.Step, 2), DewBuiltin("smoothstep", DewShape.Smoothstep, 3),
+    DewBuiltin("length", DewShape.Length, 1), DewBuiltin("distance", DewShape.Distance, 2), DewBuiltin("dot", DewShape.Dot, 2),
+    DewBuiltin("cross", DewShape.Cross, 2), DewBuiltin("normalize", DewShape.Normalize, 1), DewBuiltin("reflect", DewShape.Reflect, 2),
+    DewBuiltin("transpose", DewShape.Matrix, 1), DewBuiltin("inverse", DewShape.Matrix, 1), DewBuiltin("determinant", DewShape.Determinant, 1),
+    DewBuiltin("texture", DewShape.Texture, 2), DewBuiltin("textureLod", DewShape.TextureLod, 3),
+    DewBuiltin("texelFetch", DewShape.TexelFetch, 3), DewBuiltin("textureSize", DewShape.TextureSize, 1),
+    DewBuiltin("picture", DewShape.Picture, 1)
+];
+
+export fun dewBuiltins(): List<DewBuiltin> {
+    return builtins;
+}
+
+export fun dewBuiltinNamed(name: String): DewBuiltin? {
+    for (builtin in builtins) {
+        if (builtin.name == name) {
+            return builtin;
+        }
+    }
+    return null;
+}
+
+/// The words that make a value of a type: vec2(x, y), rgb(r, g, b), Float(i).
+export fun dewMaker(name: String): DewType? {
+    return match (name) {
+        "vec2" => dewVec2(),
+        "vec3" => dewVec3(),
+        "vec4" => dewVec4(),
+        "rgb" => dewColor(),
+        "rgba" => dewColor(),
+        "mat3" => dewMat3(),
+        "mat4" => dewMat4(),
+        "Float" => dewFloat(),
+        "Int" => dewInt(),
+        _ => null
+    };
+}
+
+/// The names of ready values.
+export fun dewReadyNames(): List<String> {
+    return ["PI", "white", "black", "transparent"];
+}
+
+// ==== targets ====
+
+export enum DewTarget { Web, OpenGl, Vulkan, Metal, D3d11, D3d12 }
+
+export fun dewTargets(): List<DewTarget> {
+    return [DewTarget.Web, DewTarget.OpenGl, DewTarget.Vulkan, DewTarget.Metal, DewTarget.D3d11, DewTarget.D3d12];
+}
+
+export fun dewTargetName(target: DewTarget): String {
+    return match (target) {
+        DewTarget.Web => "web",
+        DewTarget.OpenGl => "opengl",
+        DewTarget.Vulkan => "vulkan",
+        DewTarget.Metal => "metal",
+        DewTarget.D3d11 => "d3d11",
+        DewTarget.D3d12 => "d3d12"
+    };
+}
+
+export fun dewTargetNamed(name: String): DewTarget? {
+    for (target in dewTargets()) {
+        if (dewTargetName(target) == name) {
+            return target;
+        }
+    }
+    return null;
+}
+
+/// The names `on` takes: a target, or something a target can do.
+export fun dewConditionNames(): List<String> {
+    return ["web", "opengl", "vulkan", "metal", "d3d11", "d3d12", "pointSize"];
+}
+
+/// Whether `on name` holds on `target`. `name` is one of dewConditionNames.
+export fun dewConditionHolds(name: String, target: DewTarget): Bool {
+    if (name == "pointSize") {
+        return target != DewTarget.D3d11 && target != DewTarget.D3d12;
+    }
+    return dewTargetName(target) == name;
+}
+
+/// What a target gives at the least: textures in a stage, rows of four numbers from the vertices to the pixels, and
+/// rows of four numbers a program can set.
+export class DewLimits {
+    var textures: Int;
+    var varyings: Int;
+    var uniformRows: Int;
+
+    init(textures: Int, varyings: Int, uniformRows: Int) {
+        this.textures = textures;
+        this.varyings = varyings;
+        this.uniformRows = uniformRows;
+    }
+}
+
+/// WebGL2 and OpenGL 3.3 promise 16 textures and 15 varyings, and WebGL2 224 rows for the pixels. The engine gives the
+/// others 18 textures; their blocks hold 16 KB at the least, and Metal and Direct3D pass 30 rows, Vulkan 16.
+export fun dewLimitsOf(target: DewTarget): DewLimits {
+    return match (target) {
+        DewTarget.Web => DewLimits(16, 15, 224),
+        DewTarget.OpenGl => DewLimits(16, 15, 256),
+        DewTarget.Vulkan => DewLimits(18, 15, 1024),
+        _ => DewLimits(18, 29, 1024)
+    };
+}
+
+/// Words a file cannot use as a name: the language's own, and those it keeps for later.
+export fun dewReservedWords(): List<String> {
+    return ["import", "export", "shader", "effect", "fun", "struct", "const", "var", "vary", "attribute", "vertex", "pixel",
+        "if", "else", "for", "in", "return", "discard", "break", "continue", "on", "glsl", "true", "false", "as",
+        "compute", "storage", "workgroup", "geometry", "tessellation", "switch", "while"];
+}
+
+export fun dewWordsForLater(): List<String> {
+    return ["compute", "storage", "workgroup", "geometry", "tessellation", "switch", "while"];
+}
+
+/// What a use of a piece may say beside the piece's own parameters.
+export fun dewUseWords(): List<String> {
+    return ["opacity", "blend", "mask"];
+}
+export fun dewBlends(): List<String> {
+    return ["normal", "add", "multiply", "screen"];
+}
+
+/// One thing wrong, or worth knowing, in a .dew file.
+export class DewProblem {
+    var code: String;
+    var message: String;
+    var source: SourceText;
+    var span: TextSpan;
+    var isError: Bool;
+
+    init(code: String, message: String, source: SourceText, span: TextSpan, isError: Bool) {
+        this.code = code;
+        this.message = message;
+        this.source = source;
+        this.span = span;
+        this.isError = isError;
+    }
+}
+
+/// The problems of one compilation, each place and code once.
+export class DewProblems {
+    var items: List<DewProblem> = [];
+
+    init() {
+    }
+
+    fun add(code: String, message: String, source: SourceText, span: TextSpan, isError: Bool) {
+        for (item in this.items) {
+            if (item.code == code && item.span.start == span.start && item.source.filePath == source.filePath && item.isError == isError) {
+                return;
+            }
+        }
+        this.items.add(DewProblem(code, message, source, span, isError));
+    }
+
+    fun error(code: String, message: String, source: SourceText, span: TextSpan) {
+        this.add(code, message, source, span, true);
+    }
+
+    fun warn(message: String, source: SourceText, span: TextSpan) {
+        this.add("FLET1389", message, source, span, false);
+    }
+
+    fun hasErrors(): Bool {
+        for (item in this.items) {
+            if (item.isError) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

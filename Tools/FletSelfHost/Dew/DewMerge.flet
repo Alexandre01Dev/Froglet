@@ -1,0 +1,2101 @@
+// Merges a checked shader and all its pieces into one program (DewProgram.flet). A piece becomes one function for each
+// stage; what it needs is found while its body is written: its parameters, its varying values, and what its slots take
+// from the piece around them. So the same piece used twice is written once, and no name can clash.
+//
+// A piece with slots is written once for each use, its slots as functions of their own.
+import Text.TextSpan.{TextSpan};
+import Diagnostics.FixTable.{splitOn};
+import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseInt};
+import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewLimits, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewNone, dewVectorOf, dewSharedNamed, dewSurfaceFields, dewStageName, dewMaxDepth};
+import Text.SourceText.{SourceText};
+import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
+import Dew.DewChecker.{DewCompilation};
+import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke};
+
+/// Names the shading languages keep: a DEW name that is one of them gets a `_` at its end in the program.
+const keptNames: Set<String> = keptWords();
+
+fun keptWords(): Set<String> {
+    Set<String> words = Set<String>();
+    for (line in [
+        "attribute const uniform varying buffer shared coherent volatile restrict readonly writeonly atomic_uint layout",
+        "centroid flat smooth noperspective patch sample invariant precise break continue do for while switch case default",
+        "if else subroutine in out inout float double int void bool true false lowp mediump highp precision discard return",
+        "mat2 mat3 mat4 mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 vec2 vec3 vec4 ivec2 ivec3 ivec4",
+        "bvec2 bvec3 bvec4 dvec2 dvec3 dvec4 uint uvec2 uvec3 uvec4 sampler2D sampler3D samplerCube struct common",
+        "partition active asm class union enum typedef template this resource goto inline noinline public static extern",
+        "external interface long short half fixed unsigned superp input output hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 filter",
+        "sizeof cast namespace using image2D sampler texture2D texture main radians degrees sin cos tan asin acos atan sinh",
+        "cosh tanh pow exp log exp2 log2 sqrt inversesqrt abs sign floor trunc round roundEven ceil fract mod modf min max",
+        "clamp mix step smoothstep isnan isinf length distance dot cross normalize faceforward reflect refract",
+        "matrixCompMult outerProduct transpose determinant inverse lessThan greaterThan equal any all not textureSize",
+        "textureLod textureGrad texelFetch textureOffset textureProj dFdx dFdy fwidth surface noise1 noise2 noise3 noise4"
+    ]) {
+        for (word in splitOn(line, " ")) {
+            words.add(word);
+        }
+    }
+    return words;
+}
+
+fun freeName(name: String): String {
+    return if (keptNames.contains(name)) name + "_" else name;
+}
+
+/// Something a function needs from the one that calls it.
+enum NeedKind { Parameter, Vary, Slot, Captured }
+
+class Need {
+    var kind: NeedKind;
+    /// Its parameter in the function.
+    var variable: IrVariable;
+    /// For a parameter of the piece: which one.
+    var parameter: DewVariable? = null;
+    /// For a varying value: the uses it goes through, from the function.
+    var key: String = "";
+    var owner: String = "";
+    /// For what a slot needs: the slot, and what its function asked.
+    var slot: DewVariable? = null;
+    var inner: Need? = null;
+    /// For what a slot takes from the piece around it: the variable there.
+    var source: IrVariable? = null;
+
+    init(kind: NeedKind, variable: IrVariable) {
+        this.kind = kind;
+        this.variable = variable;
+    }
+}
+
+/// A function written, and what a call of it hands over.
+class Made {
+    var function: IrFunction;
+    var needs: List<Need>;
+
+    init(function: IrFunction, needs: List<Need>) {
+        this.function = function;
+        this.needs = needs;
+    }
+}
+
+/// A slot of a piece, filled at one use.
+class Filled {
+    var body: DewSlotBody;
+    var around: Frame;
+    var made: Made? = null;
+    var tried: Bool = false;
+    var copy: IrVariable? = null;
+
+    init(body: DewSlotBody, around: Frame) {
+        this.body = body;
+        this.around = around;
+    }
+}
+
+/// A constant of a shader, written where it stands when something reads it.
+class Waiting {
+    var item: DewItem;
+    var place: IrStatement;
+    var leaf: Int;
+
+    init(item: DewItem, place: IrStatement, leaf: Int) {
+        this.item = item;
+        this.place = place;
+        this.leaf = leaf;
+    }
+}
+
+/// Merges `def` into its programs: one, or one for each pass of an effect. Problems go to the compilation's.
+export fun dewMerge(all: DewCompilation, def: DewDef, limits: DewLimits): List<IrProgram> {
+    List<IrProgram> programs = [];
+    if (def.kind == DewDefKind.Effect) {
+        Passes passes = Passes(all);
+        passes.items(def.items, def.file);
+        Int count = passes.count();
+        for (pass in 0..count) {
+            Merge merge = Merge(all, def, limits);
+            merge.passOf = passes.passOf;
+            merge.pass = pass;
+            programs.add(merge.run(if (count == 1) def.name else "${def.name}_${pass + 1}"));
+        }
+        return programs;
+    }
+    Merge merge = Merge(all, def, limits);
+    programs.add(merge.run(def.name));
+    return programs;
+}
+
+/// A constant expression of `file` alone, for its worth.
+export fun dewConstantOf(all: DewCompilation, file: DewFile, value: DewExpr): IrExpr {
+    DewDef none = DewDef(DewDefKind.Surface, "", value.span, file);
+    Merge merge = Merge(all, none, DewLimits(0, 0, 0));
+    return Frame(merge, IrFunction(""), null, null).expr(value);
+}
+
+/// The functions `defs` need, themselves too, none of which reads a surface, a texture or a value of the target.
+export fun dewFunctions(all: DewCompilation, file: DewFile, defs: List<DewDef>): IrStage {
+    DewDef none = DewDef(DewDefKind.Surface, "", TextSpan(0, 0), file);
+    Merge merge = Merge(all, none, DewLimits(0, 0, 0));
+    for (def in defs) {
+        merge.value(def);
+    }
+    return merge.stage;
+}
+
+/// The passes of an effect: a piece that reads the finished picture starts one, unless nothing was drawn since the last.
+class Passes {
+    var all: DewCompilation;
+    var passOf: List<Int> = [];
+    var pass: Int = 0;
+    var drawn: Bool = false;
+
+    init(all: DewCompilation) {
+        this.all = all;
+    }
+
+    fun count(): Int {
+        return this.pass + 1;
+    }
+
+    fun leaf(readsPicture: Bool) {
+        if (readsPicture && this.drawn) {
+            this.pass += 1;
+        }
+        this.passOf.add(this.pass);
+        this.drawn = true;
+    }
+
+    fun items(items: List<DewItem>, file: DewFile) {
+        for (item in items) {
+            if (item.kind == DewItemKind.Stage) {
+                this.leaf(item.readsPicture);
+            } else if (item.kind == DewItemKind.Use) {
+                DewDef? called = item.called;
+                if (called == null) {
+                    continue;
+                }
+                if (called.kind == DewDefKind.Effect) {
+                    this.items(called.items, called.file);
+                } else {
+                    this.leaf(item.readsPicture);
+                }
+            } else if (item.kind == DewItemKind.For) {
+                for (i in item.from..item.to) {
+                    this.items(item.body, file);
+                }
+            } else if (item.kind == DewItemKind.If) {
+                Bool? known = knownTruth(item.value as DewExpr);
+                if (known != null) {
+                    this.items(if (known) item.body else item.other, file);
+                    continue;
+                }
+                Int before = this.pass;
+                this.items(item.body, file);
+                this.items(item.other, file);
+                if (this.pass != before) {
+                    this.all.problems.error("FLET1387", "What reads the finished picture is a pass of its own, so it cannot stand under an if: put the if inside its pixel { }.", file.source, item.span);
+                }
+            }
+        }
+    }
+}
+
+/// A condition the compiler can tell: true, false, and comparisons of whole numbers.
+fun knownTruth(expr: DewExpr): Bool? {
+    if (expr.kind == DewExprKind.Bool) {
+        return expr.text == "true";
+    }
+    if (expr.kind == DewExprKind.Name) {
+        DewVariable? variable = expr.variable;
+        if (variable != null && variable.kind == DewVariableKind.FileConst && variable.value != null) {
+            return knownTruth(variable.value as DewExpr);
+        }
+        return null;
+    }
+    if (expr.kind == DewExprKind.Unary && expr.text == "!") {
+        Bool? inner = knownTruth(expr.args[0]);
+        return if (inner == null) null else !inner;
+    }
+    if (expr.kind == DewExprKind.Binary) {
+        if (expr.text == "&&" || expr.text == "||") {
+            Bool? left = knownTruth(expr.args[0]);
+            Bool? right = knownTruth(expr.args[1]);
+            if (left == null || right == null) {
+                return null;
+            }
+            return if (expr.text == "&&") (left as Bool) && (right as Bool) else (left as Bool) || (right as Bool);
+        }
+        Int? a = knownWhole(expr.args[0]);
+        Int? b = knownWhole(expr.args[1]);
+        if (a == null || b == null) {
+            return null;
+        }
+        Int left = a;
+        Int right = b;
+        return match (expr.text) {
+            "==" => left == right,
+            "!=" => left != right,
+            "<" => left < right,
+            "<=" => left <= right,
+            ">" => left > right,
+            ">=" => left >= right,
+            _ => null
+        };
+    }
+    return null;
+}
+
+fun knownWhole(expr: DewExpr): Int? {
+    if (expr.kind == DewExprKind.Number) {
+        return tryParseInt(expr.text);
+    }
+    DewVariable? variable = expr.variable;
+    if (expr.kind == DewExprKind.Name && variable != null && variable.kind == DewVariableKind.FileConst && variable.value != null) {
+        return knownWhole(variable.value as DewExpr);
+    }
+    return null;
+}
+
+fun endsEarly(statements: List<DewStatement>): Bool {
+    for (statement in statements) {
+        if (statement.kind == DewStatementKind.Return || endsEarly(statement.body) || endsEarly(statement.other)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+class Merge {
+    var all: DewCompilation;
+    var top: DewDef;
+    var limits: DewLimits;
+    var program: IrProgram;
+    var stage: IrStage;
+    /// Names no function, constant or uniform may take.
+    var taken: Set<String>;
+    /// The functions of this stage, by the number of their piece.
+    var pieces: Map<Int, Made> = {};
+    var empty: Set<Int>;
+    var values: Map<Int, IrFunction> = {};
+    var helpers: Map<String, IrFunction> = {};
+    var constants: Map<Int, IrVariable> = {};
+    var textures: Map<Int, IrVariable> = {};
+    var attributes: Map<String, IrVariable> = {};
+    var varyings: Map<String, IrVariable> = {};
+    var uniforms: Map<Int, IrVariable> = {};
+    var system: Map<String, IrVariable> = {};
+    var glslFiles: Map<String, IrGlsl> = {};
+    var surfaceType: DewType;
+    /// The pieces being written, from the first: the chain a problem shows.
+    var chain: List<String> = [];
+    var passOf: List<Int> = [];
+    var pass: Int = 0;
+    var leaf: Int = 0;
+
+    init(all: DewCompilation, top: DewDef, limits: DewLimits) {
+        this.all = all;
+        this.top = top;
+        this.limits = limits;
+        this.program = IrProgram(top.name);
+        this.stage = this.program.pixel;
+        this.surfaceType = DewType(DewTypeKind.Struct, "DewSurface");
+        this.taken = Set<String>();
+        this.empty = Set<Int>();
+        for (name in all.names) {
+            this.taken.add(freeName(name));
+        }
+        for (file in all.files) {
+            for (def in file.defs) {
+                this.taken.add(def.name);
+            }
+        }
+    }
+
+    fun error(code: String, message: String, file: DewFile, span: TextSpan) {
+        String where = if (this.chain.length > 1) " (${this.chain.join(" > ")})" else "";
+        this.all.problems.error(code, message + where, file.source, span);
+    }
+
+    /// A free name for something every function sees. A shader's own name is its function's, once.
+    fun globalName(wanted: String): String {
+        var name = freeName(wanted);
+        var number = 2;
+        while (this.taken.contains(name)) {
+            name = "${wanted}_${number}";
+            number += 1;
+        }
+        this.taken.add(name);
+        return name;
+    }
+
+    fun run(name: String): IrProgram {
+        this.program.name = name;
+        // The pixels first: what they read is what the vertices hand over.
+        this.pixelStage();
+        this.vertexStage();
+        this.checkLimits();
+        return this.program;
+    }
+
+    fun startStage(stage: IrStage) {
+        this.stage = stage;
+        this.pieces.clear();
+        this.empty = Set<Int>();
+        this.values.clear();
+        this.helpers.clear();
+        this.constants.clear();
+        this.glslFiles.clear();
+        this.leaf = 0;
+        this.chain.clear();
+        this.surfaceType = DewType(DewTypeKind.Struct, if (stage.stage == DewStage.Vertex) "DewShape" else "DewSurface");
+    }
+
+    fun systemValue(name: String, type: DewType): IrExpr {
+        IrVariable? known = this.system.get(name);
+        if (known != null) {
+            return irVariable(known);
+        }
+        IrVariable variable = IrVariable(name, type, IrRole.Uniform);
+        this.system[name] = variable;
+        this.program.system.add(variable);
+        return irVariable(variable);
+    }
+
+    fun varying(name: String, type: DewType, owner: String): IrVariable {
+        IrVariable? known = this.varyings.get(name);
+        if (known != null) {
+            return known;
+        }
+        IrVariable variable = IrVariable(name, type, IrRole.Varying);
+        this.varyings[name] = variable;
+        this.program.varyings.add(IrVarying(variable, owner));
+        return variable;
+    }
+
+    /// `position`, `normal`, `uv`, or an attribute of the shader's own.
+    fun attribute(name: String, type: DewType): IrVariable {
+        IrVariable? known = this.attributes.get(name);
+        if (known != null) {
+            return known;
+        }
+        IrVariable variable = IrVariable(name, type, IrRole.Attribute);
+        this.attributes[name] = variable;
+        this.program.attributes.add(variable);
+        return variable;
+    }
+
+    /// The parts of the surface the stage uses, in the order they are written.
+    fun closeSurface() {
+        this.surfaceType.fields.clear();
+        for (name in dewSurfaceFields(this.stage.stage)) {
+            if (this.stage.fields.contains(name)) {
+                this.surfaceType.fields.add(DewField(name, (dewSharedNamed(name) as DewShared).type));
+            }
+        }
+        this.stage.structs.add(this.surfaceType);
+    }
+
+    fun declare(variable: IrVariable, value: IrExpr): IrStatement {
+        IrStatement statement = IrStatement(IrDo.Declare);
+        statement.variable = variable;
+        statement.value = value;
+        return statement;
+    }
+
+    fun assign(target: IrExpr, value: IrExpr): IrStatement {
+        IrStatement statement = IrStatement(IrDo.Assign);
+        statement.text = "=";
+        statement.target = target;
+        statement.value = value;
+        return statement;
+    }
+
+    fun surfaceField(surface: IrVariable, name: String): IrExpr {
+        this.stage.fields.add(name);
+        return IrExpr(IrOp.Field, (dewSharedNamed(name) as DewShared).type, name, [irVariable(surface)]);
+    }
+
+    fun white(): IrExpr {
+        return IrExpr(IrOp.Spread, dewColor(), "", [irNumber("1.0")]);
+    }
+
+    /// The call of the shader itself: its parameters are the uniforms.
+    fun callTop(surface: IrVariable): IrStatement? {
+        Made? made = this.piece(this.top, null, null);
+        if (made == null) {
+            return null;
+        }
+        List<IrExpr> args = [irVariable(surface)];
+        for (need in made.needs) {
+            if (need.kind == NeedKind.Vary) {
+                args.add(irVariable(this.topVarying(need)));
+            } else if (need.kind == NeedKind.Parameter) {
+                DewVariable parameter = need.parameter as DewVariable;
+                args.add(irVariable(this.uniform(parameter)));
+            }
+        }
+        IrStatement call = IrStatement(IrDo.Invoke);
+        call.value = irInvoke(made.function, args);
+        return call;
+    }
+
+    fun uniform(parameter: DewVariable): IrVariable {
+        IrVariable? known = this.uniforms.get(parameter.id);
+        if (known != null) {
+            if (known.role == IrRole.Texture && !this.stage.textures.contains(known)) {
+                this.stage.textures.add(known);
+            }
+            return known;
+        }
+        Bool texture = parameter.type.kind == DewTypeKind.Texture;
+        IrVariable variable = IrVariable(freeName(parameter.name), parameter.type, if (texture) IrRole.Texture else IrRole.Uniform);
+        this.uniforms[parameter.id] = variable;
+        if (texture) {
+            this.stage.textures.add(variable);
+            this.program.textures.add(IrTexture(parameter.name, variable, parameter.id, "", this.top.name));
+        } else {
+            this.program.uniforms.add(IrUniform(parameter.name, variable, parameter.id));
+        }
+        return variable;
+    }
+
+    fun topVarying(need: Need): IrVariable {
+        IrVariable? known = this.varyings.get(need.key);
+        if (known != null) {
+            return known;
+        }
+        // Read by no pixel: the vertices keep it for themselves.
+        IrVariable variable = IrVariable(this.globalName("dewVary_" + need.variable.name), need.variable.type, if (this.stage.stage == DewStage.Pixel) IrRole.Varying else IrRole.Local);
+        this.varyings[need.key] = variable;
+        if (this.stage.stage == DewStage.Pixel) {
+            this.program.varyings.add(IrVarying(variable, need.owner));
+        }
+        return variable;
+    }
+
+    fun pixelStage() {
+        this.startStage(this.program.pixel);
+        Bool effect = this.top.kind == DewDefKind.Effect;
+        List<IrStatement> body = this.stage.main.body;
+        IrVariable surface = IrVariable("surface", this.surfaceType, IrRole.Local);
+        this.stage.fields.add("color");
+        IrStatement? call = this.callTop(surface);
+        List<IrStatement> after = [];
+        IrExpr color = this.surfaceField(surface, "color");
+        if (this.stage.fields.contains("glow")) {
+            IrExpr glow = this.surfaceField(surface, "glow");
+            after.add(this.assign(irPart(color, "rgb"), irBinary(irPart(color, "rgb"), "+", irBinary(irPart(glow, "rgb"), "*", irPart(glow, "a"), dewVec3()), dewVec3())));
+        }
+        IrVariable output = IrVariable("dewColor", dewColor(), IrRole.Output);
+        // Colors leave multiplied by their alpha.
+        after.add(this.assign(irVariable(output), irMake(dewColor(), [irBinary(irPart(color, "rgb"), "*", irPart(color, "a"), dewVec3()), irPart(color, "a")])));
+        List<IrExpr> start = [];
+        for (name in dewSurfaceFields(DewStage.Pixel)) {
+            if (!this.stage.fields.contains(name)) {
+                continue;
+            }
+            start.add(match (name) {
+                "color" => if (effect) irInvoke(this.pictureHelper(), [irVariable(this.varying("dewUv", dewVec2(), "uv"))]) else this.white(),
+                "normal" => irCall("normalize", dewVec3(), [irVariable(this.varying("dewNormal", dewVec3(), "normal"))]),
+                "uv" => irVariable(this.varying("dewUv", dewVec2(), "uv")),
+                "roughness" => irNumber("0.5"),
+                "metalness" => irNumber("0.0"),
+                _ => irMake(dewColor(), [irNumber("0.0"), irNumber("0.0"), irNumber("0.0"), irNumber("1.0")])
+            });
+        }
+        this.closeSurface();
+        body.add(this.declare(surface, irMake(this.surfaceType, start)));
+        if (call != null) {
+            body.add(call);
+        }
+        for (statement in after) {
+            body.add(statement);
+        }
+    }
+
+    fun vertexStage() {
+        Set<String> read = this.program.pixel.given;
+        List<IrVarying> asked = this.program.varyings[:];
+        this.startStage(this.program.vertex);
+        List<IrStatement> body = this.stage.main.body;
+        IrVariable surface = IrVariable("surface", this.surfaceType, IrRole.Local);
+        this.stage.fields.add("position");
+        IrStatement? call = if (this.top.kind == DewDefKind.Effect) null else this.callTop(surface);
+        List<IrStatement> before = [];
+        List<IrStatement> after = [];
+        for (key, variable in this.varyings) {
+            if (key.startsWith("dew")) {
+                continue;
+            }
+            // Zero until a piece gives it a value.
+            IrExpr zero = this.zero(variable.type);
+            before.add(if (variable.role == IrRole.Varying) this.assign(irVariable(variable), zero) else this.declare(variable, zero));
+        }
+        IrExpr position = this.surfaceField(surface, "position");
+        IrExpr point = irMake(dewVec4(), [position, irNumber("1.0")]);
+        Bool wantsWorld = read.contains("world") || read.contains("view");
+        IrVariable world = IrVariable("dewPlace", dewVec4(), IrRole.Local);
+        IrExpr model = this.systemValue("dewModel", dewMat4());
+        after.add(this.declare(world, irBinary(model, "*", point, dewVec4())));
+        for (each in asked) {
+            IrVariable variable = each.variable;
+            if (variable.name == "dewUv") {
+                after.add(this.assign(irVariable(variable), this.surfaceField(surface, "uv")));
+            } else if (variable.name == "dewNormal") {
+                after.add(this.assign(irVariable(variable), this.turnedNormal(model, this.surfaceField(surface, "normal"))));
+            }
+        }
+        if (wantsWorld) {
+            after.add(this.assign(irVariable(this.varying("dewWorld", dewVec3(), "world")), irPart(irVariable(world), "xyz")));
+        }
+        after.add(this.assign(IrExpr(IrOp.Given, dewVec4(), "clip", []), irBinary(this.systemValue("dewCamera", dewMat4()), "*", irVariable(world), dewVec4())));
+        if (this.stage.fields.contains("pointSize")) {
+            after.add(this.assign(IrExpr(IrOp.Given, dewFloat(), "pointSize", []), this.surfaceField(surface, "pointSize")));
+        }
+        List<IrExpr> start = [];
+        for (name in dewSurfaceFields(DewStage.Vertex)) {
+            if (this.stage.fields.contains(name)) {
+                start.add(match (name) {
+                    "position" => irVariable(this.attribute("dewVertexPosition", dewVec3())),
+                    "normal" => irVariable(this.attribute("dewVertexNormal", dewVec3())),
+                    "uv" => irVariable(this.attribute("dewVertexUv", dewVec2())),
+                    _ => irNumber("1.0")
+                });
+            }
+        }
+        this.closeSurface();
+        body.add(this.declare(surface, irMake(this.surfaceType, start)));
+        for (statement in before) {
+            body.add(statement);
+        }
+        if (call != null) {
+            body.add(call);
+        }
+        for (statement in after) {
+            body.add(statement);
+        }
+    }
+
+    /// The direction of a surface once its object is moved: right even when the object is stretched on one side.
+    fun turnedNormal(model: IrExpr, normal: IrExpr): IrExpr {
+        IrFunction? known = this.helpers.get("turn");
+        if (known == null) {
+            IrFunction made = IrFunction("dewTurn");
+            made.note = "a direction of the object, in the world";
+            IrVariable matrix = IrVariable("model", dewMat4(), IrRole.Parameter);
+            IrVariable direction = IrVariable("direction", dewVec3(), IrRole.Parameter);
+            made.parameters = [matrix, direction];
+            made.result = dewVec3();
+            List<IrExpr> columns = [];
+            for (i in 0..3) {
+                columns.add(irPart(IrExpr(IrOp.At, dewVec4(), "", [irVariable(matrix), irWhole(i)]), "xyz"));
+            }
+            IrStatement back = IrStatement(IrDo.Return);
+            back.value = irBinary(irMake(dewMat3(), [irCall("cross", dewVec3(), [columns[1], columns[2]]), irCall("cross", dewVec3(), [columns[2], columns[0]]), irCall("cross", dewVec3(), [columns[0], columns[1]])]), "*", irVariable(direction), dewVec3());
+            made.body.add(back);
+            this.helpers["turn"] = made;
+            this.stage.functions.add(made);
+            known = made;
+        }
+        return irInvoke(known as IrFunction, [model, normal]);
+    }
+
+    fun zero(type: DewType): IrExpr {
+        if (type.isInt()) {
+            return irWhole(0);
+        }
+        if (type.isFloat()) {
+            return irNumber("0.0");
+        }
+        return IrExpr(IrOp.Spread, type, "", [irNumber("0.0")]);
+    }
+
+    /// picture(at): the finished picture, read from its top left as `uv` is. Every target keeps its first row at the bottom.
+    fun pictureHelper(): IrFunction {
+        IrFunction? known = this.helpers.get("picture");
+        if (known != null) {
+            return known;
+        }
+        IrVariable image = IrVariable("dewImage", dewTexture(), IrRole.Texture);
+        this.program.picture = image;
+        this.stage.textures.add(image);
+        IrFunction made = IrFunction("dewPicture");
+        made.note = "picture(at): the finished picture, from its top left";
+        IrVariable at = IrVariable("at", dewVec2(), IrRole.Parameter);
+        made.parameters = [at];
+        made.result = dewColor();
+        IrStatement back = IrStatement(IrDo.Return);
+        back.value = irCall("textureLod", dewColor(), [irVariable(image), irMake(dewVec2(), [irPart(irVariable(at), "x"), irBinary(irNumber("1.0"), "-", irPart(irVariable(at), "y"), dewFloat())]), irNumber("0.0")]);
+        made.body.add(back);
+        this.helpers["picture"] = made;
+        this.stage.functions.add(made);
+        return made;
+    }
+
+    /// normalize, that gives zero for a vector without a length instead of what each card likes.
+    fun unitHelper(type: DewType): IrFunction {
+        Int size = type.size();
+        IrFunction? known = this.helpers.get("unit${size}");
+        if (known != null) {
+            return known;
+        }
+        IrFunction made = IrFunction("dewUnit${size}");
+        made.note = "normalize, with 0 for a vector without a length";
+        IrVariable v = IrVariable("v", dewVectorOf(size), IrRole.Parameter);
+        made.parameters = [v];
+        made.result = v.type;
+        IrStatement back = IrStatement(IrDo.Return);
+        back.value = irBinary(irVariable(v), "*", irCall("inversesqrt", dewFloat(), [irCall("max", dewFloat(), [irCall("dot", dewFloat(), [irVariable(v), irVariable(v)]), irNumber("1e-30")])]), v.type);
+        made.body.add(back);
+        this.helpers["unit${size}"] = made;
+        this.stage.functions.add(made);
+        return made;
+    }
+
+    /// a % b with the sign of a: the shading languages leave it open for a negative number.
+    fun restHelper(): IrFunction {
+        IrFunction? known = this.helpers.get("rest");
+        if (known != null) {
+            return known;
+        }
+        IrFunction made = IrFunction("dewRest");
+        made.note = "a % b, with the sign of a";
+        IrVariable a = IrVariable("a", dewInt(), IrRole.Parameter);
+        IrVariable b = IrVariable("b", dewInt(), IrRole.Parameter);
+        made.parameters = [a, b];
+        made.result = dewInt();
+        IrStatement back = IrStatement(IrDo.Return);
+        back.value = irBinary(irVariable(a), "-", irBinary(irBinary(irVariable(a), "/", irVariable(b), dewInt()), "*", irVariable(b), dewInt()), dewInt());
+        made.body.add(back);
+        this.helpers["rest"] = made;
+        this.stage.functions.add(made);
+        return made;
+    }
+
+    fun texture(variable: DewVariable, owner: String): IrVariable {
+        IrVariable? known = this.textures.get(variable.id);
+        if (known != null) {
+            if (!this.stage.textures.contains(known)) {
+                this.stage.textures.add(known);
+            }
+            return known;
+        }
+        IrVariable made = IrVariable(this.globalName("${owner}_${variable.name}"), dewTexture(), IrRole.Texture);
+        this.textures[variable.id] = made;
+        this.stage.textures.add(made);
+        this.program.textures.add(IrTexture(made.name, made, 0, variable.path, owner));
+        return made;
+    }
+
+    /// A constant of a file, written once at the top of the stage.
+    fun constant(variable: DewVariable): IrExpr {
+        IrVariable? known = this.constants.get(variable.id);
+        if (known != null) {
+            return irVariable(known);
+        }
+        Frame frame = Frame(this, IrFunction(""), null, null);
+        IrExpr value = frame.expr(variable.value as DewExpr);
+        if (invokes(value)) {
+            // The shading languages take no function of ours in a constant.
+            return value;
+        }
+        IrVariable made = IrVariable(this.constantName(variable), variable.type, IrRole.Constant);
+        made.value = value;
+        this.constants[variable.id] = made;
+        this.stage.constants.add(made);
+        this.useType(variable.type);
+        return irVariable(made);
+    }
+
+    fun constantName(variable: DewVariable): String {
+        // The name is in `taken` as every declared name is: it is free for the first constant that has it.
+        String name = freeName(variable.name);
+        for (each in this.stage.constants) {
+            if (each.name == name) {
+                return this.globalName(variable.name);
+            }
+        }
+        return name;
+    }
+
+    fun useType(type: DewType) {
+        if (type.kind == DewTypeKind.Array) {
+            this.useType(type.element as DewType);
+        } else if (type.kind == DewTypeKind.Struct && type.name != this.surfaceType.name && !this.stage.structs.contains(type)) {
+            for (field in type.fields) {
+                this.useType(field.type);
+            }
+            this.stage.structs.add(type);
+        }
+    }
+
+    fun note(def: DewDef): String {
+        return "${def.name}, ${def.file.shortName()}:${def.file.line(def.span.start)}";
+    }
+
+    /// The function of a `fun` or of a shader that gives a value.
+    fun value(def: DewDef): IrFunction {
+        IrFunction? known = this.values.get(def.id);
+        if (known != null) {
+            return known;
+        }
+        IrFunction function = IrFunction(this.valueName(def));
+        function.note = this.note(def);
+        function.result = def.result;
+        this.useType(def.result);
+        this.chain.add(def.name);
+        IrVariable? surface = null;
+        if (def.readsSurface) {
+            IrVariable given = IrVariable("surface", this.surfaceType, IrRole.Parameter);
+            function.parameters.add(given);
+            surface = given;
+        }
+        Frame frame = Frame(this, function, surface, null);
+        frame.file = def.file;
+        frame.owner = def.name;
+        for (parameter in def.parameters) {
+            DewVariable variable = parameter.variable as DewVariable;
+            IrVariable made = IrVariable(frame.localName(variable.name), variable.type, IrRole.Parameter);
+            this.useType(variable.type);
+            function.parameters.add(made);
+            frame.known[variable.id] = irVariable(made);
+        }
+        frame.statements(def.statements);
+        this.chain.removeAt(this.chain.length - 1);
+        this.values[def.id] = function;
+        this.stage.functions.add(function);
+        return function;
+    }
+
+    fun valueName(def: DewDef): String {
+        // As for a constant: the first shader of that name keeps it.
+        for (function in this.stage.functions) {
+            if (function.name == def.name) {
+                return this.globalName(def.name);
+            }
+        }
+        for (each in this.values) {
+            if ((this.values[each] as IrFunction).name == def.name) {
+                return this.globalName(def.name);
+            }
+        }
+        return def.name;
+    }
+
+    /// The function of a piece in this stage, or null when it does nothing there. `item` and `around`: the use that
+    /// fills its slots, and the function it stands in.
+    fun piece(def: DewDef, item: DewItem?, around: Frame?): Made? {
+        Bool shared = !def.hasSlots() && def.kind != DewDefKind.Effect;
+        if (shared) {
+            if (this.empty.contains(def.id)) {
+                return null;
+            }
+            Made? known = this.pieces.get(def.id);
+            if (known != null) {
+                return known;
+            }
+        }
+        String stageName = dewStageName(this.stage.stage);
+        IrFunction function = IrFunction(this.globalName("${def.name}_${stageName}"));
+        function.note = this.note(def);
+        IrVariable surface = IrVariable("surface", this.surfaceType, IrRole.Parameter);
+        surface.changed = true;
+        function.parameters.add(surface);
+        Frame frame = Frame(this, function, surface, null);
+        frame.file = def.file;
+        frame.owner = def.name;
+        frame.effect = def.kind == DewDefKind.Effect;
+        this.chain.add(def.name);
+        for (parameter in def.parameters) {
+            DewVariable? variable = parameter.variable;
+            if (variable != null) {
+                frame.owned.add(variable.id);
+            }
+        }
+        if (item != null && around != null) {
+            for (body in item.slots) {
+                DewVariable? slot = body.variable;
+                if (slot != null) {
+                    frame.filled[slot.id] = Filled(body, around);
+                }
+            }
+        }
+        frame.run(def.items);
+        frame.runSlotsForVaryings();
+        this.chain.removeAt(this.chain.length - 1);
+        if (frame.isEmpty()) {
+            if (shared) {
+                this.empty.add(def.id);
+            }
+            return null;
+        }
+        frame.takeNeeds();
+        Made made = Made(function, frame.needs);
+        if (shared) {
+            this.pieces[def.id] = made;
+        }
+        this.stage.functions.add(function);
+        return made;
+    }
+
+    /// The GLSL a file declares for its blocks, once in the stage.
+    fun fileGlsl(file: DewFile): Map<String, String> {
+        IrGlsl? known = this.glslFiles.get(file.path);
+        if (known != null) {
+            return known.words;
+        }
+        Map<String, String> words = {};
+        for (block in file.glsl) {
+            for (name in block.declares) {
+                words[name] = this.globalName(name);
+            }
+        }
+        var first = true;
+        for (block in file.glsl) {
+            IrGlsl made = IrGlsl(block.text, file.shortName(), file.line(block.textAt));
+            made.words = words;
+            this.stage.glsl.add(made);
+            if (first) {
+                this.glslFiles[file.path] = made;
+                first = false;
+            }
+        }
+        if (first) {
+            IrGlsl none = IrGlsl("", file.shortName(), 0);
+            this.glslFiles[file.path] = none;
+            return none.words;
+        }
+        return words;
+    }
+
+    // ==== limits ====
+
+    fun counted(owners: List<String>): String {
+        List<String> names = [];
+        List<Int> counts = [];
+        for (owner in owners) {
+            Int at = names.indexOf(owner);
+            if (at < 0) {
+                names.add(owner);
+                counts.add(1);
+            } else {
+                counts[at] = counts[at] + 1;
+            }
+        }
+        List<String> parts = [];
+        for (i in 0..names.length) {
+            parts.add("${names[i]} has ${counts[i]}");
+        }
+        return parts.join(", ");
+    }
+
+    fun checkLimits() {
+        IrProgram program = this.program;
+        List<String> owners = [];
+        for (texture in program.textures) {
+            owners.add(texture.owner);
+        }
+        if (program.picture != null) {
+            owners.add("the picture");
+        }
+        if (owners.length > this.limits.textures) {
+            this.error("FLET1388", "Too many textures: ${owners.length} of ${this.limits.textures}. ${this.counted(owners)}.", this.top.file, this.top.span);
+        }
+        // Rows of four numbers, the widest first, each number in the first row with room.
+        List<Int> room = [];
+        for (size in [4, 3, 2, 1]) {
+            for (varying in program.varyings) {
+                if (varying.variable.type.size() != size) {
+                    continue;
+                }
+                var placed = false;
+                for (i in 0..room.length) {
+                    if (room[i] >= size) {
+                        room[i] = room[i] - size;
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    room.add(4 - size);
+                }
+            }
+        }
+        if (room.length > this.limits.varyings) {
+            List<String> varying = [];
+            for (each in program.varyings) {
+                varying.add(each.owner);
+            }
+            this.error("FLET1388", "Too many varying values: ${room.length} rows of ${this.limits.varyings}. ${this.counted(varying)}.", this.top.file, this.top.span);
+        }
+        var rows = 0;
+        for (uniform in program.uniforms) {
+            rows += this.rowsOf(uniform.variable.type);
+        }
+        for (variable in program.system) {
+            rows += this.rowsOf(variable.type);
+        }
+        if (rows > this.limits.uniformRows) {
+            this.error("FLET1388", "Too many parameters: ${rows} rows of four numbers, of ${this.limits.uniformRows}.", this.top.file, this.top.span);
+        }
+    }
+
+    fun rowsOf(type: DewType): Int {
+        if (type.kind == DewTypeKind.Array) {
+            return type.count * this.rowsOf(type.element as DewType);
+        }
+        if (type.kind == DewTypeKind.Struct) {
+            var rows = 0;
+            for (field in type.fields) {
+                rows += this.rowsOf(field.type);
+            }
+            return rows;
+        }
+        return match (type.kind) {
+            DewTypeKind.Mat3 => 3,
+            DewTypeKind.Mat4 => 4,
+            _ => 1
+        };
+    }
+}
+
+/// One function being written.
+class Frame {
+    var merge: Merge;
+    var function: IrFunction;
+    var surface: IrVariable?;
+    /// The function this one takes values from: a slot stands in the piece that fills it.
+    var outer: Frame?;
+    var file: DewFile;
+    var owner: String = "";
+    var out: List<IrStatement>;
+    var needs: List<Need> = [];
+    var known: Map<Int, IrExpr> = {};
+    var owned: Set<Int>;
+    var waiting: Map<Int, Waiting> = {};
+    var loops: Map<Int, Int> = {};
+    var turns: String = "";
+    var filled: Map<Int, Filled> = {};
+    var varying: Map<String, IrVariable> = {};
+    var names: Set<String>;
+    /// Copies of the surface for the slots, before everything else.
+    var head: IrStatement;
+    /// The items of an effect, spread over its passes.
+    var effect: Bool = false;
+    /// `below.position`: what the piece reads of its slots.
+    var readOfSlots: Set<String>;
+
+    init(merge: Merge, function: IrFunction, surface: IrVariable?, outer: Frame?) {
+        this.merge = merge;
+        this.function = function;
+        this.surface = surface;
+        this.outer = outer;
+        this.file = merge.top.file;
+        this.owned = Set<Int>();
+        this.names = Set<String>();
+        this.readOfSlots = Set<String>();
+        this.head = IrStatement(IrDo.Group);
+        function.body.add(this.head);
+        this.out = function.body;
+    }
+
+    fun stage(): DewStage {
+        return this.merge.stage.stage;
+    }
+
+    fun error(code: String, message: String, span: TextSpan) {
+        this.merge.error(code, message, this.file, span);
+    }
+
+    /// What the body needs is what the function takes.
+    fun takeNeeds() {
+        for (need in this.needs) {
+            this.function.parameters.add(need.variable);
+        }
+    }
+
+    fun isEmpty(): Bool {
+        for (statement in this.function.body) {
+            if (!this.nothing(statement)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun nothing(statement: IrStatement): Bool {
+        if (statement.kind != IrDo.Group && statement.kind != IrDo.Scope) {
+            return statement.kind == IrDo.Note;
+        }
+        for (each in statement.body) {
+            if (!this.nothing(each)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The name of a parameter or a local of this function.
+    fun localName(wanted: String): String {
+        String base = freeName(wanted);
+        var name = base;
+        var number = 2;
+        while (this.names.contains(name)) {
+            name = "${wanted}_${number}";
+            number += 1;
+        }
+        this.names.add(name);
+        return name;
+    }
+
+    /// The name of something the pieces did not name themselves, as `Waves_height`.
+    fun addedName(wanted: String): String {
+        var name = freeName(wanted);
+        var number = 2;
+        while (this.names.contains(name) || this.merge.taken.contains(name)) {
+            name = "${wanted}_${number}";
+            number += 1;
+        }
+        this.names.add(name);
+        return name;
+    }
+
+    fun into(statement: IrStatement) {
+        this.out.add(statement);
+    }
+
+    /// Writes what `work` does in a list of its own.
+    fun inside(work: fun(): Void): List<IrStatement> {
+        List<IrStatement> before = this.out;
+        List<IrStatement> body = [];
+        this.out = body;
+        work();
+        this.out = before;
+        return body;
+    }
+
+    // ==== what a name stands for ====
+
+    fun refer(variable: DewVariable, span: TextSpan): IrExpr {
+        IrExpr? known = this.known.get(variable.id);
+        if (known != null) {
+            return known;
+        }
+        Int? turn = this.loops.get(variable.id);
+        if (turn != null) {
+            return irWhole(turn);
+        }
+        if (variable.kind == DewVariableKind.FileConst) {
+            return this.merge.constant(variable);
+        }
+        if (variable.kind == DewVariableKind.Texture) {
+            return irVariable(this.merge.texture(variable, this.pieceName()));
+        }
+        if (variable.kind == DewVariableKind.Attribute) {
+            if (this.stage() == DewStage.Pixel) {
+                this.error("FLET1384", "The attribute '${variable.name}' exists in the vertex stage only: hand it to the pixels with a vary.", span);
+            }
+            IrVariable attribute = this.merge.attribute(freeName(variable.name), variable.type);
+            if (attribute.type.size() != variable.type.size()) {
+                this.error("FLET1382", "The attribute '${variable.name}' is a ${variable.type.name} here and a ${attribute.type.name} in another piece.", span);
+            }
+            return irVariable(attribute);
+        }
+        Waiting? waiting = this.waiting.get(variable.id);
+        if (waiting != null) {
+            return this.fill(variable, waiting);
+        }
+        if (this.owned.contains(variable.id)) {
+            if (variable.kind == DewVariableKind.Vary) {
+                IrExpr made = irVariable(this.vary("${variable.id}", variable.name, variable.type, this.owner, own: true));
+                this.known[variable.id] = made;
+                return made;
+            }
+            IrVariable made = IrVariable(this.localName(variable.name), variable.type, IrRole.Parameter);
+            this.merge.useType(variable.type);
+            Need need = Need(NeedKind.Parameter, made);
+            need.parameter = variable;
+            this.needs.add(need);
+            this.known[variable.id] = irVariable(made);
+            return irVariable(made);
+        }
+        Frame? outer = this.outer;
+        if (outer == null) {
+            this.error("FLET1381", "'${variable.name}' cannot be read here.", span);
+            return this.merge.zero(variable.type);
+        }
+        IrExpr found = this.capture(outer.refer(variable, span), variable.kind == DewVariableKind.Vary && this.stage() == DewStage.Vertex);
+        this.known[variable.id] = found;
+        return found;
+    }
+
+    fun pieceName(): String {
+        Frame? outer = this.outer;
+        return if (outer == null) this.owner else outer.pieceName();
+    }
+
+    /// A value of the function around, as a parameter of this one.
+    fun capture(found: IrExpr, changed: Bool): IrExpr {
+        IrVariable? source = found.variable;
+        if (found.op != IrOp.Variable || source == null || source.isGlobal()) {
+            return found;
+        }
+        for (need in this.needs) {
+            if (need.kind == NeedKind.Captured && need.source == source) {
+                return irVariable(need.variable);
+            }
+        }
+        IrVariable made = IrVariable(this.localName(source.name), source.type, IrRole.Parameter);
+        made.changed = changed;
+        Need need = Need(NeedKind.Captured, made);
+        need.source = source;
+        this.needs.add(need);
+        return irVariable(made);
+    }
+
+    /// The constant of a shader is written at its place the first time something reads it in this stage.
+    fun fill(variable: DewVariable, waiting: Waiting): IrExpr {
+        this.waiting.remove(variable.id);
+        List<IrStatement> before = this.out;
+        this.out = waiting.place.body;
+        DewExpr value = waiting.item.value as DewExpr;
+        if (this.merge.passOf.length > 0 && waiting.leaf < this.merge.passOf.length && this.merge.passOf[waiting.leaf] != this.merge.pass && readsColor(value)) {
+            this.error("FLET1387", "'${variable.name}' reads the color before a pass and is used after it: read picture(uv) inside the later pixel { } instead.", waiting.item.span);
+        }
+        IrExpr given = this.expr(value);
+        IrVariable made = IrVariable(this.localName(variable.name), variable.type, IrRole.Local);
+        this.merge.useType(variable.type);
+        this.into(this.merge.declare(made, given));
+        this.out = before;
+        this.known[variable.id] = irVariable(made);
+        return irVariable(made);
+    }
+
+    /// `own`: the piece declares it, so it keeps its name.
+    fun vary(key: String, name: String, type: DewType, owner: String, own: Bool = false): IrVariable {
+        IrVariable? known = this.varying.get(key);
+        if (known != null) {
+            return known;
+        }
+        IrVariable made = IrVariable(if (own) this.localName(name) else this.addedName(name), type, IrRole.Parameter);
+        made.changed = this.stage() == DewStage.Vertex;
+        this.varying[key] = made;
+        Need need = Need(NeedKind.Vary, made);
+        need.key = key;
+        need.owner = owner;
+        this.needs.add(need);
+        return made;
+    }
+
+    // ==== the body of a piece ====
+
+    fun run(items: List<DewItem>) {
+        for (item in items) {
+            DewVariable? variable = item.variable;
+            if (item.kind == DewItemKind.Vary && variable != null) {
+                this.owned.add(variable.id);
+            }
+        }
+        for (item in items) {
+            this.item(item);
+        }
+    }
+
+    fun item(item: DewItem) {
+        DewVariable? variable = item.variable;
+        if (item.kind == DewItemKind.Const && variable != null) {
+            IrStatement place = IrStatement(IrDo.Group);
+            this.into(place);
+            this.waiting[variable.id] = Waiting(item, place, this.merge.leaf);
+            this.known.remove(variable.id);
+        } else if (item.kind == DewItemKind.Stage) {
+            if (this.isMine() && item.stage == this.stage()) {
+                this.stageItem(item);
+            }
+        } else if (item.kind == DewItemKind.Use) {
+            this.useItem(item);
+        } else if (item.kind == DewItemKind.If) {
+            this.choose(item);
+        } else if (item.kind == DewItemKind.For && variable != null) {
+            String turns = this.turns;
+            for (i in item.from..item.to) {
+                this.loops[variable.id] = i;
+                this.turns = "${turns}.${i}";
+                List<IrStatement> body = this.inside(fun() { this.run(item.body); });
+                if (!allNothing(this, body)) {
+                    IrStatement scope = IrStatement(IrDo.Scope);
+                    scope.text = "${item.name} = ${i}";
+                    scope.body = body;
+                    this.into(scope);
+                }
+            }
+            this.turns = turns;
+        }
+    }
+
+    /// In an effect, whether this piece belongs to the pass being written.
+    fun isMine(): Bool {
+        // A slot or a piece inside a pass is written whole.
+        if (!this.effect) {
+            return true;
+        }
+        Int leaf = this.merge.leaf;
+        this.merge.leaf += 1;
+        return leaf < this.merge.passOf.length && this.merge.passOf[leaf] == this.merge.pass;
+    }
+
+    fun choose(item: DewItem) {
+        DewExpr condition = item.value as DewExpr;
+        Bool? known = knownTruth(condition);
+        if (known != null) {
+            this.run(if (known) item.body else item.other);
+            return;
+        }
+        IrStatement place = IrStatement(IrDo.Group);
+        this.into(place);
+        List<IrStatement> body = this.inside(fun() { this.run(item.body); });
+        List<IrStatement> other = this.inside(fun() { this.run(item.other); });
+        if (allNothing(this, body) && allNothing(this, other)) {
+            return;
+        }
+        IrStatement choice = IrStatement(IrDo.If);
+        List<IrStatement> before = this.out;
+        this.out = place.body;
+        choice.value = this.expr(condition);
+        this.out = before;
+        choice.body = body;
+        choice.other = other;
+        this.into(choice);
+    }
+
+    fun stageItem(item: DewItem) {
+        if (!endsEarly(item.statements)) {
+            this.statements(item.statements);
+            return;
+        }
+        // `return` ends this block, not the piece: the block is a function of its own.
+        String name = this.merge.globalName("${this.owner}_${dewStageName(this.stage())}_part");
+        IrFunction function = IrFunction(name);
+        function.note = "a part of ${this.owner}, ${this.file.shortName()}:${this.file.line(item.span.start)}";
+        IrVariable surface = IrVariable("surface", this.merge.surfaceType, IrRole.Parameter);
+        surface.changed = true;
+        function.parameters.add(surface);
+        Frame inner = Frame(this.merge, function, surface, this);
+        inner.file = this.file;
+        inner.owner = this.owner;
+        inner.statements(item.statements);
+        inner.takeNeeds();
+        this.merge.stage.functions.add(function);
+        this.call(Made(function, inner.needs), this.surface as IrVariable, null, null, null);
+    }
+
+    /// Hands `made` what it needs, from this function, and calls it on `surface`.
+    fun call(made: Made, surface: IrVariable, item: DewItem?, def: DewDef?, slot: DewVariable?) {
+        List<IrExpr> args = [irVariable(surface)];
+        for (need in made.needs) {
+            args.add(this.handOver(need, item, def, slot));
+        }
+        IrStatement call = IrStatement(IrDo.Invoke);
+        call.value = irInvoke(made.function, args);
+        this.into(call);
+        if (surface == this.surface) {
+            for (name in made.function.writes) {
+                this.function.writes.add(name);
+            }
+        }
+    }
+
+    fun handOver(need: Need, item: DewItem?, def: DewDef?, slot: DewVariable?): IrExpr {
+        if (slot != null) {
+            // Calling a slot: this piece asks for what the slot needs, and the piece that filled it answers.
+            return irVariable(this.slotNeed(slot, need));
+        }
+        if (need.kind == NeedKind.Captured) {
+            return irVariable(need.source as IrVariable);
+        }
+        if (need.kind == NeedKind.Vary) {
+            if (item == null || def == null) {
+                return irVariable(this.vary(need.key, need.variable.name, need.variable.type, need.owner, own: true));
+            }
+            return irVariable(this.vary("${item.id}${this.turns}/${need.key}", "${def.name}_${need.variable.name}", need.variable.type, need.owner));
+        }
+        if (need.kind == NeedKind.Slot) {
+            Need inner = need.inner as Need;
+            DewVariable through = need.slot as DewVariable;
+            if (inner.kind == NeedKind.Captured) {
+                return irVariable(inner.source as IrVariable);
+            }
+            DewItem used = item as DewItem;
+            return irVariable(this.vary("${used.id}${this.turns}/${through.name}/${inner.key}", inner.variable.name, inner.variable.type, inner.owner));
+        }
+        DewVariable parameter = need.parameter as DewVariable;
+        DewDef called = def as DewDef;
+        for (i in 0..called.parameters.length) {
+            if (called.parameters[i].variable == parameter) {
+                return this.expr(((item as DewItem).value as DewExpr).ordered[i]);
+            }
+        }
+        return this.merge.zero(parameter.type);
+    }
+
+    fun slotNeed(slot: DewVariable, inner: Need): IrVariable {
+        for (need in this.needs) {
+            if (need.kind == NeedKind.Slot && need.slot == slot && need.inner == inner) {
+                return need.variable;
+            }
+        }
+        IrVariable made = IrVariable(this.addedName("${slot.name}_${inner.variable.name}"), inner.variable.type, IrRole.Parameter);
+        made.changed = inner.variable.changed;
+        Need need = Need(NeedKind.Slot, made);
+        need.slot = slot;
+        need.inner = inner;
+        this.needs.add(need);
+        return made;
+    }
+
+    fun useItem(item: DewItem) {
+        DewVariable? slot = item.slotUsed;
+        if (slot != null) {
+            this.runSlot(slot, this.surface as IrVariable);
+            return;
+        }
+        DewDef? found = item.called;
+        if (found == null) {
+            return;
+        }
+        DewDef def = found;
+        if (def.kind != DewDefKind.Effect && !this.isMine()) {
+            return;
+        }
+        Made? made = this.merge.piece(def, item, this);
+        if (made == null) {
+            return;
+        }
+        IrStatement note = IrStatement(IrDo.Note);
+        note.text = "${def.name}, ${this.file.shortName()}:${this.file.line(item.span.start)}";
+        Bool plain = this.stage() == DewStage.Vertex || (item.opacity == null && item.mask == null && item.blend == "normal");
+        IrVariable surface = this.surface as IrVariable;
+        if (plain) {
+            this.into(note);
+            this.call(made, surface, item, def, null);
+            return;
+        }
+        IrStatement scope = IrStatement(IrDo.Scope);
+        List<IrStatement> before = this.out;
+        this.out = scope.body;
+        IrVariable kept = IrVariable(this.addedName("before"), this.merge.surfaceType, IrRole.Local);
+        this.into(note);
+        this.into(this.merge.declare(kept, irVariable(surface)));
+        // How much is kept is read before the piece changes anything.
+        IrVariable amount = IrVariable(this.addedName("amount"), dewFloat(), IrRole.Local);
+        this.into(this.merge.declare(amount, this.amountOf(item)));
+        this.call(made, surface, item, def, null);
+        this.layer(item, made, surface, kept, irVariable(amount));
+        this.out = before;
+        this.into(scope);
+    }
+
+    fun amountOf(item: DewItem): IrExpr {
+        DewExpr? opacity = item.opacity;
+        DewExpr? mask = item.mask;
+        if (opacity == null && mask == null) {
+            return irNumber("1.0");
+        }
+        if (mask == null) {
+            return this.expr(opacity as DewExpr);
+        }
+        if (opacity == null) {
+            return this.expr(mask);
+        }
+        return irBinary(this.expr(opacity), "*", this.expr(mask), dewFloat());
+    }
+
+    fun layer(item: DewItem, made: Made, surface: IrVariable, kept: IrVariable, amount: IrExpr) {
+        for (name in dewSurfaceFields(DewStage.Pixel)) {
+            if (!made.function.writes.contains(name)) {
+                continue;
+            }
+            IrExpr now = this.merge.surfaceField(surface, name);
+            IrExpr old = this.merge.surfaceField(kept, name);
+            if (name != "color" || item.blend == "normal") {
+                IrExpr share = if (now.type.isFloat()) amount else IrExpr(IrOp.Spread, now.type, "", [amount]);
+                this.into(this.merge.assign(now, irCall("mix", now.type, [old, now, share])));
+                continue;
+            }
+            IrExpr a = irPart(old, "rgb");
+            IrExpr b = irPart(now, "rgb");
+            IrExpr one = IrExpr(IrOp.Spread, dewVec3(), "", [irNumber("1.0")]);
+            IrExpr part = irBinary(b, "*", amount, dewVec3());
+            IrExpr mixed = match (item.blend) {
+                "add" => irBinary(a, "+", part, dewVec3()),
+                "multiply" => irBinary(a, "*", irCall("mix", dewVec3(), [one, b, IrExpr(IrOp.Spread, dewVec3(), "", [amount])]), dewVec3()),
+                _ => irBinary(a, "+", irBinary(part, "*", irBinary(one, "-", a, dewVec3()), dewVec3()), dewVec3())
+            };
+            this.into(this.merge.assign(now, irMake(dewColor(), [mixed, irPart(old, "a")])));
+        }
+    }
+
+    // ==== slots ====
+
+    /// The function of a slot of this piece, or null when what fills it does nothing in this stage.
+    fun slotFunction(slot: DewVariable, filled: Filled): Made? {
+        if (filled.tried) {
+            return filled.made;
+        }
+        filled.tried = true;
+        Merge merge = this.merge;
+        Frame around = filled.around;
+        IrFunction function = IrFunction(merge.globalName("${around.owner}_${slot.name}_${dewStageName(this.stage())}"));
+        function.note = "what fills '${slot.name}' of ${this.owner}, ${around.file.shortName()}:${around.file.line(filled.body.span.start)}";
+        IrVariable surface = IrVariable("surface", merge.surfaceType, IrRole.Parameter);
+        surface.changed = true;
+        function.parameters.add(surface);
+        Frame inner = Frame(merge, function, surface, around);
+        inner.file = around.file;
+        inner.owner = around.owner;
+        // It belongs to the piece around: the chain of a problem says so.
+        List<String> chain = merge.chain;
+        merge.chain = chain[:];
+        inner.run(filled.body.items);
+        merge.chain = chain;
+        if (inner.isEmpty()) {
+            return null;
+        }
+        inner.takeNeeds();
+        merge.stage.functions.add(function);
+        filled.made = Made(function, inner.needs);
+        return filled.made;
+    }
+
+    fun runSlot(slot: DewVariable, surface: IrVariable) {
+        Filled? filled = this.filled.get(slot.id);
+        if (filled == null) {
+            this.runOuterSlot(slot, surface);
+            return;
+        }
+        Made? made = this.slotFunction(slot, filled);
+        if (made != null) {
+            this.call(made, surface, null, null, slot);
+        }
+    }
+
+    /// `content()` inside what fills a slot of another piece: the slot belongs to the function around.
+    fun runOuterSlot(slot: DewVariable, surface: IrVariable) {
+        Frame? around = this.outer;
+        while (around != null && !(around as Frame).filled.containsKey(slot.id)) {
+            around = (around as Frame).outer;
+        }
+        if (around == null) {
+            return;
+        }
+        Frame owner = around;
+        Made? made = owner.slotFunction(slot, owner.filled[slot.id] as Filled);
+        if (made == null) {
+            return;
+        }
+        List<IrExpr> args = [irVariable(surface)];
+        for (need in made.needs) {
+            args.add(this.captureFrom(owner, owner.slotNeed(slot, need)));
+        }
+        IrStatement call = IrStatement(IrDo.Invoke);
+        call.value = irInvoke(made.function, args);
+        this.into(call);
+        for (name in made.function.writes) {
+            this.function.writes.add(name);
+        }
+    }
+
+    /// A variable of a function further out, through each function between.
+    fun captureFrom(owner: Frame, variable: IrVariable): IrExpr {
+        if (this == owner) {
+            return irVariable(variable);
+        }
+        return this.capture((this.outer as Frame).captureFrom(owner, variable), variable.changed);
+    }
+
+    /// The surface a slot makes from the one this piece was given.
+    fun slotCopy(slot: DewVariable): IrExpr {
+        Filled? filled = this.filled.get(slot.id);
+        if (filled == null) {
+            Frame? outer = this.outer;
+            if (outer == null) {
+                return irVariable(this.surface as IrVariable);
+            }
+            return this.capture(outer.slotCopy(slot), false);
+        }
+        IrVariable? known = filled.copy;
+        if (known != null) {
+            return irVariable(known);
+        }
+        IrVariable copy = IrVariable(this.localName(slot.name), this.merge.surfaceType, IrRole.Local);
+        filled.copy = copy;
+        List<IrStatement> before = this.out;
+        this.out = this.head.body;
+        this.into(this.merge.declare(copy, irVariable(this.surface as IrVariable)));
+        this.runSlot(slot, copy);
+        this.out = before;
+        return irVariable(copy);
+    }
+
+    /// In the vertex stage a slot runs even when this piece reads nothing of it: its varying values are for its pixels.
+    fun runSlotsForVaryings() {
+        if (this.stage() != DewStage.Vertex) {
+            return;
+        }
+        for (id, filled in this.filled) {
+            if (filled.copy != null || filled.tried) {
+                this.warnLost(filled);
+                continue;
+            }
+            DewVariable slot = filled.body.variable as DewVariable;
+            Made? made = this.slotFunction(slot, filled);
+            if (made == null) {
+                continue;
+            }
+            var varies = false;
+            for (need in made.needs) {
+                if (need.kind == NeedKind.Vary) {
+                    varies = true;
+                }
+            }
+            if (varies) {
+                this.slotCopy(slot);
+            }
+            this.warnLost(filled);
+        }
+    }
+
+    fun warnLost(filled: Filled) {
+        Made? made = filled.made;
+        String name = filled.body.name;
+        if (made == null || !made.function.writes.contains("position") || this.readOfSlots.contains("${name}.position")) {
+            return;
+        }
+        if (filled.copy == null && filled.made != null && !this.readOfSlots.contains(name)) {
+            this.merge.all.problems.warn("${this.owner} does not use ${name}.position: what '${name}' does to the points is lost.", filled.around.file.source, filled.body.span);
+        } else if (filled.copy != null) {
+            this.merge.all.problems.warn("${this.owner} does not use ${name}.position: what '${name}' does to the points is lost.", filled.around.file.source, filled.body.span);
+        }
+    }
+
+    // ==== statements ====
+
+    fun statements(statements: List<DewStatement>) {
+        for (statement in statements) {
+            this.statement(statement);
+        }
+    }
+
+    fun statement(statement: DewStatement) {
+        if (statement.kind == DewStatementKind.Declare) {
+            DewVariable variable = statement.variable as DewVariable;
+            IrExpr value = this.expr(statement.value as DewExpr);
+            IrVariable made = IrVariable(this.localName(variable.name), variable.type, IrRole.Local);
+            this.merge.useType(variable.type);
+            this.known[variable.id] = irVariable(made);
+            this.into(this.merge.declare(made, value));
+        } else if (statement.kind == DewStatementKind.Assign) {
+            IrStatement made = IrStatement(IrDo.Assign);
+            made.text = statement.text;
+            made.value = this.expr(statement.value as DewExpr);
+            made.target = this.target(statement.target as DewExpr);
+            this.into(made);
+        } else if (statement.kind == DewStatementKind.If || statement.kind == DewStatementKind.On) {
+            Bool exception = statement.kind == DewStatementKind.On;
+            IrStatement made = IrStatement(if (exception) IrDo.On else IrDo.If);
+            if (exception) {
+                made.text = statement.text;
+                this.merge.program.hasExceptions = true;
+            } else {
+                made.value = this.expr(statement.value as DewExpr);
+            }
+            made.body = this.inside(fun() { this.statements(statement.body); });
+            made.other = this.inside(fun() { this.statements(statement.other); });
+            this.into(made);
+        } else if (statement.kind == DewStatementKind.For) {
+            DewVariable variable = statement.variable as DewVariable;
+            IrStatement made = IrStatement(IrDo.For);
+            made.value = this.expr(statement.value as DewExpr);
+            IrExpr until = this.expr(statement.end as DewExpr);
+            if (until.op != IrOp.Whole) {
+                // The end of a range is read once, whatever its loop changes.
+                IrVariable last = IrVariable(this.addedName("until"), dewInt(), IrRole.Local);
+                this.into(this.merge.declare(last, until));
+                until = irVariable(last);
+            }
+            made.end = until;
+            IrVariable number = IrVariable(this.localName(variable.name), dewInt(), IrRole.Local);
+            this.known[variable.id] = irVariable(number);
+            made.variable = number;
+            made.body = this.inside(fun() { this.statements(statement.body); });
+            this.into(made);
+        } else if (statement.kind == DewStatementKind.Return) {
+            IrStatement made = IrStatement(IrDo.Return);
+            DewExpr? value = statement.value;
+            if (value != null) {
+                made.value = this.expr(value);
+            }
+            this.into(made);
+        } else if (statement.kind == DewStatementKind.Glsl) {
+            this.glsl(statement);
+        } else {
+            this.into(IrStatement(match (statement.kind) {
+                DewStatementKind.Discard => IrDo.Discard,
+                DewStatementKind.Break => IrDo.Break,
+                _ => IrDo.Continue
+            }));
+        }
+    }
+
+    fun target(expr: DewExpr): IrExpr {
+        if (expr.kind == DewExprKind.Name) {
+            DewShared? shared = expr.shared;
+            if (shared != null) {
+                return this.changed(shared.name);
+            }
+            return this.refer(expr.variable as DewVariable, expr.span);
+        }
+        IrExpr whole = this.target(expr.args[0]);
+        if (expr.kind == DewExprKind.Member) {
+            return this.partOf(whole, expr);
+        }
+        return this.at(whole, expr);
+    }
+
+    fun changed(name: String): IrExpr {
+        IrVariable surface = this.surface as IrVariable;
+        if (name == "alpha") {
+            this.function.writes.add("color");
+            return irPart(this.merge.surfaceField(surface, "color"), "a");
+        }
+        this.function.writes.add(name);
+        return this.merge.surfaceField(surface, name);
+    }
+
+    fun glsl(statement: DewStatement) {
+        this.merge.program.hasGlsl = true;
+        IrStatement made = IrStatement(IrDo.Glsl);
+        made.text = statement.text;
+        made.file = this.file.shortName();
+        made.line = this.file.line(statement.textAt);
+        for (word, name in this.merge.fileGlsl(this.file)) {
+            if (word != name) {
+                made.words.add(IrWord(word, IrExpr(IrOp.Given, dewNone(), name, [])));
+            }
+        }
+        for (variable in statement.reads) {
+            IrExpr read = this.refer(variable, statement.span);
+            if (statement.changes.contains(variable.name)) {
+                made.changes.add(read);
+            }
+            made.words.add(IrWord(variable.name, read));
+        }
+        for (shared in statement.readsShared) {
+            if (statement.changes.contains(shared.name)) {
+                IrExpr changed = this.changed(shared.name);
+                made.changes.add(changed);
+                made.words.add(IrWord(shared.name, changed));
+            } else {
+                made.words.add(IrWord(shared.name, this.sharedValue(shared, statement.span)));
+            }
+        }
+        for (def in statement.calls) {
+            IrFunction function = this.merge.value(def);
+            if (def.readsSurface) {
+                this.error("FLET1384", "A glsl block cannot call ${def.name}, which reads the surface: compute it before, in a const.", statement.span);
+            }
+            if (function.name != def.name) {
+                made.words.add(IrWord(def.name, IrExpr(IrOp.Given, dewNone(), function.name, [])));
+            }
+        }
+        this.into(made);
+    }
+
+    // ==== expressions ====
+
+    fun expr(expr: DewExpr): IrExpr {
+        IrExpr made = this.plain(expr);
+        DewType? wanted = expr.wanted;
+        if (wanted != null && wanted.isFloat() && made.type.isInt()) {
+            return toFloat(made);
+        }
+        return made;
+    }
+
+    fun plain(expr: DewExpr): IrExpr {
+        return match (expr.kind) {
+            DewExprKind.Number => if (expr.type.isInt()) irWhole(tryParseInt(expr.text) ?? 0) else irNumber(expr.text),
+            DewExprKind.Bool => IrExpr(IrOp.Truth, dewBool(), expr.text, []),
+            DewExprKind.Color => colorOf(expr.text),
+            DewExprKind.Name => this.name(expr),
+            DewExprKind.Member => this.member(expr),
+            DewExprKind.Index => this.at(this.expr(expr.args[0]), expr),
+            DewExprKind.Unary => this.unary(expr),
+            DewExprKind.Binary => this.binary(expr),
+            DewExprKind.Call => this.callOf(expr),
+            DewExprKind.If => IrExpr(IrOp.Choose, expr.type, "", [this.expr(expr.args[0]), this.expr(expr.args[1]), this.expr(expr.args[2])]),
+            DewExprKind.List => this.list(expr)
+        };
+    }
+
+    fun list(expr: DewExpr): IrExpr {
+        List<IrExpr> args = [];
+        for (arg in expr.args) {
+            args.add(this.expr(arg));
+        }
+        return IrExpr(IrOp.List, expr.type, "", args);
+    }
+
+    fun name(expr: DewExpr): IrExpr {
+        DewShared? shared = expr.shared;
+        if (shared != null) {
+            return this.sharedValue(shared, expr.span);
+        }
+        DewVariable? variable = expr.variable;
+        if (variable != null) {
+            return this.refer(variable, expr.span);
+        }
+        return match (expr.text) {
+            "PI" => irNumber("3.14159265"),
+            "white" => this.merge.white(),
+            "black" => colorOf("#000f"),
+            _ => colorOf("#0000")
+        };
+    }
+
+    fun sharedValue(shared: DewShared, span: TextSpan): IrExpr {
+        String name = shared.name;
+        if (!shared.readIn(this.stage())) {
+            String other = if (this.stage() == DewStage.Vertex) "pixel" else "vertex";
+            this.error("FLET1384", "'${name}' exists in the ${other} stage only, and this value is needed in the ${dewStageName(this.stage())} stage too.", span);
+            return this.merge.zero(shared.type);
+        }
+        IrVariable? surface = this.surface;
+        if (name == "alpha" && surface != null) {
+            return irPart(this.merge.surfaceField(surface, "color"), "a");
+        }
+        if (dewSurfaceFields(this.stage()).contains(name) && surface != null) {
+            return this.merge.surfaceField(surface, name);
+        }
+        this.merge.stage.given.add(name);
+        if (name == "world" || name == "view") {
+            IrExpr world = irVariable(this.merge.varying("dewWorld", dewVec3(), "world"));
+            if (name == "world") {
+                return world;
+            }
+            IrExpr eye = this.merge.systemValue("dewEye", dewVec3());
+            return irInvoke(this.merge.unitHelper(dewVec3()), [irBinary(eye, "-", world, dewVec3())]);
+        }
+        if (name == "size") {
+            return this.merge.systemValue("dewSize", dewVec2());
+        }
+        if (name == "pixelAt") {
+            IrExpr at = IrExpr(IrOp.Given, dewVec4(), "fragment", []);
+            IrExpr height = irPart(this.merge.systemValue("dewSize", dewVec2()), "y");
+            return irMake(dewVec2(), [irPart(at, "x"), irBinary(height, "-", irPart(at, "y"), dewFloat())]);
+        }
+        return IrExpr(IrOp.Given, shared.type, name, []);
+    }
+
+    fun member(expr: DewExpr): IrExpr {
+        DewVariable? slot = expr.slot;
+        DewShared? shared = expr.shared;
+        if (slot != null && shared != null) {
+            this.readOfSlots.add("${slot.name}.${shared.name}");
+            if (!shared.readIn(this.stage())) {
+                String other = if (this.stage() == DewStage.Vertex) "pixel" else "vertex";
+                this.error("FLET1384", "'${slot.name}.${shared.name}' exists in the ${other} stage only, and this value is needed in the ${dewStageName(this.stage())} stage too.", expr.span);
+                return this.merge.zero(shared.type);
+            }
+            IrExpr copy = this.slotCopy(slot);
+            if (shared.name == "alpha") {
+                return irPart(this.merge.surfaceField(copy.variable as IrVariable, "color"), "a");
+            }
+            return this.merge.surfaceField(copy.variable as IrVariable, shared.name);
+        }
+        DewType whole = expr.args[0].type;
+        if (whole.kind == DewTypeKind.Array) {
+            return irWhole(whole.count);
+        }
+        return this.partOf(this.expr(expr.args[0]), expr);
+    }
+
+    fun partOf(whole: IrExpr, expr: DewExpr): IrExpr {
+        if (whole.type.kind == DewTypeKind.Struct) {
+            return IrExpr(IrOp.Field, expr.type, expr.text, [whole]);
+        }
+        return irPart(whole, expr.text);
+    }
+
+    fun at(whole: IrExpr, expr: DewExpr): IrExpr {
+        var index = this.expr(expr.args[1]);
+        if (!expr.fits) {
+            Int count = if (whole.type.kind == DewTypeKind.Array) whole.type.count else expr.type.size();
+            if (whole.type.isVector()) {
+                count = whole.type.size();
+            }
+            // Outside its ends an array gives what each card likes: the index is kept inside.
+            index = irCall("clamp", dewInt(), [index, irWhole(0), irWhole(count - 1)]);
+        }
+        return IrExpr(IrOp.At, expr.type, "", [whole, index]);
+    }
+
+    fun unary(expr: DewExpr): IrExpr {
+        IrExpr inner = this.expr(expr.args[0]);
+        return IrExpr(if (expr.text == "!") IrOp.Not else IrOp.Negate, inner.type, "", [inner]);
+    }
+
+    fun binary(expr: DewExpr): IrExpr {
+        IrExpr left = this.expr(expr.args[0]);
+        IrExpr right = this.expr(expr.args[1]);
+        if (expr.text == "%") {
+            return irInvoke(this.merge.restHelper(), [left, right]);
+        }
+        return irBinary(left, expr.text, right, expr.type);
+    }
+
+    fun callOf(expr: DewExpr): IrExpr {
+        DewDef? def = expr.called;
+        if (def != null) {
+            return this.callValue(expr, def);
+        }
+        DewType? made = expr.made;
+        if (made != null) {
+            return this.makeOf(expr, made);
+        }
+        DewBuiltin? builtin = expr.builtin;
+        if (builtin == null) {
+            return this.merge.zero(expr.type);
+        }
+        return this.builtinOf(expr, builtin);
+    }
+
+    fun callValue(expr: DewExpr, def: DewDef): IrExpr {
+        String bar = if (this.stage() == DewStage.Vertex) def.vertexBar else def.pixelBar;
+        if (bar.length > 0) {
+            this.error("FLET1384", "${def.name}() reads ${bar}, which the ${dewStageName(this.stage())} stage does not have, and this value is needed there.", expr.span);
+            return this.merge.zero(def.result);
+        }
+        IrFunction function = this.merge.value(def);
+        List<IrExpr> args = [];
+        if (def.readsSurface) {
+            args.add(irVariable(this.surface as IrVariable));
+        }
+        for (arg in expr.ordered) {
+            args.add(this.expr(arg));
+        }
+        return irInvoke(function, args);
+    }
+
+    fun makeOf(expr: DewExpr, type: DewType): IrExpr {
+        List<IrExpr> args = [];
+        if (type.kind == DewTypeKind.Struct) {
+            this.merge.useType(type);
+            for (arg in expr.ordered) {
+                args.add(this.expr(arg));
+            }
+            return irMake(type, args);
+        }
+        for (arg in expr.args) {
+            args.add(this.expr(arg));
+        }
+        if (type.isNumber()) {
+            if (type.isFloat() && args[0].type.isInt()) {
+                return toFloat(args[0]);
+            }
+            return if (args[0].type.kind == type.kind) args[0] else IrExpr(IrOp.Convert, type, "", args);
+        }
+        if (type.isVector() && args.length == 1 && args[0].type.isFloat()) {
+            return IrExpr(IrOp.Spread, type, "", args);
+        }
+        if (expr.text == "rgb") {
+            args.add(irNumber("1.0"));
+        }
+        if (type.isVector() && args.length == 1) {
+            return args[0];
+        }
+        return irMake(type, args);
+    }
+
+    fun builtinOf(expr: DewExpr, builtin: DewBuiltin): IrExpr {
+        DewShape shape = builtin.shape;
+        DewType type = expr.type;
+        List<IrExpr> args = [];
+        for (arg in expr.args) {
+            args.add(this.expr(arg));
+        }
+        if (builtin.pixelOnly && this.stage() == DewStage.Vertex) {
+            this.error("FLET1384", "${builtin.name}() exists in the pixel stage only, and this value is needed in the vertex stage too.", expr.span);
+            return this.merge.zero(type);
+        }
+        if (shape == DewShape.Picture) {
+            return irInvoke(this.merge.pictureHelper(), args);
+        }
+        if (shape == DewShape.Texture && this.stage() == DewStage.Vertex) {
+            // The vertices have no neighbours to choose a level from.
+            args.add(irNumber("0.0"));
+            return irCall("textureLod", type, args);
+        }
+        if (shape == DewShape.Texture) {
+            return this.located(irCall(builtin.name, type, args), expr);
+        }
+        if (builtin.pixelOnly) {
+            return this.located(irCall(builtin.name, type, args), expr);
+        }
+        if (shape == DewShape.TextureLod || shape == DewShape.TexelFetch || shape == DewShape.TextureSize ||
+            shape == DewShape.Matrix || shape == DewShape.Determinant) {
+            return irCall(builtin.name, type, args);
+        }
+        // One number beside vectors counts for each part.
+        var wide = type;
+        if (shape == DewShape.Distance || shape == DewShape.Dot) {
+            wide = if (args[0].type.isVector()) args[0].type else args[1].type;
+        }
+        if (wide.isVector()) {
+            for (i in 0..args.length) {
+                if (args[i].type.isFloat()) {
+                    args[i] = IrExpr(IrOp.Spread, wide, "", [args[i]]);
+                }
+            }
+        }
+        return this.guarded(builtin.name, type, args);
+    }
+
+    fun located(made: IrExpr, expr: DewExpr): IrExpr {
+        made.file = this.file;
+        made.span = expr.span;
+        return made;
+    }
+
+    /// Where the cards differ, one answer: the power, the root and the logarithm of a negative number, the direction of
+    /// a vector without a length, an angle a hair outside -1 to 1, the rounding of a half.
+    fun guarded(name: String, type: DewType, args: List<IrExpr>): IrExpr {
+        if ((name == "pow" || name == "sqrt") && !isPositive(args[0])) {
+            args[0] = irCall("max", args[0].type, [args[0], this.same(args[0].type, "0.0")]);
+        } else if (name == "log") {
+            args[0] = irCall("max", args[0].type, [args[0], this.same(args[0].type, "1e-30")]);
+        } else if (name == "asin" || name == "acos") {
+            args[0] = irCall("clamp", args[0].type, [args[0], this.same(args[0].type, "-1.0"), this.same(args[0].type, "1.0")]);
+        } else if (name == "round" && type.isFloats()) {
+            return irCall("floor", type, [irBinary(args[0], "+", irNumber("0.5"), type)]);
+        } else if (name == "normalize") {
+            if (type.isFloat()) {
+                return irCall("sign", type, args);
+            }
+            return irInvoke(this.merge.unitHelper(type), args);
+        }
+        return irCall(name, type, args);
+    }
+
+    fun same(type: DewType, number: String): IrExpr {
+        return if (type.isFloat()) irNumber(number) else IrExpr(IrOp.Spread, type, "", [irNumber(number)]);
+    }
+}
+
+fun invokes(expr: IrExpr): Bool {
+    if (expr.op == IrOp.Invoke) {
+        return true;
+    }
+    for (arg in expr.args) {
+        if (invokes(arg)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fun allNothing(frame: Frame, statements: List<IrStatement>): Bool {
+    for (statement in statements) {
+        if (!frame.nothing(statement)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun readsColor(expr: DewExpr): Bool {
+    DewShared? shared = expr.shared;
+    if (shared != null && (shared.name == "color" || shared.name == "alpha")) {
+        return true;
+    }
+    for (arg in expr.args) {
+        if (readsColor(arg)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fun toFloat(expr: IrExpr): IrExpr {
+    if (expr.op == IrOp.Whole) {
+        return irNumber(expr.text + ".0");
+    }
+    if (expr.op == IrOp.Negate && expr.args[0].op == IrOp.Whole) {
+        return IrExpr(IrOp.Negate, dewFloat(), "", [toFloat(expr.args[0])]);
+    }
+    return IrExpr(IrOp.Convert, dewFloat(), "", [expr]);
+}
+
+/// Never negative, as far as its form says.
+fun isPositive(expr: IrExpr): Bool {
+    if (expr.op == IrOp.Number) {
+        return true;
+    }
+    if (expr.op == IrOp.Spread) {
+        return isPositive(expr.args[0]);
+    }
+    if (expr.op == IrOp.Call) {
+        if (["abs", "exp", "sqrt", "length", "distance", "fract", "smoothstep", "step", "fwidth"].contains(expr.text)) {
+            return true;
+        }
+        if (expr.text == "max") {
+            return isPositive(expr.args[0]) || isPositive(expr.args[1]);
+        }
+        if (expr.text == "clamp" || expr.text == "min") {
+            return isPositive(expr.args[1]) && (expr.text == "clamp" || isPositive(expr.args[0]));
+        }
+        return expr.text == "dot" && expr.args[0].isSimple() && sameSimple(expr.args[0], expr.args[1]);
+    }
+    if (expr.op == IrOp.Binary && (expr.text == "+" || expr.text == "*" || expr.text == "/")) {
+        return isPositive(expr.args[0]) && isPositive(expr.args[1]);
+    }
+    return false;
+}
+
+fun sameSimple(a: IrExpr, b: IrExpr): Bool {
+    if (a.op != b.op || a.text != b.text || a.args.length != b.args.length) {
+        return false;
+    }
+    for (i in 0..a.args.length) {
+        if (!sameSimple(a.args[i], b.args[i])) {
+            return false;
+        }
+    }
+    return a.isSimple();
+}
+
+fun hexDigit(code: Int): Int {
+    if (code <= 57) {
+        return code - 48;
+    }
+    return if (code >= 97) code - 87 else code - 55;
+}
+
+/// #3af, #3afc, #33aaff or #33aaffcc, as four numbers from 0 to 1.
+export fun colorOf(text: String): IrExpr {
+    List<Int> codes = codeUnitsOf(text);
+    List<IrExpr> parts = [];
+    Bool short = codes.length <= 5;
+    Int count = if (short) codes.length - 1 else (codes.length - 1) / 2;
+    for (i in 0..count) {
+        Int value = if (short) hexDigit(codes[i + 1]) * 17 else hexDigit(codes[i * 2 + 1]) * 16 + hexDigit(codes[i * 2 + 2]);
+        // Six digits after the point are enough to come back to the same 255th.
+        Int millionths = (value * 2000000 + 255) / 510;
+        String digits = str(1000000 + millionths);
+        parts.add(irNumber(if (value == 255) "1.0" else if (value == 0) "0.0" else "0." + digits.substring(1)));
+    }
+    if (count == 3) {
+        parts.add(irNumber("1.0"));
+    }
+    return irMake(dewColor(), parts);
+}
