@@ -1,0 +1,338 @@
+/* The bridge between Java and the library @NAME@: a function for each native method of @NATIVE@,
+ * compiled into the library by `frog build --lib --for java`. Java's machine finds them by JNI_OnLoad, the one name shown. */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#define FLET_SHOWN __declspec(dllexport)
+#else
+#include <dlfcn.h>
+#define FLET_SHOWN __attribute__((visibility("default")))
+#endif
+#include "fletllvm-jni.h"
+
+/* ── The library ── */
+
+typedef struct FletText {
+    char *utf8;
+    size_t length;
+} FletText;
+
+int32_t @SHARED@(void **runtime);
+void @DESTROY@(void *runtime);
+const char *@CODE@(const void *runtime);
+const char *@MESSAGE@(const void *runtime);
+void @FREE@(FletText *text);
+
+/* ── What is found once ── */
+
+#define FLET_JNI_VERSION 0x00010006 /* the oldest that has all it needs, and Android's */
+typedef int32_t (*FletJavaGetEnv)(FletJavaMachine, FletJavaEnv *, int32_t);
+
+static FletJavaMachine flet_machine;
+static void *flet_library;      /* dev.froglet.rt.Library, and its methods */
+static void *flet_failure;
+static void *flet_called;
+static void *flet_told;
+static void *flet_handle_field; /* dev.froglet.rt.Held's */
+
+/* What a Java function that the library called threw, the last one, until the call that this thread is in ends. */
+static _Thread_local struct {
+    int32_t depth;
+    void *raised;
+} flet_thread;
+
+/* ── Where the calls leave their errors ──
+ * A runtime for each call that is under way, which rests here until another call takes it: no thread has one of its own. */
+
+#define FLET_RESTING 64
+static _Atomic(void *) flet_resting[FLET_RESTING];
+
+static void *flet_take_runtime(void) {
+    for (int32_t k = 0; k < FLET_RESTING; k++) {
+        void *runtime = atomic_exchange_explicit(&flet_resting[k], NULL, memory_order_acquire);
+        if (runtime != NULL)
+            return runtime;
+    }
+    return NULL;
+}
+
+static void flet_rest_runtime(void *runtime) {
+    for (int32_t k = 0; k < FLET_RESTING; k++) {
+        void *empty = NULL;
+        if (atomic_compare_exchange_strong_explicit(&flet_resting[k], &empty, runtime, memory_order_release, memory_order_relaxed))
+            return;
+    }
+    @DESTROY@(runtime);
+}
+
+/* ── One call ── */
+
+typedef struct FletCall {
+    FletJavaEnv env;
+    void *runtime;
+    bool failed;                /* an exception waits to be thrown */
+    void *more;                 /* memory taken for what `room` cannot hold, each piece after the one before */
+    size_t used;
+    _Alignas(8) char room[1024];
+} FletCall;
+
+static void flet_open(FletCall *call, FletJavaEnv env) {
+    call->env = env;
+    call->runtime = NULL;
+    call->failed = false;
+    call->more = NULL;
+    call->used = 0;
+}
+
+static void flet_refuse(FletCall *call, const char *type, const char *message) {
+    FletJavaEnv env = call->env;
+    if (!call->failed && !JNI(ExceptionCheck)) {
+        void *class = JNI(FindClass, type);
+        if (class != NULL)
+            JNI(ThrowNew, class, message);
+    }
+    call->failed = true;
+}
+
+/* Room that lasts as long as the call; NULL, an exception thrown, when there is none. */
+static void *flet_room(FletCall *call, size_t size) {
+    size = (size + 7u) & ~(size_t)7u;
+    if (size <= sizeof call->room - call->used) {
+        void *here = call->room + call->used;
+        call->used += size;
+        return here;
+    }
+    void **piece = (void **)malloc(size + sizeof(void *));
+    if (piece == NULL) {
+        flet_refuse(call, "java/lang/OutOfMemoryError", "a call of @NAME@");
+        return NULL;
+    }
+    *piece = call->more;
+    call->more = piece;
+    return piece + 1;
+}
+
+/* UTF-16 as UTF-8, in at most three bytes for a unit; SIZE_MAX when a unit is half a character. */
+static size_t flet_to_utf8(const uint16_t *units, int32_t count, char *out) {
+    unsigned char *to = (unsigned char *)out;
+    for (int32_t k = 0; k < count; k++) {
+        uint32_t c = units[k];
+        if (c < 0x80) {
+            *to++ = (unsigned char)c;
+        } else if (c < 0x800) {
+            *to++ = (unsigned char)(0xC0 | c >> 6);
+            *to++ = (unsigned char)(0x80 | (c & 0x3F));
+        } else if (c < 0xD800 || c > 0xDFFF) {
+            *to++ = (unsigned char)(0xE0 | c >> 12);
+            *to++ = (unsigned char)(0x80 | (c >> 6 & 0x3F));
+            *to++ = (unsigned char)(0x80 | (c & 0x3F));
+        } else {
+            if (c > 0xDBFF || k + 1 == count || units[k + 1] < 0xDC00 || units[k + 1] > 0xDFFF)
+                return SIZE_MAX;
+            c = 0x10000 + ((c - 0xD800) << 10) + (units[++k] - 0xDC00u);
+            *to++ = (unsigned char)(0xF0 | c >> 18);
+            *to++ = (unsigned char)(0x80 | (c >> 12 & 0x3F));
+            *to++ = (unsigned char)(0x80 | (c >> 6 & 0x3F));
+            *to++ = (unsigned char)(0x80 | (c & 0x3F));
+        }
+    }
+    return (size_t)(to - (unsigned char *)out);
+}
+
+/* A String that is no null. */
+static FletText flet_text(FletCall *call, void *string, const char *refusal) {
+    FletText text = { NULL, 0 };
+    FletJavaEnv env = call->env;
+    if (call->failed)
+        return text;
+    int32_t count = JNI(GetStringLength, string);
+    uint16_t *units = (uint16_t *)flet_room(call, (size_t)count * 2u);
+    char *utf8 = units == NULL ? NULL : (char *)flet_room(call, (size_t)count * 3u + 1u);
+    if (utf8 == NULL)
+        return text;
+    JNI(GetStringRegion, string, 0, count, units);
+    text.length = flet_to_utf8(units, count, utf8);
+    text.utf8 = utf8;
+    if (text.length == SIZE_MAX)
+        flet_refuse(call, "java/lang/IllegalArgumentException", refusal);
+    return text;
+}
+
+/* The arguments that cross as bytes, one after the other in an array that may be longer. */
+static const char *flet_bytes(FletCall *call, void *array, int64_t count) {
+    FletJavaEnv env = call->env;
+    char *bytes = call->failed ? NULL : (char *)flet_room(call, (size_t)count);
+    if (bytes != NULL)
+        JNI(GetByteArrayRegion, array, 0, (int32_t)count, bytes);
+    return bytes;
+}
+
+/* What the library knows an object by. The object is an argument of the call: Java holds it until the call returns. */
+static void *flet_handle(FletCall *call, void *object) {
+    FletJavaEnv env = call->env;
+    return object == NULL || call->failed ? NULL : (void *)(uintptr_t)JNI(GetLongField, object, flet_handle_field);
+}
+
+/* A String of what the library wrote; NULL, an exception thrown, when there is no memory for it. */
+static void *flet_new_text(FletCall *call, const char *utf8, size_t length) {
+    FletJavaEnv env = call->env;
+    size_t plain = 0;
+    while (plain < length && (unsigned char)(utf8[plain] - 1) < 0x7F)
+        plain++;
+    if (plain == length && utf8 != NULL)
+        return JNI(NewStringUTF, utf8);
+    uint16_t *units = (uint16_t *)flet_room(call, length * 2u);
+    if (units == NULL)
+        return NULL;
+    int32_t count = 0;
+    const unsigned char *at = (const unsigned char *)utf8, *end = at + length;
+    while (at < end) {
+        uint32_t c = *at++;
+        if (c >= 0xF0) {
+            c = (c & 0x07) << 18 | (at[0] & 0x3Fu) << 12 | (at[1] & 0x3Fu) << 6 | (at[2] & 0x3Fu);
+            at += 3;
+            units[count++] = (uint16_t)(0xD800 + ((c - 0x10000) >> 10));
+            c = 0xDC00 + ((c - 0x10000) & 0x3FF);
+        } else if (c >= 0xE0) {
+            c = (c & 0x0F) << 12 | (at[0] & 0x3Fu) << 6 | (at[1] & 0x3Fu);
+            at += 2;
+        } else if (c >= 0xC0) {
+            c = (c & 0x1F) << 6 | (*at++ & 0x3Fu);
+        }
+        units[count++] = (uint16_t)c;
+    }
+    return JNI(NewString, units, count);
+}
+
+/* Throws what the last call on the runtime says went wrong. */
+static void flet_fail(FletCall *call) {
+    FletJavaEnv env = call->env;
+    const char *code = @CODE@(call->runtime), *message = @MESSAGE@(call->runtime);
+    FletJavaValue given[3];
+    given[0].l = flet_new_text(call, code, strlen(code));
+    given[1].l = given[0].l == NULL ? NULL : flet_new_text(call, message, strlen(message));
+    given[2].l = flet_thread.raised;
+    void *thrown = given[1].l == NULL ? NULL : JNI(CallStaticObjectMethodA, flet_library, flet_failure, given);
+    if (!JNI(ExceptionCheck) && thrown != NULL)
+        JNI(Throw, thrown);
+    call->failed = true;
+}
+
+/* Whether the library can be called: every argument was read, and there is a runtime for the call. */
+static bool flet_begin(FletCall *call) {
+    if (call->failed)
+        return false;
+    call->runtime = flet_take_runtime();
+    if (call->runtime == NULL && @SHARED@(&call->runtime) != 0) {
+        flet_fail(call);
+        @DESTROY@(call->runtime);
+        return false;
+    }
+    flet_thread.depth++;
+    return true;
+}
+
+/* The library was called, and answered `status`. */
+static void flet_end(FletCall *call, int32_t status) {
+    if (status != 0)
+        flet_fail(call);
+    flet_rest_runtime(call->runtime);
+    if (--flet_thread.depth == 0 && flet_thread.raised != NULL) {
+        FletJavaEnv env = call->env;
+        JNI(DeleteGlobalRef, flet_thread.raised);
+        flet_thread.raised = NULL;
+    }
+}
+
+static void flet_close(FletCall *call) {
+    while (call->more != NULL) {
+        void **piece = (void **)call->more;
+        call->more = *piece;
+        free(piece);
+    }
+}
+
+/* The ends of a call that gives a text, bytes, or the fields of a record in `out`. */
+static void *flet_close_text(FletCall *call, FletText *result) {
+    void *made = call->failed ? NULL : flet_new_text(call, result->utf8, result->length);
+    @FREE@(result);
+    flet_close(call);
+    return made;
+}
+
+static void *flet_close_bytes(FletCall *call, FletText *result) {
+    FletJavaEnv env = call->env;
+    void *made = call->failed ? NULL : JNI(NewByteArray, (int32_t)result->length);
+    if (made != NULL)
+        JNI(SetByteArrayRegion, made, 0, (int32_t)result->length, result->utf8);
+    @FREE@(result);
+    flet_close(call);
+    return made;
+}
+
+static void flet_close_words(FletCall *call, void *out, const int64_t *words, int32_t count) {
+    FletJavaEnv env = call->env;
+    if (!call->failed)
+        JNI(SetLongArrayRegion, out, 0, count, words);
+    flet_close(call);
+}
+
+static int64_t flet_word_of(double real) {
+    int64_t word;
+    memcpy(&word, &real, sizeof word);
+    return word;
+}
+
+/* A number of a record of numbers, where C has it. */
+#define FLET_PUT(AT, TYPE, VALUE) do { TYPE flet_value = (TYPE)(VALUE); memcpy(AT, &flet_value, sizeof flet_value); } while (0)
+#define FLET_GET(TO, CAST, TYPE, AT) do { TYPE flet_value; memcpy(&flet_value, AT, sizeof flet_value); TO = CAST(flet_value); } while (0)
+
+/* ── The start ── */
+
+/* The native methods, below. */
+static int32_t flet_register(FletJavaEnv env, void *class);
+
+FLET_SHOWN int32_t JNI_OnLoad(FletJavaMachine machine, void *reserved) {
+    FletJavaEnv env = NULL;
+    (void)reserved;
+    flet_machine = machine;
+    if (((FletJavaGetEnv)(*machine)[6])(machine, &env, FLET_JNI_VERSION) != 0)
+        return -1;
+    void *natives = JNI(FindClass, "@NATIVE@");
+    void *library = natives == NULL ? NULL : JNI(FindClass, "dev/froglet/rt/Library");
+    void *held = library == NULL ? NULL : JNI(FindClass, "dev/froglet/rt/Held");
+    if (held == NULL)
+        return -1;
+    flet_library = JNI(NewGlobalRef, library);
+    flet_handle_field = JNI(GetFieldID, held, "$handle", "J");
+    if (flet_handle_field != NULL)
+        flet_failure = JNI(GetStaticMethodID, library, "failure", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)Ljava/lang/Throwable;");
+    if (flet_failure != NULL)
+        flet_called = JNI(GetStaticMethodID, library, "called", "(Ldev/froglet/rt/Lent;[B)[B");
+    if (flet_called != NULL)
+        flet_told = JNI(GetStaticMethodID, library, "told", "(Ljava/lang/Throwable;)[B");
+    if (flet_told == NULL || flet_register(env, natives) != 0)
+        return -1;
+    /* Java's machine lets go of this file with the classes that loaded it, and what the library runs or keeps does not. What the
+     * library prints goes out a line at a time, between the lines that Java prints. */
+#ifdef _WIN32
+    HMODULE own;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCSTR)(void *)JNI_OnLoad, &own);
+    setvbuf(stdout, NULL, _IONBF, 0);
+#else
+    Dl_info own;
+    if (dladdr((void *)JNI_OnLoad, &own) != 0)
+        dlopen(own.dli_fname, RTLD_LAZY | RTLD_NODELETE);
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+#endif
+    return FLET_JNI_VERSION;
+}

@@ -1067,7 +1067,10 @@ export class LibWriter {
             this.headerOnly.add(this.functionType);
             this.setSymbol = this.reserveAside("${this.name}_string_set", "the library's own function");
         }
-        if (this.handles.length > 0) { this.typeSymbol = this.reserveAside("${this.name}_object_type", "the library's own function"); }
+        if (this.handles.length > 0) {
+            this.typeSymbol = this.reserveAside("${this.name}_object_type", "the library's own function");
+            this.identitySymbol = this.reserveAside("${this.name}_object_identity", "the library's own function");
+        }
         for (function in this.elements) {
             function.symbol = this.reserveAside(function.symbol, function.what);
         }
@@ -1082,6 +1085,7 @@ export class LibWriter {
     var revisionSymbol: String = "";
     /// "" in a library that gives no object.
     var typeSymbol: String = "";
+    var identitySymbol: String = "";
     /// Whether an export is given functions; then the C type of one, and what puts bytes in its answer.
     var takesFunctions: Bool = false;
     var functionType: String = "";

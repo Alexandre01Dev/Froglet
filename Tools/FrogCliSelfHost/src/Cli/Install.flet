@@ -822,6 +822,6 @@ export fun runList(root: String): Int {
         tree.show(others, "", true);
     }
     Int indirect = lock.packages.length + lock.foreign.length - keys.length - others.length;
-    print(plural(keys.length, "direct dependency", "direct dependencies") + (if (indirect > 0) ", ${indirect} indirect" else ""));
+    print(plural(keys.length + others.length, "direct dependency", "direct dependencies") + (if (indirect > 0) ", ${indirect} indirect" else ""));
     return 0;
 }

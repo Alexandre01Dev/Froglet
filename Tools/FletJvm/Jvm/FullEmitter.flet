@@ -185,7 +185,7 @@ export class FullEmitter {
         ClassWriter made = match (type.kind) {
             TypeKind.Record => recordWriter(this.plan, type.place),
             TypeKind.Enum => enumWriter(this.plan, type.place),
-            _ => classWriter(this.plan, type.place)
+            _ => if (this.plan.module.classes[type.place].isInterface) interfaceWriter(this.plan, type.place) else classWriter(this.plan, type.place)
         };
         this.classes.add(made);
         return made;
@@ -258,6 +258,14 @@ export class FullEmitter {
             if (this.isMissing(plan.objectClass)) {
                 this.classes.add(objectClassWriter(plan));
                 isMore = true;
+            }
+        }
+        if (plan.target.hidden != "") {
+            // What the library does not offer is no name for an editor to propose.
+            for (w in this.classes) {
+                if (w.name.startsWith(plan.target.package + plan.target.hidden) && w.access % 8192 < 4096) {
+                    w.access += accSynthetic();
+                }
             }
         }
     }

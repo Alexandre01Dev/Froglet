@@ -35,6 +35,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | Neovim plugin | the files above | no | no | the language server you installed | no | no |
 | Browser playground | the code in the page | no | yes, in WebAssembly, in the page | no | no | no |
 | `frog install`, `frog add`, `frog update` | manifests, `frog.lock`, the registry | `.frog/packages`, `frog.lock` | never: packages have no install scripts | no | no | the registry you configured |
+| The same for [packages of other languages](foreign-packages.md), `frog remove` and `frog search` | the same, and the `Cargo.toml` files of the project | `project.pad`, `frog.lock`, `.venv`, the caches of cargo, pip, NuGet and `~/.frog` | no: the tools start outside the folder, and never the Python of a `.venv` that it brings; a Python package without a wheel is built, which runs its author's code, only with `--allow-build <name>` | cargo, pip, dotnet or java, each with a fixed list of arguments | no | crates.io, PyPI, Maven Central, NuGet, or the mirror you configured |
 | `frog run`, `frog test`, `frog debug` | the project | build caches | yes: you asked to run it | the C compiler for `--native` | the `native` libraries the project declares | only what the program does |
 
 ### The language server
@@ -68,7 +69,7 @@ runs, and no library is loaded. What only a build could tell is not shown. The c
 | `package <path>` | reads a `froglet-package.json` inside the project | read outside it: no `..`, no absolute path, no symbolic link in any component (`FLET1706`); more than 256 KB is never read (`FLET1740`) |
 | `feature <name> [permissions]` | authorizes an installed extension feature | grant itself code: `compiler` only lets the feature use handlers the host registered |
 | `native <library>` / `native <library> <platform> <path>` | authorizes a library name for `extern`, and names a shipped file | load it: loading happens at run time, in a host that allows native libraries |
-| `dependency`, `registry`, package metadata | describe library packages for `frog` | install anything: only `frog install` does, and installing never runs code |
+| `dependency`, `registry`, package metadata | describe library packages for `frog`, and those of other languages, `"rust:regex"` | install anything: only `frog install`, `add` and `update` do; a build whose package is missing says so (`FLET1733`) and downloads nothing |
 | `startup <file.flet> …` | names the entry for `frog run` | run when the folder is opened |
 | any other first word | `FLET1501`, unless a host registered a directive provider for it | load the provider: directive providers, module providers, analyzers and lowering handlers are C# the host registers itself |
 

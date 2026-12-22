@@ -1,0 +1,88 @@
+/* ── Java functions given to the library ──
+ * Each is known to it by a global reference to the dev.froglet.rt.Lent that calls it. */
+
+typedef struct FletFunction {
+    int32_t (*call)(void *context, const char *arguments, size_t length, FletText *result);
+    void *context;
+    void (*release)(void *context);
+} FletFunction;
+
+int32_t @SET@(FletText *text, const char *bytes, size_t length);
+
+/* The environment of this thread. `*came`: it is one of the library's own, and leaves Java's machine when it is done. */
+static FletJavaEnv flet_enter(bool *came) {
+    FletJavaEnv env = NULL;
+    *came = false;
+    if (((FletJavaGetEnv)(*flet_machine)[6])(flet_machine, &env, FLET_JNI_VERSION) == 0)
+        return env;
+    *came = ((int32_t (*)(FletJavaMachine, FletJavaEnv *, void *))(*flet_machine)[7])(flet_machine, &env, NULL) == 0;
+    return *came ? env : NULL;
+}
+
+static void flet_leave(bool came) {
+    if (came)
+        ((int32_t (*)(FletJavaMachine))(*flet_machine)[5])(flet_machine);
+}
+
+/* No exception passes through the library: it is told of one, and what called the library throws it again (flet_fail). */
+static int32_t flet_call_java(void *context, const char *arguments, size_t length, FletText *result) {
+    bool came;
+    FletJavaEnv env = flet_enter(&came);
+    if (env == NULL)
+        return 1;
+    if (JNI(PushLocalFrame, 8) != 0) {
+        JNI(ExceptionClear);
+        flet_leave(came);
+        return 1;
+    }
+    int32_t status = 0;
+    FletJavaValue given[2];
+    given[0].l = context;
+    given[1].l = JNI(NewByteArray, (int32_t)length);
+    void *answer = NULL;
+    if (given[1].l != NULL) {
+        JNI(SetByteArrayRegion, given[1].l, 0, (int32_t)length, arguments);
+        answer = JNI(CallStaticObjectMethodA, flet_library, flet_called, given);
+    }
+    void *thrown = JNI(ExceptionOccurred);
+    if (thrown != NULL) {
+        status = 1;
+        JNI(ExceptionClear);
+        if (flet_thread.raised != NULL)
+            JNI(DeleteGlobalRef, flet_thread.raised);
+        flet_thread.raised = JNI(NewGlobalRef, thrown);
+        given[0].l = thrown;
+        answer = JNI(CallStaticObjectMethodA, flet_library, flet_told, given);
+        if (JNI(ExceptionCheck)) {
+            JNI(ExceptionClear);
+            answer = NULL;
+        }
+    }
+    int32_t count = answer == NULL ? 0 : JNI(GetArrayLength, answer);
+    if (count > 0) {
+        char *bytes = (char *)malloc((size_t)count);
+        if (bytes != NULL)
+            JNI(GetByteArrayRegion, answer, 0, count, bytes);
+        if (bytes == NULL || @SET@(result, bytes, (size_t)count) != 0)
+            status = 1;
+        free(bytes);
+    }
+    JNI(PopLocalFrame, NULL);
+    flet_leave(came);
+    return status;
+}
+
+static void flet_release_java(void *context) {
+    bool came;
+    FletJavaEnv env = flet_enter(&came);
+    if (env != NULL)
+        JNI(DeleteGlobalRef, context);
+    flet_leave(came);
+}
+
+/* For a call that is made whatever happens: the library then releases what it was lent. */
+static FletFunction flet_lend(FletCall *call, void *function) {
+    FletJavaEnv env = call->env;
+    FletFunction lent = { flet_call_java, JNI(NewGlobalRef, function), flet_release_java };
+    return lent;
+}

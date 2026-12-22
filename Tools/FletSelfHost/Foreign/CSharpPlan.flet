@@ -119,6 +119,8 @@ class CSharpPlanner {
     var symbols: List<String> = [];
     var aliases: Map<String, String> = {};
     var helpers: Int = 0;
+    /// The functions whose last parameter is a `params` one, which may be left out.
+    var open: List<ForeignFunction> = [];
     /// What a tuple's record is named after.
     var purpose: String = "";
     /// The members being planned are functions of the module, not of their class.
@@ -813,6 +815,7 @@ class CSharpPlanner {
                 made.doc += if (own == "") "" else "${if (made.doc == "") "" else "\n"}`${parameter.name}`: `${writtenValue(parameter)}` when it is left out.";
             } else if (parameter.way == "params") {
                 own = "(${item.name})[]";
+                this.open.add(made);
             }
             if (own != "") {
                 // Froglet writes no such value: none is given, and C# has its own.
@@ -986,9 +989,26 @@ class CSharpPlanner {
         this.out.add("        }");
     }
 
+    /// `Show(int)` beside `Show(int, params string[])` or `Show(int, bool loud = false)`: C# takes the first for `Show(1)`, so the
+    /// longer one asks for what tells it from the other, when that is enough.
+    fun settle(functions: List<ForeignFunction>, made: ForeignFunction) {
+        for (other in functions) {
+            if (other.name != made.name || !askForMore(other.parameters, made.parameters)) {
+                continue;
+            }
+            for (function in [other, made]) {
+                ForeignParameter? last = if (this.open.contains(function)) function.parameters[function.parameters.length - 1] else null;
+                if (last != null && last.given == null && last.type.kind == ForeignKind.Option) {
+                    last.type = last.type.parts[0];
+                }
+            }
+        }
+    }
+
     /// Adds `made` to `functions`. C# overloads what Froglet does not tell apart: such a one is named after its types too,
     /// `Add_double_double`. `apart`: names that nothing here may have.
     fun placeCall(functions: List<ForeignFunction>, made: ForeignFunction, parameters: List<CSharpParameter>, apart: List<String>) {
+        this.settle(functions, made);
         var clashes = apart.contains(made.name);
         for (other in functions) {
             if (this.isDotnet() && other.name == made.name && sameParameters(other.parameters, made.parameters)) {
@@ -1490,6 +1510,7 @@ class CSharpPlanner {
             if (made == null) {
                 continue;
             }
+            this.settle(held.makers, made);
             for (other in held.makers) {
                 if (other.name == made.name && overlap(other.parameters, made.parameters)) {
                     made.name = "from";
@@ -1890,6 +1911,28 @@ fun overlap(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool
         }
     }
     return false;
+}
+
+/// Makes the longer of two lists of parameters that a call can both fit ask for one more than the other has; whether that tells
+/// them apart, else nothing changes.
+fun askForMore(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool {
+    List<ForeignParameter> longer = if (first.length > second.length) first else second;
+    Int shared = if (first.length > second.length) second.length else first.length;
+    if (longer.length == shared || !overlap(first, second)) {
+        return false;
+    }
+    List<String?> before = [];
+    for (k in 0..shared + 1) {
+        before.add(longer[k].given);
+        longer[k].given = null;
+    }
+    if (overlap(first, second)) {
+        for (k in 0..shared + 1) {
+            longer[k].given = before[k];
+        }
+        return false;
+    }
+    return true;
 }
 
 fun sameParameters(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool {

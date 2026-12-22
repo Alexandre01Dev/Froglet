@@ -1,0 +1,1227 @@
+// The jar of a library for Java, 8 and later, and for Kotlin, in which the library stays compiled for the machine: it calls C or
+// Rust, or runs at native speed. A Java program sees the same classes, names and signatures as in the jar that `--target jvm`
+// compiles to Java's own code (Tools/FletJvm/Jvm/JavaApi.flet): both have them from Jvm/JavaTypes.flet, and their records and
+// enums are the same classes of the runtime (Tools/FletJvm/runtime).
+//
+// The class files are written here, without a JDK. A method of theirs reads its arguments and calls a native method of the
+// library's own class, `Scoring$Native`, which a function in C answers: it is written here too, and compiled with the library
+// (bindings/java.template). Numbers and texts cross as they are, a record of numbers as its numbers, an object as itself, the
+// rest as bytes (runtime/dev/froglet/rt/Wire.java).
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, docLines, isWhole, isReal, rangeOf};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
+import Cli.Jar.{JarWriter, addClasses};
+import Cli.LibTypes.{LibType};
+import Cli.NativeModule.{doubleHex};
+import Cli.Sha256.{sha256Hex};
+import Host.Numbers.{tryParseFloat, tryParseInt};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcLong, ldcDouble, objectType};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, setJavaRelease, accPublic, accStatic, accFinal, accSuper, accSynthetic, accProtected};
+import Jvm.Code.{Code};
+import Jvm.FullBody.{rt, slotsOf, pushInt, pushText, ldcClass, box, unbox, loadAs, objectName, objectLetter};
+import Jvm.FullPlan.{capitalised, javaWord, javaName};
+import Jvm.FullTypes.{Rep};
+import Jvm.JavaTypes.{JavaType, JavaParameters, JavaSource, plainType, voidType, bytesType, ownType, nullableType, collectionType, functionType, javaMethodName,
+    carriedName, carriedGetter, libraryClassName, addJavaMethod, toProgram, toJava, javaEnumWriter, constantOf, javaEnumSource, javaSourceFiles};
+include Jvm.FullOps as op;
+
+const nativeAccess = 256;
+const interfaceAccess = 512;
+const abstractAccess = 1024;
+const libraryLetter = "Ldev/froglet/rt/Library;";
+const wireLetter = "Ldev/froglet/rt/Wire;";
+const heldLetter = "Ldev/froglet/rt/Held;";
+const textLetter = "Ljava/lang/String;";
+
+/// A number of a record of numbers, or of a record in it: how it is reached from the outer one, and where C has it.
+class RecordNumber {
+    /// The records on the way and the place of the field in each.
+    var through: List<BoundRecord> = [];
+    var places: List<Int> = [];
+    var type: LibType;
+    var offset: Int;
+
+    init(type: LibType, offset: Int) {
+        this.type = type;
+        this.offset = offset;
+    }
+}
+
+/// A native method and the function in C that answers it, while they are written.
+class NativeAnswer {
+    /// What Java passes, by its letters, and the parameters it is in C.
+    var letters: List<String> = [];
+    var takes: List<String> = [];
+    /// The statements that read the arguments, those that need the library to be called for certain, and the arguments of the
+    /// library's function, with the types it declares for them.
+    var before: List<String> = [];
+    var inside: List<String> = [];
+    var given: List<String> = [];
+    var declared: List<String> = [];
+
+    init() {
+        // The runtime.
+        this.declared.add("void *");
+    }
+
+    fun parameter(letter: String): String {
+        String name = "a${this.takes.length}";
+        this.letters.add(letter);
+        this.takes.add("${javaCType(letter)}${name}");
+        return name;
+    }
+
+    fun pass(type: String, value: String) {
+        this.declared.add(type);
+        this.given.add(value);
+    }
+}
+
+/// What a value of Java is in C, with what stands between the type and a name.
+fun javaCType(letter: String): String {
+    return match (letter) {
+        "V" => "void ",
+        "Z" => "uint8_t ",
+        "I" => "int32_t ",
+        "J" => "int64_t ",
+        "D" => "double ",
+        "F" => "float ",
+        _ => "void *"
+    };
+}
+
+/// A number of the library in C.
+fun numberCType(type: LibType): String {
+    return match (type.name) {
+        "Bool" => "bool",
+        "Float" => "double",
+        "Float64" => "double",
+        "Float32" => "float",
+        "Int" => "int64_t",
+        _ => if (type.name.startsWith("UInt")) "uint${type.name.substring(4)}_t" else if (type.name.startsWith("Int")) "int${type.name.substring(3)}_t" else "int32_t"
+    };
+}
+
+/// A text in C's quotes.
+fun cQuoted(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"";
+}
+
+/// The number that a text writes, with its sign.
+fun wholeIn(text: String): Int {
+    return if (text.startsWith("-")) 0 - (tryParseInt(text.substring(1)) ?? 0) else tryParseInt(text) ?? 0;
+}
+
+fun realIn(text: String): Float {
+    return if (text.startsWith("-")) -(tryParseFloat(text.substring(1)) ?? 0.0) else tryParseFloat(text) ?? 0.0;
+}
+
+/// How a record holds a field of the type.
+fun heldAs(type: LibType): Rep {
+    return if (type.isNullable) Rep.Any else if (isWhole(type)) Rep.Int else if (isReal(type)) Rep.Float else if (type.name == "Bool") Rep.Bool else Rep.Any;
+}
+
+fun repLetter(rep: Rep): String {
+    return match (rep) {
+        Rep.Int => "J",
+        Rep.Float => "D",
+        Rep.Bool => "Z",
+        Rep.Any => objectLetter
+    };
+}
+
+fun readField(c: Code, w: ClassWriter, owner: String, name: String, rep: Rep) {
+    c.op(op.getfield, slotsOf(rep) - 1);
+    c.u2(w.pool.field(owner, name, repLetter(rep)));
+}
+
+fun castTo(c: Code, w: ClassWriter, name: String) {
+    c.op(op.checkcast, 0);
+    c.u2(w.pool.classRef(name));
+}
+
+/// What `then` writes, which ends the method, runs when the int in the local `at` is `number`.
+fun whenNumber(c: Code, w: ClassWriter, at: Int, number: Int, locals: List<Int>, then: fun(): Void) {
+    Int next = c.newLabel();
+    List<Int> none = [];
+    c.local(op.iload, at, 1);
+    pushInt(c, w.pool, number);
+    c.jump(op.ifIcmpne, next, -2);
+    then();
+    c.bind(next);
+    c.frame(locals, none);
+}
+
+/// `name()` that gives a constant.
+fun constantMethod(w: ClassWriter, name: String, letter: String, push: fun(Code): Void) {
+    Code c = Code(1);
+    push(c);
+    c.op(if (letter == "I") op.ireturn else op.areturn, -1);
+    w.addMethod(accProtected(), name, "()${letter}", c);
+}
+
+class JavaWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    /// `com/acme/games/`, the class of the functions, and that of the native methods.
+    var package: String;
+    var mainName: String;
+    var natives: ClassWriter;
+    var classes: List<ClassWriter> = [];
+    var sources: Map<String, JavaSource> = {};
+    var warnings: List<String> = [];
+    /// The enums, the records and the classes, by the number they have in a shape (Wire.java).
+    var ownNames: List<String> = [];
+    /// The members written so far, `class name(descriptor)`; the descriptors of the native methods, by the function they call.
+    var written: Set<String>;
+    var descriptors: Map<String, String> = {};
+    /// The C of the bridge: the library's functions as it declares them, the functions that answer Java, and their table.
+    var declarations: List<String> = [];
+    var answers: List<String> = [];
+    var rows: List<String> = [];
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.ownNames = library.typeNames();
+        this.written = Set<String>();
+        String module = if (library.source.endsWith(".flet")) library.source.substring(0, library.source.length - 5) else library.source;
+        String asked = target.asked.get("java-package") ?? "";
+        this.package = (if (asked == "") javaName(javaWord(module.toLower())) else asked).replace(".", "/") + "/";
+        String named = target.asked.get("class") ?? "";
+        this.mainName = if (named == "") libraryClassName(module, this.ownNames) else named;
+        this.natives = ClassWriter("${this.package}${this.mainName}\$Native");
+        this.natives.superName = rt("Library");
+        this.natives.access = accFinal() + accSuper() + accSynthetic();
+    }
+
+    // ── Types ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun jvmName(name: String): String { return this.package + javaWord(name); }
+
+    /// What the type is in Java, or null when it is nothing there.
+    fun javaOf(type: LibType): JavaType? {
+        if (type.isNullable) {
+            JavaType? held = this.javaOf(type.present());
+            return if (held == null) null else nullableType(held as JavaType);
+        }
+        if (type.isBytes()) { return bytesType(); }
+        if (this.ownNames.contains(type.name)) { return ownType(this.jvmName(type.name), this.package); }
+        List<JavaType?> parts = [];
+        for (part in type.parts) { parts.add(if (part.name == "Void") null else this.javaOf(part)); }
+        if (type.name == "fun") { return functionType(parts, type.parts[type.parts.length - 1].name == "Void"); }
+        return if (type.parts.length > 0) collectionType(type.name, parts) else plainType(type.name);
+    }
+
+    /// The type as a shape of Wire.java.
+    fun wireShape(type: LibType): String {
+        if (type.isNullable) { return "?" + this.wireShape(type.present()); }
+        if (type.isBytes()) { return "B"; }
+        if (this.ownNames.contains(type.name)) {
+            return "${if (this.library.boundClass(type.name) == null) "T" else "O"}${this.ownNames.indexOf(type.name)};";
+        }
+        List<String> parts = [];
+        for (part in type.parts) { parts.add(this.wireShape(part)); }
+        String start = match (type.name) {
+            "Int" => "J",
+            "Int64" => "J",
+            "Int32" => "I",
+            "Float" => "D",
+            "Float64" => "D",
+            "Float32" => "F",
+            "Bool" => "Z",
+            "String" => "S",
+            "Void" => "V",
+            "List" => "[",
+            "Set" => "(",
+            "Map" => "{",
+            "fun" => "f${type.parts.length - 1}",
+            _ => "N${type.name};"
+        };
+        return start + parts.join("");
+    }
+
+    // ── Classes ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun newClass(name: String, base: String, access: Int): ClassWriter {
+        ClassWriter w = ClassWriter(this.jvmName(name));
+        w.superName = base;
+        w.access = access;
+        w.sourceFile = "${javaWord(name)}.java";
+        this.classes.add(w);
+        return w;
+    }
+
+    fun newSource(name: String, head: String, documentation: String): JavaSource {
+        JavaSource source = JavaSource(head, if (documentation == "") null else documentation);
+        this.sources[javaWord(name)] = source;
+        return source;
+    }
+
+    fun commented(value: String): String? { return if (value == "") null else value; }
+
+    fun fieldName(record: BoundRecord, k: Int): String { return "f${k}\$${javaWord(record.fields[k].name)}"; }
+
+    fun innerDescriptor(record: BoundRecord): String {
+        return "(${record.fields.map(fun(field: BoundValue): String => repLetter(heldAs(field.type))).join("")}Ljava/lang/Void;)V";
+    }
+
+    fun writeRecord(record: BoundRecord) {
+        ClassWriter w = this.newClass(record.name, rt("FRecord"), accPublic() + accFinal() + accSuper());
+        w.interfaces.add(rt("Packed"));
+        JavaSource source = this.newSource(record.name, "public final class ${javaWord(record.name)}", record.doc);
+        JavaType own = ownType(w.name, this.package);
+        Int count = record.fields.length;
+        String inner = this.innerDescriptor(record);
+        JavaParameters taken = JavaParameters();
+        // The constructor of the fields as the record holds them. Its last parameter, always null, tells it from the public one.
+        Code make = Code(0);
+        make.op(42, 1);
+        invokeSpecial(make, w.pool, w.superName, "<init>", "()V");
+        var next = 1;
+        for (k in 0..count) {
+            BoundValue field = record.fields[k];
+            Rep rep = heldAs(field.type);
+            JavaType type = this.javaOf(field.type) as JavaType;
+            taken.add(type, javaName(field.name));
+            w.addField(accFinal(), this.fieldName(record, k), repLetter(rep));
+            make.op(42, 1);
+            loadAs(make, rep, next);
+            make.op(op.putfield, -1 - slotsOf(rep));
+            make.u2(w.pool.field(w.name, this.fieldName(record, k), repLetter(rep)));
+            next += slotsOf(rep);
+            Code read = Code(1);
+            read.op(42, 1);
+            readField(read, w, w.name, this.fieldName(record, k), rep);
+            toJava(w, read, type);
+            type.giveBack(read);
+            String getter = javaMethodName("get", field.name, 0);
+            addJavaMethod(w, accPublic(), getter, JavaParameters(), type, read);
+            source.add(this.commented(field.doc), "", "public ${type.shown} ${getter}()");
+        }
+        make.op(op.vreturn, 0);
+        make.maxLocals = next + 1;
+        w.addMethod(accSynthetic(), "<init>", inner, make);
+        Code c = Code(0);
+        List<Int> at = taken.places(c, 1);
+        taken.refuseNulls(w, c, at);
+        c.op(42, 1);
+        for (k in 0..count) {
+            taken.types[k].load(c, at[k]);
+            toProgram(w, c, taken.types[k], heldAs(record.fields[k].type), taken.names[k]);
+        }
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.name, "<init>", inner);
+        c.op(op.vreturn, 0);
+        addJavaMethod(w, accPublic(), "<init>", taken, voidType(), c);
+        source.add(null, "", "public ${own.shown}(${taken.shown()})");
+        for (k in 0..count) { this.writeChange(w, source, record, k, taken.types[k], taken.names[k], own); }
+        this.writeRecordParts(w, record);
+        this.writePacking(w, record);
+        if (record.isStruct) { this.writeFromNumbers(w, record); }
+    }
+
+    /// `withX(value)`: the same record with another x.
+    fun writeChange(w: ClassWriter, source: JavaSource, record: BoundRecord, changed: Int, type: JavaType, parameter: String, own: JavaType) {
+        BoundValue field = record.fields[changed];
+        String name = "with" + capitalised(field.name);
+        Code c = Code(0);
+        JavaParameters taken = JavaParameters();
+        taken.add(type, parameter);
+        taken.refuseNulls(w, c, taken.places(c, 1));
+        newObject(c, w.pool, w.name);
+        c.op(op.dup, 1);
+        for (k in 0..record.fields.length) {
+            Rep rep = heldAs(record.fields[k].type);
+            if (k == changed) {
+                type.load(c, 1);
+                toProgram(w, c, type, rep, parameter);
+            } else {
+                c.op(42, 1);
+                readField(c, w, w.name, this.fieldName(record, k), rep);
+            }
+        }
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.name, "<init>", this.innerDescriptor(record));
+        c.op(op.areturn, -1);
+        addJavaMethod(w, accPublic(), name, taken, own, c);
+        source.add("The same ${own.shown} with another ${field.name}.", "", "public ${own.shown} ${name}(${type.shown} ${parameter})");
+    }
+
+    /// What the runtime asks of a record, to show it and to compare it (FRecord.java).
+    fun writeRecordParts(w: ClassWriter, record: BoundRecord) {
+        Int count = record.fields.length;
+        constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, record.name); });
+        constantMethod(w, "\$fieldCount", "I", fun(c: Code): Void { pushInt(c, w.pool, count); });
+        constantMethod(w, "\$fieldNames", textLetter, fun(c: Code): Void { pushText(c, w.pool, record.fields.map(fun(field: BoundValue): String => field.name).join(",")); });
+        Code c = Code(2);
+        List<Int> locals = [objectType(w.pool, w.name), 1];
+        for (k in 0..count) {
+            whenNumber(c, w, 1, k, locals, fun(): Void {
+                Rep rep = heldAs(record.fields[k].type);
+                c.op(42, 1);
+                readField(c, w, w.name, this.fieldName(record, k), rep);
+                box(c, w.pool, rep);
+                c.op(op.areturn, -1);
+            });
+        }
+        c.op(op.aconstNull, 1);
+        c.op(op.areturn, -1);
+        w.addMethod(accProtected(), "\$field", "(I)${objectLetter}", c);
+    }
+
+    /// `$write(wire)` and `$read(wire)`: the record as bytes, one field after the other.
+    fun writePacking(w: ClassWriter, record: BoundRecord) {
+        Code to = Code(2);
+        Code from = Code(1);
+        newObject(from, w.pool, w.name);
+        from.op(op.dup, 1);
+        for (k in 0..record.fields.length) {
+            LibType type = record.fields[k].type;
+            Rep rep = heldAs(type);
+            String part = match (rep) {
+                Rep.Int => "whole",
+                Rep.Float => "real",
+                Rep.Bool => "truth",
+                Rep.Any => "field"
+            };
+            to.op(43, 1);
+            to.op(42, 1);
+            readField(to, w, w.name, this.fieldName(record, k), rep);
+            from.op(42, 1);
+            if (rep == Rep.Any) {
+                pushText(to, w.pool, this.wireShape(type));
+                pushText(from, w.pool, this.wireShape(type));
+            }
+            invokeVirtual(to, w.pool, rt("Wire"), part, "(${repLetter(rep)}${if (rep == Rep.Any) textLetter else ""})V");
+            invokeVirtual(from, w.pool, rt("Wire"), part, "(${if (rep == Rep.Any) textLetter else ""})${repLetter(rep)}");
+        }
+        if (record.fields.length == 0) {
+            // A byte says that it is there.
+            to.op(43, 1);
+            to.op(op.iconst0, 1);
+            invokeVirtual(to, w.pool, rt("Wire"), "truth", "(Z)V");
+            from.op(42, 1);
+            invokeVirtual(from, w.pool, rt("Wire"), "truth", "()Z");
+            from.op(op.popOne, -1);
+        }
+        to.op(op.vreturn, 0);
+        w.addMethod(accPublic(), "\$write", "(${wireLetter})V", to);
+        from.op(op.aconstNull, 1);
+        invokeSpecial(from, w.pool, w.name, "<init>", this.innerDescriptor(record));
+        from.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$read", "(${wireLetter})L${w.name};", from);
+    }
+
+    /// `$from(numbers, at)`: a record of numbers from those of a result, a word each.
+    fun writeFromNumbers(w: ClassWriter, record: BoundRecord) {
+        Code c = Code(2);
+        newObject(c, w.pool, w.name);
+        c.op(op.dup, 1);
+        var at = 0;
+        for (field in record.fields) {
+            BoundRecord? inner = this.library.boundRecord(field.type.name);
+            c.op(42, 1);
+            c.op(27, 1);
+            if (at > 0) {
+                pushInt(c, w.pool, at);
+                c.op(96, -1);
+            }
+            if (inner != null) {
+                invokeStatic(c, w.pool, this.jvmName(inner.name), "\$from", "([JI)L${this.jvmName(inner.name)};");
+                at += this.numbersOf(inner).length;
+                continue;
+            }
+            c.op(47, 0);
+            this.fromWord(c, w, field.type);
+            at += 1;
+        }
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.name, "<init>", this.innerDescriptor(record));
+        c.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$from", "([JI)L${w.name};", c);
+    }
+
+    /// The word on top as a number of the type.
+    fun fromWord(c: Code, w: ClassWriter, type: LibType) {
+        if (isReal(type)) {
+            invokeStatic(c, w.pool, "java/lang/Double", "longBitsToDouble", "(J)D");
+        } else if (type.name == "Bool") {
+            c.op(op.l2i, -1);
+        }
+    }
+
+    /// The numbers that a record of numbers is made of, those of the records in it too.
+    fun numbersOf(record: BoundRecord): List<RecordNumber> {
+        List<RecordNumber> found = [];
+        this.addNumbers(record, RecordNumber(LibType(record.name), 0), found);
+        return found;
+    }
+
+    fun addNumbers(record: BoundRecord, outer: RecordNumber, found: List<RecordNumber>) {
+        for (k in 0..record.fields.length) {
+            RecordNumber number = RecordNumber(record.fields[k].type, outer.offset + record.offsets[k]);
+            number.through = outer.through[:];
+            number.through.add(record);
+            number.places = outer.places[:];
+            number.places.add(k);
+            BoundRecord? inner = this.library.boundRecord(number.type.name);
+            if (inner == null) { found.add(number); } else { this.addNumbers(inner, number, found); }
+        }
+    }
+
+    // ── Enums ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// The constant of a variant that carries nothing, `Hit.Bullseye`, or the method that makes one, `Hit.Ring(3)`; `isRing()`, and
+    /// what it carries.
+    fun writeEnum(one: BoundEnum) {
+        if (one.isPlain) {
+            this.writeConstants(one);
+            return;
+        }
+        ClassWriter w = this.newClass(one.name, rt("FEnum"), accPublic() + accFinal() + accSuper());
+        w.interfaces.add(rt("Packed"));
+        JavaType own = ownType(w.name, this.package);
+        JavaSource source = this.newSource(one.name, "public final class ${own.shown}", one.doc);
+        source.addPrivateConstructor(own.shown);
+        String made = "(I${textLetter}[${objectLetter})V";
+        Code make = Code(4);
+        for (load in [42, 27, 44, 45]) { make.op(load, 1); }
+        invokeSpecial(make, w.pool, w.superName, "<init>", made);
+        make.op(op.vreturn, 0);
+        w.addMethod(accSynthetic(), "<init>", made, make);
+        Code start = Code(0);
+        var hasSingles = false;
+        for (k in 0..one.cases.length) {
+            BoundCase case = one.cases[k];
+            this.writeCaseTest(w, source, k, case.name);
+            if (case.fields.length > 0) {
+                this.writeCarrying(w, source, own, k, case, made);
+                continue;
+            }
+            hasSingles = true;
+            w.addField(accPublic() + accStatic() + accFinal(), javaName(case.name), own.letter);
+            this.newVariant(start, w, k, case.name);
+            getStatic(start, w.pool, rt("FEnum"), "NONE", "[${objectLetter}", 1);
+            invokeSpecial(start, w.pool, w.name, "<init>", made);
+            putStatic(start, w.pool, w.name, javaName(case.name), own.letter, 1);
+            source.add(this.commented(case.doc), "", "public static final ${own.shown} ${javaName(case.name)}");
+        }
+        if (hasSingles) {
+            start.op(op.vreturn, 0);
+            w.addMethod(accStatic(), "<clinit>", "()V", start);
+        }
+        constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, one.name); });
+        this.writeEnumPacking(w, own, one, made);
+    }
+
+    /// An enum whose variants carry nothing is one of Java's.
+    fun writeConstants(one: BoundEnum) {
+        String name = this.jvmName(one.name);
+        List<String> names = one.cases.map(fun(case: BoundCase): String => case.name);
+        ClassWriter w = javaEnumWriter(name, names);
+        w.sourceFile = "${javaWord(one.name)}.java";
+        w.interfaces.add(rt("Packed"));
+        Code to = Code(2);
+        to.op(43, 1);
+        to.op(42, 1);
+        invokeVirtual(to, w.pool, name, "ordinal", "()I");
+        to.op(op.i2l, 1);
+        invokeVirtual(to, w.pool, rt("Wire"), "whole", "(J)V");
+        to.op(op.vreturn, 0);
+        w.addMethod(accPublic(), "\$write", "(${wireLetter})V", to);
+        Code from = Code(1);
+        from.op(42, 1);
+        invokeVirtual(from, w.pool, rt("Wire"), "whole", "()J");
+        from.op(op.l2i, -1);
+        constantOf(w, from, name);
+        from.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$read", "(${wireLetter})L${name};", from);
+        this.classes.add(w);
+        this.sources[javaWord(one.name)] = javaEnumSource(javaWord(one.name), this.commented(one.doc), names, one.cases.map(fun(case: BoundCase): String? => this.commented(case.doc)));
+    }
+
+    fun newVariant(c: Code, w: ClassWriter, tag: Int, name: String) {
+        newObject(c, w.pool, w.name);
+        c.op(op.dup, 1);
+        pushInt(c, w.pool, tag);
+        pushText(c, w.pool, name);
+    }
+
+    fun writeCaseTest(w: ClassWriter, source: JavaSource, tag: Int, name: String) {
+        Code c = Code(1);
+        c.op(42, 1);
+        invokeStatic(c, w.pool, rt("FEnum"), "\$tagOf", "(Ldev/froglet/rt/FEnum;)J");
+        pushInt(c, w.pool, tag);
+        c.op(op.i2l, 1);
+        invokeStatic(c, w.pool, rt("Rt"), "equal", "(JJ)Z");
+        c.op(op.ireturn, -1);
+        addJavaMethod(w, accPublic(), "is${capitalised(name)}", JavaParameters(), plainType("Bool") as JavaType, c);
+        source.add(null, "", "public boolean is${capitalised(name)}()");
+    }
+
+    fun writeCarrying(w: ClassWriter, source: JavaSource, own: JavaType, tag: Int, case: BoundCase, made: String) {
+        Int count = case.fields.length;
+        JavaParameters taken = JavaParameters();
+        for (k in 0..count) { taken.add(this.javaOf(case.fields[k].type) as JavaType, carriedName(k, count)); }
+        for (k in 0..count) {
+            JavaType type = taken.types[k];
+            Code read = Code(1);
+            read.op(42, 1);
+            pushInt(read, w.pool, tag);
+            pushInt(read, w.pool, k);
+            invokeStatic(read, w.pool, rt("FEnum"), "\$valueOf", "(Ldev/froglet/rt/FEnum;II)${objectLetter}");
+            unbox(read, w.pool, heldAs(case.fields[k].type));
+            toJava(w, read, type);
+            type.giveBack(read);
+            String getter = "get${carriedGetter(case.name, k, count)}";
+            addJavaMethod(w, accPublic(), getter, JavaParameters(), type, read);
+            source.add("What a ${case.name} carries; a FrogletException, FLET2001, for another variant.", "", "public ${type.shown} ${getter}()");
+        }
+        Code c = Code(0);
+        List<Int> at = taken.places(c, 0);
+        taken.refuseNulls(w, c, at);
+        this.newVariant(c, w, tag, case.name);
+        pushInt(c, w.pool, count);
+        c.op(op.anewarray, 0);
+        c.u2(w.pool.classRef(objectName));
+        for (k in 0..count) {
+            Rep rep = heldAs(case.fields[k].type);
+            c.op(op.dup, 1);
+            pushInt(c, w.pool, k);
+            taken.types[k].load(c, at[k]);
+            toProgram(w, c, taken.types[k], rep, taken.names[k]);
+            box(c, w.pool, rep);
+            c.op(op.aastore, -3);
+        }
+        invokeSpecial(c, w.pool, w.name, "<init>", made);
+        c.op(op.areturn, -1);
+        addJavaMethod(w, accPublic() + accStatic(), javaName(case.name), taken, own, c);
+        source.add(this.commented(case.doc), "", "public static ${own.shown} ${javaName(case.name)}(${taken.shown()})");
+    }
+
+    /// `$write(wire)`, `$read(wire)`, and `$of(tag, carried)`, the value of a variant with what it carries.
+    fun writeEnumPacking(w: ClassWriter, own: JavaType, one: BoundEnum, made: String) {
+        var shapes = "";
+        for (case in one.cases) {
+            shapes = shapes + "|";
+            for (field in case.fields) { shapes = shapes + this.wireShape(field.type); }
+        }
+        Code to = Code(2);
+        to.op(43, 1);
+        to.op(42, 1);
+        pushText(to, w.pool, shapes);
+        invokeVirtual(to, w.pool, rt("Wire"), "variant", "(Ldev/froglet/rt/FEnum;${textLetter})V");
+        to.op(op.vreturn, 0);
+        w.addMethod(accPublic(), "\$write", "(${wireLetter})V", to);
+        Code from = Code(2);
+        from.op(42, 1);
+        invokeVirtual(from, w.pool, rt("Wire"), "whole", "()J");
+        from.op(op.l2i, -1);
+        from.local(op.istore, 1, -1);
+        from.local(op.iload, 1, 1);
+        from.op(42, 1);
+        pushText(from, w.pool, shapes);
+        from.local(op.iload, 1, 1);
+        invokeVirtual(from, w.pool, rt("Wire"), "carried", "(${textLetter}I)[${objectLetter}");
+        invokeStatic(from, w.pool, w.name, "\$of", "(I[${objectLetter})${own.letter}");
+        from.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$read", "(${wireLetter})${own.letter}", from);
+        Code c = Code(2);
+        List<Int> locals = [1, objectType(w.pool, "[${objectLetter}")];
+        for (k in 0..one.cases.length) {
+            BoundCase case = one.cases[k];
+            whenNumber(c, w, 0, k, locals, fun(): Void {
+                if (case.fields.length == 0) {
+                    getStatic(c, w.pool, w.name, javaName(case.name), own.letter, 1);
+                } else {
+                    this.newVariant(c, w, k, case.name);
+                    c.op(43, 1);
+                    invokeSpecial(c, w.pool, w.name, "<init>", made);
+                }
+                c.op(op.areturn, -1);
+            });
+        }
+        c.op(op.aconstNull, 1);
+        c.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$of", "(I[${objectLetter})${own.letter}", c);
+    }
+
+    // ── Objects ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun writeObjectClass(klass: BoundClass) {
+        List<String> faces = [];
+        for (one in klass.bases) {
+            BoundClass? above = this.library.boundClass(one);
+            if (above != null && above.isInterface) { faces.add(one); }
+        }
+        if (klass.isInterface) {
+            this.writeInterface(klass, faces);
+            return;
+        }
+        String base = this.classAbove(klass);
+        ClassWriter w = this.newClass(klass.name, if (base == "") rt("Held") else this.jvmName(base), accPublic() + accSuper());
+        var isAbstract = true;
+        for (member in klass.members) { isAbstract = isAbstract && member.role != "new"; }
+        for (face in faces) { w.interfaces.add(this.jvmName(face)); }
+        JavaSource source = this.newSource(klass.name, "public ${if (isAbstract) "abstract " else ""}class ${javaWord(klass.name)}${if (base == "") "" else " extends ${javaWord(base)}"}${this.facesText(" implements ", faces)}", klass.doc);
+        this.writeBlank(w, base != "", klass.name);
+        for (member in klass.members) {
+            // The runtime shows, compares and files an instance through its class's own toString, equals and hashCode.
+            if (member.role == "" && !member.isStatic && ["toString", "equals", "hashCode"].contains(member.name)) {
+                this.writeHook(w, member);
+            } else {
+                this.writeMembers(w, source, member, klass);
+            }
+        }
+    }
+
+    fun facesText(word: String, faces: List<String>): String {
+        return if (faces.length == 0) "" else word + faces.map(fun(face: String): String => javaWord(face)).join(", ");
+    }
+
+    /// The constructor of an instance that stands for nothing yet: its parameter, always null, tells it from the ones of the class.
+    fun writeBlank(w: ClassWriter, isBelow: Bool, name: String) {
+        Code make = Code(2);
+        make.op(42, 1);
+        if (isBelow) { make.op(op.aconstNull, 1); }
+        invokeSpecial(make, w.pool, w.superName, "<init>", if (isBelow) "(Ljava/lang/Void;)V" else "()V");
+        make.op(op.vreturn, 0);
+        w.addMethod(accPublic() + accSynthetic(), "<init>", "(Ljava/lang/Void;)V", make);
+        constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, name); });
+    }
+
+    /// An interface, whose methods do what the object's own do, and the class of the objects of which nothing else is known.
+    fun writeInterface(klass: BoundClass, faces: List<String>) {
+        ClassWriter w = this.newClass(klass.name, objectName, accPublic() + interfaceAccess + abstractAccess);
+        for (face in faces) { w.interfaces.add(this.jvmName(face)); }
+        JavaSource source = this.newSource(klass.name, "public interface ${javaWord(klass.name)}${this.facesText(" extends ", faces)}", klass.doc);
+        for (member in klass.members) { this.writeMembers(w, source, member, klass); }
+        ClassWriter object = ClassWriter(this.objectName(klass));
+        object.superName = rt("Held");
+        object.access = accFinal() + accSuper() + accSynthetic();
+        object.interfaces.add(w.name);
+        this.writeBlank(object, false, klass.name);
+        this.classes.add(object);
+    }
+
+    /// The class of an object that is given as one of `klass`.
+    fun objectName(klass: BoundClass): String {
+        return if (klass.isInterface) "${this.package}${this.mainName}\$${javaWord(klass.name)}" else this.jvmName(klass.name);
+    }
+
+    /// The class that `klass` extends, or "".
+    fun classAbove(klass: BoundClass): String {
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above != null && !above.isInterface) { return base; }
+        }
+        return "";
+    }
+
+    fun writeHook(w: ClassWriter, member: BoundFunction) {
+        Bool isEquals = member.name == "equals";
+        BoundValue? returns = member.returns;
+        if (returns == null || member.params.length != (if (isEquals) 1 else 0)) { return; }
+        JavaType? gives = this.javaOf(returns.type);
+        if (gives == null || (gives as JavaType).letter != (if (isEquals) "Z" else if (member.name == "toString") textLetter else "J")) { return; }
+        if (isEquals && this.library.boundClass(member.params[0].type.name) == null) { return; }
+        Code c = Code(if (isEquals) 2 else 1);
+        c.op(42, 1);
+        if (isEquals) {
+            c.op(43, 1);
+            castTo(c, w, rt("Held"));
+        }
+        invokeStatic(c, w.pool, this.natives.name, member.link, this.nativeDescriptor(member, true));
+        box(c, w.pool, (gives as JavaType).rep());
+        c.op(op.areturn, -1);
+        String java = if (isEquals) "\$equals" else if (member.name == "toString") "\$text" else "\$hashCode";
+        w.addMethod(accProtected(), java, if (isEquals) "(${objectLetter})${objectLetter}" else "()${objectLetter}", c);
+    }
+
+    // ── Functions ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun leaveOut(function: BoundFunction, klass: BoundClass?, why: String) {
+        String shown = if (klass == null) "the function '${function.name}'" else "'${klass.name}.${function.name}'";
+        this.warnings.add("FLETJ1001: ${shown} (line ${function.line}) is left out of the Java classes: ${why}.");
+    }
+
+    /// The method of a function or of a member of `klass`, and one for each parameter at the end that a call may leave out.
+    fun writeMembers(w: ClassWriter, source: JavaSource, function: BoundFunction, klass: BoundClass?) {
+        JavaParameters taken = JavaParameters();
+        for (p in function.params) {
+            JavaType? type = this.javaOf(p.type);
+            if (type == null) {
+                this.leaveOut(function, klass, "its parameter '${p.name}' is of type ${p.type.text()}, which has no Java type here");
+                return;
+            }
+            taken.add(type as JavaType, javaName(p.name));
+        }
+        var result = voidType();
+        if (function.returns is BoundValue returns) {
+            JavaType? type = this.javaOf(returns.type);
+            if (type == null) {
+                this.leaveOut(function, klass, "it returns ${returns.type.text()}, which has no Java type here");
+                return;
+            }
+            result = type as JavaType;
+        }
+        var count = function.params.length;
+        this.writeMember(w, source, function, klass, taken, count, result);
+        while (count > 0 && function.params[count - 1].isOptional) {
+            count -= 1;
+            this.writeMember(w, source, function, klass, taken, count, result);
+        }
+    }
+
+    /// The method that takes the first `count` parameters: the others are as the library's own code has them.
+    fun writeMember(w: ClassWriter, source: JavaSource, function: BoundFunction, klass: BoundClass?, all: JavaParameters, count: Int, result: JavaType) {
+        Bool isMade = function.role == "new" && function.name == "new";
+        Bool hasSelf = klass != null && function.role != "new" && !function.isStatic;
+        JavaParameters taken = JavaParameters();
+        for (k in 0..count) { taken.add(all.types[k], all.names[k]); }
+        String name = if (isMade) "<init>" else javaMethodName(if (function.role == "new") "" else function.role, function.name, count);
+        if (!this.written.add("${w.name} ${name}${taken.descriptor("")}")) {
+            if (count == function.params.length) {
+                this.warnings.add("FLETJ1002: '${function.name}' (line ${function.line}) is left out of the Java classes: another member already has the Java signature ${name}(${taken.shownTypes()}).");
+            }
+            return;
+        }
+        Code c = Code(0);
+        List<Int> at = taken.places(c, if (hasSelf || isMade) 1 else 0);
+        if (isMade) {
+            c.op(42, 1);
+            c.op(op.aconstNull, 1);
+            invokeSpecial(c, w.pool, w.name, "<init>", "(Ljava/lang/Void;)V");
+        }
+        taken.refuseNulls(w, c, at);
+        if (isMade) { c.op(42, 1); }
+        this.callNative(w, c, function, hasSelf, all, at, isMade);
+        if (isMade) {
+            invokeVirtual(c, w.pool, rt("Held"), "\$hold", "(${libraryLetter}J)V");
+            c.op(op.vreturn, 0);
+        } else {
+            result.giveBack(c);
+        }
+        String shown = if (isMade) javaWord((klass as BoundClass).name) else "${if (hasSelf) "" else "static "}${result.shown} ${name}";
+        addJavaMethod(w, accPublic() + (if (hasSelf || isMade) 0 else accStatic()), name, taken, if (isMade) voidType() else result, c);
+        source.add(this.commented(function.doc), if (function.isResult) "<p>An Err is thrown as a FrogletException." else "", "public ${shown}(${taken.shown()})");
+    }
+
+    fun pushLibrary(c: Code, w: ClassWriter) {
+        getStatic(c, w.pool, this.natives.name, "library", libraryLetter, 1);
+    }
+
+    /// Calls the native method with the parameters that are in the locals `at`, those after them at their defaults, and leaves on the
+    /// stack what the function gives; for a constructor, the library and what it knows the new object by.
+    fun callNative(w: ClassWriter, c: Code, function: BoundFunction, hasSelf: Bool, all: JavaParameters, at: List<Int>, isMade: Bool) {
+        String descriptor = this.nativeDescriptor(function, hasSelf);
+        BoundValue? returns = function.returns;
+        String gives = if (returns == null) "" else returns.cross;
+        Bool packs = descriptor.contains("[B${objectLetter}");
+        var next = c.maxLocals;
+        Int wire = next;
+        if (packs) {
+            this.pushLibrary(c, w);
+            invokeVirtual(c, w.pool, rt("Library"), "wire", "()${wireLetter}");
+            c.local(op.astore, wire, -1);
+            next += 1;
+        }
+        Int numbers = next;
+        if (gives == "struct") {
+            pushInt(c, w.pool, this.numbersOf(this.library.boundRecord((returns as BoundValue).type.name) as BoundRecord).length);
+            // newarray long
+            c.op(188, 0);
+            c.u1(11);
+            c.local(op.astore, numbers, -1);
+            next += 1;
+        }
+        c.maxLocals = next;
+        if (gives == "object" || gives == "bytes") { this.pushLibrary(c, w); }
+        if (hasSelf) {
+            c.op(42, 1);
+            if (w.superName == objectName) { invokeStatic(c, w.pool, rt("Library"), "held", "(${objectLetter})${heldLetter}"); }
+        }
+        for (k in 0..function.params.length) {
+            this.passArgument(w, c, function.params[k], all.types[k], all.names[k], if (k < at.length) at[k] else -1, wire);
+        }
+        if (packs) {
+            c.local(op.aload, wire, 1);
+            invokeVirtual(c, w.pool, rt("Wire"), "written", "()[B");
+            c.local(op.aload, wire, 1);
+        }
+        if (gives == "struct") { c.local(op.aload, numbers, 1); }
+        invokeStatic(c, w.pool, this.natives.name, function.link, descriptor);
+        if (returns == null || isMade) { return; }
+        LibType type = (returns as BoundValue).type;
+        String own = this.jvmName(type.name);
+        if (gives == "struct") {
+            c.local(op.aload, numbers, 1);
+            c.op(op.iconst0, 1);
+            invokeStatic(c, w.pool, own, "\$from", "([JI)L${own};");
+        } else if (gives == "object") {
+            invokeVirtual(c, w.pool, rt("Library"), "object", "(J)${heldLetter}");
+            castTo(c, w, own);
+        } else if (gives == "bytes") {
+            pushText(c, w.pool, this.wireShape(type));
+            invokeVirtual(c, w.pool, rt("Library"), "read", "([B${textLetter})${objectLetter}");
+            castTo(c, w, (this.javaOf(type) as JavaType).jvmClass());
+        } else if (this.library.boundEnum(type.name) != null) {
+            constantOf(w, c, own);
+        }
+    }
+
+    /// The parameter `p`, from the local `at`, or -1 for its default, as the native method takes it.
+    fun passArgument(w: ClassWriter, c: Code, p: BoundValue, type: JavaType, name: String, at: Int, wire: Int) {
+        if (p.cross == "bytes") {
+            c.local(op.aload, wire, 1);
+            if (at < 0) { this.pushDefault(w, c, p, type); } else { type.load(c, at); }
+            pushText(c, w.pool, this.wireShape(p.type));
+            pushText(c, w.pool, name);
+            invokeVirtual(c, w.pool, rt("Wire"), "put", "(${objectLetter}${textLetter}${textLetter})I");
+        } else if (p.cross == "struct") {
+            for (number in this.numbersOf(this.library.boundRecord(p.type.name) as BoundRecord)) {
+                type.load(c, at);
+                for (step in 0..number.places.length) {
+                    BoundRecord record = number.through[step];
+                    if (step > 0) { castTo(c, w, this.jvmName(record.name)); }
+                    readField(c, w, this.jvmName(record.name), this.fieldName(record, number.places[step]), heldAs(record.fields[number.places[step]].type));
+                }
+            }
+        } else if (p.cross == "function") {
+            newObject(c, w.pool, rt("Lent"));
+            c.op(op.dup, 1);
+            this.pushLibrary(c, w);
+            type.load(c, at);
+            pushText(c, w.pool, this.wireShape(p.type));
+            pushText(c, w.pool, name);
+            invokeSpecial(c, w.pool, rt("Lent"), "<init>", "(${libraryLetter}${objectLetter}${textLetter}${textLetter})V");
+        } else if (at < 0) {
+            this.pushDefault(w, c, p, type);
+        } else {
+            type.load(c, at);
+            if (p.cross == "object") {
+                BoundClass klass = this.library.boundClass(p.type.name) as BoundClass;
+                if (klass.isInterface) { invokeStatic(c, w.pool, rt("Library"), "held", "(${objectLetter})${heldLetter}"); }
+            } else if (this.library.boundEnum(p.type.name) != null) {
+                invokeVirtual(c, w.pool, this.jvmName(p.type.name), "ordinal", "()I");
+            } else if (type.shape.startsWith("N")) {
+                List<String> range = rangeOf(p.type);
+                ldcLong(c, w.pool, wholeIn(range[0]));
+                ldcLong(c, w.pool, wholeIn(range[1]));
+                pushText(c, w.pool, p.type.name);
+                invokeStatic(c, w.pool, rt("Library"), "within", "(JJJ${textLetter})J");
+            }
+        }
+    }
+
+    /// The value of a parameter that a call leaves out, as Java would pass it.
+    fun pushDefault(w: ClassWriter, c: Code, p: BoundValue, type: JavaType) {
+        String text = p.given ?? "";
+        String name = p.type.name;
+        if (p.given == null) {
+            c.op(op.aconstNull, 1);
+        } else if (name == "String") {
+            pushText(c, w.pool, text);
+        } else if (name == "Bool") {
+            c.op(if (text == "true") 4 else op.iconst0, 1);
+        } else if (isReal(p.type)) {
+            ldcDouble(c, w.pool, doubleHex(realIn(text)));
+            if (name == "Float32") { c.op(op.d2f, -1); }
+        } else {
+            ldcLong(c, w.pool, wholeIn(text));
+            if (name == "Int32") { c.op(op.l2i, -1); }
+        }
+        if (p.given != null && p.type.isNullable) {
+            // A box, as Java passes what may be null.
+            String box = type.jvmClass();
+            String letter = if (name == "Bool") "Z" else if (name == "Float32") "F" else if (isReal(p.type)) "D" else if (name == "Int32") "I" else "J";
+            if (name != "String") { invokeStatic(c, w.pool, box, "valueOf", "(${letter})L${box};"); }
+        }
+    }
+
+    // ── The bridge ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// The descriptor of the native method that calls `function`, which is written once.
+    fun nativeDescriptor(function: BoundFunction, hasSelf: Bool): String {
+        String? known = this.descriptors.get(function.link);
+        if (known != null) { return known as String; }
+        NativeAnswer answer = NativeAnswer();
+        List<String> packed = [];
+        if (hasSelf) { answer.pass("void *", "flet_handle(&call, ${answer.parameter(heldLetter)})"); }
+        for (k in 0..function.params.length) { this.readArgument(answer, function.params[k], javaName(function.params[k].name), packed); }
+        if (packed.length > 0) {
+            String data = answer.parameter("[B");
+            answer.takes.add("void *kept");
+            answer.letters.add(objectLetter);
+            answer.before.add("const char *data = flet_bytes(&call, ${data}, (int64_t)${packed.join(" + ")});");
+            answer.before.add("(void)kept;");
+        }
+        BoundValue? returns = function.returns;
+        String gives = if (returns == null) "" else returns.cross;
+        var letter = "V";
+        List<String> after = ["flet_close(&call);"];
+        if (returns is BoundValue value) {
+            letter = this.readResult(answer, value, after);
+        }
+        String descriptor = "(${answer.letters.join("")})${letter}";
+        this.descriptors[function.link] = descriptor;
+        this.natives.addAbstractMethod(accStatic() + nativeAccess, function.link, descriptor);
+        this.declarations.add("int32_t ${function.link}(${answer.declared.join(", ")});");
+        List<String> takes = ["FletJavaEnv env", "void *type"];
+        for (one in answer.takes) { takes.add(one); }
+        List<String> given = ["call.runtime"];
+        for (one in answer.given) { given.add(one); }
+        String own = "flet_java_${this.rows.length}";
+        this.answers.add("static ${javaCType(letter)}${own}(${takes.join(", ")}) {");
+        this.answers.add("    FletCall call;");
+        this.answers.add("    (void)type;");
+        this.answers.add("    flet_open(&call, env);");
+        for (line in answer.before) { this.answers.add("    ${line}"); }
+        if (answer.inside.length == 0) {
+            this.answers.add("    if (flet_begin(&call))");
+            this.answers.add("        flet_end(&call, ${function.link}(${given.join(", ")}));");
+        } else {
+            this.answers.add("    if (flet_begin(&call)) {");
+            for (line in answer.inside) { this.answers.add("        ${line}"); }
+            this.answers.add("        flet_end(&call, ${function.link}(${given.join(", ")}));");
+            this.answers.add("    }");
+        }
+        for (line in after) { this.answers.add("    ${line}"); }
+        this.answers.add("}");
+        this.answers.add("");
+        this.rows.add("    { \"${function.link}\", \"${descriptor}\", (void *)${own} },");
+        return descriptor;
+    }
+
+    fun readArgument(answer: NativeAnswer, p: BoundValue, name: String, packed: List<String>) {
+        if (p.cross == "text") {
+            String own = answer.parameter(textLetter);
+            answer.before.add("FletText t_${own} = flet_text(&call, ${own}, ${cQuoted("${name} holds half a character")});");
+            answer.pass("const char *", "t_${own}.utf8");
+            answer.pass("size_t", "t_${own}.length");
+        } else if (p.cross == "bytes") {
+            String own = answer.parameter("I");
+            answer.inside.add("const char *b_${own} = data${packed.map(fun(before: String): String => " + ${before}").join("")};");
+            packed.add(own);
+            answer.pass("const char *", "b_${own}");
+            answer.pass("size_t", "(size_t)${own}");
+        } else if (p.cross == "struct") {
+            BoundRecord record = this.library.boundRecord(p.type.name) as BoundRecord;
+            String laid = "s_${answer.takes.length}";
+            answer.before.add("_Alignas(8) char ${laid}[${record.size}] = { 0 };");
+            for (number in this.numbersOf(record)) {
+                String own = answer.parameter(repLetter(heldAs(number.type)));
+                answer.before.add("FLET_PUT(${laid} + ${number.offset}, ${numberCType(number.type)}, ${own});");
+            }
+            answer.pass("const void *", laid);
+        } else if (p.cross == "object") {
+            answer.pass("void *", "flet_handle(&call, ${answer.parameter(heldLetter)})");
+        } else if (p.cross == "function") {
+            String own = answer.parameter(objectLetter);
+            answer.inside.add("FletFunction f_${own} = flet_lend(&call, ${own});");
+            answer.pass("const FletFunction *", "&f_${own}");
+        } else {
+            Bool isEnum = this.library.boundEnum(p.type.name) != null;
+            String own = answer.parameter(if (isEnum) "I" else (this.javaOf(p.type) as JavaType).letter);
+            answer.pass(numberCType(p.type), if (p.type.name == "Bool") "${own} != 0" else "(${numberCType(p.type)})${own}");
+        }
+    }
+
+    /// Adds the room for the result, and to `after`, in place of what is there, the statements that give it to Java; its letter.
+    fun readResult(answer: NativeAnswer, value: BoundValue, after: List<String>): String {
+        if (value.cross == "text" || value.cross == "bytes") {
+            answer.before.add("FletText result = { NULL, 0 };");
+            answer.pass("FletText *", "&result");
+            after[0] = "return flet_close_${value.cross}(&call, &result);";
+            return if (value.cross == "text") textLetter else "[B";
+        }
+        if (value.cross == "struct") {
+            BoundRecord record = this.library.boundRecord(value.type.name) as BoundRecord;
+            List<RecordNumber> numbers = this.numbersOf(record);
+            String out = answer.parameter("[J");
+            answer.before.add("_Alignas(8) char result[${record.size}] = { 0 };");
+            answer.pass("void *", "result");
+            after[0] = "int64_t words[${numbers.length}];";
+            for (k in 0..numbers.length) {
+                after.add("FLET_GET(words[${k}], ${if (isReal(numbers[k].type)) "flet_word_of" else "(int64_t)"}, ${numberCType(numbers[k].type)}, result + ${numbers[k].offset});");
+            }
+            after.add("flet_close_words(&call, ${out}, words, ${numbers.length});");
+            return "V";
+        }
+        if (value.cross == "object") {
+            answer.before.add("void *result = NULL;");
+            answer.pass("void **", "&result");
+            after.add("return (int64_t)(uintptr_t)result;");
+            return "J";
+        }
+        answer.before.add("${numberCType(value.type)} result = 0;");
+        answer.pass("${numberCType(value.type)} *", "&result");
+        after.add("return result;");
+        return if (this.library.boundEnum(value.type.name) != null) "I" else (this.javaOf(value.type) as JavaType).letter;
+    }
+
+    /// The class of the native methods: it loads the library, and makes the instances of its classes.
+    fun writeNatives() {
+        ClassWriter w = this.natives;
+        w.sourceFile = "${this.mainName}.java";
+        w.addField(accStatic() + accFinal(), "library", libraryLetter);
+        Code start = Code(0);
+        ldcClass(start, w.pool, w.name);
+        pushText(start, w.pool, this.library.name);
+        invokeStatic(start, w.pool, rt("Library"), "unpacked", "(Ljava/lang/Class;${textLetter})${textLetter}");
+        // By this class, whose loader then finds the native methods.
+        invokeStatic(start, w.pool, "java/lang/System", "load", "(${textLetter})V");
+        newObject(start, w.pool, w.name);
+        start.op(op.dup, 1);
+        invokeSpecial(start, w.pool, w.name, "<init>", "()V");
+        putStatic(start, w.pool, w.name, "library", libraryLetter, 1);
+        start.op(op.vreturn, 0);
+        w.addMethod(accStatic(), "<clinit>", "()V", start);
+        Code make = Code(1);
+        make.op(42, 1);
+        pushInt(make, w.pool, this.ownNames.length);
+        make.op(op.anewarray, 0);
+        make.u2(w.pool.classRef("java/lang/Class"));
+        for (k in 0..this.ownNames.length) {
+            make.op(op.dup, 1);
+            pushInt(make, w.pool, k);
+            ldcClass(make, w.pool, this.jvmName(this.ownNames[k]));
+            make.op(op.aastore, -3);
+        }
+        invokeSpecial(make, w.pool, w.superName, "<init>", "([Ljava/lang/Class;)V");
+        make.op(op.vreturn, 0);
+        w.addMethod(0, "<init>", "()V", make);
+        List<Int> locals = [objectType(w.pool, w.name), 1, objectType(w.pool, rt("Wire"))];
+        Code read = Code(3);
+        for (k in 0..this.ownNames.length) {
+            if (this.library.boundClass(this.ownNames[k]) != null) { continue; }
+            String own = this.jvmName(this.ownNames[k]);
+            whenNumber(read, w, 1, k, locals, fun(): Void {
+                read.op(44, 1);
+                invokeStatic(read, w.pool, own, "\$read", "(${wireLetter})L${own};");
+                read.op(op.areturn, -1);
+            });
+        }
+        read.op(op.aconstNull, 1);
+        read.op(op.areturn, -1);
+        w.addMethod(accProtected(), "\$read", "(I${wireLetter})${objectLetter}", read);
+        Code made = Code(2);
+        for (klass in this.library.classes) {
+            String own = this.objectName(klass);
+            whenNumber(made, w, 1, klass.number, [locals[0], 1], fun(): Void {
+                newObject(made, w.pool, own);
+                made.op(op.dup, 1);
+                made.op(op.aconstNull, 1);
+                invokeSpecial(made, w.pool, own, "<init>", "(Ljava/lang/Void;)V");
+                made.op(op.areturn, -1);
+            });
+        }
+        made.op(op.aconstNull, 1);
+        made.op(op.areturn, -1);
+        w.addMethod(accProtected(), "\$made", "(I)${heldLetter}", made);
+        this.knownBy("\$number", "I", "int32_t ${this.library.own["type"]}(const void *handle);", "return ${this.library.own["type"]}((const void *)(uintptr_t)handle);", "0");
+        this.knownBy("\$identity", "J", "int64_t ${this.library.own["identity"]}(const void *handle);", "return ${this.library.own["identity"]}((const void *)(uintptr_t)handle);", "0");
+        String release = if (this.library.classes.length == 0) "" else this.library.classes[0].release;
+        this.knownBy("\$release", "V", "void ${release}(void *handle);", "${release}((void *)(uintptr_t)handle);", "");
+    }
+
+    /// A native method that asks something of the library about an object it holds, or does nothing in a library without classes.
+    fun knownBy(name: String, letter: String, declaration: String, answer: String, none: String) {
+        Bool hasObjects = this.library.classes.length > 0;
+        String own = "flet_java_${this.rows.length}";
+        this.natives.addAbstractMethod(accProtected() + nativeAccess, name, "(J)${letter}");
+        if (hasObjects) { this.declarations.add(declaration); }
+        this.answers.add("static ${javaCType(letter)}${own}(FletJavaEnv env, void *self, int64_t handle) {");
+        this.answers.add("    (void)env, (void)self, (void)handle;");
+        this.answers.add("    ${if (hasObjects) answer else "return${if (none == "") "" else " " + none};"}");
+        this.answers.add("}");
+        this.answers.add("");
+        this.rows.add("    { \"${name}\", \"(J)${letter}\", (void *)${own} },");
+    }
+
+    fun bridgeText(): String {
+        List<String> parts = [this.target.template("java", this.library, {"NATIVE": this.natives.name})];
+        if (this.library.takesFunctions()) { parts.add(this.target.template("java-functions", this.library, {})); }
+        parts.add(this.declarations.join("\n"));
+        parts.add(this.answers.join("\n"));
+        parts.add("static const FletJavaNative flet_natives[] = {\n${this.rows.join("\n")}\n};\n");
+        parts.add("static int32_t flet_register(FletJavaEnv env, void *class) {\n    return JNI(RegisterNatives, class, flet_natives, (int32_t)(sizeof flet_natives / sizeof *flet_natives));\n}");
+        return parts.join("\n\n") + "\n";
+    }
+
+    // ── The jar ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun writeAll() {
+        ClassWriter main = this.newClass(this.mainName, objectName, accPublic() + accFinal() + accSuper());
+        JavaSource source = this.newSource(this.mainName, "public final class ${this.mainName}", this.library.doc);
+        // Nothing makes one.
+        Code none = Code(1);
+        none.op(42, 1);
+        invokeSpecial(none, main.pool, objectName, "<init>", "()V");
+        none.op(op.vreturn, 0);
+        main.addMethod(2, "<init>", "()V", none);
+        source.addPrivateConstructor(this.mainName);
+        for (klass in this.library.classes) { this.writeObjectClass(klass); }
+        for (record in this.library.records) { this.writeRecord(record); }
+        for (one in this.library.enums) { this.writeEnum(one); }
+        for (function in this.library.functions) { this.writeMembers(main, source, function, null); }
+        this.writeNatives();
+        this.classes.add(this.natives);
+    }
+
+    /// The manifest of a jar, for a module path and for whoever asks what the jar is.
+    fun manifest(): List<String> {
+        String dotted = this.package.substring(0, this.package.length - 1).replace("/", ".");
+        return ["Manifest-Version: 1.0", "Created-By: frog", "Automatic-Module-Name: ${dotted}", "Implementation-Title: ${this.library.name}", "Implementation-Version: ${this.target.version}"];
+    }
+
+    /// The jar with the native library `file`, whose bytes are `data`, where Library.java looks for it.
+    fun jarOf(file: String, data: List<UInt8>): List<UInt8> {
+        JarWriter jar = JarWriter(this.manifest());
+        String folder = "${this.package}native/${this.target.system}-${this.target.processor}/";
+        String dotted = this.package.substring(0, this.package.length - 1).replace("/", ".");
+        jar.text("META-INF/maven/${dotted}/${this.library.name}/pom.xml", this.pomText(dotted));
+        jar.text("META-INF/maven/${dotted}/${this.library.name}/pom.properties", "groupId=${dotted}\nartifactId=${this.library.name}\nversion=${this.target.version}\n");
+        jar.text(folder + file + ".id", "${sha256Hex(data).substring(0, 16)} ${data.length}\n");
+        jar.bytes(folder + file, data);
+        addClasses(jar, this.classes);
+        return jar.toBytes();
+    }
+
+    /// What Maven and Gradle read of the jar: its name for them, and that it needs nothing.
+    fun pomText(group: String): String {
+        String about = if (this.library.doc == "") "The Froglet library ${this.library.name}." else docLines(this.library.doc)[0].replace("&", "&amp;").replace("<", "&lt;");
+        return ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+            "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">",
+            "  <modelVersion>4.0.0</modelVersion>",
+            "  <groupId>${group}</groupId>",
+            "  <artifactId>${this.library.name}</artifactId>",
+            "  <version>${this.target.version}</version>",
+            "  <description>${about}</description>",
+            "</project>", ""].join("\n");
+    }
+
+    fun sourcesJar(): List<UInt8> {
+        JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
+        Map<String, String> files = javaSourceFiles(this.sources, this.package, this.library.source);
+        for (name in files) { jar.text(name, files[name]); }
+        return jar.toBytes();
+    }
+}
+
+/// The jar of `library` and its sources.
+export fun javaPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    // Version 52 of the class files, which every Java since 8 reads.
+    setJavaRelease(8);
+    JavaWriter writer = JavaWriter(library, target);
+    writer.writeAll();
+    String name = library.name;
+    made.warnings = writer.warnings;
+    made.bridge = BindingBridge(writer.bridgeText(), ["JNI_OnLoad"], fun(data: List<UInt8>): Void {
+        made.data("${name}.jar", writer.jarOf(target.sharedFile, data));
+        made.data("${name}-sources.jar", writer.sourcesJar());
+    });
+    made.tryIt = ["javac -cp {}/${name}.jar Main.java", "java -cp {}/${name}.jar${if (target.system == "windows") ";" else ":"}. Main"];
+    return made;
+}

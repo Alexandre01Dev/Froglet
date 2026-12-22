@@ -17,7 +17,7 @@ export fun App(): Node {
             <li><code>{"import physics.{step, Vec2}"}</code> brings the names you list.</li>
             <li><code>include physics;</code> brings every name; <code>include physics as p;</code> puts them behind yours: <code>p.step(...)</code>.</li>
             <li><code>{"include \"csrc/physics.h\" as p;"}</code> names the file by its path, as an HTML or a CSS file is.</li>
-            <li><code>{"import c \"sqlite3.h\" as sqlite"}</code> names a library that is installed on the machine, by its header. The same form with <code>python</code>, <code>java</code>, <code>csharp</code> or <code>rust</code> names what that language finds by itself: a module, a class, a type, a crate.</li>
+            <li><code>{"import c \"sqlite3.h\" as sqlite"}</code> names a library that is installed on the machine, by its header. The same form with <code>python</code>, <code>java</code>, <code>csharp</code> or <code>rust</code> names what that language finds by itself: a module, a class, a type, a crate, such as those that <Xref page="ffi/foreign-packages">frog add</Xref> brings.</li>
         </ul>
         <p>When <code>physics.h</code> and <code>physics.rs</code> both exist, frog asks which one is meant: <code>{"import rust \"physics.rs\" as physics"}</code>.</p>
 

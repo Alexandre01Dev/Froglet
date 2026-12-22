@@ -56,8 +56,10 @@ export class JvmTarget {
     var mainName: String = "Main";
     /// Before the name of what a library does not offer, `Scoring$`; "" for a program, where everything has its own name.
     var hidden: String = "";
-    /// The types a library offers, by their name in the program.
+    /// The types a library offers, by their name in the program, and those of them that are Java's enums: the program has classes of
+    /// its own for these.
     var offered: List<String> = [];
+    var plainEnums: List<String> = [];
     /// The functions called from outside: a program's entry function, a library's exports.
     var entries: List<Int> = [];
     /// Per instruction, the file it was written in and the line there.
@@ -231,13 +233,18 @@ export class Plan {
     fun typeName(name: String): String {
         String shown = shownTypeName(name);
         String word = javaWord(afterLastDot(shown));
-        return this.target.package + this.names.take(if (this.target.offered.contains(shown)) word else this.target.hidden + word);
+        return this.target.package + this.names.take(if (this.isOffered(shown)) word else this.target.hidden + word);
+    }
+
+    /// Whether the class of the program's type is the one that Java sees.
+    fun isOffered(shown: String): Bool {
+        return this.target.offered.contains(shown) && !this.target.plainEnums.contains(shown);
     }
 
     /// The static field that holds the one value of a variant without a payload.
     fun variantField(e: Int, v: Int): String {
         EnumDef definition = this.module.enums[e];
-        return if (this.target.offered.contains(shownTypeName(definition.name))) javaName(definition.variants[v].name) else "\$v${v}";
+        return if (this.isOffered(shownTypeName(definition.name))) javaName(definition.variants[v].name) else "\$v${v}";
     }
 
     /// The code that runs: from the top-level code and what is called from outside.
@@ -402,7 +409,8 @@ export class Plan {
             }
             Int place = this.homeOf(selector.classes);
             this.selectors[key] = SelectorPlan(selector, place, if (place < 0) this.objectClass else this.classNames[place],
-                taken.take("\$" + methodWord(selector.name)), parameters, if (result < 0) this.types.anyType() else result);
+                // The runtime's own names start with a `$`: a method of the program is never one of them.
+                taken.take(methodWord(selector.name) + "\$"), parameters, if (result < 0) this.types.anyType() else result);
         }
     }
 

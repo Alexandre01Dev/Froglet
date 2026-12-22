@@ -67,6 +67,71 @@ catch (ScoringException foul) { Console.WriteLine($"{foul.Code}: {foul.Message}"
 
 The functions of the module are in the class `ScoringLibrary`: `using static Scoring.ScoringLibrary;` lets you leave it out.
 
+### JavaScript and TypeScript
+
+`frog build --lib --for javascript scoring.flet` makes `build/javascript/scoring/`, an npm package. It needs no other package, and
+whoever installs it compiles nothing:
+
+```bash
+npm install ./build/javascript/scoring
+```
+
+```js
+import { Card, podium } from "scoring";       // or: const { Card, podium } = require("scoring");
+
+const kim = new Card("Kim"), lou = new Card("Lou");
+console.log(kim.add({ distance: 120, height: 30, clean: true }), "points for", kim.player, kim.medal());
+console.log("the best first:", podium([lou, kim]));
+try {
+    lou.add({ distance: -5, height: 0, clean: false });
+} catch (foul) {
+    console.log(foul.code, foul.message);     // FOUL A frog does not jump backwards.
+}
+```
+
+TypeScript and the editors know its types, its overloads and its comments. It is for Node 18 or later (tried with 22 and 24), and
+Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun should, which was not tried.
+
+| Froglet | JavaScript |
+|---|---|
+| `Int`, `Int8`... `UInt32`, `Float`, `Float32` | `number` |
+| `Int64`, `UInt64` | `bigint`; a parameter takes a `number` too |
+| `Bool`, `String` | `boolean`, `string` |
+| `T?` | `T`, or `null`; what is given may be `undefined`, or missing |
+| `List<T>` | an array; a parameter takes anything that `for (... of ...)` does |
+| `List<UInt8>` | a `Uint8Array`, which a `Buffer` of Node is |
+| `Map<K, V>`, `Set<T>` | a `Map`, a `Set`; where the keys are texts, a parameter takes `{ kim: 3 }` too |
+| a record | an object: `{ distance: 120, height: 30, clean: true }` |
+| an enum | a text: `Medal.Gold` is `"Gold"` |
+| an enum that holds something | an object with a `kind`, for `switch`: `Move.Run(2.5)` is `{ kind: "Run", value: 2.5 }` |
+| a class, an interface | a class, and `instanceof` knows both |
+| `fun(A): B`, as a parameter | a function |
+| an `Error` thrown, an `Err` | a `ScoringError`: an `Error` with a `code` |
+
+- **Whole numbers are never rounded.** An `Int` has 64 bits and a `number` holds 53 of them. One that does not fit, given or
+  received, is a `RangeError`. Where such numbers are usual, identifiers or hashes, write `Int64` in the Froglet file: it is a
+  `bigint` here.
+- **What takes long has a second form**, `podiumAsync(cards)`, which works on another thread and gives a promise. These calls run
+  one after the other, in their order. The library does one thing at a time: a call without `Async` made meanwhile waits, and the
+  program with it. A function that is given a function has no such form.
+- **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
+  keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
+  Node 24), or `kim.dispose()`, does it at once: do so for what is large.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
+- **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
+  `FLET3108`. It may not be `async`: the library does not wait for a promise.
+- **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post
+  it to another is an error (before Node 22.10, it arrives empty).
+
+To publish it: `npm publish build/javascript/scoring`. The package has the library's name, `my_lib` as `my-lib`. For several
+systems, put in its folder `prebuilds/` what each one built: `darwin-arm64/`, `linux-x64/`, `win32-x64/`.
+
+A call that adds two numbers takes 0.1 microsecond on an Apple M2, one that takes and gives a short text 0.4, and one that is
+given a list of 1,000 numbers 20.
+
+The other way round, JavaScript makes no library that Froglet could load. Run the script as a program instead:
+`process.output("node", ["words.js", "ada"])`, of [std.process](../../Bundled/std.process/README.md), gives what it prints.
+
 ### Rust
 
 `build/rust/scoring/` is a crate without dependencies: `cargo add --path build/rust/scoring`. It asks for Rust 1.85 or later, and
@@ -283,6 +348,7 @@ each, built there. So far the packages were tried on macOS only.
 | Language | Where each library goes |
 |---|---|
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
+| JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
 | Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
@@ -290,10 +356,10 @@ each, built there. So far the packages were tried on macOS only.
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
 
-## A whole program, for pip
+## A whole program, for pip or npm
 
-A file that exports nothing is a program, and `--for python` makes a package of the program itself: a command that anybody installs
-with pip, without frog.
+A file that exports nothing is a program, and `--for python` or `--for javascript` makes a package of the program itself: a command
+that anybody installs with pip or npm, without frog.
 
 ```bash
 frog build --for python jump-count.flet
@@ -305,6 +371,22 @@ The program in it is the native one: Python is not started when the command runs
 `jump_count.run("one", "two")`, which gives what `subprocess.run` does, and `python3 -m jump_count` works too. The name is the one of
 the file or of the project, `-` included; `description` and `version` come from `project.pad`. A package is for one system, as above.
 With `--native`, a file that has exports is packaged as a program too.
+
+```bash
+frog build --for javascript jump-count.flet
+npm install -g ./build/javascript/jump-count      # or without -g, in a project, then: npx jump-count one two
+jump-count one two
+```
+
+Here too the command is the native program, and Node is not started for it. npm refuses to install it on another system. From
+JavaScript, `run` waits for its end, and `runAsync` gives a promise:
+
+```js
+import { run, runAsync } from "jump-count";
+
+console.log(run(["one", "two"]).stdout);
+const { status, stdout, stderr } = await runAsync(["one"], { input: "a text for its input" });
+```
 
 ## What does not cross
 

@@ -31,6 +31,10 @@ export class BoundFunction {
     var isStatic: Bool = false;
     /// The symbol to call, always: whatever its values are, they cross as `cross` says.
     var link: String = "";
+    /// It returns a Froglet Result, whose Err is an error as the others are.
+    var isResult: Bool = false;
+    /// Where it is in the library's source.
+    var line: Int = 0;
     var params: List<BoundValue> = [];
     var returns: BoundValue? = null;
 
@@ -86,7 +90,7 @@ export class BoundLibrary {
     var doc: String = "";
     var source: String = "";
     /// The functions of the library itself, by what they do: `shared`, `destroy`, `code`, `message`, `free`, `version`, `type`,
-    /// `set`; `function`, the C type of one it is given. "" for one it does without.
+    /// `identity`, `set`; `function`, the C type of one it is given. "" for one it does without.
     var own: Map<String, String> = {};
     var abi: Int = 0;
     var enums: List<BoundEnum> = [];
@@ -243,6 +247,8 @@ fun boundFunction(json: JsonValue): BoundFunction {
     function.role = textOf(json, "role");
     function.isStatic = isTrue(json, "static");
     function.link = textOf(json, "link");
+    function.isResult = isTrue(json, "result");
+    function.line = numberOf(json, "line");
     function.params = boundValues(json, "params");
     JsonValue? returns = json.get("returns");
     if (returns != null) { function.returns = boundValue(returns as JsonValue); }
@@ -262,7 +268,7 @@ export fun readDescription(json: String): BoundLibrary? {
     library.source = textOf(root, "source");
     JsonValue? reach = root.get("reach");
     if (reach != null) {
-        for (key in ["load", "shared", "destroy", "code", "message", "free", "version", "type", "set", "function"]) { library.own[key] = textOf(reach as JsonValue, key); }
+        for (key in ["load", "shared", "destroy", "code", "message", "free", "version", "type", "identity", "set", "function"]) { library.own[key] = textOf(reach as JsonValue, key); }
         library.abi = numberOf(reach as JsonValue, "abi");
     }
     for (item in itemsOf(root, "items")) {
@@ -364,13 +370,13 @@ export fun docLines(doc: String): List<String> {
     return if (doc == "") none else splitOn(doc, "\n");
 }
 
-/// Whether `type` is a number that Froglet writes whole.
+/// Whether `type` is a number that Froglet writes whole. By its whole name: a library may have an Interval.
 export fun isWhole(type: LibType): Bool {
-    return type.name.startsWith("Int") || type.name.startsWith("UInt");
+    return ["Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"].contains(type.name);
 }
 
 export fun isReal(type: LibType): Bool {
-    return type.name.startsWith("Float");
+    return type.name == "Float" || type.name == "Float32" || type.name == "Float64";
 }
 
 /// The least and the greatest a whole number of `type` can be, as a language's literal writes them: Froglet holds no number

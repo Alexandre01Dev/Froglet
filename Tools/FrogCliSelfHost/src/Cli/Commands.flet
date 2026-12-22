@@ -90,6 +90,7 @@ fun printHelp() {
     print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
+    print("  build --for <python|javascript> A program, a file that exports nothing, as a package whose command pip or npm installs");
     print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
@@ -487,7 +488,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (leftOut != null) {
         cli.eprint("error FLET4110: '${getFileName(entryPath)}' is headed '${leftOut}', and this ${args.command} is for ${args.getValue("target") ?? "native"}: nothing of it is compiled.");
         if (leftOut.startsWith("target ")) {
-            cli.eprint("hint: frog ${args.command} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
+            cli.eprint("hint: frog ${args.command}${if (args.hasFlag("lib")) " --lib" else ""} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
         }
         errors += 1;
     }
@@ -548,6 +549,11 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     if (release == 0) {
         return 1;
     }
+    String? java = if (runs) javaProgram("java") else "";
+    if (java == null) {
+        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
+        return 1;
+    }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -570,11 +576,6 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
         }
         return 0;
     }
-    String? java = javaProgram("java");
-    if (java == null) {
-        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
-        return 1;
-    }
     List<String> words = ["-jar", path];
     for (argument in args.passthrough) {
         words.add(argument);
@@ -584,18 +585,26 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     return status;
 }
 
+/// Whether --java-package and --class, when they are given, are names that Java takes; false, said, when one is not.
+fun namesForJava(args: CliArguments): Bool {
+    for (option in ["java-package", "class"]) {
+        String? name = args.getValue(option);
+        if (name != null && (!isJavaName(name) || (option == "class" && name.contains(".")))) {
+            cli.eprint("error: --${option} '${name}' is not a Java ${if (option == "class") "class" else "package"} name.");
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `frog build --lib --target jvm`: the module as a jar for Java programs.
 fun javaLibrary(args: CliArguments, target: ResolvedTarget): Int {
     Int release = jvmRelease(args);
     if (release == 0) {
         return 1;
     }
-    for (option in ["java-package", "class"]) {
-        String? name = args.getValue(option);
-        if (name != null && (!isJavaName(name) || (option == "class" && name.contains(".")))) {
-            cli.eprint("error: --${option} '${name}' is not a Java ${if (option == "class") "class" else "package"} name.");
-            return 1;
-        }
+    if (!namesForJava(args)) {
+        return 1;
     }
     String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
     String path = getFullPath(args.getValue("output") ?? combine(folder, "${getFileNameWithoutExtension(target.entryPath)}.jar"));
@@ -1135,7 +1144,14 @@ fun cmdBuild(args: CliArguments): Int {
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
         String version = if (proj != null) proj.version else "0.1.0";
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, args.hasFlag("dev"), args.hasFlag("quiet"))) {
+        if (!namesForJava(args)) {
+            return 1;
+        }
+        Map<String, String> asked = {};
+        for (option in ["java-package", "class"]) {
+            if (args.getValue(option) != null) { asked[option] = args.getValue(option) ?? ""; }
+        }
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"))) {
             return 1;
         }
         String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));

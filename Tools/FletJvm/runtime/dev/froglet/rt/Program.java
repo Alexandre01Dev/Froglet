@@ -38,7 +38,7 @@ public final class Program {
                     status = 2;
                 }
             }
-        }, "main", 1L << 30);
+        }, "main", 256L << 20);
         runner.start();
         runner.join();
         out.flush();

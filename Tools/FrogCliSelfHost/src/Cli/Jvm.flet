@@ -10,9 +10,10 @@ import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxTree.{SyntaxTree};
 import CompileDriver.{compileSource, CompiledSource};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, RecordDef, EnumDef};
+import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, RecordDef, RecordFieldDef, EnumDef, EnumVariantDef};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, sourceName};
+import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readTypeComments, sourceName};
+import Cli.LibTypes.{LibType, readLibType};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.Jar.{JarWriter, addClasses};
 import Cli.ForeignTools.{programIn};
@@ -20,9 +21,10 @@ import Cli.JvmJava.{planJava, addJavaClasses, hasJavaFiles};
 import Cli.NativeToolchain.{toolchainCacheDir, ownProcessId, isWindowsHost};
 import Jvm.ClassFile.{ClassWriter, setJavaRelease};
 import Jvm.FullTypes.{shownTypeName};
-import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName, fileClass};
+import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName};
 import Jvm.FullEmitter.{FullEmitter, compileProgram};
 import Jvm.JavaApi.{JavaApi, JavaMember, JavaRole};
+import Jvm.JavaTypes.{libraryClassName};
 import Host.Files.{writeAllBytes, readAllText, FileText, createFolder, environmentVariable, listDir};
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
 include std.cli as cli;
@@ -145,13 +147,6 @@ export class JavaLibrary {
     }
 }
 
-/// The name of the class of the functions of `price_rules.flet` is PriceRules, or PriceRulesLib beside an exported class of
-/// that name.
-fun libraryClass(module: String, exports: LibExports): String {
-    String name = fileClass(module);
-    return if (exports.classes.contains(name) || exports.types.contains(name) || javaName(name) != name) name + "Lib" else name;
-}
-
 /// The types of the program called `name`, by their place among its classes, records and enums.
 fun typesNamed(module: Module, name: String): Int {
     var count = 0;
@@ -167,27 +162,89 @@ fun typesNamed(module: Module, name: String): Int {
     return count;
 }
 
-/// The exported types that Java gets: every record and enum, and the classes that are no interface.
-fun offeredTypes(module: Module, exports: LibExports, warnings: List<String>): List<String> {
-    List<String> offered = [];
+/// The names of the types that a library exports.
+fun typesOf(exports: LibExports): List<String> {
     List<String> names = exports.classes[:];
     for (name in exports.types) {
         names.add(name);
     }
-    for (name in names) {
-        var isInterface = false;
-        for (c in module.classes) {
-            isInterface = isInterface || (c.isInterface && shownTypeName(c.name) == name);
-        }
-        if (isInterface) {
-            warnings.add("FLETJ1001: the interface '${name}' is left out of the Java classes, and what takes or gives one: export a class instead");
-        } else if (typesNamed(module, name) == 1) {
+    return names;
+}
+
+/// The types that Java gets: the exported ones, and those of the program's other modules that an export takes or gives.
+fun offeredTypes(module: Module, exports: LibExports, warnings: List<String>): List<String> {
+    List<String> offered = [];
+    for (name in typesOf(exports)) {
+        if (typesNamed(module, name) == 1) {
             offered.add(name);
         } else {
             warnings.add("FLETJ1001: '${name}' is left out of the Java classes: the program has several types of that name");
         }
     }
+    for (one in exports.all()) {
+        Int id = functionNamed(module, one.calls ?? one.name);
+        if (id >= 0 && !one.isGeneric && (one.owner == null || offered.contains(one.owner ?? ""))) {
+            Function f = module.functions[id];
+            for (p in f.parameters) {
+                offerType(module, p.typeName ?? "", offered);
+            }
+            offerType(module, f.returnTypeName ?? "", offered);
+        }
+    }
+    for (name in offered[:]) {
+        offerParts(module, name, offered);
+    }
     return offered;
+}
+
+/// Adds to `offered` the records, enums and classes that the type `text` names, and those that they hold.
+fun offerType(module: Module, text: String, offered: List<String>) {
+    List<LibType> types = [readLibType(text)];
+    while (types.length > 0) {
+        LibType type = types.pop();
+        for (part in type.parts) {
+            types.add(part);
+        }
+        String name = shownTypeName(type.name);
+        if (!offered.contains(name) && typesNamed(module, name) == 1 && name != "Result") {
+            offered.add(name);
+            offerParts(module, name, offered);
+        }
+    }
+}
+
+fun offerParts(module: Module, name: String, offered: List<String>) {
+    for (r in module.records) {
+        if (shownTypeName(r.name) == name) {
+            for (field in r.fields) {
+                offerType(module, field.typeName, offered);
+            }
+        }
+    }
+    for (e in module.enums) {
+        if (shownTypeName(e.name) == name) {
+            for (variant in e.variants) {
+                for (payload in variant.payloadTypes) {
+                    offerType(module, payload, offered);
+                }
+            }
+        }
+    }
+}
+
+/// Those of `offered` that are enums whose variants carry nothing.
+fun plainEnums(module: Module, offered: List<String>): List<String> {
+    List<String> plain = [];
+    for (e in module.enums) {
+        var isPlain = offered.contains(shownTypeName(e.name));
+        for (variant in e.variants) {
+            isPlain = isPlain && variant.payloadTypes.length == 0;
+        }
+        if (isPlain) {
+            plain.add(shownTypeName(e.name));
+        }
+    }
+    return plain;
 }
 
 fun functionNamed(module: Module, name: String): Int {
@@ -233,6 +290,9 @@ fun membersOf(module: Module, exports: LibExports, offered: List<String>, warnin
         member.owner = m.owner ?? "";
         member.isStatic = m.isStatic || role == JavaRole.Constructor;
         member.isShorter = m.isShorter;
+        for (name in m.fills) {
+            member.fills.add(functionNamed(module, name));
+        }
         member.documentation = m.documentation;
         member.line = m.line;
         members.add(member);
@@ -273,9 +333,14 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
         cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
         return null;
     }
+    for (other in (compiled.module as BytecodeModule).sources) {
+        if (other.filePath != entryPath && other.filePath.endsWith(".flet")) {
+            readTypeComments(SyntaxTree.parse(other), exports);
+        }
+    }
     String module = getFileNameWithoutExtension(entryPath);
     JavaLibrary library = JavaLibrary(if (asked.package == "") javaName(module.toLower()) else asked.package,
-        if (asked.className == "") libraryClass(module, exports) else asked.className, asked.release, asked.path);
+        if (asked.className == "") libraryClassName(module, typesOf(exports)) else asked.className, asked.release, asked.path);
     List<String> warnings = [];
     for (problem in exports.leftOut) {
         warnings.add("FLETJ1001: ${forJava(problem.message)}");
@@ -295,9 +360,13 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
         target.mainName = library.className + "\$Code";
         target.hidden = library.className + "\$";
         target.offered = offeredTypes(native, exports, warnings);
+        target.plainEnums = plainEnums(native, target.offered);
         List<JavaMember> members = membersOf(native, exports, target.offered, warnings);
         for (member in members) {
             target.entries.add(member.function);
+            for (fill in member.fills) {
+                target.entries.add(fill);
+            }
         }
         if (members.length == 0 && target.offered.length == 0) {
             printJavaWarnings(warnings);

@@ -10,8 +10,8 @@ import Diagnostics.FixTable.{splitOn};
 import Dew.DewLanguage.{dewExtension};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{foreignFilesFor, foreignHeader};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageOf, foreignC};
-import Foreign.ForeignUnit.{ForeignUnitSource};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, foreignC};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Host.FileSystem.{fileExists, getDirectoryName, getFullPath, combine, isPathRooted, separator};
 import Hosting.FletHost.{FletHost};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
@@ -108,6 +108,7 @@ export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspa
         } else if (named.language != "") {
             // From the folder that a check of this file takes for its sources.
             found.module = workspace.foreignThing(named.language, named.written, getDirectoryName(getFullPath(file.path)) ?? "");
+            named.single = found.module?.foreign?.module?.single ?? "";
         }
         return found;
     }

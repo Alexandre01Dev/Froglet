@@ -8,7 +8,7 @@ public class Types {
         all.put("x", Arrays.asList(1L, null));
         all.put("y", new ArrayList<Long>());
         System.out.println(PriceRulesLib.turned(all));
-        List<Float> parts = PriceRulesLib.small(Arrays.asList(1, -2), Arrays.asList(0.5f, 0.1f), Arrays.asList(255L, 0L));
+        List<Float> parts = PriceRulesLib.small(Arrays.asList(1, -2), Arrays.asList(0.5f, 0.1f), new byte[] {-1, 0});
         System.out.println(parts + " " + parts.get(1).getClass().getSimpleName());
         System.out.println(PriceRulesLib.fold(Arrays.asList(1L, 2L, 3L), 10, (a, b) -> a * b));
         System.out.println(PriceRulesLib.lazily(() -> null, () -> System.out.println("done"), (s, n) -> s.length() == n));
@@ -22,6 +22,10 @@ public class Types {
         steps.add(2L);
         rate.getSteps().add(3L);
         System.out.println(rate + " " + rate.equals(new Rate("copied", Arrays.asList(1L))));
+        Label label = new Label("a");
+        System.out.println(label + " " + label.text() + " " + label.equals(new Label("a")) + " " + label.equals(new Label("b")) + " " + label.copied().text()
+            + " " + label.kinds() + " " + label.isStruct() + " " + label.show() + " " + label.hash() + " " + label.variant());
+        System.out.println(PriceRulesLib.textOf(label));
         PriceRulesLib.starts();
         System.out.println("started");
         System.out.println(PriceRulesLib.waits());

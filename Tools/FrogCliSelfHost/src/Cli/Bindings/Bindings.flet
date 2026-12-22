@@ -1,16 +1,18 @@
 // `frog build --lib --for python,csharp`: the library as each of those languages expects one, in `<out>/<language>/`. A writer
 // makes it from the library's description alone (Cli/Bindings/README.md says how one is added).
 import Cli.Bindings.Description.{BoundLibrary, readDescription};
-import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile};
+import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile, BindingBridge};
 import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
 import Cli.Bindings.Go.{goPackage};
+import Cli.Bindings.Java.{javaPackage};
+import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.Bindings.Swift.{swiftPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{writeAllText, createFolder};
+import Host.Files.{writeAllText, writeAllBytes, createFolder};
 import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getFullPath};
 include std.cli as cli;
 
@@ -36,6 +38,8 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("cpp", "C++", true, cppPackage),
         BindingLanguage("csharp", "C#", false, csharpPackage),
         BindingLanguage("go", "Go", true, goPackage),
+        BindingLanguage("java", "Java and Kotlin", true, javaPackage),
+        BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("rust", "Rust", true, rustPackage),
         BindingLanguage("swift", "Swift", true, swiftPackage)
@@ -49,11 +53,19 @@ export fun bindingNames(): String {
     return names.join(", ");
 }
 
+/// The words of `asked`, `python,csharp`, a language that goes by another name as it is called here.
+export fun wordsAsked(asked: String): List<String> {
+    Map<String, String> others = { "c#": "csharp", "c++": "cpp", "js": "javascript", "kotlin": "java", "node": "javascript", "ts": "javascript", "typescript": "javascript" };
+    List<String> words = [];
+    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) { words.add(others.get(word) ?? word); }
+    return words;
+}
+
 /// The languages `asked` names, `python,csharp` or `all`; an Error says which it does not know.
 export fun languagesAsked(asked: String): List<BindingLanguage> {
     List<BindingLanguage> known = bindingLanguages();
     List<BindingLanguage> found = [];
-    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) {
+    for (word in wordsAsked(asked)) {
         if (word == "all") {
             return known;
         }
@@ -72,8 +84,8 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
 }
 
 /// Writes the packages of `languages` under `outDir`, where the library and its description are already; false, said, when a
-/// file cannot be written.
-export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool): Bool {
+/// file cannot be written. `compile`: compiles the bridge of a language, by its name, with the library; null, said, when it cannot.
+export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool, compile: fun(String, BindingBridge): List<UInt8>?): Bool {
     for (language in languages) {
         // Read again for each: a writer is given the description's text and nothing else.
         BoundLibrary? library = readDescription(description);
@@ -81,7 +93,15 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             cli.eprint("error: the library's description cannot be read back.");
             return false;
         }
-        if (!writePackage(language.write(library as BoundLibrary, target), outDir, language.name, "the library for ${language.shown}", quiet)) {
+        BindingPackage made = language.write(library as BoundLibrary, target);
+        for (warning in made.warnings) { cli.eprint("warning ${warning}"); }
+        if (made.bridge != null) {
+            BindingBridge bridge = made.bridge as BindingBridge;
+            List<UInt8>? compiled = compile(language.name, bridge);
+            if (compiled == null) { return false; }
+            bridge.finish(compiled as List<UInt8>);
+        }
+        if (!writePackage(made, outDir, language.name, "the library for ${language.shown}", quiet)) {
             return false;
         }
     }
@@ -97,7 +117,8 @@ export fun writePackage(made: BindingPackage, outDir: String, name: String, what
         if (file.isOnce && fileExists(path)) { continue; }
         createFolder(getDirectoryName(path) ?? folder);
         // A program stays one: its bit is copied with it.
-        if (!(if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false))) {
+        Bool written = if (file.data != null) writeAllBytes(path, file.data as List<UInt8>) else if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false);
+        if (!written) {
             cli.eprint("error: cannot write ${path}.");
             return false;
         }

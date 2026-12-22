@@ -81,7 +81,7 @@ a function of the module.
 | `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
 | `Optional<T>`, `@Nullable T` | `T?` |
 | a record | a record with the same fields |
-| an enum | an enum with the same names |
+| an enum | an enum with the same names; one of a library that has methods is a class, `ChronoUnit.DAYS().between(a, b)` |
 | a class, an interface | a class, an interface, with the public methods and fields |
 | an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
 | `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
@@ -105,8 +105,9 @@ An argument is held to the same rule: null is refused by the compiler where the 
 
 ### Names
 
-Names are Java's, with a `_` after one that is a word of Froglet (`match_`, `in_`). A field `name` is read by `name()` and written by
-`setName(value)`.
+Names are Java's, with a `_` after one that is a word of Froglet (`in_`). A field `name` is read by `name()` and written by
+`setName(value)`. A constant that is a number, a text or a Bool is a constant: `Frog.LEGS`. Any other, `Locale.FRANCE()`, is read by a
+function, and so is a negative number in a class, `Integer.MIN_VALUE()`.
 
 Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
 For those it would confuse:
@@ -135,7 +136,8 @@ print(text);                               // frog and 42
   circle)`.
 - A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
   `Frog` says `Frog`; `as Frog` gives it back.
-- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`.
+- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is the
+  second of two interfaces whose methods of one name differ.
 - A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
 
 ### Functions given to Java
@@ -166,25 +168,28 @@ try {
 }
 ```
 
+When nothing catches it, the program ends with it and says which line of the Java file, or of a library, it comes from.
+
 An Error thrown by a Froglet function that Java called goes through Java as an exception, and comes back as the same Error if Java lets it
 pass.
 
 ### Java libraries
 
-A library is named as Maven names it, with one version, in project.pad:
-
-```
-dependency maven:com.google.code.gson:gson 2.11.0
+```text
+$ frog add java com.google.guava:guava
 ```
 
-or, in the block form, `dependencies { "maven:com.google.code.gson:gson" = "2.11.0" }`. Then:
+adds a library of Maven Central to the project, named as Maven names it, with the libraries it needs. A program then imports its classes by
+their names, and a `.java` file of the project uses them too:
 
-1. `frog install` downloads the jar from Maven Central into `~/.frog/maven`, and writes its SHA-256 in `frog.lock`. It is the only command that uses
-   the network. `FROG_MAVEN_REPOSITORY` names another repository, a mirror or a `file:` folder.
-2. `frog build` and `frog run` put the jar in the program, and refuse one whose content is not what `frog.lock` says (`FLET1396`).
+```froglet
+import java "com.google.common.base.Splitter"
 
-A library that needs others is refused until project.pad names them too: the message is the lines to add. Commit `frog.lock`, so that every machine builds the
-same program.
+print(Splitter.on_(",").trimResults().splitToList("a fly, a pond , a frog"));      // [a fly, a pond, a frog]
+```
+
+`frog doc java:com.google.guava:guava` lists the classes of a library. Each jar is pinned by its SHA-256 in `frog.lock`, goes inside the program, and
+one whose content is another is refused (`FLET1396`). See [packages of other languages](foreign-packages.md).
 
 ### Where it runs
 
@@ -216,8 +221,8 @@ java -jar build/main.jar one two
 - A failure that nothing catches is printed on stderr as `CODE: message`, after what the program printed, and the status is 2,
   as for a native program. `java -Dfroglet.trace=1 -jar …` prints the calls it came through too, with the lines of the `.flet`
   files. The Int that the function named by `--entry` returns is the status.
-- A function that calls itself without end is `FLET5002`. The program runs on a thread with a stack of 1 GB, which holds a
-  recursion 100,000 deep.
+- A function that calls itself without end is `FLET5002`. The program runs on a thread with a stack of 256 MB, which holds a
+  recursion a million deep.
 - The same source gives the same jar, byte for byte.
 - `frog run` finds Java in `JAVA_HOME`, then on `PATH`, then where installers put it (Homebrew, `/usr/lib/jvm`,
   `/Library/Java/JavaVirtualMachines`); it never starts the `/usr/bin/java` of a Mac, which may only ask to install one. Without
@@ -351,7 +356,8 @@ print(dates.of(2026, 12, 22).plusDays(10));     // 2027-01-01
 ```
 
 Only the way differs. The calls are Java's own instructions, without JNI: `javac` compiles `Pond.java` when the program is built
-(this takes a JDK), and its classes are in the jar beside the program's. A list that Java gets is a `java.util.ArrayList`.
+(this takes a JDK), and its classes are in the jar beside the program's, with those of the
+[Java libraries](#java-libraries) of project.pad: `java -jar` needs nothing else. A list that Java gets is a `java.util.ArrayList`.
 
 A single static method needs no import:
 
