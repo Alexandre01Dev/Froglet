@@ -196,6 +196,7 @@ program against the library with `javac --release 8`. They run on a Java 25: no 
 | Code | When |
 |---|---|
 | FLETJVM1001 | something a jar cannot hold is called; nothing is written |
+| FLETJVM1003 | a function, or the top-level code, is larger than a class file's method can be: 64 KB, some thousands of lines |
 | FLETJ1001, FLETJ1002 | an export left out of a library's Java classes, with the reason |
 | FLET1392 | no Java is found to run the program |
 | FLET4110 | the file's header names another target than the command |

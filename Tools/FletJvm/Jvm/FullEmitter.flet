@@ -58,7 +58,7 @@ export class FullEmitter {
             main.addField(accPublic() + accStatic(), plan.globalNames[g], if (plan.flow.isGlobalCell[g]) cellLetter() else plan.letter(type));
         }
         BodyWriter top = BodyWriter(plan, plan.flow.bodies[0], main.pool);
-        main.addMethod(accStatic(), startMethod, "()V", top.write());
+        this.addCode(main, accStatic(), startMethod, "()V", top.write(), plan.flow.bodies[0]);
         this.cellsOfGlobals(main);
         for (id in 0..plan.functions.length) {
             if (!plan.isReachable[id]) {
@@ -67,7 +67,17 @@ export class FullEmitter {
             FunctionPlan function = plan.functions[id];
             ClassWriter owner = this.codeClass(function.owner);
             Code code = BodyWriter(plan, plan.flow.bodies[id + 1], owner.pool).write();
-            owner.addMethod(accPublic() + accStatic(), function.name, function.descriptor, code);
+            this.addCode(owner, accPublic() + accStatic(), function.name, function.descriptor, code, plan.flow.bodies[id + 1]);
+        }
+    }
+
+    /// Adds the code of `body`, unless it is more than a method of a class file holds.
+    fun addCode(owner: ClassWriter, access: Int, name: String, descriptor: String, code: Code, body: Body) {
+        try {
+            owner.addMethod(access, name, descriptor, code);
+        } catch (error: Error) {
+            throw if (error.code != "FLETJVM1003") error else Error(error.code, "${this.plan.flow.bodyName(body)} is too large for Java's machine: a method there " +
+                "holds 65535 bytes, and this one takes ${code.bytes.length}. Split it, or read a large table from a file${this.plan.shownPlace(body.start)}");
         }
     }
 
