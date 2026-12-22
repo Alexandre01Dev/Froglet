@@ -8,7 +8,8 @@
 //
 // Known difference: a `\B` inside a repetition whose body can match nothing (`b\B(?:\B|b)*\n`), where .NET drops
 // matches it should find.
-import Workbench.PatternSyntax.{PatternParser, PatternNode, PatternKind, PatternAnchor, CodeSet, CategoryTest};
+import Workbench.PatternSyntax.{PatternParser, PatternNode, PatternKind, PatternAnchor, CodeSet};
+import Workbench.PatternTables.{PatternTables};
 
 export enum MatchKind { Empty, Nothing, Mark, Set, Concat, Alternate, Loop, Anchor }
 
@@ -536,11 +537,34 @@ export class MatchNodes {
         return starts;
     }
 
+    /// Whether a set holds a word character, or another one. The code units between two of those tried are of one
+    /// category and in the same ranges, so they are not tried.
     static fun setMeets(codeSet: CodeSet, word: Bool): Bool {
-        CategoryTest test = CategoryTest.word(false);
-        for (code in 0..65536) {
-            Bool isWord = test.takes(code) || code == 8204 || code == 8205;
-            if (isWord == word && codeSet.holds(code)) {
+        List<Int> ranges = codeSet.ranges;
+        var small = !codeSet.negated && codeSet.categories.length == 0;
+        List<Int> tried = [];
+        var i = 0;
+        while (i < ranges.length) {
+            if (ranges[i + 1] - ranges[i] < 128) {
+                for (code in ranges[i]..(ranges[i + 1] + 1)) {
+                    tried.add(code);
+                }
+            } else {
+                tried.add(ranges[i]);
+                small = false;
+            }
+            tried.add(ranges[i + 1] + 1);
+            i += 2;
+        }
+        if (MatchNodes.anyMeets(codeSet, word, tried)) {
+            return true;
+        }
+        return !small && MatchNodes.anyMeets(codeSet, word, PatternTables.categoryStarts());
+    }
+
+    static fun anyMeets(codeSet: CodeSet, word: Bool, codes: List<Int>): Bool {
+        for (code in codes) {
+            if (code < 65536 && PatternParser.isWordCode(code) == word && codeSet.holds(code)) {
                 return true;
             }
         }

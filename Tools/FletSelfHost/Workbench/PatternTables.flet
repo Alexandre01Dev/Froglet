@@ -14,6 +14,14 @@ export class PatternTables {
         return ["Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn"];
     }
 
+    /// The first code unit of each run of code units of one category.
+    static fun categoryStarts(): List<Int> {
+        if (PatternTables.runStarts.length == 0) {
+            PatternTables.decodeRuns();
+        }
+        return PatternTables.runStarts;
+    }
+
     /// char.GetUnicodeCategory of one UTF-16 code unit, as an index of categoryNames().
     static fun categoryOf(code: Int): Int {
         if (PatternTables.runStarts.length == 0) {

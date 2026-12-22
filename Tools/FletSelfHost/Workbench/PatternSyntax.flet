@@ -5,7 +5,7 @@
 // - The constructs NonBacktracking refuses are parsed (their own errors come first) and kept as nodes that name them.
 // - Only the reductions that decide what is refused, or what a match is, are made.
 import Workbench.PatternTables.{PatternTables};
-import Workbench.TextTools.{isWhiteSpace};
+import Workbench.TextTools.{isWhiteSpace, isNameCode};
 import Host.Chars.{codeUnitsOf};
 
 /// One category test of a set: \d, \w, \s, \p{..} and their negations.
@@ -476,8 +476,14 @@ export class PatternParser {
         return if (index < this.codes.length) this.codes[index] else -1;
     }
 
+    /// RegexCharClass.IsBoundaryWordChar.
     static fun isWordCode(code: Int): Bool {
-        return code >= 0 && (CategoryTest.word(false).takes(code) || code == 8204 || code == 8205);
+        if (code < 128) {
+            return code >= 0 && isNameCode(code);
+        }
+        // The categories of \w: letters, Mn, Nd and Pc (PatternTables.categoryNames).
+        Int category = PatternTables.categoryOf(code);
+        return category < 6 || category == 8 || category == 11 || code == 8204 || code == 8205;
     }
 
     static fun isDecimal(code: Int): Bool {

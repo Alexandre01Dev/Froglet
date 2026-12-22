@@ -161,7 +161,8 @@ fun runCases(file: String, root: String, only: String, report: Report) {
     Map<String, String> sections = {};
     List<String> lines = [];
     List<String> all = splitAt(file, 10);
-    all.add("%%% case ");
+    // The file's last line break ends a line, it does not start one.
+    all[all.length - 1] = "%%% case ";
     for (line in all) {
         if (!line.startsWith("%%% ")) {
             lines.add(line);

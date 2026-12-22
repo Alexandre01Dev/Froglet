@@ -26,8 +26,12 @@ project workbench_test {
 }
 PAD
 cd "$work/src"
-WORKBENCH_CASES="$here/workbench" WORKBENCH_ROOT="$root" $frog --entry main main.flet 2> "$work/errors.txt" || {
+# `frog run --entry` prints what main answers and ends with 0: the last line of the report says whether a case failed.
+WORKBENCH_CASES="$here/workbench" WORKBENCH_ROOT="$root" $frog --entry main main.flet > "$work/report.txt" 2> "$work/errors.txt" || {
     code=$?
+    cat "$work/report.txt"
     grep -A5 '^error' "$work/errors.txt" | head -60
     exit $code
 }
+grep -v '^[0-9]*$' "$work/report.txt"
+grep -q '^[1-9][0-9]* passed, 0 failed$' "$work/report.txt"
