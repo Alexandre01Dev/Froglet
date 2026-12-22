@@ -110,7 +110,7 @@ run plainnew "$c/lock" audit
 check "a new extern, plain: marked" has plainnew "[new since audit.lock]"
 check "a new extern, plain (no --strict): exit 0" exits plainnew 0
 # An item gone: reported, not a failure.
-sed -i '/native m/d' "$c/lock/project.pad"
+sed '/native m/d' "$c/lock/project.pad" > "$c/without" && mv "$c/without" "$c/lock/project.pad"
 run gone "$c/lock" audit --strict --format agent
 check "an item gone: listed" has gone "audit.lock gone native project.pad native m"
 check "an item gone: counted" has gone "1 gone"
@@ -198,6 +198,20 @@ check "lines: not the library's extern" lacks lines "abs(x: Int)"
 check "lines: not a hidden folder's extern" lacks lines "labs(x: Int)"
 check "lines: not a build output's extern" lacks lines "llabs(x: Int)"
 
+# ── files of other languages, named by a plain import, by their path or by their language ──
+mkdir -p "$c/foreign/deep"
+printf 'project foreign {\n    include std\n}\n' > "$c/foreign/project.pad"
+printf 'int a(void);\n' > "$c/foreign/one.h"
+printf 'pub fn b() {}\n' > "$c/foreign/deep/two.rs"
+printf 'export fun c(): Int { return 1; }\n' > "$c/foreign/three.flet"
+printf 'import one.{a}\ninclude deep.two as two;\ninclude "deep/two.rs" as again;\nimport c "one.h" as raw\nimport three.{c}\n' > "$c/foreign/main.flet"
+run foreign "$c/foreign" audit --format agent
+check "foreign: a C file by an import" has foreign "foreign main.flet:1 import one.{a} (C: one.h)"
+check "foreign: a Rust file by an include" has foreign "foreign main.flet:2 include deep.two as two (Rust: two.rs)"
+check "foreign: a Rust file by its path" has foreign 'foreign main.flet:3 include "deep/two.rs" as again (Rust: two.rs)'
+check "foreign: by its language" has foreign 'foreign main.flet:4 import c "one.h" as raw'
+check "foreign: not a Froglet module" lacks foreign "main.flet:5"
+
 # ── the block format ──
 mkdir -p "$c/block"
 cat > "$c/block/project.pad" <<'X'
@@ -222,6 +236,8 @@ project block {
         work { version = "^1.0", registry = work }
     }
     forbid net, process
+    native zlib { source = "vendor", files = ["z.c"] }
+    native helper { cargo = "helper" }
     sandbox { env = ["NO_COLOR"] }
 }
 X
@@ -230,6 +246,8 @@ run block "$c/block" audit --format agent
 check "block: no item from a comment" lacks block "not this"
 check "block: native m" has block "native project.pad:4 native m"
 check "block: native kernel32" has block "native project.pad:4 native kernel32"
+check "block: native zlib, built from sources" has block 'native project.pad:22 native zlib source "vendor"'
+check "block: native helper, built by cargo" has block 'native project.pad:23 native helper cargo "helper"'
 check "block: native lib's platform" has block 'native project.pad:6 native lib linux-x64 "native/libx.so"'
 check "block: capability net, both endpoints" has block 'capability project.pad:8 capability net "https://api.example.org" "localhost:8080"'
 check "block: syntax pool" has block "checks project.pad:9 syntax pool"

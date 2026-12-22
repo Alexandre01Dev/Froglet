@@ -1,27 +1,35 @@
-// The steps of a program's C files: the shim of each, which includes it, then the project's .c files that go with them.
+// The steps of a program's C files: the shim of each, which includes it, then the project's .c and C++ files that go with them.
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.ForeignTools.{foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
-import Foreign.ForeignFiles.{CInputs, cInputsOf, cSourcesOf};
+import Foreign.ForeignFiles.{CInputs, cInputsOf, cSourcesOf, isCppFile};
 import Foreign.ForeignModel.{foreignC};
 import Host.FileSystem.{combine};
 
+/// The library of C++, which its files are also compiled with: some compilers find its headers by it.
+fun cppLibrary(machine: CPlatform): String {
+    return if (machine.system == "macos") "-lc++" else "-lstdc++";
+}
+
 /// The step that compiles `text`, which includes `source`. `extra`: more options.
-fun cStep(source: String, text: String, name: String, extra: String, natives: List<String>, linked: Bool, clang: String, folder: String, machine: CPlatform): ForeignStep {
-    String path = combine(folder, name + ".c");
+fun cStep(source: String, text: String, name: String, extra: String, natives: List<String>, linked: Bool, isCpp: Bool, clang: String, folder: String, machine: CPlatform): ForeignStep {
+    String path = combine(folder, name + (if (isCpp) ".cpp" else ".c"));
     String object = combine(folder, name + ".o");
     CInputs inputs = cInputsOf(source, machine, natives);
-    String options = extra;
+    String options = if (isCpp) "${extra} -std=c++17 ${cppLibrary(machine)} -Wno-unused-command-line-argument" else extra;
     for (headers in inputs.folders) {
         // Last, so that no header of the C library is taken from there.
         options += " -idirafter ${quotedPath(headers)}";
     }
-    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2 -UNDEBUG -Wno-ignored-attributes${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
     step.inputs = inputs.files;
     if (linked) {
         step.links = inputs.libraries;
+    }
+    if (isCpp) {
+        step.links.add(cppLibrary(machine));
     }
     return step;
 }
@@ -44,7 +52,10 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
         for (packages in machine.packages) {
             installed = installed || shim.path.startsWith(packages + "/");
         }
-        steps.add(cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)}", shim.needs, !installed, clang, folder, machine));
+        steps.add(cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)}", shim.needs, !installed, false, clang, folder, machine));
+        if (shim.beside != "") {
+            steps.add(cStep(shim.path, shim.beside, shim.name + "_guard", " -I${quotedPath(runtime)}", shim.needs, true, true, clang, folder, machine));
+        }
         if (installed) {
             continue;
         }
@@ -52,7 +63,12 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
             if (!compiled.contains(source)) {
                 compiled.add(source);
                 // Compiled through a file of one line, so that a change of what it includes is seen as one of a shim is.
-                steps.add(cStep(source, "#include \"${source.replace("\\", "/")}\"\n", "c_${textTag(source)}", "", shim.needs, true, clang, folder, machine));
+                String includes = "#include \"${source.replace("\\", "/")}\"\n";
+                if (isCppFile(source)) {
+                    // The header first, as C: its functions are C's even when it forgets to say it.
+                    includes = "extern \"C\" {\n#include \"${shim.path.replace("\\", "/")}\"\n}\n${includes}";
+                }
+                steps.add(cStep(source, includes, "c_${textTag(source)}", "", shim.needs, true, isCppFile(source), clang, folder, machine));
             }
         }
     }

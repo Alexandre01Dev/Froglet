@@ -1,7 +1,7 @@
 // The Froglet module that stands for a file of another language: ordinary source, which the compiler checks as any other and
 // the language server reads as any other. Each of its functions is an `extern "foreign"` whose name after `as` is a function
 // of the shim. `places` says where each name of it is written in the foreign file.
-import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage};
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage, isPlainName};
 import Host.FileSystem.{getFileName};
 import Diagnostics.FixTable.{splitOn};
 
@@ -96,7 +96,23 @@ class ForeignTextWriter {
         this.put(" as \"${function.glue}\"\n");
     }
 
+    /// Leaves out what a file that is being typed names in another way than Froglet can.
+    fun keepNamed() {
+        this.module.constants = this.module.constants.filter(fun(each: ForeignConstant): Bool => isPlainName(each.name));
+        this.module.functions = this.module.functions.filter(fun(each: ForeignFunction): Bool => isPlainName(each.name));
+        this.module.records = this.module.records.filter(fun(each: ForeignRecord): Bool => isPlainName(each.name) && each.fields.all(fun(field: ForeignField): Bool => isPlainName(field.name)));
+        this.module.enums = this.module.enums.filter(fun(each: ForeignEnum): Bool => isPlainName(each.name) && each.variants.all(fun(variant: ForeignVariant): Bool => isPlainName(variant.name)));
+        this.module.classes = this.module.classes.filter(fun(each: ForeignClass): Bool => isPlainName(each.name));
+        for (each in this.module.classes) {
+            each.methods = each.methods.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.statics = each.statics.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.readers = each.readers.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.writers = each.writers.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+        }
+    }
+
     fun writeText(): ForeignText {
+        this.keepNamed();
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
         for (constant in this.module.constants) {

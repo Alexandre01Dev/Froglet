@@ -13,14 +13,14 @@ my-game/
 ```
 
 ```froglet
-import physics.{step, Vec2, World}      // or: include physics;   or: include physics as p;
+import physics.{step, Vec2, World}      // or: include physics as p;   or: include "physics.h" as p;
 
 Vec2 at = step(Vec2(x: 0.0, y: 10.0), Vec2(x: 1.0, y: 0.0), 0.5);
 ```
 
 That is all: no declaration, no line in `project.pad`, no header in the file. A module name finds `physics.flet`, else
-`physics.dew`, else the file of another language with that name. This is the rule `.dew` files already follow, so there is no
-new syntax.
+`physics.dew`, else the file of another language with that name. This is the rule `.dew` files already follow, and naming the
+file by its path is what `include "counter.html" as page;` already does: there is no new syntax.
 
 What is not a file beside the program is named in its own language's words, by the form that exists for Python and Java:
 
@@ -85,7 +85,13 @@ come last in the list, with their reason.
 - Values are copied: nobody shares or frees anything.
 - An object of the other side is held by an instance of a Froglet class. It is let go when the last use of that instance is
   gone, at that moment, since Froglet counts references; `dispose()` does it sooner. Using it afterwards is `FLET3107`, never a
-  dangling pointer. A Rust object keeps Rust's rule when the program runs: changed by one call, it cannot be read inside it.
+  dangling pointer, and nothing lets it go inside a call that uses it. A Rust object keeps Rust's rule when the program runs: changed
+  by one call, it cannot be read inside it.
+- **C is the exception**: frog lets go of nothing on its own. C does not say who keeps a pointer, and common libraries keep or take the
+  ones they are given (cJSON's `AddItemToObject`, SDL's renderer and its window, libcurl's lists): a guess that is wrong frees memory in use. The
+  program says it, with `using`, `dispose()` or the library's own function; or the header does, with
+  `__attribute__((malloc(world_free, 1)))`. A leak is what C programmers expect, a crash is not.
+- A text that C returns is copied, and freed only when the header or the body of the function shows that it is the caller's.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
@@ -120,6 +126,11 @@ Two ways to read C were measured. Clang's JSON tree weighs 54 times the text, ha
 it) and starts a process. Our own reader needs none of that; the risk, reading a type wrongly, is closed by the assertions:
 without them 11 planted misreadings out of 18 passed in silence.
 
+The way to name the file was compared too. Kotlin finds the `.java` files of its project and imports their classes; D's `import
+hello;` finds `hello.c`; Carbon writes `import Cpp library "circle.h";`; Bun, Go, Nim and V have the developer declare each function again, in a
+call, a comment or a pragma. The first two are the shortest because an import says what it wants, not how it is made: that is the
+form chosen here, with the file's own name as the other way.
+
 ## 7. For the author to decide
 
 1. **Consent.** Today `interop python` is needed in `project.pad` and at the top of each file. Proposed: a file *of the project*
@@ -133,7 +144,8 @@ without them 11 planted misreadings out of 18 passed in silence.
 
 ## 8. Limits
 
-- C: `...`, unions and macros with parameters are left out. C++ goes through a C header, as today.
+- C: `...`, unions and macros with parameters are left out. C++ goes through a C header; the `.cpp` beside it is compiled, and its
+  exceptions are Froglet's errors.
 - Rust: generic, `async` and `unsafe` functions are left out, and so is what a macro writes. One file is a module of the shim's
   crate: `crate::` paths need a Cargo project.
 - One Python, one JVM and one .NET per process. Python runs one thread at a time.

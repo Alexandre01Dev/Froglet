@@ -9,6 +9,7 @@
 //   an enum                             an enum, with its parts
 //   Fn, FnMut, Box<dyn Fn>              a function of the program
 //   a panic                             an Error whose code is "Panic"
+import Foreign.CReader.{realLiteral, frogletText, insideQuotes};
 import Foreign.RustReader.{RustFile, RustFunction, RustParameter, RustStruct, RustField, RustEnum, RustVariant, RustConstant, RustType, RustKind, RustToken, RustTokenKind, RustUnread};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust};
 import Foreign.CPlan.{staysAfter};
@@ -194,7 +195,7 @@ class RustPlanner {
         if (type.name == "Cow" || type.name == "Box") {
             return if (type.parts.length == 1) this.typeOf(type.parts[0]) else null;
         }
-        if (["Vec", "VecDeque", "HashSet", "BTreeSet", "Option"].contains(type.name) && type.parts.length == 1) {
+        if (["Vec", "VecDeque", "HashSet", "BTreeSet", "Option", "Iterator"].contains(type.name) && type.parts.length == 1) {
             ForeignType? element = this.typeOf(type.parts[0]);
             if (element == null || element.kind == ForeignKind.Void) {
                 return null;
@@ -228,6 +229,9 @@ class RustPlanner {
             if (other != null && other.isPublic && !other.isGeneric && this.isRecord(other)) {
                 return ForeignType(ForeignKind.Record, this.typeName(type.name), type.written);
             }
+        }
+        if ((type.name == "PathBuf" || type.name == "Path") && this.structNamed(type.name) == null) {
+            return ForeignType(ForeignKind.Text, "", type.name);
         }
         return null;
     }
@@ -276,7 +280,13 @@ class RustPlanner {
         }
         String literal = "";
         String kind = "";
-        if (type != null && value.length == at + 1) {
+        if (type != null && type.kind == ForeignKind.Int && value.length > 1) {
+            Int? computed = RustSum(value, this.module.constants).whole();
+            if (computed != null) {
+                kind = "Int";
+                literal = str(computed);
+            }
+        } else if (type != null && value.length == at + 1) {
             RustToken token = value[at];
             if (type.kind == ForeignKind.Int && token.kind == RustTokenKind.Number) {
                 Int? number = rustInteger(token.text);
@@ -286,11 +296,12 @@ class RustPlanner {
                 }
             } else if (type.kind == ForeignKind.Float && token.kind == RustTokenKind.Number) {
                 String plain = token.text.replace("_", "").replace("f64", "").replace("f32", "");
+                String? real = realLiteral(if (plain.contains(".") || plain.toLower().contains("e")) plain else plain + ".0");
                 kind = "Float";
-                literal = sign + (if (plain.endsWith(".")) plain + "0" else if (plain.contains(".") || plain.toLower().contains("e")) plain else plain + ".0");
-            } else if (type.kind == ForeignKind.Text && token.kind == RustTokenKind.Text && token.text.startsWith("\"") && !token.text.contains("\\") && !token.text.contains("\n")) {
+                literal = if (real == null) "" else sign + real;
+            } else if (type.kind == ForeignKind.Text && token.kind == RustTokenKind.Text && token.text.startsWith("\"") && !token.text.contains("\n")) {
                 kind = "String";
-                literal = token.text.replace("\$", "\\\$");
+                literal = frogletText(insideQuotes(token.text)) ?? "";
             } else if (type.kind == ForeignKind.Bool) {
                 kind = "Bool";
                 literal = token.text;
@@ -453,6 +464,19 @@ class RustPlanner {
                 held.statics.add(made);
             }
         }
+        String shows = if (this.file.traits.contains("Display ${struct_.name}")) "{}" else if (struct_.derives.contains("Debug") || this.file.traits.contains("Debug ${struct_.name}")) "{:?}" else "";
+        if (shows != "" && !taken.contains("toString")) {
+            // What `print` and "${...}" write.
+            ForeignFunction shown = ForeignFunction("toString", "fmt", ForeignType(ForeignKind.Text, "", "String"), struct_.place);
+            shown.glue = "${this.prefix}_${struct_.name}_shown";
+            this.openShim(shown.glue, "fmt");
+            this.out.add("        let held = flet::shared::<${this.home}::${struct_.name}>(here, unsafe { &*args }, classes()[${this.classNumber(name)}])?;");
+            this.out.add("        Ok(format!(\"${shows}\", &*held).give(here))");
+            this.out.add("    });");
+            this.out.add("}");
+            taken.add("toString");
+            held.methods.add(shown);
+        }
         // Its pub fields that cross are read, and written, by functions of the class.
         for (field in struct_.fields) {
             ForeignType? type = if (field.isPublic && !struct_.isTuple && !taken.contains(field.name)) this.typeOf(field.type) else null;
@@ -613,6 +637,27 @@ class RustPlanner {
             return null;
         }
         RustGiven given = RustGiven(copied);
+        RustType many = if (type.kind == RustKind.Reference) type.parts[0] else type;
+        if (many.parts.length == 1 && (many.kind == RustKind.Slice || many.name == "Vec" || many.name == "Iterator") && many.parts[0].kind == RustKind.Reference) {
+            // &[&str], Vec<&T>: the values, then what refers to them.
+            RustType target = many.parts[0].parts[0];
+            Bool isText = target.name == "str";
+            if (many.parts[0].isMutable || target.kind != RustKind.Path || holdsReference(target)) {
+                return null;
+            }
+            given.before.add("let ${local}: Vec<${if (isText) "String" else this.path(target, owner)}> = flet::Take::take(here, ${from})?;");
+            given.before.add("let ${local}: Vec<&${if (isText) "str" else this.path(target, owner)}> = ${local}.iter()${if (isText) ".map(|each| each.as_str())" else ""}.collect();");
+            given.value = if (many.name == "Iterator") "${local}.into_iter()" else if (many.kind == RustKind.Slice) "&${local}[..]" else if (type.kind == RustKind.Reference) "&${local}" else local;
+            return given;
+        }
+        if (type.name == "Iterator") {
+            if (holdsReference(type)) {
+                return null;
+            }
+            given.before.add("let ${local}: Vec<${this.path(type.parts[0], owner)}> = flet::Take::take(here, ${from})?;");
+            given.value = "${local}.into_iter()";
+            return given;
+        }
         if (type.kind == RustKind.Reference) {
             RustType target = type.parts[0];
             String owned = if (target.name == "str") "String" else if (target.kind == RustKind.Slice) "Vec<${this.path(target.parts[0], owner)}>" else this.path(target, owner);
@@ -701,9 +746,11 @@ class RustPlanner {
             "HashSet" => "std::collections::HashSet",
             "BTreeSet" => "std::collections::BTreeSet",
             "VecDeque" => "std::collections::VecDeque",
+            "PathBuf" => "std::path::PathBuf",
+            "Path" => "std::path::PathBuf",
             _ => ""
         };
-        String name = if (known != "") known else if (this.structNamed(type.name) != null || this.enums.containsKey(type.name) || this.file.aliases.containsKey(type.name))
+        String name = if (known != "" && this.structNamed(type.name) == null) known else if (this.structNamed(type.name) != null || this.enums.containsKey(type.name) || this.file.aliases.containsKey(type.name))
             "${this.home}::${type.name}" else type.name;
         return if (given.length == 0) name else "${name}<${given.join(", ")}>";
     }
@@ -749,6 +796,9 @@ class RustPlanner {
             return "";
         }
         made.result = copied;
+        if (type.name == "Iterator" || (type.name == "Box" && type.parts.length == 1 && type.parts[0].name == "Iterator")) {
+            return "answer.collect::<Vec<_>>().give(here)";
+        }
         return "answer.give(here)";
     }
 
@@ -770,7 +820,9 @@ class RustPlanner {
             bad = ForeignType(ForeignKind.Object, "Error");
             String name = if (error == null) "Error" else errorName(error);
             Bool plain = error != null && this.structNamed(error.name) != null && !this.file.traits.contains("Display ${error.name}");
-            fails = "flet::give_error(here, \"${name}\", &${if (plain) "format!(\"{error:?}\")" else "error.to_string()"})";
+            // What went wrong with a file: NotFound, PermissionDenied...
+            Bool ofFiles = type.written.contains("io::Result<") || (error != null && error.written.endsWith("io::Error"));
+            fails = "flet::give_error(here, ${if (ofFiles) "&format!(\"{:?}\", error.kind())" else "\"${name}\""}, &${if (plain) "format!(\"{error:?}\")" else "error.to_string()"})";
         }
         made.result = foreignPair(ForeignKind.Result, good, bad, type.written);
         String table = "enums()[${this.enumNumber("Result")}]";
@@ -801,6 +853,141 @@ class RustPlanner {
         made.result = ForeignType(ForeignKind.Record, name, type.written);
         return "flet::give_record(here, records()[${this.recordNumber(name)}], &mut [${gives.join(", ")}])";
     }
+}
+
+/// A constant expression of whole numbers, `60 * 60`, `1 << LEVELS`, computed as rustc does; null for one that holds something else,
+/// which a function of the shim then gives.
+class RustSum {
+    var tokens: List<RustToken>;
+    var known: List<ForeignConstant>;
+    var at: Int = 0;
+
+    init(tokens: List<RustToken>, known: List<ForeignConstant>) {
+        this.tokens = tokens;
+        this.known = known;
+    }
+
+    fun whole(): Int? {
+        try {
+            Int? value = this.level(0);
+            return if (this.at < this.tokens.length) null else value;
+        } catch (e: Error) {
+            // Too large, or divided by zero.
+            return null;
+        }
+    }
+
+    fun word(): String {
+        return if (this.at < this.tokens.length) this.tokens[this.at].text else "";
+    }
+
+    /// The operator here, `<<` and `>>` being two words, or "".
+    fun operator(): String {
+        String word = this.word();
+        Bool doubled = (word == "<" || word == ">") && this.at + 1 < this.tokens.length && this.tokens[this.at + 1].text == word;
+        return if (doubled) word + word else word;
+    }
+
+    /// The operators of `depth` and those that bind tighter: | ^ & shifts sums products.
+    fun level(depth: Int): Int? {
+        List<List<String>> operators = [["|"], ["^"], ["&"], ["<<", ">>"], ["+", "-"], ["*", "/", "%"]];
+        if (depth == operators.length) {
+            return this.term();
+        }
+        Int? first = this.level(depth + 1);
+        if (first == null) {
+            return null;
+        }
+        Int value = first;
+        while (operators[depth].contains(this.operator())) {
+            String operator = this.operator();
+            this.at += if (operator == this.word()) 1 else 2;
+            Int? next = this.level(depth + 1);
+            // The operators of bits are left to rustc.
+            if (next == null || depth < 3 || (depth == 3 && (value < 0 || next < 0 || next > 62))) {
+                return null;
+            }
+            Int by = if (depth == 3) powerOfTwo(next) else next;
+            value = match (operator) {
+                "+" => value + by,
+                "-" => value - by,
+                "%" => value % by,
+                "/" => value / by,
+                ">>" => value / by,
+                _ => value * by
+            };
+        }
+        return value;
+    }
+
+    fun term(): Int? {
+        String word = this.word();
+        this.at += 1;
+        if (word == "-") {
+            Int? value = this.term();
+            return if (value == null) null else -value;
+        }
+        var value = null as Int?;
+        if (word == "(") {
+            value = this.level(0);
+            if (this.word() != ")") {
+                return null;
+            }
+            this.at += 1;
+        } else if (this.word() == "::" && this.at + 1 < this.tokens.length) {
+            String name = this.tokens[this.at + 1].text;
+            this.at += 2;
+            value = if (name == "MAX") match (word) {
+                "u8" => 255,
+                "i8" => 127,
+                "u16" => 65535,
+                "i16" => 32767,
+                "u32" => 4294967295,
+                "i32" => 2147483647,
+                "i64" => 9223372036854775807,
+                "isize" => 9223372036854775807,
+                _ => null
+            } else null;
+        } else {
+            value = rustInteger(word);
+            for (constant in this.known) {
+                if (constant.name == word && constant.type == "Int") {
+                    value = wholeOf(constant.literal);
+                }
+            }
+        }
+        if (this.word() == "as") {
+            // To a wider type, or to one that holds it: another changes the value.
+            Int limit = match (this.tokens[min(this.at + 1, this.tokens.length - 1)].text) {
+                "u8" => 255,
+                "i8" => 127,
+                "u16" => 65535,
+                "i16" => 32767,
+                "u32" => 4294967295,
+                "i32" => 2147483647,
+                _ => 9223372036854775807
+            };
+            this.at += 2;
+            if (value == null || value < 0 || value > limit) {
+                return null;
+            }
+        }
+        return value;
+    }
+}
+
+fun powerOfTwo(count: Int): Int {
+    var value = 1;
+    for (k in 0..count) {
+        value = value * 2;
+    }
+    return value;
+}
+
+fun wholeOf(literal: String): Int? {
+    Bool isNegative = literal.startsWith("-");
+    Int? value = rustInteger(if (isNegative) literal.substring(1) else literal);
+    return if (value == null) null else if (isNegative) -value else value;
 }
 
 fun brackets(variant: RustVariant, parts: List<String>): String {

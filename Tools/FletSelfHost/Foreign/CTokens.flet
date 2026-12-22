@@ -59,6 +59,11 @@ export class CTokens {
     var macroNames: List<String> = [];
     /// The headers the project's files ask for that no folder has, each at its `#include`.
     var missing: List<CToken> = [];
+    /// What stops the C compiler, or this reader: the `#error` lines that are read, and an `#include` of a C++ header.
+    var errors: List<CToken> = [];
+    var cpp: List<CToken> = [];
+    /// For each file, the number of the one that included it, or -1.
+    var includedBy: List<Int> = [];
 
     init() {
     }
@@ -292,7 +297,11 @@ export class CTokenReader {
             }
             this.at += 1;
             if (c == 92) {
-                this.at += 1;
+                if (this.codeAt(this.at) == 10) {
+                    this.line += 1;
+                }
+                // The file may end here: it is being typed.
+                this.at = if (this.at < this.codes.length) this.at + 1 else this.at;
             } else if (c == quote) {
                 return;
             }

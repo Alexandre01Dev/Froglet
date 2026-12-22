@@ -34,7 +34,7 @@ frog audit
 frog audit: /tmp/audit-demo
 What this project trusts without checking. Review these first: the compiler checks the rest.
 
-Foreign code, called without Froglet's checks (extern, Java, Python, interface files): 1
+Foreign code, called without Froglet's checks (extern, files of other languages, interface files): 1
   geometry.flet:3  extern "m" fun cbrt(x: Float): Float
 
 Native libraries project.pad lets the code load: 1
@@ -128,7 +128,7 @@ exit 1
 
 | Section | Items |
 |---|---|
-| `foreign` | `extern` functions, handles and constants (one line each, a block's library named), `import java` / `import python`, `interop` lines, `.fleti` interface files |
+| `foreign` | `extern` functions, handles and constants (one line each, a block's library named), `import java`, `import python`, `import c`, an import or an include that finds a C, Rust, Python, Java or C# file, `interop` lines, `.fleti` interface files |
 | `native` | `native` libraries and `native lib` files of `project.pad` |
 | `capability` | `capability` / `capabilities` lines (their words as written), `interop` in `project.pad` |
 | `reaches` | `include` / `import` of a host module that has a capability (`std.fs`, `std.process`...), in the code or in `project.pad` |

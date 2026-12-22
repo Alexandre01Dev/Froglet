@@ -19,7 +19,7 @@
 // depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
 // of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
 // not known. The bases 1 to 9 are the runtime's kinds.
-import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Bytecode.Module.{ShimDef, Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
@@ -257,10 +257,23 @@ export class Kinds {
             this.newCell(NULL());
         }
         this.makeFields();
+        // The shims of other languages make records, enums and instances that no instruction of the program shows.
+        List<Bool> recordsMade = madeByShims(module, module.records.length, fun(shim: ShimDef): List<Int> => shim.records);
+        List<Bool> enumsMade = madeByShims(module, module.enums.length, fun(shim: ShimDef): List<Int> => shim.enums);
+        List<Bool> classesMade = madeByShims(module, module.classes.length, fun(shim: ShimDef): List<Int> => shim.classes);
+        for (k in 0..classesMade.length) {
+            for (index in 0..module.classes[k].fields.length) {
+                Int cell = this.fieldCell(k, index);
+                if (classesMade[k] && cell >= 0) {
+                    this.pollute(cell);
+                }
+            }
+        }
         for (record in module.records) {
+            Int fact = if (recordsMade[this.recordCells.length]) ANY() else 0;
             this.recordCells.add(this.cellFact.length);
             for (field in record.fields) {
-                this.newCell(0);
+                this.newCell(fact);
             }
         }
         for (definition in module.enums) {
@@ -273,7 +286,7 @@ export class Kinds {
             this.enumCells.add(this.cellFact.length);
             this.enumWidth.add(width);
             // The runtime makes Results of its own (futures).
-            Bool runtimeMade = afterDot(displayName(definition.name)) == "Result";
+            Bool runtimeMade = afterDot(displayName(definition.name)) == "Result" || enumsMade[this.enumCells.length - 1];
             for (k in 0..width) {
                 this.newCell(if (runtimeMade) ANY() else 0);
             }
@@ -3114,6 +3127,22 @@ export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
         facts.shapes.add(shape);
     }
     return facts;
+}
+
+/// Which of `count` definitions a shim makes: those whose places `placesOf` lists.
+fun madeByShims(module: Module, count: Int, placesOf: fun(ShimDef): List<Int>): List<Bool> {
+    List<Bool> made = [];
+    for (k in 0..count) {
+        made.add(false);
+    }
+    for (shim in module.shims) {
+        for (place in placesOf(shim)) {
+            if (place >= 0 && place < count) {
+                made[place] = true;
+            }
+        }
+    }
+    return made;
 }
 
 /// Whether function `f`, whose code ends at `end`, never gives anything but the value of its first parameter, which stays

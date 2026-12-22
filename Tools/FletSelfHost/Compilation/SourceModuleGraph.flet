@@ -35,9 +35,10 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
+import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
@@ -1086,6 +1087,7 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
+    var foreignSymbols: Set<String>;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1124,6 +1126,7 @@ export class SourceModuleGraphBuilder {
         this.dewFailed = Set<String>();
         this.foreignFailed = Set<String>();
         this.ambiguousFiles = Set<String>();
+        this.foreignSymbols = Set<String>();
         this.htmlFailed = Set<String>();
         this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
@@ -1452,10 +1455,10 @@ export class SourceModuleGraphBuilder {
                 }
             }
             if (path == null && language.name == foreignC && !isPathRooted(written)) {
-                CPlatform machine = this.foreignPlatform();
+                CPlatform machine = this.foreignPlatform(package);
                 path = foreignHeader(written, machine);
                 if (path != null) {
-                    library = foreignLibraryOf(written, path as String, this.nativeNames(package));
+                    library = foreignLibraryOf(written, path as String, machine.natives);
                 }
             }
             if (path == null) {
@@ -1464,7 +1467,7 @@ export class SourceModuleGraphBuilder {
             }
         }
         SourceModule? target = if (path == null) this.loadForeignName(module, language, written, place, package)
-            else this.loadForeignPath(path as String, module, place, alias, package, library);
+            else this.loadForeignPath(path as String, module, place, written, package, library);
         if (target != null) {
             this.addModuleExports(module, foreign.span(), alias, target, importedNames);
         }
@@ -1835,7 +1838,7 @@ export class SourceModuleGraphBuilder {
         if (owner == null) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
-        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension) {
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension || this.isForeignFile(fullPath)) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
@@ -1868,6 +1871,13 @@ export class SourceModuleGraphBuilder {
             }
             if (this.host.mossProvider) {
                 claimed.add(".moss");
+            }
+            if (this.host.foreignProvider) {
+                for (language in foreignLanguages()) {
+                    for (extension in language.extensions) {
+                        claimed.add(extension);
+                    }
+                }
             }
             String handledHere = if (extension.length == 0) relativePath else extension;
             this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
@@ -3540,7 +3550,7 @@ export class SourceModuleGraphBuilder {
     }
 
     /// The machine the program is for, as the C headers it reads ask.
-    fun foreignPlatform(): CPlatform {
+    fun foreignPlatform(package: FletInstalledPackage?): CPlatform {
         DefaultPlatformSelection? platforms = this.platforms;
         String system = if (platforms == null) this.host.platform else platforms.platform;
         String processor = if (this.host.processor != "") this.host.processor else if (system == "macos") "aarch64" else "x86_64";
@@ -3549,6 +3559,7 @@ export class SourceModuleGraphBuilder {
             machine.includes.add(folder);
         }
         machine.packages = this.host.foreignPackages;
+        machine.natives = this.nativeNames(package);
         return machine;
     }
 
@@ -3564,16 +3575,24 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
-        if (loaded != null && language.name == foreignC) {
-            loaded.needs = this.nativeNames(package);
-        }
+        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, this.foreignSymbol(moduleName, language), this.foreignPlatform(package), library);
         if (loaded == null) {
             this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
             this.foreignFailed.add(key);
             return null;
         }
         return this.bindForeignUnit(loaded, key, "<" + getFileName(modulePath) + ">", importer, place, moduleName, package);
+    }
+
+    /// What the names of a foreign file's shim are made from: the module's name, with its language after it when another file
+    /// of the program has that name.
+    fun foreignSymbol(moduleName: String, language: ForeignLanguage): String {
+        String symbol = symbolText(moduleName);
+        while (this.foreignSymbols.contains(symbol)) {
+            symbol += "_" + language.name;
+        }
+        this.foreignSymbols.add(symbol);
+        return symbol;
     }
 
     /// The module of what `unit` offers, which the graph then visits as any other.
@@ -3646,6 +3665,11 @@ export class SourceModuleGraphBuilder {
                     break;
                 }
             }
+        }
+        RustPackage? package = if (found.length == 0) rustPackageIn(stem) else null;
+        if (package != null && fileExists(package.root)) {
+            // A folder with a Cargo.toml: its library.
+            found.add(package.root);
         }
         if (found.length > 1) {
             ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;
@@ -3947,6 +3971,11 @@ export class SourceModuleGraphBuilder {
             if (last.code != "FLET1302" || last.help != null) {
                 return;
             }
+            String? cpp = this.cppWithoutHeader(last.message);
+            if (cpp != null) {
+                last.help = "${getFileName(cpp)} is C++, which Froglet calls through a header in C: declare in ${getFileNameWithoutExtension(cpp)}.h, beside it, the functions you need. frog compiles both.";
+                return;
+            }
             Hint? hint = importHint(module.syntaxTree.text, span, stdModulesOf(this.host));
             if (hint != null) {
                 last.help = hint.help;
@@ -3955,6 +3984,22 @@ export class SourceModuleGraphBuilder {
             }
         } catch (error) {
         }
+    }
+
+    /// The C++ file that stands where `message` says a module is missing, or null.
+    fun cppWithoutHeader(message: String): String? {
+        Int start = message.indexOf("'");
+        Int end = message.indexOf(".flet'");
+        if (!this.host.foreignProvider || start < 0 || end < start) {
+            return null;
+        }
+        String stem = message.substring(start + 1, end - start - 1);
+        for (extension in [".cpp", ".cc", ".cxx", ".hpp"]) {
+            if (fileExists(stem + extension)) {
+                return stem + extension;
+            }
+        }
+        return null;
     }
 
     fun report(code: String, message: String, module: SourceModule, span: TextSpan) {

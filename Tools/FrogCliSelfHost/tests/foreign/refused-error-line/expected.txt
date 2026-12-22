@@ -1,0 +1,8 @@
+error FLET1393: The C compiler stops here: WIDTH must be 8 or 16. When the header is not yours, write one of your own that defines what it asks for, then includes it, and import that.
+  --> <dir>/wide.h:2:1
+  |
+2 | #error WIDTH must be 8 or 16.
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -31,7 +31,7 @@ import Cli.LibDescription.{describeLibrary};
 import Cli.LibHeader.{renderHeader};
 import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims, shimsOfText};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -281,7 +281,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
-    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(emitFullModule(mod, null, true)), cmds)) {
+    String ir = emitFullModule(mod, null, true);
+    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
         return false;
     }
     cmds.add("${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${quoted(bridgePath)} -o ${quoted(bridgeObj)}");
@@ -289,7 +290,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // The libraries of the machine that the module's files of other languages use: linked with the shared library, and by
     // whoever links the static one.
     List<String> machine = [];
-    if (!scheduleForeign(tc, cache, mod, workDir, pic, if (sources == null) null else textTag(sources as String), objects, machine, cmds)) {
+    if (!scheduleForeign(tc, cache, mod, shimsOfText(ir), workDir, pic, if (sources == null) null else textTag(sources as String), objects, machine, cmds)) {
         return false;
     }
     objects.add(libRtObj);
@@ -364,11 +365,11 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
 }
 
-/// The module's extern functions and its files of other languages: their objects added to `objects`, the libraries of the
-/// machine they need to `machine`.
-fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, workDir: String, pic: String, tag: String?, objects: List<String>, machine: List<String>, cmds: List<String>): Bool {
+/// The module's extern functions and its files of other languages, of which the code calls the functions `called`: their
+/// objects added to `objects`, the libraries of the machine they need to `machine`.
+fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, called: Set<String>, workDir: String, pic: String, tag: String?, objects: List<String>, machine: List<String>, cmds: List<String>): Bool {
     List<String> products = [];
-    if (!scheduleShims(tc, cache, mod.shims, workDir, tag, products, cmds, "${pic} -fvisibility=hidden")) {
+    if (!scheduleShims(tc, cache, mod.shims, called, workDir, tag, products, cmds, "${pic} -fvisibility=hidden")) {
         return false;
     }
     for (product in products) {

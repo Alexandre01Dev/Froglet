@@ -1,0 +1,67 @@
+// A Cargo package beside a program: its Cargo.toml, read for what frog needs to use its library.
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getDirectoryName, getFullPath};
+
+export class RustPackage {
+    var folder: String;
+    var name: String;
+    /// What Rust code calls its library, and the file that is its root.
+    var crate: String;
+    var root: String;
+
+    init(folder: String, name: String, crate: String, root: String) {
+        this.folder = folder;
+        this.name = name;
+        this.crate = crate;
+        this.root = root;
+    }
+}
+
+/// The package of `folder`, or null when it has no Cargo.toml, or one without a package.
+export fun rustPackageIn(folder: String): RustPackage? {
+    FileText? manifest = readAllText(combine(folder, "Cargo.toml"));
+    if (manifest == null) {
+        return null;
+    }
+    var table = "";
+    var name = "";
+    var crate = "";
+    var root = "src/lib.rs";
+    for (written in splitOn(manifest.text, "\n")) {
+        String line = written.trim();
+        Int equals = line.indexOf("=");
+        if (line.startsWith("[")) {
+            table = line;
+        } else if (equals > 0 && (table == "[package]" || table == "[lib]")) {
+            String key = line.substring(0, equals).trim();
+            String value = quotedIn(line.substring(equals + 1));
+            if (key == "name" && table == "[package]") {
+                name = value;
+            } else if (key == "name") {
+                crate = value;
+            } else if (key == "path" && table == "[lib]") {
+                root = value;
+            }
+        }
+    }
+    return if (name == "") null else RustPackage(folder, name, (if (crate == "") name else crate).replace("-", "_"), getFullPath(combine(folder, root)));
+}
+
+/// The package whose library starts at the file `path`, or null: a file alone is a module of the crate frog makes.
+export fun rustPackageOf(path: String): RustPackage? {
+    String folder = getDirectoryName(path) ?? "";
+    for (place in [folder, getDirectoryName(folder) ?? folder]) {
+        RustPackage? found = rustPackageIn(place);
+        if (found != null && found.root == getFullPath(path)) {
+            return found;
+        }
+    }
+    return null;
+}
+
+/// The text between the first quotes of `text`.
+fun quotedIn(text: String): String {
+    List<String> parts = splitOn(text.replace("'", "\""), "\"");
+    return if (parts.length > 1) parts[1] else "";
+}

@@ -29,6 +29,8 @@ typedef struct FletCall {
     const char *name;   /* of the foreign function, for a message */
     void *lent;         /* what is freed when the call ends */
     struct FletCall *outer;
+    void *uses[4];      /* the objects it was given, which it keeps until it ends */
+    int32_t used;
 } FletCall;
 
 FletCall *flet_begin(FletCall *call, void *module, void *status, const char *name);
@@ -110,11 +112,17 @@ void flet_give_error(FletCall *call, FletValue *to, const char *code, const char
 void flet_give_held(FletCall *call, FletValue *to, int32_t klass, void *address, void (*release)(void *address));
 /* What a constructor keeps in the instance it makes. */
 void flet_give_loose(FletCall *call, FletValue *to, void *address, void (*release)(void *address));
-/* The address; NULL for null. An instance that holds none fails (FLET3107). */
+/* The same for an object that only the program lets go, by dispose() or by a function of the library: the end of the last
+ * use does nothing. For a library that does not say who keeps what: letting go too early is worse than too late. */
+void flet_give_manual(FletCall *call, FletValue *to, int32_t klass, void *address, void (*release)(void *address));
+/* The address; NULL for null. An instance that holds none fails (FLET3107). Until the call ends, the object is not let go:
+ * neither by the end of its last use, nor by dispose(), which fails (FLET3109). */
 void *flet_to_held(FletCall *call, const FletValue *value, int32_t klass);
+/* The same, and the instance holds nothing any more: for a function that lets the object go, or keeps it. */
+void *flet_take_held(FletCall *call, const FletValue *value, int32_t klass);
 /* The address, or NULL when it holds none. */
 void *flet_peek_held(FletCall *call, const FletValue *value, int32_t klass);
-/* Makes an instance hold `address`: what it held is not released, as when C writes over a pointer. */
+/* Makes an instance hold `address`, as flet_give_manual: what it held is not released, as when C writes over a pointer. */
 void flet_hold(FletCall *call, const FletValue *value, void *address, void (*release)(void *address));
 void flet_dispose_held(FletCall *call, const FletValue *value);
 

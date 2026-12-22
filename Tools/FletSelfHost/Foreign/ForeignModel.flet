@@ -5,6 +5,7 @@
 // The other files of this folder read the languages, their extensions and their codes here, so that each is written once.
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
+import Host.Chars.{codeUnitsOf, isLetterOrDigit};
 
 /// The languages, by the word an import names them with.
 export const foreignC = "c";
@@ -336,9 +337,20 @@ export class ForeignModule {
     }
 }
 
-/// `name` as Froglet can declare it: a word Froglet keeps gets a trailing `_`, an empty name is `arg<n>`.
+/// Whether Froglet can declare `name`: letters, digits and `_`. A file that is being typed has others.
+export fun isPlainName(name: String): Bool {
+    List<Int> codes = codeUnitsOf(name);
+    for (code in codes) {
+        if (!isLetterOrDigit(code) && code != 95) {
+            return false;
+        }
+    }
+    return codes.length > 0 && !(codes[0] >= 48 && codes[0] <= 57);
+}
+
+/// `name` as Froglet can declare it: a word Froglet keeps gets a trailing `_`, what is no name is `arg<n>`.
 export fun frogletName(name: String, position: Int = 0): String {
-    if (name == "") {
+    if (!isPlainName(name)) {
         return "arg${position + 1}";
     }
     return if (SyntaxFacts.getKeywordKind(name) != SyntaxKind.IdentifierToken) name + "_" else name;
