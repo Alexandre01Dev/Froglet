@@ -359,6 +359,9 @@ export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
     return sources;
 }
 
+/// The most files of a folder that are looked into for what a header declares.
+const mostSources = 400;
+
 /// Whether `text` has one of `names` before a bracket.
 fun callsAny(text: String, names: List<String>): Bool {
     for (name in names) {
@@ -395,10 +398,15 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
     }
     List<String> names = listDir(folder) ?? found;
     names.sort();
+    var read = 0;
     for (entry in names) {
         String name = getFileName(entry);
         if (!name.toLower().endsWith(".c") && !isCppFile(name)) {
             continue;
+        }
+        read += 1;
+        if (read > mostSources) {
+            break;
         }
         String candidate = getFullPath(combine(folder, name));
         FileText? text = readAllText(candidate);

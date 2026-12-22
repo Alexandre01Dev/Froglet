@@ -9,7 +9,7 @@
 //   an enum                             an enum, with its parts
 //   Fn, FnMut, Box<dyn Fn>              a function of the program
 //   a panic                             an Error whose code is "Panic"
-import Foreign.CReader.{realLiteral, frogletText};
+import Foreign.CReader.{realLiteral, frogletText, insideQuotes};
 import Foreign.RustReader.{RustFile, RustFunction, RustParameter, RustStruct, RustField, RustEnum, RustVariant, RustConstant, RustType, RustKind, RustToken, RustTokenKind, RustUnread};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust};
 import Foreign.CPlan.{staysAfter};
@@ -301,7 +301,7 @@ class RustPlanner {
                 literal = if (real == null) "" else sign + real;
             } else if (type.kind == ForeignKind.Text && token.kind == RustTokenKind.Text && token.text.startsWith("\"") && !token.text.contains("\n")) {
                 kind = "String";
-                literal = frogletText(token.text.substring(1, token.text.length - 2)) ?? "";
+                literal = frogletText(insideQuotes(token.text)) ?? "";
             } else if (type.kind == ForeignKind.Bool) {
                 kind = "Bool";
                 literal = token.text;

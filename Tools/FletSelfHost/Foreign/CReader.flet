@@ -1467,7 +1467,7 @@ export class CReader {
                 texts = false;
                 break;
             }
-            parts.add(tokens[k].text.substring(1, tokens[k].text.length - 2));
+            parts.add(insideQuotes(tokens[k].text));
         }
         if (texts) {
             String? literal = frogletText(parts.join(""));
@@ -1750,7 +1750,7 @@ fun characterCode(literal: String): Int? {
     if (!literal.startsWith("'") || literal.length < 3) {
         return null;
     }
-    String inner = literal.substring(1, literal.length - 2);
+    String inner = insideQuotes(literal);
     if (inner.length == 1) {
         Int code = codeUnitsOf(inner)[0];
         return if (code < 128) code else null;
@@ -1828,6 +1828,11 @@ fun plainNumber(number: String, power: String): String? {
         }
     }
     return "${if (whole == "") "0" else whole}.${if (rest == "") "0" else rest}";
+}
+
+/// The inside of a literal, whose last quote a file that is being typed may not have.
+export fun insideQuotes(literal: String): String {
+    return if (literal.length < 2) "" else literal.substring(1, literal.length - 2);
 }
 
 /// The inside of C text literals as a Froglet literal; null when it holds an escape Froglet does not write.

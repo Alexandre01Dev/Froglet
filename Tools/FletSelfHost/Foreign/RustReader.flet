@@ -379,7 +379,8 @@ class RustTokens {
                     this.line += 1;
                     this.lineStart = this.at + 1;
                 }
-                this.at += 1;
+                // The file may end here: it is being typed.
+                this.at = if (this.at < this.codes.length) this.at + 1 else this.at;
             } else if (c == 10) {
                 this.line += 1;
                 this.lineStart = this.at;
@@ -892,6 +893,10 @@ class RustParser {
     fun readStruct(doc: String, isPublic: Bool, derives: List<String>) {
         this.skipOne();
         RustToken name = this.token();
+        if (name.kind != RustTokenKind.Name) {
+            // Its name is being typed.
+            return;
+        }
         this.skipOne();
         RustStruct made = RustStruct(name.text, this.place(name));
         made.doc = doc;
@@ -960,6 +965,9 @@ class RustParser {
     fun readEnum(doc: String, isPublic: Bool) {
         this.skipOne();
         RustToken name = this.token();
+        if (name.kind != RustTokenKind.Name) {
+            return;
+        }
         this.skipOne();
         RustEnum made = RustEnum(name.text, this.place(name));
         made.doc = doc;

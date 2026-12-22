@@ -8,6 +8,7 @@
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, readCTokens};
 import Foreign.CReader.{conditionHolds};
 import Host.Files.{readAllText, listDir, FileText};
+import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
 
 /// The machine the program is for, as C sees it.
@@ -257,6 +258,9 @@ export class CPreprocessor {
             return;
         }
         String name = written.substring(1, close);
+        if (codeUnitsOf(name).contains(0)) {
+            return;
+        }
         if (quoted) {
             String? own = this.besideFile(path, name);
             if (own != null) {
