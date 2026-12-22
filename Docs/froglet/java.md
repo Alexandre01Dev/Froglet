@@ -221,8 +221,8 @@ java -jar build/main.jar one two
 - A failure that nothing catches is printed on stderr as `CODE: message`, after what the program printed, and the status is 2,
   as for a native program. `java -Dfroglet.trace=1 -jar …` prints the calls it came through too, with the lines of the `.flet`
   files. The Int that the function named by `--entry` returns is the status.
-- A function that calls itself without end is `FLET5002`. The program runs on a thread with a stack of 1 GB, which holds a
-  recursion 100,000 deep.
+- A function that calls itself without end is `FLET5002`. The program runs on a thread with a stack of 256 MB, which holds a
+  recursion a million deep.
 - The same source gives the same jar, byte for byte.
 - `frog run` finds Java in `JAVA_HOME`, then on `PATH`, then where installers put it (Homebrew, `/usr/lib/jvm`,
   `/Library/Java/JavaVirtualMachines`); it never starts the `/usr/bin/java` of a Mac, which may only ask to install one. Without
