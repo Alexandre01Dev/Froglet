@@ -1526,7 +1526,10 @@ export class SourceModuleGraphBuilder {
                 unit.beside = beside;
             }
             if (unit == null) {
-                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\".", module, place);
+                List<String> like = types.namedLike(name);
+                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: " +
+                    (if (like.length > 0) "write import csharp \"${like.join("\" or \"")}\"." else
+                        "a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\"."), module, place);
                 this.foreignFailed.add(key);
                 return null;
             }
