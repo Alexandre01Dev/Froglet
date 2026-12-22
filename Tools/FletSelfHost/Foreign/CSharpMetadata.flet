@@ -502,6 +502,17 @@ fun simpleTypeName(name: String): String {
     return withoutCount(words[words.length - 1]);
 }
 
+/// `System.Text.StringBuilder`: `StringBuilder`, of `System.Text`.
+fun lastWordOf(fullName: String): String {
+    List<String> words = splitOn(fullName, ".");
+    return words[words.length - 1];
+}
+
+fun spaceOf(fullName: String): String {
+    Int length = fullName.length - lastWordOf(fullName).length - 1;
+    return if (length <= 0) "" else fullName.substring(0, length);
+}
+
 export fun withoutCount(name: String): String {
     Int count = name.indexOf("`");
     return if (count < 0) name else name.substring(0, count);
@@ -579,13 +590,11 @@ export class DotnetTypes {
         if (before != null) {
             return before;
         }
-        if (fullName == "System.Void") {
-            // C# has no name for it but `void`.
+        if (this.refusalOf(fullName) != "") {
             return null;
         }
-        List<String> words = splitOn(fullName, ".");
-        String name = words[words.length - 1];
-        String space = if (words.length == 1) "" else fullName.substring(0, fullName.length - name.length - 1);
+        String name = lastWordOf(fullName);
+        String space = spaceOf(fullName);
         MetadataFile? file = this.assemblyOf(space, name);
         if (file == null) {
             return null;
@@ -596,12 +605,29 @@ export class DotnetTypes {
         }
         CSharpFile made = CSharpFile(fullName);
         MetadataType reader = MetadataType(this, file, fullName, known);
-        if (reader.isForbidden(row)) {
-            return null;
-        }
         reader.read(row, space, 0, made.declarations);
         this.read[key] = made;
         return made;
+    }
+
+    /// Why only C# can use the public type `fullName`; "" when Froglet can too, or when there is none.
+    fun refusalOf(fullName: String): String {
+        if (fullName == "System.Void") {
+            return "it is what C# calls `void`";
+        }
+        String name = lastWordOf(fullName);
+        String space = spaceOf(fullName);
+        MetadataFile? file = this.assemblyOf(space, name);
+        if (file != null) {
+            List<String> none = [];
+            return MetadataType(this, file, fullName, none).refusal(file.typeRow(space, name));
+        }
+        for (count in 1..9) {
+            if (this.assemblyOf(space, "${name}`${count}") != null) {
+                return "it is generic: use it in a C# file, of the types you need";
+            }
+        }
+        return "";
     }
 
     /// The public types that have the last word of `fullName`, whatever their namespace: `System.Text.StringBuilder` for
@@ -764,7 +790,7 @@ class MetadataType {
         }
         for (found in this.file.rowsWhere(41, 1, row, false)) {
             Int inner = this.file.cell(41, found, 0);
-            if (this.file.cell(2, inner, 0) % 8 == 2 && !this.isForbidden(inner)) {
+            if (this.file.cell(2, inner, 0) % 8 == 2 && this.refusal(inner) == "") {
                 this.read(inner, made.fullName(), nesting + 1, all);
             }
         }
@@ -844,19 +870,23 @@ class MetadataType {
         }
     }
 
-    /// Whether C# refuses every use of a type: `[Obsolete("...", true)]`.
-    fun isForbidden(row: Int): Bool {
+    /// Why no other language can use a type, or "". A `ref struct` is marked as obsolete too, for compilers that know none.
+    fun refusal(row: Int): String {
+        var reason = "";
         for (attribute in this.file.attributes(3, row)) {
+            if (attribute.name == "System.Runtime.CompilerServices.IsByRefLikeAttribute") {
+                return "it is a `ref struct`, which only C# can hold";
+            }
             if (attribute.name == "System.ObsoleteAttribute" && attribute.count == 2) {
                 List<Int> none = [];
                 MetadataSignature value = MetadataSignature(this.file, attribute.value, none);
                 // Two bytes that every value starts with, then the text.
                 value.at += 2;
                 Int length = value.number();
-                return this.file.byte(value.at + length) == 1;
+                reason = if (this.file.byte(value.at + length) == 1) "it is obsolete, and C# refuses to use it" else reason;
             }
         }
-        return false;
+        return reason;
     }
 
     /// Whether C# refuses, or may, what a row declares: one that is obsolete, or on trial.
