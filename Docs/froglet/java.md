@@ -40,6 +40,9 @@ What a jar cannot hold is refused when it is built, with the function and the li
 call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
 is not in the way.
 
+`sin`, `cos`, `tan`, `exp`, `log`, `atan2` and powers that are not whole may differ from a native program in the last digit, which
+each C library rounds its own way. In a jar they give the same digits on every machine.
+
 The elements of a `List<Float>` written with Ints, `[1, 2]`, are Floats when they are read, as in every place declared `Float`
 (FROGLET_SPEC.md §5.1). A native program and Froglet's own virtual machine still keep them as Ints: `xs[0] / 2` is 0 there, 0.5
 here.
