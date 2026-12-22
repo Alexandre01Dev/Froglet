@@ -30,7 +30,7 @@ app 0.1.0
 asked for by a Cargo.toml of the project:
 └── rust:tiny-words 1.2.0
     └── small-numbers 0.3.1
-0 direct dependencies, 1 indirect
+1 direct dependency, 1 indirect
 $ frog run main.flet
 HELLO!
 == its Cargo.toml asks for more than frog.lock pins
