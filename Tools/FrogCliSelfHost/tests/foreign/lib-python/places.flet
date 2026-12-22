@@ -1,0 +1,6 @@
+/// Where a player sits.
+export record Spot {
+    /// From the door.
+    row: Int32,
+    seat: UInt8
+}
