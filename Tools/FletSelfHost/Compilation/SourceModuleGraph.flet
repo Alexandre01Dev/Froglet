@@ -31,7 +31,7 @@ import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
 import Css.CssModule.{CssEnumInfo};
-import Dew.DewLanguage.{DewTarget, dewExtension, dewTargetNamed};
+import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
@@ -3094,8 +3094,8 @@ export class SourceModuleGraphBuilder {
             }
             return existing;
         }
-        if (modulePath.endsWith(dewExtension)) {
-            return this.loadDewModule(modulePath, key, includingModule, includeValue, package);
+        if (modulePath.toLower().endsWith(dewExtension)) {
+            return this.loadDewModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
         }
 
         FileText? source = readAllText(modulePath);
@@ -3278,6 +3278,9 @@ export class SourceModuleGraphBuilder {
             }
             return existing;
         }
+        if (grammar == null && modulePath.toLower().endsWith(dewExtension)) {
+            return this.loadDewModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
+        }
 
         FileText? source = readAllText(modulePath);
         if (source == null) {
@@ -3307,7 +3310,7 @@ export class SourceModuleGraphBuilder {
     }
 
     /// A .dew file as the module its shaders are classes of (Dew/DewModule.flet), its problems on the .dew text.
-    fun loadDewModule(modulePath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax, package: FletInstalledPackage?): SourceModule? {
+    fun loadDewModule(modulePath: String, key: String, importer: SourceModule, place: TextSpan, moduleName: String, package: FletInstalledPackage?): SourceModule? {
         if (this.dewFailed.contains(key)) {
             return null;
         }
@@ -3315,15 +3318,18 @@ export class SourceModuleGraphBuilder {
         DewFiles files = DewFiles(root, this.projectSettings.installedPackages);
         SourceText? source = files.read(modulePath);
         if (source == null) {
-            this.report("FLET1302", "Unable to read imported module '${modulePath}'.", includingModule, includeValue.span());
+            this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importer, place);
             this.dewFailed.add(key);
             return null;
         }
         List<DewTarget> targets = [];
-        for (name in this.projectSettings.ownManifest?.shaderTargets ?? []) {
-            DewTarget? target = dewTargetNamed(name);
-            if (target != null) {
-                targets.add(target);
+        FletSyntaxSettings? manifest = this.projectSettings.ownManifest;
+        if (manifest != null) {
+            for (name in manifest.shaderTargets) {
+                DewTarget? target = dewTargetNamed(name);
+                if (target != null) {
+                    targets.add(target);
+                }
             }
         }
         DewModuleResult result = dewLoadModule(source, files, targets);
@@ -3336,11 +3342,11 @@ export class SourceModuleGraphBuilder {
             } else {
                 Diagnostic warning = Diagnostic(problem.code, problem.message, text.filePath, span, text.getPosition(start));
                 warning.severity = FletDiagnosticSeverity.Warning;
-                includingModule.htmlWarnings.add(warning);
+                importer.htmlWarnings.add(warning);
             }
         }
         for (file in result.files) {
-            this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), file, false, null));
+            this.providerModules.add(FletProviderModuleInfo(moduleName, file, false, null));
         }
         String? generated = result.source;
         if (generated == null) {
@@ -3355,7 +3361,7 @@ export class SourceModuleGraphBuilder {
         }
         SourceModule module = this.createModule(tree, false, package);
         this.generatedModules.add(module.sourceIndex);
-        this.generatedModuleNames[module.sourceIndex] = includeValue.moduleQualifiedName();
+        this.generatedModuleNames[module.sourceIndex] = moduleName;
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;

@@ -52,6 +52,15 @@ export fun floatBits(value: Float): Int {
     return sign + (power + 127) * 8388608 + (whole - 8388608);
 }
 
+/// The numbers as a key: `join` takes texts only.
+fun numbersText(numbers: List<Int>): String {
+    List<String> texts = [];
+    for (number in numbers) {
+        texts.add(str(number));
+    }
+    return texts.join(" ");
+}
+
 enum Storage { UniformConstant, Input, Uniform, Output, Function }
 
 fun storageNumber(storage: Storage): Int {
@@ -380,7 +389,7 @@ class SpirvWriter {
         for (i in 0..count) {
             parts.add(this.constant(element, values, at + i * step));
         }
-        return this.typed("c${this.type(type)} ${parts.join(" ")}", 44, this.type(type), parts);
+        return this.typed("c${this.type(type)} ${numbersText(parts)}", 44, this.type(type), parts);
     }
 
     // ==== the block of numbers ====
@@ -511,7 +520,7 @@ class SpirvWriter {
         for (parameter in function.parameters) {
             types.add(this.parameterType(parameter));
         }
-        Int form = this.once("function ${types.join(" ")}", 33, types);
+        Int form = this.once("function ${numbersText(types)}", 33, types);
         List<Int> head = [];
         this.put(head, 54, [types[0], id, 0, form]);
         this.name(id, function.name);
