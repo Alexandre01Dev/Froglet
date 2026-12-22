@@ -170,6 +170,8 @@ export class Program {
     var uniforms: List<Uniform> = [];
     var block: String = "";
     var blockSize: Int = 0;
+    /// The binding of the block: 0, unless the project's engine wants another (`engine` in a .dew file).
+    var blockBinding: Int = 0;
     /// The bytes of all the values: the block's, then the loose ones.
     var size: Int = 0;
     var textures: List<TextureSlot> = [];

@@ -5,6 +5,7 @@
 //     frog dew world.dew World --target vulkan
 //     frog dew world.dew World -o folder     the same, in folder/World.vert and folder/World.frag; with --target vulkan,
 //                                            metal, d3d11 or d3d12 the SPIR-V too, in World.vert.spv and World.frag.spv
+//     frog dew world.dew World --engine rules.frog    with what the engine `frog` of rules.dew wants
 //     frog dew world.dew --targets           which targets the file is right for, its exceptions and its GLSL blocks
 include std.cli as cli;
 import Text.SourceText.{SourceText};
@@ -17,7 +18,7 @@ import Dew.DewLanguage.{DewTarget, DewType, DewProblems, DewProblem, DewLimits, 
 import Dew.DewSyntax.{DewFile, DewDef, DewParameter, DewVariable, DewTypeName, DewStatement};
 import Dew.DewProgram.{IrProgram, IrStage};
 import Dew.DewChecker.{DewCompilation};
-import Dew.DewModule.{DewPass, dewBuild, dewIsClass, dewLeast};
+import Dew.DewModule.{DewPass, dewBuild, dewEngineNamed, dewIsClass, dewLeast};
 import Dew.DewGlsl.{dewGlsl};
 import Dew.DewSpirv.{dewSpirv};
 import Ccmel.ByteSink.{ByteSink};
@@ -127,15 +128,19 @@ export fun runDew(args: CliArguments): Int {
             cli.eprint("error: ${name} has a slot to fill: print a shader that uses it.");
             return 1;
         }
-        return write(read, def, target, args.getValue("output"));
+        return write(read, def, target, args.getValue("output"), args.getValue("engine"));
     }
     cli.eprint("error: ${path} has no shader named '${name}'.");
     return 1;
 }
 
-fun write(read: Read, def: DewDef, target: DewTarget, folder: String?): Int {
+fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: String?): Int {
     Int before = read.all.problems.items.length;
-    List<DewPass> passes = dewBuild(read.all, def, dewLimitsOf(target));
+    DewLimits limits = dewLimitsOf(target);
+    if (engine != null) {
+        limits.engine = dewEngineNamed(read.all, engine, read.file.source);
+    }
+    List<DewPass> passes = dewBuild(read.all, def, limits);
     if (show(read.all.problems.items[before:])) {
         return 1;
     }

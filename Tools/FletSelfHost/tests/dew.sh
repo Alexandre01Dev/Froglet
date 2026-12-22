@@ -86,6 +86,25 @@ if [ "$only" != parser ]; then
     echo 0 > "$work/spare.want"
     check nothing-spare "$work/spare.got" "$work/spare.want"
 
+    # What an engine wants reaches the text and the program, and one that is not there is an error. `normal` has the place
+    # of `position`, which takes the next one.
+    mkdir -p "$work/engine"; cp "$here/dew/functions.dew" "$here/dew/rules.dew" "$work/engine/"
+    printf 'project engine {\n    include std\n    dew { targets = [vulkan, metal]  engine = rules.frog }\n}\n' > "$work/engine/project.pad"
+    cat > "$work/engine/main.flet" <<'FLET'
+import functions.{Placed};
+import graphic.shader.{Attribute, Program, TextureSlot};
+fun show(program: Program) {
+    print("${program.blockBinding} ${program.textures[0].binding} ${program.multiplied}");
+    for (attribute in program.attributes) { print("${attribute.name} ${attribute.location}"); }
+}
+show(Placed(1.0).program());
+FLET
+    (cd "$work/engine" && timeout 300 "$frog" run main.flet) > "$work/engine.got" 2>&1
+    timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --target vulkan --engine rules.frog -o "$work/engine/out" >> "$work/engine.got" 2>&1
+    grep -o 'binding = [0-9]*\|location = [0-9]*) in vec[23] dewV.*\|dewColor = .*' "$work/engine/out/Placed.vert" "$work/engine/out/Placed.frag" | sed 's/.*://' >> "$work/engine.got"
+    timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --engine rules.toad 2>&1 | grep -o "has no 'engine toad" >> "$work/engine.got"
+    check engine-rules "$work/engine.got" "$here/dew/rules.want"
+
     # 4. A long text is never cut: 4,000 numbers in one constant, more than the 16 KiB a native program displays.
     {
         printf 'const MANY: Float[4000] = [0.5'; for i in $(seq 1 3999); do printf ', %s.25' "$i"; done; printf ']\n'

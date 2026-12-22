@@ -7,7 +7,7 @@ import Text.TextSpan.{TextSpan};
 import Diagnostics.FixTable.{splitOn};
 import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseInt};
-import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewLimits, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewNone, dewVectorOf, dewSharedNamed, dewSurfaceFields, dewStageName, dewMaxDepth};
+import Dew.DewLanguage.{DewEngine, DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewLimits, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewNone, dewVectorOf, dewSharedNamed, dewSurfaceFields, dewStageName, dewMaxDepth};
 import Text.SourceText.{SourceText};
 import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
@@ -300,6 +300,7 @@ class Merge {
         this.top = top;
         this.limits = limits;
         this.program = IrProgram(top.name);
+        this.program.engine = limits.engine;
         this.stage = this.program.pixel;
         this.surfaceType = DewType(DewTypeKind.Struct, "DewSurface");
         this.taken = Set<String>();
@@ -500,8 +501,9 @@ class Merge {
             after.add(this.assign(irPart(color, "rgb"), irBinary(irPart(color, "rgb"), "+", irBinary(irPart(glow, "rgb"), "*", irPart(glow, "a"), dewVec3()), dewVec3())));
         }
         IrVariable output = IrVariable("dewColor", dewColor(), IrRole.Output);
-        // Colors leave multiplied by their alpha.
-        after.add(this.assign(irVariable(output), irMake(dewColor(), [irBinary(irPart(color, "rgb"), "*", irPart(color, "a"), dewVec3()), irPart(color, "a")])));
+        // Colors leave multiplied by their alpha, unless the engine wants them apart.
+        Bool straight = this.program.engine != null && (this.program.engine as DewEngine).isStraight;
+        after.add(this.assign(irVariable(output), if (straight) color else irMake(dewColor(), [irBinary(irPart(color, "rgb"), "*", irPart(color, "a"), dewVec3()), irPart(color, "a")])));
         List<IrExpr> start = [];
         for (name in dewSurfaceFields(DewStage.Pixel)) {
             if (!this.stage.fields.contains(name)) {

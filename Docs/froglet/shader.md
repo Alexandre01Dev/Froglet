@@ -187,6 +187,24 @@ shader.setAll("tint", [1.0, 0.5, 0.0, 1.0]);
 An exported `fun`, or an exported shader that gives a value, is also an ordinary Froglet function: `Noise(Vec2(0.2, 0.4))`.
 One that reads a texture or the surface, or that holds a `glsl` block or an `on`, is not.
 
+## The rules of an engine
+
+An engine may want every shader another way: a place for an attribute, a binding, colors that keep their alpha apart.
+That is never written in a shader. It is written once, in a `.dew` file of its own:
+
+```
+// rules.dew
+engine frog {
+    attribute normal at 3      // position, normal, uv, or the name a shader gives: 0, 1, 2, then 3 and up by default
+    parameters at 1            // the binding of the block of parameters: 0 by default
+    textures from 4            // the binding of the first texture: 1 by default
+    alpha = straight           // multiplied by default
+}
+```
+
+The project names it, as the file then the engine: `dew { engine = rules.frog }` in `project.pad`. All its shaders
+follow, and a page never does. `frog dew world.dew World --engine rules.frog` shows what that gives.
+
 ## Errors
 
 They are shown on the `.dew` text. `frog explain FLET1384` says more about one.

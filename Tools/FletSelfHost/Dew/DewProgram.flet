@@ -2,7 +2,7 @@
 // SPIR-V writer both start from. DewMerge.flet makes it.
 import Text.TextSpan.{TextSpan};
 import Dew.DewSyntax.{DewFile};
-import Dew.DewLanguage.{DewType, DewTypeKind, DewStage, dewFloat, dewInt, dewBool, dewColor, dewNone, dewVectorOf};
+import Dew.DewLanguage.{DewEngine, DewType, DewTypeKind, DewStage, dewFloat, dewInt, dewBool, dewColor, dewNone, dewVectorOf};
 
 export enum IrRole { Parameter, Local, Constant, Uniform, Texture, Attribute, Varying, Output }
 
@@ -239,6 +239,7 @@ export class IrProgram {
     var system: List<IrVariable> = [];
     var hasGlsl: Bool = false;
     var hasExceptions: Bool = false;
+    var engine: DewEngine? = null;
 
     init(name: String) {
         this.name = name;

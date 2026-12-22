@@ -1,6 +1,6 @@
 // Where each value of a program stands: its place in the block of numbers (std140, the same on every target), the
 // binding of each texture and the place of each attribute.
-import Dew.DewLanguage.{DewField, DewType, DewTypeKind};
+import Dew.DewLanguage.{DewEngine, DewField, DewType, DewTypeKind};
 import Dew.DewProgram.{IrVariable, IrUniform, IrTexture, IrVarying, IrProgram};
 
 export class DewPlace {
@@ -24,8 +24,19 @@ export class DewLayout {
     var size: Int = 0;
     var textures: List<IrVariable> = [];
     var attributes: List<IrVariable> = [];
+    /// Where the block is bound, and the first texture.
+    var blockBinding: Int = 0;
+    var firstTexture: Int = 1;
+    /// The places an engine gives by name.
+    var given: Map<String, Int> = {};
 
     init(program: IrProgram) {
+        DewEngine? engine = program.engine;
+        if (engine != null) {
+            this.blockBinding = engine.parameters;
+            this.firstTexture = engine.textures;
+            this.given = engine.attributes;
+        }
         for (variable in program.system) {
             this.place(variable.name, variable, 0);
         }
@@ -51,12 +62,41 @@ export class DewLayout {
         this.size = at + dewBytes(variable.type);
     }
 
-    /// The block is binding 0.
     fun textureBinding(texture: IrVariable): Int {
-        return this.textures.indexOf(texture) + 1;
+        return this.textures.indexOf(texture) + this.firstTexture;
     }
 
     fun attributePlace(attribute: IrVariable): Int {
+        Int usual = this.usualPlace(attribute);
+        if (this.given.length == 0) {
+            return usual;
+        }
+        Int? named = this.given.get(attributeName(attribute));
+        if (named != null) {
+            return named;
+        }
+        // The usual place, or the first one that nothing else takes.
+        List<Int> taken = [];
+        for (name, place in this.given) {
+            taken.add(place);
+        }
+        for (each in this.attributes) {
+            if (this.given.containsKey(attributeName(each))) {
+                continue;
+            }
+            Int place = this.usualPlace(each);
+            while (taken.contains(place)) {
+                place = (place + 1) % 16;
+            }
+            if (each == attribute) {
+                return place;
+            }
+            taken.add(place);
+        }
+        return usual;
+    }
+
+    fun usualPlace(attribute: IrVariable): Int {
         if (attribute.name == "dewVertexPosition") {
             return 0;
         }
@@ -77,6 +117,11 @@ export class DewLayout {
         }
         return place;
     }
+}
+
+/// The name an engine gives an attribute by: `position` for dewVertexPosition.
+fun attributeName(attribute: IrVariable): String {
+    return if (attribute.name.startsWith("dewVertex")) attribute.name.substring(9).toLower() else attribute.name;
 }
 
 fun up(value: Int, step: Int): Int {

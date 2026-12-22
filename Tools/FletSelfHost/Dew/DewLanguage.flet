@@ -378,12 +378,34 @@ export fun dewConditionHolds(name: String, target: DewTarget): Bool {
     return dewTargetName(target) == name;
 }
 
+/// `engine frog { ... }`: what one engine wants of every shader, whatever the shader. A project names it in its
+/// project.pad; a shader never does.
+export class DewEngine {
+    var name: String;
+    var span: TextSpan;
+    /// The place of each attribute that is not the usual one: `position`, `normal`, `uv`, or the name a shader gives.
+    var attributes: Map<String, Int> = {};
+    /// The binding of the block of parameters.
+    var parameters: Int = 0;
+    /// The binding of the first texture.
+    var textures: Int = 1;
+    /// The colors keep their alpha apart: the engine multiplies them itself when it mixes.
+    var isStraight: Bool = false;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
+    }
+}
+
 /// What a target gives at the least: textures in a stage, rows of four numbers from the vertices to the pixels, and
 /// rows of four numbers a program can set.
 export class DewLimits {
     var textures: Int;
     var varyings: Int;
     var uniformRows: Int;
+    /// What the engine of the project wants, when it names one.
+    var engine: DewEngine? = null;
 
     init(textures: Int, varyings: Int, uniformRows: Int) {
         this.textures = textures;

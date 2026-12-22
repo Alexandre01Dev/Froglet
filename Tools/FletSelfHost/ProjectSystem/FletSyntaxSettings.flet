@@ -112,6 +112,8 @@ export class FletSyntaxSettings {
     var contractProve: List<String> = [];
     /// `dew { targets = [vulkan, metal, d3d12] }`: where the project's shaders run; empty for everywhere.
     var shaderTargets: List<String> = [];
+    /// `dew { engine = rules.frog }`: the engine `frog` of rules.dew, for all the project's shaders; empty for none.
+    var shaderEngine: String = "";
     /// The dated edition the manifest states (`edition = 2026`), as written; null when it states none.
     var editionStated: String? = null;
     /// The 1-based line of the manifest that states it, the line as written, and the edition's span.
@@ -574,7 +576,7 @@ export class FletSyntaxSettings {
         return index;
     }
 
-    /// `dew { targets = [vulkan, metal, d3d12] }` (Docs/froglet/shader.md), a wrong one FLET1756. Returns the index of
+    /// `dew { targets = [vulkan, metal, d3d12]  engine = rules.frog }` (Docs/froglet/shader.md), a wrong one FLET1756. Returns the index of
     /// the first token after the block.
     static fun readShaders(tokens: List<SyntaxToken>, start: Int, source: SourceText, settings: FletSyntaxSettings, diagnostics: DiagnosticBag): Int {
         var index = start;
@@ -593,8 +595,12 @@ export class FletSyntaxSettings {
             List<ManifestWord> words = [];
             index = FletSyntaxSettings.readWords(tokens, nameEnd, words);
             TextSpan span = TextSpan.fromBounds(nameToken.position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
+            if (name == "engine" && words.length == 1) {
+                settings.shaderEngine = words[0].text;
+                continue;
+            }
             if (name != "targets") {
-                diagnostics.report(FletSyntaxSettings.malformedCode, "'${name}' is not a dew setting: write targets.", source, span);
+                diagnostics.report(FletSyntaxSettings.malformedCode, if (name == "engine") "A project has one engine for its shaders: engine = rules.frog." else "'${name}' is not a dew setting: write targets or engine.", source, span);
                 continue;
             }
             for (word in words) {

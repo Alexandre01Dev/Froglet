@@ -465,7 +465,7 @@ class SpirvWriter {
         this.put(this.globals, 59, [this.pointer(Storage.Uniform, block), this.blockId, 2]);
         this.name(this.blockId, "dewValues");
         this.mark(this.blockId, [34, 0]);
-        this.mark(this.blockId, [33, 0]);
+        this.mark(this.blockId, [33, this.layout.blockBinding]);
     }
 
     /// A value of the block, part by part where its form there is not the one of the program.

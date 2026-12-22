@@ -2,7 +2,7 @@
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
-import Dew.DewLanguage.{DewType, DewStage, DewShared, DewBuiltin, dewUnknown};
+import Dew.DewLanguage.{DewEngine, DewType, DewStage, DewShared, DewBuiltin, dewUnknown};
 
 export enum DewVariableKind { Parameter, Slot, Const, FileConst, Local, Loop, Vary, Attribute, Texture }
 
@@ -314,6 +314,7 @@ export class DewFile {
     var structs: List<DewStructDef> = [];
     var consts: List<DewConstDef> = [];
     var glsl: List<DewGlslDef> = [];
+    var engines: List<DewEngine> = [];
 
     // Written by the checker: what each name of the file stands for.
     var defNames: Map<String, DewDef> = {};

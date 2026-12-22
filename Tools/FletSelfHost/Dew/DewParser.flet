@@ -4,7 +4,7 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Host.Chars.{codeUnitsOf};
-import Dew.DewLanguage.{DewProblems, DewStage, dewReservedWords, dewWordsForLater, dewName};
+import Dew.DewLanguage.{DewEngine, DewProblems, DewStage, dewReservedWords, dewWordsForLater, dewName};
 import Dew.DewLexer.{dewLex, DewToken, DewTokenKind};
 import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewImport, DewStructDef, DewConstDef, DewGlslDef, DewParameter, DewTypeName, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind};
 
@@ -166,7 +166,7 @@ class DewParser {
         while (!this.atEnd()) {
             DewToken token = this.peek();
             if (token.startsLine && token.kind == DewTokenKind.Name && this.source.getPosition(token.start).column == 1 &&
-                ["import", "export", "shader", "effect", "fun", "struct", "const", "glsl"].contains(token.text)) {
+                ["import", "export", "shader", "effect", "fun", "struct", "const", "glsl", "engine"].contains(token.text)) {
                 return;
             }
             this.next();
@@ -201,6 +201,9 @@ class DewParser {
             }
             this.next();
             this.file.glsl.add(DewGlslDef(text.text, text.start + 1, word.span()));
+        } else if (word.isName("engine") && !exported) {
+            this.next();
+            this.engine();
         } else if (dewWordsForLater().contains(word.text)) {
             this.fail("'${word.text}' is a word ${dewName} keeps for later.", word.span());
         } else if (word.isName("vertex") || word.isName("pixel")) {
@@ -208,6 +211,77 @@ class DewParser {
         } else {
             this.fail("Expected shader, effect, fun, struct, const or import, found ${this.shown(word)}.", word.span());
         }
+    }
+
+    fun engine() {
+        DewToken name = this.newName("this engine");
+        DewEngine engine = DewEngine(name.text, name.span());
+        this.expect("{", "after the name of the engine");
+        while (!this.failed && !this.peek().isSymbol("}")) {
+            DewToken word = this.peek();
+            if (word.kind != DewTokenKind.Name) {
+                this.failHere("Expected attribute, parameters, textures or alpha, found ${this.shown(word)}.");
+                return;
+            }
+            this.next();
+            if (word.text == "attribute") {
+                DewToken attribute = this.peek();
+                if (attribute.kind != DewTokenKind.Name) {
+                    this.failHere("Write it as: attribute position at 0.");
+                    return;
+                }
+                this.next();
+                engine.attributes[attribute.text] = this.placeAfter("at", 15);
+            } else if (word.text == "parameters") {
+                engine.parameters = this.placeAfter("at", 1000);
+            } else if (word.text == "textures") {
+                engine.textures = this.placeAfter("from", 1000);
+            } else if (word.text == "alpha") {
+                this.expect("=", "after alpha");
+                DewToken kind = this.peek();
+                if (!kind.isName("straight") && !kind.isName("multiplied")) {
+                    this.failHere("alpha is straight or multiplied, not ${this.shown(kind)}.");
+                    return;
+                }
+                this.next();
+                engine.isStraight = kind.text == "straight";
+            } else {
+                this.fail("'${word.text}' is not a rule of an engine: attribute, parameters, textures or alpha.", word.span());
+                return;
+            }
+        }
+        if (!this.failed) {
+            this.expect("}", "after the rules of ${engine.name}");
+            if (engine.textures <= engine.parameters && engine.parameters < engine.textures + 18) {
+                this.fail("The parameters of ${engine.name} stand at ${engine.parameters}, among its textures, that take 18 places from ${engine.textures}.", engine.span);
+            }
+            this.file.engines.add(engine);
+        }
+    }
+
+    /// `at 3`, `from 10`: a whole number from 0 to `most`.
+    fun placeAfter(word: String, most: Int): Int {
+        if (!this.peek().isName(word)) {
+            this.failHere("Expected '${word}' and a number here.");
+            return 0;
+        }
+        this.next();
+        DewToken digits = this.peek();
+        var value = 0;
+        for (i in 0..digits.text.length) {
+            Int digit = "0123456789".indexOf(digits.text.substring(i, 1));
+            if (digits.kind != DewTokenKind.Number || digit < 0 || value > most) {
+                this.failHere("Expected a whole number from 0 to ${most}, found ${this.shown(digits)}.");
+                return 0;
+            }
+            value = value * 10 + digit;
+        }
+        if (value > most) {
+            this.failHere("Expected a whole number from 0 to ${most}, found ${this.shown(digits)}.");
+            return 0;
+        }
+        this.next();
+        return value;
     }
 
     fun importLine(first: DewToken) {

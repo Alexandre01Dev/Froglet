@@ -1,9 +1,12 @@
 // A .dew file as the Froglet module `import world.{World}` binds, and the programs of each of its shaders.
 import Text.SourceText.{SourceText};
-import Dew.DewLanguage.{DewProblems, DewProblem, DewTarget, DewLimits, dewTargets, dewTargetName, dewLimitsOf};
+import Dew.DewLanguage.{DewEngine, DewProblems, DewProblem, DewTarget, DewLimits, dewTargets, dewTargetName, dewLimitsOf, dewExtension};
 import Dew.DewSyntax.{DewFile, DewDef};
 import Dew.DewChecker.{DewCompilation, DewLoader};
 import Dew.DewProgram.{IrProgram};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewParser.{dewParse};
+import Text.TextSpan.{TextSpan};
 import Dew.DewMerge.{dewMerge};
 import Dew.DewFlow.{dewFlow};
 import Dew.DewLayout.{DewLayout};
@@ -62,13 +65,41 @@ export fun dewIsClass(def: DewDef): Bool {
     return !def.givesValue() && !def.hasSlots();
 }
 
-/// `targets` are the project's, every one when empty; `forPage` when the program is a web page.
-export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>, forPage: Bool): DewModuleResult {
+/// The rules `name` gives, `rules.frog` being the engine `frog` of the file rules.dew: found as an import of the file at
+/// `from` is. An error when there are none.
+export fun dewEngineNamed(all: DewCompilation, name: String, from: SourceText): DewEngine? {
+    List<String> segments = splitOn(name, ".");
+    String last = segments[segments.length - 1];
+    segments.removeAt(segments.length - 1);
+    TextSpan start = TextSpan.fromBounds(0, 0);
+    String? path = if (segments.length == 0) null else all.loader.locate(segments, from.filePath);
+    SourceText? text = if (path == null) null else all.loader.read(path);
+    if (path == null || text == null) {
+        all.problems.error("FLET1381", "The project's shaders are for the engine '${name}', and there is no file ${segments.join("/")}${dewExtension} for it.", from, start);
+        return null;
+    }
+    DewFile file = dewParse(path, text, all.problems);
+    for (engine in file.engines) {
+        if (engine.name == last) {
+            return engine;
+        }
+    }
+    all.problems.error("FLET1381", "The project's shaders are for the engine '${name}', and ${segments.join("/")}${dewExtension} has no 'engine ${last} { }'.", from, start);
+    return null;
+}
+
+/// `targets` are the project's, every one when empty; `forPage` when the program is a web page. `engine` names the
+/// rules of the project's engine, and is empty when it has none: a page never has.
+export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>, forPage: Bool, engine: String = ""): DewModuleResult {
     DewModuleResult result = DewModuleResult();
     DewCompilation all = DewCompilation(loader);
     DewFile file = all.check(source.filePath, source);
     if (!all.problems.hasErrors()) {
-        String text = dewFroglet(all, file, dewLeast(targets), forPage);
+        DewLimits limits = dewLeast(targets);
+        if (engine != "" && !forPage) {
+            limits.engine = dewEngineNamed(all, engine, source);
+        }
+        String text = dewFroglet(all, file, limits, forPage);
         if (!all.problems.hasErrors()) {
             result.source = text;
         }

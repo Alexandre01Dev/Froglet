@@ -1,6 +1,6 @@
 // Writes the Froglet module of a .dew file: a class for each exported shader, that extends graphic.shader's Shader.
 import Diagnostics.FixTable.{splitOn};
-import Dew.DewLanguage.{DewField, DewProblems, DewType, DewTypeKind, DewTarget, DewLimits, dewName};
+import Dew.DewLanguage.{DewEngine, DewField, DewProblems, DewType, DewTypeKind, DewTarget, DewLimits, dewName};
 import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewParameter, DewVariable, DewExpr, DewStructDef};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewProgram.{IrExpr, IrOp, IrProgram, IrFunction, IrUniform, IrTexture, IrVarying, IrStage, IrVariable};
@@ -260,6 +260,13 @@ class FrogletWriter {
             this.line("    ${name}.openGlPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
         }
         this.line("    ${name}.block = \"Dew\";");
+        DewEngine? engine = program.engine;
+        if (engine != null) {
+            this.line("    ${name}.blockBinding = ${layout.blockBinding};");
+            if (engine.isStraight) {
+                this.line("    ${name}.multiplied = false;");
+            }
+        }
         this.line("    ${name}.blockSize = ${layout.size};");
         this.line("    ${name}.size = ${layout.size};");
         for (place in layout.items) {

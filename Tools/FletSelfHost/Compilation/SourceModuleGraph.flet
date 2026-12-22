@@ -3332,7 +3332,7 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
-        DewModuleResult result = dewLoadModule(source, files, targets, this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web);
+        DewModuleResult result = dewLoadModule(source, files, targets, this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web, if (manifest == null) "" else manifest.shaderEngine);
         for (problem in result.problems) {
             SourceText text = problem.source;
             Int start = clamp(problem.span.start, 0, text.length());
