@@ -732,6 +732,8 @@ static inline FrogletValue fletllvm_value_of_words(uint64_t payload, uint64_t ta
 /* The counts the generated code keeps itself (emitValueHelpers), where it leaves the rest to the runtime: a value of any
  * kind retained or released, out of line; and one whose count the code has just lowered, to nothing (its cell is freed)
  * or on a cell that can be on a cycle (it is remembered). */
+static inline uint64_t fletllvm_word(FrogletValue value) { return (uint64_t)(uintptr_t)value.payload.reference; }
+
 void fletllvm_keep(uint64_t payload, uint64_t tag) {
     froglet_retain(fletllvm_value_of_words(payload, tag));
 }
@@ -857,6 +859,43 @@ void fletllvm_store_global(FletLlvmModule *mod, int32_t slot, const FrogletValue
 
 void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
     froglet_move(out, froglet_dyn_add_text(*a, *b, status));
+}
+
+/* a + b of two Strings, by their cells: a new one, or one of them with a count more. */
+uint64_t fletllvm_text_join(uint64_t a, uint64_t b, FrogletStatus *status) {
+    return fletllvm_word(froglet_text_concat(fletllvm_value_of_words(a, FROGLET_STRING), fletllvm_value_of_words(b, FROGLET_STRING), NULL, status));
+}
+
+/* The same, for the count the caller has of a, which it keeps when this fails: b's units go after a's where they are
+ * when no one else has a and there is room, else into a block with room for more (half as much again when `spare` is
+ * 2: a text that grows in a loop is then moved a logarithmic number of times). */
+uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletStatus *status) {
+    FrogletString *text = (FrogletString *)(uintptr_t)a, *more = (FrogletString *)(uintptr_t)b;
+    if (more->length == 0)
+        return a;
+    if (text->references == 1 && text != more && text->wide >= more->wide) {
+        int64_t length = text->length + more->length;
+        FrogletString *into = text;
+        if (length > text->capacity) {
+            int64_t room = spare ? length + (length >> 1) : length;
+            into = froglet_text_allocate(room > FROGLET_TEXT_MAX_LENGTH ? length : room, text->wide, status);
+            if (into == NULL)
+                return a;
+            froglet_text_copy(into, 0, text, 0, text->length);
+        }
+        froglet_text_copy(into, text->length, more, 0, more->length);
+        if (into != text)
+            froglet_release_text(text);
+        into->length = length;
+        into->hash = 0;
+        return (uint64_t)(uintptr_t)into;
+    }
+    uint64_t joined = fletllvm_text_join(a, b, status);
+    if (froglet_failed(status))
+        return a;
+    FrogletValue left = fletllvm_value_of_words(a, FROGLET_STRING);
+    froglet_release(&left);
+    return joined;
 }
 
 void fletllvm_op_sub(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
@@ -2583,6 +2622,16 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
     froglet_fail(status, "FLET2005", "Value cannot be index-assigned.");
 }
 
+/* What the emitted code does itself on a List, for when it cannot: an index from the end, no room, an error. fletobj.c
+ * knows by these names what they change (known): no code of the program runs. */
+void fletllvm_list_get(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_get_index(container, index, out, status);
+}
+
+void fletllvm_list_set(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
+    fletllvm_set_index(container, index, val, status);
+}
+
 void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step_val, FrogletValue *out, FrogletStatus *status) {
     if (container->kind != FROGLET_LIST) {
         froglet_fail(status, "FLET2503", "Cannot slice a non-List value.");
@@ -2702,6 +2751,10 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
         return;
     }
     froglet_fail(status, "FLET2503", "Value is not iterable.");
+}
+
+void fletllvm_list_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_iter_item(container, index, version, out, status);
 }
 
 void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
@@ -3829,6 +3882,16 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     }
     fprintf(stderr, "[fletllvm] unsupported native method: kind=%d name=%s (argc=%d)\n", (int)receiver->kind, m, argc);
     froglet_fail(status, "FLET3001", "Unsupported native method.");
+}
+
+void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
+    FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    if (receiver->kind == FROGLET_LIST && argc == 1) {
+        fletllvm_list_append_val(froglet_as_list(*receiver), args[0], status);
+        froglet_move(out, froglet_null());
+        return;
+    }
+    fletllvm_call_native_method(mod, receiver, name_const_idx, args, argc, out, status);
 }
 
 void fletllvm_append_children(const FrogletValue *parent, const FrogletValue *child, FrogletStatus *status) {

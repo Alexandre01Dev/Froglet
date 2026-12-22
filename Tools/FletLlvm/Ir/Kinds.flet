@@ -2626,7 +2626,8 @@ export class Facts {
     var stacks: Map<Int, List<Int>> = {};
     var targets: Map<Int, Int> = {};
     /// For each function: empty when it takes its arguments and gives its result as any values (it is entered from
-    /// elsewhere than a known call); else a fact for each parameter, then its result's.
+    /// elsewhere than a known call); else a fact for each parameter, then its result's, or 60 when that is always its
+    /// first argument (givesFirst), which the caller then goes on with.
     var shapes: List<List<Int>> = [];
     var reached: List<Bool> = [];
     /// Whether the code checks each value it takes for granted (FullWriter.fromMemory), to test this file.
@@ -2694,11 +2695,56 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
             for (p in 0..module.functions[f].parameters.length) {
                 shape.add(kinds.cellFact[kinds.find(kinds.parameterCells[f] + p)] % 64);
             }
-            shape.add(kinds.cellFact[kinds.find(kinds.resultCells[f])] % 64);
+            if (shape.length > 0 && shape[0] % 32 == 9 && givesFirst(module, f, ends[f], kinds.kinds)) {
+                shape.add(60);
+            } else {
+                shape.add(kinds.cellFact[kinds.find(kinds.resultCells[f])] % 64);
+            }
         }
         facts.shapes.add(shape);
     }
     return facts;
+}
+
+/// Whether function `f`, whose code ends at `end`, never gives anything but the value of its first parameter, which stays
+/// what it was given: a constructor, a method that ends in `return this`. `runs`: 0 for what never runs (Facts.kinds).
+fun givesFirst(module: Module, f: Int, end: Int, runs: List<Int>): Bool {
+    List<Int> ops = module.ops;
+    List<Int> operands = module.operands;
+    Int start = module.functions[f].entryPoint;
+    if (end <= start || ops[end - 1] != 56) {
+        return false;
+    }
+    Map<Int, Bool> targets = {};
+    var returns = false;
+    for (ip in start..end) {
+        Int op = ops[ip];
+        if ((op == 4 || op == 5 || op == 65) && operands[ip] == 0) {
+            return false;
+        }
+        if (op == 31 || op == 32 || op == 50) {
+            targets[operands[ip]] = true;
+        }
+        if (op == 60) {
+            for (c in module.functions[operands[ip]].captures) {
+                if (c.source == 0 && c.index == 0) {
+                    return false;
+                }
+            }
+        }
+        if (op == 56 && runs[ip] > 0) {
+            if (ip == start || ops[ip - 1] != 3 || operands[ip - 1] != 0) {
+                return false;
+            }
+            returns = true;
+        }
+    }
+    for (ip in start..end) {
+        if (ops[ip] == 56 && runs[ip] > 0 && targets.containsKey(ip)) {
+            return false;
+        }
+    }
+    return returns;
 }
 
 /// Whether a type name is that of the runtime's own values, whatever the program's classes are called.

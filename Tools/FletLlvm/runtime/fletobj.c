@@ -374,15 +374,24 @@ static Name *nameOf(const char *s, int len, int scope, bool label) {
     return n;
 }
 
-/* What memory a load reads or a store writes, by the number of its !tbaa; the emitter's (FullWriter.memory), which gives
+/* What memory a load reads or a store writes, by the number of its !tbaa less 10; the emitter's (memoryNote), which gives
  * two places the same number whenever they can be the same place. M_ANY: any but the frame's; M_FRAME: this function's
- * own; M_FIXED: never written once a program can read it (!invariant.load). */
-enum { M_ANY, M_FRAME, M_FIXED, M_FIRST = 3, NM = 32 };
-#define ALL_MEM (~(1u << M_FIXED))
+ * own; M_FIXED: never written once a program can read it (!invariant.load), like M_CELL, which a cell's end takes away.
+ * M_FREED is no place: what may give memory back writes it. The fields of objects come from M_FIELD on, by number. */
+enum {
+    M_ANY, M_FRAME, M_FIXED, M_FIRST, M_COUNT = M_FIRST, M_VERSION, M_LENGTH, M_SHAPE, M_ELEMENT, M_GLOBAL, M_CAPTURE,
+    M_STATUS, M_CELL, M_FREED, M_FIELD, NM = 32
+};
+#define BIT(k) (1u << (k))
+#define NEVER (BIT(M_FIXED) | BIT(M_CELL)) /* what nothing writes */
+#define ALL_MEM (~NEVER)
+#define FIELDS (~(BIT(M_FIELD) - 1))
+#define OUTSIDE(kinds) (((kinds) & ~(NEVER | BIT(M_FRAME) | BIT(M_FREED))) != 0)
 typedef struct {
     const char *s;
     u32 h;
     int len, sec, coff, inl;
+    int small; /* of inl[], a function that calls of it can be replaced by; -1: none */
     u32 off;
     u32 writes; /* a function: the kinds of memory a call of it can change */
     bool ext, cold;
@@ -414,7 +423,7 @@ static int symOf(const char *s, int len) {
     y->h = h;
     y->len = len;
     y->ext = true;
-    y->inl = -1;
+    y->inl = y->small = -1;
     y->coff = -1;
     known(y);
     symTab[j] = nS;
@@ -427,11 +436,41 @@ static void known(Sym *y) {
         u32 writes;
         bool cold;
     } fn[] = {
-        {"fletllvm_fail_", ALL_MEM, true},
-        {"fletllvm_unreached", ALL_MEM, true},
-        {"fletllvm_dropped", ALL_MEM, true},
-        {"fletllvm_drop", ALL_MEM, true},
-        {"fletllvm_keep", ALL_MEM, true},
+#define RESULT (BIT(M_FRAME) | BIT(M_ANY)) /* its result goes to a slot of the frame */
+#define MAKES (RESULT | BIT(M_STATUS) | BIT(M_COUNT) | BIT(M_FREED))
+        {"fletllvm_fail_", MAKES, true},
+        {"fletllvm_unreached", MAKES, true},
+        {"fletllvm_dropped", BIT(M_COUNT) | BIT(M_FREED), true},
+        {"fletllvm_drop", BIT(M_COUNT) | BIT(M_FREED), true},
+        {"fletllvm_keep", BIT(M_COUNT), true},
+        {"fletllvm_val_release", RESULT | BIT(M_COUNT) | BIT(M_FREED), false},
+        {"fletllvm_same_text", 0, false},
+        {"fletllvm_is_type", BIT(M_ANY), false},
+        {"fletllvm_check_type", RESULT | BIT(M_STATUS), true},
+        {"fletllvm_check_type_at", RESULT | BIT(M_STATUS), true},
+        {"fletllvm_method_miss", BIT(M_ANY), true},
+        {"fletllvm_text_join", MAKES, false},
+        {"fletllvm_text_append", MAKES, false},
+        {"fletllvm_op_add", MAKES, false},
+        {"fletllvm_op_sub", MAKES, false},
+        {"fletllvm_op_mul", MAKES, false},
+        {"fletllvm_op_div", MAKES, false},
+        {"fletllvm_op_rem", MAKES, false},
+        {"fletllvm_op_neg", MAKES, false},
+        {"fletllvm_op_lt", MAKES, false},
+        {"fletllvm_op_le", MAKES, false},
+        {"fletllvm_op_gt", MAKES, false},
+        {"fletllvm_op_ge", MAKES, false},
+        {"fletllvm_create_object", MAKES, false},
+        {"fletllvm_create_list", MAKES, false},
+        {"fletllvm_make_record", MAKES, false},
+        {"fletllvm_make_enum", MAKES, false},
+        {"fletllvm_list_get", MAKES, true},
+        {"fletllvm_list_item", MAKES, true},
+        {"fletllvm_list_set", MAKES | BIT(M_ELEMENT) | BIT(M_VERSION), true},
+        {"fletllvm_list_add", MAKES | BIT(M_ELEMENT) | BIT(M_VERSION) | BIT(M_LENGTH) | BIT(M_SHAPE), false},
+        {"fletllvm_get_field", MAKES, true},
+        {"fletllvm_set_field", MAKES | FIELDS, true},
     };
     y->writes = ALL_MEM;
     if (y->len < 12 || memcmp(y->s, "fletllvm_", 9)) return;
@@ -494,17 +533,20 @@ static void need(const char **p, const char *w) {
     if (!eat(p, w)) die(w, *p);
 }
 /* What may follow an instruction on its line, nothing it does not know being passed over in silence: the likely way of a
- * branch (!prof), and the kind of memory of a load or a store, which it returns. */
-enum { AFTER_LIKELY = 100, AFTER_UNLIKELY };
+ * branch (!prof), the kind of memory of a load or a store, and of a `ret`, whether the status then says that something
+ * failed (!fails; !either: it may; without, it does not), which it returns. */
+enum { AFTER_LIKELY = 100, AFTER_UNLIKELY, AFTER_FAILS, AFTER_EITHER };
 static int tail(const char *p) {
     int said = 0;
     for (;;) {
         if (*p == '\n') return said;
         if (eat(&p, ", !prof !")) said = *p == '0' ? AFTER_UNLIKELY : *p == '1' ? AFTER_LIKELY : 0;
         else if (eat(&p, ", !invariant.load !")) said = M_FIXED;
+        else if (eat(&p, ", !fails !")) said = AFTER_FAILS;
+        else if (eat(&p, ", !either !")) said = AFTER_EITHER;
         else if (eat(&p, ", !tbaa !")) {
             said = atoi(p) - 10;
-            if (said < M_FIRST || said >= NM) die("a kind of memory", p);
+            if (said < M_FIRST || said >= NM || said == M_FREED) die("a kind of memory", p);
         } else if (!eat(&p, ", align ")) die("the end of a line", p);
         while (*p >= '0' && *p <= '9') p++;
     }
@@ -683,6 +725,7 @@ static int widen(int n, int from) {
 typedef struct {
     const char *body;
     int rets, np;
+    int fails; /* how many of the rets say so; -1: one may be either */
     struct {
         const char *s;
         int n;
@@ -744,7 +787,73 @@ static int store(int t, int a, int c) {
 }
 static void jump(int t) { made1(N_JMP, T_VOID, -1, -1)->x = t; }
 
-static void body(const char *p, int scope, int cont, Val *result, int var);
+/* Where the `ret`s of an inlined body go: on (-1: the only one is followed by what follows the call) with what it gives in
+ * the variables var, or in result; `failed`, when not -1, those that say that something failed. */
+typedef struct {
+    int on, failed, var[2];
+    Val result;
+} Way;
+static void body(const char *p, int scope, Way *way);
+TLS int self, statusAt; /* the function's symbol, and its %status */
+/* The functions being inlined, and the slots of the frame that those before them had: nothing reads one after its
+ * function's end. */
+TLS int inlining[8], nIn;
+TLS int *took, nTook, cTook, *spare, nSpare, cSpare;
+static bool worth(int sym) {
+    if (S[sym].small < 0 || sym == self || nIn == 3 || B[cur].cold || nN > 6000) return false;
+    for (int k = 0; k < nIn; k++)
+        if (inlining[k] == sym) return false;
+    return true;
+}
+/* After a call that ends at p, the test whether it failed: where it then goes, and else, and the end of the test. */
+TLS struct {
+    const char *end;
+    int ok;
+} asked;
+static bool tested(const char *p, int scope, int *failed) {
+    int n;
+    if (!eat(&p, "\n  %")) return false;
+    ident(&p, &n);
+    if (!eat(&p, " = load ptr, ptr %status")) return false;
+    p = strchr(p, '\n');
+    if (!eat(&p, "\n  %")) return false;
+    ident(&p, &n);
+    if (!eat(&p, " = icmp ne ptr %")) return false;
+    ident(&p, &n);
+    if (!eat(&p, ", null\n  br i1 %")) return false;
+    ident(&p, &n);
+    if (!eat(&p, ", label %")) return false;
+    *failed = label(&p, scope);
+    need(&p, ", label %");
+    asked.ok = label(&p, scope);
+    asked.end = strchr(p, '\n');
+    return true;
+}
+static Val inlined(Inline *f, int t, Val *args, int n, int failed) {
+    int s = ++scopes, rets = f->rets - (failed >= 0 ? f->fails : 0);
+    Way way = {-1, failed, {-1, -1}, {(u8)t, -1, -1}};
+    if (failed >= 0 || f->rets != 1) way.on = newB();
+    if (rets != 1 && t != T_VOID) {
+        way.var[0] = newVar(t == T_PTR || t == T_II ? T_I64 : t);
+        if (t == T_II) way.var[1] = newVar(T_I64);
+    }
+    if (n != f->np) die("a call with other arguments", f->body);
+    for (int i = 0; i < n; i++) nameOf(f->param[i].s, f->param[i].n, s, false)->val = args[i];
+    body(f->body, s, &way);
+    if (way.on < 0) return way.result;
+    place(way.on);
+    Val r = way.result;
+    r.t = (u8)t;
+    for (int k = 0; k < 2; k++)
+        if (way.var[k] >= 0) {
+            int l = mk(N_LDV, V[way.var[k]].t, -1, -1);
+            N[l].x = way.var[k];
+            N[l].y = -1;
+            if (k) r.hi = l;
+            else r.lo = l;
+        }
+    return r;
+}
 static Val call(const char **p, int scope) {
     int t = type(p);
     need(p, " ");
@@ -805,20 +914,25 @@ static Val call(const char **p, int scope) {
     }
     (*p)++;
     if (sym >= 0 && S[sym].inl >= 0) {
-        Inline *f = &inl[S[sym].inl];
-        int s = ++scopes, one = f->rets == 1 ? -1 : newB(), var = -1;
-        for (int i = 0; i < n; i++) nameOf(f->param[i].s, f->param[i].n, s, false)->val = args[i];
-        if (one >= 0 && t != T_VOID) var = newVar(t == T_PTR ? T_I64 : t);
-        body(f->body, s, one, &r, var);
-        r.t = (u8)t;
-        if (one >= 0) {
-            place(one);
-            if (var >= 0) {
-                r.lo = mk(N_LDV, t, -1, -1);
-                N[r.lo].x = var;
-                N[r.lo].y = -1;
-            }
+        Inline f = inl[S[sym].inl];
+        return inlined(&f, t, args, n, -1);
+    }
+    if (sym >= 0 && worth(sym)) {
+        Inline f = inl[S[sym].small];
+        int failed = -1, mine = nTook;
+        bool goesOn = f.fails >= 0 && tested(*p, scope, &failed);
+        const char *end = asked.end;
+        int ok = asked.ok;
+        asked.end = 0; /* the calls in it are asked for themselves */
+        inlining[nIn++] = sym;
+        r = inlined(&f, t, args, n, failed);
+        nIn--;
+        while (nTook > mine) {
+            GROW(spare, nSpare, cSpare);
+            spare[nSpare++] = took[--nTook];
         }
+        asked.end = goesOn ? end : 0;
+        asked.ok = ok;
         return r;
     }
     int a0 = nA;
@@ -990,6 +1104,8 @@ static Val value(const char **p, int scope) {
              : IS("srem") ? N_REM
                           : 0;
     if (bo) {
+        bool nsw = false;
+        while (eat(p, "nsw ") || eat(p, "nuw ")) nsw |= (*p)[-3] == 's';
         int t = type(p);
         need(p, " ");
         int a = operand(t, p, scope).lo;
@@ -1002,7 +1118,9 @@ static Val value(const char **p, int scope) {
             }
             if (bo != N_AND && bo != N_OR) die("i1", q);
         } else if (t != T_I32 && t != T_I64) die("a narrow operation", q);
-        return word(t, mk(bo, t, a, b));
+        int n = mk(bo, t, a, b);
+        if (nsw && (bo == N_ADD || bo == N_SUB)) N[n].cc = 1; /* it never wraps */
+        return word(t, n);
     }
     if (IS("fcmp")) {
         static const char *cs[] = {"uno ", "oeq ", "one ", "une ", "olt ", "ole ", "ogt ", "oge "};
@@ -1042,6 +1160,16 @@ static Val value(const char **p, int scope) {
     if (IS("alloca")) {
         int t = type(p);
         i64 z = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
+        if (nIn && (t == T_FV || t == T_ARR)) {
+            GROW(took, nTook, cTook);
+            for (int k = nSpare; k-- > 0;)
+                if (F[spare[k]].size == ((z + 15) & ~15ll)) {
+                    took[nTook++] = spare[k];
+                    spare[k] = spare[--nSpare];
+                    return word(T_PTR, same(N_FRAME, took[nTook - 1], 0));
+                }
+            took[nTook++] = nF;
+        }
         GROW(F, nF, cF);
         F[nF].used = false;
         F[nF].size = (i32)((z + 15) & ~15ll);
@@ -1074,7 +1202,7 @@ static Val value(const char **p, int scope) {
 }
 
 /* The lines after a `define ... {`, to its `}`. An inlined body goes on in the block that calls it. */
-static void body(const char *p, int scope, int cont, Val *result, int var) {
+static void body(const char *p, int scope, Way *way) {
     int lab = -1;
     bool done = false;
     for (;;) {
@@ -1145,6 +1273,7 @@ static void body(const char *p, int scope, int cont, Val *result, int var) {
                 if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = N[N[v.lo].a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
             }
             nameOf(s, n, scope, false)->val = v;
+            if (asked.end) goto ended;
         } else if (eat(&p, "store ")) {
             eat(&p, "atomic ");
             int t = type(&p);
@@ -1159,6 +1288,7 @@ static void body(const char *p, int scope, int cont, Val *result, int var) {
         } else if (eat(&p, "call ")) {
             call(&p, scope);
             tail(p);
+            if (asked.end) goto ended;
         } else if (eat(&p, "br label %")) {
             int t = label(&p, scope);
             B[lab].exit = cur;
@@ -1188,20 +1318,30 @@ static void body(const char *p, int scope, int cont, Val *result, int var) {
             if (!scope) {
                 address(v.lo);
                 made1(N_RET, t, v.lo, v.hi)->x = 0;
-            } else if (cont < 0) *result = v;
+            } else if (tail(p) == AFTER_FAILS && way->failed >= 0) jump(way->failed);
             else {
-                if (var >= 0) {
-                    address(v.lo);
-                    Node *set = made1(N_STV, t, v.lo, -1);
-                    set->x = var;
-                    set->y = -1;
-                }
-                jump(cont);
+                for (int k = 0; k < 2; k++)
+                    if (way->var[k] >= 0) {
+                        int from = k ? v.hi : v.lo;
+                        address(from);
+                        Node *set = made1(N_STV, V[way->var[k]].t, from, -1);
+                        set->x = way->var[k];
+                        set->y = -1;
+                    }
+                way->result = v;
+                if (way->on >= 0) jump(way->on);
             }
             done = true;
             tail(p);
         } else die("line", line);
         p = strchr(p, '\n') + 1;
+        continue;
+    ended: /* the call was replaced by what it does, and the test after it by where that goes */
+        p = asked.end + 1;
+        asked.end = 0;
+        B[lab].exit = cur;
+        jump(asked.ok);
+        done = true;
     }
 }
 static int termOf(int b) { return B[b].last; }
@@ -2070,7 +2210,7 @@ TLS u32 memN;
 TLS bool loose; /* an address in the frame goes where the walk does not follow it: any memory can be it */
 static void wrote(int b, u32 kinds) {
     u32 *m = &memNow[b * NM];
-    if (kinds & ~(1u << M_FIXED | 1u << M_FRAME)) kinds |= 1u << M_ANY;
+    if (OUTSIDE(kinds)) kinds |= BIT(M_ANY);
     for (int k = 0; kinds; k++, kinds >>= 1)
         if (kinds & 1) m[k] = ++memN;
 }
@@ -2097,8 +2237,8 @@ static void wroteBy(int b, u32 kinds, int store) {
         }
 }
 static u32 writesOf(Node *i) {
-    if (i->op == N_ST) return i->x == M_ANY || loose ? ALL_MEM : 1u << i->x;
-    if (i->op == N_ZERO) return loose || N[i->a].op != N_FRAME ? ALL_MEM : 1u << M_FRAME;
+    if (i->op == N_ST) return i->x == M_ANY ? ALL_MEM & ~BIT(M_FREED) : BIT(i->x) | (loose && i->x == M_FRAME ? BIT(M_ANY) : 0);
+    if (i->op == N_ZERO) return N[i->a].op != N_FRAME ? ALL_MEM & ~BIT(M_FREED) : BIT(M_FRAME) | (loose ? BIT(M_ANY) : 0);
     if (i->op == N_CALL) return i->x >= 0 ? S[i->x].writes : ALL_MEM;
     return 0;
 }
@@ -2537,6 +2677,7 @@ static int settled(int n) {
 /* The addresses read or written so far, by their base (Node.seen): what is known to be there. */
 TLS struct Seen {
     i32 blk, kind, next;
+    u32 freed; /* memNow of M_FREED then */
     i64 k;
 } *seen;
 TLS int nSeen, cSeen;
@@ -2545,16 +2686,22 @@ static void see(int base, int blk, int kind, i64 k) {
     seen[nSeen].blk = blk;
     seen[nSeen].kind = kind;
     seen[nSeen].k = k;
+    seen[nSeen].freed = memNow[blk * NM + M_FREED];
     seen[nSeen].next = N[base].seen;
     N[base].seen = nSeen++;
 }
-/* Whether base + k can be read once blk has run: that place was, or another of its kind, which one sort of cell holds. */
+/* Whether base + k can be read once blk has run: that place was, or another that only a cell with this one has, and no
+ * memory was given back since. */
 static bool readable(int base, int kind, i64 k, int blk) {
     int many = 0;
-    for (int s = N[base].seen; s >= 0 && many < 32; s = seen[s].next, many++)
-        if ((seen[s].k == k || (seen[s].kind == kind && kind >= M_FIRST)) && dominates(seen[s].blk, blk)) return true;
+    for (int s = N[base].seen; s >= 0 && many < 32; s = seen[s].next, many++) {
+        struct Seen *e = &seen[s];
+        bool there = e->k == k || (k < 16 && e->kind >= M_COUNT && e->kind <= M_SHAPE) || (kind == M_SHAPE && e->kind == kind);
+        if (there && dominates(e->blk, blk) && e->freed == memNow[blk * NM + M_FREED]) return true;
+    }
     return false;
 }
+static bool fixed(int kind) { return NEVER >> kind & 1; }
 TLS bool doubles; /* the function has doubles */
 /* The load n, by what was known before the last writes, when they were elsewhere in the same cell. */
 static int earlier(int n) {
@@ -2581,9 +2728,9 @@ static int loaded(int n) {
         return n;
     }
     int kind = i->x, t = i->t, a = i->a;
-    i->c = kind == M_FIXED ? 0 : (i32)memNow[here * NM + kind];
+    i->c = fixed(kind) ? 0 : (i32)memNow[here * NM + kind];
     int r = recall(n, here);
-    if (r < 0 && kind != M_FIXED) r = earlier(n);
+    if (r < 0 && !fixed(kind)) r = earlier(n);
     if (r >= 0) return r;
     if (doubles && (t == T_I64 || t == T_DBL)) { /* there as the other sort of register? */
         i->t = t == T_I64 ? T_DBL : T_I64;
@@ -2593,11 +2740,11 @@ static int loaded(int n) {
     }
     int b = here;
     for (int l = B[here].loop; l >= 0; l = L[l].parent) {
-        if ((kind != M_FIXED && (L[l].writes >> kind & 1)) || !outside(a, l)) break;
+        if (L[l].writes >> kind & 1 || !outside(a, l)) break;
         /* Before the loop it must be readable: the loop's first block runs whatever happens, or the same cell was read
          * on the way there. */
         if (b != L[l].head && N[a].op != N_SYM && N[a].op != N_FRAME && !readable(a, kind, N[n].k, L[l].pre)) break;
-        if (kind != M_FIXED && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
+        if (!fixed(kind) && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
         b = L[l].pre;
     }
     insert(n, b, b == here ? before : termOf(b));
@@ -2610,9 +2757,17 @@ static void walkBlock(int b) {
     Blk *k = &B[b];
     u32 *m = &memNow[b * NM];
     int from = -1, live = 0;
-    if (!k->np)
+    if (!k->np) {
         for (int c = 0; c < NM; c++) m[c] = ++memN;
-    else {
+        if (statusAt >= 0) { /* a function is only called while nothing has failed */
+            int l = newN(N_LD, T_I64);
+            N[l].a = statusAt;
+            N[l].x = M_STATUS;
+            N[l].c = (i32)m[M_STATUS];
+            N[l].blk = b;
+            remember(l, cst(0));
+        }
+    } else {
         for (int i = 0; i < k->np; i++) {
             int p = Pr[k->p0 + i];
             if (!goes(p, b)) continue;
@@ -2684,7 +2839,7 @@ static void walkBlock(int b) {
             int x = i->x, t = i->t, c = i->c, a = i->a;
             i64 at = i->k;
             wroteBy(b, writesOf(i), n);
-            if (x != M_FIXED && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
+            if (!fixed(x) && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
                 int l = newN(N_LD, t);
                 N[l].a = a;
                 N[l].k = at;
@@ -2759,11 +2914,24 @@ static void walk(void) {
         }
     }
     for (int l = 0; l < nL; l++) { /* the inner loops come first */
-        if (L[l].writes & ~(1u << M_FIXED | 1u << M_FRAME)) L[l].writes |= 1u << M_ANY;
+        if (OUTSIDE(L[l].writes)) L[l].writes |= BIT(M_ANY);
         int p = L[l].parent;
         if (p < 0) continue;
         L[p].writes |= L[l].writes;
         for (int w = 0; w < words; w++) setBits[L[p].sets + w] |= setBits[L[l].sets + w];
+    }
+    /* What a call of this function changes, for the functions after it: what it stores, its frame aside, and what those it
+     * calls do (what a runtime function known to write a slot writes is this frame's); itself, no more than that. Only of the functions that get no address but the module's, the status's and a
+     * closure's (flcall_). */
+    if (S[self].len > 7 && !memcmp(S[self].s, "flcall_", 7)) {
+        u32 w = 0;
+        for (int o = 0; o < nO; o++)
+            for (int n = B[order[o]].first; n >= 0; n = N[n].next)
+                if (N[n].op != N_CALL || N[n].x != self) {
+                    u32 k = writesOf(&N[n]);
+                    w |= k == ALL_MEM ? k : k & ~BIT(M_FRAME);
+                }
+        S[self].writes = w;
     }
     for (int o = 0; o < nO; o++) walkBlock(order[o]);
     memNmax = memN;
@@ -3034,6 +3202,15 @@ static void choose1(int b, int n) {
         }
         break;
     case N_SET: {
+        if ((i->cc == 12 || i->cc == 13) && isK(i->b, 1)) { /* below 1, from 1: of 0 */
+            i->cc = i->cc == 12 ? 14 : 15;
+            use(&i->b, cst(0));
+            i = &N[n];
+        } else if ((i->cc == 14 || i->cc == 15) && isK(i->b, -1)) {
+            i->cc = i->cc == 14 ? 12 : 13;
+            use(&i->b, cst(0));
+            i = &N[n];
+        }
         if (i->y == T_I64 && wideC(i->b)) {
             int r = inRegister(i->b, b, n);
             use(&N[n].b, r);
@@ -3078,14 +3255,15 @@ static void choose1(int b, int n) {
 static bool clobbers(int m, int l) {
     Node *i = &N[m], *j = &N[l];
     if (i->op != N_ST && i->op != N_CALL && i->op != N_ZERO) return false;
-    if (j->x == M_FIXED) return false;
+    if (j->x == M_FIXED && (i->op != N_CALL || N[j->a].op == N_SYM)) return false;
+    if (i->op == N_CALL && j->x != M_FRAME && writesOf(i) >> M_FREED & 1) return true;
     if (i->op == N_ST && i->a == j->a && i->b == j->b && i->y == j->y) {
         i64 d = i->k - j->k;
         if (d >= sizeOf(j->t) || -d >= sizeOf(i->t)) return false;
         return true;
     }
     u32 w = writesOf(i);
-    if (w & ~(1u << M_FIXED | 1u << M_FRAME)) w |= 1u << M_ANY;
+    if (OUTSIDE(w)) w |= BIT(M_ANY);
     return w >> j->x & 1;
 }
 /* Whether the load o can be done by the instruction `at`, later in its block, that uses it. */
@@ -3104,6 +3282,40 @@ static void swapAB(Node *i) {
     int x = i->a;
     i->a = i->b;
     i->b = x;
+}
+/* Whether the flags of the instruction that makes c answer how it compares with 0 by cc. */
+static bool flagsSay(int c, int cc) {
+    Node *i = &N[c];
+    if (cc == 4 || cc == 5) return true;
+    if (cc < 12) return false;
+    return i->op == N_AND || i->op == N_OR || i->op == N_XOR || i->cc == 1; /* the sum's sign is the true one */
+}
+/* The first of the tests a branch makes: its a, or the first part of an `or` or `and` of them (JOINED). */
+static int firstTest(int c) {
+    while (c >= 0 && (N[c].fl & FOLD) && N[c].t == T_I1 && (N[c].op == N_OR || N[c].op == N_AND)) c = N[c].a;
+    return c;
+}
+/* Whether c is a test the branch at the end of b can make in several jumps: each part a comparison. */
+static bool joined(int c, int b) {
+    if (N[c].t != T_I1 || (N[c].op != N_OR && N[c].op != N_AND) || cnt[c] != 1 || N[c].blk != b) return false;
+    int op = N[c].op;
+    if (!(N[N[c].a].op == N_SET) && N[N[c].b].op == N_SET) swapAB(&N[c]);
+    for (int k = 0; k < 8; k++) {
+        int x = N[c].a, y = N[c].b;
+        if (N[x].op == op && N[x].t == T_I1 && cnt[x] == 1 && N[x].blk == b && N[y].op == N_SET) {
+            /* (p or q) or r is p or (q or r) */
+            int p = N[x].a, q = N[x].b;
+            N[c].a = p;
+            N[c].b = x;
+            N[x].a = q;
+            N[x].b = y;
+            unlinkN(x);
+            insert(x, b, c); /* after what it now uses */
+            continue;
+        }
+        break;
+    }
+    return N[N[c].a].op == N_SET;
 }
 /* Folds the operands of n that can be done with it; `at`: where n itself is done. */
 static void fold1(int n, int at) {
@@ -3182,9 +3394,9 @@ static void fold1(int n, int at) {
         }
         if (N[l].op != N_LD || !samePlace(&N[l], i) || !sinks(l, n)) break;
         if (cnt[c] == 2) { /* the other use: whether it is 0, asked by the branch that comes next */
-            int t = B[i->blk].last, s = N[t].op == N_BR ? N[t].a : -1;
+            int t = B[i->blk].last, s = N[t].op == N_BR ? firstTest(N[t].a) : -1;
             if (s < 0 || N[s].op != N_SET || !(N[s].fl & FOLD) || cnt[s] != 1 || N[s].a != c || !isK(N[s].b, 0) ||
-                (N[s].cc != 4 && N[s].cc != 5) || sizeOf(N[s].y) != sizeOf(i->t))
+                !flagsSay(c, N[s].cc) || sizeOf(N[s].y) != sizeOf(i->t))
                 break;
             int m = i->next;
             while (m >= 0 && m != t && (N[m].fl & FOLD)) m = N[m].next;
@@ -3240,6 +3452,10 @@ static void choose(void) {
             next = N[n].next;
             choose1(order[o], n);
         }
+    for (int o = 0; o < nO; o++) {
+        int t = B[order[o]].last;
+        for (int c = N[t].op == N_BR ? N[t].a : -1; c >= 0 && joined(c, order[o]); c = N[c].b) N[c].fl |= FOLD;
+    }
     /* SEEN: a test some node wants as a value. */
     for (int o = 0; o < nO; o++) {
         int b = order[o];
@@ -3247,6 +3463,7 @@ static void choose(void) {
             for (int k = 0; k < N[n].y; k++) N[PA[N[n].x + k].val].fl |= SEEN;
         for (int n = B[b].first; n >= 0; n = N[n].next) {
             Node *i = &N[n];
+            if (i->fl & FOLD) continue; /* parts of a branch's test */
             if (i->a >= 0 && i->op != N_BR &&
                 (i->op != N_SEL || (N[i->a].op == N_FSET && (N[i->a].cc == F_OEQ || N[i->a].cc == F_UNE))))
                 N[i->a].fl |= SEEN;
@@ -3263,6 +3480,12 @@ static void choose(void) {
             Node *i = &N[n];
             if (i->op == N_BR || i->op == N_SEL) {
                 int c = i->a;
+                for (; i->op == N_BR && (N[c].fl & FOLD) && (N[c].op == N_OR || N[c].op == N_AND); c = N[c].b) {
+                    int x = N[c].a;
+                    if (N[x].fl & SEEN) continue;
+                    N[x].fl |= FOLD;
+                    if (cnt[x] == 1 && N[x].blk == b) fold1(x, n);
+                }
                 if ((N[c].op == N_SET || N[c].op == N_FSET) && !(N[c].fl & SEEN)) {
                     N[c].fl |= FOLD;
                     if (cnt[c] == 1 && N[c].blk == b) fold1(c, n);
@@ -3349,6 +3572,7 @@ static void uses1(int o, int fl) {
         case N_OFLAG: return;
         case N_SET:
         case N_AND:
+        case N_OR:
         case N_FSET:
             if (i->fl & FLAGS) return;
             uses1(i->a, fl);
@@ -3914,6 +4138,17 @@ static bool assign(int k) {
     struct Web *w = &W[p->web];
     int base = w->fp ? 16 : 0;
     u32 all = w->fp ? CALLER_X | CALLEE_X : CALLER_G | CALLEE_G, free_ = all & ~conflicts(p, base);
+    if (p->from < 2 * nInst && coldFrom < nLay && p->from >= bFrom[lay[coldFrom]] && p->stage < 4) {
+        /* In the cold blocks: where it is in the others, or in the frame between its uses. */
+        u32 same_ = 0;
+        bool hot = false;
+        for (int q = w->pieces; q >= 0; q = P[q].next)
+            if (P[q].from < bFrom[lay[coldFrom]]) {
+                hot = true;
+                if (P[q].reg >= 0) same_ |= 1u << (P[q].reg - base);
+            }
+        if (hot) free_ &= same_;
+    }
     if (!free_) return false;
     u32 fresh = (w->fp ? CALLEE_X : CALLEE_G) & ~(savedUsed >> base);
     if (p->uses < (w->fp ? 3 : 2)) free_ &= ~fresh; /* not worth saving a register for */
@@ -4457,7 +4692,9 @@ static Mem at(int base, i64 d) {
 }
 TLS bool flagsUsed; /* the instruction being written reads the flags an earlier one left */
 TLS int flagsOf; /* the node whose value the flags compare with 0, or -1 */
+static void begins(void);
 static void movRI(int r, i64 v) {
+    begins();
     if (!v && !flagsUsed) {
         rr(0x31, 4, r, r);
         flagsOf = -1;
@@ -4476,14 +4713,17 @@ static void movRI(int r, i64 v) {
 }
 static void movRR(int d, int s) {
     if (d == s) return;
+    begins();
     if (d >= X0) rr(0x0F28, 4, d, s);
     else rr(0x89, 8, s, d);
 }
 static void loadR(int d, Mem m) {
+    begins();
     if (d >= X0) rm(0xF2, 0x0F10, 4, d, m, 0);
     else rm(0, 0x8B, 8, d, m, 0);
 }
 static void storeR(Mem m, int s) {
+    begins();
     if (s >= X0) rm(0xF2, 0x0F11, 4, s, m, 0);
     else rm(0, 0x89, 8, s, m, 0);
 }
@@ -4525,6 +4765,7 @@ static void constIn(int d, int n) {
     else rm(0, 0x8D, 8, d, at(RSP, F[i->x].off + i->k), 0);
 }
 static void constTo(Mem m, int n) {
+    begins();
     Node *i = &N[n];
     if (i->op == N_SYM || i->op == N_FRAME) {
         constIn(R11, n);
@@ -4623,6 +4864,7 @@ TLS struct Item {
     u32 at;
     i32 cc, to; /* cc: -1 always, -2 an alignment */
     bool big;
+    u8 dead; /* left out: 1, to what follows it; 2, never reached */
 } *It;
 TLS int nIt, cIt;
 TLS struct Label {
@@ -4640,6 +4882,72 @@ static void jumpTo(int cc, int l) {
     It[nIt].cc = cc;
     It[nIt].big = false;
     It[nIt++].to = l;
+}
+
+/* Where the machine's instructions of the block being written start; and how the blocks end that go to one place: of
+ * two ends alike, the second, when it is cold, is a jump to the first. */
+TLS u32 *starts;
+TLS int nStart, cStart, tailFrom; /* tailFrom: the first start of this block */
+TLS struct Tail {
+    u32 end;
+    i32 first, last; /* its starts */
+    i32 items, nr, nr0, next;
+} *Ta;
+TLS int nTa, cTa;
+TLS i32 *tailsTo;
+TLS int cTailsTo, nTailLabel;
+static void begins(void) {
+    if (nStart > tailFrom && starts[nStart - 1] >= code.n) return;
+    GROW(starts, nStart, cStart);
+    starts[nStart++] = code.n;
+}
+static bool endsLike(int to, bool merge) { /* false: a jump elsewhere took its place */
+    int nr0 = code.nr;
+    while (nr0 && code.r[nr0 - 1].at >= (nStart > tailFrom ? starts[tailFrom] : code.n)) nr0--;
+    int best = -1, bestStart = -1;
+    u32 bestAt = 0;
+    int tries = 0;
+    for (int k = tailsTo[to]; merge && k >= 0 && tries < 12; k = Ta[k].next, tries++) {
+        struct Tail *t = &Ta[k];
+        if (t->first == t->last || tailFrom == nStart) continue;
+        u32 most = code.n - starts[tailFrom], len = 0;
+        if (most > t->end - starts[t->first]) most = t->end - starts[t->first];
+        while (len < most && code.b[code.n - 1 - len] == code.b[t->end - 1 - len]) len++;
+        for (int r = 0; r < code.nr - nr0 || r < t->nr - t->nr0; r++) { /* what they refer to */
+            struct Rel *x = r < code.nr - nr0 ? &code.r[code.nr - 1 - r] : 0, *y = r < t->nr - t->nr0 ? &code.r[t->nr - 1 - r] : 0;
+            u32 dx = x ? code.n - x->at : 0, dy = y ? t->end - y->at : 0;
+            if (x && y && dx == dy && x->sym == y->sym && x->type == y->type) continue;
+            u32 at_ = !x ? dy : !y ? dx : dx < dy ? dx : dy;
+            if (at_ - 4 < len) len = at_ - 4;
+            break;
+        }
+        int j = t->last - 1;
+        for (int s = nStart - 1; s >= tailFrom && code.n - starts[s] <= len; s--) {
+            u32 d = code.n - starts[s];
+            while (j >= t->first && t->end - starts[j] < d) j--;
+            if (j < t->first) break;
+            if (t->end - starts[j] == d && d >= 7 && (best < 0 || d > code.n - starts[bestStart])) {
+                best = k;
+                bestStart = s;
+                bestAt = starts[j];
+            }
+        }
+    }
+    if (best >= 0) {
+        int l = 4 * nB + nTailLabel++;
+        La[l].at = (i32)bestAt;
+        La[l].items = Ta[best].items;
+        code.n = starts[bestStart];
+        while (code.nr && code.r[code.nr - 1].at >= code.n) code.nr--;
+        nStart = bestStart;
+        jumpTo(-1, l);
+        return false;
+    }
+    GROW(Ta, nTa, cTa);
+    struct Tail t = {code.n, tailFrom, nStart, nIt, code.nr, nr0, tailsTo[to]};
+    Ta[nTa] = t;
+    tailsTo[to] = nTa++;
+    return true;
 }
 
 /* ── One instruction ────────────────────────────────────────────────────────────────────────────────────── */
@@ -4798,6 +5106,11 @@ static int test(int n) {
             y = t;
         }
         if (y.k == 2) {
+            for (int k = 8; s.k == 1 && s.m.sym == NOSYM && k < 8 * w; k += 8) /* a byte of it */
+                if (y.v > 255 && !(y.v & ~(255ll << k))) {
+                    s.m.disp += k / 8;
+                    y.v >>= k;
+                }
             if (y.v >= 0 && y.v < 256 && (s.k == 1 || y.v < 128 || s.r < 4)) w = 1;
             else if (y.v >= 0 && w == 8) w = 4;
             if (s.k == 1) rm(0, w == 1 ? 0xF6 : 0xF7, w, 0, s.m, w == 1 ? 1 : 4);
@@ -4809,7 +5122,7 @@ static int test(int n) {
         flagsOf = -1;
         return i->cc;
     }
-    if (isK(b, 0) && flagsOf == a && a >= 0 && (i->cc == 4 || i->cc == 5) && w == sizeOf(N[a].t)) {
+    if (isK(b, 0) && flagsOf == a && a >= 0 && flagsSay(a, i->cc) && w == sizeOf(N[a].t)) {
         flagsOf = -1;
         return i->cc;
     }
@@ -4899,6 +5212,7 @@ static void callOut(int n) {
         }
     }
     moves();
+    begins();
     if (i->x >= 0) {
         b1(0xE8);
         rel(&code, code.n, i->x, 4);
@@ -4936,7 +5250,15 @@ TLS i32 *alias; /* where a jump to a block goes: past the blocks that only jump 
 TLS int cAlias;
 static void branch(int b, int next) {
     Node *t = &N[termOf(b)];
-    int x = alias[t->x], y = alias[t->y], mx = onWay[2 * b], my = onWay[2 * b + 1], cc = test(t->a);
+    int x = alias[t->x], y = alias[t->y], mx = onWay[2 * b], my = onWay[2 * b + 1], c = t->a;
+    /* The parts of an `or`, of an `and`: a jump each, the last one as if it were alone. */
+    bool parts = N[c].fl & FOLD && (N[c].op == N_OR || N[c].op == N_AND);
+    for (; N[c].fl & FOLD && (N[c].op == N_OR || N[c].op == N_AND); c = N[c].b) {
+        int cc = test(N[c].a);
+        if (N[c].op == N_OR) jumpTo(cc, mx >= 0 ? nB + 2 * b : x);
+        else jumpTo(cc ^ 1, my >= 0 ? nB + 2 * b + 1 : y);
+    }
+    int cc = test(c);
     if (mx >= 0 || my >= 0) {
         bool first = mx >= 0 && (my < 0 || freq[t->x] >= freq[t->y]);
         if ((mx < 0) != (my < 0) && B[first ? t->x : t->y].cold && !B[first ? t->y : t->x].cold) first = !first;
@@ -4954,7 +5276,10 @@ static void branch(int b, int next) {
             }
         } else jumpTo(first ? cc ^ 1 : cc, other);
         int m = first ? mx : my, to = first ? x : y;
-        if (m >= 0) moveList(m);
+        if (m >= 0) {
+            if (parts) setLabel(nB + 2 * b + !first);
+            moveList(m);
+        }
         onWay[2 * b + !first] = -1;
         if (to != next) jumpTo(-1, to);
         return;
@@ -4981,6 +5306,7 @@ static void branch(int b, int next) {
 }
 static void write1(int n, int next) {
     Node *i = &N[n];
+    begins();
     int op = i->op, d, w = i->t == T_I32 || i->t == T_I1 || i->t == T_I8 || i->t == T_I16 ? 4 : 8;
     switch (op) {
     case N_ADD:
@@ -5336,7 +5662,7 @@ static void write1(int n, int next) {
     case N_JMP: {
         int b = i->blk, to = alias[i->x];
         if (atEnd[b] >= 0) moveList(atEnd[b]);
-        if (to != next) jumpTo(-1, to);
+        if (endsLike(to, to != next && B[b].cold) && to != next) jumpTo(-1, to);
         return;
     }
     case N_BR: branch(i->blk, next); return;
@@ -5345,6 +5671,7 @@ static void write1(int n, int next) {
         if (i->b >= 0) addMv(RDX, placeUsed(i->b, here2));
         moves();
         epilogue();
+        endsLike(nB, B[i->blk].cold);
         return;
     }
     die("an instruction it cannot write", 0);
@@ -5392,6 +5719,32 @@ TLS int cBefore2;
 /* Puts the code in .text with its jumps, the short ones wherever they reach. */
 static void assemble(void) {
     ROOM(before2, nIt + 1, cBefore2);
+    /* A jump to a jump goes where that one goes; one that nothing reaches any more, or to what follows it, is left out. */
+#define THERE(k, l) (La[l].items == (k) && (u32)La[l].at == It[k].at)
+    for (int k = 0; k < nIt; k++) {
+        struct Item *i = &It[k];
+        before2[k] = 0;
+        if (i->cc == -2) continue;
+        for (int steps = 0; steps < 16; steps++) {
+            int j = La[i->to].items;
+            if (j >= nIt || j == k || !THERE(j, i->to) || It[j].cc != -1) break;
+            i->to = It[j].to;
+        }
+    }
+    for (int k = 0; k < nIt; k++)
+        if (It[k].cc != -2) {
+            int j = La[It[k].to].items;
+            if (j < nIt && THERE(j, It[k].to)) before2[j]++;
+        }
+    for (int k = 0; k < nIt; k++) {
+        struct Item *i = &It[k];
+        if (i->cc == -2) continue;
+        bool next = La[i->to].items == k + 1 && (u32)La[i->to].at == i->at;
+        struct Item *b = k ? i - 1 : i;
+        if (i->cc != -1) i->dead = 0;
+        else if (k && b->cc == -1 && b->at == i->at && b->dead != 1 && !before2[k]) i->dead = 2;
+        else i->dead = next;
+    }
     for (bool again = true; again;) {
         again = false;
         int add = 0;
@@ -5399,12 +5752,12 @@ static void assemble(void) {
             before2[k] = add;
             struct Item *i = &It[k];
             if (i->cc == -2) add += (int)(-(i64)(i->at + (u32)add) & 15);
-            else add += !i->big ? 2 : i->cc < 0 ? 5 : 6;
+            else if (!i->dead) add += !i->big ? 2 : i->cc < 0 ? 5 : 6;
         }
         before2[nIt] = add;
         for (int k = 0; k < nIt; k++) {
             struct Item *i = &It[k];
-            if (i->big || i->cc == -2) continue;
+            if (i->big || i->dead || i->cc == -2) continue;
             i64 d = (i64)La[i->to].at + before2[La[i->to].items] - ((i64)i->at + before2[k] + 2);
             if (d != (int8_t)d) i->big = again = true;
         }
@@ -5424,6 +5777,7 @@ static void assemble(void) {
             pad(T, before2[k + 1] - before2[k]);
             continue;
         }
+        if (i->dead) continue;
         i32 size = before2[k + 1] - before2[k],
             d = La[i->to].at + before2[La[i->to].items] - ((i32)i->at + before2[k] + size);
         u8 c[6];
@@ -5452,7 +5806,10 @@ static void writeFunction(int symbol) {
     nIt = 0;
     flagsOf = -1;
     flagsUsed = false;
-    ROOM(La, 4 * nB, cLa);
+    ROOM(La, 5 * nB, cLa);
+    ROOM(tailsTo, nB + 1, cTailsTo);
+    memset(tailsTo, 255, (size_t)(nB + 1) * 4);
+    nTa = nStart = tailFrom = nTailLabel = 0;
     /* The frame, from its lowest word: the arguments of the calls, the words of the webs, the locals, the registers. */
     int off = 0;
     for (int o = 0; o < nLay; o++) {
@@ -5567,6 +5924,7 @@ static void writeFunction(int symbol) {
             if (!skipped[lay[q]]) next = lay[q];
         if (B[b].head && !B[b].cold && o) jumpTo(-2, -1);
         setLabel(b);
+        tailFrom = nStart;
         if (atStart[b] >= 0) moveList(atStart[b]);
         for (int n = B[b].first; n >= 0; n = N[n].next) {
             Node *i = &N[n];
@@ -5591,9 +5949,11 @@ static void writeFunction(int symbol) {
             int b = lay[o];
             if (onWay[2 * b + way] < 0) continue;
             Node *t = &N[termOf(b)];
+            int to = alias[way ? t->y : t->x];
             setLabel(nB + 2 * b + way);
+            tailFrom = nStart;
             moveList(onWay[2 * b + way]);
-            jumpTo(-1, alias[way ? t->y : t->x]);
+            if (endsLike(to, true)) jumpTo(-1, to);
         }
     assemble();
 
@@ -5631,6 +5991,8 @@ static void fresh(void) {
 static void function(const char *p, int symbol, const char *params) {
     fresh();
     int entry = newB(), np = 0;
+    self = symbol;
+    statusAt = -1;
     nameOf("entry", 5, 0, true)->blk = entry;
     place(entry);
     for (const char *q = params; *q != ')';) {
@@ -5648,8 +6010,11 @@ static void function(const char *p, int symbol, const char *params) {
         }
         Val x = {(u8)t, v, -1};
         nameOf(s, n, 0, false)->val = x;
+        if (n == 6 && !memcmp(s, "status", 6)) statusAt = v;
     }
-    body(p, 0, -1, 0, -1);
+    asked.end = 0;
+    nIn = nTook = nSpare = 0;
+    body(p, 0, 0);
     settle();
     dump("read");
     shape();
@@ -5669,6 +6034,9 @@ static void function(const char *p, int symbol, const char *params) {
 }
 
 /* ── One unit ───────────────────────────────────────────────────────────────────────────────────────────── */
+#ifndef SMALL
+#define SMALL 80
+#endif
 static int hex(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
 static void global(const char *p) {
     p++;
@@ -5731,6 +6099,57 @@ static void global(const char *p) {
     if (*p == '"' || *p == ']') p++;
     tail(p);
 }
+/* A function's text as what a call of it can be replaced by; q: its parameters. */
+static int inlineOf(const char *q, const char *b, const char *close) {
+    GROW(inl, nInl, cInl);
+    Inline *g = &inl[nInl];
+    memset(g, 0, sizeof *g);
+    g->body = b;
+    while (*q != ')') {
+        eat(&q, ", ");
+        type(&q);
+        need(&q, " %");
+        g->param[g->np].s = ident(&q, &g->param[g->np].n);
+        g->np++;
+    }
+    for (const char *r = b - 1; (r = strstr(r, "\n  ret ")) && r < close; r++) {
+        const char *e = strchr(r + 1, '\n');
+        g->rets++;
+        while (e[-1] != '!') e--;
+        if (e - 10 > r && !memcmp(e - 10, ", !fails !", 10)) g->fails += g->fails >= 0;
+        else if (e - 11 > r && !memcmp(e - 11, ", !either !", 11)) g->fails = -1;
+    }
+    return nInl++;
+}
+/* Whether calls of the function of this text had better be replaced by what it does: its first lines are what it mostly
+ * does, up to the blocks the emitter puts at the end. */
+static bool small(const char *q, const char *b, const char *close) {
+    int cost = 0, np = 0;
+    if (close - b > 9000) return false;
+    for (; *q != ')'; q++) np += *q == '%';
+    if (np > 16) return false;
+    for (const char *p = b; p < close; p = strchr(p, '\n') + 1) {
+        if (*p != ' ') {
+            if (!strncmp(p, "slow", 4) || !strncmp(p, "fail", 4) || !strncmp(p, "exit", 4) || !strncmp(p, "methodmiss", 10)) break;
+            continue;
+        }
+        const char *e = strchr(p, '\n'), *eq = memchr(p, '=', (size_t)(e - p));
+        const char *op = eq ? eq + 2 : p + 2;
+        if (!strncmp(op, "alloca", 6)) {
+            if (!strncmp(p, "  %locals", 9)) return false;
+            continue;
+        }
+        if (!strncmp(op, "getelementptr", 13) || !strncmp(op, "br label", 8) || !strncmp(op, "ret", 3) || !strncmp(op, "extractvalue", 12) ||
+            !strncmp(op, "insertvalue", 11) || !strncmp(op, "inttoptr", 8) || !strncmp(op, "bitcast", 7) || !strncmp(op, "zext", 4))
+            continue;
+        if (strstr(p, "ptr %l") && strstr(p, "ptr %l") < e) continue;
+        if (strstr(p, "ptr %m") && strstr(p, "ptr %m") < e) continue;
+        if (strstr(p, "ptr %z") && strstr(p, "ptr %z") < e) continue;
+        cost += !strncmp(op, "call", 4) ? 5 : 1;
+        if (cost > SMALL) return false;
+    }
+    return true;
+}
 TLS Sec obj; /* the object file */
 static void w1(int v) {
     u8 c = (u8)v;
@@ -5752,6 +6171,26 @@ static bool translate(char *text) {
     obj.n = 0;
     for (int k = 1; k < NSEC; k++) sec[k].n = 0, sec[k].nr = 0;
     if (setjmp(refused)) return false;
+    for (const char *p = text; p; p = strstr(p, "\ndefine ")) {
+        if (*p == '\n') p++;
+        const char *q = p;
+        if (!eat(&q, "define ") || !strncmp(q, "internal ", 9)) {
+            p++;
+            continue;
+        }
+        type(&q);
+        need(&q, " @");
+        int n;
+        const char *s = ident(&q, &n);
+        need(&q, "(");
+        const char *b = strchr(q, '\n') + 1, *close = strstr(b, "\n}");
+        if (!close) die("a function without an end", p);
+        if (n > 7 && !memcmp(s, "flcall_", 7) && small(q, b, close)) {
+            int y = symOf(s, n), k = inlineOf(q, b, close);
+            S[y].small = k;
+        }
+        p = close;
+    }
     for (const char *p = text; *p;) {
         const char *end = strchr(p, '\n');
         if (*p == '@') global(p);
@@ -5771,19 +6210,8 @@ static bool translate(char *text) {
             const char *close = strstr(b, "\n}");
             if (!close) die("a function without an end", p);
             if (in_ && strstr(q, "alwaysinline") && strstr(q, "alwaysinline") < end) {
-                GROW(inl, nInl, cInl);
-                Inline *g = &inl[nInl];
-                memset(g, 0, sizeof *g);
-                g->body = b;
-                while (*q != ')') {
-                    eat(&q, ", ");
-                    type(&q);
-                    need(&q, " %");
-                    g->param[g->np].s = ident(&q, &g->param[g->np].n);
-                    g->np++;
-                }
-                for (const char *r = b; (r = strstr(r, "\n  ret ")) && r < close; r++) g->rets++;
-                S[y].inl = nInl++;
+                int k = inlineOf(q, b, close);
+                S[y].inl = k;
             } else {
                 S[y].ext = !in_;
                 function(b, y, q);

@@ -673,6 +673,10 @@ class FullWriter {
     // How many jumps and catches lead to each instruction of the body, by its offset.
     var entries: List<Int> = [];
     var leaders: List<Bool> = [];
+    // Whether a result leaves by the same way as a failure.
+    var leavesLate: Bool = false;
+    // The local whose value the last instruction used up, which the next one stores (joinTexts), or none's number.
+    var moved: Int = 999999999;
     // What the body needs in its entry block: the slots lent to calls, the places of crossing values, %tmp, a catch's.
     var slotCount: Int = 0;
     var placeCount: Int = 0;
@@ -855,40 +859,40 @@ class FullWriter {
         return VEntry(3, 32, "0", "0", "", -1);
     }
 
-    /// The value of fact `kind` in memory, `offset` bytes after `p`.
-    fun fromMemory(p: String, offset: Int, kind: Int, state: Int): VEntry {
+    /// The value of fact `kind` in memory of the sort `note` (memoryNote), `offset` bytes after `p`.
+    fun fromMemory(p: String, offset: Int, kind: Int, state: Int, note: String = ""): VEntry {
         Facts? facts = this.facts;
         if (facts != null && (facts as Facts).check && kind != 47) {
-            String tag = this.tagFrom(p, offset);
+            String tag = this.tagFrom(p, offset, note);
             this.line("call void @fletllvm_check_fact(i64 ${tag}, i32 ${kind}, i32 ${this.current})");
         }
         if (kind == 32) {
             return this.nullEntry();
         }
         if (kind == 3) {
-            String real = this.op("load double, ptr ${this.at(p, offset)}");
+            String real = this.op("load double, ptr ${this.at(p, offset)}${note}");
             return this.floatEntry(real);
         }
-        String bits = this.op("load i64, ptr ${this.at(p, offset)}");
+        String bits = this.op("load i64, ptr ${this.at(p, offset)}${note}");
         String known = kindTag(kind);
-        return this.entry(state, kind, bits, if (known == "") this.tagFrom(p, offset) else known);
+        return this.entry(state, kind, bits, if (known == "") this.tagFrom(p, offset, note) else known);
     }
 
     /// The tag of the value in memory `offset` bytes after `p`: the two bytes the runtime writes.
-    fun tagFrom(p: String, offset: Int): String {
-        String low = this.op("load i16, ptr ${this.at(p, offset + 8)}");
+    fun tagFrom(p: String, offset: Int, note: String = ""): String {
+        String low = this.op("load i16, ptr ${this.at(p, offset + 8)}${note}");
         return this.op("zext i16 ${low} to i64");
     }
 
     /// The value of `e` in memory at `p`; its tag at `tagAt`, unless that is "".
-    fun toMemory(e: VEntry, p: String, tagAt: String) {
+    fun toMemory(e: VEntry, p: String, tagAt: String, note: String = "") {
         if (e.kind == 3) {
-            this.line("store double ${e.real}, ptr ${p}");
+            this.line("store double ${e.real}, ptr ${p}${note}");
         } else {
-            this.line("store i64 ${e.bits}, ptr ${p}");
+            this.line("store i64 ${e.bits}, ptr ${p}${note}");
         }
         if (tagAt != "") {
-            this.line("store i64 ${e.tag}, ptr ${tagAt}");
+            this.line("store i64 ${e.tag}, ptr ${tagAt}${note}");
         }
     }
 
@@ -1085,7 +1089,7 @@ class FullWriter {
             return this.op("fcmp one double ${e.real}, 0.0");
         }
         if (e.kind == 6) {
-            String length = this.op("load i64, ptr ${this.at(this.cell(e), 8)}");
+            String length = this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(11)}");
             return this.op("icmp ne i64 ${length}, 0");
         }
         if (e.kind == 32) {
@@ -1247,7 +1251,7 @@ class FullWriter {
 
     /// The code after a runtime call that may have failed.
     fun checkStatus(tmp: Bool) {
-        String code = this.op("load ptr, ptr %status");
+        String code = this.op("load ptr, ptr %status${memoryNote(10)}");
         String failed = this.op("icmp ne ptr ${code}, null");
         String fail = this.failure("", tmp);
         String ok = this.freshLabel("ok");
@@ -1440,6 +1444,7 @@ class FullWriter {
         this.slotCount = 0;
         this.placeCount = 0;
         this.usesTmp = false;
+        this.leavesLate = false;
         this.usesCatch = false;
         this.usesExit = false;
         this.usesDead = false;
@@ -1720,23 +1725,33 @@ class FullWriter {
         this.release(this.localCounted[k], bits, tag);
     }
 
+    /// What a `ret` says of the status, for a caller the function is written into (fletobj.c): nothing when nothing has
+    /// failed there, that something has, or that it may have.
+    fun outcome(way: Bool): String {
+        if (this.cellCount > 0 || (way && this.leavesLate)) {
+            return ", !either !2";
+        }
+        return if (way) ", !fails !2" else "";
+    }
+
     /// Leaves the function with the result kept in the allocas `bits`, `tag` and `real`.
     fun leave(bits: String, tag: String, real: String) {
-        Int passed = if (this.resultFact < 0 || this.resultFact == 32) 0 else passedAs(this.resultFact);
+        String said = this.outcome(true);
+        Int passed = if (resultType(this.resultFact) == "void") 0 else passedAs(this.resultFact);
         if (passed == 0) {
-            this.line("ret void");
+            this.line("ret void" + said);
         } else if (passed == 1) {
-            this.line("ret i64 ${this.op("load i64, ptr ${bits}")}");
+            this.line("ret i64 ${this.op("load i64, ptr ${bits}")}${said}");
         } else if (passed == 2) {
-            this.line("ret double ${this.op("load double, ptr ${real}")}");
+            this.line("ret double ${this.op("load double, ptr ${real}")}${said}");
         } else {
-            this.returnWords(this.op("load i64, ptr ${bits}"), this.op("load i64, ptr ${tag}"));
+            this.returnWords(this.op("load i64, ptr ${bits}"), this.op("load i64, ptr ${tag}"), said);
         }
     }
 
-    fun returnWords(bits: String, tag: String) {
+    fun returnWords(bits: String, tag: String, said: String) {
         String low = this.op("insertvalue { i64, i64 } undef, i64 ${bits}, 0");
-        this.line("ret { i64, i64 } ${this.op("insertvalue { i64, i64 } ${low}, i64 ${tag}, 1")}");
+        this.line("ret { i64, i64 } ${this.op("insertvalue { i64, i64 } ${low}, i64 ${tag}, 1")}${said}");
     }
 
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
@@ -1794,7 +1809,7 @@ class FullWriter {
             args.add(", i64 ${bits}, i64 ${this.tagFrom("%args", 16 * p)}");
         }
         String r = this.op("call { i64, i64 } @${directSymbolOf(fnName)}(ptr %mod, ptr %env, ptr %status${args.join("")})");
-        String code = this.op("load ptr, ptr %status");
+        String code = this.op("load ptr, ptr %status${memoryNote(10)}");
         String failed = this.op("icmp ne ptr ${code}, null");
         this.line("br i1 ${failed}, label %done, label %set");
         this.out.add("set:");
@@ -1822,24 +1837,27 @@ class FullWriter {
             this.line("ret void");
             return;
         }
+        // The first argument is the caller's, who goes on with it (Facts.shapes).
+        Bool first = this.resultFact == 60;
         // A counted local that is returned is not released: its count goes with the value.
-        Int moved = if (e.state == 2 && e.local >= 0 && this.localCounted[e.local] > 0) e.local else -1;
-        if (moved < 0) {
+        Int moved = if (!first && e.state == 2 && e.local >= 0 && this.localCounted[e.local] > 0) e.local else -1;
+        if (moved < 0 && !first) {
             this.ownCount(e);
         }
         this.forget(1);
         this.drop(this.vs.length);
         if (this.filledNow - (if (moved >= 0) 1 else 0) <= 3) {
             this.releaseLocals(moved);
-            Int passed = if (this.resultFact == 32) 0 else passedAs(this.resultFact);
+            Int passed = if (resultType(this.resultFact) == "void") 0 else passedAs(this.resultFact);
+            String said = this.outcome(false);
             if (passed == 0) {
-                this.line("ret void");
+                this.line("ret void" + said);
             } else if (passed == 1) {
-                this.line("ret i64 ${e.bits}");
+                this.line("ret i64 ${e.bits}${said}");
             } else if (passed == 2) {
-                this.line("ret double ${this.numberOf(e)}");
+                this.line("ret double ${this.numberOf(e)}${said}");
             } else {
-                this.returnWords(e.bits, e.tag);
+                this.returnWords(e.bits, e.tag, said);
             }
             return;
         }
@@ -1851,6 +1869,7 @@ class FullWriter {
         if (this.resultFact == 3) {
             this.line("store double ${this.numberOf(e)}, ptr %zr");
         }
+        this.leavesLate = true;
         this.line("br label %${this.exitLabel(this.filledNow)}");
     }
 
@@ -1888,7 +1907,11 @@ class FullWriter {
             return false;
         }
         if (op >= 17 && op <= 21) {
-            this.arithmetic(op, kind);
+            if (op == 17 && this.top(1).kind == 6 && this.top(0).kind == 6) {
+                this.joinTexts(ip);
+            } else {
+                this.arithmetic(op, kind);
+            }
             return false;
         }
         if (op == 22) {
@@ -2117,6 +2140,13 @@ class FullWriter {
                 this.ownCount(other);
             }
         }
+        if (this.moved == k) {
+            // Its value's count went into the new one (joinTexts).
+            this.moved = 999999999;
+            this.setLocal(k, e);
+            this.forget(1);
+            return;
+        }
         String bits = this.op("load i64, ptr %l${k}");
         String tag = this.op("load i64, ptr %m${k}");
         this.setLocal(k, e);
@@ -2145,8 +2175,8 @@ class FullWriter {
                 this.runtimeInstruction(ip, op, index, 0, kind);
                 return;
             }
-            String captured = this.op("load ptr, ptr ${this.at("%env", 24 + 8 * index)}");
-            this.push(this.fromMemory(this.unboxed(this.at(captured, 8)), 0, kind, 6));
+            String captured = this.op("load ptr, ptr ${this.at("%env", 24 + 8 * index)}${memoryNote(11)}");
+            this.push(this.fromMemory(this.unboxed(this.at(captured, 8), memoryNote(9)), 0, kind, 6, memoryNote(9)));
             return;
         }
         String number = this.tableRef("g", index);
@@ -2160,12 +2190,12 @@ class FullWriter {
         String globals = this.op("load ptr, ptr ${this.at("%mod", 16)}, !invariant.load !2");
         String wide = this.op("sext i32 ${number} to i64");
         String p = this.op("getelementptr inbounds %FrogletValue, ptr ${globals}, i64 ${wide}");
-        this.push(this.fromMemory(this.unboxed(p), 0, kind, 6));
+        this.push(this.fromMemory(this.unboxed(p, memoryNote(8)), 0, kind, 6, memoryNote(8)));
     }
 
     /// The address of the value at `p`, or of the one in the cell box that is there.
-    fun unboxed(p: String): String {
-        String tag = this.tagFrom(p, 0);
+    fun unboxed(p: String, note: String): String {
+        String tag = this.tagFrom(p, 0, note);
         String low = this.op("and i64 ${tag}, 255");
         String isObject = this.op("icmp eq i64 ${low}, 9");
         String object = this.freshLabel("object");
@@ -2173,8 +2203,8 @@ class FullWriter {
         String before = this.block;
         this.line("br i1 ${isObject}, label %${object}, label %${join}");
         this.label(object);
-        String cell = this.op("load ptr, ptr ${p}");
-        String klass = this.op("load ptr, ptr ${this.at(cell, 8)}");
+        String cell = this.op("load ptr, ptr ${p}${note}");
+        String klass = this.op("load ptr, ptr ${this.at(cell, 8)}${memoryNote(11)}");
         String isBox = this.op("icmp eq ptr ${klass}, @fletllvm_cell_box_class_def");
         String inside = this.at(cell, 16);
         String place = this.op("select i1 ${isBox}, ptr ${inside}, ptr ${p}");
@@ -2311,6 +2341,42 @@ class FullWriter {
         this.line("br label %${join}");
         this.label(join);
         this.finish(2, this.merge(kind, 5, values, labels));
+    }
+
+    /// Add of two Strings. The left one's units are only copied when something else has it: the count of a value just
+    /// made is given up for the result, and so is a local's when the result goes into that local (`s = s + x`), which
+    /// makes a text built piece by piece as long to build as it is long.
+    fun joinTexts(ip: Int) {
+        VEntry a = this.top(1);
+        VEntry b = this.top(0);
+        Int next = ip + 1;
+        var grows = false;
+        if (a.state == 2 && a.local >= 0 && next - this.base < this.leaders.length && !this.leaders[next - this.base]) {
+            Bool stored = this.module.ops[next] == 4 && this.module.operands[next] == a.local && this.isPlainLocal(a.local);
+            grows = stored && !this.borrowedParam[a.local] && this.localCounted[a.local] != 0;
+        }
+        if (grows) {
+            for (other in this.held(0)) {
+                Bool lent = other.state == 6 || (other.state == 2 && other.local == a.local);
+                if (lent && other != a && other != b) {
+                    this.ownCount(other);
+                }
+            }
+        }
+        var text = "call i64 @fletllvm_text_join(i64 ${a.bits}, i64 ${b.bits}, ptr %status)";
+        if (grows || a.state == 5) {
+            text = "call i64 @fletllvm_text_append(i64 ${a.bits}, i64 ${b.bits}, i64 ${if (grows) "2" else "0"}, ptr %status)";
+        }
+        String bits = this.op(text);
+        this.checkStatus(false);
+        if (a.state == 5) {
+            // Its count is the result's now.
+            a.state = 2;
+        }
+        if (grows) {
+            this.moved = a.local;
+        }
+        this.finish(2, VEntry(5, 6, bits, "6", "", -1));
     }
 
     fun negate(kind: Int) {
@@ -2546,6 +2612,16 @@ class FullWriter {
             r = this.op(call);
         }
         this.checkStatus(false);
+        if (fact == 60) {
+            VEntry a = this.top(count - 1);
+            VEntry same = VEntry(a.state, a.kind, a.bits, a.tag, a.real, a.local);
+            if (a.state == 5) {
+                a.state = 2;
+            }
+            this.finish(count, same);
+            this.boundBy(same, meet(same.kind, kind));
+            return;
+        }
         this.finish(count, this.given(r, fact, kind));
     }
 
@@ -2598,13 +2674,13 @@ class FullWriter {
             this.likely(this.isKind(receiver, 9), check, slow);
             this.label(check);
         }
-        String klass = this.op("load ptr, ptr ${this.at(this.cell(receiver), 8)}");
+        String klass = this.op("load ptr, ptr ${this.at(this.cell(receiver), 8)}${memoryNote(11)}");
         String entry = this.op("load atomic ptr, ptr ${cache} acquire, align 8");
-        String known = this.op("load ptr, ptr ${entry}");
+        String known = this.op("load ptr, ptr ${entry}${memoryNote(11)}");
         String same = this.op("icmp eq ptr ${klass}, ${known}");
         this.line("br i1 ${same}, label %${hit}, label %${miss}");
         this.label(hit);
-        String hitFn = this.op("load ptr, ptr ${this.at(entry, 8)}");
+        String hitFn = this.op("load ptr, ptr ${this.at(entry, 8)}${memoryNote(11)}");
         this.line("br label %${call}");
         List<String> hot = this.aside(miss);
         String missName = this.tableRef("c", nameConst);
@@ -2668,7 +2744,7 @@ class FullWriter {
             this.label(check);
         }
         String cell = this.cell(e);
-        String klass = this.op("load ptr, ptr ${this.at(cell, 8)}");
+        String klass = this.op("load ptr, ptr ${this.at(cell, 8)}${memoryNote(11)}");
         String classes = this.op("load ptr, ptr ${this.at("%mod", 64)}, !invariant.load !2");
         String wide = this.op("sext i32 ${classRef} to i64");
         String offset = this.op("mul i64 ${wide}, 168");
@@ -2683,8 +2759,8 @@ class FullWriter {
 
     /// The value `offset` bytes after `p`, in a place that stays (`alive`): borrowed from there; else with a count of
     /// its own.
-    fun taken(p: String, offset: Int, kind: Int, alive: Bool): VEntry {
-        VEntry e = this.fromMemory(p, offset, kind, 6);
+    fun taken(p: String, offset: Int, kind: Int, alive: Bool, note: String): VEntry {
+        VEntry e = this.fromMemory(p, offset, kind, 6, note);
         if (!alive) {
             this.ownCount(e);
         }
@@ -2708,7 +2784,7 @@ class FullWriter {
         Bool inline = classFieldCount(this.module, classId, field) >= 0;
         if (flag > 0 && inline) {
             this.notNull(e, 0);
-            return this.taken(this.cell(e), 16 + 16 * field, kind, stays);
+            return this.taken(this.cell(e), 16 + 16 * field, kind, stays, fieldNote(field));
         }
         String classRef = this.tableRef("k", classId);
         String text = "call void @fletllvm_get_field(ptr %mod, ptr %s0, i32 ${field}, i32 ${classRef}, ptr %tmp, ptr %status)";
@@ -2719,7 +2795,7 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         String cell = this.objectOfClass(e, classRef, slow);
-        VEntry quick = this.taken(cell, 16 + 16 * field, kind, stays);
+        VEntry quick = this.taken(cell, 16 + 16 * field, kind, stays, fieldNote(field));
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -2734,21 +2810,21 @@ class FullWriter {
 
     /// `v` into the value at `p`, whose place only ever holds `place`: with a count for it there, the one `v` has or
     /// a new one; what was there is given back.
-    fun replace(p: String, place: Int, v: VEntry) {
+    fun replace(p: String, place: Int, v: VEntry, note: String) {
         Bool counted = countedKind(place);
         String known = kindTag(place);
         var oldBits = "";
         var oldTag = known;
         if (counted) {
-            oldBits = this.op("load i64, ptr ${p}");
+            oldBits = this.op("load i64, ptr ${p}${note}");
             if (known == "") {
-                oldTag = this.tagFrom(p, 0);
+                oldTag = this.tagFrom(p, 0, note);
             }
             if (v.state != 5) {
                 this.retain(v.kind, v.bits, v.tag);
             }
         }
-        this.toMemory(v, p, if (known == "") this.at(p, 8) else "");
+        this.toMemory(v, p, if (known == "") this.at(p, 8) else "", note);
         if (counted) {
             this.release(place, oldBits, oldTag);
         }
@@ -2796,7 +2872,7 @@ class FullWriter {
         }
         if (flag > 0 && inline) {
             this.notNull(object, 1);
-            this.replace(this.at(this.cell(object), 16 + 16 * field), place, v);
+            this.replace(this.at(this.cell(object), 16 + 16 * field), place, v, fieldNote(field));
             return this.left(v, wanted, stays);
         }
         String classRef = this.tableRef("k", classId);
@@ -2812,7 +2888,7 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         String cell = this.objectOfClass(object, classRef, slow);
-        this.replace(this.at(cell, 16 + 16 * field), place, v);
+        this.replace(this.at(cell, 16 + 16 * field), place, v, fieldNote(field));
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         this.lend(object, 0);
@@ -2837,11 +2913,11 @@ class FullWriter {
             this.label(bounds);
         }
         String cell = this.cell(c);
-        String count = this.op("load i64, ptr ${this.at(cell, 8)}");
+        String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
         // Unsigned: a negative index, which counts from the end, is the runtime's.
         var ok = this.op("icmp ult i64 ${i.bits}, ${count}");
         if (ver != null) {
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}");
+            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             String same = this.op("icmp eq i64 ${wide}, ${(ver as VEntry).bits}");
             ok = this.op("and i1 ${ok}, ${same}");
@@ -2852,14 +2928,14 @@ class FullWriter {
         if (!whole) {
             this.notBytes(cell, miss);
         }
-        String items = this.op("load ptr, ptr ${this.at(cell, 24)}");
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         return this.op("getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${i.bits}");
     }
 
     /// Goes on when the list `cell` holds values, to `miss` when it holds bytes.
     fun notBytes(cell: String, miss: String) {
-        String def = this.op("load ptr, ptr ${this.at(cell, 32)}");
-        String elementKind = this.op("load i8, ptr ${this.at(def, 8)}");
+        String def = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        String elementKind = this.op("load i8, ptr ${this.at(def, 8)}${memoryNote(11)}");
         String bytes = this.op("icmp eq i8 ${elementKind}, 19");
         String values = this.freshLabel("values");
         this.unlikely(bytes, miss, values);
@@ -2871,9 +2947,11 @@ class FullWriter {
     fun readElement(c: VEntry, i: VEntry, ver: VEntry?, flag: Int, kind: Int, alive: Bool = false): VEntry {
         // Of a List, what the runtime gives is still in it.
         Bool stays = (alive || c.state != 5) && c.kind % 32 == 5;
-        var text = "call void @fletllvm_get_index(ptr %s0, ptr %s1, ptr %tmp, ptr %status)";
+        // A List's have names of their own, which say that they run no code of the program.
+        Bool list = c.kind % 32 == 5;
+        var text = "call void @fletllvm_${if (list) "list_get" else "get_index"}(ptr %s0, ptr %s1, ptr %tmp, ptr %status)";
         if (ver != null) {
-            text = "call void @fletllvm_iter_item(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)";
+            text = "call void @fletllvm_${if (list) "list_item" else "iter_item"}(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)";
         }
         if (c.kind % 32 != 5 && !(c.kind % 32 == 6 || (c.kind % 32 == 7 && simple(i)))) {
             // A key's hashCode or equals may run.
@@ -2890,7 +2968,7 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         String place = this.listElement(c, i, ver, flag == 1, slow);
-        VEntry quick = this.taken(place, 0, kind, stays);
+        VEntry quick = this.taken(place, 0, kind, stays, memoryNote(7));
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -2914,7 +2992,7 @@ class FullWriter {
         if (countedKind(place) || c.kind % 32 != 5) {
             this.pin();
         }
-        String text = "call void @fletllvm_set_index(ptr %s0, ptr %s1, ptr %s2, ptr %status)";
+        String text = "call void @fletllvm_${if (c.kind % 32 == 5) "list_set" else "set_index"}(ptr %s0, ptr %s1, ptr %s2, ptr %status)";
         if (!this.can(c, 5) || !this.can(i, 2)) {
             this.lend(c, 0);
             this.lend(i, 1);
@@ -2928,7 +3006,7 @@ class FullWriter {
         String join = this.freshLabel("join");
         String p = this.listElement(c, i, null, flag == 1, slow);
         this.moveVersion(this.cell(c));
-        this.replace(p, if (flag == 1) place else 47, v);
+        this.replace(p, if (flag == 1) place else 47, v, memoryNote(7));
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         this.lend(c, 0);
@@ -2945,16 +3023,16 @@ class FullWriter {
 
     fun moveVersion(cell: String) {
         String at = this.at(cell, 4);
-        String version = this.op("load i32, ptr ${at}");
+        String version = this.op("load i32, ptr ${at}${memoryNote(4)}");
         String next = this.op("add i32 ${version}, 1");
-        this.line("store i32 ${next}, ptr ${at}");
+        this.line("store i32 ${next}, ptr ${at}${memoryNote(4)}");
     }
 
     /// GetIterationVersion: a List's, or a Map's, read in place.
     fun iterationVersion() {
         VEntry c = this.top(0);
         if (c.kind == 5 || c.kind == 7) {
-            String version = this.op("load i32, ptr ${this.at(this.cell(c), 4)}");
+            String version = this.op("load i32, ptr ${this.at(this.cell(c), 4)}${memoryNote(4)}");
             this.finish(1, this.intEntry(this.op("sext i32 ${version} to i64")));
             return;
         }
@@ -2968,13 +3046,13 @@ class FullWriter {
         VEntry ver = this.top(0);
         if (c.kind == 5 || c.kind == 7) {
             String cell = this.cell(c);
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}");
+            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             String same = this.op("icmp eq i64 ${wide}, ${ver.bits}");
             String ok = this.freshLabel("count");
             this.likely(same, ok, this.failure("call void @fletllvm_fail_modified(ptr %status)", false));
             this.label(ok);
-            this.finish(2, this.intEntry(this.op("load i64, ptr ${this.at(cell, 8)}")));
+            this.finish(2, this.intEntry(this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}")));
             return;
         }
         String text = "call void @fletllvm_iter_count(ptr %s0, ptr %s1, ptr %tmp, ptr %status)";
@@ -2989,13 +3067,13 @@ class FullWriter {
         this.likely(this.isKind(c, 5), check, slow);
         this.label(check);
         String cell = this.cell(c);
-        String version = this.op("load i32, ptr ${this.at(cell, 4)}");
+        String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
         String wide = this.op("sext i32 ${version} to i64");
         String same = this.op("icmp eq i64 ${wide}, ${ver.bits}");
         String hit = this.freshLabel("count");
         this.likely(same, hit, slow);
         this.label(hit);
-        VEntry quick = this.intEntry(this.op("load i64, ptr ${this.at(cell, 8)}"));
+        VEntry quick = this.intEntry(this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}"));
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         this.lendTop(2);
@@ -3046,7 +3124,7 @@ class FullWriter {
     }
 
     fun lengthOf(e: VEntry, property: Int): VEntry {
-        String count = this.op("load i64, ptr ${this.at(this.cell(e), 8)}");
+        String count = this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(if (e.kind == 6) 11 else 5)}");
         return if (property == 1) this.intEntry(count) else this.boolEntry(this.op("icmp eq i64 ${count}, 0"));
     }
 
@@ -3060,7 +3138,8 @@ class FullWriter {
         }
         String nameRef = this.tableRef("c", nameConst);
         String args = if (argc > 0) "%s1" else "null";
-        String text = "call void @fletllvm_call_native_method(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
+        String runs = if (adds && receiver.kind % 32 == 5) "list_add" else "call_native_method";
+        String text = "call void @fletllvm_${runs}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
         if (!adds) {
             this.lendTop(argc + 1);
             this.finish(argc + 1, this.result(text, kind));
@@ -3079,19 +3158,19 @@ class FullWriter {
             this.notBytes(cell, slow);
         }
         String countAt = this.at(cell, 8);
-        String count = this.op("load i64, ptr ${countAt}");
-        String capacity = this.op("load i64, ptr ${this.at(cell, 16)}");
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String capacity = this.op("load i64, ptr ${this.at(cell, 16)}${memoryNote(6)}");
         String hit = this.freshLabel("add");
         this.likely(this.op("icmp slt i64 ${count}, ${capacity}"), hit, slow);
         this.label(hit);
-        String items = this.op("load ptr, ptr ${this.at(cell, 24)}");
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         String place = this.op("getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${count}");
         if (a.state != 5) {
             this.retain(a.kind, a.bits, a.tag);
         }
-        this.toMemory(a, place, this.at(place, 8));
+        this.toMemory(a, place, this.at(place, 8), memoryNote(7));
         String next = this.op("add i64 ${count}, 1");
-        this.line("store i64 ${next}, ptr ${countAt}");
+        this.line("store i64 ${next}, ptr ${countAt}${memoryNote(5)}");
         this.moveVersion(cell);
         String hitEnd = this.block;
         this.line("br label %${join}");
@@ -3188,7 +3267,7 @@ class FullWriter {
                 this.likely(isCell, probe, slow);
                 this.label(probe);
             }
-            String def = this.op("load ptr, ptr ${this.at(this.cell(e), 8)}");
+            String def = this.op("load ptr, ptr ${this.at(this.cell(e), 8)}${memoryNote(11)}");
             String last = this.op("load atomic ptr, ptr ${cache} monotonic, align 8");
             this.likely(this.op("icmp eq ptr ${def}, ${last}"), join, slow);
         } else {
@@ -3268,7 +3347,7 @@ class FullWriter {
         this.label(plain);
         this.line("br label %${join}");
         this.label(check);
-        String klass = this.op("load ptr, ptr ${this.at(this.cell(e), 8)}");
+        String klass = this.op("load ptr, ptr ${this.at(this.cell(e), 8)}${memoryNote(11)}");
         String classes = this.op("load ptr, ptr ${this.at("%mod", 64)}, !invariant.load !2");
         String count = this.op("load i32, ptr ${this.at("%mod", 56)}, !invariant.load !2");
         String wide = this.op("zext i32 ${count} to i64");
@@ -3279,7 +3358,7 @@ class FullWriter {
         this.likely(this.op("icmp ult i64 ${offset}, ${size}"), probe, slow);
         this.label(probe);
         // is_struct, at 20 in the class's descriptor, whose FrogletClassDef is at 80.
-        String valueClass = this.op("load i8, ptr ${this.at(klass, -60)}");
+        String valueClass = this.op("load i8, ptr ${this.at(klass, -60)}${memoryNote(11)}");
         this.line("br i1 ${this.op("icmp eq i8 ${valueClass}, 0")}, label %${keep}, label %${slow}");
         this.label(keep);
         this.line("br label %${join}");
@@ -3315,7 +3394,7 @@ class FullWriter {
         Int base = if (op == 69) 8 else 4;
         Bool stays = e.state != 5;
         if (op == 72 && this.flagAt(ip) == 1) {
-            this.finish(1, this.taken(this.cell(e), 16 + 16 * op1, kind, stays));
+            this.finish(1, this.taken(this.cell(e), 16 + 16 * op1, kind, stays, memoryNote(11)));
             return;
         }
         var text = "call void @fletllvm_get_enum_payload(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)";
@@ -3335,12 +3414,12 @@ class FullWriter {
             this.label(check);
         }
         String cell = this.cell(e);
-        String def = this.op("load ptr, ptr ${this.at(cell, 8)}");
-        String count = this.op("load i32, ptr ${this.at(def, 8)}");
+        String def = this.op("load ptr, ptr ${this.at(cell, 8)}${memoryNote(11)}");
+        String count = this.op("load i32, ptr ${this.at(def, 8)}${memoryNote(11)}");
         String hit = this.freshLabel("part");
         this.likely(this.op("icmp sgt i32 ${count}, ${op1}"), hit, slow);
         this.label(hit);
-        VEntry quick = this.taken(cell, 16 + 16 * op1, kind, stays);
+        VEntry quick = this.taken(cell, 16 + 16 * op1, kind, stays, memoryNote(11));
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -3591,6 +3670,28 @@ class FullWriter {
     }
 }
 
+/// What a load or a store says of the memory it reads or writes, for the code writers to keep what they read across the
+/// writes of another sort: 3 a cell's count, 4 a list's or a map's version, 5 its number of values, 6 a list's items and
+/// their room, 7 an element, 8 a global, 9 a captured variable, 10 the status, 11 what a cell never changes; an object's
+/// fields from 13 (fieldNote). Two loads or stores of one place always have the same sort, or one of them none
+/// (emitMemoryNotes declares them, fletobj.c reads them).
+fun memoryNote(sort: Int): String {
+    return ", !tbaa !${10 + sort}";
+}
+
+/// Field `field` of an object: two fields of different numbers are never the same place.
+fun fieldNote(field: Int): String {
+    return memoryNote(13 + field % 19);
+}
+
+fun emitMemoryNotes(out: List<String>) {
+    out.add("!3 = !{!\"froglet\"}");
+    for (sort in 3..32) {
+        out.add("!${10 + sort} = !{!${40 + sort}, !${40 + sort}, i64 0}");
+        out.add("!${40 + sort} = !{!\"${sort}\", !3, i64 0}");
+    }
+}
+
 /// Whether `e` is a scalar or a String, which the runtime shows, compares and looks up without the program's code.
 fun simple(e: VEntry): Bool {
     return e.kind <= 3 || e.kind == 6 || e.kind == 10 || e.kind == 11 || e.kind == 32;
@@ -3598,7 +3699,7 @@ fun simple(e: VEntry): Bool {
 
 /// The IR type a function whose result is of fact `fact` gives; -1: the top-level code.
 fun resultType(fact: Int): String {
-    if (fact < 0 || fact == 32) {
+    if (fact < 0 || fact == 32 || fact == 60) {
         return "void";
     }
     Int passed = passedAs(fact);
@@ -3726,6 +3827,12 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_create_map(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_collection(i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_collection_from(i32, ptr, ptr, ptr)");
+    out.add("declare i64 @fletllvm_text_join(i64, i64, ptr)");
+    out.add("declare i64 @fletllvm_text_append(i64, i64, i64, ptr)");
+    out.add("declare void @fletllvm_list_get(ptr, ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_list_item(ptr, ptr, ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_list_set(ptr, ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_list_add(ptr, ptr, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_get_index(ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_set_index(ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_slice_list(ptr, ptr, ptr, ptr, ptr, ptr)");
@@ -3756,9 +3863,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("define internal void @fl_keep(i64 %b) alwaysinline {");
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = add nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  ret void");
     out.add("}");
     out.add("");
@@ -3768,9 +3875,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  br i1 %none, label %done, label %inc");
     out.add("inc:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = add nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  br label %done");
     out.add("done:");
     out.add("  ret void");
@@ -3784,9 +3891,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  br i1 %c, label %inc, label %other");
     out.add("inc:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = add nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  br label %done");
     out.add("other:");
     out.add("  %o = icmp ugt i64 %m, 31");
@@ -3801,9 +3908,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("define internal void @fl_drop_text(i64 %b) alwaysinline {");
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = sub nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  br i1 %d, label %slow, label %done");
     out.add("slow:");
@@ -3816,9 +3923,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("define internal void @fl_drop(i64 %b, i64 %k) alwaysinline {");
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = sub nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  %y = and i64 %k, 32768");
     out.add("  %c = icmp ne i64 %y, 0");
@@ -3837,9 +3944,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  br i1 %none, label %done, label %dec");
     out.add("dec:");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
     out.add("  %n1 = sub nsw i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  %y = and i64 %k, 32768");
     out.add("  %c = icmp ne i64 %y, 0");
@@ -3872,10 +3979,10 @@ fun emitValueHelpers(out: List<String>) {
     out.add("lengths:");
     out.add("  %p = inttoptr i64 %a to ptr");
     out.add("  %pl = getelementptr inbounds i8, ptr %p, i64 8");
-    out.add("  %x = load i64, ptr %pl");
+    out.add("  %x = load i64, ptr %pl, !tbaa !21");
     out.add("  %q = inttoptr i64 %b to ptr");
     out.add("  %ql = getelementptr inbounds i8, ptr %q, i64 8");
-    out.add("  %y = load i64, ptr %ql");
+    out.add("  %y = load i64, ptr %ql, !tbaa !21");
     out.add("  %l = icmp eq i64 %x, %y");
     out.add("  br i1 %l, label %units, label %no");
     out.add("units:");
@@ -3909,7 +4016,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("text:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %pl = getelementptr inbounds i8, ptr %p, i64 8");
-    out.add("  %n = load i64, ptr %pl");
+    out.add("  %n = load i64, ptr %pl, !tbaa !21");
     out.add("  %t = icmp ne i64 %n, 0");
     out.add("  ret i1 %t");
     out.add("yes:");
@@ -3922,6 +4029,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("!0 = !{!\"branch_weights\", i32 1, i32 1048575}");
     out.add("!1 = !{!\"branch_weights\", i32 1048575, i32 1}");
     out.add("!2 = !{}");
+    emitMemoryNotes(out);
     out.add("");
 }
 
