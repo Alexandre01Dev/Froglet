@@ -137,6 +137,11 @@ class CSharpPlanner {
         this.module.skipped.add(ForeignSkipped(name, reason, place));
     }
 
+    /// As leaveOut, for what is not public or has another name here: only an error says it.
+    fun explain(name: String, reason: String, place: ForeignPlace?) {
+        this.module.hidden.add(ForeignSkipped(name, reason, place));
+    }
+
     // ── Names ──
 
     fun nameTypes() {
@@ -146,6 +151,10 @@ class CSharpPlanner {
                 this.leaveOut(declared.name, "it is generic: write one of the types you need", declared.place);
             } else if (declared.isPublic && declared.isByRef) {
                 this.leaveOut(declared.name, "it is a `ref struct`, which only C# can hold", declared.place);
+            } else if (declared.isPublic && declared.isContract) {
+                this.leaveOut(declared.name, "it has members that are `static abstract`, which only C# can use", declared.place);
+            } else if (declared.isPublic && declared.attributes.contains("Refused")) {
+                this.leaveOut(declared.name, "it is obsolete, and C# refuses to use it", declared.place);
             } else if (declared.isOffered() && declared.form != CSharpForm.Delegate && this.project.ownerOf(declared) == declared && !(main != null && declared == main && !this.isMade(declared))) {
                 this.names[declared.fullName()] = this.typeName(declared);
             }
@@ -261,7 +270,7 @@ class CSharpPlanner {
         if (type.kind != CSharpKind.Named) {
             return null;
         }
-        CSharpDeclaration? declared = this.project.find(type.name, home, this.file);
+        CSharpDeclaration? declared = this.project.find(type.name, home, this.file, type.parts.length > 0);
         if (declared != null && declared.place.line == 0 && declared.place.file != this.file.path && crossSimple(simpleName(type.name), "") != null) {
             // A date is a text wherever it is given: System.DateTime is a class only in its own module.
             declared = null;
@@ -269,7 +278,7 @@ class CSharpPlanner {
         if (declared != null) {
             return this.shaped(type, if (type.parts.length > 0) null else this.crossDeclared(declared));
         }
-        CSharpType? alias = this.file.aliases.get(type.name);
+        CSharpType? alias = this.project.meaningOf(type.name, this.file);
         if (alias != null && !this.project.building.contains(type.name)) {
             this.project.building.add(type.name);
             CSharpCrossing? meant = this.cross(alias, "");
@@ -639,7 +648,7 @@ class CSharpPlanner {
             if (item == null) {
                 return null;
             }
-            words.add(waitedName(type.parts[k], item.name));
+            words.add(this.waitedName(type.parts[k], item.name, home));
             if ((name == "Func" || name == "Converter") && k == type.parts.length - 1) {
                 result = type.parts[k];
             } else {
@@ -652,9 +661,23 @@ class CSharpPlanner {
         return this.crossDelegate("global::System.${name}${if (words.length == 0) "" else "<${words.join(", ")}>"}", parameters, result, home, type.written);
     }
 
+    /// Whether it is a Task of .NET, and no class of the files, which may have this name.
+    fun isTask(type: CSharpType, home: String): Bool {
+        if (type.kind != CSharpKind.Named || (simpleName(type.name) != "Task" && simpleName(type.name) != "ValueTask")) {
+            return false;
+        }
+        CSharpDeclaration? declared = this.project.find(type.name, home, this.file, type.parts.length > 0);
+        return declared == null || declared.place.line == 0;
+    }
+
+    /// The name of a type in C#: that of a Task, when it is one, of the type `inner`.
+    fun waitedName(type: CSharpType, inner: String, home: String): String {
+        return if (!this.isTask(type, home)) inner else "global::System.Threading.Tasks.${simpleName(type.name)}${if (inner == "") "" else "<${inner}>"}";
+    }
+
     /// How the value that a Task gives crosses, or that of a type that is none; one of nothing for a Task alone.
     fun crossWaited(type: CSharpType, home: String): CSharpCrossing? {
-        if (!isTask(type)) {
+        if (!this.isTask(type, home)) {
             return this.cross(type, home);
         }
         return if (type.parts.length == 0) CSharpCrossing(ForeignType(ForeignKind.Void), "") else this.cross(type.parts[0], home);
@@ -702,11 +725,11 @@ class CSharpPlanner {
         this.out.add("        sealed class ${function} : Function");
         this.out.add("        {");
         this.out.add("            public ${function}(Call* here, Value* value) : base(here, value) { }");
-        if (isTask(result)) {
+        if (this.isTask(result, home)) {
             // It has run when it returns: what C# waits for is there.
             String task = "global::System.Threading.Tasks.${simpleName(result.name)}";
             String done = if (nothing) "{ ${call}; return ${task}.CompletedTask; }" else "=> ${task}.FromResult<${answer.name}>(${call});";
-            this.out.add("            public ${waitedName(result, answer.name)} Invoke(${declared.join(", ")}) ${done}");
+            this.out.add("            public ${this.waitedName(result, answer.name, home)} Invoke(${declared.join(", ")}) ${done}");
         } else {
             this.out.add("            public ${plain} Invoke(${declared.join(", ")}) => ${call};");
         }
@@ -813,7 +836,7 @@ class CSharpPlanner {
         this.purpose = "${upperFirst(call.name)}Result";
         CSharpType result = call.result;
         String text = call.text(values);
-        if (isTask(result) || (simpleName(result.name) == "IAsyncEnumerable" && result.parts.length == 1)) {
+        if (this.isTask(result, home) || (simpleName(result.name) == "IAsyncEnumerable" && result.parts.length == 1)) {
             if (after.length > 0) {
                 this.leaveOut(call.label, "it gives a Task and changes a parameter", call.place);
                 return null;
@@ -832,6 +855,11 @@ class CSharpPlanner {
                 text = "Program.Current.Wait(() => ${task})";
                 result = result.parts[0];
             }
+        }
+        CSharpType shown = if (result.kind == CSharpKind.Nullable) result.parts[0] else result;
+        if (shown.kind == CSharpKind.Named && shown.name == "dynamic") {
+            // Else C# would look for the functions of the glue when the program runs.
+            text = "(object?)(${text})";
         }
         CSharpCrossing? answer = if (isVoid(result)) null else this.cross(result, home);
         if (!isVoid(result) && !call.isMaker && (answer == null || answer.give == "")) {
@@ -869,7 +897,7 @@ class CSharpPlanner {
     fun ownDefault(parameter: CSharpParameter, item: CSharpCrossing): String {
         List<CSharpToken> value = parameter.value;
         String last = if (value.length == 0) "" else value[value.length - 1].text;
-        if (value.length == 1 && last == "default") {
+        if (value.length == 1 && (last == "default" || (last == "null" && item.isReference))) {
             return "default(${item.name})";
         }
         if (item.type.kind == ForeignKind.Enum && value.length >= 3) {
@@ -1010,7 +1038,7 @@ class CSharpPlanner {
             }
         }
         for (declared in this.file.declarations) {
-            if (this.names.containsKey(declared.fullName()) && this.project.ownerOf(declared) == declared) {
+            if (!declared.isGeneric && this.names.containsKey(declared.fullName()) && this.project.ownerOf(declared) == declared) {
                 this.planType(declared);
             }
         }
@@ -1019,6 +1047,7 @@ class CSharpPlanner {
             this.module.doc = csharpDocumentation(main.doc);
             this.planStatics(main);
         }
+        this.explainHidden();
         // Asked of the module, a method of another static class is where it is.
         for (held in this.module.classes) {
             for (function in if (held.isStatic) held.statics else List<ForeignFunction>()) {
@@ -1027,7 +1056,48 @@ class CSharpPlanner {
                     known = known || own.name == function.name;
                 }
                 if (!known) {
-                    this.leaveOut(function.name, "it is of the class `${held.name}`: import that one, and write `${held.name}.${function.name}`", function.place);
+                    this.explain(function.name, "it is of the class `${held.name}`: import that one, and write `${held.name}.${function.name}`", function.place);
+                }
+            }
+        }
+    }
+
+    /// Why the program does not have what the file declares and C# keeps to itself: in C#, what does not say `public` is not.
+    fun explainHidden() {
+        if (this.isDotnet()) {
+            return;
+        }
+        String stem = getFileNameWithoutExtension(this.file.path);
+        for (function in this.file.loose) {
+            this.explain(function.name, "it is in no class: put it in `public static class ${stem} { }`, and write `public static` before it", function.place);
+        }
+        for (declared in this.file.declarations) {
+            if (declared.isGeneric || declared.nesting > 0) {
+                continue;
+            }
+            Bool isMain = declared.name.toLower() == stem.toLower();
+            if (!declared.isPublic) {
+                this.explain(declared.name, "it is not public: write `public` before it", declared.place);
+            }
+            String shown = this.names.get(declared.fullName()) ?? declared.name;
+            if (shown != declared.name) {
+                this.explain(declared.name, "Froglet has something else of that name: here it is `${shown}`", declared.place);
+            }
+            for (member in declared.members) {
+                if (member.kind == CSharpMemberKind.Constructor) {
+                    continue;
+                }
+                String hidden = if (member.isPublic) "" else "it is not public: write `public` before it";
+                if (hidden != "") {
+                    this.explain("${shown}.${member.name}", hidden, member.place);
+                }
+                if (isMain && !declared.isPublic) {
+                    this.explain(member.name, if (member.isPublic) "its class `${declared.name}` is not public: write `public` before that" else
+                        "neither it nor its class `${declared.name}` is public: write `public` before both", member.place);
+                } else if (isMain && hidden != "") {
+                    this.explain(member.name, hidden, member.place);
+                } else if (isMain && !member.isStatic) {
+                    this.explain(member.name, "it is called on a `${shown}`: import `${shown}`, and make one", member.place);
                 }
             }
         }
@@ -1170,7 +1240,8 @@ class CSharpPlanner {
         }
         // A class of Froglet has no name for a method of its objects and one of its own at once.
         for (made in statics) {
-            var clashes = false;
+            // Every object has a ToString, which planHooks adds.
+            var clashes = made.name == "ToString";
             for (method in methods) {
                 clashes = clashes || method.name == made.name;
             }
@@ -1178,11 +1249,7 @@ class CSharpPlanner {
                 String name = made.name;
                 made.name = "${name}_static";
                 made.doc = "`${made.symbol}` in C#, of the class itself.${if (made.doc == "") "" else "\n" + made.doc}";
-                List<ForeignSkipped> skipped = [ForeignSkipped("${shown}.${name}", "an object has a method of that name: the one of the class is `${shown}.${made.name}`", made.place)];
-                for (other in this.module.skipped) {
-                    skipped.add(other);
-                }
-                this.module.skipped = skipped;
+                this.explain("${shown}.${name}", "an object has a method of that name: the one of the class is `${shown}.${made.name}`", made.place);
             }
             held.statics.add(made);
         }
@@ -1478,7 +1545,7 @@ class CSharpPlanner {
 
     /// The glue of the file. Its first line is its class and its entry points, which csharpAssembly reads.
     fun glue(): String {
-        List<String> all = ["// ${this.prefix}${if (this.entries.length == 0) "" else " "}${this.entries.join(" ")}", "namespace FrogletGlue", "{", "    using global::System.Runtime.InteropServices;"];
+        List<String> all = ["// ${this.prefix}${if (this.entries.length == 0) "" else " "}${this.entries.join(" ")}", "namespace FrogletGlue", "{", "    using global::System;", "    using global::System.Runtime.InteropServices;"];
         for (line in this.types) {
             all.add(line);
         }
@@ -1663,15 +1730,6 @@ fun afterFirst(values: List<String>): String {
 
 fun isVoid(type: CSharpType): Bool {
     return type.kind == CSharpKind.Named && type.name == "void";
-}
-
-fun isTask(type: CSharpType): Bool {
-    return type.kind == CSharpKind.Named && (simpleName(type.name) == "Task" || simpleName(type.name) == "ValueTask");
-}
-
-/// The name of a type in C#: that of a Task, when it is one, of the type `inner`.
-fun waitedName(type: CSharpType, inner: String): String {
-    return if (!isTask(type)) inner else "global::System.Threading.Tasks.${simpleName(type.name)}${if (inner == "") "" else "<${inner}>"}";
 }
 
 /// A name as C# writes it anywhere, even when it is one of its words.
@@ -1863,7 +1921,7 @@ export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: 
         bound.add("            ${words[0]}.Register();");
     }
     CSharpAssembly made = CSharpAssembly();
-    List<String> glue = [csharpSupport(), "namespace FrogletGlue", "{", "    using global::System.Runtime.InteropServices;", "    static unsafe class Start", "    {",
+    List<String> glue = [csharpSupport(), "namespace FrogletGlue", "{", "    using global::System;", "    using global::System.Runtime.InteropServices;", "    static unsafe class Start", "    {",
         "        [UnmanagedCallersOnly]",
         "        internal static int Bind(Packages.File* files, int fileCount, Functions* functions, int functionCount, int** numbers, delegate* unmanaged<void*, Value*, Value*, void*, void>* entries, int entryCount)",
         "        {", "            if (functionCount != sizeof(Functions) / sizeof(void*) || entryCount != ${entries.length})", "                return 1;", "            Glue.F = *functions;"];

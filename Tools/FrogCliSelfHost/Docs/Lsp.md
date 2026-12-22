@@ -303,8 +303,9 @@ the runtime's world holds after that collection.
 
 ## Tests
 
-- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <empty work folder>`: 140 checks, about a minute. One of them renames
-  every name of a program in turn and compiles it each time.
+- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <empty work folder>`: 142 checks, and one for each language that the
+  frog calls besides C and Rust, in about a minute. One of them renames every name of a program in turn and compiles it
+  each time.
 - `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: 600 edits by default, about 11
   minutes.
   - It passes when the resident memory, the private memory and the runtime's held bytes level off: the last third's

@@ -47,11 +47,13 @@ fun lastWord(written: String): String {
 /// Why `name`, which the file declares, is not in its module, or null when it does not declare it. `isAsked`: a name that the program
 /// asks of this module, for which a language that has more than its text says tells how it is reached.
 export fun leftOutReason(module: ForeignModule, name: String, isAsked: Bool = true): String? {
-    for (skipped in module.skipped) {
-        if (skipped.name == name) {
-            ForeignPlace? at = skipped.place;
-            String line = if (at == null || at.line == 0) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
-            return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+    for (names in [module.hidden, module.skipped]) {
+        for (skipped in names) {
+            if (skipped.name == name) {
+                ForeignPlace? at = skipped.place;
+                String line = if (at == null || at.line == 0) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
+                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+            }
         }
     }
     if (module.beyond == "" || !isAsked) {

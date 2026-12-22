@@ -1,4 +1,7 @@
 #nullable enable
+namespace @NAMESPACE@.Internal;
+
+// Inside the namespace: the library may have a type called Path, or Encoding.
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -8,24 +11,13 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace @NAMESPACE@;
-
-/// <summary>A failure of the library: an Error of its own code, or one of Froglet's (FLET2002, a division by zero).</summary>
-public sealed class @ERROR@ : Exception
-{
-    internal @ERROR@(string code, string message) : base(message) => Code = code;
-
-    /// <summary>Which failure it is: the code of the Error.</summary>
-    public string Code { get; }
-}
-
 /// <summary>What the library holds for C#: let go by Dispose, or once the last use of its object is gone.</summary>
-internal sealed class ObjectHandle : SafeHandle
+internal sealed class FletHandle : SafeHandle
 {
-    internal static readonly ObjectHandle None = new(IntPtr.Zero, static _ => { });
+    internal static readonly FletHandle None = new(IntPtr.Zero, static _ => { });
     readonly Action<IntPtr> release;
 
-    internal ObjectHandle(IntPtr number, Action<IntPtr> release) : base(IntPtr.Zero, ownsHandle: true)
+    internal FletHandle(IntPtr number, Action<IntPtr> release) : base(IntPtr.Zero, ownsHandle: true)
     {
         this.release = release;
         SetHandle(number);
@@ -45,13 +37,13 @@ internal sealed class ObjectHandle : SafeHandle
 }
 
 /// <summary>The native library, called one function after the other: no unsafe code, no setting of the project.</summary>
-internal static partial class Native
+internal static partial class FletNative
 {
     const string Library = "@NAME@";
 
-    static Native()
+    static FletNative()
     {
-        NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, static (name, assembly, search) =>
+        NativeLibrary.SetDllImportResolver(typeof(FletNative).Assembly, static (name, assembly, search) =>
         {
             if (name != Library || NativeLibrary.TryLoad(name, assembly, search, out var found)) return IntPtr.Zero;
             // Used from its folder, not as a package: beside the program, where a build copies it.
@@ -95,12 +87,12 @@ internal static partial class Native
         throw failure;
     }
 
-    internal static string CodeOf(Exception raised) => raised is @ERROR@ own ? own.Code : raised.GetType().Name;
+    internal static string CodeOf(Exception raised) => raised is global::@NAMESPACE@.@ERROR@ own ? own.Code : raised.GetType().Name;
 
-    static @ERROR@ Failure(IntPtr runtime) =>
+    static global::@NAMESPACE@.@ERROR@ Failure(IntPtr runtime) =>
         new(Marshal.PtrToStringUTF8(@CODE@(runtime)) ?? "", Marshal.PtrToStringUTF8(@MESSAGE@(runtime)) ?? "");
 
-    internal static ObjectHandle HandleOf(ObjectHandle? handle, string name) => handle ?? throw new ArgumentNullException(name);
+    internal static FletHandle HandleOf(FletHandle? handle, string name) => handle ?? throw new ArgumentNullException(name);
 
     internal static byte[] Utf8(string text, [CallerArgumentExpression(nameof(text))] string? name = null)
     {
@@ -143,14 +135,14 @@ internal static partial class Native
 }
 
 /// <summary>A value written as bytes (Docs/froglet/c-abi.md, "Values as bytes").</summary>
-internal sealed class Writer
+internal sealed class FletWriter
 {
     readonly MemoryStream made = new();
-    readonly List<ObjectHandle> held = new();
+    readonly List<FletHandle> held = new();
 
-    internal static byte[] Bytes<T>(T value, Action<Writer, T> write, out List<ObjectHandle> held)
+    internal static byte[] Bytes<T>(T value, Action<FletWriter, T> write, out List<FletHandle> held)
     {
-        var writer = new Writer();
+        var writer = new FletWriter();
         write(writer, value);
         held = writer.held;
         return writer.ToArray();
@@ -175,29 +167,29 @@ internal sealed class Writer
         made.Write(value);
     }
 
-    internal void Text(string value) => Data(Native.Utf8(value));
+    internal void Text(string value) => Data(FletNative.Utf8(value));
 
-    internal void Object(ObjectHandle? handle)
+    internal void Object(FletHandle? handle)
     {
         Whole(handle?.Number.ToInt64() ?? 0);
         // Kept until the call ends.
         if (handle != null) held.Add(handle);
     }
 
-    internal void Maybe<T>(T? value, Action<Writer, T> write) where T : class
+    internal void Maybe<T>(T? value, Action<FletWriter, T> write) where T : class
     {
         Truth(value != null);
         if (value != null) write(this, value);
     }
 
-    internal void MaybeValue<T>(T? value, Action<Writer, T> write) where T : struct
+    internal void MaybeValue<T>(T? value, Action<FletWriter, T> write) where T : struct
     {
         Truth(value.HasValue);
         if (value.HasValue) write(this, value.Value);
     }
 
     /// <summary>The count goes first, and is known last.</summary>
-    internal void Many<T>(IEnumerable<T> values, Action<Writer, T> write)
+    internal void Many<T>(IEnumerable<T> values, Action<FletWriter, T> write)
     {
         ArgumentNullException.ThrowIfNull(values);
         var start = made.Position;
@@ -214,7 +206,7 @@ internal sealed class Writer
         made.Position = end;
     }
 
-    internal void Map<K, V>(IEnumerable<KeyValuePair<K, V>> values, Action<Writer, K> writeKey, Action<Writer, V> writeValue) =>
+    internal void Map<K, V>(IEnumerable<KeyValuePair<K, V>> values, Action<FletWriter, K> writeKey, Action<FletWriter, V> writeValue) =>
         Many(values, (writer, pair) =>
         {
             writeKey(writer, pair.Key);
@@ -223,12 +215,12 @@ internal sealed class Writer
 }
 
 /// <summary>A value read from the bytes the library wrote.</summary>
-internal sealed class Reader
+internal sealed class FletReader
 {
     readonly byte[] data;
     int at;
 
-    internal Reader(byte[] data) => this.data = data;
+    internal FletReader(byte[] data) => this.data = data;
 
     internal long Whole()
     {
@@ -256,11 +248,11 @@ internal sealed class Reader
 
     internal IntPtr Object() => new(Whole());
 
-    internal T? Maybe<T>(Func<Reader, T> read) where T : class => Truth() ? read(this) : null;
+    internal T? Maybe<T>(Func<FletReader, T> read) where T : class => Truth() ? read(this) : null;
 
-    internal T? MaybeValue<T>(Func<Reader, T> read) where T : struct => Truth() ? read(this) : null;
+    internal T? MaybeValue<T>(Func<FletReader, T> read) where T : struct => Truth() ? read(this) : null;
 
-    internal List<T> Many<T>(Func<Reader, T> read)
+    internal List<T> Many<T>(Func<FletReader, T> read)
     {
         var count = (int)Whole();
         var values = new List<T>(count);
@@ -268,14 +260,14 @@ internal sealed class Reader
         return values;
     }
 
-    internal HashSet<T> Set<T>(Func<Reader, T> read)
+    internal HashSet<T> Set<T>(Func<FletReader, T> read)
     {
         var values = new HashSet<T>();
         for (var count = Whole(); count > 0; count--) values.Add(read(this));
         return values;
     }
 
-    internal Dictionary<K, V> Map<K, V>(Func<Reader, K> readKey, Func<Reader, V> readValue) where K : notnull
+    internal Dictionary<K, V> Map<K, V>(Func<FletReader, K> readKey, Func<FletReader, V> readValue) where K : notnull
     {
         var values = new Dictionary<K, V>();
         for (var count = Whole(); count > 0; count--)

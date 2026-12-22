@@ -13,6 +13,194 @@ three short files.
 This page is about `frog`, the one written in Froglet. The first frog, in C#, has a second engine and other options: they are
 at the end, under "The first frog".
 
+## Calling Java from a Froglet program
+
+A Java file beside the program is a module. There is no binding to write, no option and no project file:
+
+```java
+// Words.java
+import java.util.List;
+
+public class Words {
+    /** A greeting. */
+    public static String greet(String name) { return "hello " + name; }
+
+    public static int longest(List<String> words) {
+        return words.stream().mapToInt(String::length).max().orElse(0);
+    }
+}
+```
+
+```froglet
+// main.flet
+import Words.{greet, longest}
+
+print(greet("frog"));                      // hello frog
+print(longest(["a", "pond", "fly"]));      // 4
+```
+
+`frog run main.flet` compiles `Words.java` with the JDK of the machine and puts its classes in the program. Java starts at the
+first call, in the same process. A program that makes no call never starts it. `Examples/Interop/java` is a program of twenty
+lines with a record, an object, a function given to Java and an exception.
+
+`frog check` and the editor start no Java: frog reads the Java file itself, so a wrong name or a wrong type is an error at its
+place in the `.flet` file before anything is compiled.
+
+This section is about programs that `frog run` and `frog build` make for the machine. A program made for the JVM itself is
+`--target jvm`, further down.
+
+### What an import names
+
+| Write | It names |
+|---|---|
+| `import Words.{greet}` | `Words.java` beside the file. The public static methods and constants of the class `Words` are the module's functions and constants; its public classes, records, enums and interfaces are the module's types |
+| `import com.acme.shop.Cart.{Cart}` | `com/acme/shop/Cart.java`: a file in the folders of its package |
+| `import java "java.util.UUID"` | the class `UUID` of the JDK |
+| `import java "java.lang.Math" as math` | a class that has no objects is a module: `math.max(3, 4)` |
+| `import java "com.google.gson.Gson"` | a class of a library: [Libraries](#java-libraries) |
+
+A Java file may use the other Java files of the project: only those the program names have an import. When two modules give the
+same class, it is one type.
+
+A class that has objects and static methods, `Cart` in `Cart.java`, has them both ways: `Cart.of(book)` as in Java, and `of(book)` as
+a function of the module.
+
+### Types
+
+| Java | Froglet |
+|---|---|
+| `boolean` | `Bool` |
+| `byte`, `short`, `int`, `long` | `Int`. A number that does not fit is an error, never cut |
+| `float`, `double` | `Float` |
+| `char` | `String`, of one character |
+| `String`, `CharSequence`, `char[]` | `String` |
+| `Integer`, `Double`, `Boolean`... | what the primitive is |
+| `T[]`, `List<T>`, `Collection<T>`, `Iterable<T>` | `List<T>` |
+| `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
+| `Optional<T>`, `@Nullable T` | `T?` |
+| a record | a record with the same fields |
+| an enum | an enum with the same names |
+| a class, an interface | a class, an interface, with the public methods and fields |
+| an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
+| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
+
+- **Lists, sets, maps, arrays and records are copied.** When Java changes a list or an array that it was given, the Froglet list has the
+  change after the call: `Collections.sort(words)` sorts yours. A set or a map does not.
+- **The last argument of a method with `...`** is a list, which may be left out: `format("%d of %d", [1, 2])`.
+- **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
+
+### Null
+
+Java does not say which references may be null, so Froglet believes the declaration: a `String` result is a `String`. When null comes
+anyway, the call throws the Error `FLET3111`, which names the method. Write `@Nullable` before the type, of any package, or give an
+`Optional`, and the Froglet type is `String?`:
+
+```java
+public static @Nullable String find(String word) { ... }     // find(word: String): String?
+```
+
+An argument is held to the same rule: null is refused by the compiler where the parameter is no `@Nullable`.
+
+### Names
+
+Names are Java's, with a `_` after one that is a word of Froglet (`match_`, `in_`). A field `name` is read by `name()` and written by
+`setName(value)`.
+
+Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
+For those it would confuse:
+
+- `max(int, int)` and `max(long, long)` are both `max(Int, Int)`: there is one `max`, the `long` one, which loses nothing.
+- `max(long, long)` and `max(double, double)` differ only by the kind of number: the one with more whole numbers keeps the name, and the
+  other says its types, `maxFloat`.
+- a method that takes `Object` beside others is named `printAny`.
+
+The doc comment of a method that has another name says which one of Java it is.
+
+### Objects
+
+```froglet
+import java "java.lang.StringBuilder";
+
+StringBuilder text = StringBuilder("frog");
+text.append(" and ").append(42);
+print(text);                               // frog and 42
+```
+
+- An object is held until its last use in Froglet is gone, then it is Java's garbage collector's. `print`, `==` and a `Set` ask Java's
+  `toString`, `equals` and `hashCode`.
+- `dispose()` lets it go at once. On an object that is `AutoCloseable`, it closes it; without that call, it is never closed.
+- **Classes made from others** are so in Froglet: `Ring extends Circle`, `Circle : Shape`. What Java gives as a `Shape` is a `Circle` when it is one: `if (shape is Circle
+  circle)`.
+- A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
+  `Frog` says `Frog`; `as Frog` gives it back.
+- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`.
+- A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
+
+### Functions given to Java
+
+```froglet
+import java "java.util.Collections" as collections;
+
+List<String> words = ["pond", "a", "frog"];
+collections.sort(words, fun(a, b) => a.length - b.length);
+```
+
+A function that Java keeps, a listener, lives as long as Java holds it. Java calls it on the thread that gave it, and on no other: from a
+thread of its own, the call throws `FLET3108` there.
+
+### Errors
+
+An exception that leaves a Java method is an Error of Froglet: its code is the simple name of its class, its message is the exception's.
+
+```java
+public static String readAll(String path) throws IOException { return Files.readString(Path.of(path)); }
+```
+
+```froglet
+try {
+    readAll("missing.txt");
+} catch (e) {
+    print("${e.code}: ${e.message}");      // NoSuchFileException: missing.txt
+}
+```
+
+An Error thrown by a Froglet function that Java called goes through Java as an exception, and comes back as the same Error if Java lets it
+pass.
+
+### Java libraries
+
+A library is named as Maven names it, with one version, in project.pad:
+
+```
+dependency maven:com.google.code.gson:gson 2.11.0
+```
+
+or, in the block form, `dependencies { "maven:com.google.code.gson:gson" = "2.11.0" }`. Then:
+
+1. `frog install` downloads the jar from Maven Central into `~/.frog/maven`, and writes its SHA-256 in `frog.lock`. It is the only command that uses
+   the network. `FROG_MAVEN_REPOSITORY` names another repository, a mirror or a `file:` folder.
+2. `frog build` and `frog run` put the jar in the program, and refuse one whose content is not what `frog.lock` says (`FLET1396`).
+
+A library that needs others is refused until project.pad names them too: the message is the lines to add. Commit `frog.lock`, so that every machine builds the
+same program.
+
+### Where it runs
+
+- **Building** takes a JDK: `JAVA_HOME`, the `javac` of `PATH`, then the folders where JDKs are installed (Homebrew, `/Library/Java`, `/usr/lib/jvm`, SDKMAN). When
+  `JAVA_HOME` is set, no other is taken.
+- **Running** takes a Java, which the program looks for in the same places, starting with the JDK that built it. It holds its classes and its libraries: it runs from any folder.
+  With no Java, the first call throws `FLET3110`, which says where it looked.
+- The program needs a Java at least as recent as the JDK that built it. `--java-release 17` builds for Java 17 and later, down to 8, and refuses what the JDK of that version does
+  not have.
+- Java shares the process: `System.exit` ends the program. Its shutdown hooks do not run when a Froglet program ends.
+
+### What it costs
+
+On an Apple M2 that was busy with other work, with Java 27: the first call, which starts Java, took 0.09 to 0.15 s. After it, a call of
+`add(int, int)` took 0.3 µs, a method of an object 0.8 µs, a text of 30 characters both ways 1.6 µs, a list of ten numbers 1.8 µs, a record both
+ways 1.8 µs, a call of a Froglet function by Java 1 µs, an exception 3 µs. The classes of a library that a program names are compiled once; `frog`
+follows a class to those its methods name, and to theirs, up to sixty.
+
 ## A program as a jar
 
 ```bash
@@ -39,6 +227,9 @@ another target refuses such a file (`FLET4110`) instead of compiling nothing.
 What a jar cannot hold is refused when it is built, with the function and the line, and no jar is written (`FLETJVM1001`): a
 call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
 is not in the way.
+
+`sin`, `cos`, `tan`, `exp`, `log`, `atan2` and powers that are not whole may differ from a native program in the last digit, which
+each C library rounds its own way. In a jar they give the same digits on every machine.
 
 The elements of a `List<Float>` written with Ints, `[1, 2]`, are Floats when they are read, as in every place declared `Float`
 (FROGLET_SPEC.md §5.1). A native program and Froglet's own virtual machine still keep them as Ints: `xs[0] / 2` is 0 there, 0.5

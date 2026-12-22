@@ -68,7 +68,7 @@ export class ForeignUnit {
     var methodNames: Map<String, Map<String, String>> = {};
     /// The types of its tables that an earlier unit declares, by the name its text gives them (`java0.Shape`).
     var borrows: Map<String, ForeignUnit> = {};
-    /// The functions and the constants of the module that are members of a type it declares, which has no place for them.
+    /// The functions of the module that are members of a type it declares, which has no place for them.
     var members: Map<String, List<String>> = {};
     /// What an earlier unit declares and this module offers too, because it is what was asked for: an import of the module
     /// brings it.

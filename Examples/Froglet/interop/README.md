@@ -1,5 +1,9 @@
 # Calling C, C++ and Rust libraries from Froglet
 
+A header beside a program is a module by itself, and so is the header of an installed library, with nothing to declare:
+`import c "sqlite3.h" as sqlite` ([Examples/Interop](../../Interop), [Docs/froglet/interop.md](../../../Docs/froglet/interop.md)).
+This folder shows the other way, `extern` blocks written by hand, for a facade that chooses its own names and rules.
+
 Each folder is the facade a package would ship for one foreign library — the library's C API declared with
 `extern`, word for word, behind ordinary Froglet classes and functions — and a `main.flet` that uses it. The same
 programs run on the virtual machine, the typed IL tier and natively (`frog run --vm`, `--il`, `--native`), and

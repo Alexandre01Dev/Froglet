@@ -41,7 +41,7 @@ fun callOf(row: String, result: Int): JavaCall {
     List<String> parts = words(row);
     Int dot = parts[0].indexOf(".");
     String owner = parts[0].substring(0, dot);
-    return JavaCall(if (owner == "Math" || owner == "Double") "java/lang/" + owner else runtimePackage() + owner,
+    return JavaCall(if (owner == "Math" || owner == "StrictMath" || owner == "Double") "java/lang/" + owner else runtimePackage() + owner,
         parts[0].substring(dot + 1), fullDescriptor(parts[1]), result);
 }
 
@@ -97,9 +97,14 @@ export fun nativeCall(types: TypeTable, name: String, given: List<Int>): JavaCal
             "isFinite" => "Double.isFinite (D)Z Bool",
             "round" => "Std.round (D)D Float",
             "pow" => "Std.pow (DD)D Float",
-            "atan2" => "Math.atan2 (DD)D Float",
-            "hypot" => "Math.hypot (DD)D Float",
-            _ => "Math.${short} (D)D Float"
+            "atan2" => "StrictMath.atan2 (DD)D Float",
+            "hypot" => "StrictMath.hypot (DD)D Float",
+            // These are exact; the others give the same digits on every machine.
+            "sqrt" => "Math.sqrt (D)D Float",
+            "floor" => "Math.floor (D)D Float",
+            "ceil" => "Math.ceil (D)D Float",
+            "abs" => "Math.abs (D)D Float",
+            _ => "StrictMath.${short} (D)D Float"
         };
     } else {
         row = nativeRow("${name}/${count}", if (count == 1) types.repOf(given[0]) else Rep.Any);

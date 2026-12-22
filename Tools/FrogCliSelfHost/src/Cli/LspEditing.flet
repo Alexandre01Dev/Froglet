@@ -385,7 +385,13 @@ fun namesInBraces(text: String, offset: Int): List<String> {
 /// In the string of an `include "…"` or an `import c "…"`: the files it can name.
 fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions, before: String) {
     if (before.startsWith("include \"")) {
-        filesUnder(file, found, [".html", ".css", ".moss", ".fletx", ".flet", dewExtension], before.substring(9));
+        List<String> extensions = [".html", ".css", ".moss", ".fletx", ".flet", dewExtension];
+        for (language in foreignLanguages()) {
+            for (extension in language.extensions) {
+                extensions.add(extension);
+            }
+        }
+        filesUnder(file, found, extensions, before.substring(9));
         return;
     }
     for (language in foreignLanguages()) {

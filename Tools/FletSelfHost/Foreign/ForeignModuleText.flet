@@ -29,6 +29,11 @@ export class ForeignText {
     }
 }
 
+/// Any in the place of a type made of type parameters.
+fun anyText(type: ForeignType): String {
+    return if (type.kind == ForeignKind.Option) "Any?" else "Any";
+}
+
 class ForeignTextWriter {
     var module: ForeignModule;
     var parts: List<String> = [];
@@ -117,10 +122,10 @@ class ForeignTextWriter {
         String hidden = "foreign_${function.glue}";
         List<String> given = [];
         for (parameter in function.parameters) {
-            given.add("${parameter.name}: ${if (parameter.type.namesVariable()) "Any" else parameterText(parameter)}");
+            given.add("${parameter.name}: ${if (parameter.type.namesVariable()) anyText(parameter.type) else parameterText(parameter)}");
         }
         this.put("\nextern \"${foreignLibrary}\" fun ${hidden}(${given.join(", ")})");
-        this.put("${if (function.result.kind == ForeignKind.Void) "" else ": ${if (function.result.namesVariable()) "Any" else function.result.wide()}"} as \"${function.glue}\"\n\n");
+        this.put("${if (function.result.kind == ForeignKind.Void) "" else ": ${if (function.result.namesVariable()) anyText(function.result) else function.result.wide()}"} as \"${function.glue}\"\n\n");
         this.putDoc(function.doc, "");
         this.put("export fun ");
         this.putName(function.name, function.place);
@@ -228,10 +233,12 @@ class ForeignTextWriter {
         }
         this.put("${if (held.base == "") "" else " extends ${held.base}"}${if (has.length == 0) "" else " : ${has.join(", ")}"} {\n");
         for (constant in held.constants) {
+            // A constant of a class is a literal, which a negative number is not (FLET1405): it is read by a function.
+            Bool isLiteral = !constant.literal.startsWith("-");
             this.putDoc(constant.doc, "    ");
-            this.put("    static const ");
+            this.put(if (isLiteral) "    static const " else "    static fun ");
             this.putName(constant.name, constant.place);
-            this.put(": ${constant.type} = ${constant.literal};\n");
+            this.put(if (isLiteral) ": ${constant.type} = ${constant.literal};\n" else "(): ${constant.type} {\n        return ${constant.literal};\n    }\n");
         }
         this.put(if (held.base == "" && !held.isStatic) "    private var held: Any? = null;\n" else "");
         if (held.isBase) {

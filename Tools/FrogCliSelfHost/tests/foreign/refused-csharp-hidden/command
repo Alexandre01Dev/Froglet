@@ -1,0 +1,2 @@
+check --no-fix main.flet
+check --no-fix uses.flet
