@@ -242,8 +242,6 @@ static void fletllvm_fail_missing_key(FrogletStatus *status, const char *kind, c
 /* Thread-local active module pointer so froglet-rt callbacks (e.g. closure invoke) can reach FletLlvmModule. */
 static FROGLET_RT_TLS FletLlvmModule *fletllvm_active_mod = NULL;
 
-/* A map or set key: an instance of a class with hashCode or equals is hashed and compared through them, as the
-   virtual machine does; every other key as before. */
 /* The entry of a String or an Int in a map or a set, or -1: froglet_map_find_any's search, whose keys are mostly the
  * same cell or the same number. */
 static int64_t fletllvm_map_find_simple(const FrogletMap *map, const FrogletMapDef *definition, FrogletValue key) {
@@ -272,12 +270,49 @@ static int64_t fletllvm_map_find_simple(const FrogletMap *map, const FrogletMapD
     }
 }
 
+/* What makes two keys of a map or a set one key, as the virtual machine's FletValue.Equals and GetHashCode: what == says of
+ * them, and a hash that agrees with it. */
+static bool fletllvm_equal(FrogletValue left, FrogletValue right, FrogletStatus *status);
+static uint64_t fletllvm_hash_mix(FrogletValue value, FrogletStatus *status);
+
+/* The hash the map keeps of a key. An instance of a class with hashCode has the virtual machine's own, so that equals runs
+ * on the same keys as there. */
+static uint32_t fletllvm_key_hash(FrogletValue key, FrogletStatus *status) {
+    if (key.kind == FROGLET_OBJECT && froglet_as_object(key)->klass->hash_code != NULL)
+        return froglet_hash_key_hooked(key, status);
+    return froglet_hash_finish(fletllvm_hash_mix(key, status));
+}
+
+/* The entry that holds a key of this hash, or -1, also when a hook failed (froglet_map_probe_hooked). */
+static int64_t fletllvm_map_probe(const FrogletMap *map, const FrogletMapDef *definition, uint32_t hash, FrogletValue key, FrogletStatus *status) {
+    if (froglet_failed(status) || map->count == 0)
+        return -1;
+    size_t mask = (size_t)map->index_mask;
+    for (size_t position = hash & mask;; position = (position + 1) & mask) {
+        int32_t slot = map->index[position];
+        if (slot == FROGLET_MAP_EMPTY)
+            return -1;
+        if (slot < 0)
+            continue;
+        const char *entry = froglet_map_entry_of(map, definition, slot);
+        uint32_t stored;
+        memcpy(&stored, entry, sizeof stored);
+        if (stored != hash)
+            continue;
+        FrogletValue candidate;
+        memcpy(&candidate, entry + definition->key_offset, sizeof candidate);
+        bool equal = fletllvm_equal(candidate, key, status);
+        if (froglet_failed(status))
+            return -1;
+        if (equal)
+            return slot;
+    }
+}
+
 static int64_t fletllvm_map_find(const FrogletMap *map, const FrogletMapDef *definition, FrogletValue key, FrogletStatus *status) {
     if (key.kind == FROGLET_STRING || key.kind == FROGLET_INTEGER)
         return fletllvm_map_find_simple(map, definition, key);
-    if (key.kind == FROGLET_OBJECT && (froglet_as_object(key)->klass->hash_code != NULL || froglet_as_object(key)->klass->equals != NULL))
-        return froglet_map_find_any_hooked(map, definition, key, status);
-    return froglet_map_find_any(map, definition, key);
+    return fletllvm_map_probe(map, definition, fletllvm_key_hash(key, status), key, status);
 }
 
 /* A new map or set, quiet until something that can be on a cycle is stored in it (fletllvm_map_note). */
@@ -299,9 +334,11 @@ static inline void fletllvm_map_note(FrogletMap *map, FrogletValue value) {
 
 static int64_t fletllvm_map_store(FrogletMap *map, const FrogletMapDef *definition, FrogletValue key, FrogletStatus *status) {
     fletllvm_map_note(map, key);
-    if (key.kind == FROGLET_OBJECT && (froglet_as_object(key)->klass->hash_code != NULL || froglet_as_object(key)->klass->equals != NULL))
-        return froglet_map_store_slot_any_hooked(map, definition, key, status);
-    return froglet_map_store_slot_any(map, definition, key, status);
+    if (key.kind == FROGLET_STRING || key.kind == FROGLET_INTEGER)
+        return froglet_map_store_slot_any(map, definition, key, status);
+    uint32_t hash = fletllvm_key_hash(key, status);
+    int64_t slot = fletllvm_map_probe(map, definition, hash, key, status);
+    return slot >= 0 || froglet_failed(status) ? slot : froglet_map_insert_slot(map, definition, hash, 0, key, status);
 }
 
 /* ── Universal dynamic collection definitions ────────────────────────────────────────────────────────────── */
@@ -449,7 +486,8 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
 
 /* Helper to find FletLlvmClassDesc from FrogletClassDef. */
 static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
-    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def)
+    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &froglet_future_class ||
+        def == &froglet_future_link_class)
         return NULL;
 #ifdef FROGLET_RT_WORKERS
     /* The C runtime's own handles (a Worker, a WorkerChannel, a channel's step) belong to no program class. */
@@ -1059,8 +1097,19 @@ void fletllvm_store_global(FletLlvmModule *mod, int32_t slot, const FrogletValue
 
 /* ── Arithmetic, comparison, boolean ─────────────────────────────────────────────────────────────────────── */
 
+/* Two Lengths of two units are neither added nor subtracted, and the failure names the units, as the virtual machine's. */
+static bool fletllvm_units_differ(const FrogletValue *a, const FrogletValue *b, FrogletStatus *status) {
+    if (a->kind != FROGLET_LENGTH || b->kind != FROGLET_LENGTH || froglet_length_unit(*a) == froglet_length_unit(*b))
+        return false;
+    char message[96];
+    snprintf(message, sizeof message, "Length arithmetic requires matching units, found '%s' and '%s'.",
+        froglet_length_unit_text(froglet_length_unit(*a)), froglet_length_unit_text(froglet_length_unit(*b)));
+    fletllvm_fail_with(status, FROGLET_NOT_NUMERIC, fletllvm_copied(message));
+    return true;
+}
+
 void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_add_text(*a, *b, status));
+    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_add_text(*a, *b, status));
 }
 
 /* a + b of two Strings, by their cells: a new one, or one of them with a count more. */
@@ -1101,7 +1150,7 @@ uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletStat
 }
 
 void fletllvm_op_sub(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_sub(*a, *b, status));
+    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_sub(*a, *b, status));
 }
 
 void fletllvm_op_mul(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
@@ -1142,47 +1191,110 @@ void fletllvm_op_to_bool(const FrogletValue *a, FrogletValue *out) {
     froglet_move(out, froglet_from_bool(fletllvm_is_truthy(a)));
 }
 
-static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletValue b) {
-    if (a.kind == FROGLET_OBJECT && b.kind == FROGLET_OBJECT) {
-        FletLlvmObjectCell *oa = (FletLlvmObjectCell *)a.payload.reference;
-        FletLlvmObjectCell *ob = (FletLlvmObjectCell *)b.payload.reference;
-        if (oa == ob)
-            return true;
-        /* A class with its own equals: == runs it, as on the virtual machine. */
-        if (oa->header.klass->equals != NULL) {
-            FrogletStatus status = FROGLET_OK;
-            bool equal = oa->header.klass->equals(a, b, &status);
-            return !froglet_failed(&status) && equal;
-        }
-        FletLlvmClassDesc *ca = fletllvm_class_of(oa->header.klass);
-        FletLlvmClassDesc *cb = fletllvm_class_of(ob->header.klass);
-        if (ca != NULL && ca == cb && ca->is_struct) {
-            for (int32_t i = 0; i < ca->field_count; i++) {
-                if (!fletllvm_values_equal(mod, oa->fields[i], ob->fields[i]))
+/* The values a struct, a record or an enum holds, and what makes two of one shape: its class or its definition. NULL for any
+ * other value, and for a typed record, which holds no object. */
+static const FrogletValue *fletllvm_parts(FrogletValue value, int32_t *count, const void **shape) {
+    if (value.kind == FROGLET_OBJECT) {
+        const FletLlvmObjectCell *cell = (const FletLlvmObjectCell *)value.payload.reference;
+        const FletLlvmClassDesc *made = fletllvm_class_of(cell->header.klass);
+        if (made == NULL || !made->is_struct)
+            return NULL;
+        *count = made->field_count;
+        *shape = made;
+        return cell->fields;
+    }
+    if (value.kind != FROGLET_RECORD && value.kind != FROGLET_ENUM)
+        return NULL;
+    const FrogletRecord *cell = froglet_as_record(value);
+    if (cell->header.definition->slots != NULL)
+        return NULL;
+    *count = cell->header.definition->field_count;
+    *shape = cell->header.definition;
+    return cell->fields;
+}
+
+/* What == says of two values. What a struct, a record, an enum or a persistent list holds compares with the same rule: an
+ * object in it goes through its class's equals, as on the virtual machine. */
+static bool fletllvm_equal(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    while (left.kind == right.kind) {
+        if (left.kind == FROGLET_OBJECT || left.kind == FROGLET_RECORD || left.kind == FROGLET_ENUM) {
+            if (left.payload.reference == right.payload.reference)
+                return true;
+            if (left.kind == FROGLET_OBJECT && froglet_as_object(left)->klass != froglet_as_object(right)->klass)
+                return false;
+            if (left.kind == FROGLET_OBJECT && froglet_as_object(left)->klass->equals != NULL)
+                return froglet_as_object(left)->klass->equals(left, right, status);
+            int32_t count = 0, other = 0;
+            const void *shape = NULL, *other_shape = NULL;
+            const FrogletValue *a = fletllvm_parts(left, &count, &shape);
+            const FrogletValue *b = fletllvm_parts(right, &other, &other_shape);
+            if (a == NULL || b == NULL)
+                break;
+            if (shape != other_shape)
+                return false;
+            if (count == 0)
+                return true;
+            for (int32_t i = 1; i < count; i++) {
+                if (!fletllvm_equal(a[i], b[i], status) || froglet_failed(status))
                     return false;
             }
-            return true;
+            /* The first one last, in this same loop: a chain of records may be long. */
+            left = a[0];
+            right = b[0];
+            continue;
         }
-        return false;
-    }
-    /* The fields of a record or an enum compare with the same rule: an object one holds goes through its equals. A
-     * typed record holds no object. */
-    if (a.kind == b.kind && (a.kind == FROGLET_ENUM ||
-            (a.kind == FROGLET_RECORD && froglet_as_record(a)->header.definition->slots == NULL))) {
-        FrogletRecord *ra = froglet_as_record(a);
-        FrogletRecord *rb = froglet_as_record(b);
-        if (ra == rb)
+        if (left.kind != FROGLET_PERSISTENT_LIST)
+            break;
+        const FrogletPersistentList *a = froglet_as_vector(left);
+        const FrogletPersistentList *b = froglet_as_vector(right);
+        if (a == b)
             return true;
-        if (ra->header.definition != rb->header.definition)
+        if (a->count != b->count)
             return false;
-        int32_t n = ra->header.definition->field_count;
-        for (int32_t i = 0; i < n; i++) {
-            if (!fletllvm_values_equal(mod, ra->fields[i], rb->fields[i]))
+        for (int64_t i = 0; i < a->count; i++) {
+            if (!fletllvm_equal(froglet_element_boxed(a->definition, froglet_vector_at(a, a->definition, i)),
+                    froglet_element_boxed(b->definition, froglet_vector_at(b, b->definition, i)), status) || froglet_failed(status))
                 return false;
         }
         return true;
     }
-    return froglet_equals(a, b);
+    return froglet_equals(left, right);
+}
+
+static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletValue b) {
+    (void)mod;
+    FrogletStatus status = FROGLET_OK;
+    bool equal = fletllvm_equal(a, b, &status);
+    return equal && !froglet_failed(&status);
+}
+
+static uint64_t fletllvm_hash_with(uint64_t hash, uint64_t part) {
+    hash = (hash ^ part) * 0x9E3779B97F4A7C15ull;
+    return hash ^ (hash >> 29);
+}
+
+static uint64_t fletllvm_hash_mix(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_LENGTH)
+        return fletllvm_hash_with(value.auxiliary, froglet_hash_double_bits(froglet_as_f64(value)));
+    if (value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass->hash_code != NULL)
+        return froglet_hash_key_hooked(value, status);
+    if (value.kind == FROGLET_PERSISTENT_LIST) {
+        const FrogletPersistentList *list = froglet_as_vector(value);
+        uint64_t hash = (uint64_t)list->count;
+        for (int64_t i = 0; i < list->count; i++)
+            hash = fletllvm_hash_with(hash, fletllvm_hash_mix(froglet_element_boxed(list->definition,
+                froglet_vector_at(list, list->definition, i)), status));
+        return hash;
+    }
+    int32_t count = 0;
+    const void *shape = NULL;
+    const FrogletValue *parts = fletllvm_parts(value, &count, &shape);
+    if (parts == NULL)
+        return froglet_hash_mix(value);
+    uint64_t hash = (uint64_t)(uintptr_t)shape;
+    for (int32_t i = 0; i < count; i++)
+        hash = fletllvm_hash_with(hash, fletllvm_hash_mix(parts[i], status));
+    return hash;
 }
 
 /* Equal of two values the generated code holds in registers, as their words: read, not
