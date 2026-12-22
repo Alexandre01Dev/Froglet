@@ -640,16 +640,18 @@ static void drawEngine(int kind, const std::string& base, const std::string& out
     unsigned pipeline = engine<unsigned(int, bool, bool, int, int, int, int)>("create_pipeline_ex")(0, true, true, 0, 0x1B02, 0, window);
     unsigned target = 0, color = 0, depth = 0;
     if (engine<int(int, int, int, int, int, unsigned*, unsigned*, unsigned*)>("engine_create_render_target_ex")(size, size, 1, 1, 1, &target, &color, &depth) != 0) fail("the engine makes no target");
-    engine<void(unsigned, int, int, unsigned, float, float, float, float, float)>("render_target_push_rt")(target, size, size, 3, 0.06f, 0.08f, 0.1f, 1, 1);
-    engine<void(unsigned)>("bind_pipeline_rt")(pipeline);
-    engine<void(int)>("use_shader_rt")(shader);
-    engine<void(unsigned, const void*, unsigned)>("update_uniform_buffer_rt")(buffer, block.data(), (unsigned)block.size());
-    engine<void(unsigned)>("vertex_layout_bind_rt")(layout);
-    engine<void(int, int, unsigned, size_t)>("draw_elements_rt")(4, (int)ground.indices.size(), 0x1405, 0);
-    using Capture = int(const char*, int, int);
-    if (engine<Capture>("engine_debug_capture_framebuffer")((out + ".bmp").c_str(), size, size) != 0) fail("the engine reads nothing back");
-    if (engine<Capture>("engine_debug_capture_alpha")((out + ".alpha.bmp").c_str(), size, size) != 0) fail("the engine reads no alpha back");
-    engine<void()>("render_target_pop_rt")();
+    // Drawn once for each reading: on Vulkan a reading ends the frame, and a second one finds nothing.
+    for (const char* reading : {"engine_debug_capture_framebuffer", "engine_debug_capture_alpha"}) {
+        engine<void(unsigned, int, int, unsigned, float, float, float, float, float)>("render_target_push_rt")(target, size, size, 3, 0.06f, 0.08f, 0.1f, 1, 1);
+        engine<void(unsigned)>("bind_pipeline_rt")(pipeline);
+        engine<void(int)>("use_shader_rt")(shader);
+        engine<void(unsigned, const void*, unsigned)>("update_uniform_buffer_rt")(buffer, block.data(), (unsigned)block.size());
+        engine<void(unsigned)>("vertex_layout_bind_rt")(layout);
+        engine<void(int, int, unsigned, size_t)>("draw_elements_rt")(4, (int)ground.indices.size(), 0x1405, 0);
+        std::string file = out + (std::string(reading).back() == 'a' ? ".alpha.bmp" : ".bmp");
+        if (engine<int(const char*, int, int)>(reading)(file.c_str(), size, size) != 0) fail("the engine reads nothing back");
+        engine<void()>("render_target_pop_rt")();
+    }
     std::vector<uint8_t> rgb = rowsOf(out + ".bmp", size), alpha = rowsOf(out + ".alpha.bmp", size), picture;
     for (size_t i = 0; i < rgb.size(); i += 3) picture.insert(picture.end(), {rgb[i + 2], rgb[i + 1], rgb[i], alpha[i]});
     save(out, picture.data(), picture.size());
