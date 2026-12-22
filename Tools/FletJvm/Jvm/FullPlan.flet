@@ -402,7 +402,8 @@ export class Plan {
             }
             Int place = this.homeOf(selector.classes);
             this.selectors[key] = SelectorPlan(selector, place, if (place < 0) this.objectClass else this.classNames[place],
-                taken.take("\$" + methodWord(selector.name)), parameters, if (result < 0) this.types.anyType() else result);
+                // The runtime's own names start with a `$`: a method of the program is never one of them.
+                taken.take(methodWord(selector.name) + "\$"), parameters, if (result < 0) this.types.anyType() else result);
         }
     }
 

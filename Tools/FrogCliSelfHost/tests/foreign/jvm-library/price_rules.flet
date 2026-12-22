@@ -3,6 +3,23 @@ export record Rate { name: String, steps: List<Int> }
 export enum Kind { Net, Gross(Float) }
 export class PriceRules { var used: Int = 0; }
 
+/// Methods whose names the runtime has too, for itself.
+export class Label {
+    var words: String;
+    init(words: String) { this.words = words; }
+    fun text(): String { return "text of ${this.words}"; }
+    fun equals(other: Label): Bool { return this.words == other.words; }
+    fun hashCode(): Int { return this.words.length; }
+    fun hash(): Int { return 1; }
+    fun field(index: Int): Any { return index; }
+    fun kinds(): String { return "none"; }
+    fun copied(): Label { return Label(this.words + "!"); }
+    fun isStruct(): Bool { return true; }
+    fun show(): String { return "shown"; }
+    fun variant(): String { return "v"; }
+}
+export fun textOf(label: Label): String { return "${label} ${label.text()} ${label.copied().text()} ${label.kinds()} ${label.field(3)}"; }
+
 export fun unique(words: List<String>, skip: Set<String>): Set<String> {
     Set<String> out = Set<String>();
     for (w in words) { if (!skip.contains(w)) { out.add(w); } }
