@@ -64,9 +64,10 @@ Capabilities. An installed package that reaches a host module needing a capabili
 `frog.lock` does not grant, is refused with FLET1736 (`Tools/FletSelfHost/Compilation/SourceModuleGraph.flet`,
 `checkCapabilities`, `allowedCapabilities`) [code]. The project's own code is held to its `project.pad` too: a host
 module whose capability no `capability` line grants is refused with FLET4202, one its `capabilities` line does not
-declare with FLET1736 (`checkOwnCapabilities`) [test: refused: a host module whose capability...]. An extern needs the
-host's permission (FLET1850) and its library listed in `project.pad` as `native` (FLET1851) (FROGLET_SPEC.md) [not
-checked].
+declare with FLET1736 (`checkCapabilities`) [test: refused: a host module whose capability...]. An extern needs the
+host's permission (FLET1850), its library listed in `project.pad` as `native` (FLET1851), `ffi` in its `capabilities`
+line when there is one (FLET1736) and no `forbid ffi` (FLET1739) (FROGLET_SPEC.md)
+[test: `Tools/FrogCliSelfHost/tests/Extern.sh`].
 
 ## What still fails when it runs
 
@@ -92,6 +93,7 @@ HANDOVER-p3-backend-gaps.md].
 | Gap | Where | |
 |---|---|---|
 | A function with a return type that ends without `return` gives `null` natively and goes on (an `Int` holding null); the VMs stop with FLET2006 | native, web; VMs fail | [test: end-without-return], VMs [handover: late-failures] |
+| An argument, or a value for a class's field, that comes from an `Any` and is not of the declared type is taken as it is natively; the VMs stop with FLET2005 or FLET2403. An `extern` checks its arguments natively too | native; VMs fail | extern: `Tools/FrogCliSelfHost/tests/Extern.sh`; the rest [not checked by a test] |
 | A Future nobody awaits compiles (warning FLET1961); its failure, if any, is lost | all | [test: future-not-awaited] |
 | `s[i]` on a String: a one-letter String natively and on the web, FLET2503 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
 | An untyped lambda where a typed function is expected: runs natively and on the web, FLET2006/FLET2005 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |

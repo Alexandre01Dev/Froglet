@@ -388,8 +388,8 @@ fun scalarConstant(c: Constant): String {
 
 /// What a CheckType against the type constant `c` tests inline (FullWriter.checkType), as fletllvm_classify_type
 /// classifies its text: 0 any value but null (Any), a kind (1 Bool, 2 Int, 5 List, 6 String, 7 Map, 32 Set), 100 a
-/// Float (Float, Float32, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number); -1 for
-/// every other type, which the runtime tests by name.
+/// Float (Float, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number), 102 a Float within
+/// Float32's range (an Int is converted too); -1 for every other type, which the runtime tests by name.
 fun typeTestKind(c: Constant): Int {
     if (c.kind != 5) {
         return -1;
@@ -415,8 +415,11 @@ fun typeTestKind(c: Constant): Int {
     if (bare == "String") {
         return 6;
     }
-    if (bare == "Float" || bare == "Float64" || bare == "Float32") {
+    if (bare == "Float" || bare == "Float64") {
         return 100;
+    }
+    if (bare == "Float32") {
+        return 102;
     }
     if (bare == "Number") {
         return 101;
@@ -3417,13 +3420,13 @@ class FullWriter {
             this.boundBy(e, meet(e.kind, kind));
             return;
         }
-        if (test == 100 && e.kind == 2) {
+        if ((test == 100 || test == 102) && e.kind == 2) {
             VEntry real = this.floatEntry(this.op("sitofp i64 ${e.bits} to double"));
             this.finish(1, real);
             return;
         }
         // Only an Int that a Float type takes changes.
-        Bool converts = test == 100 && this.can(e, 2);
+        Bool converts = (test == 100 || test == 102) && this.can(e, 2);
         String join = this.freshLabel("typed");
         String slow = this.freshLabel("slow");
         var cache = "";
@@ -3435,6 +3438,11 @@ class FullWriter {
                 pass = this.isKind(e, 3);
             } else if (test == 101) {
                 pass = this.op("or i1 ${this.isKind(e, 2)}, ${this.isKind(e, 3)}");
+            } else if (test == 102) {
+                // By its bits without the sign, no more than those of Float32's largest number; the runtime passes what
+                // is infinite or no number.
+                String size = this.op("and i64 ${e.bits}, 9223372036854775807");
+                pass = this.both(this.isKind(e, 3), this.op("icmp ult i64 ${size}, 5183643170566569985"));
             } else {
                 pass = this.isKind(e, test);
             }
@@ -3539,9 +3547,9 @@ class FullWriter {
         Constant c = this.module.constants[typeConst];
         Int test = typeTestKind(c);
         var bit = "";
-        if (test > 0) {
+        if (test > 0 && (test != 102 || e.kind == 2)) {
             if (test >= 100) {
-                // Float and Number: an Int passes both, as the runtime's test has it.
+                // Float, Float32 and Number: an Int passes each, as the runtime's test has it.
                 if (e.kind == 2 || e.kind == 3 || e.kind == 10) {
                     bit = "true";
                 } else {

@@ -18,7 +18,7 @@ import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter};
 import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
@@ -66,10 +66,21 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (handler in module.eventHandlers) {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
-    // What each descriptor's name stands for, so that two externs share one only when they are the same.
-    Map<String, String> handles = {};
-    for (function in module.externs) {
-        out.externs.add(externOf(function, module.sources, handles));
+    if (module.externs.length > 0) {
+        // The function that is an extern to the program takes its parameters, calls it and returns
+        // (BytecodeCompiler.compileExternBody).
+        Map<Int, List<Parameter>> declared = {};
+        for (function in out.functions) {
+            Int call = function.entryPoint + function.parameters.length;
+            if (call < module.instructions.length && module.instructions[call].opCode == OpCode.CallExtern) {
+                declared[module.instructions[call].operand] = function.parameters;
+            }
+        }
+        // What each descriptor's name stands for, so that two externs share one only when they are the same.
+        Map<String, String> handles = {};
+        for (id in 0..module.externs.length) {
+            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles));
+        }
     }
     return out;
 }
@@ -81,9 +92,9 @@ fun isLibraryPath(library: String): Bool {
         lower.contains(".so.") || lower.endsWith(".dll");
 }
 
-/// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), and where its library is
-/// looked for first, the folder of its source.
-fun externOf(function: FletExternFunction, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+/// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), its parameters as `declared`,
+/// and where its library is looked for first, the folder of its source.
+fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
     if (function.foreignLanguage != null) {
         throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");
     }
@@ -105,16 +116,25 @@ fun externOf(function: FletExternFunction, sources: List<SourceText>, handles: M
     } else if (function.library != "c" && function.library != "m") {
         out.folder = folder;
     }
-    // The record is left out: its number may move without a change of the calls.
-    String text = [function.name, function.library, function.symbol, function.freeSymbol ?? "", out.file ?? "", out.folder ?? "", out.returns, out.parameters].join("\n");
-    String base = "fletx_${function.symbol}_${hexDigits(stableHash(text))}";
+    List<String> texts = [function.name, function.library, function.symbol, function.freeSymbol ?? "", out.file ?? "", out.folder ?? "", out.returns, out.parameters];
+    List<String> records = [str(out.record)];
+    for (k in 0..function.parameters.length) {
+        Int record = if (function.parameters[k].isRecord()) function.parameters[k].recordId() else -1;
+        ExternParameter taken = ExternParameter(declared[k].name, declared[k].typeName ?? "", record);
+        out.takes.add(taken);
+        texts.add("${taken.name}: ${taken.typeName}");
+        records.add(str(record));
+    }
+    // The records' numbers are not in the name: they may move without a change of the calls.
+    String base = "fletx_${function.symbol}_${hexDigits(stableHash(texts.join("\n")))}";
+    String same = texts.join("\n") + "\n" + records.join(" ");
     var again = 2;
     out.handle = base;
-    while ((handles.get(out.handle) ?? text) != text) {
+    while ((handles.get(out.handle) ?? same) != same) {
         out.handle = "${base}_${again}";
         again += 1;
     }
-    handles[out.handle] = text;
+    handles[out.handle] = same;
     return out;
 }
 
@@ -320,12 +340,15 @@ fun classOf(definition: FletClass): ClassDef {
     List<ClassField> fields = [];
     for (field in definition.fields) {
         Int defaultKind = tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind");
-        // An empty persistent collection is a value to the compiler, one more kind of empty collection to the runtime:
-        // 9 and 10, after those a bytecode file has (fieldDefaultNames).
+        // An empty PersistentList is a value to the compiler, one more kind of empty collection to the runtime: 9, after
+        // those a bytecode file has (fieldDefaultNames). The runtime has no PersistentMap: it would make a Set.
         String valueKind = memberName(str(field.defaultValue.kind));
-        Bool persistent = valueKind == "PersistentList" || valueKind == "PersistentMap";
+        if (valueKind == "PersistentMap") {
+            throw Error("CCMEL04", "the class field '${field.name}' is a '${field.typeName ?? valueKind}': a native program has no PersistentMap yet.");
+        }
+        Bool persistent = valueKind == "PersistentList";
         if (persistent) {
-            defaultKind = if (valueKind == "PersistentList") 9 else 10;
+            defaultKind = 9;
         }
         fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, if (persistent) Constant(0, 0, "") else constantOf(field.defaultValue)));
     }

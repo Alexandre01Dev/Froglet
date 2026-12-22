@@ -2436,6 +2436,9 @@ export class Kinds {
                 this.onlyClass(type);
         } else if (passes && (base == 2 || base == 4 || base == 8)) {
             passes = base == 2 && this.wholeInt(type);
+        } else if (passes && base == 3) {
+            // A Float32 has a range.
+            passes = !this.module.constants[type].text.startsWith("Float32");
         }
         this.flags[ip] = if (passes) 1 else 0;
         Int local = this.from[top];

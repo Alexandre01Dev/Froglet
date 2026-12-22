@@ -16,6 +16,13 @@ typedef union FletLlvmSlot {
     void *address;
 } FletLlvmSlot;
 
+/* A parameter: its name and its type as declared, for the error of an argument that is not of it, and its record, or -1. */
+typedef struct FletLlvmParameter {
+    const char *name;
+    const char *type;
+    int32_t record;
+} FletLlvmParameter;
+
 /* ExternDef (Tools/FletLlvm/Bytecode/Module.flet) says what each text holds; NULL for one it does not have. */
 typedef struct FletLlvmExtern {
     const char *name;
@@ -26,6 +33,7 @@ typedef struct FletLlvmExtern {
     const char *folder;
     const char *returns;
     const char *parameters;
+    const FletLlvmParameter *takes;
     int32_t record;
     void (*call)(void *function, const FletLlvmSlot *in, FletLlvmSlot *out);
     /* The C function and the one that releases its String, looked up at the first call: `function` is written last. */

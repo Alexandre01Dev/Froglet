@@ -3,6 +3,8 @@
 record Small { x: Int32, y: Int32 }
 record Vector { x: Float, y: Float, z: Float }
 record Mixed { a: Int8, b: Float, c: UInt16, d: Bool, e: Float32 }
+record Door { id: Int32, open: Bool }
+record Gate { x: Float, y: Float, z: Float, open: Bool }
 
 extern "shapes" {
     fun add_i8(a: Int8, b: Int8): Int8
@@ -39,6 +41,18 @@ extern "shapes" {
     fun turn(s: Small): Small
     fun scale(v: Vector, by: Float): Vector
     fun mix(before: Int32, m: Mixed, after: Int32): Mixed
+    fun door(id: Int32, open: UInt8): Door
+    fun gate(x: Float, open: UInt8): Gate
+    fun opened(d: Door): UInt8
+    fun seal(ref out: List<UInt8>, bytes: List<UInt8>, key: UInt8): Void
+    fun copy_first(a: List<UInt8>, b: List<UInt8>): Void
+    fun running(ref out: List<Int32>, items: List<Int32>): Void
+    const BIG: CLong = 5000000000
+    fun negate_long(a: CLong): CLong
+    fun next_ulong(a: CULong): CULong
+    fun fill_longs(ref items: List<CLong>, count: UInt64): Void
+    fun sum_longs(items: List<CLong> count CULong): CLong
+    fun long_out(ref a: CLong, ref b: CULong): Void
     fun fail_with(code: Int32): Int32
     fun my_errno(): Pointer
     fun int_at(at: Pointer): Int32
@@ -83,6 +97,26 @@ fun lists() {
     failure("count", fun() { short_count(long); });
     List<UInt64> big = [1, 2];
     failure("big list", fun() { big_list(big); });
+    // One list to read and to write is one array.
+    List<UInt8> secret = [112, 97, 115, 115];
+    seal(ref secret, secret, 42);
+    List<UInt8> twice = [1, 2, 3, 4];
+    copy_first(twice, twice);
+    List<Int32> sums = [1, 2, 3, 4];
+    running(ref sums, sums);
+    print(secret, twice, sums);
+}
+
+// C's long: 64 bits, but on Windows.
+fun longs() {
+    print(negate_long(BIG), next_ulong(6000000000), BIG);
+    List<CLong> items = [];
+    items.resize(4096, 0);
+    fill_longs(ref items, 4096);
+    CLong a = 0;
+    CULong b = 0;
+    long_out(ref a, ref b);
+    print(items[0], items[1], items[4095], sum_longs(items), a, b);
 }
 
 fun references() {
@@ -100,6 +134,14 @@ fun references() {
     failure("big ref", fun() { UInt64 own = 5; big_u64(ref own); });
     failure("big result", fun() { print(give_u64()); });
     print(big);
+    // By reference to what a closure captured.
+    List<UInt8> held = [1, 2, 3];
+    fun(): Void swap = fun() {
+        swap_i32(ref a, ref b);
+        fill(ref held, 9, 2);
+    };
+    swap();
+    print(a, b, held);
 }
 
 fun pointers() {
@@ -127,6 +169,11 @@ fun records() {
     print(scaled.x, scaled.y, scaled.z);
     Mixed mixed = mix(1, Mixed(a: -128, b: 2.5, c: 65535, d: true, e: 0.5), 2);
     print(mixed.a, mixed.b, mixed.c, mixed.d, mixed.e);
+    // Any byte but 0 is true.
+    for (byte in [0, 1, 2, 128, 254]) {
+        Door found = door(7, byte);
+        print(found, if (found.open) "open" else "closed", gate(1.5, byte), opened(found));
+    }
 }
 
 fun errors() {
@@ -138,6 +185,7 @@ fun errors() {
 
 numbers();
 lists();
+longs();
 references();
 pointers();
 texts();

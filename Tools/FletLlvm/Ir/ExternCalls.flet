@@ -5,60 +5,50 @@
 //
 // The function called is an address found at the first call: nothing here names a C symbol, so that a program links and
 // starts without the libraries of the externs it does not call.
-import Bytecode.Module.{ExternDef};
+import Bytecode.Module.{ExternDef, ExternParameter};
 
-/// The C functions of the C library declared with `...`, and how many parameters they name: 0 for any other. On Apple's
-/// arm64 what comes after those goes on the stack, wherever a fixed parameter would go: called by a prototype that
-/// names more, `open` reads its mode where nobody wrote it. A function listed here that a system declares without `...`
-/// (shm_open on Linux) takes its arguments at the same places there.
-export fun namedParameters(symbol: String): Int {
-    return match (symbol) {
-        "fcntl" => 2,
-        "fcntl64" => 2,
-        "ioctl" => 2,
-        "open" => 2,
-        "open64" => 2,
-        "openat" => 3,
-        "openat64" => 3,
-        "mq_open" => 2,
-        "sem_open" => 2,
-        "semctl" => 3,
-        "shm_open" => 2,
-        "syscall" => 1,
-        "prctl" => 1,
-        "ulimit" => 1,
-        "mremap" => 4,
-        "makecontext" => 3,
-        "execl" => 2,
-        "execle" => 2,
-        "execlp" => 2,
-        "printf" => 1,
-        "fprintf" => 2,
-        "dprintf" => 2,
-        "sprintf" => 2,
-        "snprintf" => 3,
-        "asprintf" => 2,
-        "scanf" => 1,
-        "fscanf" => 2,
-        "sscanf" => 2,
-        "wprintf" => 1,
-        "fwprintf" => 2,
-        "swprintf" => 3,
-        "wscanf" => 1,
-        "fwscanf" => 2,
-        "swscanf" => 2,
-        "strfmon" => 3,
-        "syslog" => 2,
-        "err" => 2,
-        "errx" => 2,
-        "errc" => 3,
-        "warn" => 1,
-        "warnx" => 1,
-        "warnc" => 2,
-        "error" => 3,
-        "setproctitle" => 1,
-        _ => 0
-    };
+/// The C functions of the C library declared with `...`, those that name one parameter, then two, and so on: macOS's,
+/// then glibc's and musl's, then Windows's. One that a system declares without `...` is here only when its arguments go
+/// to the same places there: shm_open, which Linux does, not ptrace, which macOS does.
+fun variadicFunctions(): List<String> {
+    return [
+        "printf scanf wprintf wscanf warn warnx syscall ulimit msgsys semsys shmsys malloc_printf abort_report_np " +
+            "xpc_string_create_with_format setproctitle prctl sysmips __isoc99_scanf __isoc99_wscanf __isoc23_scanf " +
+            "__isoc23_wscanf",
+        "fcntl ioctl open mq_open sem_open shm_open execl execle execlp execlpe fprintf dprintf sprintf asprintf fscanf " +
+            "sscanf fwprintf fwscanf swscanf printf_l scanf_l wprintf_l wscanf_l syslog err errx warnc asl_log_message " +
+            "dispatch_debug fcntl64 open64 argp_error obstack_printf __asprintf __printf_chk __wprintf_chk __isoc99_fscanf " +
+            "__isoc99_sscanf __isoc99_fwscanf __isoc99_swscanf __isoc23_fscanf __isoc23_sscanf __isoc23_fwscanf " +
+            "__isoc23_swscanf _open _wopen _execl _execle _execlp _execlpe _wexecl _wexecle _wexeclp _wexeclpe",
+        "openat semctl makecontext snprintf swprintf strfmon fprintf_l dprintf_l sprintf_l asprintf_l fscanf_l sscanf_l " +
+            "fwprintf_l fwscanf_l swscanf_l errc sandbox_check openat64 error __fprintf_chk __dprintf_chk __asprintf_chk " +
+            "__fwprintf_chk __obstack_printf_chk __syslog_chk _sopen _wsopen _spawnl _spawnle _spawnlp _spawnlpe _wspawnl " +
+            "_wspawnle _wspawnlp _wspawnlpe",
+        "snprintf_l swprintf_l strfmon_l asl_log open_dprotected_np guarded_open_np mremap clone argp_failure __sprintf_chk",
+        "openat_dprotected_np error_at_line __snprintf_chk __swprintf_chk",
+        "guarded_open_dprotected_np"
+    ];
+}
+
+/// How many parameters C names of a function of `library` it declares with `...`; 0 for any other. On Apple's arm64
+/// what comes after those goes on the stack, wherever a fixed parameter would go: called by a prototype that names
+/// more, `open` reads its mode where nobody wrote it.
+export fun namedParameters(library: String, symbol: String): Int {
+    // The C library by its name, or by its file's.
+    var file = library;
+    while (file.contains("/")) {
+        file = file.substring(file.indexOf("/") + 1);
+    }
+    if (file != "c" && file != "m" && file != "System" && !file.startsWith("libSystem.") && !file.startsWith("libc.")) {
+        return 0;
+    }
+    List<String> byCount = variadicFunctions();
+    for (k in 0..byCount.length) {
+        if (" ${byCount[k]} ".contains(" ${symbol} ")) {
+            return k + 1;
+        }
+    }
+    return 0;
 }
 
 /// The C type of a scalar, by its letter (ExternDef.returns).
@@ -144,7 +134,8 @@ class ExternWriter {
     init() {
     }
 
-    /// The struct whose fields are these scalars.
+    /// The struct whose fields are these scalars, a Bool as its byte: C gives any but 0 for true, and what reads a bool
+    /// may look at one bit of it.
     fun structOf(fields: String): String {
         String? known = this.structs.get(fields);
         if (known != null) {
@@ -154,7 +145,8 @@ class ExternWriter {
         this.structs[fields] = name;
         List<String> members = [];
         for (k in 0..fields.length) {
-            members.add("${cType(fields.substring(k, 1))} f${k};");
+            String letter = fields.substring(k, 1);
+            members.add("${if (letter == "b") "uint8_t" else cType(letter)} f${k};");
         }
         this.lines.add("typedef struct { ${members.join(" ")} } ${name};");
         return name;
@@ -209,7 +201,7 @@ class ExternWriter {
                 slot += 1;
             }
         }
-        Int named = if (definition.library == "c") namedParameters(definition.symbol) else 0;
+        Int named = namedParameters(definition.library, definition.symbol);
         List<String> prototype = types;
         if (named > 0 && types.length >= named) {
             prototype = types[:named];
@@ -256,6 +248,14 @@ class ExternWriter {
         for (text in [definition.name, definition.library, definition.symbol, definition.release, definition.file, definition.folder, definition.returns, definition.parameters]) {
             texts.add(cText(text));
         }
+        List<String> takes = [];
+        for (parameter in definition.takes) {
+            takes.add("{ ${cText(parameter.name)}, ${cText(parameter.typeName)}, ${parameter.record} }");
+        }
+        if (takes.length > 0) {
+            this.lines.add("static const FletLlvmParameter ${definition.handle}_takes[] = { ${takes.join(", ")} };");
+        }
+        texts.add(if (takes.length > 0) "${definition.handle}_takes" else "NULL");
         this.lines.add("FletLlvmExtern ${definition.handle} = { ${texts.join(", ")}, ${definition.record}, ${call}, NULL, NULL };");
     }
 }

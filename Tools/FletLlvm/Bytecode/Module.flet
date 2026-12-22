@@ -271,6 +271,19 @@ export class EventHandlerDef {
     }
 }
 
+/// A parameter of an extern: its name and its type as declared, and its record, or -1.
+export class ExternParameter {
+    var name: String;
+    var typeName: String;
+    var record: Int;
+
+    init(name: String, typeName: String, record: Int) {
+        this.name = name;
+        this.typeName = typeName;
+        this.record = record;
+    }
+}
+
 /// A function of a native library that the module calls (CallExtern). It is not in the bytecode file format: only a
 /// module made in memory has any (Tools/FrogCliSelfHost/src/Cli/NativeModule.flet).
 export class ExternDef {
@@ -290,6 +303,7 @@ export class ExternDef {
     /// record's fields between braces.
     var returns: String;
     var parameters: String;
+    var takes: List<ExternParameter> = [];
     /// The record it gives, or -1.
     var record: Int;
 

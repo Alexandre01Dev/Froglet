@@ -67,12 +67,38 @@ int32_t texts_alive(void) { return alive; }
 typedef struct { int32_t x, y; } Small;
 typedef struct { double x, y, z; } Vector;
 typedef struct { int8_t a; double b; uint16_t c; bool d; float e; } Mixed;
+typedef struct { float x, y; } Single;
+/* A record with a Bool, as a library that keeps any number for true gives it. */
+typedef struct { int32_t id; uint8_t open; } Door;
+typedef struct { double x, y, z; uint8_t open; } Gate;
 Small turn(Small s) { Small r = { s.y, s.x }; return r; }
 Vector scale(Vector v, double by) { Vector r = { v.x * by, v.y * by, v.z * by }; return r; }
 Mixed mix(int32_t before, Mixed m, int32_t after) {
     Mixed r = { (int8_t)(m.a - 1), m.b + before, (uint16_t)(m.c + after), !m.d, m.e * 2 };
     return r;
 }
+
+Single swap_f32(Single s) { Single r = { s.y, s.x }; return r; }
+Door door(int32_t id, uint8_t open) { Door r = { id, open }; return r; }
+Gate gate(double x, uint8_t open) { Gate r = { x, x, x, open }; return r; }
+uint8_t opened(Door d) { return d.open; }
+
+/* The same list to read and to write: an in-place cipher, a sum left in the first element. */
+void seal(uint8_t *out, const uint8_t *bytes, size_t count, uint8_t key) {
+    for (size_t i = 0; i < count; i++) out[i] = bytes[i] ^ key;
+}
+void copy_first(uint8_t *a, size_t count_a, uint8_t *b, size_t count_b) { a[0] = 42; b[count_b - 1] = (uint8_t)(a[0] + count_a); }
+void running(int32_t *out, const int32_t *in, size_t count) { for (size_t i = 1; i < count; i++) out[i] = out[i - 1] + in[i]; }
+
+/* What a call that then fails has written. */
+void two_out(int32_t *a, void **at) { *a = 77; *at = NULL; }
+const char *none_out(int32_t *a) { *a = 77; return NULL; }
+
+long negate_long(long a) { return -a; }
+unsigned long next_ulong(unsigned long a) { return a + 1; }
+void fill_longs(long *items, uint64_t count) { for (uint64_t i = 0; i < count; i++) items[i] = (long)i + 1; }
+long sum_longs(const long *items, unsigned long count) { long s = 0; for (unsigned long i = 0; i < count; i++) s += items[i]; return s; }
+void long_out(long *a, unsigned long *b) { *a = -5000000000; *b = 6000000000; }
 
 int32_t fail_with(int32_t code) { errno = code; return -1; }
 int32_t *my_errno(void) { return &errno; }
