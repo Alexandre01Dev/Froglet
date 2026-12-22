@@ -2,8 +2,8 @@
 // SourceModule, ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraphResult) and SourceModuleGraphBuilder,
 // which reads the entry's imports and includes, file by file.
 //
-// Scope decisions. The port compiles programs with no manifest-installed package, no `use` extension and the default
-// platform (the host's, FletHost.platform, with no 'platforms' line). What C# does outside
+// Scope decisions. The port compiles programs with the packages of their frog.lock (FletInstalledPackageSet), no `use`
+// extension and the compilation platform alone (the host's, FletHost.platform). What C# does outside
 // that scope is reported, never guessed, with diagnostics of the self-hosted compiler's own:
 // - FLETSH01. No extension package is installed. Remove built-in annotations, report unowned
 //   annotations and validate @allow without suppressing core diagnostics. An actual extension
@@ -28,6 +28,7 @@ import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArm
 import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
 import Css.CssModule.{CssEnumInfo};
@@ -48,8 +49,9 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
@@ -540,7 +542,7 @@ export class DefaultPlatformSelection {
     /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
     var targetedMask: Int = 0;
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
-    /// reaches it by. FletCompilation's MapUses (not ported) reads them for FLET4123.
+    /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
     var removed: Map<String, Set<String>> = {};
 
@@ -979,6 +981,68 @@ export class DefaultPlatformSelection {
         this.absentModules[alias ?? name] = where;
         return false;
     }
+
+    /// MapUses, for the native modules: `diagnostics` with every use of one that does not exist on this platform said as
+    /// such (FLET4123), not as an unknown name; what follows it on its line is its consequence, and is left out. A use of a
+    /// declaration the selection removed keeps its unknown name: `removed` does not hold where it is declared.
+    fun mapUses(diagnostics: List<Diagnostic>, sources: List<SourceText>): List<Diagnostic> {
+        if (this.absentModules.length == 0 || diagnostics.length == 0) {
+            return diagnostics;
+        }
+        List<Diagnostic> mapped = [];
+        // The column of the first such use, by file and line.
+        Map<String, Int> uses = {};
+        for (one in diagnostics) {
+            Diagnostic diagnostic = one;
+            Int? where = null;
+            var name = "";
+            if (["FLET1202", "FLET1204", "FLET1214", "FLET1215", "FLET1209"].contains(diagnostic.code)) {
+                name = DefaultPlatformSelection.nameAt(diagnostic, sources);
+                where = this.absentModules.get(name);
+            }
+            if (where == null) {
+                mapped.add(diagnostic);
+                continue;
+            }
+            List<String> platforms = [];
+            for (i in 0..DefaultPlatformSelection.platformNames().length) {
+                if (DefaultPlatformSelection.hasBit(where, i)) {
+                    platforms.add(DefaultPlatformSelection.platformNames()[i]);
+                }
+            }
+            String listed = if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
+            mapped.add(Diagnostic("FLET4123", "Module '${name}' is not available here: it exists on ${listed}. Use it from a 'when platform' arm, " +
+                "a per-platform file or an abstract function's variant.", diagnostic.filePath, diagnostic.span, diagnostic.position));
+            String line = "${diagnostic.position.line} ${diagnostic.filePath}";
+            Int column = diagnostic.position.column;
+            Int known = uses.get(line) ?? column;
+            uses[line] = if (known < column) known else column;
+        }
+        List<Diagnostic> kept = [];
+        for (one in mapped) {
+            Diagnostic diagnostic = one;
+            Int? first = uses.get("${diagnostic.position.line} ${diagnostic.filePath}");
+            if (first == null || diagnostic.code == "FLET4123" || diagnostic.severity != FletDiagnosticSeverity.Error || diagnostic.position.column < first) {
+                kept.add(diagnostic);
+            }
+        }
+        return kept;
+    }
+
+    /// NameAt: the identifier that starts where `diagnostic` points; empty when its file is not one of `sources`.
+    static fun nameAt(diagnostic: Diagnostic, sources: List<SourceText>): String {
+        for (source in sources) {
+            if (source.filePath == diagnostic.filePath) {
+                Int start = diagnostic.span.start;
+                var end = start;
+                while (end < source.length() && (isLetterOrDigit(source.charAt(end)) || source.charAt(end) == 95)) {
+                    end += 1;
+                }
+                return source.getText(TextSpan.fromBounds(start, end));
+            }
+        }
+        return "";
+    }
 }
 
 /// TryLocateModule's out parameters.
@@ -1055,7 +1119,12 @@ export class SourceModuleGraphBuilder {
             String? entryFolder = getDirectoryName(getFullPath(entryPath));
             // Dotted paths resolve from the project's sources folder when its project.pad names one, as in C#
             // (SourceModuleGraph.cs: a test beside the sources imports them as the entry does); else from the entry's.
-            this.sourceRoot = if (entryFolder == null) null else SourceModuleGraphBuilder.manifestSourcesFolder(entryFolder as String) ?? entryFolder;
+            this.sourceRoot = entryFolder;
+            FletProjectManifest? manifest = projectSettings.manifest;
+            if (manifest != null && manifest.sourcesFolder != null) {
+                String? projectFolder = getDirectoryName(getFullPath(manifest.filePath));
+                this.sourceRoot = getFullPath(combine(projectFolder ?? ".", manifest.sourcesFolder as String));
+            }
         }
 
         this.sources.add(entryTree.text);
@@ -1077,6 +1146,9 @@ export class SourceModuleGraphBuilder {
 
         builder.checkCapabilities();
         builder.checkForbidden();
+        if (builder.diagnostics.count() == 0) {
+            builder.checkRequested();
+        }
         if (builder.diagnostics.count() > 0) {
             return SourceModuleGraphResult(null, builder.diagnostics.toArray(), builder.providerModules);
         }
@@ -1367,6 +1439,8 @@ export class SourceModuleGraphBuilder {
         if (this.projectSettings.manifest == null) {
             this.report("FLET1872", "${display} imports need a project.pad that embeds the runtime: create one with the line " +
                 "'interop ${name}' ('frog init' makes a project.pad).", module, span);
+        } else if ((this.projectSettings.manifest as FletProjectManifest).interop.contains(name)) {
+            this.report("FLET1872", "This frog embeds no ${display} runtime: build this program with a frog that does.", module, span);
         } else {
             this.report("FLET1872", "${display} is off in this project: add the line 'interop ${name}' to project.pad to " +
                 "embed ${display} in its programs.", module, span);
@@ -1503,6 +1577,7 @@ export class SourceModuleGraphBuilder {
             DefaultPlatformSelection? platforms = this.platforms;
             if (platforms != null) {
                 if (!platforms.isAvailable(nativeInfo, alias)) {
+                    this.reportLeftOut(module, moduleName, SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeValue.pathSegments.length));
                     return;
                 }
             }
@@ -1689,8 +1764,7 @@ export class SourceModuleGraphBuilder {
         }
         String extension = getExtension(fullPath);
         String? grammar = null;
-        String? root = this.sourceRoot;
-        if (owner == null && root != null && !SourceModuleGraphBuilder.isInside(root, fullPath)) {
+        if (owner == null) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
         if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension) {
@@ -2408,9 +2482,10 @@ export class SourceModuleGraphBuilder {
     /// (FLET4202 in the C# frog). An include or import of such a module, written in a file under the manifest's
     /// folder, is FLET4202 naming the line to add. std.http needs `net` only to listen, so the compiler refuses the
     /// call to listen, not the include (BytecodeCompiler.checkListenGrant). A file of no project is not checked, nor a
-    /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches.
-    /// A manifest with a `capabilities` line holds the project's code to it instead, as the C# frog does: a module of
-    /// a capability it does not declare is FLET1736 (FROGLET_SPEC.md §15.1.2).
+    /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches (a package is held to its
+    /// own declaration here, and the device capabilities of the whole program are checkRequested's).
+    /// A manifest with a `capabilities` line holds the project's code to it instead, as a package's
+    /// (checkCapabilities).
     fun checkOwnCapabilities(module: SourceModule) {
         FletSyntaxSettings? found = this.projectSettings.ownManifest;
         if (found == null) {
@@ -2436,21 +2511,6 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
             String needed = capability as String;
-            if (manifest.declaresCapabilities) {
-                if (!FletCapabilities.isKnown(needed) || manifest.declaredCapabilities.contains(needed)) {
-                    continue;
-                }
-                if (!SourceModuleGraphBuilder.setAdd(reported, nativeModule as String)) {
-                    continue;
-                }
-                var who = "This project";
-                String? projectName = manifest.projectName;
-                if (projectName != null) {
-                    who = "Package '${projectName}'";
-                }
-                this.report("FLET1736", "${who} reaches module '${nativeModule}', which needs the '${needed}' capability (${FletCapabilities.describe(needed)}), but its ${fileName} does not declare it; add '${needed}' to its 'capabilities' line.", module, importValue.span);
-                continue;
-            }
             if (needed == FletCapabilities.net) {
                 continue;
             }
@@ -2466,6 +2526,65 @@ export class SourceModuleGraphBuilder {
                 effect = "the project must request it";
             }
             this.report("FLET4202", "'${nativeModule}' needs the '${needed}' capability (${FletCapabilities.describe(needed)}), which ${fileName} does not grant, so ${effect}: add ${line} to ${fileName}.", module, importValue.span);
+        }
+    }
+
+    /// Holds every module of the program, a package's as the project's, to the device capabilities the project's
+    /// `capability` lines request: `process` for the system's programs, `system` for the machine's processes, the
+    /// camera… (FLET4202). What frog.lock grants a package says that its code may reach the module, not that the
+    /// application asks for it. A module that ships with Froglet counts, with what it reaches, where it is included.
+    /// Port of FletPlatformPassResults.RecordUses and FletCapabilityChecks.CheckUses, which C# runs on a program that has
+    /// no other mistake. A file of no project is not checked.
+    fun checkRequested() {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null) {
+            return;
+        }
+        Set<String> requested = Set<String>();
+        for (request in manifest.capabilityRequests) {
+            requested.add(request.name);
+            if (request.name == "location-background") {
+                requested.add("location");
+            }
+        }
+        List<String> devices = FletCapabilities.deviceNames();
+        Map<Int, Set<String>> footprints = {};
+        for (module in this.dependencyOrder) {
+            if (this.generatedModules.contains(module.sourceIndex)) {
+                continue;
+            }
+            Set<String> reported = Set<String>();
+            for (importValue in module.imports) {
+                if (importValue.isAutomatic) {
+                    continue;
+                }
+                List<String> reached = [];
+                var name = "";
+                String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+                SourceModule? target = importValue.sourceModule;
+                if (nativeModule != null) {
+                    name = nativeModule;
+                    String? capability = this.capabilityOf(name);
+                    if (capability != null) {
+                        reached.add(capability);
+                    }
+                } else if (target != null && this.generatedModules.contains(target.sourceIndex)) {
+                    name = this.displayName(target);
+                    for (capability in this.footprint(target, footprints, Set<Int>())) {
+                        reached.add(capability);
+                    }
+                }
+                for (capability in FletCapabilities.normalize(reached)) {
+                    if (!devices.contains(capability) || requested.contains(capability) || !SourceModuleGraphBuilder.setAdd(reported, name + "|" + capability)) {
+                        continue;
+                    }
+                    // At the module's name inside the include or import.
+                    Int at = module.syntaxTree.text.getText(importValue.span).indexOf(name);
+                    TextSpan span = if (at < 0) importValue.span else TextSpan(importValue.span.start + at, name.length);
+                    this.report("FLET4202", "'${name}' uses ${FletCapabilities.deviceSummary(capability)}: add 'capability ${capability} \"<why your app uses it>\"' " +
+                        "to ${FletProjectManifest.defaultFileName}.", module, span);
+                }
+            }
         }
     }
 
@@ -2564,6 +2683,11 @@ export class SourceModuleGraphBuilder {
             for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
                 String libraryName = extern_.externLibraryName() ?? "";
                 this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", extern_.externHeaderSpan());
+            }
+            // C# leaves these out: reportCapability says nothing of a forbidden capability, so they are said here.
+            for (handle in SourceModuleGraphBuilder.topLevelHandles(module)) {
+                String handleLibrary = handle.libraryName() ?? "";
+                this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${handleLibrary}\" handle ${handle.identifier.text})", handle.span());
             }
         }
     }
@@ -2771,7 +2895,18 @@ export class SourceModuleGraphBuilder {
 
     fun reportCapability(module: SourceModule, capability: String, what: String, span: TextSpan) {
         String need = "the '${capability}' capability (${FletCapabilities.describe(capability)})";
+        // A forbidden capability is the forbid line's to report (FLET1739), with the line that lifts it.
+        FletProjectManifest? project = this.projectSettings.manifest;
+        if (project != null && project.forbids.capability(capability) != null) {
+            return;
+        }
         FletInstalledPackage? owner = module.package;
+        if (owner != null && owner.manifest.package.optionalCapabilities.contains(capability)) {
+            this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}: the package declares " +
+                "it optional ('${capability}?') and this project has not granted it, so only the parts of '${owner.name}' that do without it " +
+                "can be used. Import those parts only, or grant it: 'frog install --allow-capability ${capability}'.", module, span);
+            return;
+        }
         if (owner != null) {
             this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}, but the package does " + "not declare it, so it cannot be compiled into this project. Its ${FletProjectManifest.defaultFileName} must list it " + "('capabilities ${capability}'); if you did not write '${owner.name}', remove it or report it to its author.", module, span);
             return;
@@ -2790,23 +2925,19 @@ export class SourceModuleGraphBuilder {
         this.report("FLET1736", "${who} reaches ${what}, which needs ${need}, but its ${FletProjectManifest.defaultFileName} does not declare it; ${fix}.", module, span);
     }
 
-    /// Whether `path` (a full path) is inside `root`: Path.GetRelativePath(Path.GetFullPath(root), path) is neither
-    /// rooted nor `..` nor starts with `..\`. On Windows GetRelativePath compares ignoring case, and a path on another
-    /// drive comes back rooted; here the full root is compared with the path's start, ASCII case folded.
+    /// Whether `path` (a full path) is inside `root`. Windows compares the names of folders ignoring case; elsewhere two
+    /// cases are two folders.
     static fun isInside(root: String, path: String): Bool {
-        String fullRoot = getFullPath(root);
-        while (fullRoot.length > 3 && fullRoot.substring(fullRoot.length - 1, 1) == "\\") {
-            fullRoot = fullRoot.substring(0, fullRoot.length - 1);
+        var folder = getFullPath(root).replace("\\", "/");
+        while (folder.endsWith("/")) {
+            folder = folder.substring(0, folder.length - 1);
         }
-        String rootKey = fullRoot.toLower();
-        String pathKey = path.toLower();
-        if (pathKey == rootKey) {
-            return true;
+        var inside = path.replace("\\", "/");
+        if (folder.length >= 2 && folder.substring(1, 1) == ":") {
+            folder = folder.toLower();
+            inside = inside.toLower();
         }
-        if (rootKey.length > 0 && rootKey.substring(rootKey.length - 1, 1) == "\\") {
-            return pathKey.startsWith(rootKey);
-        }
-        return pathKey.startsWith(rootKey + "\\");
+        return inside == folder || inside.startsWith(folder + "/");
     }
 
     /// A letter or `_`, then letters, digits and `_` (char.IsLetter, char.IsLetterOrDigit on UTF-16 code units).
@@ -2850,6 +2981,9 @@ export class SourceModuleGraphBuilder {
             if (resolved == null) {
                 return false;
             }
+            if (this.reportLeftOut(module, resolved.moduleName, importValue.span())) {
+                return true;
+            }
 
             this.addResolvedImport(module, importValue.span(), importValue.renames.get(importValue.importedName()) ?? importValue.importedName(), null, null, resolved, null, importedNames, false);
             return true;
@@ -2859,6 +2993,9 @@ export class SourceModuleGraphBuilder {
         List<NativeFunctionDescriptor> functions = this.host.getFunctionsForModule(moduleName);
         if (functions.length == 0) {
             return false;
+        }
+        if (this.reportLeftOut(module, moduleName, SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, importValue.pathSegments.length))) {
+            return true;
         }
 
         List<String> symbols = [];
@@ -3371,15 +3508,16 @@ export class SourceModuleGraphBuilder {
     }
 
     /// Finds the file behind a dotted module path and the installed package owning it. The importing module's own
-    /// source root wins (the project folder, or its package folder); otherwise a first segment naming an installed
-    /// package resolves inside that package, provided the importer declares it as a dependency.
+    /// source root wins (the project folder, or its package folder); then its own full name, owner first; otherwise the
+    /// segments naming an installed package resolve inside that package, provided the importer declares it as a
+    /// dependency: the project its manifest's dependencies, a package its own.
     fun tryLocateModule(module: SourceModule, segments: List<String>, span: TextSpan, pathSpan: TextSpan? = null): LocateModuleResult? {
         TextSpan givenPathSpan = pathSpan ?? TextSpan(0, 0);
         TextSpan reportSpan = if (givenPathSpan.length > 0) givenPathSpan else span;
         FletInstalledPackage? owner = module.package;
         String root = "";
         if (owner != null) {
-            root = owner.rootDirectory;
+            root = owner.sourceDirectory();
         } else {
             root = this.sourceRoot as String;
         }
@@ -3389,29 +3527,49 @@ export class SourceModuleGraphBuilder {
         if (path == null) {
             return null;
         }
-        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
         }
-        FletInstalledPackage? target = installed.tryGet(segments[0]);
-        // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
-        if (target == null) {
+        String moduleName = SourceModuleGraphBuilder.join(".", segments);
+        // A package (or the project, when it is one) may import its own modules by its full name, owner first:
+        // frogengine.paged_list's files import frogengine.paged_list.codecs from <root>/paged_list/codecs.flet.
+        String? ownName = null;
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (owner != null) {
+            ownName = owner.name;
+        } else if (manifest != null) {
+            ownName = manifest.package.name;
+        }
+        if (ownName != null && segments.length >= 2 && ownName == segments[0] + "." + segments[1] && FletPackageNaming.isQualified(ownName)) {
+            String? ownPath = this.resolveModulePath(FletInstalledPackageSet.moduleBasePath(root, ownName, segments, 2) + ".flet", module, segments, reportSpan);
+            return if (ownPath == null) null else LocateModuleResult(ownPath, owner);
+        }
+        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
+        Int consumed = installed.importedSegments(segments);
+        if (consumed == 0) {
+            // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
             String? notProvided = this.notProvidedHere(segments);
             if (notProvided != null) {
                 this.report("FLET1725", notProvided, module, reportSpan);
                 return null;
             }
-        }
-        if (target == null || target == owner) {
             return LocateModuleResult(path, owner);
+        }
+        FletInstalledPackage target = installed.tryGet(if (consumed == 2) segments[0] + "." + segments[1] else segments[0]) as FletInstalledPackage;
+        if (owner != null && target.name == owner.name) {
+            return LocateModuleResult(path, owner);
+        }
+        if (target.isPack()) {
+            // A pack has no code: its packages are imported by their own names (Docs/DESIGN-PACKS.md §2).
+            this.report("FLET1748", "'${target.name}' is a pack and has no code: import its packages (${SourceModuleGraphBuilder.join(", ", target.dependencies)}) by their own names.", module, span);
+            return null;
         }
 
         List<String> visible = installed.directDependencies;
         if (owner != null) {
             visible = owner.dependencies;
         }
-        if (!visible.contains(segments[0])) {
-            String moduleName = SourceModuleGraphBuilder.join(".", segments);
+        if (!installed.sees(visible, target.name)) {
             var message = "Module '${moduleName}' comes from package '${target.name}', which this project does not " + "depend on directly; add it with 'frog add ${target.name}'.";
             if (owner != null) {
                 message = "Package '${owner.name}' imports '${moduleName}' from package '${target.name}' without " + "declaring it as a dependency.";
@@ -3425,7 +3583,7 @@ export class SourceModuleGraphBuilder {
         List<String> apiModules = target.manifest.apiModules;
         if (apiModules.length > 0) {
             List<String> rest = [];
-            for (index in 1..segments.length) {
+            for (index in consumed..segments.length) {
                 rest.add(segments[index]);
             }
             String inside = SourceModuleGraphBuilder.join(".", rest);
@@ -3434,7 +3592,6 @@ export class SourceModuleGraphBuilder {
                 for (apiModule in apiModules) {
                     names.add(if (apiModule.length == 0) target.name else target.name + "." + apiModule);
                 }
-                String moduleName = SourceModuleGraphBuilder.join(".", segments);
                 this.report("FLET1312", "Module '${moduleName}' is not part of package '${target.name}''s API: its manifest's 'api' block " + "lists ${SourceModuleGraphBuilder.join(", ", names)}.", module, reportSpan);
                 return null;
             }
@@ -3453,7 +3610,9 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
-        String? packagePath = this.resolveModulePath(combine(target.rootDirectory, combineAll(segments)) + ".flet", module, segments, reportSpan);
+        // The package's files sit under its short name: frogengine.paged_map.codecs and the old paged_map.codecs both
+        // read <root>/paged_map/codecs.flet.
+        String? packagePath = this.resolveModulePath(FletInstalledPackageSet.moduleBasePath(target.sourceDirectory(), target.name, segments, consumed) + ".flet", module, segments, reportSpan);
         if (packagePath == null) {
             return null;
         }
@@ -3519,6 +3678,21 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return resolved;
+    }
+
+    /// FLET1725 for a module the host of this build leaves out (std.fs, std.process on the web; leavesOutAbsentModules).
+    /// Whether it was reported.
+    fun reportLeftOut(module: SourceModule, moduleName: String, span: TextSpan): Bool {
+        FletModuleInfo? info = this.host.tryGetModuleInfo(moduleName);
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (!this.host.leavesOutAbsentModules || info == null || platforms == null || platforms.isAvailable(info)) {
+            return false;
+        }
+        String? message = this.notProvidedHere([info.name]);
+        if (message != null) {
+            this.report("FLET1725", message, module, span);
+        }
+        return message != null;
     }
 
     /// NotProvidedHere: the FLET1725 message when the module ships with Froglet (FletBundledCatalog.PackageOfModule:
@@ -3637,53 +3811,6 @@ export class SourceModuleGraphBuilder {
             }
         }
         this.diagnostics.report(code, message, module.syntaxTree.text, at);
-    }
-
-    /// The sources folder of the project `folder` belongs to: the nearest project.pad at or above it, when it says
-    /// `sources = "<folder>"`, gives that folder (relative to the project.pad), where dotted paths resolve as the
-    /// C# compiler resolves them (FROGLET_SPEC.md §15.1.3: `sources = "shell"` makes `import site.{Page}` read
-    /// shell/site.fletx from a page under content/). Null when no project.pad is found or it names no sources folder.
-    static fun manifestSourcesFolder(folder: String): String? {
-        String? current = folder;
-        while (current != null) {
-            String here = current as String;
-            FileText? pad = readAllText(combine(here, "project.pad"));
-            if (pad != null) {
-                String text = (pad as FileText).text;
-                var start = 0;
-                for (i in 0..text.length + 1) {
-                    if (i < text.length && text.substring(i, 1) != "\n") {
-                        continue;
-                    }
-                    String line = text.substring(start, i - start).trim();
-                    start = i + 1;
-                    if (!line.startsWith("sources")) {
-                        continue;
-                    }
-                    String rest = line.substring(7).trim();
-                    if (!rest.startsWith("=")) {
-                        continue;
-                    }
-                    rest = rest.substring(1).trim();
-                    if (rest.length < 2 || rest.substring(0, 1) != "\"") {
-                        continue;
-                    }
-                    String quoted = rest.substring(1);
-                    Int close = quoted.indexOf("\"");
-                    if (close <= 0) {
-                        continue;
-                    }
-                    return getFullPath(combine(here, quoted.substring(0, close)));
-                }
-                return null;
-            }
-            String? parent = getDirectoryName(here);
-            if (parent == null || parent == here) {
-                return null;
-            }
-            current = parent;
-        }
-        return null;
     }
 
     static fun isMemoryPath(path: String): Bool {

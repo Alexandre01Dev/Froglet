@@ -102,6 +102,32 @@ fun platformForms(platform: String): List<String> {
     return ["", platformSelector(platform)];
 }
 
+/// A block of the set at `at`, without what a themed token said there under a theme for a property that a later set
+/// declares: MossResolver.AddThemed's "this declaration replaces it, themed or not". What the author wrote in a theme
+/// block stays, as in the C#.
+fun withoutReplaced(sets: List<Map<String, MossBlockRecord>>, at: Int, block: MossBlockRecord): MossBlockRecord {
+    if (block.condition.platform == null || !block.themed.contains(true) || at + 1 >= sets.length) { return block; }
+    MossCondition plain = block.condition.copy();
+    plain.platform = null;
+    String key = plain.key();
+    MossBlockRecord kept = MossBlockRecord(block.condition, block.firstSpan);
+    for (i in 0..block.properties.length) {
+        var replaced = false;
+        for (later in at + 1..sets.length) {
+            MossBlockRecord? base = sets[later].get(key);
+            if (base == null) { continue; }
+            for (property in (base as MossBlockRecord).properties) {
+                if (property.name == block.properties[i].name) { replaced = true; }
+            }
+        }
+        if (replaced && block.themed[i]) { continue; }
+        kept.properties.add(block.properties[i]);
+        kept.values.add(block.values[i]);
+        kept.themed.add(block.themed[i]);
+    }
+    return kept;
+}
+
 /// The rules of a part's blocks under `selector` (one class, with its ancestors before it), in condition order.
 fun blockRules(sheet: MossResolvedSheet, prefix: String, selector: String, blocks: Map<String, MossBlockRecord>, out: List<String>) {
     blockRulesOf(sheet, prefix, [selector], [blocks], out);
@@ -114,8 +140,8 @@ fun blockRules(sheet: MossResolvedSheet, prefix: String, selector: String, block
 fun blockRulesOf(sheet: MossResolvedSheet, prefix: String, subjects: List<String>, sets: List<Map<String, MossBlockRecord>>, out: List<String>) {
     List<MossBlockRecord> ordered = [];
     List<MossBlockRecord> given = [];
-    for (blocks in sets) {
-        for (key in blocks) { given.add(blocks[key]); }
+    for (s in 0..sets.length) {
+        for (key in sets[s]) { given.add(withoutReplaced(sets, s, sets[s][key])); }
     }
     for (block in given) {
         if (block.properties.length == 0) { continue; }

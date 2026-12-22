@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -388,8 +388,8 @@ fun scalarConstant(c: Constant): String {
 
 /// What a CheckType against the type constant `c` tests inline (FullWriter.checkType), as fletllvm_classify_type
 /// classifies its text: 0 any value but null (Any), a kind (1 Bool, 2 Int, 5 List, 6 String, 7 Map, 32 Set), 100 a
-/// Float (Float, Float32, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number); -1 for
-/// every other type, which the runtime tests by name.
+/// Float (Float, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number), 102 a Float within
+/// Float32's range (an Int is converted too); -1 for every other type, which the runtime tests by name.
 fun typeTestKind(c: Constant): Int {
     if (c.kind != 5) {
         return -1;
@@ -415,8 +415,11 @@ fun typeTestKind(c: Constant): Int {
     if (bare == "String") {
         return 6;
     }
-    if (bare == "Float" || bare == "Float64" || bare == "Float32") {
+    if (bare == "Float" || bare == "Float64") {
         return 100;
+    }
+    if (bare == "Float32") {
+        return 102;
     }
     if (bare == "Number") {
         return 101;
@@ -693,6 +696,8 @@ class FullWriter {
     var current: Int = 0;
     // Each function's LLVM symbol (FullUnits: from its name, not its index); null: flet_fn_<index>.
     var symbols: List<String>? = null;
+    // The externs the bodies written so far call, by the name of their descriptor (externCall).
+    var calledExterns: Map<String, Bool> = {};
     // The unit's table of module indices (FullUnits); null: the indices are written in the IR as they are.
     var refs: UnitRefs? = null;
     // Where each local of the body being written lives (cellLocalsOf): -1 for a plain local, its own allocas (its bits
@@ -3424,13 +3429,13 @@ class FullWriter {
             this.boundBy(e, meet(e.kind, kind));
             return;
         }
-        if (test == 100 && e.kind == 2) {
+        if ((test == 100 || test == 102) && e.kind == 2) {
             VEntry real = this.floatEntry(this.op("sitofp i64 ${e.bits} to double"));
             this.finish(1, real);
             return;
         }
         // Only an Int that a Float type takes changes.
-        Bool converts = test == 100 && this.can(e, 2);
+        Bool converts = (test == 100 || test == 102) && this.can(e, 2);
         String join = this.freshLabel("typed");
         String slow = this.freshLabel("slow");
         var cache = "";
@@ -3442,6 +3447,11 @@ class FullWriter {
                 pass = this.isKind(e, 3);
             } else if (test == 101) {
                 pass = this.op("or i1 ${this.isKind(e, 2)}, ${this.isKind(e, 3)}");
+            } else if (test == 102) {
+                // By its bits without the sign, no more than those of Float32's largest number; the runtime passes what
+                // is infinite or no number.
+                String size = this.op("and i64 ${e.bits}, 9223372036854775807");
+                pass = this.both(this.isKind(e, 3), this.op("icmp ult i64 ${size}, 5183643170566569985"));
             } else {
                 pass = this.isKind(e, test);
             }
@@ -3546,9 +3556,9 @@ class FullWriter {
         Constant c = this.module.constants[typeConst];
         Int test = typeTestKind(c);
         var bit = "";
-        if (test > 0) {
+        if (test > 0 && (test != 102 || e.kind == 2)) {
             if (test >= 100) {
-                // Float and Number: an Int passes both, as the runtime's test has it.
+                // Float, Float32 and Number: an Int passes each, as the runtime's test has it.
                 if (e.kind == 2 || e.kind == 3 || e.kind == 10) {
                     bit = "true";
                 } else {
@@ -3846,6 +3856,10 @@ class FullWriter {
             this.nativeCall(op1, op2, kind);
             return false;
         }
+        if (op == 74) {
+            this.externCall(op1, op2, kind);
+            return false;
+        }
         Int count = opPops(this.module, op, op1, op2);
         // Whatever may write a place or run the program's code: all but what only makes a new value of its operands.
         if (!(op == 36 || op == 37 || op == 41 || op == 45 || op == 67 || op == 70 || op == 71 || op == 73 || op == 80)) {
@@ -3913,7 +3927,6 @@ class FullWriter {
             70 => "@fletllvm_make_record(ptr %mod, i32 ${a1}, ptr ${first}, i32 ${op2}, ptr %tmp, ptr %status)",
             71 => "@fletllvm_copy_record(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             73 => "@fletllvm_update_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${a2}, ptr %s1, ptr %tmp, ptr %status)",
-            74 => "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             75 => if (op2 == 1) "@fletllvm_create_collection_from(i32 ${op1}, ptr %s0, ptr %tmp, ptr %status)" else "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             76 => "@fletllvm_future_create(ptr %tmp, ptr %status)",
             78 => "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
@@ -3921,7 +3934,7 @@ class FullWriter {
             81 => "@fletllvm_iter_value(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)",
             _ => ""
         };
-        if (text == "" || op == 74) {
+        if (text == "") {
             throw Error("FLET2005", "FletLlvm: ${this.fnName}: opcode ${op} is not one this emitter knows.");
         }
         this.finish(count, this.result("call void " + text, kind));
@@ -4109,6 +4122,24 @@ class FullWriter {
         this.finish(argc, this.result("call void @fletllvm_call_native(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
     }
 
+    /// CallExtern: through the extern's descriptor, which the program's extern file defines (Ir/ExternCalls.flet).
+    fun externCall(id: Int, argc: Int, kind: Int) {
+        if (id < 0 || id >= this.module.externs.length) {
+            throw Error("FLET9032", "FletLlvm: ${this.fnName}: unknown extern function id '${id}'.");
+        }
+        String handle = this.module.externs[id].handle;
+        if (this.calledExterns.length == 0) {
+            this.extraGlobals.add("declare void @fletllvm_call_extern(ptr, ptr, ptr, i32, ptr, ptr)");
+        }
+        if (!this.calledExterns.containsKey(handle)) {
+            this.calledExterns[handle] = true;
+            this.extraGlobals.add("@${handle} = external constant i8");
+        }
+        this.pin();
+        this.lendTop(argc);
+        this.finish(argc, this.result("call void @fletllvm_call_extern(ptr %mod, ptr @${handle}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+    }
+
     /// MakeClosure(funcId): the locals it captures by their places in %locals (cellLocalsOf counts them among the cells).
     fun makeClosure(ip: Int, target: Int, kind: Int): VEntry {
         List<Capture> captures = this.module.functions[target].captures;
@@ -4200,13 +4231,16 @@ fun noNumbers(): List<Int> {
 fun emitRuntimeDecls(out: List<String>) {
     out.add("%FrogletValue = type { i64, i8, i8, [6 x i8] }");
     out.add("");
+    // A Bool or a byte given to the C runtime is written `zeroext`, as clang writes the other side: on Apple's arm64 the
+    // caller widens it to 32 bits and the C function reads all of them (an object's kind arrived with its auxiliary
+    // byte above it, and its release corrupted the heap once the cycle collector ran).
     out.add("declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)");
     out.add("declare void @fletllvm_mod_set_collector(i64)");
     out.add("declare void @fletllvm_mod_init(ptr, i32, i32, i32, i32, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_global_name(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_native(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_const_null(ptr, i32)");
-    out.add("declare void @fletllvm_mod_set_const_bool(ptr, i32, i1)");
+    out.add("declare void @fletllvm_mod_set_const_bool(ptr, i32, i1 zeroext)");
     out.add("declare void @fletllvm_mod_set_const_i64(ptr, i32, i64)");
     out.add("declare void @fletllvm_mod_set_const_f64(ptr, i32, double)");
     out.add("declare void @fletllvm_mod_set_const_str(ptr, i32, ptr, i64, ptr)");
@@ -4214,14 +4248,15 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_mod_set_const_length_unit(ptr, i32, i32)");
     out.add("declare void @fletllvm_mod_set_func(ptr, i32, ptr, ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_direct(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_func_param(ptr, i32, i32, ptr, ptr, i1)");
-    out.add("declare void @fletllvm_mod_set_class(ptr, i32, i32, ptr, i32, i1, i1, i32, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_class_field(ptr, i32, i32, ptr, ptr, i1, i32, i64, double, ptr, i64, ptr)");
+    out.add("declare void @fletllvm_mod_set_func_param(ptr, i32, i32, ptr, ptr, i1 zeroext)");
+    out.add("declare void @fletllvm_mod_set_class(ptr, i32, i32, ptr, i32, i1 zeroext, i1 zeroext, i32, i32, i32)");
+    out.add("declare void @fletllvm_mod_set_class_field(ptr, i32, i32, ptr, ptr, i1 zeroext, i32, i64, double, ptr, i64, ptr)");
     out.add("declare void @fletllvm_mod_set_class_method(ptr, i32, i32, ptr, i32, i32)");
     out.add("declare void @fletllvm_mod_set_class_assignable(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_enum(ptr, i32, i32, ptr, i32)");
     out.add("declare void @fletllvm_mod_set_enum_variant(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record(ptr, i32, i32, ptr, i32)");
+    out.add("declare void @fletllvm_mod_set_record_key(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record_field(ptr, i32, i32, ptr, ptr)");
     out.add("declare void @fletllvm_val_release(ptr)");
     out.add("declare void @fletllvm_val_copy(ptr, ptr, ptr, ptr)");
@@ -4303,7 +4338,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_new_variant(ptr, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_types(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_get_field(ptr, ptr, i32, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1, ptr)");
+    out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1 zeroext, ptr)");
     out.add("declare void @fletllvm_call_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
     out.add("@fletllvm_no_method = external constant { ptr, ptr, i32, i32, ptr }");
     out.add("declare ptr @fletllvm_method_miss(ptr, i64, i64, i32, i32, ptr)");
@@ -4661,6 +4696,7 @@ fun emitModuleInit(module: Module, pool: StringPool, out: List<String>, symbols:
         RecordDef rec = module.records[ri];
         Int rnId = pool.intern(rec.name);
         out.add("  call void @fletllvm_mod_set_record(ptr %mod, i32 ${ri}, i32 ${rec.id}, ptr @.str.${rnId}, i32 ${rec.fields.length})");
+        out.add("  call void @fletllvm_mod_set_record_key(ptr %mod, i32 ${ri}, ptr @.str.${pool.intern(rec.key)})");
         for (fi in 0..rec.fields.length) {
             RecordFieldDef rf = rec.fields[fi];
             Int fnId = pool.intern(rf.name);
@@ -4715,35 +4751,122 @@ fun directDeclaration(module: Module, id: Int, symbol: String, facts: Facts?): S
     return "declare { i64, i64 } @${symbol}(ptr, ptr, ptr${params.join("")})";
 }
 
-/// The program's entry function: the one named `name` that takes nothing; -1 without one.
-fun entryFunction(module: Module, name: String?): Int {
-    if (name != null) {
-        for (fi in 0..module.functions.length) {
-            if (module.functions[fi].name == name && module.functions[fi].parameters.length == 0) {
-                return fi;
+/// The program's entry functions, by index: the one named `name` that takes nothing (FLET4009 when several functions of
+/// the module have that name); or, for a `name` that starts with `#`, the functions of the indexes it lists (`#12,15`),
+/// of which the program calls the one FROGLET_ENTRY numbers (isChosenEntry). Empty without one.
+fun entryFunctions(module: Module, name: String?): List<Int> {
+    List<Int> entries = [];
+    if (name == null) {
+        return entries;
+    }
+    if (isChosenEntry(name)) {
+        var index = 0;
+        var digits = false;
+        String list = name.substring(1) + ",";
+        for (i in 0..list.length) {
+            Int digit = "0123456789".indexOf(list.substring(i, 1));
+            if (digit >= 0) {
+                index = index * 10 + digit;
+                digits = true;
+            } else if (digits) {
+                entries.add(index);
+                index = 0;
+                digits = false;
+            }
+        }
+        return entries;
+    }
+    var named = 0;
+    for (fi in 0..module.functions.length) {
+        if (module.functions[fi].name == name) {
+            named += 1;
+            if (module.functions[fi].parameters.length == 0) {
+                entries.add(fi);
             }
         }
     }
-    return -1;
+    if (named > 1) {
+        throw Error("FLET4009", "Function name '${name}' is ambiguous.");
+    }
+    return entries;
 }
 
-/// The program's entry, @fletllvm_program_main; gives the index of the entry function it calls (-1: none).
-fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): Int {
-    // Program entry: run top-level @flet_top, then entry function (if named and 0-arg), returning Int exit code if Int.
-    Int entryId = entryFunction(module, entryFuncName);
+/// Whether the program is told which entry to call when it starts (`frog test`: one program per file, started once per
+/// test; `#` alone has the top-level code only).
+fun isChosenEntry(name: String?): Bool {
+    return name != null && (name as String).startsWith("#");
+}
+
+/// The declarations of what the program's entry calls besides the common ones of the runtime: only the main unit holds
+/// them, so that every other unit is the one of a program without entry.
+fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
+    if (isChosenEntry(name)) {
+        out.add("declare i64 @fletllvm_chosen_entry(i64)");
+    }
+    if (name != null) {
+        out.add("declare void @froglet_futures_drain(ptr)");
+    }
+    if (module.grants != null) {
+        out.add("declare void @fletllvm_program_grants(ptr, i64, ptr)");
+    }
+}
+
+/// The program's entry, @fletllvm_program_main; gives the indexes of the entry functions it may call.
+fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
+    // Program entry: run top-level @flet_top and what it left to the scheduler (as the virtual machine's Execute does),
+    // then entry function (if named and 0-arg), returning Int exit code if Int.
+    List<Int> entries = entryFunctions(module, entryFuncName);
+    Bool chosen = isChosenEntry(entryFuncName);
+    String? grants = module.grants;
+    List<UInt8> granted = toUtf8(grants ?? "");
+    if (grants != null) {
+        out.add("@fl_grants = private unnamed_addr constant [${granted.length + 1} x i8] c\"" + encodeLlvmCString(granted) + "\\00\"");
+    }
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
+    if (chosen) {
+        out.add("  %chosen = call i64 @fletllvm_chosen_entry(i64 ${entries.length})");
+    }
+    if (grants != null) {
+        out.add("  call void @fletllvm_program_grants(ptr @fl_grants, i64 ${granted.length}, ptr %status)");
+        out.add("  %g0 = load ptr, ptr %status");
+        out.add("  %refused = icmp ne ptr %g0, null");
+        out.add("  br i1 %refused, label %ungranted, label %granted");
+        out.add("ungranted:");
+        out.add("  ret i32 0");
+        out.add("granted:");
+    }
     out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
     out.add("  call void @flet_top(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
     out.add("  call void @fletllvm_val_release(ptr %ret)");
-    if (entryId >= 0) {
+    if (entries.length > 0) {
         out.add("  %c0 = load ptr, ptr %status");
         out.add("  %f0 = icmp ne ptr %c0, null");
-        out.add("  br i1 %f0, label %done, label %run_entry");
+        out.add("  br i1 %f0, label %done, label %drain");
+        out.add("drain:");
+        out.add("  call void @froglet_futures_drain(ptr %status)");
+        out.add("  %c1 = load ptr, ptr %status");
+        out.add("  %f1 = icmp ne ptr %c1, null");
+        out.add("  br i1 %f1, label %done, label %run_entry");
         out.add("run_entry:");
         out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
-        out.add("  call void @${symbolOf(symbols, entryId)}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
+    }
+    if (entries.length > 0 && chosen) {
+        // What the entry returns is dropped: it is not the program's exit code.
+        for (k in 0..entries.length) {
+            out.add("  %is${k} = icmp eq i64 %chosen, ${k}");
+            out.add("  br i1 %is${k}, label %call${k}, label %next${k}");
+            out.add("call${k}:");
+            out.add("  call void @${symbolOf(symbols, entries[k])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
+            out.add("  call void @fletllvm_val_release(ptr %ret)");
+            out.add("  br label %done");
+            out.add("next${k}:");
+        }
+        out.add("  br label %done");
+        out.add("done:");
+    } else if (entries.length > 0) {
+        out.add("  call void @${symbolOf(symbols, entries[0])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
         out.add("  %kindPtr = getelementptr inbounds %FrogletValue, ptr %ret, i32 0, i32 1");
         out.add("  %kind = load i8, ptr %kindPtr");
         out.add("  %isInt = icmp eq i8 %kind, 2");
@@ -4757,7 +4880,7 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("  ret i32 0");
     out.add("}");
     out.add("");
-    return entryId;
+    return entries;
 }
 
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
@@ -4767,7 +4890,7 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
 export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0): String {
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
-    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunction(module, entryFuncName));
+    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunctions(module, entryFuncName));
     if (facts != null) {
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
@@ -4787,6 +4910,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     out.add("; Generated by FletLlvm FullEmitter (Tools/FletLlvm) from Froglet bytecode.");
     out.add("");
     emitRuntimeDecls(out);
+    programMainDeclarations(module, entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
         out.add(g);
@@ -4870,8 +4994,9 @@ fun directSymbolOf(symbol: String): String {
     return "flcall_" + symbol;
 }
 
-/// A number from `text`'s bytes, the same on every machine and in every build: picks a function's unit.
-fun stableHash(text: String): Int {
+/// A number from `text`'s bytes, the same on every machine and in every build: picks a function's unit, names an
+/// extern's descriptor.
+export fun stableHash(text: String): Int {
     var h = 7;
     for (b in toUtf8(text)) {
         h = (h * 31 + b) % 1000000007;
@@ -4880,7 +5005,7 @@ fun stableHash(text: String): Int {
 }
 
 /// `value` (not negative) in eight lowercase hexadecimal digits.
-fun hexDigits(value: Int): String {
+export fun hexDigits(value: Int): String {
     var text = "";
     var rest = value;
     for (i in 0..8) {
@@ -5059,7 +5184,7 @@ export class FullUnits {
         this.entryFuncName = entryFuncName;
         this.ends = functionRegionEnds(module);
         this.symbols = stableSymbols(module, this.ends);
-        this.facts = factsOf(module, this.ends, entryFunction(module, entryFuncName));
+        this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
@@ -5217,6 +5342,9 @@ export class FullUnits {
                 } else if (op == 7 || op == 38 || op == 39 || op == 40) {
                     // Field access: in place for a class of this many fields (readField, writeField).
                     code.add("${op} ${a} ${b} f${classFieldCount(this.module, op2, op1)}");
+                } else if (op == 74 && op1 >= 0 && op1 < this.module.externs.length) {
+                    // CallExtern: the descriptor by its name, which says all the call depends on.
+                    code.add("${op} ${this.module.externs[op1].handle} ${b}");
                 } else if (op == 35 && op1 >= 0 && op1 < this.module.nativeNames.length) {
                     // CallNative: a function that runs none of the program's code, by its name (nativeCall).
                     code.add("${op} ${a} ${b} ${this.module.nativeNames[op1]}");
@@ -5278,13 +5406,13 @@ export class FullUnits {
             List<Int> emptyCaps = [];
             w0.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
             List<String> mainOut = [];
-            Int entryId = emitProgramMain(module, this.entryFuncName, mainOut, this.symbols);
-            if (entryId >= 0) {
+            for (entryId in emitProgramMain(module, this.entryFuncName, mainOut, this.symbols)) {
                 w0.called[entryId] = true;
             }
             u.add("; Generated by FletLlvm FullEmitter — unit_top (top-level code and entry).");
             u.add("");
             emitRuntimeDecls(u);
+            programMainDeclarations(module, this.entryFuncName, u);
             Map<Int, Bool> none = {};
             calledDeclarations(w0, none, u);
             refTableDeclaration(this.tables[0], u);

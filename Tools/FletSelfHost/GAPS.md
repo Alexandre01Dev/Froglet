@@ -150,10 +150,11 @@ canonical dump, and the module the port emits run on the C# virtual machine
 
 - **C#:** `OperatingSystem.IsWindows()` (FletTypeFacts's CLong and CULong aliases: Int32 and UInt32 on Windows, Int64
   and UInt64 elsewhere).
-- **Froglet:** no way to ask which operating system runs the program.
-- **The port:** takes Windows's answer (`FletTypeFacts.compilesOnWindows = true`), as Host/FileSystem.flet takes
-  Windows's path rules, because the C# it is compared with runs on Windows. On another system the port differs.
-- **Smallest fix:** a standard-library function naming the operating system.
+- **Froglet:** `std.platform.name()`; the port was written without it.
+- **The port:** `runsOnWindows` of Host/System.flet takes Windows's answer, as Host/FileSystem.flet takes Windows's path
+  rules, because the C# it is compared with runs on Windows. The self-hosted frog's own Host/System.flet
+  (Tools/FrogCliSelfHost/src/Host) asks `std.platform`, so CLong is 64 bits wide there on macOS and Linux.
+- **Smallest fix:** none left.
 
 ### §40. Math.Min, Math.Max and Math.Clamp
 

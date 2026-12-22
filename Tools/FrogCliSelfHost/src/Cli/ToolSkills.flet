@@ -9,6 +9,7 @@
 // (~/.frog/tools/native-consent.json); this frog never records one: it prints the command that asks.
 import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
 import Cli.Sha256.{sha256Hex, sha256OfText};
@@ -707,7 +708,7 @@ fun plainLine(text: String): Bool {
 /// The command names a package's manifest declares in `commands { ... }`.
 fun packageCommands(folder: String): List<String> {
     List<String> names = [];
-    FileText? read = readAllText(combine(folder, "project.pad"));
+    FileText? read = readAllText(FletProjectManifest.pathIn(folder));
     if (read == null) {
         return names;
     }

@@ -3,11 +3,13 @@
 // (readModule) in the same process: 3 to 4 s less on the compiler's own tree. It gives what readModule(writeBytecode(m))
 // gives, field for field, with the writer's conventions (string table aside: no reader of the native path uses it):
 // natives numbered in their order of first use, a class's fourth flag (`isError` to the reader) its isExported, a
-// field's isReadOnly its isConst and its isMutable its isReadOnly, and the same refusal of an extern (CCMEL04).
+// field's isReadOnly its isConst and its isMutable its isReadOnly. Two things are no part of a bytecode file: the externs,
+// which it cannot carry (CCMEL04) and a native program calls (Llvm/Ir/ExternCalls.flet), and what the program may reach
+// when it runs (Module.grants), read here from its project.pad.
 // FROG_CHECK_NATIVE_MODULE=1 (NativeToolchain) compares the two ways' IR, unit by unit.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
-import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
 import Bytecode.OpCode.{OpCode};
 import Bytecode.Instruction.{Instruction};
 import Text.SourceText.{SourceText};
@@ -16,14 +18,14 @@ import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
+import Cli.RuntimeGrants.{programGrants};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter};
+import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
+import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
 /// The module the IR emitter reads, from the front end's module compiled against `host`.
 export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
-    if (module.externs.length > 0) {
-        throw Error("CCMEL04", "the module declares ${module.externs.length} extern function(s) ('${module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
-    }
     Module out = Module();
     out.hasSourceText = true;
     for (source in module.sources) {
@@ -66,7 +68,145 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (handler in module.eventHandlers) {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
+    if (module.sources.length > 0) {
+        // The entry file is the first source.
+        out.grants = programGrants(module.sources[0].filePath);
+    }
+    if (module.externs.length > 0) {
+        // The function that is an extern to the program takes its parameters, calls it and returns
+        // (BytecodeCompiler.compileExternBody).
+        Map<Int, List<Parameter>> declared = {};
+        for (function in out.functions) {
+            Int call = function.entryPoint + function.parameters.length;
+            if (call < module.instructions.length && module.instructions[call].opCode == OpCode.CallExtern) {
+                declared[module.instructions[call].operand] = function.parameters;
+            }
+        }
+        // What each descriptor's name stands for, so that two externs share one only when they are the same.
+        Map<String, String> handles = {};
+        for (id in 0..module.externs.length) {
+            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles));
+        }
+    }
     return out;
+}
+
+/// Why a program cannot start from the function `name` after its top-level code, as `FLETnnnn: message` with the virtual
+/// machine's code, or null when it can: the program, its modules and packages included, has one function of that name,
+/// which takes nothing. Of two, a private one of a package must not run in place of the project's.
+export fun entryRefusal(module: BytecodeModule, name: String): String? {
+    List<FletFunction> named = [];
+    List<String> places = [];
+    for (function in module.functions) {
+        FletFunction one = function;
+        if (one.name != name) {
+            continue;
+        }
+        named.add(one);
+        Int entry = one.entryPoint;
+        if (entry >= 0 && entry < module.instructions.length) {
+            Instruction first = module.instructions[entry];
+            SourceText source = module.sources[first.sourceIndex];
+            if (!places.contains(source.filePath)) {
+                places.add(source.filePath);
+            }
+        }
+    }
+    if (named.length == 0) {
+        return "FLET4008: there is no function '${name}' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it.";
+    }
+    if (named.length > 1) {
+        return "FLET4009: Function name '${name}' is ambiguous: this program has ${named.length} of them, in ${places.join(" and ")}. Give the one to start from a name of its own.";
+    }
+    return if (named[0].parameters.length > 0) "FLET4010: the entry function takes parameters: '${name}' is called without arguments." else null;
+}
+
+/// Whether a library is written as a file rather than by a name (FletNativeLibraries.IsPath).
+fun isLibraryPath(library: String): Bool {
+    String lower = library.toLower();
+    return library.contains("/") || library.contains("\\") || lower.endsWith(".dylib") || lower.endsWith(".so") ||
+        lower.contains(".so.") || lower.endsWith(".dll");
+}
+
+/// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), its parameters as `declared`,
+/// and where its library is looked for first, the folder of its source.
+fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+    if (function.foreignLanguage != null) {
+        throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");
+    }
+    List<String> parameters = [];
+    for (parameter in function.parameters) {
+        parameters.add(crossingOf(parameter));
+    }
+    ExternDef out = ExternDef("", function.name, function.library, function.symbol, crossingOf(function.returnType), parameters.join(""));
+    out.release = function.freeSymbol;
+    if (function.returnType.isRecord()) {
+        out.record = function.returnType.recordId();
+    }
+    String? folder = null;
+    if (function.sourceIndex >= 0 && function.sourceIndex < sources.length && isPathRooted(sources[function.sourceIndex].filePath)) {
+        folder = getDirectoryName(sources[function.sourceIndex].filePath);
+    }
+    if (isLibraryPath(function.library)) {
+        out.file = if (isPathRooted(function.library)) function.library else getFullPath(if (folder == null) function.library else combine(folder as String, function.library));
+    } else if (function.library != "c" && function.library != "m") {
+        out.folder = folder;
+    }
+    List<String> texts = [function.name, function.library, function.symbol, function.freeSymbol ?? "", out.file ?? "", out.folder ?? "", out.returns, out.parameters];
+    List<String> records = [str(out.record)];
+    for (k in 0..function.parameters.length) {
+        Int record = if (function.parameters[k].isRecord()) function.parameters[k].recordId() else -1;
+        ExternParameter taken = ExternParameter(declared[k].name, declared[k].typeName ?? "", record);
+        out.takes.add(taken);
+        texts.add("${taken.name}: ${taken.typeName}");
+        records.add(str(record));
+    }
+    // The records' numbers are not in the name: they may move without a change of the calls.
+    String base = "fletx_${function.symbol}_${hexDigits(stableHash(texts.join("\n")))}";
+    String same = texts.join("\n") + "\n" + records.join(" ");
+    var again = 2;
+    out.handle = base;
+    while ((handles.get(out.handle) ?? same) != same) {
+        out.handle = "${base}_${again}";
+        again += 1;
+    }
+    handles[out.handle] = same;
+    return out;
+}
+
+/// How a value of this type crosses (ExternDef.returns).
+fun crossingOf(type: FletExternType): String {
+    if (type.isRecord()) {
+        List<String> fields = [];
+        for (field in type.getRecordFields()) {
+            fields.add(scalarLetter(field));
+        }
+        return "{${fields.join("")}}";
+    }
+    String scalar = (if (type.isNullable) "?" else "") + scalarLetter(type.scalar);
+    if (type.isList) {
+        return if (type.isReference) "&[${scalar}" else "[${scalar}${if (type.countScalar == FletExternScalar.Void) "m" else scalarLetter(type.countScalar)}";
+    }
+    return if (type.isReference) "&${scalar}" else scalar;
+}
+
+fun scalarLetter(scalar: FletExternScalar): String {
+    return match (scalar) {
+        FletExternScalar.Void => "v",
+        FletExternScalar.Bool => "b",
+        FletExternScalar.Int8 => "a",
+        FletExternScalar.Int16 => "s",
+        FletExternScalar.Int32 => "i",
+        FletExternScalar.Int64 => "l",
+        FletExternScalar.UInt8 => "h",
+        FletExternScalar.UInt16 => "t",
+        FletExternScalar.UInt32 => "j",
+        FletExternScalar.UInt64 => "m",
+        FletExternScalar.Float32 => "f",
+        FletExternScalar.Float64 => "d",
+        FletExternScalar.Pointer => "p",
+        FletExternScalar.String => "z"
+    };
 }
 
 fun copyStrings(values: List<String>): List<String> {
@@ -236,7 +376,17 @@ fun classOf(definition: FletClass): ClassDef {
     List<ClassField> fields = [];
     for (field in definition.fields) {
         Int defaultKind = tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind");
-        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, constantOf(field.defaultValue)));
+        // An empty PersistentList is a value to the compiler, one more kind of empty collection to the runtime: 9, after
+        // those a bytecode file has (fieldDefaultNames). The runtime has no PersistentMap: it would make a Set.
+        String valueKind = memberName(str(field.defaultValue.kind));
+        if (valueKind == "PersistentMap") {
+            throw Error("CCMEL04", "the class field '${field.name}' is a '${field.typeName ?? valueKind}': a native program has no PersistentMap yet.");
+        }
+        Bool persistent = valueKind == "PersistentList";
+        if (persistent) {
+            defaultKind = 9;
+        }
+        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, if (persistent) Constant(0, 0, "") else constantOf(field.defaultValue)));
     }
     List<ClassStaticField> staticFields = [];
     for (field in definition.staticFields) {

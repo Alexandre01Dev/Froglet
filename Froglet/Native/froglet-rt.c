@@ -2630,6 +2630,7 @@ static FROGLET_RT_TLS FrogletStatus froglet_continuation_failure;
 
 /* A failure that waits while other code runs keeps its texts: they may be an Error's, which goes with who held it. */
 #ifdef FROGLET_RT_WORKERS
+static void froglet_workers_drain(FrogletStatus *status);
 static const char *froglet_keep_text_as(const char *text, bool exact);
 #define FROGLET_KEPT_FAILURE(failure) \
     ((FrogletStatus){ froglet_keep_text_as((failure).code, true), \
@@ -2980,9 +2981,9 @@ static void froglet_futures_wait(double seconds) {
 #endif
 }
 
-FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
+FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
 #ifdef FROGLET_RT_WORKERS
-    froglet_workers_settle(status);
+    froglet_workers_drain(status);
     return;
 #endif
     for (;;) {
@@ -2993,6 +2994,14 @@ FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
             froglet_futures_wait(wait);
     }
     froglet_futures_take_failure(status);
+}
+
+FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    froglet_workers_settle(status);
+    return;
+#endif
+    froglet_futures_drain(status);
     froglet_futures_release();
 }
 
@@ -3531,6 +3540,8 @@ static void froglet_describe_crossing(FrogletValue value, char *out, size_t size
                 snprintf(out, size, "a Future");
             else if (klass->value_layout != NULL)
                 snprintf(out, size, "a struct '%s'", klass->name);
+            else if (klass->order == FROGLET_CLASS_OF_HOST)
+                snprintf(out, size, "the native object '%s'", klass->name);
             else
                 snprintf(out, size, "an instance of the class '%s'", klass->name);
             return;
@@ -3606,7 +3617,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
     if (value.kind == FROGLET_OBJECT) {
         const FrogletClassDef *klass = froglet_as_object(value)->klass;
         if (klass == &froglet_future_class || klass == &froglet_future_link_class ||
-                klass == &froglet_worker_step_class)
+                klass == &froglet_worker_step_class || klass->order == FROGLET_CLASS_OF_HOST)
             return froglet_writer_refuse(writer, value);
     }
     if (mode == FROGLET_CROSS_SHARE &&
@@ -5937,7 +5948,7 @@ static void froglet_workers_wait(double seconds) {
     froglet_unlock(&inbox->lock);
 }
 
-FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
+static void froglet_workers_drain(FrogletStatus *status) {
     for (;;) {
         froglet_inbox_drain();
         double wait = froglet_futures_run();
@@ -5967,6 +5978,10 @@ FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
     }
     froglet_futures_take_failure(status);
     froglet_workers_take_unobserved(status);
+}
+
+FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
+    froglet_workers_drain(status);
     froglet_workers_cancel();
     froglet_inbox_drain();
     froglet_has_continuation_failure = false;
@@ -6274,6 +6289,7 @@ FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const 
  * std.cli, std.env, std.fs and runtime capability grants
  * ========================================================================================================== */
 
+#include <stdarg.h>
 #if defined(_WIN32)
 #include <io.h>
 #include <fcntl.h>
@@ -7173,7 +7189,82 @@ static char *froglet_posix_full_path(const char *path, const char *base_dir) {
     return out;
 }
 
-static char *froglet_posix_resolve_links(const char *full) {
+/* `full` with every link among its parts followed, as opening it follows them: one that leads nowhere too, for writing
+ * through it makes what it names. On the heap; NULL past 40 links. */
+static char *froglet_posix_follow_links(const char *full) {
+    size_t capacity = strlen(full) + 2;
+    char *rest = strdup(full);
+    char *out = (char *)malloc(capacity);
+    const char *at = rest;
+    size_t length = 0;
+    int links = 0;
+    if (rest == NULL || out == NULL)
+        goto failed;
+    out[0] = 0;
+    while (true) {
+        while (*at == '/')
+            at++;
+        if (*at == 0)
+            break;
+        const char *end = at;
+        while (*end != 0 && *end != '/')
+            end++;
+        size_t size = (size_t)(end - at);
+        if (size == 1 && at[0] == '.') {
+            at = end;
+            continue;
+        }
+        size_t before = length;
+        if (size == 2 && at[0] == '.' && at[1] == '.') {
+            while (length > 0 && out[--length] != '/')
+                ;
+            out[length] = 0;
+            at = end;
+            continue;
+        }
+        if (length + size + 2 > capacity) {
+            capacity = (length + size + 2) * 2;
+            char *grown = (char *)realloc(out, capacity);
+            if (grown == NULL)
+                goto failed;
+            out = grown;
+        }
+        out[length++] = '/';
+        memcpy(out + length, at, size);
+        length += size;
+        out[length] = 0;
+        struct stat info;
+        if (lstat(out, &info) != 0 || !S_ISLNK(info.st_mode)) {
+            at = end;
+            continue;
+        }
+        /* Again from what the link names, with what comes after it. */
+        size_t tail = strlen(end) + 1;
+        char *target = ++links > 40 ? NULL : (char *)malloc(PATH_MAX + tail);
+        ssize_t got = target == NULL ? -1 : readlink(out, target, PATH_MAX);
+        if (got <= 0 || got >= PATH_MAX) {
+            free(target);
+            goto failed;
+        }
+        memcpy(target + got, end, tail);
+        free(rest);
+        rest = target;
+        at = rest;
+        length = target[0] == '/' ? 0 : before;
+        out[length] = 0;
+    }
+    if (length == 0)
+        memcpy(out, "/", 2);
+    free(rest);
+    return out;
+failed:
+    free(rest);
+    free(out);
+    return NULL;
+}
+
+/* A path without links, its existing parts as the file system names them (macOS takes `DATA` for `data`). */
+static char *froglet_posix_canonical(const char *full) {
     size_t len = strlen(full);
     char *copy = strdup(full);
     if (copy == NULL)
@@ -7204,6 +7295,13 @@ static char *froglet_posix_resolve_links(const char *full) {
         split = next - 1;
     }
     return copy;
+}
+
+static char *froglet_posix_resolve_links(const char *full) {
+    char *followed = froglet_posix_follow_links(full);
+    char *resolved = followed != NULL ? froglet_posix_canonical(followed) : NULL;
+    free(followed);
+    return resolved;
 }
 
 static bool froglet_posix_is_device(const char *full) {
@@ -7355,6 +7453,142 @@ static bool froglet_posix_create_folder_recursive(const char *path) {
 }
 
 #endif
+
+/* ---- what the grants refuse, in the words of the virtual machine (FletRuntimeGrants) ---- */
+
+#if defined(_WIN32)
+/* `path`, from `base` when it is relative, with its links followed; on the heap, NULL when that cannot be told. */
+static char *froglet_path_resolved(const char *path, const char *base) {
+    wchar_t *wide = froglet_utf8_to_wide(path);
+    wchar_t *full = wide != NULL ? froglet_win_full_path(wide, base) : NULL;
+    wchar_t *resolved = full != NULL ? froglet_win_resolve_links(full) : NULL;
+    char *text = resolved != NULL ? froglet_wide_to_utf8(resolved, NULL) : NULL;
+    free(wide);
+    free(full);
+    free(resolved);
+    return text;
+}
+
+static bool froglet_path_is_under(const char *path, const char *folder) {
+    wchar_t *wpath = froglet_utf8_to_wide(path);
+    wchar_t *wfolder = froglet_utf8_to_wide(folder);
+    bool under = wpath != NULL && wfolder != NULL && froglet_win_is_under(wpath, wfolder);
+    free(wpath);
+    free(wfolder);
+    return under;
+}
+
+static bool froglet_path_is_device(const char *path) { return froglet_fs_is_device_or_share(path); }
+#else
+static char *froglet_path_resolved(const char *path, const char *base) {
+    char *full = froglet_posix_full_path(path, base);
+    char *resolved = full != NULL ? froglet_posix_resolve_links(full) : NULL;
+    free(full);
+    return resolved;
+}
+
+static bool froglet_path_is_under(const char *path, const char *folder) { return froglet_posix_is_under(path, folder); }
+
+static bool froglet_path_is_device(const char *path) { return path[0] == '/' && froglet_posix_is_device(path); }
+#endif
+
+FROGLET_RT_API char *froglet_grants_folder(const char *folder, const char *base) {
+    char *resolved = froglet_path_is_device(folder) ? NULL : froglet_path_resolved(folder, base);
+    if (resolved != NULL && froglet_path_is_device(resolved)) {
+        free(resolved);
+        return NULL;
+    }
+    return resolved;
+}
+
+/* The texts up to a NULL one after another, on the heap; NULL without memory. */
+static char *froglet_joined(const char *first, ...) {
+    size_t length = 0;
+    va_list texts;
+    va_start(texts, first);
+    for (const char *text = first; text != NULL; text = va_arg(texts, const char *))
+        length += strlen(text);
+    va_end(texts);
+    char *joined = (char *)malloc(length + 1);
+    if (joined == NULL)
+        return NULL;
+    size_t at = 0;
+    va_start(texts, first);
+    for (const char *text = first; text != NULL; text = va_arg(texts, const char *)) {
+        size_t size = strlen(text);
+        memcpy(joined + at, text, size);
+        at += size;
+    }
+    va_end(texts);
+    joined[at] = 0;
+    return joined;
+}
+
+/* `list` (on the heap, or NULL) with the texts of `more` after it, `, ` between two. */
+static char *froglet_listed(char *list, const char *const *more, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        char *longer = list == NULL ? froglet_joined(more[i], NULL) : froglet_joined(list, ", ", more[i], NULL);
+        free(list);
+        list = longer;
+    }
+    return list;
+}
+
+FROGLET_RT_API char *froglet_grants_file_refusal(const char *path, bool write) {
+    const FrogletRuntimeGrants *grants = &froglet_runtime_grants;
+    if (grants->unrestricted)
+        return NULL;
+    if (froglet_path_is_device(path))
+        return froglet_joined("'", path, "' is a device or a network share, which is never granted.", NULL);
+    char *resolved = froglet_path_resolved(path, grants->base_directory);
+    if (resolved == NULL)
+        return froglet_joined("'", path, "' cannot be resolved: too many links.", NULL);
+    char *said = NULL;
+    bool written = false, read = false;
+    for (size_t i = 0; i < grants->write_folder_count && !written; i++)
+        written = froglet_path_is_under(resolved, grants->write_folders[i]);
+    for (size_t i = 0; i < grants->read_folder_count && !read; i++)
+        read = froglet_path_is_under(resolved, grants->read_folders[i]);
+    /* The line format of the old manifest writes a folder without quotes. */
+    bool quoted = strcmp(grants->manifest_name, "froglet.fletproj") != 0;
+    const char *line = write ? (quoted ? "capability fs \"<folder>\"" : "capability fs <folder>")
+        : quoted ? "capability fs-read \"<folder>\" (or capability fs \"<folder>\")"
+        : "capability fs-read <folder> (or capability fs <folder>)";
+    if (froglet_path_is_device(resolved)) {
+        said = froglet_joined("'", path, "' leads to a device ('", resolved, "'), which is never granted.", NULL);
+    } else if (written || (read && !write)) {
+        said = NULL;
+    } else if (read) {
+        said = froglet_joined("'", path, "' may only be read: it is in a 'capability fs-read' folder; add '", line, "' to ",
+            grants->manifest_name, " to change it.", NULL);
+    } else if (grants->write_folder_count + (write ? 0 : grants->read_folder_count) == 0) {
+        said = froglet_joined("files are not granted: '", path, "' cannot be ", write ? "written" : "read", "; add '", line,
+            "' to ", grants->manifest_name, ".", NULL);
+    } else {
+        char *folders = froglet_listed(NULL, grants->write_folders, grants->write_folder_count);
+        if (!write)
+            folders = froglet_listed(folders, grants->read_folders, grants->read_folder_count);
+        said = froglet_joined("'", path, "' is outside the folders granted to ", write ? "write" : "read", " (",
+            folders != NULL ? folders : "", "); add '", line, "' to ", grants->manifest_name, ".", NULL);
+        free(folders);
+    }
+    free(resolved);
+    return said;
+}
+
+FROGLET_RT_API char *froglet_grants_env_refusal(const char *name) {
+    const FrogletRuntimeGrants *grants = &froglet_runtime_grants;
+    if (froglet_env_grant_allows(name))
+        return NULL;
+    if (!grants->env_granted)
+        return froglet_joined("the environment (", name, ") is not granted: add 'capability env ", name, "' to ",
+            grants->manifest_name, ".", NULL);
+    char *names = froglet_listed(NULL, grants->env_patterns, grants->env_pattern_count);
+    char *said = froglet_joined("the variable '", name, "' is not among those granted (", names != NULL ? names : "",
+        "): add it to the 'capability env' line of ", grants->manifest_name, ".", NULL);
+    free(names);
+    return said;
+}
 
 static int froglet_cstr_compare(const void *a, const void *b) {
     const char *sa = *(const char *const *)a;

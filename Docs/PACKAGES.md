@@ -1508,6 +1508,11 @@ project app {
 * `forbid net` with a `capability net` statement, or `forbid fs` with `capability fs-read`, contradict: `FLET1526`.
 * `std.process` starts programs, which reach whatever the user can: no run-time grant applies to them; refuse it with
   `forbid process` (or leave out `capability process`).
+* A native program of the frog written in Froglet is held to the same lines, whether `frog run`, `frog test` or `frog
+  build` made it, with the same words in its refusals. Two are not: a file run outside any project, and a program whose
+  project.pad asks for `capability froglet-native`, trusted native code such as a command-line tool, which keeps the
+  rights of whoever starts it and takes relative paths from the folder it is started in. A dependency's manifest cannot
+  ask for it.
 * An embedder that builds its own host (`FletHostBuilder`) gets `FletRuntimeGrants.Unrestricted` unless it calls
   `UseGrants`: its own program, its own decision.
 * A game's mods are not packages: they arrive as verified bytecode in `.fletmod` archives, reach only the game modules
