@@ -135,12 +135,13 @@ clock.OnTick(fun(now: Int) { print(now); });
 ```
 
 A method that gives a `Task` is waited for. When C# has functions of the program, the method runs on .NET's threads and calls
-them on the program's, one at a time, so that progress and events arrive while the program waits. To go on meanwhile, call it
-in a worker.
+them on the program's, one at a time, so that progress and events arrive while the program waits:
 
 ```froglet
 Download("https://example.org", fun(percent: Int) { print("${percent}%"); });
 ```
+
+To go on meanwhile, call it in a worker.
 
 Any other method must call from the thread it was called on: from another, the call is refused with `FLET3108`, as an
 exception that C# sees. A timer that calls a function of the program while it is not waiting ends the program so, as any
