@@ -36,8 +36,8 @@ Several languages at once: `--for python,csharp`. All that frog knows: `--for al
 ### Python
 
 `build/python/` holds the package `scoring`, with its `pyproject.toml`. Put the folder on `PYTHONPATH` to use it as it is. It has
-types for editors and checkers (`py.typed`), and needs nothing but Python 3.10 or later: not even to make its wheel,
-`cd build/python && python3 -c "import make_wheel; make_wheel.build_wheel('.')"`.
+types for editors and checkers (`py.typed`), and needs nothing but Python 3.10 or later (tried with 3.14 and 3.15): not even to
+make its wheel, `cd build/python && python3 -c "import make_wheel; make_wheel.build_wheel('.')"`.
 
 ```python
 from scoring import Card, Jump, ScoringError, podium
@@ -54,7 +54,7 @@ except ScoringError as foul:
 ### C#
 
 `build/csharp/Scoring/` is a .NET project: `dotnet add reference build/csharp/Scoring/Scoring.csproj`, or `dotnet pack` it for
-NuGet. Your project needs no unsafe code and no setting.
+NuGet. It asks for .NET 10. Your project needs no unsafe code and no setting.
 
 ```csharp
 using Scoring;
@@ -69,7 +69,8 @@ The functions of the module are in the class `ScoringLibrary`: `using static Sco
 
 ### Rust
 
-`build/rust/scoring/` is a crate without dependencies: `cargo add --path build/rust/scoring`. Rust 1.85 or later.
+`build/rust/scoring/` is a crate without dependencies: `cargo add --path build/rust/scoring`. It asks for Rust 1.85 or later, and
+was tried with 1.100.
 
 ```rust
 use scoring::{Card, Jump};
@@ -118,6 +119,7 @@ std::cout << kim.add({120, 30, true}) << "\n";
 | `fun(A): B`, as a parameter | any callable | `Func<A, B>`, `Action<A>` | `impl Fn(A) -> Result<B, Error>` | `std::function<B(A)>` |
 | an `Error` thrown, an `Err` | `ScoringError` | `ScoringException` | `Result<_, scoring::Error>` | `scoring::Error` |
 
+- **Numbers are checked**: 300 is no `UInt8`, and Froglet holds none above 9223372036854775807, not even as a `UInt64`.
 - **Records, lists and maps are copied** each time they cross: changing the one you gave changes nothing in the library. **An
   object of a class is shared**: it stays in the library, and what you hold is a reference to it.
 - **Objects are let go of by themselves**, when your language lets go of the reference. C# can do it earlier: `using`, or
@@ -153,7 +155,7 @@ A `throw` in Froglet, a division by zero, an index out of a list: all arrive as 
 message. The code is the one of the `Error`, `"FOUL"`, or Froglet's own, `"FLET2002"`: compare it, not the message.
 
 What cannot be given is refused before the library sees it, as the language does it: a `TypeError` in Python, an
-`ArgumentNullException` in C#. Nothing you pass can crash the library: what a language does not check, the library does.
+`ArgumentNullException` in C#. What a language does not check, the library does: a wrong value is an error, not a crash.
 
 ## Threads
 
@@ -170,7 +172,7 @@ A module that imports a C or a Rust file ([interop.md](interop.md)) makes a libr
 ## Another system, another processor
 
 frog builds the native library for the machine it runs on. A package for several systems is the same package with the library of
-each, built there:
+each, built there. So far the packages were tried on macOS only.
 
 | Language | Where each library goes |
 |---|---|
@@ -198,6 +200,6 @@ With `--native`, a file that has exports is packaged as a program too.
 
 ## What does not cross
 
-`Any`, a function that is given back or is in a list, a generic or `async` function, a parameter without a type, a `struct`. A function that
-needs one stops the build and says which (`FLETC1515`); a method of a class is left out with a warning (`FLETC1518`), and the
-package names it in a comment.
+`Any`, a function that is given back or is in a list, a generic or `async` function, a parameter without a type, a `struct`. A
+function that needs one stops the build and says which (`FLETC1515`); a method of a class is left out with a warning
+(`FLETC1518`), and the package names it in a comment.

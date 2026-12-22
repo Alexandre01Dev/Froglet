@@ -30,6 +30,14 @@ class RustWriter {
         this.target = target;
     }
 
+    /// One of Rust's own names, by its whole path when the library has a type of that name.
+    fun std(name: String): String {
+        for (one in this.library.typeNames()) {
+            if (pascalCase(one) == name) { return if (name.startsWith("Hash")) "std::collections::${name}" else if (name == "Box") "std::boxed::Box" else "std::${name.toLower()}::${name}"; }
+        }
+        return name;
+    }
+
     fun numberName(type: LibType): String {
         return match (type.name) {
             "Int8" => "i8",
@@ -105,18 +113,18 @@ class RustWriter {
 
     /// The type of a value this side owns. `owner`: the record or enum it is a field of, or "".
     fun ownedType(type: LibType, owner: String): String {
-        if (type.isNullable) { return "Option<${this.ownedType(type.present(), owner)}>"; }
+        if (type.isNullable) { return "${this.std("Option")}<${this.ownedType(type.present(), owner)}>"; }
         if (this.isNumber(type)) { return this.numberName(type); }
         if (type.name == "String") { return "String"; }
-        if (type.name == "List") { return "Vec<${this.ownedType(type.parts[0], "")}>"; }
-        if (type.name == "Set") { return "${if (this.answers(type.parts[0], "whole")) "HashSet" else "Vec"}<${this.ownedType(type.parts[0], "")}>"; }
+        if (type.name == "List") { return "${this.std("Vec")}<${this.ownedType(type.parts[0], "")}>"; }
+        if (type.name == "Set") { return "${this.std(if (this.answers(type.parts[0], "whole")) "HashSet" else "Vec")}<${this.ownedType(type.parts[0], "")}>"; }
         if (type.name == "Map") {
             String inside = "${this.ownedType(type.parts[0], "")}, ${this.ownedType(type.parts[1], "")}";
-            return if (this.answers(type.parts[0], "whole")) "HashMap<${inside}>" else "Vec<(${inside})>";
+            return if (this.answers(type.parts[0], "whole")) "${this.std("HashMap")}<${inside}>" else "${this.std("Vec")}<(${inside})>";
         }
         String name = pascalCase(type.name);
         List<String> seen = [];
-        return if (owner != "" && this.library.boundClass(type.name) == null && this.holdsWithin(type, owner, seen)) "Box<${name}>" else name;
+        return if (owner != "" && this.library.boundClass(type.name) == null && this.holdsWithin(type, owner, seen)) "${this.std("Box")}<${name}>" else name;
     }
 
     /// The type of a parameter: what a function only reads is lent to it.
@@ -130,26 +138,27 @@ class RustWriter {
         }
         if (type.isNullable) {
             String inner = this.lentType(type.present());
-            return "Option<${inner}>";
+            return "${this.std("Option")}<${inner}>";
         }
         if (type.name == "String") { return "&str"; }
         if (type.name == "List") { return "&[${this.ownedType(type.parts[0], "")}]"; }
         String owned = this.ownedType(type, "");
-        if ((type.name == "Set" || type.name == "Map") && owned.startsWith("Vec<")) { return "&[${owned.substring(4, owned.length - 5)}]"; }
+        String many = this.std("Vec") + "<";
+        if ((type.name == "Set" || type.name == "Map") && owned.startsWith(many)) { return "&[${owned.substring(many.length, owned.length - many.length - 1)}]"; }
         return if (this.answers(type, "copied")) owned else "&" + owned;
     }
 
     /// The statement that writes the parameter `value` to `out`.
-    fun writingOf(type: LibType, value: String): String {
+    fun writingOf(type: LibType, value: String, out: String): String {
         if (type.isNullable) {
-            String inner = this.writingOf(type.present(), "value");
-            String lent = this.lentType(type.present());
+            String inner = this.writingOf(type.present(), "value", "out");
             // What is copied is lent to be written.
-            return if (lent.startsWith("&")) "write_maybe(${value}, out, |value, out| ${inner})" else "write_maybe(${value}.as_ref(), out, |value, out| value.write(out))";
+            return if (this.lentType(type.present()).startsWith("&")) "library::write_maybe(${value}, ${out}, |value, out| ${inner})" else "library::write_maybe(${value}.as_ref(), ${out}, |value, out| library::Value::write(value, out))";
         }
-        if (type.name == "String") { return "write_text(${value}, out)"; }
-        if (this.lentType(type).startsWith("&[")) { return "write_slice(${value}, out)"; }
-        return "${value}.write(out)";
+        if (type.name == "String") { return "library::write_text(${value}, ${out})"; }
+        String lent = this.lentType(type);
+        if (lent.startsWith("&[")) { return "library::write_slice(${value}, ${out})"; }
+        return "library::Value::write(${if (lent.startsWith("&")) "" else "&"}${value}, ${out})";
     }
 
     fun comment(doc: String, indent: String, mark: String) {
@@ -186,22 +195,22 @@ class RustWriter {
             String own = rustName(field.name);
             this.comment(field.doc, "    ", "///");
             this.out.add("    pub ${own}: ${this.ownedType(field.type, record.name)},");
-            writes.add("self.${own}.write(out);");
-            reads.add("${own}: Value::read(from),");
+            writes.add("library::Value::write(&self.${own}, out);");
+            reads.add("${own}: library::Value::read(from),");
         }
         if (record.fields.length == 0) {
-            writes.add("false.write(out);");
+            writes.add("library::Value::write(&false, out);");
             reads.add("");
         }
         this.out.add("}");
         this.out.add("");
-        this.out.add("impl Value for ${name} {");
-        this.out.add("    fn write(&self, out: &mut Vec<u8>) {");
+        this.out.add("impl library::Value for ${name} {");
+        this.out.add("    fn write(&self, out: &mut std::vec::Vec<u8>) {");
         for (write in writes) { this.out.add("        ${write}"); }
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn read(from: &mut Reader) -> Self {");
-        if (record.fields.length == 0) { this.out.add("        bool::read(from);"); }
+        this.out.add("    fn read(from: &mut library::Reader) -> Self {");
+        if (record.fields.length == 0) { this.out.add("        <bool as library::Value>::read(from);"); }
         this.out.add("        ${name} {");
         for (read in reads) {
             if (read != "") { this.out.add("            ${read}"); }
@@ -261,12 +270,12 @@ class RustWriter {
             for (field in case.fields) {
                 types.add(this.ownedType(field.type, one.name));
                 names.add(field.name);
-                parts.add("${field.name}.write(out);");
-                made.add("Value::read(from)");
+                parts.add("library::Value::write(${field.name}, out);");
+                made.add("library::Value::read(from)");
             }
             this.out.add("    ${own}${if (types.length == 0) (if (one.isPlain) " = ${case.value}" else "") else "(${types.join(", ")})"},");
             writes.add("            ${name}::${own}${if (names.length == 0) "" else "(${names.join(", ")})"} => {");
-            writes.add("                ${case.value}i64.write(out);");
+            writes.add("                library::Value::write(&${case.value}i64, out);");
             for (part in parts) { writes.add("                ${part}"); }
             writes.add("            }");
             reads.add("            ${case.value} => ${name}::${own}${if (made.length == 0) "" else "(${made.join(", ")})"},");
@@ -284,10 +293,10 @@ class RustWriter {
             this.out.add("}");
             this.out.add("");
         }
-        this.out.add("impl Value for ${name} {");
-        this.out.add("    fn write(&self, out: &mut Vec<u8>) {");
+        this.out.add("impl library::Value for ${name} {");
+        this.out.add("    fn write(&self, out: &mut std::vec::Vec<u8>) {");
         if (one.isPlain) {
-            this.out.add("        (*self as i64).write(out);");
+            this.out.add("        library::Value::write(&(*self as i64), out);");
         } else {
             this.out.add("        match self {");
             for (write in writes) { this.out.add(write); }
@@ -295,7 +304,7 @@ class RustWriter {
         }
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn read(from: &mut Reader) -> Self {");
+        this.out.add("    fn read(from: &mut library::Reader) -> Self {");
         if (one.isPlain) {
             this.out.add("        ${name}::numbered(from.whole())");
         } else {
@@ -327,17 +336,28 @@ class RustWriter {
 
     /// The type of what the library writes a result to.
     fun rawType(value: BoundValue): String {
-        if (value.cross == "function") { return "Given"; }
-        if (value.cross == "text" || value.cross == "bytes") { return "Text"; }
+        if (value.cross == "function") { return "library::Given"; }
+        if (value.cross == "text" || value.cross == "bytes") { return "library::Text"; }
         if (value.cross == "struct") { return "Raw${pascalCase(value.type.name)}"; }
         if (value.cross == "object") { return "*mut c_void"; }
         return if (value.type.name == "Bool") "u8" else if (this.library.boundEnum(value.type.name) != null) "i32" else this.numberName(value.type);
     }
 
+    /// A name for something of the function's own, which no parameter has.
+    fun local(function: BoundFunction, name: String): String {
+        var free = name;
+        for (p in function.params) {
+            if (rustName(p.name) == free) { free = this.local(function, name + "_"); }
+        }
+        return free;
+    }
+
     /// The body: what each argument becomes, the call, what the result becomes. `self`: the object, or "". `fails`: a failure
     /// is the caller's to see; else it cannot be.
     fun writeCall(function: BoundFunction, self: String, indent: String, fails: Bool) {
-        List<String> given = ["runtime"];
+        String runtime = this.local(function, "runtime");
+        String result = this.local(function, "result");
+        List<String> given = [runtime];
         if (self != "") { given.add(self); }
         for (p in function.params) {
             String name = rustName(p.name);
@@ -345,24 +365,27 @@ class RustWriter {
                 given.add("${name}.as_ptr()");
                 given.add("${name}.len()");
             } else if (p.cross == "bytes") {
-                this.out.add("${indent}let ${name} = library::bytes(|out| ${this.writingOf(p.type, name)});");
+                String out = this.local(function, "out");
+                this.out.add("${indent}let ${name} = library::bytes(|${out}| ${this.writingOf(p.type, name, out)});");
                 given.add("${name}.as_ptr()");
                 given.add("${name}.len()");
             } else if (p.cross == "function") {
                 List<String> read = [];
-                for (k in 0..p.type.parts.length - 1) { read.add("Value::read(from)"); }
+                String from = this.local(function, "from");
+                String out = this.local(function, "out");
+                for (k in 0..p.type.parts.length - 1) { read.add("library::Value::read(${from})"); }
                 LibType gives = p.type.parts[p.type.parts.length - 1];
                 Bool isVoid = gives.name == "Void";
-                this.out.add("${indent}let ${name} = Given::new(move |${if (read.length == 0) "_" else "from"}, ${if (isVoid) "_" else "out"}| {");
+                this.out.add("${indent}let ${name} = library::Given::new(move |${if (read.length == 0) "_" else from}, ${if (isVoid) "_" else out}| {");
                 this.out.add("${indent}    ${if (isVoid) "" else "let answer = "}${name}(${read.join(", ")})?;");
-                if (!isVoid) { this.out.add("${indent}    answer.write(out);"); }
-                this.out.add("${indent}    Ok(${if (!isVoid && this.library.holdsObject(gives)) "Some(Box::new(answer))" else "None"})");
+                if (!isVoid) { this.out.add("${indent}    library::Value::write(&answer, ${out});"); }
+                this.out.add("${indent}    Ok(${if (!isVoid && this.library.holdsObject(gives)) "Some(std::boxed::Box::new(answer))" else "None"})");
                 this.out.add("${indent}});");
                 given.add("${name}.lend()");
             } else if (p.cross == "struct") {
                 given.add("&${name}.into()");
             } else if (p.cross == "object") {
-                given.add(if (p.type.isNullable) "${name}.map_or(ptr::null_mut(), |it| it.object().number)" else "${name}.object().number");
+                given.add(if (p.type.isNullable) "${name}.map_or(ptr::null_mut(), |it| it.library_object().number)" else "${name}.library_object().number");
             } else {
                 given.add(if (p.type.name == "Bool") "u8::from(${name})" else if (this.library.boundEnum(p.type.name) != null) "${name} as i32" else name);
             }
@@ -370,18 +393,18 @@ class RustWriter {
         String after = if (fails) "?" else ".expect(\"the library is there while its object is\")";
         BoundValue? returns = function.returns;
         if (returns == null) {
-            this.out.add("${indent}call(|runtime| unsafe { ${function.link}(${given.join(", ")}) })${if (fails) "" else after + ";"}");
+            this.out.add("${indent}library::call(|${runtime}| unsafe { ${function.link}(${given.join(", ")}) })${if (fails) "" else after + ";"}");
             return;
         }
         BoundValue value = returns as BoundValue;
         LibType type = value.type;
         String raw = this.rawType(value);
-        this.out.add("${indent}let mut result = ${if (raw == "Text") "Text::empty()" else if (raw == "*mut c_void") "ptr::null_mut()" else "${raw}::default()"};");
-        given.add("&mut result");
-        this.out.add("${indent}call(|runtime| unsafe { ${function.link}(${given.join(", ")}) })${after};");
-        String made = if (value.cross == "text") "result.take()" else if (value.cross == "bytes") "result.read()" else if (value.cross == "struct") "result.into()" else
-            if (value.cross == "object") (if (type.isNullable) "(!result.is_null()).then(|| ${pascalCase(type.name)}::held(result))" else "${pascalCase(type.name)}::held(result)") else
-            if (type.name == "Bool") "result != 0" else if (this.library.boundEnum(type.name) != null) "${pascalCase(type.name)}::numbered(i64::from(result))" else "result";
+        this.out.add("${indent}let mut ${result} = ${if (raw == "library::Text") "library::Text::empty()" else if (raw == "*mut c_void") "ptr::null_mut()" else "${raw}::default()"};");
+        given.add("&mut ${result}");
+        this.out.add("${indent}library::call(|${runtime}| unsafe { ${function.link}(${given.join(", ")}) })${after};");
+        String made = if (value.cross == "text") "${result}.take()" else if (value.cross == "bytes") "${result}.read()" else if (value.cross == "struct") "${result}.into()" else
+            if (value.cross == "object") (if (type.isNullable) "(!${result}.is_null()).then(|| ${pascalCase(type.name)}::from_library(${result}))" else "${pascalCase(type.name)}::from_library(${result})") else
+            if (type.name == "Bool") "${result} != 0" else if (this.library.boundEnum(type.name) != null) "${pascalCase(type.name)}::numbered(i64::from(${result}))" else result;
         this.out.add("${indent}${if (fails) "Ok(${made})" else made}");
     }
 
@@ -420,21 +443,21 @@ class RustWriter {
         String? base = if (klass.bases.length == 0) null else klass.bases[0];
         this.comment(klass.doc, "", "///");
         this.out.add("#[derive(Clone, Debug)]");
-        this.out.add("pub struct ${name}(${if (base == null) "Object" else pascalCase(base ?? "")});");
+        this.out.add("pub struct ${name}(${if (base == null) "library::Object" else pascalCase(base ?? "")});");
         this.out.add("");
-        this.out.add("static ${upperSnakeCase(klass.name)}: Kind = Kind { retain: ${klass.retain}, release: ${klass.release} };");
+        this.out.add("static ${upperSnakeCase(klass.name)}: library::Kind = library::Kind { retain: ${klass.retain}, release: ${klass.release} };");
         this.out.add("");
         this.out.add("impl ${name} {");
-        this.out.add("    fn held(number: *mut c_void) -> Self {");
-        this.out.add("        ${name}::of(Object::new(number, &${upperSnakeCase(klass.name)}))");
+        this.out.add("    fn from_library(number: *mut c_void) -> Self {");
+        this.out.add("        ${name}::of_library(library::Object::new(number, &${upperSnakeCase(klass.name)}))");
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn of(object: Object) -> Self {");
-        this.out.add("        ${name}(${if (base == null) "object" else "${pascalCase(base ?? "")}::of(object)"})");
+        this.out.add("    fn of_library(object: library::Object) -> Self {");
+        this.out.add("        ${name}(${if (base == null) "object" else "${pascalCase(base ?? "")}::of_library(object)"})");
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn object(&self) -> &Object {");
-        this.out.add("        ${if (base == null) "&self.0" else "self.0.object()"}");
+        this.out.add("    fn library_object(&self) -> &library::Object {");
+        this.out.add("        ${if (base == null) "&self.0" else "self.0.library_object()"}");
         this.out.add("    }");
         this.out.add("");
         for (turn in ["new", "held", ""]) {
@@ -442,36 +465,36 @@ class RustWriter {
                 if ((if (member.role == "get" || member.role == "set") "held" else member.role) != turn) { continue; }
                 String own = this.nameOf(member);
                 String first = if (member.isStatic || member.role == "new") "" else "&self";
-                String self = if (first == "") "" else "self.object().number";
+                String self = if (first == "") "" else "self.library_object().number";
                 String shown = if (member.role == "set") "set_${snakeCase(member.name)}" else own;
-                this.writeFunction(member, if (shown == "held" || shown == "of" || shown == "object") shown + "_" else shown, first, self, "    ", member.role != "get" && member.role != "set");
+                this.writeFunction(member, shown, first, self, "    ", member.role != "get" && member.role != "set");
             }
         }
         for (other in this.library.below(klass.name)) {
             String below = pascalCase(other.name);
             this.out.add("    /// The same object as the ${below} it is, when it is one.");
-            this.out.add("    pub fn as_${snakeCase(other.name)}(&self) -> Option<${below}> {");
-            this.out.add("        is_one(self.object(), &[${this.numbersOf(other)}]).then(|| ${below}::of(self.object().clone()))");
+            this.out.add("    pub fn as_${snakeCase(other.name)}(&self) -> ${this.std("Option")}<${below}> {");
+            this.out.add("        library_is_one(self.library_object(), &[${this.numbersOf(other)}]).then(|| ${below}::of_library(self.library_object().clone()))");
             this.out.add("    }");
             this.out.add("");
         }
         this.close("");
-        this.out.add("impl Value for ${name} {");
-        this.out.add("    fn write(&self, out: &mut Vec<u8>) {");
-        this.out.add("        (self.object().number as i64).write(out);");
+        this.out.add("impl library::Value for ${name} {");
+        this.out.add("    fn write(&self, out: &mut std::vec::Vec<u8>) {");
+        this.out.add("        library::Value::write(&(self.library_object().number as i64), out);");
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn read(from: &mut Reader) -> Self {");
-        this.out.add("        ${name}::held(from.whole() as *mut c_void)");
+        this.out.add("    fn read(from: &mut library::Reader) -> Self {");
+        this.out.add("        ${name}::from_library(from.whole() as *mut c_void)");
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn write_option(value: Option<&Self>, out: &mut Vec<u8>) {");
-        this.out.add("        value.map_or(0, |value| value.object().number as i64).write(out);");
+        this.out.add("    fn write_option(value: std::option::Option<&Self>, out: &mut std::vec::Vec<u8>) {");
+        this.out.add("        library::Value::write(&value.map_or(0, |value| value.library_object().number as i64), out);");
         this.out.add("    }");
         this.out.add("");
-        this.out.add("    fn read_option(from: &mut Reader) -> Option<Self> {");
+        this.out.add("    fn read_option(from: &mut library::Reader) -> std::option::Option<Self> {");
         this.out.add("        let number = from.whole();");
-        this.out.add("        (number != 0).then(|| ${name}::held(number as *mut c_void))");
+        this.out.add("        (number != 0).then(|| ${name}::from_library(number as *mut c_void))");
         this.out.add("    }");
         this.out.add("}");
         this.out.add("");
@@ -490,7 +513,7 @@ class RustWriter {
             String other = pascalCase(klass.bases[k]);
             this.out.add("impl From<&${name}> for ${other} {");
             this.out.add("    fn from(value: &${name}) -> Self {");
-            this.out.add("        ${other}::of(value.object().clone())");
+            this.out.add("        ${other}::of_library(value.library_object().clone())");
             this.out.add("    }");
             this.out.add("}");
             this.out.add("");
@@ -525,11 +548,12 @@ class RustWriter {
         this.out.add("");
         this.out.add("pub use library::Error;");
         this.out.add("");
-        if (this.library.takesFunctions()) { this.out.add("use library::Given;"); }
+        List<String> used = [];
+        for (name in ["HashMap", "HashSet"]) {
+            if (this.std(name) == name) { used.add(name); }
+        }
         this.out.add("#[allow(unused_imports)]");
-        this.out.add("use library::{Kind, Object, Reader, Text, Value, call, write_maybe, write_slice, write_text};");
-        this.out.add("#[allow(unused_imports)]");
-        this.out.add("use std::{collections::{HashMap, HashSet}, ffi::c_void, ptr};");
+        this.out.add("use std::{${if (used.length == 0) "" else "collections::{${used.join(", ")}}, "}ffi::c_void, ptr};");
         this.out.add("");
         for (one in this.library.enums) { this.writeEnum(one); }
         for (record in this.library.records) {
@@ -538,7 +562,7 @@ class RustWriter {
         }
         if (this.library.classes.length > 0) {
             this.out.add("#[allow(dead_code)]");
-            this.out.add("fn is_one(object: &Object, types: &[i32]) -> bool {");
+            this.out.add("fn library_is_one(object: &library::Object, types: &[i32]) -> bool {");
             this.out.add("    types.contains(&unsafe { ${this.library.own["type"]}(object.number) })");
             this.out.add("}");
             this.out.add("");
@@ -571,7 +595,8 @@ export fun rustPackage(library: BoundLibrary, target: BindingTarget): BindingPac
     String processor = if (target.processor == "arm64") "aarch64" else "x86_64";
     String triple = processor + (if (target.system == "macos") "-apple-darwin" else if (target.system == "windows") "-pc-windows-gnu" else "-unknown-linux-gnu");
     made.add("${name}/Cargo.toml", ["[package]", "name = ${rustText(name)}", "version = ${rustText(target.version)}", "edition = \"2024\"", "rust-version = \"1.85\"",
-        "description = ${rustText(about)}", "links = ${rustText(name)}", "include = [\"src\", \"build.rs\", \"native\"]"]);
+        "description = ${rustText(about)}", "links = ${rustText(name)}", "include = [\"src\", \"build.rs\", \"native\"]", "",
+        "# The code in the comments is Froglet's.", "[lib]", "doctest = false"]);
     made.add("${name}/build.rs", ["//! Links the native library of the target, one folder for each: native/x86_64-unknown-linux-gnu/...", "",
         "fn main() {",
         "    let target = std::env::var(\"TARGET\").unwrap();",

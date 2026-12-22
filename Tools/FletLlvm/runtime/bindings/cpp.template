@@ -29,14 +29,14 @@ struct Error : std::runtime_error {
 
 /// A value in a place of its own, for a type that holds itself. A copy has a place of its own too.
 template <class T>
-class Box {
+class @BOX@ {
     std::unique_ptr<T> held;
 
 public:
-    Box(T value) : held(std::make_unique<T>(std::move(value))) {}
-    Box(const Box &other) : held(std::make_unique<T>(*other.held)) {}
-    Box(Box &&other) noexcept = default;
-    Box &operator=(Box other) noexcept {
+    @BOX@(T value) : held(std::make_unique<T>(std::move(value))) {}
+    @BOX@(const @BOX@ &other) : held(std::make_unique<T>(*other.held)) {}
+    @BOX@(@BOX@ &&other) noexcept = default;
+    @BOX@ &operator=(@BOX@ other) noexcept {
         held = std::move(other.held);
         return *this;
     }
@@ -44,8 +44,8 @@ public:
     T &operator*() { return *held; }
     const T *operator->() const { return held.get(); }
     T *operator->() { return held.get(); }
-    friend bool operator==(const Box &a, const Box &b) { return *a == *b; }
-    friend bool operator!=(const Box &a, const Box &b) { return !(a == b); }
+    friend bool operator==(const @BOX@ &a, const @BOX@ &b) { return *a == *b; }
+    friend bool operator!=(const @BOX@ &a, const @BOX@ &b) { return !(a == b); }
 };
 
 namespace detail {
@@ -223,9 +223,9 @@ struct Value<std::optional<T>> {
 };
 
 template <class T>
-struct Value<Box<T>> {
-    static void write(Writer &out, const Box<T> &value) { Value<T>::write(out, *value); }
-    static Box<T> read(Reader &from) { return Value<T>::read(from); }
+struct Value<@BOX@<T>> {
+    static void write(Writer &out, const @BOX@<T> &value) { Value<T>::write(out, *value); }
+    static @BOX@<T> read(Reader &from) { return Value<T>::read(from); }
 };
 
 template <class K, class V>
