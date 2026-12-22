@@ -1,7 +1,8 @@
 // What a writer of another language is given besides the description, and what it gives (Cli/Bindings/README.md): files as
 // texts, and where the library itself goes. It writes nothing: `frog build --lib --for` does (Cli/Bindings/Bindings.flet).
 import Cli.Bindings.Description.{BoundLibrary};
-import Host.Files.{readAllText, FileText};
+import Cli.Sha256.{sha256Hex};
+import Host.Files.{readAllBytes, readAllText, FileText};
 import Host.FileSystem.{combine};
 
 /// The machine the library was built for, and what the package made for it is called.
@@ -17,15 +18,24 @@ export class BindingTarget {
     var header: String;
     /// The folder of the templates, Tools/FletLlvm/runtime/bindings.
     var templates: String;
+    /// Where the library's files are.
+    var folder: String;
 
-    init(name: String, system: String, processor: String, version: String, templates: String) {
+    init(name: String, system: String, processor: String, version: String, templates: String, folder: String = "") {
         this.templates = templates;
+        this.folder = folder;
         this.system = system;
         this.processor = processor;
         this.version = version;
         this.header = name + ".h";
         this.sharedFile = if (system == "windows") name + ".dll" else if (system == "macos") "lib${name}.dylib" else "lib${name}.so";
         this.staticFile = if (system == "windows") name + "_static.lib" else "lib${name}.a";
+    }
+
+    /// What tells this build of the static library from the others, for a language that does not see that the file changed.
+    fun buildNumber(): String {
+        List<UInt8>? bytes = readAllBytes(combine(this.folder, this.staticFile));
+        return if (bytes == null) "" else sha256Hex(bytes as List<UInt8>);
     }
 
     /// The part of a language's files that is the same for every library, but for the words between two @: @NAME@, @ABI@, the
@@ -63,7 +73,8 @@ export class BindingFile {
 /// Everything one language gets.
 export class BindingPackage {
     var files: List<BindingFile> = [];
-    /// What to type to try it, one line each, `{}` for the language's folder.
+    /// What to type to try it, one line each, `{}` for the language's folder, as it is typed from here, and `{full}` for its
+    /// whole path.
     var tryIt: List<String> = [];
 
     fun add(path: String, lines: List<String>) {

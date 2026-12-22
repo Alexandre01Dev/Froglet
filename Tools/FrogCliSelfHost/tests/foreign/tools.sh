@@ -65,10 +65,17 @@ archive() { # <library.a> <object...>
     if [ -n "${without_apple:-}" ]; then zig ar rcs "$@"; else ar rcs "$@"; fi
 }
 
-go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its header, made by Go without the network
+go_here() { # <arguments>: go, without the network. Without Apple's tools zig links: it has libresolv's functions in libSystem, and no dsymutil.
+    local cc="${CC:-cc}" flags=-mod=mod
+    if [ -n "${without_apple:-}" ]; then
+        printf '#!/bin/bash\nexec %s "${@/#-lresolv/-lSystem}"\n' "${CC:-zig cc}" > "$dir/cc" && chmod +x "$dir/cc"
+        cc="$dir/cc" flags="$flags -ldflags=-w"
+    fi
+    CGO_ENABLED=1 CC="$cc" GOCACHE="$dir/../home/go" GOFLAGS="$flags" GOTELEMETRY=off GOPROXY=off go "$@"
+}
+
+go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its header, made by Go
     local ending=so
     [ "$(uname -s)" != Darwin ] || ending=dylib
-    if [ -n "${without_apple:-}" ]; then printf '#!/bin/sh\nexec zig cc "$@"\n' > "$dir/cc" && chmod +x "$dir/cc"; fi
-    CGO_ENABLED=1 CC="${CC:-$([ -x "$dir/cc" ] && echo "$dir/cc" || echo cc)}" GOCACHE="$dir/../home/go" GOFLAGS=-mod=mod GOTELEMETRY=off GOPROXY=off \
-        go build -buildmode=c-shared -o "lib$1.$ending" "$2"
+    go_here build -buildmode=c-shared -o "lib$1.$ending" "$2"
 }
