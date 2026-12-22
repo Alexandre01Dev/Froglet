@@ -16,9 +16,13 @@
 #   clang       --clang: no unit of fletobj's, no link of fletobj's, the same output
 #   arguments   arguments with accents and another script reach the program
 #   once        a loop that runs once: a remainder whose two sides are known only once the loop is gone
+#   far         an index so large that no instruction can hold it: no unit refused
 #   zeros       a program run a hundred times at once does what it does alone (the start-up code, the threads' data)
 #   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
 #               the good one beside them written
+#   linux       -target linux-x64: an ELF object of x86-64, which ld.lld, when it is beside clang (FROGLET_CC), links into
+#               a position-independent program without a relocation in its code. That programs run is FletobjProbes.sh's,
+#               on Linux
 #
 #   bash Tools/FrogCliSelfHost/tests/Fletobj.sh <native frog> [work folder]
 #
@@ -173,6 +177,16 @@ build once "$work/p/once.flet"
 prints once 3
 case_is once $? "$("$work/out/once.exe" 2>&1 | head -3)"
 
+cat > "$work/p/far.flet" <<'END'
+fun far(xs: List<Int>): Int {
+    try { return xs[9000000000]; } catch (e: Error) { return -1; }
+}
+print(far([1, 2, 3]))
+END
+build far "$work/p/far.flet"
+line far "fletobj wrote" | grep -q 'fletobj wrote \([0-9]*\) of \1 objects' && prints far -1
+case_is far $? "$(tail -3 "$work/far.log")"
+
 write_program "$work/p/p.flet" "x * x + 1"
 build changed "$work/p/p.flet"
 build scratch "$work/p/p.flet"
@@ -258,6 +272,18 @@ printf 'an object of no machine, longer than the header of one\0' > "$work/list.
 code=$?
 [ $code = 0 ] && grep -q '^unlinked not an object of x86-64 Windows' "$work/report.txt" && [ ! -e "$work/none.exe" ]
 case_is unlinked $? "exit $code: $(cut -c1-120 "$work/report.txt")"
+
+"$work/fletobj.exe" -target linux-x64 "$place/good.ll" "$place/good.elf" 2> "$work/linux.log"
+code=$?
+kind=$(od -An -tx1 -N20 "$work/good.elf" | tr -d ' \n')
+lld=$(dirname "${FROGLET_CC:-none/clang}")/ld.lld
+[ $code = 0 ] && [ "$kind" = 7f454c4602010100000000000000000001003e00 ]
+right=$?
+if [ $right = 0 ] && [ -x "$lld" ]; then
+    "$lld" -pie -z text -e 0 --unresolved-symbols=ignore-all "$place/good.elf" -o "$place/good.pie" > "$work/linux.log" 2>&1
+    right=$?
+fi
+case_is linux $right "exit $code, $kind: $(head -3 "$work/linux.log")"
 
 echo "Fletobj.sh: $passed of $total cases"
 [ "$passed" = "$total" ]

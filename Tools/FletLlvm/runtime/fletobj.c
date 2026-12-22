@@ -11,7 +11,7 @@
  *              again; what a loop does not change is done before it;
  *   choose     which nodes an instruction does together: an address, a load, a test and its branch;
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
- *   write      the code.
+ *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF) or for Linux (ELF).
  *
  *   fletobj -j <threads> -list <file> -report <file> [-link <file>]
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
@@ -25,10 +25,17 @@
  *       "ok <SHA-256>" or "failed", one line for each file named in the list.
  *   fletobj unit.ll object.o
  *       one unit, for trying it by hand; exit code 0, 3 when refused, 1 when failed.
+ *   -target <windows-x64 | linux-x64 | linux-arm64>, first
+ *       objects for that machine instead of this one.
  */
+#if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 #include <setjmp.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -120,7 +127,7 @@ enum {
     N_SYM, /* x: the symbol, k */
     N_FRAME, /* x: the place in the frame, k */
     /* Values that arrive. */
-    N_PARAM, /* x: its number */
+    N_PARAM, /* x: where it arrives (nextArg) */
     N_PHI, /* x, y: its arguments in PA; a: the variable */
     /* Gone after walk(). */
     N_LDV, /* x: the variable */
@@ -515,6 +522,7 @@ typedef struct {
     struct Rel {
         u32 at;
         i32 sym;
+        i64 add; /* ARM64: what to add to the symbol; elsewhere the bytes there say it */
         u16 type;
     } *r;
     int nr, cr;
@@ -542,6 +550,7 @@ static void rel(Sec *s, u32 at, int sym, int type) {
     GROW(s->r, s->nr, s->cr);
     s->r[s->nr].at = at;
     s->r[s->nr].sym = sym;
+    s->r[s->nr].add = 0;
     s->r[s->nr++].type = (u16)type;
 }
 
@@ -3149,6 +3158,59 @@ static void flatten(int list) {
         if (i < nB) lay[nLay++] = i;
         else flatten(i - nB);
 }
+/* ── The calling conventions ────────────────────────────────────────────────────────────────────────── */
+enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15, X0 = 16 };
+#define R(r) (1u << (r))
+static const u8 argWin[] = {RCX, RDX, R8, R9}, argSys[] = {RDI, RSI, RDX, RCX, R8, R9},
+                argArm[] = {RAX, RDX, RCX, RSI, RDI, R8, R9, R10}, /* x0 to x7: armOf */
+                orderWin[] = {RAX, RCX, RDX, R8, R9, R10, RBX, RSI, RDI, RBP, R14, R15, R12, R13},
+                orderSys[] = {RAX, RCX, RDX, RSI, RDI, R8, R9, R10, RBX, RBP, R14, R15, R12, R13},
+                orderXW[] = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+                orderXS[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+/* What a call may change and what it gives back, a bit a register; X5: the code writer's own, with R11. */
+static struct Abi {
+    bool sysv, elf; /* System V's convention (Linux), else Windows' x64 one; objects in ELF, else in COFF */
+    bool arm; /* ARM64's instructions and its convention, close to System V's */
+    const u8 *argG;
+    int nArgG;
+    u32 callerG, calleeG, callerX, calleeX;
+    int x5;
+    const u8 *orderG, *orderX;
+} abi = {false, false, false, argWin, 4, R(RAX) | R(RCX) | R(RDX) | R(R8) | R(R9) | R(R10),
+         R(RBX) | R(RSI) | R(RDI) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x1F, 0xFFC0, X0 + 5, orderWin, orderXW};
+static void systemV(bool elf) {
+    abi = (struct Abi){true, elf, false, argSys, 6, R(RAX) | R(RCX) | R(RDX) | R(RSI) | R(RDI) | R(R8) | R(R9) | R(R10),
+                       R(RBX) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x7FFF, 0, X0 + 15, orderSys, orderXS};
+}
+static void arm64(void) { /* the same registers by number, but for the doubles' and those of the arguments */
+    systemV(true);
+    abi.arm = true;
+    abi.argG = argArm;
+    abi.nArgG = 8;
+    abi.callerX = 0xFF;
+    abi.calleeX = 0x7F00;
+}
+#undef R
+#define CALLER_G abi.callerG
+#define CALLEE_G abi.calleeG
+#define CALLER_X abi.callerX
+#define CALLEE_X abi.calleeX
+#define X5 abi.x5
+/* Where the arguments go, one after the other: a register, or HOME + the word of the caller's frame, counted from the
+ * lowest one it leaves for them. */
+enum { HOME = 64 };
+struct Args {
+    int g, x, words;
+};
+static int nextArg(struct Args *a, bool real) {
+    if (!abi.sysv) { /* a word each, the first four in registers */
+        int k = a->words++;
+        return k >= 4 ? HOME + k : real ? X0 + k : argWin[k];
+    }
+    if (real && a->x < 8) return X0 + a->x++;
+    if (!real && a->g < abi.nArgG) return abi.argG[a->g++];
+    return HOME + a->words++;
+}
 TLS int nFront; /* the blocks written before the prologue, 0 when it comes first */
 /* Whether a block can be written before the prologue: it calls nothing and has nothing in the frame. */
 static bool frameless(int b) {
@@ -3243,6 +3305,11 @@ static void roomFor(int n) { /* cnt of a node made after it */
     ROOM(cnt, n + 1, cCnt);
     cnt[n] = 0;
 }
+static int cstHere(i64 k) {
+    int had = nN, c = cst(k);
+    if (c >= had) roomFor(c);
+    return c;
+}
 TLS struct Imm {
     i32 c, node, blk;
 } *imms;
@@ -3295,6 +3362,20 @@ static void choose1(int b, int n) {
     case N_ZERO:
     case N_ADDR: {
         if (i->op != N_ADDR) address1(n);
+        if (N[n].k != (i32)N[n].k) { /* further than an instruction can say: in a register, added first */
+            int r = inRegister(cstHere(N[n].k), b, n), sum = newN(N_ADDR, T_PTR);
+            N[sum].a = N[n].a;
+            N[sum].b = r;
+            N[sum].y = 1;
+            N[sum].fl |= LIVE;
+            insert(sum, b, n);
+            roomFor(sum);
+            inc(N[sum].a);
+            inc(r);
+            N[n].k = 0;
+            use(&N[n].a, sum);
+            choose1(b, sum);
+        }
         i = &N[n];
         if (i->op != N_ZERO && i->b >= 0 && N[i->b].op == N_SHL && N[i->b].t == T_I64 && isC(N[i->b].b) &&
             (i64)i->y << N[N[i->b].b].k <= 8) {
@@ -3335,11 +3416,11 @@ static void choose1(int b, int n) {
     case N_SET: {
         if ((i->cc == 12 || i->cc == 13) && isK(i->b, 1)) { /* below 1, from 1: of 0 */
             i->cc = i->cc == 12 ? 14 : 15;
-            use(&i->b, cst(0));
+            use(&i->b, cstHere(0));
             i = &N[n];
         } else if ((i->cc == 14 || i->cc == 15) && isK(i->b, -1)) {
             i->cc = i->cc == 14 ? 12 : 13;
-            use(&i->b, cst(0));
+            use(&i->b, cstHere(0));
             i = &N[n];
         }
         if (i->y == T_I64 && wideC(i->b)) {
@@ -3399,7 +3480,7 @@ static bool clobbers(int m, int l) {
 }
 /* Whether the load o can be done by the instruction `at`, later in its block, that uses it. */
 static bool sinks(int o, int at) {
-    if (o < 0 || N[o].op != N_LD || cnt[o] != 1 || N[o].blk != N[at].blk) return false;
+    if (abi.arm || o < 0 || N[o].op != N_LD || cnt[o] != 1 || N[o].blk != N[at].blk) return false;
     int steps = 0;
     for (int m = N[o].next; m != at; m = N[m].next) {
         if (m < 0 || ++steps > 60 || clobbers(m, o)) return false;
@@ -3637,15 +3718,7 @@ static void choose(void) {
 }
 
 /* ── Registers ──────────────────────────────────────────────────────────────────────────────────────────── */
-enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15, X0 = 16, X5 = X0 + 5 };
-/* R11 and XMM5 are the code writer's own: no value lives there. */
-static const u8 argReg[4] = {RCX, RDX, R8, R9};
-#define CALLER_G (1u << RAX | 1u << RCX | 1u << RDX | 1u << R8 | 1u << R9 | 1u << R10)
-#define CALLEE_G (1u << RBX | 1u << RSI | 1u << RDI | 1u << RBP | 1u << R12 | 1u << R13 | 1u << R14 | 1u << R15)
-#define CALLER_X 0x1Fu
-#define CALLEE_X 0xFFC0u
-static const u8 orderG[] = {RAX, RCX, RDX, R8, R9, R10, RBX, RSI, RDI, RBP, R14, R15, R12, R13},
-                orderX[] = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+/* R11 and X5 are the code writer's own: no value lives there. */
 
 /* The instructions, numbered in the order of the code. Instruction i reads at 2i and writes at 2i + 1; a block runs from
  * twice its first number to twice the next block's. Number 0 is the function's entry, where the parameters arrive. */
@@ -3683,7 +3756,9 @@ TLS struct Piece {
 TLS int nP, cP;
 
 static int webOf(int n) { return N[find(n)].seen; }
-static bool lateDef(int op) { return op == N_CALL || op == N_RES2 || op == N_DIV || op == N_REM || op == N_MULH; }
+static bool lateDef(int op) {
+    return op == N_CALL || op == N_RES2 || (!abi.arm && (op == N_DIV || op == N_REM || op == N_MULH));
+}
 static int defPos(int n) {
     Node *i = &N[n];
     if (i->op == N_PARAM) return 1;
@@ -3712,6 +3787,7 @@ static void uses1(int o, int fl) {
         default: die("a node done with another", 0);
         }
     }
+    if (abi.arm) fl &= ~LATE; /* the result has its own register in every instruction */
     GROW(raw, nRaw, cRaw);
     raw[nRaw].val = o;
     raw[nRaw].pos = 2 * atInst;
@@ -3787,10 +3863,11 @@ static void usesOf(int n) {
         break;
     case N_CALL:
         uses1(i->a, 0);
+        struct Args args = {0};
         for (int k = 0; k < i->k; k++) {
-            int o = A[i->b + k];
+            int o = A[i->b + k], to = nextArg(&args, N[o].t == T_DBL);
             uses1(o, 0);
-            if (k < 4) hint(o, 2 * atInst, N[o].t == T_DBL ? X0 + k : argReg[k], -1, 0);
+            if (to < HOME) hint(o, 2 * atInst, to, -1, 0);
         }
         if (i->t != T_VOID) hint(n, 2 * atInst + 2, i->t == T_DBL ? X0 : RAX, -1, 0);
         break;
@@ -3799,6 +3876,7 @@ static void usesOf(int n) {
     case N_MULH:
         uses1(i->a, 0);
         uses1(i->b, 0);
+        if (abi.arm) break;
         if (i->op != N_MULH || !isC(i->b)) hint(i->a, 2 * atInst, RAX, -1, 0);
         hint(n, 2 * atInst + 2, i->op == N_DIV ? RAX : RDX, -1, 0);
         break;
@@ -3903,7 +3981,7 @@ static void lives(void) {
                 continue;
             }
             if (N[n].op == N_PARAM) {
-                if (N[n].seen >= 0 && N[n].x < 4) hint(n, 1, N[n].t == T_DBL ? X0 + N[n].x : argReg[N[n].x], -1, 0);
+                if (N[n].seen >= 0 && N[n].x < HOME) hint(n, 1, N[n].x, -1, 0);
                 continue;
             }
             atInst = idxOf[n];
@@ -4040,7 +4118,7 @@ static void joinPhis(void) {
                         hint(v, bTo[atBlk] - 1, -1, n, bFrom[b]);
                         continue;
                     }
-                    if (N[W[y].node].op == N_PARAM && N[W[y].node].x >= 4) merge(y, x); /* its place is the caller's */
+                    if (N[W[y].node].op == N_PARAM && N[W[y].node].x >= HOME) merge(y, x); /* its place is the caller's */
                     else merge(x, y);
                 }
             }
@@ -4314,8 +4392,8 @@ static bool assign(int k) {
                 any = true;
             }
     }
-    const u8 *o = w->fp ? orderX : orderG;
-    int best = -1, m = w->fp ? (int)sizeof orderX : (int)sizeof orderG;
+    const u8 *o = w->fp ? abi.orderX : abi.orderG;
+    int best = -1, m = w->fp ? (int)sizeof orderXW : (int)sizeof orderWin;
     for (int j = 0; j < m; j++) {
         int r = o[j];
         if (!(free_ >> r & 1)) continue;
@@ -4473,15 +4551,17 @@ static void registers(void) {
         int c = n->op == N_CALL ? 0 : n->op == N_DIV || n->op == N_REM || n->op == N_MULH ? 1
                 : (n->op == N_SHL || n->op == N_SHR || n->op == N_SAR) && !isC(n->b)      ? 2
                                                                                           : -1;
-        if (c >= 0) fixd[i >> 5][c] |= 2ull << (2 * i & 63);
+        if (c == 0 || (c > 0 && !abi.arm)) fixd[i >> 5][c] |= 2ull << (2 * i & 63);
     }
     for (int w = 0; w < words; w++) {
         u64 c = fixd[w][0], d = c | fixd[w][1];
         if (!d && !fixd[w][2]) continue;
+        for (int r = 0; r < 16; r++) {
+            if (CALLER_G >> r & 1) occ[w][r] = c;
+            if (CALLER_X >> r & 1) occ[w][X0 + r] = c;
+        }
         occ[w][RAX] = occ[w][RDX] = d;
         occ[w][RCX] = c | fixd[w][2];
-        occ[w][R8] = occ[w][R9] = occ[w][R10] = c;
-        for (int x = 0; x < 5; x++) occ[w][X0 + x] = c;
     }
     ROOM(spanFrom, nL, cSpanF);
     ROOM(spanTo, nL, cSpanT);
@@ -4563,7 +4643,7 @@ static int placeUsed(int n, int pos) {
     if (p == NOWHERE) die("a value lost", 0);
     return p;
 }
-static bool isHome(int w) { return N[W[w].node].op == N_PARAM && N[W[w].node].x >= 4; }
+static bool isHome(int w) { return N[W[w].node].op == N_PARAM && N[W[w].node].x >= HOME; }
 static struct Use *defAt1(int w, int pos) { /* what is written into web w at a position */
     int lo = W[w].u0, hi = lo + W[w].nu, end = hi;
     while (lo < hi) {
@@ -4832,6 +4912,16 @@ static Mem at(int base, i64 d) {
 TLS bool flagsUsed; /* the instruction being written reads the flags an earlier one left */
 TLS int flagsOf; /* the node whose value the flags compare with 0, or -1 */
 static void begins(void);
+static void armConst(int d, int n);
+static void armCopy(int d, int s);
+static void armConstTo(Mem m, int n);
+static int armTest(int n, bool jump);
+static bool armWrite(int n);
+static void armEpilogue(void);
+static int armCall(int o);
+static void armCalls(int symbol, int target);
+static const u8 armOf[32];
+static void memory(bool load, int size, bool fp, int t, Mem m);
 static void movRI(int r, i64 v) {
     begins();
     if (!v && !flagsUsed) {
@@ -4852,16 +4942,28 @@ static void movRI(int r, i64 v) {
 }
 static void movRR(int d, int s) {
     if (d == s) return;
+    if (abi.arm) {
+        armCopy(d, s);
+        return;
+    }
     begins();
     if (d >= X0) rr(0x0F28, 4, d, s);
     else rr(0x89, 8, s, d);
 }
 static void loadR(int d, Mem m) {
+    if (abi.arm) {
+        memory(true, 8, d >= X0, armOf[d], m);
+        return;
+    }
     begins();
     if (d >= X0) rm(0xF2, 0x0F10, 4, d, m, 0);
     else rm(0, 0x8B, 8, d, m, 0);
 }
 static void storeR(Mem m, int s) {
+    if (abi.arm) {
+        memory(false, 8, s >= X0, armOf[s], m);
+        return;
+    }
     begins();
     if (s >= X0) rm(0xF2, 0x0F11, 4, s, m, 0);
     else rm(0, 0x89, 8, s, m, 0);
@@ -4888,9 +4990,13 @@ static Mem dblAt(i64 bits) {
     return inData(Db[nDb - 1].off);
 }
 TLS int frame, slotsAt, homesAt; /* the frame's size, its words, the caller's words for the parameters: from RSP */
-static Mem slotOf(int w) { return isHome(w) ? at(RSP, homesAt + 8 * N[W[w].node].x) : at(RSP, slotsAt + 8 * W[w].slot); }
+static Mem slotOf(int w) { return isHome(w) ? at(RSP, homesAt + 8 * (N[W[w].node].x - HOME)) : at(RSP, slotsAt + 8 * W[w].slot); }
 /* The constant n in register d. */
 static void constIn(int d, int n) {
+    if (abi.arm) {
+        armConst(d, n);
+        return;
+    }
     Node *i = &N[n];
     if (i->op == N_CONST) movRI(d, i->k);
     else if (i->op == N_DCONST) {
@@ -4904,6 +5010,10 @@ static void constIn(int d, int n) {
     else rm(0, 0x8D, 8, d, at(RSP, F[i->x].off + i->k), 0);
 }
 static void constTo(Mem m, int n) {
+    if (abi.arm) {
+        armConstTo(m, n);
+        return;
+    }
     begins();
     Node *i = &N[n];
     if (i->op == N_SYM || i->op == N_FRAME) {
@@ -5055,7 +5165,7 @@ static bool endsLike(int to, bool merge) { /* false: a jump elsewhere took its p
         for (int r = 0; r < code.nr - nr0 || r < t->nr - t->nr0; r++) { /* what they refer to */
             struct Rel *x = r < code.nr - nr0 ? &code.r[code.nr - 1 - r] : 0, *y = r < t->nr - t->nr0 ? &code.r[t->nr - 1 - r] : 0;
             u32 dx = x ? code.n - x->at : 0, dy = y ? t->end - y->at : 0;
-            if (x && y && dx == dy && x->sym == y->sym && x->type == y->type) continue;
+            if (x && y && dx == dy && x->sym == y->sym && x->type == y->type && x->add == y->add) continue;
             u32 at_ = !x ? dy : !y ? dx : dx < dy ? dx : dy;
             if (at_ - 4 < len) len = at_ - 4;
             break;
@@ -5204,6 +5314,7 @@ enum { CC_OEQ = 16, CC_UNE };
 /* Leaves the test n (a node of an i1) in the flags: the condition that says it holds. */
 static int test(int n) {
     Node *i = &N[n];
+    if (abi.arm) return armTest(n, true);
     if (!(i->fl & FOLD)) {
         Src a = src(n);
         if (a.k == 2) a = inReg(a, 4);
@@ -5333,9 +5444,11 @@ static void lateResult(int n, int r) {
 }
 static void callOut(int n) {
     Node *i = &N[n];
-    for (int k = 4; k < i->k; k++) {
-        int o = A[i->b + k], p = placeUsed(o, here2);
-        Mem m = at(RSP, 8 * k);
+    struct Args args = {0};
+    for (int k = 0; k < i->k; k++) {
+        int o = A[i->b + k], to = nextArg(&args, N[o].t == T_DBL), p = placeUsed(o, here2);
+        if (to < HOME) continue;
+        Mem m = at(RSP, 8 * (to - HOME));
         if (p <= -2) constTo(m, -2 - p);
         else if (p < FRAMED) storeR(m, p);
         else {
@@ -5343,21 +5456,24 @@ static void callOut(int n) {
             storeR(m, R11);
         }
     }
-    for (int k = 0; k < i->k && k < 4; k++) {
-        int o = A[i->b + k];
-        addMv(N[o].t == T_DBL ? X0 + k : argReg[k], placeUsed(o, here2));
+    args = (struct Args){0};
+    for (int k = 0; k < i->k; k++) {
+        int o = A[i->b + k], to = nextArg(&args, N[o].t == T_DBL);
+        if (to < HOME) addMv(to, placeUsed(o, here2));
     }
     int far_ = -1;
     if (i->x < 0) {
         far_ = placeUsed(i->a, here2);
-        if (far_ < 0 || far_ >= FRAMED || CALLER_G >> far_ & 1) {
+        if (abi.arm) far_ = armCall(i->a);
+        else if (far_ < 0 || far_ >= FRAMED || CALLER_G >> far_ & 1) {
             addMv(RAX, far_);
             far_ = RAX;
         }
     }
     moves();
     begins();
-    if (i->x >= 0) {
+    if (abi.arm) armCalls(i->x, far_);
+    else if (i->x >= 0) {
         b1(0xE8);
         rel(&code, code.n, i->x, 4);
         b4(0);
@@ -5380,6 +5496,10 @@ TLS u8 saved[24];
 TLS int nSaved, savedG, savedAt; /* saved: those pushed, then, from savedG, those kept in the frame at savedAt */
 TLS bool inFront; /* the code being written comes before the prologue */
 static void epilogue(void) {
+    if (abi.arm) {
+        armEpilogue();
+        return;
+    }
     if (inFront) {
         b1(0xC3);
         return;
@@ -5455,6 +5575,7 @@ static void branch(int b, int next) {
 }
 static void write1(int n, int next) {
     Node *i = &N[n];
+    if (abi.arm && armWrite(n)) return;
     begins();
     int op = i->op, d, w = i->t == T_I32 || i->t == T_I1 || i->t == T_I8 || i->t == T_I16 ? 4 : 8;
     switch (op) {
@@ -5514,6 +5635,11 @@ static void write1(int n, int next) {
     case N_OMUL: {
         d = dest(n);
         Src a = src(i->a), b = src(i->b);
+        if (a.k == 2 && b.k != 2) {
+            Src s = a;
+            a = b;
+            b = s;
+        }
         if (b.k == 2) {
             i64 v = w == 4 ? (i32)b.v : b.v;
             if (op == N_MUL && a.k == 0 && (v == 3 || v == 5 || v == 9)) {
@@ -5837,6 +5963,525 @@ static void write1(int n, int next) {
     die("an instruction it cannot write", 0);
 }
 
+/* ── ARM64 ──────────────────────────────────────────────────────────────────────────────────────────────── */
+/* The registers keep, until here, the numbers they have for x86-64, with the same roles: 4 the stack's, 11 (R11) and 31
+ * (X5) the code writer's own, 0 and 2 what a call gives back. armOf: the machine's register of each. x9 to x13 and x17
+ * hold what one instruction of the program needs for itself, x15 where a call goes; x18 is the system's. */
+static const u8 armOf[32] = {0, 2, 1, 19, 31, 20, 3, 4, 5, 6, 7, 16, 21, 22, 23, 24, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 31};
+enum { FAR_AT = 9, IN1, IN2, IN3, TARGET = 15, ADDRESS = 17, LINK = 30, ZR = 31, STACK_AT = 31 };
+enum { R_ABS64 = 257, R_PAGE = 275, R_LOW = 277, R_CALL = 283, R_LOW8 = 286 }; /* ELF's numbers for the relocations */
+static void a64(u32 v) {
+    begins();
+    put(&code, &v, 4);
+}
+static void a64To(int type, int sym, i64 add, u32 v) { /* an instruction that names a symbol */
+    begins();
+    rel(&code, code.n, sym, type);
+    code.r[code.nr - 1].add = add;
+    put(&code, &v, 4);
+}
+#define SF(w) ((w) == 8 ? 1u << 31 : 0)
+static void a3(u32 op, int w, int d, int n, int m) { a64(op | SF(w) | (u32)m << 16 | (u32)n << 5 | (u32)d); }
+static void copyG(int d, int s) {
+    if (d != s) a3(0x2A000000, 8, d, ZR, s);
+}
+/* The fields of a logical instruction for the number v: ones in a row, turned, in a word repeated; false when it is not. */
+static bool logical(u64 v, int w, u32 *fields) {
+    if (w != 8) v = (u32)v | v << 32;
+    if (!v || !~v) return false;
+    int size = 64;
+    while (size > 2) {
+        int half = size / 2;
+        u64 m = (1ull << half) - 1;
+        if ((v & m) != (v >> half & m)) break;
+        size = half;
+    }
+    u64 all = ~0ull >> (64 - size), x = v & all, y = ~v & all;
+#define ROW(x) !(((x) | ((x)-1)) + 1 & (x))
+    int from, ones;
+    if (ROW(x)) {
+        from = __builtin_ctzll(x);
+        ones = __builtin_popcountll(x);
+    } else if (ROW(y)) {
+        from = __builtin_ctzll(y) + __builtin_popcountll(y);
+        ones = size - __builtin_popcountll(y);
+    } else return false;
+    *fields = (u32)(size == 64) << 22 | (u32)((size - from) & (size - 1)) << 16 |
+              (((u32) ~(size - 1) << 1 & 0x3f) | (u32)(ones - 1)) << 10;
+    return true;
+}
+static void numberTo(int d, i64 v) {
+    if (!v || v == -1) {
+        a3(v ? 0x2A200000 : 0x2A000000, 8, d, ZR, ZR); /* orn, orr */
+        return;
+    }
+    int zeros = 0, ones = 0;
+    u32 f;
+    for (int k = 0; k < 64; k += 16) {
+        zeros += (v >> k & 0xffff) == 0;
+        ones += (v >> k & 0xffff) == 0xffff;
+    }
+    if (zeros < 3 && ones < 3 && logical((u64)v, 8, &f)) {
+        a64(0xB2000000 | f | ZR << 5 | (u32)d);
+        return;
+    }
+    bool not = ones > zeros, first = true;
+    for (int k = 0; k < 4; k++) {
+        u32 x = (u32)(v >> 16 * k & 0xffff);
+        if (x == (not ? 0xffffu : 0)) continue;
+        if (first) a64((not ? 0x92800000 : 0xD2800000) | (u32)k << 21 | (not ? x ^ 0xffff : x) << 5 | (u32)d);
+        else a64(0xF2800000 | (u32)k << 21 | x << 5 | (u32)d);
+        first = false;
+    }
+}
+/* d = n + m << lg; n can be the stack's register. */
+static void addShift(int d, int n, int m, int lg) {
+    a64((n == STACK_AT || d == STACK_AT ? 0x8B206000 : 0x8B000000) | (u32)m << 16 | (u32)lg << 10 | (u32)n << 5 | (u32)d);
+}
+/* Whether v is the number of an add or a subtract, or its opposite is: its fields, with the subtraction's bit. */
+static bool addend(i64 v, u32 *f) {
+    u64 u = v < 0 ? 0 - (u64)v : (u64)v;
+    if (u < 4096) *f = (u32)u << 10;
+    else if (!(u & 4095) && u >> 12 < 4096) *f = 1u << 22 | (u32)(u >> 12) << 10;
+    else return false;
+    if (v < 0) *f |= 1u << 30;
+    return true;
+}
+static void addNumber(int d, int n, i64 v) { /* register 31: the stack's */
+    u32 f, g;
+    if (!v && d == n) return;
+    if (addend(v, &f)) a64(0x91000000 | f | (u32)n << 5 | (u32)d);
+    else if (v > -(1 << 24) && v < 1 << 24) {
+        i64 low = v < 0 ? -(-v & 4095) : v & 4095;
+        addend(v - low, &f);
+        addend(low, &g);
+        a64(0x91000000 | f | (u32)n << 5 | (u32)d);
+        a64(0x91000000 | g | (u32)d << 5 | (u32)d);
+    } else {
+        numberTo(FAR_AT, v);
+        addShift(d, n, FAR_AT, 0);
+    }
+}
+static int lgOf(int scale) { return scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0; }
+/* The address m in register d. */
+static void addressTo(int d, Mem m) {
+    if (m.sym != NOSYM) {
+        a64To(R_PAGE, m.sym, m.disp, 0x90000000 | (u32)d);
+        a64To(R_LOW, m.sym, m.disp, 0x91000000 | (u32)d << 5 | (u32)d);
+        return;
+    }
+    int n = m.base < 0 ? ZR : armOf[m.base];
+    if (m.idx >= 0) {
+        if (m.base < 0) a3(0x0B000000 | (u32)lgOf(m.scale) << 10, 8, d, ZR, armOf[m.idx]);
+        else addShift(d, n, armOf[m.idx], lgOf(m.scale));
+        n = d;
+    } else if (m.base < 0) die("an address without a register", 0);
+    if (!m.disp && n != d) {
+        if (n == STACK_AT) a64(0x91000000 | STACK_AT << 5 | (u32)d);
+        else copyG(d, n);
+    } else addNumber(d, n, m.disp);
+}
+/* A load or a store of `size` bytes, register t (a double's when fp). */
+static void memory(bool load, int size, bool fp, int t, Mem m) {
+    int lg = lgOf(size), n;
+    u32 op = (u32)lg << 30 | (u32)fp << 26 | (u32)load << 22 | (u32)t;
+    if (m.sym != NOSYM && m.sym == -RDATA && size == 8) { /* a double of dblAt */
+        a64To(R_PAGE, m.sym, m.disp, 0x90000000 | ADDRESS);
+        a64To(R_LOW8, m.sym, m.disp, 0x39000000 | op | ADDRESS << 5);
+        return;
+    }
+    if (m.sym != NOSYM || m.base < 0 || (m.idx >= 0 && (m.disp || (m.scale != 1 && m.scale != size)))) {
+        Mem part = m;
+        if (m.sym == NOSYM) part.disp = 0;
+        else m.disp = 0;
+        addressTo(ADDRESS, part);
+        n = ADDRESS;
+        m.idx = -1;
+    } else n = armOf[m.base];
+    i64 k = m.disp;
+    if (m.idx >= 0) a64(0x38206800 | op | (u32)armOf[m.idx] << 16 | (u32)(m.scale > 1) << 12 | (u32)n << 5);
+    else if (k >= 0 && !(k & (size - 1)) && k >> lg < 4096) a64(0x39000000 | op | (u32)(k >> lg) << 10 | (u32)n << 5);
+    else if (k >= -256 && k < 256) a64(0x38000000 | op | ((u32)k & 511) << 12 | (u32)n << 5);
+    else {
+        numberTo(FAR_AT, k);
+        a64(0x38206800 | op | FAR_AT << 16 | (u32)n << 5);
+    }
+}
+static void armConst(int r, int n) { /* the constant n in the register of number r */
+    Node *i = &N[n];
+    int d = armOf[r];
+    if (r < X0) {
+        if (i->op == N_CONST || i->op == N_DCONST) numberTo(d, i->k);
+        else if (i->op == N_FRAME) addressTo(d, at(RSP, F[i->x].off + i->k));
+        else {
+            Mem m = {-1, -1, 1, i->x, i->k};
+            addressTo(d, m);
+        }
+        return;
+    }
+    if (i->op != N_DCONST) die("a constant of another kind", 0);
+    u64 v = (u64)i->k;
+    u32 e = (u32)(v >> 54 & 511);
+    if (!v) a64(0x2F00E400 | (u32)d);
+    else if (!(v << 16) && (e == 255 || e == 256)) a64(0x1E601000 | ((u32)(v >> 63) << 7 | (e == 255) << 6 | (u32)(v >> 48 & 63)) << 13 | (u32)d);
+    else memory(true, 8, true, d, dblAt(i->k));
+}
+static void armCopy(int d, int s) { /* by their numbers */
+    u32 to = armOf[d], from = armOf[s];
+    if (d < X0 && s < X0) copyG((int)to, (int)from);
+    else a64((d >= X0 && s >= X0 ? 0x1E604000 : d >= X0 ? 0x9E670000 : 0x9E660000) | from << 5 | to);
+}
+static void armConstTo(Mem m, int n) {
+    Node *i = &N[n];
+    int r = ZR;
+    if (i->op == N_FRAME) addressTo(r = IN3, at(RSP, F[i->x].off + i->k));
+    else if (i->op == N_SYM) {
+        Mem a = {-1, -1, 1, i->x, i->k};
+        addressTo(r = IN3, a);
+    } else if (i->k) numberTo(r = IN3, i->k);
+    memory(false, 8, false, r, m);
+}
+/* The register that holds the operand o, the machine's: t when it must be brought there; a 0 is ZR. */
+static int inG(int o, int t) {
+    if (constant(o)) {
+        Node *i = &N[o];
+        if (i->op == N_CONST || i->op == N_DCONST) {
+            if (!i->k) return ZR;
+            numberTo(t, i->k);
+        } else if (i->op == N_FRAME) addressTo(t, at(RSP, F[i->x].off + i->k));
+        else {
+            Mem m = {-1, -1, 1, i->x, i->k};
+            addressTo(t, m);
+        }
+        return t;
+    }
+    int p = placeUsed(o, here2);
+    if (p >= FRAMED) {
+        memory(true, 8, false, t, slotOf(p - FRAMED));
+        return t;
+    }
+    if (p >= X0) die("a double among integers", 0);
+    return armOf[p];
+}
+static int inX(int o, int number) { /* the same for a double; `number`: of a register for it, the writer's own number */
+    int p = constant(o) ? NOWHERE : placeUsed(o, here2);
+    if (p >= X0 && p < FRAMED) return armOf[p];
+    if (p >= 0 && p < X0) die("an integer among doubles", 0);
+    if (p >= FRAMED) memory(true, 8, true, number, slotOf(p - FRAMED));
+    else {
+        Node *i = &N[o];
+        if (i->op != N_DCONST) die("a constant of another kind", 0);
+        if (!i->k) a64(0x2F00E400 | (u32)number);
+        else memory(true, 8, true, number, dblAt(i->k));
+    }
+    return number;
+}
+/* The machine's condition for each of x86-64's, by which the tests are named until here (8: below, of doubles). */
+static const u8 armCc[16] = {6, 7, 3, 2, 0, 1, 9, 8, 4, 5, 6, 7, 11, 10, 13, 12};
+enum { ZERO_IS = 64 }; /* a jump that tests a register itself: + 4 * the register + 2 for its 8 bytes + 1 when not 0 */
+static int narrow(int o, int w, bool sign, int t) { /* the operand of a comparison of w bytes, in 4 or 8 */
+    int r = inG(o, t);
+    if (w >= 4 || r == ZR || N[o].t == T_I1 || (!sign && N[o].op == N_LD)) return r;
+    a64((sign ? 0x13001C00 : 0x53001C00) | (u32)r << 5 | (u32)t);
+    return t;
+}
+static void compareNumber(int w, int n, i64 v) {
+    u32 f;
+    if (n == ZR) numberTo(n = IN1, 0);
+    if (addend(v, &f)) a64((0x71000000 ^ (f & 1u << 30)) | (f & ~(1u << 30)) | SF(w) | (u32)n << 5 | ZR);
+    else {
+        numberTo(IN2, v);
+        a3(0x6B000000, w, ZR, n, IN2);
+    }
+}
+static int armTest(int n, bool jump) {
+    Node *i = &N[n];
+    if (!(i->fl & FOLD)) {
+        int r = inG(n, IN1);
+        if (jump) return ZERO_IS + 4 * r + 1;
+        a3(0x6A000000, 4, ZR, r, r);
+        return 5;
+    }
+    if (i->op == N_OFLAG) return N[i->a].op == N_OMUL ? 5 : 0;
+    if (i->op == N_FSET) {
+        int a = inX(i->a, 16);
+        if (N[i->b].op == N_DCONST && !N[i->b].k) a64(0x1E602008 | (u32)a << 5);
+        else {
+            int b = inX(i->b, 17);
+            a64(0x1E602000 | (u32)b << 16 | (u32)a << 5);
+        }
+        switch (i->cc) {
+        case F_UNO: return 10;
+        case F_OEQ: return 4;
+        case F_UNE: return 5;
+        case F_OGT: return 15;
+        case F_OGE: return 13;
+        case F_ONE: /* below, or above */
+            a64(0x1A9F57E0 | IN3);
+            a3(0x1A80D400, 4, IN3, IN3, ZR);
+            if (jump) return ZERO_IS + 4 * IN3 + 1;
+            a3(0x6A000000, 4, ZR, IN3, IN3);
+            return 5;
+        case F_OLT: return 8;
+        case F_OLE: return 6;
+        }
+        die("a comparison", 0);
+    }
+    int w = sizeOf(i->y), a = i->a, b = i->b;
+    if (N[a].fl & FOLD && N[a].op == N_AND) {
+        Node *g = &N[a];
+        w = sizeOf(g->t);
+        int x = inG(g->a, IN1);
+        u32 f;
+        if (isC(g->b)) {
+            u64 k = (u64)N[g->b].k;
+            if (w < 8) k &= (1ull << 8 * w) - 1;
+            if (k && logical(k, w, &f)) {
+                a64(0x72000000 | SF(w) | f | (u32)x << 5 | ZR);
+                return i->cc;
+            }
+            numberTo(IN2, (i64)k);
+            a3(0x6A000000, w, ZR, x, IN2);
+            return i->cc;
+        }
+        int y = inG(g->b, IN2);
+        if (w < 4) {
+            a3(0x0A000000, 4, IN2, x, y);
+            a64(0x72001C00 | IN2 << 5 | ZR);
+        } else a3(0x6A000000, w, ZR, x, y);
+        return i->cc;
+    }
+    bool sign = i->cc >= 12;
+    int x = narrow(a, w, sign, IN1);
+    if (isC(b)) {
+        i64 v = N[b].k;
+        v = w == 8 ? v : w == 4 ? (i32)v : sign ? (int8_t)v : (u8)v;
+        if (jump && !v && (i->cc == 4 || i->cc == 5)) return ZERO_IS + 4 * x + 2 * (w == 8) + (i->cc == 5);
+        compareNumber(w, x, v);
+    } else a3(0x6B000000, w, ZR, x, narrow(b, w, sign, IN2));
+    return i->cc;
+}
+static int armCall(int o) { /* where a call goes, out of the way of its arguments */
+    copyG(TARGET, inG(o, TARGET));
+    return TARGET;
+}
+static void armCalls(int symbol, int target) {
+    if (symbol >= 0) a64To(R_CALL, symbol, 0, 0x94000000);
+    else a64(0xD63F0000 | (u32)target << 5);
+}
+static void shiftBy(int op, int w, int d, int n, int s) {
+    u32 bits = w == 8 ? 64 : 32, k = (u32)s;
+    u32 o = (op == N_SAR ? 0x13000000 : 0x53000000) | SF(w) | (u32)(w == 8) << 22;
+    if (!s) copyG(d, n);
+    else if (op == N_SHL) a64(o | (bits - k) << 16 | (bits - 1 - k) << 10 | (u32)n << 5 | (u32)d);
+    else a64(o | k << 16 | (bits - 1) << 10 | (u32)n << 5 | (u32)d);
+}
+/* Writes instruction n; false when it is one of those that write1 writes for every machine. */
+static bool armWrite(int n) {
+    Node *i = &N[n];
+    int op = i->op, w = i->t == T_I32 || i->t == T_I1 || i->t == T_I8 || i->t == T_I16 ? 4 : 8;
+    u32 f;
+    if (op == N_CALL || op == N_JMP || op == N_BR || op == N_RET) return false;
+    if (op == N_ST) {
+        Mem m = memOf(i);
+        int c = i->c, s = sizeOf(i->t);
+        if (N[c].op == N_CONST || N[c].op == N_DCONST) {
+            i64 v = N[c].k;
+            if (s < 8) v &= (1ll << 8 * s) - 1;
+            if (v) numberTo(IN1, v);
+            memory(false, s, false, v ? IN1 : ZR, m);
+        } else {
+            int p = constant(c) ? NOWHERE : placeUsed(c, here2);
+            if (p >= X0 && p < FRAMED) memory(false, 8, true, armOf[p], m);
+            else memory(false, s, false, inG(c, IN1), m);
+        }
+        return true;
+    }
+    if (op == N_ZERO) {
+        Mem m = memOf(i);
+        i64 k = i->x;
+        if (m.sym != NOSYM || m.disp < -512 || m.disp + k > 504 || m.disp & 7) {
+            addressTo(IN1, m);
+            for (i64 j = 0; j < k; j += j + 16 <= k ? 16 : 8) {
+                if (j > 480) die("a large place to clear", 0);
+                a64((j + 16 <= k ? 0xA9000000 | ZR << 10 | (u32)(j / 8) << 15 : 0xF9000000 | (u32)(j / 8) << 10) | IN1 << 5 | ZR);
+            }
+            return true;
+        }
+        for (; k >= 16; k -= 16, m.disp += 16)
+            a64(0xA9000000 | ((u32)(m.disp / 8) & 127) << 15 | ZR << 10 | (u32)armOf[m.base] << 5 | ZR);
+        if (k) memory(false, 8, false, ZR, m);
+        return true;
+    }
+    int d = dest(n), D = armOf[d];
+    switch (op) {
+    case N_ADD:
+    case N_SUB:
+    case N_AND:
+    case N_OR:
+    case N_XOR: {
+        int a = i->a, b = i->b;
+        if (op != N_SUB && isC(a) && !isC(b)) {
+            a = i->b;
+            b = i->a;
+        }
+        int x = inG(a, IN1);
+        if (isC(b) && x != ZR) {
+            i64 v = w == 4 ? (i32)N[b].k : N[b].k;
+            if (op == N_ADD || (op == N_SUB && v != INT64_MIN)) {
+                addNumber(D, x, op == N_SUB ? -v : v);
+                break;
+            }
+            if (op != N_SUB && logical((u64)v, w, &f)) {
+                a64((op == N_AND ? 0x12000000 : op == N_OR ? 0x32000000 : 0x52000000) | SF(w) | f | (u32)x << 5 | (u32)D);
+                break;
+            }
+        }
+        a3(op == N_ADD ? 0x0B000000 : op == N_SUB ? 0x4B000000 : op == N_AND ? 0x0A000000 : op == N_OR ? 0x2A000000 : 0x4A000000,
+           w, D, x, inG(b, IN2));
+        break;
+    }
+    case N_OADD:
+    case N_OSUB: {
+        int a = i->a, b = i->b;
+        if (op == N_OADD && isC(a) && !isC(b)) {
+            a = i->b;
+            b = i->a;
+        }
+        int x = inG(a, IN1);
+        if (isC(b) && N[b].k && x != ZR && addend(N[b].k, &f)) {
+            bool minus = (f >> 30 & 1) != (op == N_OSUB);
+            a64((minus ? 0xF1000000 : 0xB1000000) | (f & ~(1u << 30)) | (u32)x << 5 | (u32)D);
+        } else a3(op == N_OADD ? 0x2B000000 : 0x6B000000, 8, D, x, inG(b, IN2));
+        break;
+    }
+    case N_MUL: {
+        int x = inG(i->a, IN1);
+        u64 v = isC(i->b) ? (u64)N[i->b].k : 0;
+        if (v > 2 && !((v - 1) & (v - 2)) && x != ZR) a3(0x0B000000 | (u32)__builtin_ctzll(v - 1) << 10, w, D, x, x);
+        else a3(0x1B000000 | ZR << 10, w, D, x, inG(i->b, IN2));
+        break;
+    }
+    case N_OMUL: {
+        int x = inG(i->a, IN1), y = inG(i->b, IN2);
+        a3(0x9B407C00, 8, IN3, x, y);
+        a3(0x1B000000 | ZR << 10, 8, D, x, y);
+        a64(0xEB000000 | 2u << 22 | (u32)D << 16 | 63 << 10 | IN3 << 5 | ZR); /* the high half is the low one's sign */
+        break;
+    }
+    case N_OFLAG: a64(0x1A9F07E0 | (u32)(armCc[N[i->a].op == N_OMUL ? 5 : 0] ^ 1) << 12 | (u32)D); break;
+    case N_SHL:
+    case N_SHR:
+    case N_SAR: {
+        int x = inG(i->a, IN1);
+        if (isC(i->b)) {
+            shiftBy(op, w, D, x, (int)N[i->b].k & (w == 8 ? 63 : 31));
+            break;
+        }
+        a3(op == N_SHL ? 0x1AC02000 : op == N_SHR ? 0x1AC02400 : 0x1AC02800, w, D, x, inG(i->b, IN2));
+        break;
+    }
+    case N_MULH: {
+        int x = inG(i->a, IN1);
+        a3(0x9B407C00, 8, D, x, inG(i->b, IN2));
+        break;
+    }
+    case N_DIV:
+    case N_REM: {
+        if (w != 8) die("a division of 32 bits", 0);
+        int x = inG(i->a, IN1), y = inG(i->b, IN2);
+        a3(0x1AC00C00, 8, op == N_DIV ? D : IN3, x, y);
+        if (op == N_REM) a3(0x1B008000 | (u32)x << 10, 8, D, IN3, y);
+        break;
+    }
+    case N_IMM: armConst(d, i->a); break;
+    case N_ADDR: addressTo(D, memOf(i)); break;
+    case N_ZX: {
+        int x = inG(i->a, IN1);
+        if (i->y == T_I32) a3(0x2A000000, 4, D, ZR, x);
+        else a64((i->y <= T_I8 ? 0x53001C00 : 0x53003C00) | (u32)x << 5 | (u32)D);
+        break;
+    }
+    case N_SX: a64(0x93407C00 | (u32)inG(i->a, IN1) << 5 | (u32)D); break;
+    case N_SET:
+    case N_FSET: {
+        i->fl |= FOLD;
+        int cc = armTest(n, false);
+        N[n].fl &= (u8)~FOLD;
+        a64(0x1A9F07E0 | (u32)(armCc[cc] ^ 1) << 12 | (u32)D);
+        break;
+    }
+    case N_NOT: a64(0x52000000 | (u32)inG(i->a, IN1) << 5 | (u32)D); break;
+    case N_SEL: {
+        /* What comes before the test must not be in its registers, nor change the flags: numbers and loads do not. */
+        int cc = armTest(i->a, false);
+        if (i->t == T_DBL) {
+            int x = inX(i->b, 16), y = inX(i->c, 17);
+            a64(0x1E600C00 | (u32)y << 16 | (u32)armCc[cc] << 12 | (u32)x << 5 | (u32)D);
+        } else {
+            int x = inG(i->b, IN1), y = inG(i->c, IN2);
+            a3(0x1A800000 | (u32)armCc[cc] << 12, w, D, x, y);
+        }
+        break;
+    }
+    case N_I2D: a64(0x9E620000 | (u32)inG(i->a, IN1) << 5 | (u32)D); break;
+    case N_BITSD: a64(0x9E670000 | (u32)inG(i->a, IN1) << 5 | (u32)D); break;
+    case N_BITSI: a64(0x9E660000 | (u32)inX(i->a, 16) << 5 | (u32)D); break;
+    case N_FADD:
+    case N_FSUB:
+    case N_FMUL:
+    case N_FDIV: {
+        int x = inX(i->a, 16), y = inX(i->b, 17);
+        a64((op == N_FADD ? 0x1E602800 : op == N_FSUB ? 0x1E603800 : op == N_FMUL ? 0x1E600800 : 0x1E601800) | (u32)y << 16 |
+            (u32)x << 5 | (u32)D);
+        break;
+    }
+    case N_FNEG: a64((i->cc == 1 ? 0x1E61C000 : i->cc ? 0x1E60C000 : 0x1E614000) | (u32)inX(i->a, 16) << 5 | (u32)D); break;
+    case N_LD: memory(true, sizeOf(i->t), d >= X0, D, memOf(i)); break;
+    default: die("an instruction it cannot write", 0);
+    }
+    result(n, d);
+    return true;
+}
+/* Keeps the registers the function must give back, or gives them back. */
+TLS bool keepsLink;
+static void armSaved(bool load) {
+    int r[24], n = 0, k = 0;
+    i64 to = savedAt;
+    for (int j = 0; j < savedG; j++) r[n++] = armOf[saved[j]];
+    if (keepsLink) r[n++] = LINK;
+    int doubles = n;
+    for (int j = savedG; j < nSaved; j++) r[n++] = armOf[saved[j]];
+    while (k < n) {
+        bool fp = k >= doubles, two = k + 1 < (fp ? n : doubles) && to <= 504;
+        if (two) a64((fp ? 0x6D000000 : 0xA9000000) | (u32)load << 22 | (u32)(to / 8) << 15 | (u32)r[k + 1] << 10 | STACK_AT << 5 | (u32)r[k]);
+        else memory(load, 8, fp, r[k], at(RSP, to));
+        k += two ? 2 : 1;
+        to += two ? 16 : 8;
+    }
+}
+static void armPrologue(void) {
+    addNumber(STACK_AT, STACK_AT, -(i64)frame);
+    armSaved(false);
+}
+static void armEpilogue(void) {
+    if (!inFront) {
+        armSaved(true);
+        addNumber(STACK_AT, STACK_AT, frame);
+    }
+    a64(0xD65F03C0);
+}
+static void armJump(i32 cc, i64 d) { /* to d bytes from here, in .text */
+    u32 v = cc < 0 ? 0x14000000 | ((u32)(d >> 2) & 0x3ffffff)
+            : cc >= ZERO_IS ? 0x34000000 | (u32)(cc >> 1 & 1) << 31 | (u32)(cc & 1) << 24 | (u32)(cc - ZERO_IS) >> 2
+                            : 0x54000000 | armCc[cc];
+    if (cc >= 0) {
+        if (d < -(1 << 20) || d >= 1 << 20) die("a jump too long", 0);
+        v |= ((u32)(d >> 2) & 0x7ffff) << 5;
+    }
+    put(&sec[TEXT], &v, 4);
+}
+
 /* ── One function ───────────────────────────────────────────────────────────────────────────────────────── */
 #define T (&sec[TEXT])
 TLS bool *skipped; /* blocks that only jump, not written */
@@ -5859,6 +6504,7 @@ static void aliases(void) {
     }
 }
 static void pad(Sec *s, int n) {
+    for (; abi.arm && n > 0; n -= 4) put4(s, 0xD503201F);
     static const u8 nop[9][9] = {{0x90},
                                  {0x66, 0x90},
                                  {0x0F, 0x1F, 0x00},
@@ -5905,17 +6551,17 @@ static void assemble(void) {
         else if (k && b->cc == -1 && b->at == i->at && b->dead != 1 && !before2[k]) i->dead = 2;
         else i->dead = next;
     }
-    for (bool again = true; again;) {
+    for (bool again = true; again;) { /* on ARM64 every jump has 4 bytes */
         again = false;
         int add = 0;
         for (int k = 0; k < nIt; k++) {
             before2[k] = add;
             struct Item *i = &It[k];
             if (i->cc == -2) add += (int)(-(i64)(i->at + (u32)add) & 15);
-            else if (!i->dead) add += !i->big ? 2 : i->cc < 0 ? 5 : 6;
+            else if (!i->dead) add += abi.arm ? 4 : !i->big ? 2 : i->cc < 0 ? 5 : 6;
         }
         before2[nIt] = add;
-        for (int k = 0; k < nIt; k++) {
+        for (int k = 0; k < nIt && !abi.arm; k++) {
             struct Item *i = &It[k];
             if (i->big || i->dead || i->cc == -2) continue;
             i64 d = (i64)La[i->to].at + before2[La[i->to].items] - ((i64)i->at + before2[k] + 2);
@@ -5927,8 +6573,10 @@ static void assemble(void) {
     room(T, code.n + (u32)before2[nIt]);
     for (int k = 0; k <= nIt; k++) {
         u32 to = k < nIt ? It[k].at : code.n;
-        for (; r < code.nr && code.r[r].at < to; r++)
+        for (; r < code.nr && code.r[r].at < to; r++) {
             rel(T, begin + code.r[r].at + (u32)before2[k], code.r[r].sym, code.r[r].type);
+            T->r[T->nr - 1].add = code.r[r].add;
+        }
         put(T, code.b + from, to - from);
         from = to;
         if (k == nIt) break;
@@ -5940,6 +6588,10 @@ static void assemble(void) {
         if (i->dead) continue;
         i32 size = before2[k + 1] - before2[k],
             d = La[i->to].at + before2[La[i->to].items] - ((i32)i->at + before2[k] + size);
+        if (abi.arm) {
+            armJump(i->cc, (i64)d + 4);
+            continue;
+        }
         u8 c[6];
         int n = 0;
         if (!i->big) {
@@ -5963,6 +6615,10 @@ static void useFrame(int o) {
 TLS u8 codes[128]; /* what the prologue does, for the function's entry in .xdata */
 TLS int nc, prolog;
 static void prologue(void) {
+    if (abi.arm) {
+        armPrologue();
+        return;
+    }
     u8 ends[24];
     u32 from = code.n;
     nc = 0;
@@ -5971,7 +6627,7 @@ static void prologue(void) {
         b1(0x50 | (saved[k] & 7));
         ends[k] = (u8)(code.n - from);
     }
-    if (frame >= 4096) {
+    if (frame >= 4096 && !abi.sysv) {
         b1(0xB8);
         b4(frame);
         b1(0xE8);
@@ -6037,6 +6693,7 @@ static void writeFunction(int symbol) {
     nTa = nStart = tailFrom = nTailLabel = 0;
     /* The frame, from its lowest word: the arguments of the calls, the words of the webs, the locals, the registers. */
     int off = 0;
+    bool calls = false;
     for (int o = 0; o < nLay; o++) {
         for (int n = B[lay[o]].phis; n >= 0; n = N[n].next)
             for (int k = 0; k < N[n].y; k++) useFrame(PA[N[n].x + k].val);
@@ -6048,12 +6705,16 @@ static void writeFunction(int symbol) {
                 useFrame(i->b);
                 continue;
             }
-            for (int k = 0; k < i->k; k++) useFrame(A[i->b + k]);
-            if (off < 32) off = 32;
-            if (8 * i->k > off) off = 8 * (int)i->k;
+            struct Args args = {0};
+            for (int k = 0; k < i->k; k++) {
+                useFrame(A[i->b + k]);
+                nextArg(&args, N[A[i->b + k]].t == T_DBL);
+            }
+            calls = true;
+            if (!abi.sysv && off < 32) off = 32;
+            if (8 * args.words > off) off = 8 * args.words;
         }
     }
-    bool calls = off > 0;
     slotsAt = off;
     off += 8 * nSlot;
     for (int k = 0; k < nF; k++)
@@ -6068,7 +6729,11 @@ static void writeFunction(int symbol) {
     savedG = nSaved;
     for (int r = 16; r < 32; r++)
         if (savedUsed >> r & 1) saved[nSaved++] = (u8)r;
-    if (nSaved > savedG) {
+    if (abi.arm) {
+        keepsLink = calls;
+        savedAt = off = (off + 7) & ~7;
+        off += 8 * (nSaved + calls);
+    } else if (nSaved > savedG) {
         off = (off + 15) & ~15;
         savedAt = off;
         off += 16 * (nSaved - savedG);
@@ -6076,6 +6741,7 @@ static void writeFunction(int symbol) {
     frame = off;
     if ((frame || calls) && (8 + 8 * savedG + frame) % 16) frame += 16 - (8 + 8 * savedG + frame) % 16;
     homesAt = frame + 8 * savedG + 8;
+    if (abi.arm) homesAt = frame = (off + 15) & ~15;
 
     alignSec(T, 16, 0xCC);
     u32 begin = T->n;
@@ -6084,15 +6750,15 @@ static void writeFunction(int symbol) {
     int homes = homesAt;
     inFront = frontHolds();
     if (!inFront) nFront = 0;
-    if (inFront) homesAt = 8;
+    if (inFront) homesAt = abi.arm ? 0 : 8;
     else prologue();
     for (int n = B[lay[0]].first; n >= 0; n = N[n].next) {
         if (N[n].op != N_PARAM || N[n].seen < 0) continue;
         int w = webOf(n), p = place1(n, 1), x = N[n].x;
         if (p == NOWHERE) continue;
-        int from = x >= 4 ? FRAMED + w : N[n].t == T_DBL ? X0 + x : argReg[x];
+        int from = x >= HOME ? FRAMED + w : x;
         addMv(p, from);
-        if (x < 4 && p < FRAMED && W[w].stack && W[w].atDef) addMv(FRAMED + w, from);
+        if (x < HOME && p < FRAMED && W[w].stack && W[w].atDef) addMv(FRAMED + w, from);
     }
     moves();
     aliases();
@@ -6141,6 +6807,7 @@ static void writeFunction(int symbol) {
             if (endsLike(to, true)) jumpTo(-1, to);
         }
     assemble();
+    if (abi.sysv) return;
 
     Sec *x = &sec[XDATA], *pd = &sec[PDATA];
     alignSec(x, 4, 0);
@@ -6175,7 +6842,8 @@ static void fresh(void) {
 #endif
 static void function(const char *p, int symbol, const char *params) {
     fresh();
-    int entry = newB(), np = 0;
+    int entry = newB();
+    struct Args args = {0};
     self = symbol;
     statusAt = -1;
     nameOf("entry", 5, 0, true)->blk = entry;
@@ -6188,7 +6856,7 @@ static void function(const char *p, int symbol, const char *params) {
         const char *s = ident(&q, &n);
         if (t < T_I1 || t > T_DBL) die("a parameter", params);
         int v = mk(N_PARAM, t, -1, -1);
-        N[v].x = np++;
+        N[v].x = nextArg(&args, t == T_DBL);
         if (t == T_I1) { /* the caller answers for the low bit only */
             N[v].t = T_I32;
             v = mk(N_AND, T_I32, v, cst(1));
@@ -6244,6 +6912,7 @@ static void global(const char *p) {
     if (ext) return;
     int t = type(&p);
     need(&p, " ");
+    if (abi.elf && *p == '@') ro = false; /* an address, written when the program starts */
     Sec *d = &sec[ro ? RDATA : DATA];
     if (t != T_ARR || *p != 'c') alignSec(d, t == T_ARR ? 4 : 8, 0);
     S[y].sec = ro ? RDATA : DATA;
@@ -6345,71 +7014,25 @@ static void w2(int v) {
     put(&obj, c, 2);
 }
 static void w4(u32 v) { put4(&obj, v); }
-/* Reads the unit `text` (ending with a line end and a 0) and leaves its object in obj; false, with `why`, when refused.
- */
-static bool translate(char *text) {
-    fnName = 0;
-    fnLen = 0;
-    nS = nInl = nDb = 0;
-    signAt = -1;
-    capS = 0;
-    obj.n = 0;
-    for (int k = 1; k < NSEC; k++) sec[k].n = 0, sec[k].nr = 0;
-    if (setjmp(refused)) return false;
-    for (const char *p = text; p; p = strstr(p, "\ndefine ")) {
-        if (*p == '\n') p++;
-        const char *q = p;
-        if (!eat(&q, "define ") || !strncmp(q, "internal ", 9)) {
-            p++;
-            continue;
-        }
-        type(&q);
-        need(&q, " @");
-        int n;
-        const char *s = ident(&q, &n);
-        need(&q, "(");
-        const char *b = strchr(q, '\n') + 1, *close = strstr(b, "\n}");
-        if (!close) die("a function without an end", p);
-        if (n > 7 && !memcmp(s, "flcall_", 7) && small(q, b, close)) {
-            int y = symOf(s, n), k = inlineOf(q, b, close);
-            S[y].small = k;
-        }
-        p = close;
+/* Numbers the names the object has, from `first` on: those it gives and those it asks for; an undefined name that nothing
+ * uses is left out. */
+static int numbered(int first) {
+    static _Thread_local bool *used;
+    used = mem(used, (size_t)nS + 1);
+    memset(used, 0, (size_t)nS + 1);
+    for (int k = 1; k < NSEC; k++)
+        for (int r = 0; r < sec[k].nr; r++)
+            if (sec[k].r[r].sym >= 0) used[sec[k].r[r].sym] = true;
+    for (int k = 0; k < nS; k++) {
+        Sym *y = &S[k];
+        y->coff = -1;
+        if (y->inl >= 0 || (y->sec && !y->ext) || (!y->sec && !used[k])) continue;
+        y->coff = first++;
     }
-    for (const char *p = text; *p;) {
-        const char *end = strchr(p, '\n');
-        if (*p == '@') global(p);
-        else if (*p == 'd' && eat(&p, "define ")) {
-            const char *q = p;
-            bool in_ = eat(&q, "internal ");
-            type(&q);
-            need(&q, " @");
-            int n;
-            const char *s = ident(&q, &n);
-            int y = symOf(s, n);
-            need(&q, "(");
-            fnName = s;
-            fnLen = n;
-            if (!strchr(q, '{') || end[-1] != '{') die("a function's first line", p);
-            const char *b = end + 1;
-            const char *close = strstr(b, "\n}");
-            if (!close) die("a function without an end", p);
-            if (in_ && strstr(q, "alwaysinline") && strstr(q, "alwaysinline") < end) {
-                int k = inlineOf(q, b, close);
-                S[y].inl = k;
-            } else {
-                S[y].ext = !in_;
-                function(b, y, q);
-            }
-            p = close + 2;
-            end = strchr(p, '\n');
-            fnLen = 0;
-        } else if (!(*p == '\n' || *p == ';' || *p == '%' || *p == '!' || !strncmp(p, "declare ", 8) ||
-                     !strncmp(p, "attributes", 10) || !strncmp(p, "target ", 7) || !strncmp(p, "source_filename", 15)))
-            die("a line outside functions", p);
-        p = end + 1;
-    }
-    /* The object: header, sections, relocations, symbols (one a section, then the names), strings. */
+    return first;
+}
+/* The object for Windows: header, sections, relocations, symbols (one a section, then the names), strings. */
+static void writeCoff(void) {
     static const char secName[NSEC][8] = {"", ".text", ".rdata", ".data", ".xdata", ".pdata"};
     static const u32 flags[NSEC] = {0, 0x60500020, 0x40500040, 0xC0500040, 0x40300040, 0x40300040};
 
@@ -6420,27 +7043,7 @@ static bool translate(char *text) {
         rat[k] = pos;
         pos += 10u * (u32)(sec[k].nr + (sec[k].nr >= 0xffff));
     }
-    int ns = NSEC - 1;
-    for (int k = 0; k < nS; k++) {
-        Sym *y = &S[k];
-        if (y->inl >= 0) continue;
-        bool local = y->sec && !y->ext;
-        if (!local) y->coff = ns++;
-    }
-    /* Undefined names that nothing uses are left out by marking them first. */
-    static _Thread_local bool *used;
-    used = mem(used, (size_t)nS + 1);
-    memset(used, 0, (size_t)nS + 1);
-    for (int k = 1; k < NSEC; k++)
-        for (int r = 0; r < sec[k].nr; r++)
-            if (sec[k].r[r].sym >= 0) used[sec[k].r[r].sym] = true;
-    ns = NSEC - 1;
-    for (int k = 0; k < nS; k++) {
-        Sym *y = &S[k];
-        y->coff = -1;
-        if (y->inl >= 0 || (y->sec && !y->ext) || (!y->sec && !used[k])) continue;
-        y->coff = ns++;
-    }
+    int ns = numbered(NSEC - 1);
     w2(0x8664);
     w2(NSEC - 1);
     w4(0);
@@ -6517,6 +7120,202 @@ static bool translate(char *text) {
             put(&obj, S[k].s, (u32)S[k].len);
             w1(0);
         }
+}
+
+static void w8(u64 v) {
+    w4((u32)v);
+    w4((u32)(v >> 32));
+}
+static void padTo(u32 at) {
+    while (obj.n < at) w1(0);
+}
+/* The object for Linux: header, .text, .rodata, .data, their relocations (with what to add), symbols, strings, and the
+ * table of these. No code needs an executable stack (.note.GNU-stack). */
+static void writeElf(void) {
+    enum { E_REL = 4, E_SYM = 7, E_STR, E_NAMES, E_STACK, E_ALL };
+    static const char names[] = "\0.rela.text\0.rela.rodata\0.rela.data\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack";
+    static const u8 nameAt[E_ALL] = {0, 6, 17, 30, 1, 12, 25, 36, 44, 52, 62};
+    static const u8 flags[4] = {0, 6, 2, 3}; /* what is allocated, written, run */
+    int ns = numbered(4);
+    u32 at[E_ALL], size[E_ALL] = {0}, pos = 64;
+    for (int k = 1; k < 4; k++) {
+        at[k] = pos;
+        size[k] = sec[k].n;
+        pos = (pos + sec[k].n + 15) & ~15u;
+    }
+    for (int k = 1; k < 4; k++) {
+        at[E_REL - 1 + k] = pos;
+        size[E_REL - 1 + k] = 24 * (u32)sec[k].nr;
+        pos += 24 * (u32)sec[k].nr;
+    }
+    at[E_SYM] = pos;
+    size[E_SYM] = 24 * (u32)ns;
+    pos += size[E_SYM];
+    at[E_STR] = pos;
+    size[E_STR] = 1;
+    for (int k = 0; k < nS; k++)
+        if (S[k].coff >= 0) size[E_STR] += (u32)S[k].len + 1;
+    pos += size[E_STR];
+    at[E_NAMES] = at[E_STACK] = pos;
+    size[E_NAMES] = sizeof names;
+    pos = (pos + (u32)sizeof names + 7) & ~7u;
+    /* the header */
+    put(&obj, "\177ELF\2\1\1\0\0\0\0\0\0\0\0", 16);
+    w2(1);
+    w2(abi.arm ? 183 : 62);
+    w4(1);
+    w8(0);
+    w8(0);
+    w8(pos);
+    w4(0);
+    w2(64);
+    w2(0);
+    w2(0);
+    w2(64);
+    w2(E_ALL);
+    w2(E_NAMES);
+    for (int k = 1; k < 4; k++) {
+        put(&obj, sec[k].b, sec[k].n);
+        padTo(at[k + 1]);
+    }
+    for (int k = 1; k < 4; k++)
+        for (int r = 0; r < sec[k].nr; r++) {
+            struct Rel *e = &sec[k].r[r];
+            i64 add = 0;
+            int type, sym = e->sym < 0 ? -e->sym : S[e->sym].coff; /* below 0: from the start of a section */
+            if (e->type == 1) { /* the address, in 8 bytes */
+                type = abi.arm ? R_ABS64 : 1;
+                memcpy(&add, sec[k].b + e->at, 8);
+            } else if (abi.arm) {
+                type = e->type;
+                add = e->add;
+            } else { /* from what follows the instruction: type - 4 bytes after these 4 */
+                i32 v;
+                memcpy(&v, sec[k].b + e->at, 4);
+                add = (i64)v - 4 - (e->type - 4);
+                u8 op = sec[k].b[e->at - 1];
+                type = op == 0xE8 || op == 0xE9 ? 4 : 2; /* a call, by the linker's table if need be; or data */
+            }
+            if (e->sym >= 0 && sym < 0) {
+                add += S[e->sym].off;
+                sym = S[e->sym].sec;
+            }
+            w8(e->at);
+            w4((u32)type);
+            w4((u32)sym);
+            w8((u64)add);
+        }
+    w8(0);
+    w8(0);
+    w8(0);
+    for (int k = 1; k < 4; k++) {
+        w4(0);
+        w1(3);
+        w1(0);
+        w2(k);
+        w8(0);
+        w8(0);
+    }
+    u32 str = 1;
+    for (int k = 0; k < nS; k++) {
+        Sym *y = &S[k];
+        if (y->coff < 0) continue;
+        w4(str);
+        w1(1 << 4 | (y->sec == TEXT ? 2 : y->sec ? 1 : 0));
+        w1(0);
+        w2(y->sec);
+        w8(y->sec ? y->off : 0);
+        w8(0);
+        str += (u32)y->len + 1;
+    }
+    w1(0);
+    for (int k = 0; k < nS; k++)
+        if (S[k].coff >= 0) {
+            put(&obj, S[k].s, (u32)S[k].len);
+            w1(0);
+        }
+    put(&obj, names, sizeof names);
+    padTo(pos);
+    for (int k = 0; k < E_ALL; k++) {
+        bool rela = k >= E_REL && k < E_SYM;
+        w4(nameAt[k]);
+        w4(!k ? 0 : k < 4 ? 1 : rela ? 4 : k == E_SYM ? 2 : k == E_STACK ? 1 : 3);
+        w8(k < 4 ? flags[k] : rela ? 0x40 : 0);
+        w8(0);
+        w8(k ? at[k] : 0);
+        w8(size[k]);
+        w4(rela ? E_SYM : k == E_SYM ? E_STR : 0);
+        w4(rela ? (u32)(k - E_REL + 1) : k == E_SYM ? 4 : 0);
+        w8(!k ? 0 : k < 4 ? 16 : rela || k == E_SYM ? 8 : 1);
+        w8(rela || k == E_SYM ? 24 : 0);
+    }
+}
+/* Reads the unit `text` (ending with a line end and a 0) and leaves its object in obj; false, with `why`, when refused.
+ */
+static bool translate(char *text) {
+    fnName = 0;
+    fnLen = 0;
+    nS = nInl = nDb = 0;
+    signAt = -1;
+    capS = 0;
+    obj.n = 0;
+    for (int k = 1; k < NSEC; k++) sec[k].n = 0, sec[k].nr = 0;
+    if (setjmp(refused)) return false;
+    for (const char *p = text; p; p = strstr(p, "\ndefine ")) {
+        if (*p == '\n') p++;
+        const char *q = p;
+        if (!eat(&q, "define ") || !strncmp(q, "internal ", 9)) {
+            p++;
+            continue;
+        }
+        type(&q);
+        need(&q, " @");
+        int n;
+        const char *s = ident(&q, &n);
+        need(&q, "(");
+        const char *b = strchr(q, '\n') + 1, *close = strstr(b, "\n}");
+        if (!close) die("a function without an end", p);
+        if (n > 7 && !memcmp(s, "flcall_", 7) && small(q, b, close)) {
+            int y = symOf(s, n), k = inlineOf(q, b, close);
+            S[y].small = k;
+        }
+        p = close;
+    }
+    for (const char *p = text; *p;) {
+        const char *end = strchr(p, '\n');
+        if (*p == '@') global(p);
+        else if (*p == 'd' && eat(&p, "define ")) {
+            const char *q = p;
+            bool in_ = eat(&q, "internal ");
+            type(&q);
+            need(&q, " @");
+            int n;
+            const char *s = ident(&q, &n);
+            int y = symOf(s, n);
+            need(&q, "(");
+            fnName = s;
+            fnLen = n;
+            if (!strchr(q, '{') || end[-1] != '{') die("a function's first line", p);
+            const char *b = end + 1;
+            const char *close = strstr(b, "\n}");
+            if (!close) die("a function without an end", p);
+            if (in_ && strstr(q, "alwaysinline") && strstr(q, "alwaysinline") < end) {
+                int k = inlineOf(q, b, close);
+                S[y].inl = k;
+            } else {
+                S[y].ext = !in_;
+                function(b, y, q);
+            }
+            p = close + 2;
+            end = strchr(p, '\n');
+            fnLen = 0;
+        } else if (!(*p == '\n' || *p == ';' || *p == '%' || *p == '!' || !strncmp(p, "declare ", 8) ||
+                     !strncmp(p, "attributes", 10) || !strncmp(p, "target ", 7) || !strncmp(p, "source_filename", 15)))
+            die("a line outside functions", p);
+        p = end + 1;
+    }
+    if (abi.elf) writeElf();
+    else writeCoff();
     return true;
 }
 
@@ -6573,6 +7372,7 @@ static void sha256(const u8 *p, size_t n, char *hexOut) {
     if (z == 128) shaBlock(h, last + 64);
     for (int i = 0; i < 8; i++) snprintf(hexOut + 8 * i, 9, "%08x", h[i]);
 }
+#if defined(_WIN32)
 static wchar_t *wide(const char *s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, 0, 0);
     wchar_t *w = malloc((size_t)(n + 1) * sizeof *w);
@@ -6582,38 +7382,54 @@ static wchar_t *wide(const char *s) {
     }
     return w;
 }
-/* A whole file, a line end and a 0 after it, its CRLF as LF; null when it cannot be read. */
-static char *readFile(const wchar_t *path) {
-    FILE *f = path ? _wfopen(path, L"rb") : 0;
+#endif
+static FILE *opened(const char *path, bool write) {
+#if defined(_WIN32)
+    wchar_t *w = wide(path);
+    FILE *f = w ? _wfopen(w, write ? L"wb" : L"rb") : 0;
+    free(w);
+    return f;
+#else
+    return fopen(path, write ? "wb" : "rb");
+#endif
+}
+/* The bytes of a file, with room for two more; null when it cannot be read. */
+static char *bytesOf(const char *path, size_t *n) {
+    FILE *f = opened(path, false);
     if (!f) return 0;
-    char *text = 0;
-    long long size = -1;
-    if (!_fseeki64(f, 0, SEEK_END) && (size = _ftelli64(f)) >= 0 && !_fseeki64(f, 0, SEEK_SET) &&
-        (text = malloc((size_t)size + 2))) {
-        if (fread(text, 1, (size_t)size, f) != (size_t)size) {
-            free(text);
-            text = 0;
-        } else {
-            if (memchr(text, '\r', (size_t)size)) {
-                long long w = 0;
-                for (long long k = 0; k < size; k++)
-                    if (text[k] != '\r') text[w++] = text[k];
-                size = w;
-            }
-            text[size] = '\n';
-            text[size + 1] = 0;
-        }
+    char *b = 0;
+    long size = -1;
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)size + 2)) &&
+        fread(b, 1, (size_t)size, f) != (size_t)size) {
+        free(b);
+        b = 0;
     }
     fclose(f);
+    *n = (size_t)size;
+    return b;
+}
+/* A whole text, a line end and a 0 after it, its CRLF as LF; null when it cannot be read. */
+static char *readFile(const char *path) {
+    size_t size, w = 0;
+    char *text = bytesOf(path, &size);
+    if (!text) return 0;
+    if (memchr(text, '\r', size)) {
+        for (size_t k = 0; k < size; k++)
+            if (text[k] != '\r') text[w++] = text[k];
+        size = w;
+    }
+    text[size] = '\n';
+    text[size + 1] = 0;
     return text;
 }
-static bool writeFile(const wchar_t *path, const void *p, size_t n) {
-    FILE *f = path ? _wfopen(path, L"wb") : 0;
+static bool writeFile(const char *path, const void *p, size_t n) {
+    FILE *f = opened(path, true);
     if (!f) return false;
     bool ok = fwrite(p, 1, n, f) == n;
     return !fclose(f) && ok;
 }
 
+#if defined(_WIN32)
 /* ── The program ────────────────────────────────────────────────────────────────────────────────────────── */
 /* What lld does for frog, for a program of x86-64 Windows: the objects of a list into one .exe. They are those of this
  * file, or clang's of C written for ucrtbase.dll (-D_DLL): no library is read, what the objects do not define is taken
@@ -7367,6 +8183,8 @@ static bool link(const char *path, int threads) {
     return true;
 }
 
+#endif
+
 /* ── The command ────────────────────────────────────────────────────────────────────────────────────────── */
 typedef struct {
     const char *in, *to;
@@ -7376,32 +8194,25 @@ typedef struct {
 } Job;
 static Job *jobs;
 static int nJob;
-static volatile LONG nextJob;
+static atomic_int nextJob;
 static bool linking, digesting;
 static void unit(Job *j) {
+    char digest[65];
     if (digesting) {
-        wchar_t *w = wide(j->in);
-        HANDLE f = w ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0) : INVALID_HANDLE_VALUE;
-        LARGE_INTEGER size;
-        DWORD got;
-        char hexes[65];
-        u8 *b = 0;
+        size_t n;
+        char *b = bytesOf(j->in, &n);
         snprintf(j->said, sizeof j->said, "failed");
-        if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart < 1 << 30 && (b = malloc((size_t)size.QuadPart + 1)) &&
-            ReadFile(f, b, (DWORD)size.QuadPart, &got, 0) && got == size.QuadPart) {
-            sha256(b, got, hexes);
-            snprintf(j->said, sizeof j->said, "ok %s", hexes);
+        if (b) {
+            sha256((const u8 *)b, n, digest);
+            snprintf(j->said, sizeof j->said, "ok %s", digest);
         }
-        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
         free(b);
-        free(w);
         return;
     }
-    wchar_t *in = wide(j->in), *to = wide(j->to);
-    char *text = readFile(in), digest[65];
+    char *text = readFile(j->in);
     if (!text) snprintf(j->said, sizeof j->said, "failed cannot read %s", j->in);
     else if (!translate(text)) snprintf(j->said, sizeof j->said, "refused %s", why);
-    else if (!writeFile(to, obj.b, obj.n)) snprintf(j->said, sizeof j->said, "failed cannot write %s", j->to);
+    else if (!writeFile(j->to, obj.b, obj.n)) snprintf(j->said, sizeof j->said, "failed cannot write %s", j->to);
     else {
         sha256(obj.b, obj.n, digest);
         snprintf(j->said, sizeof j->said, "ok %s", digest);
@@ -7411,20 +8222,58 @@ static void unit(Job *j) {
         }
     }
     free(text);
-    free(in);
-    free(to);
 }
+static void work(void) {
+    for (int k; (k = atomic_fetch_add(&nextJob, 1)) < nJob;) unit(&jobs[k]);
+}
+/* The jobs, by so many threads; one that cannot be started leaves its units to the others. */
+enum { STACK = 16 << 20 }; /* of a thread, in bytes: what follows a value from use to use calls itself */
+#if defined(_WIN32)
 static DWORD WINAPI worker(LPVOID x) {
     (void)x;
-    for (;;) {
-        LONG k = InterlockedIncrement(&nextJob) - 1;
-        if (k >= nJob) return 0;
-        unit(&jobs[k]);
+    work();
+    return 0;
+}
+static void workers(int threads) {
+    HANDLE h[64];
+    int started = 0;
+    for (int k = 0; k < threads; k++) {
+        HANDLE t = CreateThread(0, STACK, worker, 0, 0, 0);
+        if (t) h[started++] = t;
+    }
+    if (!started) work();
+    for (int k = 0; k < started; k++) {
+        WaitForSingleObject(h[k], INFINITE);
+        CloseHandle(h[k]);
     }
 }
+#else
+static void *worker(void *x) {
+    work();
+    return x;
+}
+static void workers(int threads) {
+    pthread_t h[64];
+    pthread_attr_t a;
+    int started = 0;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, STACK);
+    for (int k = 0; k < threads; k++) started += !pthread_create(&h[started], &a, worker, 0);
+    pthread_attr_destroy(&a);
+    if (!started) work();
+    for (int k = 0; k < started; k++) pthread_join(h[k], 0);
+}
+#endif
 
 /* The link of a file's lines, the program and then its objects: "linked", or why not. */
-static const char *linkFile(const wchar_t *path, int threads) {
+#if !defined(_WIN32)
+static const char *linkFile(const char *path, int threads) {
+    (void)path;
+    (void)threads;
+    return "unlinked fletobj links programs on Windows only";
+}
+#else
+static const char *linkFile(const char *path, int threads) {
     char *text = readFile(path), *program = 0;
     if (!text) return "unlinked cannot read the link's list";
     int lines = 0;
@@ -7451,29 +8300,43 @@ static const char *linkFile(const wchar_t *path, int threads) {
     snprintf(said, sizeof said, "unlinked %s", linkWhy);
     return said;
 }
+#endif
 
-int wmain(int argc, wchar_t **argv) {
+static int command(int argc, char **argv) {
+#if defined(__aarch64__)
+    arm64();
+#elif !defined(_WIN32)
+    systemV(true);
+#endif
 #ifdef DUMP
     if (getenv("FOOFF")) offBits = atoi(getenv("FOOFF"));
+    if (getenv("SYSV")) systemV(getenv("SYSV")[0] == 'e');
     if (getenv("POISON")) poison = atoi(getenv("POISON"));
 #endif
-    const wchar_t *list = 0, *report = 0, *toLink = 0;
+    const char *list = 0, *report = 0, *toLink = 0;
     int threads = 1;
+    if (argc > 3 && !strcmp(argv[1], "-target")) { /* the machine of the objects, else this one */
+        if (!strcmp(argv[2], "linux-x64")) systemV(true);
+        else if (!strcmp(argv[2], "linux-arm64")) arm64();
+        else if (strcmp(argv[2], "windows-x64") || abi.sysv) {
+            fprintf(stderr, "fletobj: no objects for %s here\n", argv[2]);
+            return 2;
+        }
+        argc -= 2;
+        argv += 2;
+    }
     if (argc == 3 && argv[1][0] != '-') {
-        char path[2][4096];
-        for (int k = 0; k < 2; k++)
-            if (!WideCharToMultiByte(CP_UTF8, 0, argv[k + 1], -1, path[k], 4096, 0, 0)) return 1;
-        Job one = {.in = path[0], .to = path[1]};
+        Job one = {.in = argv[1], .to = argv[2]};
         unit(&one);
         if (strncmp(one.said, "ok ", 3)) fprintf(stderr, "fletobj: %s\n", one.said);
         return one.said[0] == 'o' ? 0 : one.said[0] == 'r' ? 3 : 1;
     }
     for (int k = 1; k + 1 < argc; k += 2) {
-        if (!wcscmp(argv[k], L"-j")) threads = _wtoi(argv[k + 1]);
-        else if (!wcscmp(argv[k], L"-list")) list = argv[k + 1];
-        else if (!wcscmp(argv[k], L"-report")) report = argv[k + 1];
-        else if (!wcscmp(argv[k], L"-link")) toLink = argv[k + 1];
-        else if (!wcscmp(argv[k], L"-digest")) {
+        if (!strcmp(argv[k], "-j")) threads = atoi(argv[k + 1]);
+        else if (!strcmp(argv[k], "-list")) list = argv[k + 1];
+        else if (!strcmp(argv[k], "-report")) report = argv[k + 1];
+        else if (!strcmp(argv[k], "-link")) toLink = argv[k + 1];
+        else if (!strcmp(argv[k], "-digest")) {
             digesting = true;
             list = argv[k + 1];
         }
@@ -7491,7 +8354,8 @@ int wmain(int argc, wchar_t **argv) {
         fprintf(stderr, "usage: fletobj -j <threads> -list <file> -report <file> [-link <file>]\n"
                         "       fletobj -j <threads> -digest <file> -report <file>\n"
                         "       fletobj -j <threads> -link <file> [-report <file>]\n"
-                        "       fletobj unit.ll object.o\n");
+                        "       fletobj unit.ll object.o\n"
+                        "first, for the objects of another machine: -target windows-x64, linux-x64 or linux-arm64\n");
         return 2;
     }
     linking = toLink != 0;
@@ -7520,18 +8384,7 @@ int wmain(int argc, wchar_t **argv) {
     int linkers = threads;
     if (threads > nJob) threads = nJob;
     if (threads < 1) threads = 1;
-    /* A thread that cannot be started leaves its units to the others. */
-    HANDLE h[64];
-    int started = 0;
-    for (int k = 0; k < threads; k++) {
-        HANDLE t = CreateThread(0, 16 << 20, worker, 0, 0, 0);
-        if (t) h[started++] = t;
-    }
-    if (!started) worker(0);
-    for (int k = 0; k < started; k++) {
-        WaitForSingleObject(h[k], INFINITE);
-        CloseHandle(h[k]);
-    }
+    workers(threads);
     const char *linked = 0;
     if (toLink) {
         for (int k = 0; k < nJob && !linked; k++)
@@ -7562,3 +8415,16 @@ int wmain(int argc, wchar_t **argv) {
     }
     return 0;
 }
+#if defined(_WIN32)
+int wmain(int argc, wchar_t **argv) {
+    char **a = calloc((size_t)argc + 1, sizeof *a);
+    if (!a) return 1;
+    for (int k = 0; k < argc; k++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, argv[k], -1, 0, 0, 0, 0);
+        if (n <= 0 || !(a[k] = malloc((size_t)n)) || !WideCharToMultiByte(CP_UTF8, 0, argv[k], -1, a[k], n, 0, 0)) return 1;
+    }
+    return command(argc, a);
+}
+#else
+int main(int argc, char **argv) { return command(argc, argv); }
+#endif

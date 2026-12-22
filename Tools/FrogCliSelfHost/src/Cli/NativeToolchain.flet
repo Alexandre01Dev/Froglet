@@ -1359,18 +1359,27 @@ fun factsChecked(): Bool {
     return asked != "" && asked != "0";
 }
 
-/// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units and links
-/// them, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, another machine than x86-64
-/// Windows (the only programs fletobj writes), or a runtime folder without it.
+/// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units, and links
+/// them on Windows, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, a machine fletobj does
+/// not write for, or a runtime folder without it. On Linux it is asked for (FROG_FLETOBJ=1): what it writes for
+/// Linux has been tested on Windows only (HANDOVER-fast-native.md).
 fun unitWriterSource(tc: ToolchainPaths): String? {
-    if (tc.clangAsked || !hostIsWindowsX64() || askedDevOpt() != "") {
+    if (tc.clangAsked || askedDevOpt() != "") {
         return null;
     }
     try {
-        return if (tc.clang == "" || forWindowsX64(tc)) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
+        Bool here = if (isWindowsHost()) hostIsWindowsX64() && (tc.clang == "" || forWindowsX64(tc))
+            else textVariable("FROG_FLETOBJ") == "1" && forLinux(tc);
+        return if (here) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
     } catch (e: Error) {
         return null;
     }
+}
+
+/// Whether clang makes objects for a Linux that fletobj writes for: x86-64, ARM64.
+fun forLinux(tc: ToolchainPaths): Bool {
+    String version = clangVersion(tc);
+    return (version.contains("Target: x86_64-") || version.contains("Target: aarch64-")) && version.contains("-linux");
 }
 
 /// Whether this frog runs on Windows for x86-64: its programs are for the same machine.
@@ -1411,7 +1420,7 @@ fun forWindowsX64(tc: ToolchainPaths): Bool {
 /// The program of the code writer: the install's (prebuiltPath), else the one in the cache, compiled there once by clang
 /// under another name, then renamed: it never exists half written. Null when it cannot be compiled.
 fun unitWriterProgram(tc: ToolchainPaths, tag: String, workDir: String): String? {
-    String name = "fletobj-${tag}.exe";
+    String name = "fletobj-${tag}${if (isWindowsHost()) ".exe" else ""}";
     String? given = prebuiltPath(tc, name);
     if (given != null) {
         return given;
@@ -1424,8 +1433,13 @@ fun unitWriterProgram(tc: ToolchainPaths, tag: String, workDir: String): String?
         return null;
     }
     String made = "${program}.${slotNumber("${now()} ${workDir}")}.exe";
-    List<String> steps = ["\"${tc.clang}\" -std=c11 -O2 -D_CRT_SECURE_NO_WARNINGS \"${combine(tc.llvmRtDir, "fletobj.c")}\" -o \"${made}\"", "move /y \"${made}\" \"${program}\" >nul"];
-    if (runBuildBatch(tc, steps, workDir) != 0 || !fileExists(program)) {
+    String source = combine(tc.llvmRtDir, "fletobj.c");
+    List<String> steps = if (isWindowsHost())
+        ["\"${tc.clang}\" -std=c11 -O2 -D_CRT_SECURE_NO_WARNINGS \"${source}\" -o \"${made}\"", "move /y \"${made}\" \"${program}\" >nul 2>&1 || del \"${made}\""]
+        else ["\"${tc.clang}\" -std=c11 -O2 \"${source}\" -lpthread -o \"${made}\"", "mv -f \"${made}\" \"${program}\""];
+    // The one that is there is right whoever put it: Windows refuses to replace a program that another frog runs.
+    runBuildBatch(tc, steps, workDir);
+    if (!fileExists(program)) {
         cli.eprint("warning: cannot compile fletobj: clang compiles the units");
         return null;
     }
@@ -1912,7 +1926,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (rtSources != null) {
         rtTag = textTag(rtSources as String);
     }
-    String rtFlags = runtimeFlags(cache.writer != "");
+    Bool linksItself = cache.writer != "" && isWindowsHost();
+    String rtFlags = runtimeFlags(linksItself);
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {
         return false;
@@ -2019,7 +2034,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (outParent != null) {
         createFolder(outParent);
     }
-    if (cache.writer != "") {
+    if (linksItself) {
         // The program, then its objects, one a line.
         List<String> names = [getFullPath(outputExePath).replace("\\", "/")];
         for (line in rspLines) {
@@ -2062,10 +2077,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         print("  ${cmds.length} files compiled by clang in ${now() - clangStarted}");
     }
     var linkStarted = now();
-    if (cache.writer != "" && !cache.linked && (cmds.length > 0 || cache.unlinked == "")) {
+    if (linksItself && !cache.linked && (cmds.length > 0 || cache.unlinked == "")) {
         cache.link(workDir);
     }
-    if (cache.writer != "" && !cache.linked) {
+    if (linksItself && !cache.linked) {
         if (cache.unlinked.startsWith("cannot write") || tc.clang == "") {
             cli.eprint("error: fletobj does not make the program: ${cache.unlinked}${if (tc.clang == "") ", and ${clangMissing()}" else ""}");
             return false;
