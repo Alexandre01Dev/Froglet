@@ -2919,6 +2919,19 @@ void fletllvm_create_collection_from(int32_t kind_tag, const FrogletValue *sourc
     fletllvm_create_collection(kind_tag, out, status);
 }
 
+/* Where the element of a Deque that `index` names lies, a negative one from the end; NULL with FLET2501 for no element. */
+static FrogletValue *fletllvm_deque_slot(const FrogletValue *container, const FrogletValue *index, FrogletStatus *status) {
+    const FrogletDeque *deque = froglet_as_deque(*container);
+    int64_t i = index->kind == FROGLET_INTEGER ? froglet_as_i64(*index) : deque->count;
+    if (i < 0)
+        i += deque->count;
+    if (i < 0 || i >= deque->count) {
+        froglet_fail(status, FROGLET_LIST_INDEX, "Deque index must be an Int within bounds.");
+        return NULL;
+    }
+    return (FrogletValue *)(void *)froglet_deque_at(deque, deque->definition, i);
+}
+
 void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
     if (container->kind == FROGLET_PERSISTENT_LIST) {
         const FrogletPersistentList *vector = froglet_as_vector(*container);
@@ -2950,6 +2963,12 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
             froglet_move(out, froglet_from_i64(((const uint8_t *)list->items)[i]));
         else
             froglet_assign(out, ((const FrogletValue *)list->items)[i]);
+        return;
+    }
+    if (container->kind == FROGLET_DEQUE) {
+        const FrogletValue *element = fletllvm_deque_slot(container, index, status);
+        if (element != NULL)
+            froglet_assign(out, *element);
         return;
     }
     if (container->kind == FROGLET_SORTED_MAP) {
@@ -3011,6 +3030,14 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
         else
             froglet_assign(&((FrogletValue *)list->items)[i], *val);
         list->version++;
+        return;
+    }
+    if (container->kind == FROGLET_DEQUE) {
+        FrogletValue *element = fletllvm_deque_slot(container, index, status);
+        if (element != NULL) {
+            froglet_assign(element, *val);
+            froglet_as_deque(*container)->version++;
+        }
         return;
     }
     if (container->kind == FROGLET_SORTED_MAP) {
@@ -3095,6 +3122,8 @@ void fletllvm_iter_version(const FrogletValue *container, FrogletValue *out, Fro
         froglet_move(out, froglet_from_i64(froglet_as_list(*container)->version));
     else if (container->kind == FROGLET_MAP || container->kind == FROGLET_SET)
         froglet_move(out, froglet_from_i64(froglet_as_map(*container)->version));
+    else if (container->kind == FROGLET_DEQUE)
+        froglet_move(out, froglet_from_i64(froglet_as_deque(*container)->version));
     else if (container->kind == FROGLET_STRING || container->kind == FROGLET_PERSISTENT_LIST)
         froglet_move(out, froglet_from_i64(0));
     else
@@ -3117,6 +3146,10 @@ void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *vers
         FrogletMap *m = froglet_as_map(*container);
         if (m->version != ver) { froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated."); return; }
         froglet_move(out, froglet_from_i64(m->count));
+    } else if (container->kind == FROGLET_DEQUE) {
+        FrogletDeque *d = froglet_as_deque(*container);
+        if (d->version != ver) { froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated."); return; }
+        froglet_move(out, froglet_from_i64(d->count));
     } else if (container->kind == FROGLET_PERSISTENT_LIST) {
         froglet_move(out, froglet_from_i64(froglet_as_vector(*container)->count));
     } else if (container->kind == FROGLET_STRING) {
@@ -3157,6 +3190,13 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
         const FrogletMapDef *def = container->kind == FROGLET_MAP ? &fletllvm_any_map_def : &fletllvm_any_set_def;
         FletLlvmSetEntry *e = (FletLlvmSetEntry *)(void *)froglet_map_entry_of(map, def, slot);
         froglet_assign(out, e->key);
+        return;
+    }
+    if (container->kind == FROGLET_DEQUE) {
+        if (froglet_as_deque(*container)->version != ver)
+            froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated.");
+        else
+            fletllvm_get_index(container, index, out, status);
         return;
     }
     if (container->kind == FROGLET_STRING || container->kind == FROGLET_PERSISTENT_LIST) {
