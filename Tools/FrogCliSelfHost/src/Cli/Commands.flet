@@ -18,6 +18,8 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
+import Cli.ManifestEdit.{newManifest};
+import Cli.Packages.{runAdd, runRemove, runUpdate};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, ownProcessId};
@@ -1257,9 +1259,8 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     String dir = if (isNew) getFullPath(given ?? "app") else currentDirectory();
     String name = FletPackageNaming.fromFolder(getFileName(dir));
     createFolder(dir);
-    String pad = "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n}\n";
     String mainSrc = "fun main(): Int {\n    print(\"Hello from ${name}!\");\n    return 0;\n}\n\nmain();\n";
-    if (!writeAllText(combine(dir, "project.pad"), pad)) {
+    if (!writeAllText(combine(dir, "project.pad"), newManifest(name))) {
         cli.eprint("error: could not write project.pad in ${dir}");
         return 1;
     }
@@ -1492,6 +1493,9 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
+    if (args.command == "add") { return runAdd(args); }
+    if (args.command == "remove") { return runRemove(args); }
+    if (args.command == "update") { return runUpdate(args); }
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
     if (args.command == "facts") { return cmdFactsOrApi(args, false); }
     if (args.command == "api") { return cmdFactsOrApi(args, true); }

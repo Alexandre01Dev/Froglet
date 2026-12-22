@@ -1,0 +1,130 @@
+// The part of an install that is about other languages' packages, for every command that changes them (Packages.flet) and for
+// `frog install` (Install.flet): what each language's tool is asked, and what frog.lock then pins.
+import Cli.CliArgs.{CliArguments};
+import Cli.PackageJob.{PackageJob};
+import Cli.PackagesRust.{installRust, ownCargoPackages};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletForeignAsked, FletLockedForeign, foreignKey, foreignLanguageIn, packageLanguages};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits};
+import Foreign.ForeignModel.{foreignRust, foreignPython};
+
+/// The versions that project.pad asks for once `version` is chosen: those its registry's custom calls compatible for a crate or a
+/// Python package, that one for the others, whose tools take the lowest that will do.
+export fun rangeFor(language: String, version: String): String {
+    if (language != foreignRust && language != foreignPython) {
+        return version;
+    }
+    Int plus = version.indexOf("+");
+    String plain = if (plus < 0) version else version.substring(0, plus);
+    List<String> parts = splitText(plain, ".");
+    if (!madeOf(plain, asciiDigits() + ".") || parts.length < 3) {
+        return if (language == foreignPython && !madeOf(plain, asciiDigits() + ".")) "==${plain}" else plain;
+    }
+    return if (parts[0] == "0" && parts[1] == "0") plain else "${parts[0]}.${parts[1]}";
+}
+
+/// The part of an install that is about other languages.
+export class ForeignInstall {
+    var isOffline: Bool = false;
+    /// The packages whose code may run while they are installed.
+    var allowed: List<String> = [];
+    /// `rust:regex`, `rust:*`, `*`: what moves to its newest version.
+    var fresh: List<String> = [];
+    /// The packages asked for without a version: what is chosen becomes what is asked (rangeFor).
+    var open: List<String> = [];
+    var error: String? = null;
+    var hint: String? = null;
+    var notes: List<String> = [];
+
+    init(args: CliArguments) {
+        this.isOffline = args.hasFlag("offline");
+        for (given in args.getValues("allow-build")) {
+            for (name in splitText(given, ",")) {
+                this.allowed.add(name.trim());
+            }
+        }
+    }
+
+    fun freshOf(language: String): List<String> {
+        List<String> names = [];
+        for (key in this.fresh) {
+            if (key == "*" || key == foreignKey(language, "*")) {
+                return ["*"];
+            }
+            if (foreignLanguageIn(key) == language) {
+                names.add(key.substring(key.indexOf(":") + 1));
+            }
+        }
+        return names;
+    }
+
+    /// Installs what `asked` holds, and pins it in `target`. `current`: the lock there is.
+    fun run(project: String, asked: FletForeignAsked, current: FletDependencyLock?, target: FletDependencyLock, isFrozen: Bool) {
+        if (asked.conflict != null) {
+            this.error = asked.conflict;
+            return;
+        }
+        for (language in packageLanguages()) {
+            List<FletForeignDependency> wanted = asked.ofLanguage(language);
+            if (wanted.length == 0 && (language != foreignRust || ownCargoPackages(project).length == 0)) {
+                continue;
+            }
+            List<FletLockedForeign> pinned = [];
+            var isPinned = true;
+            for (package in if (current == null) pinned else current.foreign) {
+                if (package.language == language) {
+                    pinned.add(package);
+                }
+            }
+            for (dependency in wanted) {
+                String? known = if (current == null) null else current.foreignRequires.get(dependency.key());
+                isPinned = isPinned && known == dependency.requirement() && PackageJob.versionIn(pinned, language, dependency.name) != null;
+            }
+            PackageJob job = PackageJob(language, project, wanted, pinned);
+            job.fresh = this.freshOf(language);
+            job.mayChoose = !isPinned || job.fresh.length > 0;
+            job.isOffline = this.isOffline;
+            job.allowed = this.allowed;
+            if (job.mayChoose && isFrozen) {
+                this.error = "${FletDependencyLock.fileName} does not pin what ${FletProjectManifest.defaultFileName} asks for, and --frozen forbids changing it.";
+                this.hint = "Run 'frog install' without --frozen to review the change, then commit the new lock.";
+                return;
+            }
+            installWith(job);
+            if (job.error != null) {
+                this.error = job.error;
+                this.hint = job.hint;
+                return;
+            }
+            for (dependency in wanted) {
+                FletLockedForeign? found = PackageJob.versionIn(job.found, language, dependency.name);
+                if (found == null) {
+                    this.error = "${dependency.key()} was asked for, and is not among what was installed.";
+                    return;
+                }
+                if (this.open.contains(dependency.key())) {
+                    dependency.range = rangeFor(language, found.version);
+                }
+            }
+            for (package in job.found) {
+                target.foreign.add(package);
+            }
+            for (note in job.notes) {
+                this.notes.add(note);
+            }
+        }
+        for (dependency in asked.packages) {
+            target.foreignRequires[dependency.key()] = dependency.requirement();
+        }
+    }
+}
+
+/// Has the language's own tool install what `job` asks.
+fun installWith(job: PackageJob) {
+    if (job.language == foreignRust) {
+        installRust(job);
+        return;
+    }
+    job.refuse("this frog does not install packages of ${job.language} yet.");
+}
