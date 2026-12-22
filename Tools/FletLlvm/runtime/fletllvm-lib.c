@@ -1,11 +1,14 @@
 /*
  * fletllvm-lib.c — the runtime unit of a C library built by the Froglet-written frog (frog build --lib): the LLVM
- * backend's runtime (fletllvm-full-rt.c), CCMEL (froglet-rt.c, private to this unit) and the library boundary
- * (froglet-rt-lib.h, the C backend's own), with the conversions fletllvm-lib.h declares.
+ * backend's runtime (fletllvm-full-rt.c), CCMEL (froglet-rt.c, private to this unit) and the library boundary, whose
+ * errors and texts are froglet-rt-lib.h's, the C backend's own, with the conversions fletllvm-lib.h declares.
  *
  * One translation unit, so that the boundary reaches the state the runtime keeps per unit: the caught-error stack,
  * the type and method caches, the Result definitions. Built once per toolchain and cached, with -fPIC and
  * -fvisibility=hidden; the library's link then makes every symbol but its public functions local.
+ *
+ * With FROGLET_RT_WORKERS, for a module that starts workers, that state is each thread's own: the library then has a
+ * thread that runs all its code ("The thread of the library", below).
  */
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE 1
@@ -15,28 +18,367 @@
 #define FLETLLVM_NO_MAIN 1
 #endif
 
+#include <stdatomic.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
 #include "fletllvm-full-rt.c"
 #include "froglet-rt-lib.h"
 #include "fletllvm-lib.h"
+/* CCMEL, private to this unit. */
+#include "froglet-rt.c"
 
-/* The module of the live runtime: one at a time, as the runtime is (c-abi.md, "One runtime at a time"). */
-static FletLlvmModule *fletllvm_lib_mod = NULL;
+/* A caller's line to the library: where its calls leave their error. */
+typedef struct FletLibView {
+    /* First: the functions of froglet-rt-lib.h write the error there. */
+    FrogletLibRuntime base;
+    /* The life of the library it was made for; 0 when that one did not start. */
+    uint64_t life;
+    /* The calls it is in, one inside the other: destroyed meanwhile, it goes with the last. */
+    int32_t calls;
+    bool gone;
+} FletLibView;
 
-#define FLETLLVM_LIB_HANDLE_MAGIC(magic) ((magic) ^ 0x484E444Cu)
+/* The library: its globals, its memory and the objects its callers hold. One in a process, or none. */
+static struct {
+    FletLlvmModule *module;
+    FrogletWorld *world;
+    /* Which start this is: an object of an earlier one holds nothing. */
+    uint64_t life;
+    /* The runtimes that use it: it stops with the last, unless runtime_shared started or joined it. */
+    int64_t views;
+    bool stays;
+    /* The calls it is in, one inside the other, and whether it stops when they end. */
+    int32_t running;
+    bool ending;
+} fletllvm_lib;
+
+/* ── What the outside holds ──
+ * A number in place of an address: a slot's place, how many times that place was given, and a mark of this library. What
+ * was let go, what another library made and what nobody made are told from it, and never followed. It has 47 bits, as an
+ * address has: some languages keep a pointer in a number of 53. */
+
+#define FLET_LIB_PLACES 4096u /* in a block */
+#define FLET_LIB_BLOCKS 4096u
+#define FLET_LIB_RESTING 1024u /* places let go that wait before the first of them is given again */
+_Static_assert(sizeof(void *) == 8, "a number of 47 bits is written as a pointer");
+
+typedef struct FletLibSlot {
+    /* How many times the place was given, times 2^32, and its owners now: any thread changes it. The rest belongs to the
+     * thread that is in the library. */
+    _Atomic uint64_t state;
+    FrogletValue value;
+    uint32_t type;
+    /* The place, from 1, that follows in the list this one is in: let go, or resting. */
+    uint32_t next;
+    uint64_t life;
+} FletLibSlot;
+
+static _Atomic(FletLibSlot *) fletllvm_lib_blocks[FLET_LIB_BLOCKS];
+static uint32_t fletllvm_lib_places;
+static uint32_t fletllvm_lib_resting_first, fletllvm_lib_resting_last, fletllvm_lib_resting;
+static _Atomic uint32_t fletllvm_lib_let_go;
+
+/* A runtime's mark is never an object's. */
+static uint64_t fletllvm_lib_mark(uint32_t magic, bool runtime) {
+    return (runtime ? 64u : 1u) + (magic >> 3) % 63u;
+}
+
+static FletLibSlot *fletllvm_lib_slot_at(uint32_t place) {
+    FletLibSlot *block = atomic_load_explicit(&fletllvm_lib_blocks[place / FLET_LIB_PLACES], memory_order_acquire);
+    return block == NULL ? NULL : &block[place % FLET_LIB_PLACES];
+}
+
+/* The slot a number names and which giving of its place it was, or NULL. */
+static FletLibSlot *fletllvm_lib_slot_of(uint32_t magic, bool runtime, const void *number, uint32_t *place, uint32_t *uses) {
+    uint64_t bits = (uint64_t)(uintptr_t)number;
+    *place = (uint32_t)(bits & 0xFFFFFFu) - 1u;
+    *uses = (uint32_t)(bits >> 24) & 0xFFFFu;
+    if (bits >> 40 != fletllvm_lib_mark(magic, runtime) || *place >= FLET_LIB_PLACES * FLET_LIB_BLOCKS)
+        return NULL;
+    return fletllvm_lib_slot_at(*place);
+}
+
+static bool fletllvm_lib_is_held(const FletLibSlot *slot, uint32_t uses) {
+    uint64_t state = atomic_load_explicit(&slot->state, memory_order_acquire);
+    return state >> 32 == uses && (uint32_t)state != 0;
+}
+
+/* One owner more, or one less: false when nobody holds the slot as `uses` says. `*last`: nobody does any more. */
+static bool fletllvm_lib_own(FletLibSlot *slot, uint32_t uses, int32_t more, bool *last) {
+    uint64_t state = atomic_load_explicit(&slot->state, memory_order_relaxed);
+    do {
+        if (state >> 32 != uses || (uint32_t)state == 0 || (more > 0 && (uint32_t)state >= INT32_MAX))
+            return false;
+        *last = more < 0 && (uint32_t)state == 1;
+    } while (!atomic_compare_exchange_weak_explicit(&slot->state, &state, more > 0 ? state + 1 : state - 1,
+        memory_order_acq_rel, memory_order_relaxed));
+    return true;
+}
+
+static void fletllvm_lib_rest(uint32_t place, FletLibSlot *slot) {
+    slot->value = froglet_null();
+    slot->next = 0;
+    if (fletllvm_lib_resting == 0)
+        fletllvm_lib_resting_first = place + 1;
+    else
+        fletllvm_lib_slot_at(fletllvm_lib_resting_last - 1)->next = place + 1;
+    fletllvm_lib_resting_last = place + 1;
+    fletllvm_lib_resting++;
+}
+
+/* A new number, whose one owner is the caller, or NULL when there is no more room; `value` is taken either way. */
+static void *fletllvm_lib_give(uint32_t magic, bool runtime, FrogletValue value, uint32_t type, uint64_t life) {
+    bool full = fletllvm_lib_places == FLET_LIB_PLACES * FLET_LIB_BLOCKS;
+    if (fletllvm_lib_resting <= FLET_LIB_RESTING && !full && fletllvm_lib_places % FLET_LIB_PLACES == 0) {
+        FletLibSlot *block = (FletLibSlot *)calloc(FLET_LIB_PLACES, sizeof *block);
+        if (block != NULL)
+            atomic_store_explicit(&fletllvm_lib_blocks[fletllvm_lib_places / FLET_LIB_PLACES], block, memory_order_release);
+        full = block == NULL;
+    }
+    uint32_t place;
+    if (fletllvm_lib_resting > (full ? 0 : FLET_LIB_RESTING)) {
+        place = fletllvm_lib_resting_first - 1;
+        fletllvm_lib_resting_first = fletllvm_lib_slot_at(place)->next;
+        fletllvm_lib_resting--;
+    } else if (!full) {
+        place = fletllvm_lib_places++;
+    } else {
+        froglet_release(&value);
+        return NULL;
+    }
+    FletLibSlot *slot = fletllvm_lib_slot_at(place);
+    slot->value = value;
+    slot->type = type;
+    slot->next = 0;
+    slot->life = life;
+    uint64_t uses = ((atomic_load_explicit(&slot->state, memory_order_relaxed) >> 32) + 1) & 0xFFFFu;
+    if (uses == 0)
+        uses = 1;
+    atomic_store_explicit(&slot->state, uses << 32 | 1u, memory_order_release);
+    return (void *)(uintptr_t)(fletllvm_lib_mark(magic, runtime) << 40 | uses << 24 | (place + 1u));
+}
+
+/* Releases what the objects let go since the last time held. Before a call, and after it. */
+static void fletllvm_lib_sweep(void) {
+    if (atomic_load_explicit(&fletllvm_lib_let_go, memory_order_relaxed) == 0)
+        return;
+    uint32_t next = atomic_exchange_explicit(&fletllvm_lib_let_go, 0, memory_order_acquire);
+    while (next != 0) {
+        uint32_t place = next - 1;
+        FletLibSlot *slot = fletllvm_lib_slot_at(place);
+        next = slot->next;
+        FrogletValue value = slot->value;
+        fletllvm_lib_rest(place, slot);
+        froglet_release(&value);
+    }
+}
+
+/* ── Who is in the library ──
+ * One thread at a time; the others wait. The thread that is in it comes in again, from a function of the caller. */
+
+#if defined(_WIN32)
+static SRWLOCK fletllvm_lib_gate = SRWLOCK_INIT;
+#define FLET_LIB_SHUT() AcquireSRWLockExclusive(&fletllvm_lib_gate)
+#define FLET_LIB_TRY() (TryAcquireSRWLockExclusive(&fletllvm_lib_gate) != 0)
+#define FLET_LIB_OPEN() ReleaseSRWLockExclusive(&fletllvm_lib_gate)
+#define FLET_LIB_THREAD() ((uintptr_t)GetCurrentThreadId())
+#else
+static pthread_mutex_t fletllvm_lib_gate = PTHREAD_MUTEX_INITIALIZER;
+#define FLET_LIB_SHUT() pthread_mutex_lock(&fletllvm_lib_gate)
+#define FLET_LIB_TRY() (pthread_mutex_trylock(&fletllvm_lib_gate) == 0)
+#define FLET_LIB_OPEN() pthread_mutex_unlock(&fletllvm_lib_gate)
+#define FLET_LIB_THREAD() ((uintptr_t)pthread_self())
+#endif
+
+static _Atomic uintptr_t fletllvm_lib_inside; /* 0: nobody */
+static _Atomic uintptr_t fletllvm_lib_latest; /* the last thread that was */
+static int32_t fletllvm_lib_depth;
+
+/* ── The thread of the library ── */
+
+typedef void (*FletLibErrand)(void *with);
+
+#ifdef FROGLET_RT_WORKERS
+/* The runtime's state is its thread's (froglet-rt-workers.h). A thread of the library's own holds it, from its start to its
+ * end; the thread that is in the library has it run what it asks for, and runs meanwhile what it is asked: the functions of
+ * the caller, which are called where they were given. One of the two works at a time. */
+typedef struct FletLibAsked {
+    FletLibErrand run;
+    void *with;
+    bool done;
+} FletLibAsked;
+
+static FrogletLock fletllvm_lib_turn = FROGLET_LOCK_STATIC;
+static FrogletCond fletllvm_lib_news;
+static bool fletllvm_lib_news_made;
+static FletLibAsked *fletllvm_lib_asked[2]; /* of the caller, of the library's thread */
+static _Atomic uintptr_t fletllvm_lib_home;
+static bool fletllvm_lib_home_ends;
+
+/* Has the other side run something, and runs what that side asks for until it is done. */
+static void fletllvm_lib_ask(int32_t whom, FletLibErrand run, void *with) {
+    FletLibAsked asked = { run, with, false };
+    froglet_lock(&fletllvm_lib_turn);
+    fletllvm_lib_asked[whom] = &asked;
+    froglet_cond_broadcast(&fletllvm_lib_news);
+    while (!asked.done) {
+        FletLibAsked *mine = fletllvm_lib_asked[1 - whom];
+        if (mine == NULL) {
+            froglet_cond_wait(&fletllvm_lib_news, &fletllvm_lib_turn);
+            continue;
+        }
+        fletllvm_lib_asked[1 - whom] = NULL;
+        froglet_unlock(&fletllvm_lib_turn);
+        mine->run(mine->with);
+        froglet_lock(&fletllvm_lib_turn);
+        mine->done = true;
+        froglet_cond_broadcast(&fletllvm_lib_news);
+    }
+    froglet_unlock(&fletllvm_lib_turn);
+}
+
+static void fletllvm_lib_live(void) {
+    froglet_lock(&fletllvm_lib_turn);
+    while (!fletllvm_lib_home_ends) {
+        FletLibAsked *mine = fletllvm_lib_asked[1];
+        if (mine == NULL) {
+            froglet_cond_wait(&fletllvm_lib_news, &fletllvm_lib_turn);
+            continue;
+        }
+        fletllvm_lib_asked[1] = NULL;
+        froglet_unlock(&fletllvm_lib_turn);
+        mine->run(mine->with);
+        froglet_lock(&fletllvm_lib_turn);
+        mine->done = true;
+        froglet_cond_broadcast(&fletllvm_lib_news);
+    }
+    fletllvm_lib_home_ends = false;
+    atomic_store_explicit(&fletllvm_lib_home, 0, memory_order_relaxed);
+    froglet_cond_broadcast(&fletllvm_lib_news);
+    froglet_unlock(&fletllvm_lib_turn);
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI fletllvm_lib_thread(LPVOID nothing) {
+    (void)nothing;
+    atomic_store_explicit(&fletllvm_lib_home, FLET_LIB_THREAD(), memory_order_relaxed);
+    fletllvm_lib_live();
+    return 0;
+}
+#else
+static void *fletllvm_lib_thread(void *nothing) {
+    atomic_store_explicit(&fletllvm_lib_home, FLET_LIB_THREAD(), memory_order_relaxed);
+    fletllvm_lib_live();
+    return nothing;
+}
+#endif
+
+/* Starts the library's thread when it has none. */
+static bool fletllvm_lib_settle(void) {
+    if (!fletllvm_lib_news_made) {
+        froglet_cond_init(&fletllvm_lib_news);
+        fletllvm_lib_news_made = true;
+    }
+    if (atomic_load_explicit(&fletllvm_lib_home, memory_order_relaxed) != 0)
+        return true;
+    /* Until the thread says who it is, nobody else is it. */
+    atomic_store_explicit(&fletllvm_lib_home, 1, memory_order_relaxed);
+#if defined(_WIN32)
+    HANDLE thread = CreateThread(NULL, FROGLET_WORKER_STACK_BYTES, fletllvm_lib_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    bool started = thread != NULL;
+    if (started)
+        CloseHandle(thread);
+#else
+    pthread_attr_t attributes;
+    pthread_t thread;
+    bool started = pthread_attr_init(&attributes) == 0;
+    if (started) {
+        pthread_attr_setstacksize(&attributes, FROGLET_WORKER_STACK_BYTES);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        started = pthread_create(&thread, &attributes, fletllvm_lib_thread, NULL) == 0;
+        pthread_attr_destroy(&attributes);
+    }
+#endif
+    if (!started)
+        atomic_store_explicit(&fletllvm_lib_home, 0, memory_order_relaxed);
+    return started;
+}
+
+/* Ends it, once the library has stopped: another start has another thread, with a runtime as new. */
+static void fletllvm_lib_unsettle(void) {
+    froglet_lock(&fletllvm_lib_turn);
+    fletllvm_lib_home_ends = true;
+    froglet_cond_broadcast(&fletllvm_lib_news);
+    while (atomic_load_explicit(&fletllvm_lib_home, memory_order_relaxed) != 0)
+        froglet_cond_wait(&fletllvm_lib_news, &fletllvm_lib_turn);
+    froglet_unlock(&fletllvm_lib_turn);
+}
+
+static bool fletllvm_lib_at_home(void) {
+    return atomic_load_explicit(&fletllvm_lib_home, memory_order_relaxed) == FLET_LIB_THREAD();
+}
+
+/* `run`, on the library's thread. False when there is none: the machine gives no more threads. */
+static bool fletllvm_lib_inside_do(FletLibErrand run, void *with) {
+    if (fletllvm_lib_at_home()) {
+        run(with);
+        return true;
+    }
+    if (!fletllvm_lib_settle())
+        return false;
+    fletllvm_lib_ask(1, run, with);
+    if (fletllvm_lib.module == NULL && fletllvm_lib.running == 0)
+        fletllvm_lib_unsettle();
+    return true;
+}
+#else
+static bool fletllvm_lib_at_home(void) {
+    return false;
+}
+
+static bool fletllvm_lib_inside_do(FletLibErrand run, void *with) {
+    run(with);
+    return true;
+}
+#endif
+
+/* Runs `run` in the library: once nobody else is, on the thread that holds its state. */
+static bool fletllvm_lib_do(FletLibErrand run, void *with) {
+    uintptr_t own = FLET_LIB_THREAD();
+    bool comes = atomic_load_explicit(&fletllvm_lib_inside, memory_order_relaxed) != own && !fletllvm_lib_at_home();
+    if (comes) {
+        FLET_LIB_SHUT();
+        atomic_store_explicit(&fletllvm_lib_inside, own, memory_order_relaxed);
+    }
+    fletllvm_lib_depth++;
+    bool done = fletllvm_lib_inside_do(run, with);
+    fletllvm_lib_depth--;
+    if (comes) {
+        atomic_store_explicit(&fletllvm_lib_latest, own, memory_order_relaxed);
+        atomic_store_explicit(&fletllvm_lib_inside, 0, memory_order_relaxed);
+        FLET_LIB_OPEN();
+    }
+    return done;
+}
+
+/* ── The runtime's life ── */
 
 /* The caught-error stack of the call that just ended: a failed call can leave entries a catch would have popped. */
-static void fletllvm_lib_reset_caught(void) {
-    for (int32_t i = 0; i < fletllvm_caught_count; i++)
+static void fletllvm_lib_reset_caught(int32_t count) {
+    for (int32_t i = count; i < fletllvm_caught_count; i++)
         froglet_release(&fletllvm_caught[i]);
-    fletllvm_caught_count = 0;
+    if (fletllvm_caught_count > count)
+        fletllvm_caught_count = count;
 }
 
 /* The globals, the constants and the class fields' default values: every cell the module holds. */
 static void fletllvm_lib_release_globals(void) {
-    FletLlvmModule *mod = fletllvm_lib_mod;
-    fletllvm_lib_reset_caught();
-    if (mod == NULL)
-        return;
+    FletLlvmModule *mod = fletllvm_lib.module;
+    fletllvm_lib_reset_caught(0);
     for (int32_t i = 0; i < mod->global_count; i++)
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
@@ -50,11 +392,12 @@ static void fletllvm_lib_release_globals(void) {
 }
 
 /* The module's tables, once its cells are released; and the caches that remember it by address. */
-static void fletllvm_lib_free_module(void) {
-    FletLlvmModule *mod = fletllvm_lib_mod;
-    fletllvm_lib_mod = NULL;
-    if (mod == NULL)
-        return;
+static void fletllvm_lib_free_module(FletLlvmModule *mod) {
+    (void)mod;
+#ifdef FROGLET_RT_WORKERS
+    /* A worker that has not ended yet reads them. */
+    fletllvm_main_mod = NULL;
+#else
     if (mod->const_cstrs != NULL)
         for (int32_t i = 0; i < mod->const_count; i++)
             free(mod->const_cstrs[i]);
@@ -85,6 +428,7 @@ static void fletllvm_lib_free_module(void) {
     free(mod->records);
     free((void *)mod->natives);
     free(mod);
+#endif
     memset(fletllvm_type_cache, 0, sizeof fletllvm_type_cache);
     memset(fletllvm_method_cache, 0, sizeof fletllvm_method_cache);
     fletllvm_active_mod = NULL;
@@ -92,77 +436,188 @@ static void fletllvm_lib_free_module(void) {
     fletllvm_result_def_count = 0;
 }
 
-/* ── The runtime's life ── */
+/* The end of the library: what its objects hold is released (their numbers wait for their release), then its globals, then
+ * the cycles and the error objects left, then its memory. */
+static void fletllvm_lib_stop(void) {
+    for (uint32_t place = 0; place < fletllvm_lib_places; place++) {
+        FletLibSlot *slot = fletllvm_lib_slot_at(place);
+        FrogletValue value = slot->value;
+        if (slot->life == fletllvm_lib.life) {
+            slot->value = froglet_null();
+            slot->life = 0;
+            froglet_release(&value);
+        }
+    }
+    fletllvm_lib_release_globals();
+    froglet_lib_leave();
+    /* Twice: the first retires what the last call kept, the second frees what was retired. */
+    froglet_error_objects_release();
+    froglet_error_objects_release();
+    froglet_mem_free(froglet_caught_errors);
+    froglet_caught_errors = NULL;
+    froglet_caught_capacity = 0;
+    froglet_caught_count = 0;
+    froglet_pool_drain();
+    /* The world goes last: what is still alive in it now is a leak, reported with FROGLET_LEAK_REPORT set. */
+    froglet_world_close(fletllvm_lib.world, NULL, NULL);
+    fletllvm_lib_free_module(fletllvm_lib.module);
+    fletllvm_lib.module = NULL;
+    fletllvm_lib.world = NULL;
+    fletllvm_lib.stays = false;
+    fletllvm_lib.ending = false;
+}
 
-int32_t fletllvm_lib_runtime_create(uint32_t magic, void **runtime, const FrogletWorldConfig *config) {
-    if (runtime == NULL)
-        return FROGLET_LIB_MISUSE;
-    *runtime = NULL;
-    FrogletLibRuntime *created = froglet_lib_runtime_new(magic);
-    if (created == NULL)
-        return FROGLET_LIB_FAILED;
-    *runtime = created;
-    if (froglet_lib_current != NULL)
-        return froglet_lib_misuse(created, "A runtime of this library is alive already: destroy it first. "
-            "The library's globals are its runtime's, so there is one runtime at a time.");
-    froglet_lib_current = created;
-    /* The world opens once the runtime is this library's one: opening makes it the current world. */
-    created->world = froglet_world_open(config);
-    if (created->world == NULL)
-        return froglet_lib_fail_text(created, FROGLET_OUT_OF_MEMORY, "The runtime's world could not be opened.");
+/* Starts the library: its memory, then the module's top-level code, its globals' initialisers. No entry function is
+ * called. The error goes to `view`. */
+static int32_t fletllvm_lib_start(FletLibView *view, const FrogletWorldConfig *config) {
+    static uint64_t lives;
+    fletllvm_lib.world = froglet_world_open(config);
+    if (fletllvm_lib.world == NULL)
+        return froglet_lib_fail_text(&view->base, FROGLET_OUT_OF_MEMORY, "The runtime's world could not be opened.");
+    FletLlvmModule *mod = fletllvm_module_alloc();
+    if (mod == NULL) {
+        froglet_world_close(fletllvm_lib.world, NULL, NULL);
+        fletllvm_lib.world = NULL;
+        return froglet_lib_fail_text(&view->base, FROGLET_OUT_OF_MEMORY, "The module could not be allocated.");
+    }
+    fletllvm_lib.module = mod;
+    fletllvm_lib.life = ++lives;
+    fletllvm_lib.views = 0;
 #ifdef FROGLET_FUEL
     froglet_fuel_begin_tick();
 #endif
-    FletLlvmModule *mod = fletllvm_module_alloc();
-    if (mod == NULL)
-        return froglet_lib_fail_text(created, FROGLET_OUT_OF_MEMORY, "The module could not be allocated.");
-    fletllvm_lib_mod = mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(mod, &status);
     if (status.code == NULL) {
         fletllvm_bind_results(mod);
         fletllvm_mark_error_classes(mod);
-        /* The module's top-level code: its globals' initialisers. No entry function is called. */
+#ifdef FROGLET_RT_WORKERS
+        fletllvm_main_mod = mod;
+        froglet_workers_program(&fletllvm_worker_program);
+#endif
         fletllvm_program_main(mod, &status);
     }
     if (status.code == NULL)
         froglet_futures_settle(&status);
     if (status.code != NULL) {
-        int32_t failed = froglet_lib_failed(created, &status);
-        fletllvm_lib_leave(FROGLET_LIB_OK);
+        int32_t failed = froglet_lib_failed(&view->base, &status);
+        fletllvm_lib_stop();
         return failed;
     }
-    created->started = true;
-    fletllvm_lib_leave(FROGLET_LIB_OK);
+    fletllvm_lib_reset_caught(0);
+    froglet_lib_leave();
     return FROGLET_LIB_OK;
 }
 
-void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime) {
-    FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic)
+typedef struct FletLibStart {
+    uint32_t magic;
+    void **runtime;
+    const FrogletWorldConfig *config;
+    bool shared;
+    int32_t outcome;
+} FletLibStart;
+
+static void fletllvm_lib_begin(void *with) {
+    FletLibStart *asked = (FletLibStart *)with;
+    FletLibView *view = (FletLibView *)calloc(1, sizeof *view);
+    if (view == NULL)
         return;
-    if (state == froglet_lib_current) {
-        froglet_lib_runtime_free(state, fletllvm_lib_release_globals);
-        fletllvm_lib_free_module();
+    FrogletValue held = froglet_null();
+    held.payload.reference = view;
+    *asked->runtime = fletllvm_lib_give(asked->magic, true, held, 0, 0);
+    if (*asked->runtime == NULL) {
+        free(view);
         return;
     }
-    froglet_lib_clear(state);
-    state->magic = FROGLET_LIB_DEAD;
-    free(state);
+    if (fletllvm_lib.module == NULL) {
+        asked->outcome = fletllvm_lib_start(view, asked->config);
+    } else if (!asked->shared) {
+        asked->outcome = froglet_lib_misuse(&view->base, "A runtime of this library is alive already: destroy it first. "
+            "The library's globals are its runtime's, so there is one runtime at a time.");
+    } else {
+        asked->outcome = FROGLET_LIB_OK;
+    }
+    if (asked->outcome == FROGLET_LIB_OK) {
+        view->life = fletllvm_lib.life;
+        fletllvm_lib.views++;
+        fletllvm_lib.stays = fletllvm_lib.stays || asked->shared;
+    }
+}
+
+int32_t fletllvm_lib_runtime_create(uint32_t magic, void **runtime, const FrogletWorldConfig *config) {
+    if (runtime == NULL)
+        return FROGLET_LIB_MISUSE;
+    *runtime = NULL;
+    FletLibStart asked = { magic, runtime, config, false, FROGLET_LIB_FAILED };
+    fletllvm_lib_do(fletllvm_lib_begin, &asked);
+    return asked.outcome;
+}
+
+int32_t fletllvm_lib_runtime_shared(uint32_t magic, void **runtime) {
+    if (runtime == NULL)
+        return FROGLET_LIB_MISUSE;
+    *runtime = NULL;
+    FletLibStart asked = { magic, runtime, NULL, true, FROGLET_LIB_FAILED };
+    fletllvm_lib_do(fletllvm_lib_begin, &asked);
+    return asked.outcome;
+}
+
+/* The memory of a runtime the caller holds, or NULL. */
+static FletLibView *fletllvm_lib_view(uint32_t magic, const void *runtime) {
+    uint32_t place, uses;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, true, runtime, &place, &uses);
+    return slot != NULL && fletllvm_lib_is_held(slot, uses) ? (FletLibView *)slot->value.payload.reference : NULL;
+}
+
+static bool fletllvm_lib_is_live(const FletLibView *view) {
+    return view != NULL && fletllvm_lib.module != NULL && view->life == fletllvm_lib.life;
+}
+
+static void fletllvm_lib_free_view(FletLibView *view) {
+    froglet_lib_clear(&view->base);
+    free(view);
+}
+
+typedef struct FletLibEnd {
+    uint32_t magic;
+    void *runtime;
+} FletLibEnd;
+
+static void fletllvm_lib_end(void *with) {
+    const FletLibEnd *asked = (const FletLibEnd *)with;
+    uint32_t place, uses;
+    bool last;
+    FletLibSlot *slot = fletllvm_lib_slot_of(asked->magic, true, asked->runtime, &place, &uses);
+    if (slot == NULL || !fletllvm_lib_own(slot, uses, -1, &last))
+        return;
+    FletLibView *view = (FletLibView *)slot->value.payload.reference;
+    fletllvm_lib_rest(place, slot);
+    if (fletllvm_lib_is_live(view) && --fletllvm_lib.views == 0 && !fletllvm_lib.stays) {
+        if (fletllvm_lib.running > 0)
+            fletllvm_lib.ending = true;
+        else
+            fletllvm_lib_stop();
+    }
+    if (view->calls > 0)
+        view->gone = true;
+    else
+        fletllvm_lib_free_view(view);
+}
+
+void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime) {
+    FletLibEnd asked = { magic, runtime };
+    if (fletllvm_lib_view(magic, runtime) != NULL)
+        fletllvm_lib_do(fletllvm_lib_end, &asked);
 }
 
 const char *fletllvm_lib_error_code(uint32_t magic, const void *runtime) {
-    const FrogletLibRuntime *state = (const FrogletLibRuntime *)runtime;
-    return state != NULL && state->magic == magic ? froglet_lib_code(state) : FROGLET_LIB_MISUSE_CODE;
+    const FletLibView *view = fletllvm_lib_view(magic, runtime);
+    return view != NULL ? froglet_lib_code(&view->base) : FROGLET_LIB_MISUSE_CODE;
 }
 
 const char *fletllvm_lib_error_message(uint32_t magic, const void *runtime) {
-    const FrogletLibRuntime *state = (const FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic)
-        return "The runtime is NULL, or not one this library created.";
-    if (!state->started && state->code[0] == '\0')
-        return "The runtime did not start.";
-    return froglet_lib_message(state);
+    const FletLibView *view = fletllvm_lib_view(magic, runtime);
+    return view != NULL ? froglet_lib_message(&view->base) : "The runtime is NULL, or not one this library created.";
 }
 
 void fletllvm_lib_string_free(FletLlvmLibText *text) {
@@ -173,52 +628,128 @@ void fletllvm_lib_string_free(FletLlvmLibText *text) {
     text->length = 0;
 }
 
+/* ── Memory ── */
+
+typedef struct FletLibMemory {
+    const FletLibView *view;
+    FrogletMemoryStats *stats;
+    const FrogletWorldConfig *config;
+    void (*handler)(void *context, uint64_t bytes, uint64_t quota);
+    void *context;
+    uint64_t amount;
+    uint64_t answer;
+    int32_t outcome;
+} FletLibMemory;
+
+static void fletllvm_lib_read_stats(void *with) {
+    FletLibMemory *asked = (FletLibMemory *)with;
+    if (!fletllvm_lib_is_live(asked->view))
+        return;
+    froglet_world_enter(fletllvm_lib.world);
+    fletllvm_lib_sweep();
+    if (froglet_world_stats(fletllvm_lib.world, asked->stats))
+        asked->outcome = FROGLET_LIB_OK;
+}
+
 int32_t fletllvm_lib_memory_stats(uint32_t magic, const void *runtime, FrogletMemoryStats *stats) {
-    const FrogletLibRuntime *state = (const FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic || state->world == NULL || stats == NULL)
-        return FROGLET_LIB_MISUSE;
-    return froglet_world_stats(state->world, stats) ? FROGLET_LIB_OK : FROGLET_LIB_MISUSE;
+    FletLibMemory asked = { .view = fletllvm_lib_view(magic, runtime), .stats = stats, .outcome = FROGLET_LIB_MISUSE };
+    if (asked.view != NULL && stats != NULL)
+        fletllvm_lib_do(fletllvm_lib_read_stats, &asked);
+    return asked.outcome;
+}
+
+static void fletllvm_lib_set_config(void *with) {
+    FletLibMemory *asked = (FletLibMemory *)with;
+    if (!fletllvm_lib_is_live(asked->view))
+        return;
+    froglet_world_configure(fletllvm_lib.world, asked->config);
+    asked->outcome = FROGLET_LIB_OK;
 }
 
 int32_t fletllvm_lib_memory_configure(uint32_t magic, void *runtime, const FrogletWorldConfig *config) {
-    FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic || state->world == NULL || config == NULL)
-        return FROGLET_LIB_MISUSE;
-    froglet_world_configure(state->world, config);
-    return FROGLET_LIB_OK;
+    FletLibMemory asked = { .view = fletllvm_lib_view(magic, runtime), .config = config, .outcome = FROGLET_LIB_MISUSE };
+    if (asked.view != NULL && config != NULL)
+        fletllvm_lib_do(fletllvm_lib_set_config, &asked);
+    return asked.outcome;
+}
+
+static void fletllvm_lib_collect(void *with) {
+    FletLibMemory *asked = (FletLibMemory *)with;
+    if (!fletllvm_lib_is_live(asked->view))
+        return;
+    froglet_world_enter(fletllvm_lib.world);
+    fletllvm_lib_sweep();
+    if (asked->amount == 0) {
+        froglet_gc_collect();
+        asked->answer = froglet_cycle_root_count;
+    } else {
+        asked->answer = froglet_gc_step(asked->amount);
+    }
+    if (fletllvm_lib.running == 0)
+        froglet_world_safe_point();
 }
 
 uint64_t fletllvm_lib_memory_collect(uint32_t magic, void *runtime, uint64_t budget_ns) {
-    FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic || state->world == NULL || state != froglet_lib_current)
-        return UINT64_MAX;
-    FrogletWorld *previous = froglet_world_enter(state->world);
-    uint64_t left;
-    if (budget_ns == 0) {
-        froglet_gc_collect();
-        left = froglet_cycle_root_count;
-    } else {
-        left = froglet_gc_step(budget_ns);
-    }
-    froglet_world_safe_point();
-    froglet_world_enter(previous);
-    return left;
+    FletLibMemory asked = { .view = fletllvm_lib_view(magic, runtime), .amount = budget_ns, .answer = UINT64_MAX };
+    if (asked.view != NULL)
+        fletllvm_lib_do(fletllvm_lib_collect, &asked);
+    return asked.answer;
+}
+
+static void fletllvm_lib_give_back(void *with) {
+    FletLibMemory *asked = (FletLibMemory *)with;
+    if (!fletllvm_lib_is_live(asked->view))
+        return;
+    froglet_world_enter(fletllvm_lib.world);
+    fletllvm_lib_sweep();
+    asked->answer = froglet_world_trim(fletllvm_lib.world, asked->amount);
 }
 
 uint64_t fletllvm_lib_memory_trim(uint32_t magic, void *runtime, uint64_t max_bytes) {
-    FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic || state->world == NULL || state != froglet_lib_current)
-        return UINT64_MAX;
-    return froglet_world_trim(state->world, max_bytes);
+    FletLibMemory asked = { .view = fletllvm_lib_view(magic, runtime), .amount = max_bytes, .answer = UINT64_MAX };
+    if (asked.view != NULL)
+        fletllvm_lib_do(fletllvm_lib_give_back, &asked);
+    return asked.answer;
+}
+
+#ifdef FROGLET_RT_WORKERS
+/* The host's handler, called where its call came from. */
+static FletLibMemory fletllvm_lib_pressure;
+
+static void fletllvm_lib_tell_pressure(void *with) {
+    const FletLibMemory *now = (const FletLibMemory *)with;
+    now->handler(now->context, now->amount, now->answer);
+}
+
+static void fletllvm_lib_on_pressure(void *context, uint64_t bytes, uint64_t quota) {
+    FletLibMemory now = *(const FletLibMemory *)context;
+    now.amount = bytes;
+    now.answer = quota;
+    fletllvm_lib_ask(0, fletllvm_lib_tell_pressure, &now);
+}
+#endif
+
+static void fletllvm_lib_set_pressure(void *with) {
+    FletLibMemory *asked = (FletLibMemory *)with;
+    if (!fletllvm_lib_is_live(asked->view))
+        return;
+#ifdef FROGLET_RT_WORKERS
+    fletllvm_lib_pressure = *asked;
+    froglet_world_set_pressure_handler(fletllvm_lib.world, asked->handler != NULL ? fletllvm_lib_on_pressure : NULL,
+        &fletllvm_lib_pressure);
+#else
+    froglet_world_set_pressure_handler(fletllvm_lib.world, asked->handler, asked->context);
+#endif
+    asked->outcome = FROGLET_LIB_OK;
 }
 
 int32_t fletllvm_lib_memory_on_pressure(uint32_t magic, void *runtime,
         void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context) {
-    FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    if (state == NULL || state->magic != magic || state->world == NULL)
-        return FROGLET_LIB_MISUSE;
-    froglet_world_set_pressure_handler(state->world, handler, context);
-    return FROGLET_LIB_OK;
+    FletLibMemory asked = { .view = fletllvm_lib_view(magic, runtime), .handler = handler, .context = context,
+        .outcome = FROGLET_LIB_MISUSE };
+    if (asked.view != NULL)
+        fletllvm_lib_do(fletllvm_lib_set_pressure, &asked);
+    return asked.outcome;
 }
 
 uint64_t fletllvm_lib_live_cells(void) {
@@ -231,18 +762,48 @@ uint64_t fletllvm_lib_live_cells(void) {
 
 /* ── One exported call ── */
 
-FletLlvmModule *fletllvm_lib_enter(uint32_t magic, void *runtime, int32_t *outcome) {
-    *outcome = froglet_lib_enter((FrogletLibRuntime *)runtime, magic);
-    if (*outcome != FROGLET_LIB_OK)
-        return NULL;
-    fletllvm_active_mod = fletllvm_lib_mod;
-    return fletllvm_lib_mod;
+typedef struct FletLibCall {
+    uint32_t magic;
+    void *runtime;
+    FletLlvmLibBody body;
+    void *with;
+    int32_t outcome;
+} FletLibCall;
+
+static void fletllvm_lib_run(void *with) {
+    FletLibCall *call = (FletLibCall *)with;
+    FletLibView *view = fletllvm_lib_view(call->magic, call->runtime);
+    if (!fletllvm_lib_is_live(view))
+        return;
+    froglet_lib_clear(&view->base);
+    int32_t caught = fletllvm_caught_count;
+    view->calls++;
+    fletllvm_lib.running++;
+    froglet_world_enter(fletllvm_lib.world);
+    fletllvm_active_mod = fletllvm_lib.module;
+#ifdef FROGLET_FUEL
+    if (fletllvm_lib.running == 1)
+        froglet_fuel_begin_tick();
+#endif
+    fletllvm_lib_sweep();
+    call->outcome = call->body(view, fletllvm_lib.module, call->with);
+    fletllvm_lib_reset_caught(caught);
+    /* Inside another call, whose errors and cycles are in use. */
+    if (--fletllvm_lib.running == 0) {
+        fletllvm_lib_sweep();
+        froglet_lib_leave();
+        if (fletllvm_lib.ending)
+            fletllvm_lib_stop();
+    }
+    if (--view->calls == 0 && view->gone)
+        fletllvm_lib_free_view(view);
 }
 
-int32_t fletllvm_lib_leave(int32_t outcome) {
-    fletllvm_lib_reset_caught();
-    froglet_lib_leave();
-    return outcome;
+int32_t fletllvm_lib_call(uint32_t magic, void *runtime, FletLlvmLibBody body, void *with) {
+    FletLibCall call = { magic, runtime, body, with, FROGLET_LIB_MISUSE };
+    if (fletllvm_lib_view(magic, runtime) != NULL)
+        fletllvm_lib_do(fletllvm_lib_run, &call);
+    return call.outcome;
 }
 
 int32_t fletllvm_lib_failed(void *runtime, const FrogletStatus *status) {
@@ -255,6 +816,9 @@ int32_t fletllvm_lib_misuse(void *runtime, const char *message) {
 
 int32_t fletllvm_lib_text_in(void *runtime, const char *utf8, size_t length, FrogletValue *out, const char *refusal) {
     FrogletStatus status = FROGLET_OK;
+    /* A length that is a negative number of the caller's: refused before a byte is read. */
+    if (length > INT32_MAX)
+        return froglet_lib_misuse((FrogletLibRuntime *)runtime, refusal);
     switch (froglet_lib_text_from_utf8(utf8, length, out, &status)) {
     case FROGLET_LIB_OK:
         return FROGLET_LIB_OK;
@@ -383,39 +947,100 @@ int32_t fletllvm_lib_record_field(void *runtime, FletLlvmModule *mod, int32_t re
     return FROGLET_LIB_OK;
 }
 
-int32_t fletllvm_lib_handle_in(void *runtime, uint32_t magic, void *handle, const uint32_t *types, int32_t count,
-        const char *refusal, FrogletValue *out) {
+/* ── Objects ── */
+
+int32_t fletllvm_lib_handle_in(void *runtime, uint32_t magic, void *handle, const FletLlvmLibType *type, const char *refusal,
+        FrogletValue *out) {
     FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
-    int32_t checked = froglet_lib_handle_check(state, (const FrogletLibHandle *)handle,
-        FLETLLVM_LIB_HANDLE_MAGIC(magic), types, count, refusal);
-    if (checked != FROGLET_LIB_OK)
-        return checked;
-    froglet_assign(out, ((FrogletLibHandle *)handle)->value);
-    return FROGLET_LIB_OK;
+    uint32_t place, uses;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    if (slot == NULL || !fletllvm_lib_is_held(slot, uses))
+        return froglet_lib_misuse(state, refusal);
+    if (slot->life != fletllvm_lib.life)
+        return froglet_lib_misuse(state, "A handle was passed after the runtime that made it was destroyed.");
+    for (int32_t index = 0; index < type->accepted_count; index++) {
+        if (slot->type == type->accepted[index]) {
+            froglet_assign(out, slot->value);
+            return FROGLET_LIB_OK;
+        }
+    }
+    return froglet_lib_misuse(state, refusal);
 }
 
-int32_t fletllvm_lib_handle_out(void *runtime, uint32_t magic, uint32_t type, FrogletValue *owned, void **result) {
+/* The handle type of the class of `value`, or of the nearest class above it that `type` accepts; else that of `type`. */
+static uint32_t fletllvm_lib_type_of(FletLlvmModule *mod, const FletLlvmLibType *type, FrogletValue value) {
+    const FletLlvmClassDesc *klass = value.kind == FROGLET_OBJECT && type->accepted_count > 1
+        ? fletllvm_class_of(froglet_as_object(value)->klass) : NULL;
+    while (klass != NULL) {
+        for (int32_t index = 0; index < type->accepted_count; index++)
+            if (type->classes[index] >= 0 && klass == &mod->classes[type->classes[index]])
+                return type->accepted[index];
+        klass = klass->base_id >= 0 && klass->base_id < mod->class_count ? &mod->classes[klass->base_id] : NULL;
+    }
+    return type->accepted[0];
+}
+
+int32_t fletllvm_lib_handle_out(void *runtime, uint32_t magic, FletLlvmModule *mod, const FletLlvmLibType *type,
+        FrogletValue *owned, void **result) {
     if (result == NULL) {
         froglet_release(owned);
         return FROGLET_LIB_OK;
     }
     FrogletValue value = *owned;
     *owned = froglet_null();
-    FrogletLibHandle *handle = froglet_lib_handle_new((FrogletLibRuntime *)runtime, FLETLLVM_LIB_HANDLE_MAGIC(magic),
-        type, value);
-    if (handle == NULL)
+    *result = fletllvm_lib_give(magic, false, value, fletllvm_lib_type_of(mod, type, value), fletllvm_lib.life);
+    if (*result == NULL)
         return froglet_lib_fail_text((FrogletLibRuntime *)runtime, FROGLET_OUT_OF_MEMORY,
             "A handle could not be allocated.");
-    *result = handle;
     return FROGLET_LIB_OK;
 }
 
 void *fletllvm_lib_handle_retain(uint32_t magic, void *handle) {
-    return froglet_lib_handle_retain((FrogletLibHandle *)handle, FLETLLVM_LIB_HANDLE_MAGIC(magic));
+    uint32_t place, uses;
+    bool last;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    return slot != NULL && fletllvm_lib_own(slot, uses, 1, &last) ? handle : NULL;
+}
+
+int32_t fletllvm_lib_handle_type(uint32_t magic, const void *handle) {
+    uint32_t place, uses;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    return slot != NULL && fletllvm_lib_is_held(slot, uses) ? (int32_t)slot->type : -1;
+}
+
+static void fletllvm_lib_sweep_now(void *with) {
+    (void)with;
+    if (fletllvm_lib.running > 0)
+        return;
+    if (fletllvm_lib.module != NULL)
+        froglet_world_enter(fletllvm_lib.world);
+    fletllvm_lib_sweep();
+    if (fletllvm_lib.module != NULL)
+        froglet_lib_leave();
 }
 
 void fletllvm_lib_handle_release(uint32_t magic, void *handle) {
-    froglet_lib_handle_release((FrogletLibHandle *)handle, FLETLLVM_LIB_HANDLE_MAGIC(magic));
+    uint32_t place, uses;
+    bool last;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    if (slot == NULL || !fletllvm_lib_own(slot, uses, -1, &last) || !last)
+        return;
+    uint32_t first = atomic_load_explicit(&fletllvm_lib_let_go, memory_order_relaxed);
+    do {
+        slot->next = first;
+    } while (!atomic_compare_exchange_weak_explicit(&fletllvm_lib_let_go, &first, place + 1, memory_order_release,
+        memory_order_relaxed));
+#ifndef FROGLET_RT_WORKERS
+    /* At once for the thread that uses the library, when nobody is in it: a collector's thread only leaves it there. */
+    uintptr_t own = FLET_LIB_THREAD();
+    if (atomic_load_explicit(&fletllvm_lib_latest, memory_order_relaxed) == own &&
+            atomic_load_explicit(&fletllvm_lib_inside, memory_order_relaxed) != own && FLET_LIB_TRY()) {
+        atomic_store_explicit(&fletllvm_lib_inside, own, memory_order_relaxed);
+        fletllvm_lib_sweep_now(NULL);
+        atomic_store_explicit(&fletllvm_lib_inside, 0, memory_order_relaxed);
+        FLET_LIB_OPEN();
+    }
+#endif
 }
 
 int32_t fletllvm_lib_result(void *runtime, FrogletValue *value) {
@@ -440,5 +1065,617 @@ void fletllvm_lib_release(FrogletValue *value) {
     froglet_release(value);
 }
 
-/* CCMEL, private to this unit. */
-#include "froglet-rt.c"
+/* ── Values as bytes ──
+ * Little-endian, nothing between two parts: a Bool and whether a nullable value is there take a byte, a number, a count,
+ * an enum's variant and an object's number take eight, a text and a List<UInt8> their count and their bytes. A record without
+ * fields takes one, 0. */
+
+#define FLET_LIB_DEPTH 200 /* of values in values: a list that holds itself has no end */
+#define FLET_LIB_LARGEST ((size_t)INT32_MAX) /* what every language can hold in one piece */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "values are written as bytes the way a little-endian machine holds them"
+#endif
+
+typedef struct FletLibBytes {
+    FrogletLibRuntime *view;
+    uint32_t magic;
+    FletLlvmModule *mod;
+    /* Written: the bytes, how many there are, and the room. */
+    char *made;
+    size_t length;
+    size_t room;
+    /* Read: what is left; what is wrong with it. */
+    const char *at;
+    size_t left;
+    const char *wrong;
+    /* Written: the objects made so far, which nobody would release if the rest cannot be written. */
+    void **objects;
+    size_t objects_count;
+    size_t objects_room;
+} FletLibBytes;
+
+static bool fletllvm_lib_write(FletLibBytes *to, const void *bytes, size_t size) {
+    if (size > FLET_LIB_LARGEST - to->length) {
+        froglet_lib_fail_text(to->view, FROGLET_OUT_OF_MEMORY, "A value of more than two billion bytes cannot leave the library in one piece.");
+        return false;
+    }
+    if (to->length + size > to->room) {
+        size_t room = to->room == 0 ? 64 : to->room * 2;
+        while (room < to->length + size)
+            room *= 2;
+        char *grown = (char *)realloc(to->made, room);
+        if (grown == NULL) {
+            froglet_lib_fail_text(to->view, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+            return false;
+        }
+        to->made = grown;
+        to->room = room;
+    }
+    if (size > 0)
+        memcpy(to->made + to->length, bytes, size);
+    to->length += size;
+    return true;
+}
+
+/* Gives an object to who will read the bytes; false, with it released, when out of memory. */
+static bool fletllvm_lib_write_object(FletLibBytes *to, void *number) {
+    if (to->objects_count == to->objects_room) {
+        size_t room = to->objects_room == 0 ? 16 : to->objects_room * 2;
+        void **grown = (void **)realloc(to->objects, room * sizeof *grown);
+        if (grown == NULL) {
+            fletllvm_lib_handle_release(to->magic, number);
+            froglet_lib_fail_text(to->view, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+            return false;
+        }
+        to->objects = grown;
+        to->objects_room = room;
+    }
+    to->objects[to->objects_count++] = number;
+    return true;
+}
+
+static bool fletllvm_lib_write_word(FletLibBytes *to, uint64_t word) {
+    return fletllvm_lib_write(to, &word, sizeof word);
+}
+
+static bool fletllvm_lib_write_byte(FletLibBytes *to, bool byte) {
+    uint8_t written = byte ? 1 : 0;
+    return fletllvm_lib_write(to, &written, 1);
+}
+
+static bool fletllvm_lib_unlike(FletLibBytes *to) {
+    froglet_lib_fail_text(to->view, FROGLET_KIND_MISMATCH, "The library made a value that is not of the type it declares.");
+    return false;
+}
+
+static bool fletllvm_lib_write_value(FletLibBytes *to, const FletLlvmLibType *type, FrogletValue value, int32_t depth);
+
+static bool fletllvm_lib_write_parts(FletLibBytes *to, const FletLlvmLibType *type, const FrogletRecord *of, int32_t depth) {
+    if (of->header.definition->field_count != type->count)
+        return fletllvm_lib_unlike(to);
+    /* Each value takes a byte at least: what a reader checks a count against. */
+    if (type->count == 0 && type->shape == FLETLLVM_LIB_RECORD)
+        return fletllvm_lib_write_byte(to, false);
+    for (int32_t k = 0; k < type->count; k++)
+        if (!fletllvm_lib_write_value(to, type->parts[k], of->fields[k], depth))
+            return false;
+    return true;
+}
+
+static bool fletllvm_lib_write_number(FletLibBytes *to, const FletLlvmLibType *type, FrogletValue value) {
+    /* Held to its type first, as a result of that type is. */
+    union { bool truth; int64_t whole; double real; float single; int8_t i8; int16_t i16; int32_t i32; uint8_t u8;
+        uint16_t u16; uint32_t u32; uint64_t u64; } out = { 0 };
+    if (fletllvm_lib_scalar_out(to->view, &value, type->scalar, &out) != FROGLET_LIB_OK)
+        return false;
+    if (type->scalar == FLETLLVM_LIB_BOOL)
+        return fletllvm_lib_write_byte(to, out.truth);
+    if (type->scalar == FLETLLVM_LIB_F64 || type->scalar == FLETLLVM_LIB_F32) {
+        double real = type->scalar == FLETLLVM_LIB_F32 ? (double)out.single : out.real;
+        return fletllvm_lib_write(to, &real, sizeof real);
+    }
+    return fletllvm_lib_write_word(to, (uint64_t)froglet_as_i64(value));
+}
+
+static bool fletllvm_lib_write_value(FletLibBytes *to, const FletLlvmLibType *type, FrogletValue value, int32_t depth) {
+    if (depth > FLET_LIB_DEPTH) {
+        froglet_lib_fail_text(to->view, FROGLET_KIND_MISMATCH, "A value holds itself, or more than 200 values one inside the other.");
+        return false;
+    }
+    if (type->nullable && type->shape != FLETLLVM_LIB_OBJECT) {
+        if (!fletllvm_lib_write_byte(to, value.kind != FROGLET_NULL))
+            return false;
+        if (value.kind == FROGLET_NULL)
+            return true;
+    }
+    switch (type->shape) {
+    case FLETLLVM_LIB_NUMBER:
+        return fletllvm_lib_write_number(to, type, value);
+    case FLETLLVM_LIB_TEXT: {
+        size_t length = 0;
+        if (value.kind != FROGLET_STRING)
+            return fletllvm_lib_unlike(to);
+        char *utf8 = froglet_lib_text_to_utf8(value, &length);
+        if (utf8 == NULL) {
+            froglet_lib_fail_text(to->view, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+            return false;
+        }
+        bool written = fletllvm_lib_write_word(to, length) && fletllvm_lib_write(to, utf8, length);
+        free(utf8);
+        return written;
+    }
+    case FLETLLVM_LIB_BYTES: {
+        if (value.kind != FROGLET_LIST)
+            return fletllvm_lib_unlike(to);
+        FrogletList *list = froglet_as_list(value);
+        if (!fletllvm_lib_write_word(to, (uint64_t)list->count))
+            return false;
+        if (fletllvm_holds_bytes(list))
+            return fletllvm_lib_write(to, list->items, (size_t)list->count);
+        for (int64_t k = 0; k < list->count; k++) {
+            FrogletValue item = ((const FrogletValue *)list->items)[k];
+            uint8_t byte = 0;
+            if (fletllvm_lib_scalar_out(to->view, &item, FLETLLVM_LIB_U8, &byte) != FROGLET_LIB_OK ||
+                    !fletllvm_lib_write(to, &byte, 1))
+                return false;
+        }
+        return true;
+    }
+    case FLETLLVM_LIB_LIST: {
+        if (value.kind != FROGLET_LIST)
+            return fletllvm_lib_unlike(to);
+        FrogletList *list = froglet_as_list(value);
+        if (!fletllvm_lib_write_word(to, (uint64_t)list->count))
+            return false;
+        bool bytes = fletllvm_holds_bytes(list);
+        for (int64_t k = 0; k < list->count; k++) {
+            FrogletValue item = bytes ? froglet_from_i64(((const uint8_t *)list->items)[k]) : ((const FrogletValue *)list->items)[k];
+            if (!fletllvm_lib_write_value(to, type->parts[0], item, depth + 1))
+                return false;
+        }
+        return true;
+    }
+    case FLETLLVM_LIB_SET:
+    case FLETLLVM_LIB_MAP: {
+        bool set = type->shape == FLETLLVM_LIB_SET;
+        if (value.kind != (set ? FROGLET_SET : FROGLET_MAP))
+            return fletllvm_lib_unlike(to);
+        FrogletMap *map = froglet_as_map(value);
+        const FrogletMapDef *definition = set ? &fletllvm_any_set_def : &fletllvm_any_map_def;
+        if (!fletllvm_lib_write_word(to, (uint64_t)map->count))
+            return false;
+        for (int64_t k = 0; k < map->count; k++) {
+            const char *entry = froglet_map_entry_of(map, definition, froglet_map_iteration_slot(map, k));
+            const FrogletValue *key = set ? &((const FletLlvmSetEntry *)(const void *)entry)->key : &((const FletLlvmMapEntry *)(const void *)entry)->key;
+            if (!fletllvm_lib_write_value(to, type->parts[0], *key, depth + 1) || (!set &&
+                    !fletllvm_lib_write_value(to, type->parts[1], ((const FletLlvmMapEntry *)(const void *)entry)->value, depth + 1)))
+                return false;
+        }
+        return true;
+    }
+    case FLETLLVM_LIB_RECORD:
+        if (value.kind != FROGLET_RECORD ||
+                froglet_as_record(value)->header.definition != &to->mod->records[type->index].rt_def)
+            return fletllvm_lib_unlike(to);
+        return fletllvm_lib_write_parts(to, type, froglet_as_record(value), depth + 1);
+    case FLETLLVM_LIB_ENUM: {
+        int32_t variant = 0;
+        if (fletllvm_lib_enum_out(to->view, to->mod, type->index, &value, &variant) != FROGLET_LIB_OK)
+            return false;
+        return fletllvm_lib_write_word(to, (uint64_t)variant) &&
+            (type->count == 0 || fletllvm_lib_write_parts(to, type->parts[variant], froglet_as_record(value), depth + 1));
+    }
+    case FLETLLVM_LIB_OBJECT: {
+        void *number = NULL;
+        if (value.kind == FROGLET_NULL && !type->nullable)
+            return fletllvm_lib_unlike(to);
+        if (value.kind != FROGLET_NULL) {
+            FrogletValue own = froglet_retain(value);
+            if (fletllvm_lib_handle_out(to->view, to->magic, to->mod, type, &own, &number) != FROGLET_LIB_OK ||
+                    !fletllvm_lib_write_object(to, number))
+                return false;
+        }
+        return fletllvm_lib_write_word(to, (uint64_t)(uintptr_t)number);
+    }
+    default:
+        return fletllvm_lib_unlike(to);
+    }
+}
+
+int32_t fletllvm_lib_pack(void *view, uint32_t magic, FletLlvmModule *mod, const FletLlvmLibType *type,
+        const FrogletValue *value, FletLlvmLibText *result) {
+    FletLibBytes to = { .view = (FrogletLibRuntime *)view, .magic = magic, .mod = mod };
+    if (result == NULL)
+        return FROGLET_LIB_OK;
+    bool written = fletllvm_lib_write_value(&to, type, *value, 0);
+    for (size_t k = 0; !written && k < to.objects_count; k++)
+        fletllvm_lib_handle_release(magic, to.objects[k]);
+    free(to.objects);
+    if (!written) {
+        free(to.made);
+        return FROGLET_LIB_FAILED;
+    }
+    result->utf8 = to.made;
+    result->length = to.length;
+    return FROGLET_LIB_OK;
+}
+
+/* The next `size` bytes, or NULL. */
+static const char *fletllvm_lib_read(FletLibBytes *from, uint64_t size) {
+    if (from->wrong != NULL)
+        return NULL;
+    if (size > from->left) {
+        from->wrong = "they end too early";
+        return NULL;
+    }
+    const char *at = from->at;
+    from->at += size;
+    from->left -= (size_t)size;
+    return at;
+}
+
+static uint64_t fletllvm_lib_read_word(FletLibBytes *from) {
+    uint64_t word = 0;
+    const char *at = fletllvm_lib_read(from, sizeof word);
+    if (at != NULL)
+        memcpy(&word, at, sizeof word);
+    return word;
+}
+
+static bool fletllvm_lib_read_byte(FletLibBytes *from) {
+    const char *at = fletllvm_lib_read(from, 1);
+    if (at != NULL && *at != 0 && *at != 1)
+        from->wrong = "a byte that is 0 or 1 is something else";
+    return at != NULL && *at == 1;
+}
+
+/* A count of things of which each takes a byte at least: more than what is left is wrong, before any room is made. */
+static int64_t fletllvm_lib_read_count(FletLibBytes *from) {
+    uint64_t count = fletllvm_lib_read_word(from);
+    if (from->wrong == NULL && count > from->left)
+        from->wrong = "they count more than they hold";
+    return from->wrong == NULL ? (int64_t)count : 0;
+}
+
+/* What a failure of the runtime is, when it is not the bytes': the call fails with it. */
+static void fletllvm_lib_read_failed(FletLibBytes *from, const FrogletStatus *status) {
+    if (status->code != NULL && from->wrong == NULL) {
+        froglet_lib_failed(from->view, status);
+        from->wrong = "";
+    }
+}
+
+static FrogletValue fletllvm_lib_read_value(FletLibBytes *from, const FletLlvmLibType *type, int32_t depth);
+
+static FrogletValue fletllvm_lib_read_number(FletLibBytes *from, const FletLlvmLibType *type) {
+    if (type->scalar == FLETLLVM_LIB_BOOL)
+        return froglet_from_bool(fletllvm_lib_read_byte(from));
+    uint64_t word = fletllvm_lib_read_word(from);
+    if (type->scalar == FLETLLVM_LIB_F64 || type->scalar == FLETLLVM_LIB_F32) {
+        double real;
+        memcpy(&real, &word, sizeof real);
+        if (type->scalar == FLETLLVM_LIB_F32) {
+            FrogletStatus status = FROGLET_OK;
+            real = (double)froglet_narrow_f32(real, &status);
+            if (status.code != NULL)
+                from->wrong = "a number is outside Float32";
+        }
+        return froglet_from_f64(real);
+    }
+    static const int64_t least[] = { [FLETLLVM_LIB_I8] = INT8_MIN, [FLETLLVM_LIB_I16] = INT16_MIN, [FLETLLVM_LIB_I32] = INT32_MIN };
+    static const int64_t most[] = { [FLETLLVM_LIB_I8] = INT8_MAX, [FLETLLVM_LIB_I16] = INT16_MAX, [FLETLLVM_LIB_I32] = INT32_MAX,
+        [FLETLLVM_LIB_U8] = UINT8_MAX, [FLETLLVM_LIB_U16] = UINT16_MAX, [FLETLLVM_LIB_U32] = UINT32_MAX };
+    int64_t whole = (int64_t)word;
+    if (type->scalar >= FLETLLVM_LIB_I8 && type->scalar <= FLETLLVM_LIB_U32 && (whole > most[type->scalar] ||
+            whole < (type->scalar <= FLETLLVM_LIB_I32 ? least[type->scalar] : 0)))
+        from->wrong = "a number is outside its type";
+    return froglet_from_i64(whole);
+}
+
+/* The parts of a record or of an enum's variant, made one with `make`; null when something is wrong. */
+static FrogletValue fletllvm_lib_read_parts(FletLibBytes *from, const FletLlvmLibType *type, int32_t enumeration, int32_t index, int32_t depth) {
+    FrogletValue few[8], made = froglet_null();
+    FrogletValue *parts = type->count <= 8 ? few : (FrogletValue *)malloc((size_t)type->count * sizeof *parts);
+    int32_t read = 0;
+    FrogletStatus status = FROGLET_OK;
+    if (parts == NULL)
+        froglet_fail(&status, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    if (type->count == 0 && type->shape == FLETLLVM_LIB_RECORD)
+        fletllvm_lib_read_byte(from);
+    for (; status.code == NULL && read < type->count && from->wrong == NULL; read++)
+        parts[read] = fletllvm_lib_read_value(from, type->parts[read], depth);
+    if (from->wrong == NULL && status.code == NULL) {
+        if (enumeration >= 0)
+            fletllvm_make_enum(from->mod, enumeration, index, parts, read, &made, &status);
+        else
+            fletllvm_make_record(from->mod, index, parts, read, &made, &status);
+    }
+    fletllvm_lib_read_failed(from, &status);
+    for (int32_t k = 0; k < read; k++)
+        froglet_release(&parts[k]);
+    if (parts != few)
+        free(parts);
+    return made;
+}
+
+static FrogletValue fletllvm_lib_read_list(FletLibBytes *from, const FletLlvmLibType *type, int32_t depth) {
+    FrogletStatus status = FROGLET_OK;
+    int64_t count = fletllvm_lib_read_count(from);
+    const FletLlvmLibType *item = type->shape == FLETLLVM_LIB_LIST ? type->parts[0] : NULL;
+    bool plain = item == NULL || item->shape == FLETLLVM_LIB_NUMBER || item->shape == FLETLLVM_LIB_TEXT;
+    if (from->wrong != NULL)
+        return froglet_null();
+    FrogletValue made = froglet_list_new(plain ? &fletllvm_plain_list_def : &fletllvm_any_list_def, count, &status);
+    if (status.code == NULL) {
+        /* Of values, for bytes too: what a program adds to a list is one. */
+        FrogletList *list = froglet_as_list(made);
+        const char *bytes = item == NULL ? fletllvm_lib_read(from, (uint64_t)count) : NULL;
+        for (int64_t k = 0; k < count && from->wrong == NULL; k++) {
+            ((FrogletValue *)list->items)[k] = item == NULL ? froglet_from_i64((uint8_t)bytes[k])
+                : fletllvm_lib_read_value(from, item, depth + 1);
+            list->count = k + 1;
+        }
+    }
+    fletllvm_lib_read_failed(from, &status);
+    return made;
+}
+
+static FrogletValue fletllvm_lib_read_map(FletLibBytes *from, const FletLlvmLibType *type, int32_t depth) {
+    bool set = type->shape == FLETLLVM_LIB_SET;
+    const FrogletMapDef *definition = set ? &fletllvm_any_set_def : &fletllvm_any_map_def;
+    int64_t count = fletllvm_lib_read_count(from);
+    FrogletStatus status = FROGLET_OK;
+    if (from->wrong != NULL)
+        return froglet_null();
+    FrogletValue made = fletllvm_new_map(definition, &status);
+    for (int64_t k = 0; k < count && from->wrong == NULL && status.code == NULL; k++) {
+        FrogletValue key = fletllvm_lib_read_value(from, type->parts[0], depth + 1);
+        FrogletValue value = set || from->wrong != NULL ? froglet_null() : fletllvm_lib_read_value(from, type->parts[1], depth + 1);
+        if (from->wrong == NULL) {
+            FrogletMap *map = froglet_as_map(made);
+            int64_t slot = fletllvm_map_store(map, definition, key, &status);
+            if (!set && status.code == NULL) {
+                fletllvm_map_note(map, value);
+                froglet_assign(&((FletLlvmMapEntry *)(void *)froglet_map_entry_of(map, definition, slot))->value, value);
+            }
+        }
+        froglet_release(&key);
+        froglet_release(&value);
+    }
+    fletllvm_lib_read_failed(from, &status);
+    return made;
+}
+
+static FrogletValue fletllvm_lib_read_value(FletLibBytes *from, const FletLlvmLibType *type, int32_t depth) {
+    FrogletValue made = froglet_null();
+    if (depth > FLET_LIB_DEPTH)
+        from->wrong = "they hold more than 200 values one inside the other";
+    if (from->wrong != NULL || (type->nullable && type->shape != FLETLLVM_LIB_OBJECT && !fletllvm_lib_read_byte(from)))
+        return made;
+    switch (type->shape) {
+    case FLETLLVM_LIB_NUMBER:
+        return fletllvm_lib_read_number(from, type);
+    case FLETLLVM_LIB_TEXT: {
+        int64_t length = fletllvm_lib_read_count(from);
+        const char *utf8 = fletllvm_lib_read(from, (uint64_t)length);
+        FrogletStatus status = FROGLET_OK;
+        if (utf8 != NULL && froglet_lib_text_from_utf8(utf8, (size_t)length, &made, &status) == FROGLET_LIB_MISUSE)
+            from->wrong = "a text is not UTF-8";
+        fletllvm_lib_read_failed(from, &status);
+        return made;
+    }
+    case FLETLLVM_LIB_BYTES:
+    case FLETLLVM_LIB_LIST:
+        return fletllvm_lib_read_list(from, type, depth);
+    case FLETLLVM_LIB_SET:
+    case FLETLLVM_LIB_MAP:
+        return fletllvm_lib_read_map(from, type, depth);
+    case FLETLLVM_LIB_RECORD:
+        return fletllvm_lib_read_parts(from, type, -1, type->index, depth + 1);
+    case FLETLLVM_LIB_ENUM: {
+        static const FletLlvmLibType nothing = { .shape = FLETLLVM_LIB_VARIANT };
+        uint64_t variant = fletllvm_lib_read_word(from);
+        if (from->wrong == NULL && variant >= (uint64_t)from->mod->enums[type->index].variant_count)
+            from->wrong = "an enum has no such variant";
+        if (from->wrong != NULL)
+            return made;
+        return fletllvm_lib_read_parts(from, type->count == 0 ? &nothing : type->parts[variant], type->index, (int32_t)variant, depth + 1);
+    }
+    case FLETLLVM_LIB_OBJECT: {
+        void *number = (void *)(uintptr_t)fletllvm_lib_read_word(from);
+        if (from->wrong != NULL || (number == NULL && type->nullable))
+            return made;
+        if (fletllvm_lib_handle_in(from->view, from->magic, number, type, "", &made) != FROGLET_LIB_OK)
+            from->wrong = "an object in them is not a live one of its type";
+        return made;
+    }
+    default:
+        from->wrong = "their type cannot be read";
+        return made;
+    }
+}
+
+int32_t fletllvm_lib_unpack(void *view, uint32_t magic, FletLlvmModule *mod, const FletLlvmLibType *type, const char *bytes,
+        size_t length, FrogletValue *out, const char *refusal) {
+    FletLibBytes from = { .view = (FrogletLibRuntime *)view, .magic = magic, .mod = mod, .at = bytes, .left = length };
+    if (bytes == NULL && length > 0)
+        from.wrong = "they are NULL";
+    else if (length > FLET_LIB_LARGEST)
+        from.wrong = "they are more than two billion";
+    FrogletValue made = fletllvm_lib_read_value(&from, type, 0);
+    if (from.wrong == NULL && from.left > 0)
+        from.wrong = "some are left at the end";
+    if (from.wrong == NULL) {
+        froglet_assign(out, made);
+        froglet_release(&made);
+        return FROGLET_LIB_OK;
+    }
+    froglet_release(&made);
+    if (from.wrong[0] == '\0')
+        return FROGLET_LIB_FAILED;
+    char told[512];
+    int size = snprintf(told, sizeof told, "%s: %s.", refusal, from.wrong);
+    return froglet_lib_error(from.view, FROGLET_LIB_MISUSE, FROGLET_LIB_MISUSE_CODE, told,
+        size < 0 ? 0 : (size_t)size < sizeof told ? (size_t)size : sizeof told - 1);
+}
+
+/* ── Lists, sets, maps and enums, one part at a time ──
+ * What a C program does with one it holds: its arguments are boxed, the first is what it holds. */
+
+void fletllvm_lib_list_new(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)args;
+    fletllvm_create_list(NULL, 0, ret, status);
+}
+
+void fletllvm_lib_list_count(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    if (args[0].kind != FROGLET_LIST)
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "Not a List.");
+    else
+        froglet_move(ret, froglet_from_i64(froglet_as_list(args[0])->count));
+}
+
+void fletllvm_lib_list_get(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    fletllvm_get_index(&args[0], &args[1], ret, status);
+}
+
+void fletllvm_lib_list_set(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)ret;
+    fletllvm_set_index(&args[0], &args[1], &args[2], status);
+}
+
+void fletllvm_lib_list_add(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)ret;
+    if (args[0].kind != FROGLET_LIST)
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "Not a List.");
+    else
+        fletllvm_list_append_val(froglet_as_list(args[0]), args[1], status);
+}
+
+/* The entries of a set or a map, by their place in its order. */
+static FrogletMap *fletllvm_lib_map_of(const FrogletValue *of, uint8_t kind, FrogletStatus *status) {
+    if (of->kind == kind)
+        return froglet_as_map(*of);
+    froglet_fail(status, FROGLET_KIND_MISMATCH, kind == FROGLET_SET ? "Not a Set." : "Not a Map.");
+    return NULL;
+}
+
+static char *fletllvm_lib_entry_at(const FrogletValue *args, uint8_t kind, FrogletStatus *status) {
+    FrogletMap *map = fletllvm_lib_map_of(&args[0], kind, status);
+    int64_t at = froglet_as_i64(args[1]);
+    if (map == NULL)
+        return NULL;
+    if (at < 0 || at >= map->count) {
+        froglet_fail(status, FROGLET_LIST_INDEX, "There is nothing at this index.");
+        return NULL;
+    }
+    return froglet_map_entry_of(map, kind == FROGLET_SET ? &fletllvm_any_set_def : &fletllvm_any_map_def, froglet_map_iteration_slot(map, at));
+}
+
+static void fletllvm_lib_find(const FrogletValue *args, uint8_t kind, FrogletValue *ret, FrogletStatus *status) {
+    FrogletMap *map = fletllvm_lib_map_of(&args[0], kind, status);
+    if (map == NULL)
+        return;
+    int64_t slot = fletllvm_map_find(map, kind == FROGLET_SET ? &fletllvm_any_set_def : &fletllvm_any_map_def, args[1], status);
+    if (!froglet_failed(status))
+        froglet_move(ret, froglet_from_bool(slot >= 0));
+}
+
+void fletllvm_lib_set_new(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)args;
+    froglet_move(ret, fletllvm_new_map(&fletllvm_any_set_def, status));
+}
+
+void fletllvm_lib_set_count(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    FrogletMap *map = fletllvm_lib_map_of(&args[0], FROGLET_SET, status);
+    if (map != NULL)
+        froglet_move(ret, froglet_from_i64(map->count));
+}
+
+void fletllvm_lib_set_at(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    const char *entry = fletllvm_lib_entry_at(args, FROGLET_SET, status);
+    if (entry != NULL)
+        froglet_assign(ret, ((const FletLlvmSetEntry *)(const void *)entry)->key);
+}
+
+void fletllvm_lib_set_has(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    fletllvm_lib_find(args, FROGLET_SET, ret, status);
+}
+
+void fletllvm_lib_set_add(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)ret;
+    FrogletMap *map = fletllvm_lib_map_of(&args[0], FROGLET_SET, status);
+    if (map != NULL)
+        fletllvm_map_store(map, &fletllvm_any_set_def, args[1], status);
+}
+
+void fletllvm_lib_map_new(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)args;
+    froglet_move(ret, fletllvm_new_map(&fletllvm_any_map_def, status));
+}
+
+void fletllvm_lib_map_count(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    FrogletMap *map = fletllvm_lib_map_of(&args[0], FROGLET_MAP, status);
+    if (map != NULL)
+        froglet_move(ret, froglet_from_i64(map->count));
+}
+
+void fletllvm_lib_map_key_at(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    const char *entry = fletllvm_lib_entry_at(args, FROGLET_MAP, status);
+    if (entry != NULL)
+        froglet_assign(ret, ((const FletLlvmMapEntry *)(const void *)entry)->key);
+}
+
+void fletllvm_lib_map_value_at(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    const char *entry = fletllvm_lib_entry_at(args, FROGLET_MAP, status);
+    if (entry != NULL)
+        froglet_assign(ret, ((const FletLlvmMapEntry *)(const void *)entry)->value);
+}
+
+void fletllvm_lib_map_has(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    fletllvm_lib_find(args, FROGLET_MAP, ret, status);
+}
+
+void fletllvm_lib_map_get(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod;
+    if (fletllvm_lib_map_of(&args[0], FROGLET_MAP, status) != NULL)
+        fletllvm_get_index(&args[0], &args[1], ret, status);
+}
+
+void fletllvm_lib_map_set(FletLlvmModule *mod, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod, (void)ret;
+    if (fletllvm_lib_map_of(&args[0], FROGLET_MAP, status) != NULL)
+        fletllvm_set_index(&args[0], &args[1], &args[2], status);
+}
+
+static int32_t fletllvm_lib_variant(FletLlvmModule *mod, int32_t enumeration, const FrogletValue *of, FrogletStatus *status) {
+    const FletLlvmEnumDesc *e = &mod->enums[enumeration];
+    const FrogletRecordDef *definition = of->kind == FROGLET_ENUM ? froglet_as_record(*of)->header.definition : NULL;
+    if (definition != NULL && definition >= e->variant_defs && definition < e->variant_defs + e->variant_count)
+        return (int32_t)(definition - e->variant_defs);
+    froglet_fail(status, FROGLET_KIND_MISMATCH, "Not a value of this enum.");
+    return -1;
+}
+
+void fletllvm_lib_variant_of(FletLlvmModule *mod, int32_t enumeration, const FrogletValue *args, FrogletValue *ret, FrogletStatus *status) {
+    int32_t variant = fletllvm_lib_variant(mod, enumeration, &args[0], status);
+    if (variant >= 0)
+        froglet_move(ret, froglet_from_i64(variant));
+}
+
+void fletllvm_lib_payload_of(FletLlvmModule *mod, int32_t enumeration, int32_t variant, int32_t at, const FrogletValue *args,
+        FrogletValue *ret, FrogletStatus *status) {
+    int32_t own = fletllvm_lib_variant(mod, enumeration, &args[0], status);
+    if (own >= 0 && own != variant)
+        froglet_fail(status, FROGLET_ENUM_PAYLOAD, "Enum payload access does not match the selected variant.");
+    else if (own >= 0)
+        froglet_assign(ret, froglet_as_record(args[0])->fields[at]);
+}

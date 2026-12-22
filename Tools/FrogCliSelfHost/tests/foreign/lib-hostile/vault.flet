@@ -1,0 +1,50 @@
+/// A library called wrongly in every way a program can: it must answer, not follow what it is given.
+
+export enum Kind { Coin, Gem }
+export record Item { name: String, kind: Kind, weight: Int16, owner: Box?, parts: List<Item> }
+record Pair { left: Int, right: Bool }
+
+export class Box {
+    var opened: Int = 0;
+    fun open(): Int {
+        this.opened += 1;
+        return this.opened;
+    }
+}
+export class Safe extends Box {
+    var code: Int = 1234;
+}
+
+var calls = 0;
+export fun count(): Int {
+    calls += 1;
+    return calls;
+}
+export fun fails(code: String): Int {
+    throw Error(code, "refused: ${code}");
+}
+export fun echo(text: String): String {
+    return text;
+}
+export fun size(items: List<Item>): Int {
+    return items.length;
+}
+export fun sums(parts: Map<String, List<Float32>?>): Int {
+    var n = 0;
+    for (key in parts) { n += (parts[key] ?? List<Float32>()).length; }
+    return n;
+}
+export fun swap(pair: Pair): Pair {
+    return Pair(left: pair.left + 1, right: !pair.right);
+}
+export fun boxes(n: Int): List<Box> {
+    List<Box> made = [];
+    for (k in 0..n) { made.add(Box()); }
+    return made;
+}
+/// A value that holds itself has no end.
+export fun endless(): List<Item> {
+    List<Item> parts = [];
+    parts.add(Item(name: "ring", kind: Kind.Gem, weight: 1, owner: null, parts: parts));
+    return parts;
+}

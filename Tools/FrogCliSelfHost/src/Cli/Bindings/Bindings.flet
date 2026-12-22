@@ -1,0 +1,97 @@
+// `frog build --lib --for python,csharp`: the library as each of those languages expects one, in `<out>/<language>/`. A writer
+// makes it from the library's description alone (Cli/Bindings/README.md says how one is added).
+import Cli.Bindings.Description.{BoundLibrary, readDescription};
+import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile};
+import Cli.Bindings.Cpp.{cppPackage};
+import Cli.Bindings.CSharp.{csharpPackage};
+import Cli.Bindings.Python.{pythonPackage};
+import Cli.Bindings.Rust.{rustPackage};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{writeAllText, createFolder};
+import Host.FileSystem.{combine, getDirectoryName};
+include std.cli as cli;
+include std.fs as fs;
+
+export class BindingLanguage {
+    /// The word of `--for`, which is also its folder's name, and how a sentence calls it.
+    var name: String;
+    var shown: String;
+    /// Which of the library's files its package holds.
+    var isStatic: Bool;
+    var write: fun(BoundLibrary, BindingTarget): BindingPackage;
+
+    init(name: String, shown: String, isStatic: Bool, write: fun(BoundLibrary, BindingTarget): BindingPackage) {
+        this.name = name;
+        this.shown = shown;
+        this.isStatic = isStatic;
+        this.write = write;
+    }
+}
+
+/// Every language frog writes a package for: a new one is one line here, and its file.
+fun bindingLanguages(): List<BindingLanguage> {
+    return [
+        BindingLanguage("cpp", "C++", true, cppPackage),
+        BindingLanguage("csharp", "C#", false, csharpPackage),
+        BindingLanguage("python", "Python", false, pythonPackage),
+        BindingLanguage("rust", "Rust", true, rustPackage)
+    ];
+}
+
+/// The languages `asked` names, `python,csharp` or `all`; an Error says which it does not know.
+export fun languagesAsked(asked: String): List<BindingLanguage> {
+    List<BindingLanguage> known = bindingLanguages();
+    List<BindingLanguage> found = [];
+    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) {
+        if (word == "all") {
+            return known;
+        }
+        var isKnown = false;
+        for (language in known) {
+            if (language.name == word) {
+                isKnown = true;
+                if (!found.contains(language)) { found.add(language); }
+            }
+        }
+        if (!isKnown) {
+            List<String> names = [];
+            for (language in known) { names.add(language.name); }
+            throw Error("FLETC1516", "--for knows ${names.join(", ")} and all, not '${word}'. A language that calls C functions uses the library's header.");
+        }
+    }
+    return found;
+}
+
+/// Writes the packages of `languages` under `outDir`, where the library and its description are already; false, said, when a
+/// file cannot be written.
+export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool): Bool {
+    for (language in languages) {
+        // Read again for each: a writer is given the description's text and nothing else.
+        BoundLibrary? library = readDescription(description);
+        if (library == null) {
+            cli.eprint("error: the library's description cannot be read back.");
+            return false;
+        }
+        BindingPackage made = language.write(library as BoundLibrary, target);
+        String folder = combine(outDir, language.name);
+        for (file in made.files) {
+            String path = combine(folder, file.path);
+            createFolder(getDirectoryName(path) ?? folder);
+            try {
+                if (file.copyOf == "") {
+                    if (!writeAllText(path, file.text)) { throw Error("FLET3305", "cannot write it"); }
+                } else {
+                    fs.writeBytes(path, fs.readBytes(combine(outDir, file.copyOf)));
+                }
+            } catch (e: Error) {
+                cli.eprint("error: ${path}: ${e.message}");
+                return false;
+            }
+        }
+        if (!quiet) {
+            print("  ${folder}: the library for ${language.shown}");
+            for (line in made.tryIt) { print("    ${line}"); }
+        }
+    }
+    return true;
+}

@@ -1,0 +1,401 @@
+// The C of a library's functions (`frog build --lib`), <lib>_lib.c. A function is a body, which runs once the library is its
+// thread's (fletllvm_lib_call) and finds its arguments in a struct, and one or two functions of the header, which fill it: the
+// one a C program calls, and the one other languages do, with a body of its own when it takes or gives bytes.
+import Llvm.Bytecode.Module.{Module, EnumDef, RecordDef, RecordFieldDef};
+import Cli.LibTypes.{LibType};
+import Cli.LibEmitter.{LibWriter, CFunction, CParameter, Mapping, HandleType, TypeShape, abiVersion, abiRevision, cIdentifier, cString, forComment, hex8, uniqueName, scalarCType, scalarKindOf, boxingOf};
+
+/// The cast that boxes a scalar of C type `cType`.
+fun castOf(cType: String): String {
+    if (cType == "bool" || cType == "uint64_t") { return ""; }
+    return if (cType == "double" || cType == "float") "(double)" else "(int64_t)";
+}
+
+fun renderRecordHelpers(lib: LibWriter, c: List<String>, recordIndex: Int) {
+    RecordDef record = lib.mod.records[recordIndex];
+    String cName = lib.recordCName(recordIndex);
+    Int count = record.fields.length;
+    List<String> taken = [];
+    List<String> members = [];
+    for (field in record.fields) { members.add(uniqueName(cIdentifier(field.name), taken)); }
+    c.add("static int32_t flet_record_in_${recordIndex}(void *view, FletLlvmModule *flet_mod, const ${cName} *value, FrogletValue *out) {");
+    c.add("    FrogletValue fields[${count}];");
+    c.add("    for (int32_t index = 0; index < ${count}; index++)");
+    c.add("        fields[index] = froglet_null();");
+    for (index in 0..count) {
+        String fieldType = record.fields[index].typeName;
+        String cType = scalarCType(fieldType);
+        if (cType == "bool") {
+            // A caller of another language may have written any byte there.
+            c.add("    {");
+            c.add("        unsigned char flet_byte;");
+            c.add("        memcpy(&flet_byte, &value->${members[index]}, 1);");
+            c.add("        fields[${index}] = fletllvm_lib_scalar_in_bool(flet_byte != 0);");
+            c.add("    }");
+        } else if (cType != "") {
+            c.add("    fields[${index}] = ${boxingOf(cType)}(${castOf(cType)}value->${members[index]});");
+        } else {
+            Int inner = lib.indexOfRecord(fieldType);
+            c.add("    {");
+            c.add("        int32_t outcome = flet_record_in_${inner}(view, flet_mod, &value->${members[index]}, &fields[${index}]);");
+            c.add("        if (outcome != FLETLLVM_LIB_OK) {");
+            c.add("            for (int32_t index = 0; index < ${count}; index++)");
+            c.add("                fletllvm_lib_release(&fields[index]);");
+            c.add("            return outcome;");
+            c.add("        }");
+            c.add("    }");
+        }
+    }
+    c.add("    return fletllvm_lib_record_in(view, flet_mod, ${recordIndex}, fields, ${count}, out);");
+    c.add("}");
+    c.add("");
+    c.add("static int32_t flet_record_out_${recordIndex}(void *view, FletLlvmModule *flet_mod, const FrogletValue *value, ${cName} *result) {");
+    c.add("    ${cName} read;");
+    c.add("    memset(&read, 0, sizeof read);");
+    c.add("    FrogletValue field = froglet_null();");
+    c.add("    int32_t outcome = FLETLLVM_LIB_OK;");
+    for (index in 0..count) {
+        String fieldType = record.fields[index].typeName;
+        String cType = scalarCType(fieldType);
+        c.add("    outcome = fletllvm_lib_record_field(view, flet_mod, ${recordIndex}, value, ${index}, &field);");
+        c.add("    if (outcome != FLETLLVM_LIB_OK)");
+        c.add("        return outcome;");
+        if (cType != "") {
+            c.add("    outcome = fletllvm_lib_scalar_out(view, &field, ${scalarKindOf(cType)}, &read.${members[index]});");
+        } else {
+            c.add("    outcome = flet_record_out_${lib.indexOfRecord(fieldType)}(view, flet_mod, &field, &read.${members[index]});");
+        }
+        c.add("    fletllvm_lib_release(&field);");
+        c.add("    if (outcome != FLETLLVM_LIB_OK)");
+        c.add("        return outcome;");
+    }
+    c.add("    if (result != NULL)");
+    c.add("        *result = read;");
+    c.add("    return FLETLLVM_LIB_OK;");
+    c.add("}");
+    c.add("");
+}
+
+/// The types whose values are written as bytes. Each is declared first: a record may hold itself.
+fun renderShapes(lib: LibWriter, c: List<String>) {
+    for (k in 0..lib.shapes.length) { c.add("static const FletLlvmLibType flet_type_${k};"); }
+    for (k in 0..lib.shapes.length) {
+        TypeShape shape = lib.shapes[k];
+        List<String> fields = [".shape = FLETLLVM_LIB_${shape.shape}"];
+        if (shape.shape == "NUMBER") { fields.add(".scalar = ${shape.scalar}"); }
+        if (shape.isNullable) { fields.add(".nullable = true"); }
+        if (shape.index != 0) { fields.add(".index = ${shape.index}"); }
+        if (shape.parts.length > 0) {
+            List<String> parts = [];
+            for (part in shape.parts) { parts.add("&flet_type_${part}"); }
+            fields.add(".count = ${parts.length}");
+            fields.add(".parts = (const FletLlvmLibType *const[]){ ${parts.join(", ")} }");
+        }
+        if (shape.shape == "OBJECT") { fields.add(acceptedText(lib, shape.index)); }
+        c.add("static const FletLlvmLibType flet_type_${k} = { ${fields.join(", ")} };");
+    }
+    if (lib.shapes.length > 0) { c.add(""); }
+}
+
+/// The handle types that go where `handle` does, in the terms of a FletLlvmLibType.
+fun acceptedText(lib: LibWriter, handle: Int): String {
+    List<String> types = [];
+    List<String> classes = [];
+    for (number in lib.acceptedHandles(handle)) {
+        types.add("${number}u");
+        classes.add("${lib.handles[number].classId}");
+    }
+    return ".accepted_count = ${types.length}, .accepted = (const uint32_t[]){ ${types.join(", ")} }, .classes = (const int32_t[]){ ${classes.join(", ")} }";
+}
+
+/// The type of each thing a caller holds, where it is a parameter or a result itself.
+fun renderHandleTypes(lib: LibWriter, c: List<String>) {
+    for (k in 0..lib.handles.length) {
+        c.add("static const FletLlvmLibType flet_object_${k} = { .shape = FLETLLVM_LIB_OBJECT, .index = ${k}, ${acceptedText(lib, k)} };");
+    }
+    if (lib.handles.length > 0) { c.add(""); }
+}
+
+/// How the body `with` holds a function's arguments: as its declared parameters, but a record always by pointer.
+fun fieldsOf(lib: LibWriter, function: CFunction, pointers: Bool): List<String> {
+    List<String> fields = [];
+    for (declared in lib.declared(function, pointers)) { fields.add(declared); }
+    if (!pointers) {
+        var at = 0;
+        for (p in function.parameters) {
+            if (p.type.kind == 2 && !p.type.type.isNullable) { fields[at] = "const ${p.type.publicType} *${p.cName}"; }
+            at += if (p.type.kind == 1) 2 else 1;
+        }
+    }
+    return fields;
+}
+
+/// What a function of the header puts in those fields.
+fun givenOf(function: CFunction, pointers: Bool): List<String> {
+    List<String> given = [];
+    for (p in function.parameters) {
+        Bool byValue = !pointers && p.type.kind == 2 && !p.type.type.isNullable;
+        given.add(if (byValue) "&${p.cName}" else p.cName);
+        if (p.type.kind == 1 || (pointers && p.type.bytes >= 0)) { given.add("${p.cName}_length"); }
+    }
+    if (function.returned is Mapping returned) {
+        if (returned.isMaybe() && !(pointers && returned.bytes >= 0)) { given.add("has_result"); }
+        given.add("result");
+    }
+    return given;
+}
+
+/// The conversion of the argument `with->name` into `slot`, one statement that sets `outcome`, or "" when it cannot fail.
+fun renderArgument(lib: LibWriter, c: List<String>, p: CParameter, slot: String, about: String, pointers: Bool) {
+    Mapping type = p.type;
+    String value = "with->${p.cName}";
+    String typeText = type.type.text();
+    var indent = "    ";
+    if (pointers && type.bytes >= 0) {
+        c.add("    outcome = fletllvm_lib_unpack(view, FLET_LIB_MAGIC, flet_mod, &flet_type_${type.bytes}, ${value}, ${value}_length, &${slot}, ${cString("${about} is not the bytes of a ${typeText}")});");
+        c.add("    if (outcome != FLETLLVM_LIB_OK)");
+        c.add("        goto flet_done;");
+        return;
+    }
+    if (type.type.isNullable) {
+        // What is null is a NULL pointer: the slot holds null already.
+        c.add("    if (${value} != NULL) {");
+        indent = "        ";
+    }
+    if (type.kind == 0) {
+        String read = if (type.isMaybe()) "*${value}" else value;
+        c.add("${indent}${slot} = ${type.boxing}(${castOf(type.publicType)}${read});");
+    } else {
+        if (type.kind == 1) {
+            c.add("${indent}outcome = fletllvm_lib_text_in(view, ${value}, ${value}_length, &${slot}, ${cString("${about} is not UTF-8 (or is NULL with a length).")});");
+        } else if (type.kind == 2) {
+            String missing = "fletllvm_lib_misuse(view, ${cString("${about} is NULL.")})";
+            String read = "flet_record_in_${type.recordIndex}(view, flet_mod, ${value}, &${slot})";
+            c.add("${indent}outcome = ${if (type.type.isNullable) read else "${value} == NULL ? ${missing} : ${read}"};");
+        } else if (type.kind == 3) {
+            Int count = lib.mod.enums[type.enumIndex].variants.length;
+            String read = if (type.isMaybe()) "*${value}" else value;
+            c.add("${indent}outcome = fletllvm_lib_enum_in(view, flet_mod, ${type.enumIndex}, (int32_t)${read}, &${slot}, ${cString("${about} is not a ${type.type.name}: it is outside 0..${count - 1}.")});");
+        } else {
+            c.add("${indent}outcome = fletllvm_lib_handle_in(view, FLET_LIB_MAGIC, (void *)${value}, &flet_object_${type.handleIndex}, ${cString("${about} is not a live ${type.publicType} handle of this runtime.")}, &${slot});");
+        }
+        c.add("${indent}if (outcome != FLETLLVM_LIB_OK)");
+        c.add("${indent}    goto flet_done;");
+    }
+    if (type.type.isNullable) { c.add("    }"); }
+}
+
+/// The conversion of flet_r into the caller's result: statements that set `outcome`.
+fun renderResult(c: List<String>, type: Mapping, pointers: Bool) {
+    if (pointers && type.bytes >= 0) {
+        c.add("    outcome = fletllvm_lib_pack(view, FLET_LIB_MAGIC, flet_mod, &flet_type_${type.bytes}, &flet_r, (FletLlvmLibText *)(void *)with->result);");
+        return;
+    }
+    var indent = "    ";
+    if (type.type.isNullable) {
+        if (type.isMaybe()) {
+            c.add("    if (with->has_result != NULL)");
+            c.add("        *with->has_result = flet_r.kind != FROGLET_NULL;");
+        }
+        c.add("    if (flet_r.kind != FROGLET_NULL) {");
+        indent = "        ";
+    }
+    if (type.kind == 0) {
+        c.add("${indent}outcome = fletllvm_lib_scalar_out(view, &flet_r, ${type.scalarKind}, with->result);");
+    } else if (type.kind == 1) {
+        c.add("${indent}outcome = fletllvm_lib_text_out(view, &flet_r, (FletLlvmLibText *)(void *)with->result);");
+    } else if (type.kind == 2) {
+        c.add("${indent}outcome = flet_record_out_${type.recordIndex}(view, flet_mod, &flet_r, with->result);");
+    } else if (type.kind == 3) {
+        c.add("${indent}int32_t flet_index = 0;");
+        c.add("${indent}outcome = fletllvm_lib_enum_out(view, flet_mod, ${type.enumIndex}, &flet_r, &flet_index);");
+        c.add("${indent}if (outcome == FLETLLVM_LIB_OK && with->result != NULL)");
+        c.add("${indent}    *with->result = (${type.publicType})flet_index;");
+    } else {
+        c.add("${indent}outcome = fletllvm_lib_handle_out(view, FLET_LIB_MAGIC, flet_mod, &flet_object_${type.handleIndex}, &flet_r, (void **)(void *)with->result);");
+    }
+    if (type.type.isNullable) { c.add("    }"); }
+}
+
+fun renderBody(lib: LibWriter, c: List<String>, function: CFunction, body: String, pointers: Bool) {
+    Int slots = if (function.parameters.length > 0) function.parameters.length else 1;
+    List<String> fields = fieldsOf(lib, function, pointers);
+    if (fields.length > 0) {
+        c.add("typedef struct ${body}_with {");
+        for (field in fields) { c.add("    ${field};"); }
+        c.add("} ${body}_with;");
+    }
+    c.add("static int32_t ${body}(void *view, FletLlvmModule *flet_mod, void *flet_with) {");
+    if (fields.length > 0) {
+        c.add("    const ${body}_with *with = (const ${body}_with *)flet_with;");
+    } else {
+        c.add("    (void)flet_with;");
+    }
+    c.add("    int32_t outcome = FLETLLVM_LIB_OK;");
+    c.add("    FrogletStatus status = FROGLET_OK;");
+    c.add("    FrogletValue flet_args[${slots}];");
+    c.add("    FrogletValue flet_r = froglet_null();");
+    c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
+    c.add("        flet_args[flet_i] = froglet_null();");
+    String described = "'${function.entryName()}'";
+    for (index in 0..function.parameters.length) {
+        CParameter p = function.parameters[index];
+        renderArgument(lib, c, p, "flet_args[${index}]", "Parameter '${p.frogletName}' of ${described}", pointers);
+    }
+    c.add("    ${function.call}");
+    c.add("    if (status.code != NULL) {");
+    c.add("        outcome = fletllvm_lib_failed(view, &status);");
+    c.add("        goto flet_done;");
+    c.add("    }");
+    if (function.isResult) {
+        c.add("    outcome = fletllvm_lib_result(view, &flet_r);");
+        c.add("    if (outcome != FLETLLVM_LIB_OK)");
+        c.add("        goto flet_done;");
+    }
+    if (function.returned is Mapping output) {
+        renderResult(c, output, pointers);
+    }
+    c.add("    goto flet_done;");
+    c.add("flet_done:");
+    c.add("    fletllvm_lib_release(&flet_r);");
+    c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
+    c.add("        fletllvm_lib_release(&flet_args[flet_i]);");
+    c.add("    return outcome;");
+    c.add("}");
+}
+
+fun renderEntry(lib: LibWriter, c: List<String>, function: CFunction, body: String, pointers: Bool) {
+    c.add("${lib.api()} ${lib.prototype(function, pointers)} {");
+    // The result is cleared before anything can fail, so a failed call leaves nothing to free.
+    if (function.returned is Mapping output) {
+        Bool text = output.kind == 1 || (pointers && output.bytes >= 0);
+        String cleared = if (text) "(${lib.stringType()}){ NULL, 0 }" else (if (output.kind == 4) "NULL" else (if (output.kind == 2) "(${output.publicType}){0}" else "(${output.publicType})0"));
+        if (output.isMaybe() && !text) {
+            c.add("    if (has_result != NULL)");
+            c.add("        *has_result = false;");
+        }
+        c.add("    if (result != NULL)");
+        c.add("        *result = ${cleared};");
+    }
+    List<String> given = givenOf(function, pointers);
+    if (given.length > 0) {
+        c.add("    ${body}_with with = { ${given.join(", ")} };");
+    }
+    c.add("    return fletllvm_lib_call(FLET_LIB_MAGIC, runtime, ${body}, ${if (given.length > 0) "&with" else "NULL"});");
+    c.add("}");
+}
+
+fun renderFunction(lib: LibWriter, c: List<String>, function: CFunction, number: Int) {
+    renderBody(lib, c, function, "flet_body_${number}", false);
+    renderEntry(lib, c, function, "flet_body_${number}", false);
+    if (function.pointerSymbol != "") {
+        var takesBytes = false;
+        for (p in function.parameters) { takesBytes = takesBytes || p.type.bytes >= 0; }
+        if (function.returned is Mapping output) { takesBytes = takesBytes || output.bytes >= 0; }
+        if (takesBytes) { renderBody(lib, c, function, "flet_body_${number}_p", true); }
+        renderEntry(lib, c, function, if (takesBytes) "flet_body_${number}_p" else "flet_body_${number}", true);
+    }
+    c.add("");
+}
+
+export fun renderSource(lib: LibWriter): String {
+    List<String> c = [];
+    String api = lib.api();
+    String status = lib.status();
+    String runtime = lib.runtime();
+    c.add("/*");
+    c.add(" * ${lib.name}_lib.c — the exported functions of the Froglet library \"${lib.name}\", generated by the");
+    c.add(" * Froglet-written frog build --lib from ${forComment(lib.sourceName)}. Do not edit: rebuild the library instead.");
+    c.add(" *");
+    c.add(" * Each function enters the library, converts its arguments to the LLVM backend's boxed values, calls the");
+    c.add(" * compiled function, converts the result and leaves: the conversions are Tools/FletLlvm/runtime/fletllvm-lib.h's.");
+    c.add(" * Link it with the module's object (${lib.name}.ll compiled by clang) and fletllvm-lib.c.");
+    c.add(" */");
+    c.add("#include <string.h>");
+    c.add("#define ${lib.macro}_BUILD 1");
+    c.add("#include \"${lib.name}.h\"");
+    c.add("#include \"fletllvm-lib.h\"");
+    c.add("");
+    c.add("#define FLET_LIB_MAGIC 0x${hex8(lib.magic)}u");
+    c.add("");
+    for (function in lib.functions) {
+        c.add("void flet_fn_${function.id}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *);");
+    }
+    c.add("");
+    c.add("${api} ${status} ${lib.name}_runtime_create(${runtime} **runtime) {");
+    c.add("    return fletllvm_lib_runtime_create(FLET_LIB_MAGIC, (void **)(void *)runtime, NULL);");
+    c.add("}");
+    c.add("${api} ${status} ${lib.name}_runtime_create_with(${runtime} **runtime, const FrogletWorldConfig *config) {");
+    c.add("    return fletllvm_lib_runtime_create(FLET_LIB_MAGIC, (void **)(void *)runtime, config);");
+    c.add("}");
+    c.add("${api} ${status} ${lib.sharedSymbol}(${runtime} **runtime) {");
+    c.add("    return fletllvm_lib_runtime_shared(FLET_LIB_MAGIC, (void **)(void *)runtime);");
+    c.add("}");
+    c.add("${api} void ${lib.name}_runtime_destroy(${runtime} *runtime) {");
+    c.add("    fletllvm_lib_runtime_destroy(FLET_LIB_MAGIC, runtime);");
+    c.add("}");
+    c.add("${api} const char *${lib.name}_error_code(const ${runtime} *runtime) {");
+    c.add("    return fletllvm_lib_error_code(FLET_LIB_MAGIC, runtime);");
+    c.add("}");
+    c.add("${api} const char *${lib.name}_error_message(const ${runtime} *runtime) {");
+    c.add("    return fletllvm_lib_error_message(FLET_LIB_MAGIC, runtime);");
+    c.add("}");
+    c.add("${api} void ${lib.name}_string_free(${lib.stringType()} *string) {");
+    c.add("    fletllvm_lib_string_free((FletLlvmLibText *)(void *)string);");
+    c.add("}");
+    c.add("${api} int32_t ${lib.name}_abi_version(void) {");
+    c.add("    return ${abiVersion()};");
+    c.add("}");
+    c.add("${api} int32_t ${lib.revisionSymbol}(void) {");
+    c.add("    return ${abiRevision()};");
+    c.add("}");
+    c.add("${api} ${status} ${lib.name}_memory_stats(const ${runtime} *runtime, FrogletMemoryStats *stats) {");
+    c.add("    return fletllvm_lib_memory_stats(FLET_LIB_MAGIC, runtime, stats);");
+    c.add("}");
+    c.add("${api} ${status} ${lib.name}_memory_configure(${runtime} *runtime, const FrogletWorldConfig *config) {");
+    c.add("    return fletllvm_lib_memory_configure(FLET_LIB_MAGIC, runtime, config);");
+    c.add("}");
+    c.add("${api} uint64_t ${lib.name}_memory_collect(${runtime} *runtime, uint64_t budget_ns) {");
+    c.add("    return fletllvm_lib_memory_collect(FLET_LIB_MAGIC, runtime, budget_ns);");
+    c.add("}");
+    c.add("${api} uint64_t ${lib.name}_memory_trim(${runtime} *runtime, uint64_t max_bytes) {");
+    c.add("    return fletllvm_lib_memory_trim(FLET_LIB_MAGIC, runtime, max_bytes);");
+    c.add("}");
+    c.add("${api} ${status} ${lib.name}_memory_on_pressure(${runtime} *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context) {");
+    c.add("    return fletllvm_lib_memory_on_pressure(FLET_LIB_MAGIC, runtime, handler, context);");
+    c.add("}");
+    c.add("#ifdef FROGLET_TRACK_ALLOCATIONS");
+    c.add("${api} uint64_t ${lib.name}_debug_live_cells(void) {");
+    c.add("    return fletllvm_lib_live_cells();");
+    c.add("}");
+    c.add("#endif");
+    c.add("");
+    if (lib.typeSymbol != "") {
+        c.add("${api} int32_t ${lib.typeSymbol}(const void *handle) {");
+        c.add("    return fletllvm_lib_handle_type(FLET_LIB_MAGIC, handle);");
+        c.add("}");
+        c.add("");
+    }
+    for (handle in lib.handles) {
+        c.add("${api} ${handle.cName} *${handle.cName}_retain(${handle.cName} *handle) {");
+        c.add("    return (${handle.cName} *)fletllvm_lib_handle_retain(FLET_LIB_MAGIC, handle);");
+        c.add("}");
+        c.add("${api} void ${handle.cName}_release(${handle.cName} *handle) {");
+        c.add("    fletllvm_lib_handle_release(FLET_LIB_MAGIC, handle);");
+        c.add("}");
+        c.add("");
+    }
+    for (recordIndex in lib.records) { renderRecordHelpers(lib, c, recordIndex); }
+    renderHandleTypes(lib, c);
+    renderShapes(lib, c);
+    var number = 0;
+    for (function in lib.functions) {
+        renderFunction(lib, c, function, number);
+        number += 1;
+    }
+    for (function in lib.elements) {
+        renderFunction(lib, c, function, number);
+        number += 1;
+    }
+    return c.join("\n") + "\n";
+}

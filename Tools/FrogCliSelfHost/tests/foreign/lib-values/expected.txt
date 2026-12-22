@@ -1,0 +1,45 @@
+half(9): 0
+  there 4
+half(null): 0
+  null 0
+shout("été 🐸"): 0
+  ÉTÉ 🐸
+shout(null): 0
+  null
+mirror: 0
+  there 2 1
+mirror(null): 0
+  null
+better(Bronze): 0
+  there 1
+better(7): 3 FLETC1517
+Tally_new: 0
+either(null, tally): 0
+  the same object: 7
+either(null, null): 0
+  null
+List<Int>(): 0
+total: 0
+  109
+numbers[9]: 2 FLET2501
+upTo(5): 0
+  0  1  4  9  16
+roster: 0
+  Kim 0 nowhere 0 n0
+  Zoé 10 at 2.5 n1
+points: 0
+  Kim=0  Zoé=10
+  Lou: 1
+points["nobody"]: 2 FLET2502
+letters("abca"): 0
+  3 letters, b: 1
+Player(...): 0
+Player without tags: 3 FLETC1517
+Move.Run(3.5): 0
+  runs at 3.5
+  variant 1, speed 3.5
+its text of a Pass: 2 FLET2001
+plan(): 0
+  stays
+  runs at 2.5
+  passes to Zoé 3 times

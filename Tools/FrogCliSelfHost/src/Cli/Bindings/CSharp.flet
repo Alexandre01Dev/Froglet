@@ -1,0 +1,664 @@
+// The .NET project of a library: C# sources over the shared library, called through DllImport and types that need no
+// conversion, so that a project needs no unsafe code and no setting. `dotnet add reference` uses it as it is; `dotnet pack`
+// makes the NuGet package. .NET 8 and later; the project asks for the one it was tried with.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, camelCase, docLines, isWhole, isReal};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.LibTypes.{LibType};
+
+fun sharpWords(): List<String> {
+    return ["abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
+        "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
+        "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock", "long",
+        "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
+        "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string", "struct", "switch",
+        "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void",
+        "volatile", "while"];
+}
+
+/// A parameter's name.
+fun sharpName(name: String): String {
+    String camel = camelCase(name);
+    return if (sharpWords().contains(camel)) "@" + camel else camel;
+}
+
+/// A text in C#'s quotes.
+fun sharpText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+class CSharpWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    var name: String;
+    var out: List<String> = [];
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.name = pascalCase(library.name);
+    }
+
+    fun errorName(): String {
+        return this.name + "Exception";
+    }
+
+    /// The name of a class in C#: an interface has its I.
+    fun className(name: String): String {
+        BoundClass? klass = this.library.boundClass(name);
+        return if (klass != null && klass.isInterface) "I" + pascalCase(name) else pascalCase(name);
+    }
+
+    /// Whether C# holds a value of `type` itself, not a reference to it.
+    fun isValue(type: LibType): Bool {
+        BoundRecord? record = this.library.boundRecord(type.name);
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return isWhole(type) || isReal(type) || type.name == "Bool" || (record != null && record.isStruct) || (one != null && one.isPlain);
+    }
+
+    fun numberName(type: LibType): String {
+        return match (type.name) {
+            "Int8" => "sbyte",
+            "Int16" => "short",
+            "Int32" => "int",
+            "UInt8" => "byte",
+            "UInt16" => "ushort",
+            "UInt32" => "uint",
+            "UInt64" => "ulong",
+            "Float32" => "float",
+            "Float" => "double",
+            "Float64" => "double",
+            "Bool" => "bool",
+            _ => "long"
+        };
+    }
+
+    /// The type as C# writes it. `place`: "given" to a function, "made" by one, or "held" by a record.
+    fun typeName(type: LibType, place: String): String {
+        String core = if (isWhole(type) || isReal(type) || type.name == "Bool") this.numberName(type) else if (type.name == "String") "string" else
+            if (type.isBytes()) "byte[]" else if (type.name == "List") "${if (place == "given") "IEnumerable" else if (place == "made") "List" else "IReadOnlyList"}<${this.typeName(type.parts[0], place)}>" else
+            if (type.name == "Set") "${if (place == "given") "IEnumerable" else if (place == "made") "HashSet" else "IReadOnlySet"}<${this.typeName(type.parts[0], place)}>" else
+            if (type.name == "Map") "${if (place == "made") "Dictionary" else "IReadOnlyDictionary"}<${this.typeName(type.parts[0], place)}, ${this.typeName(type.parts[1], place)}>" else this.className(type.name);
+        return core + (if (type.isNullable) "?" else "");
+    }
+
+    // ───────────────────────────── values as bytes ─────────────────────────────
+
+    /// The statement that writes `value` to `writer`; `depth` keeps the names of one lambda from those of another.
+    fun writingOf(type: LibType, writer: String, value: String, depth: Int): String {
+        String inner = "w${depth}";
+        String item = "v${depth}";
+        if (type.isNullable && this.library.boundClass(type.name) == null) {
+            return "${writer}.${if (this.isValue(type)) "MaybeValue" else "Maybe"}(${value}, static (${inner}, ${item}) => ${this.writingOf(type.present(), inner, item, depth + 1)})";
+        }
+        if (type.name == "UInt64") { return "${writer}.Whole(unchecked((long)${value}))"; }
+        if (isWhole(type)) { return "${writer}.Whole(${value})"; }
+        if (isReal(type)) { return "${writer}.Real(${value})"; }
+        if (type.name == "Bool") { return "${writer}.Truth(${value})"; }
+        if (type.name == "String") { return "${writer}.Text(${value})"; }
+        if (type.isBytes()) { return "${writer}.Data(${value})"; }
+        if (type.name == "List" || type.name == "Set") {
+            return "${writer}.Many(${value}, static (${inner}, ${item}) => ${this.writingOf(type.parts[0], inner, item, depth + 1)})";
+        }
+        if (type.name == "Map") {
+            return "${writer}.Map(${value}, static (${inner}, ${item}) => ${this.writingOf(type.parts[0], inner, item, depth + 1)}, static (${inner}, ${item}) => ${this.writingOf(type.parts[1], inner, item, depth + 1)})";
+        }
+        if (this.library.boundClass(type.name) != null) { return "${writer}.Object(${value}${if (type.isNullable) "?" else ""}.Handle)"; }
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return if (one != null && one.isPlain) "${writer}.Whole((long)${value})" else "Values.Write${pascalCase(type.name)}(${writer}, ${value})";
+    }
+
+    /// The expression that reads one from `reader`.
+    fun readingOf(type: LibType, reader: String, depth: Int): String {
+        String inner = "r${depth}";
+        if (type.isNullable && this.library.boundClass(type.name) == null) {
+            return "${reader}.${if (this.isValue(type)) "MaybeValue" else "Maybe"}(static ${inner} => ${this.readingOf(type.present(), inner, depth + 1)})";
+        }
+        if (type.name == "Int" || type.name == "Int64") { return "${reader}.Whole()"; }
+        if (isWhole(type)) { return "unchecked((${this.numberName(type)})${reader}.Whole())"; }
+        if (isReal(type)) { return if (type.name == "Float32") "(float)${reader}.Real()" else "${reader}.Real()"; }
+        if (type.name == "Bool") { return "${reader}.Truth()"; }
+        if (type.name == "String") { return "${reader}.Text()"; }
+        if (type.isBytes()) { return "${reader}.Data()"; }
+        if (type.name == "List" || type.name == "Set") {
+            return "${reader}.${if (type.name == "List") "Many" else "Set"}(static ${inner} => ${this.readingOf(type.parts[0], inner, depth + 1)})";
+        }
+        if (type.name == "Map") {
+            return "${reader}.Map(static ${inner} => ${this.readingOf(type.parts[0], inner, depth + 1)}, static ${inner} => ${this.readingOf(type.parts[1], inner, depth + 1)})";
+        }
+        if (this.library.boundClass(type.name) != null) { return "Values.${if (type.isNullable) "Maybe" else "Make"}${pascalCase(type.name)}(${reader}.Object())"; }
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return if (one != null && one.isPlain) "(${pascalCase(type.name)})${reader}.Whole()" else "Values.Read${pascalCase(type.name)}(${reader})";
+    }
+
+    // ───────────────────────────── comments ─────────────────────────────
+
+    fun summary(doc: String, indent: String) {
+        List<String> lines = [];
+        for (line in docLines(doc)) { lines.add(line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")); }
+        if (lines.length == 0) { return; }
+        if (lines.length == 1) {
+            this.out.add("${indent}/// <summary>${lines[0]}</summary>");
+            return;
+        }
+        this.out.add("${indent}/// <summary>");
+        for (line in lines) { this.out.add("${indent}/// ${line}"); }
+        this.out.add("${indent}/// </summary>");
+    }
+
+    fun mayFail(indent: String) {
+        this.out.add("${indent}/// <exception cref=\"${this.errorName()}\">The library failed.</exception>");
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    /// The primary constructor's parameters.
+    fun fieldList(fields: List<BoundValue>): String {
+        List<String> shown = [];
+        for (field in fields) { shown.add("${this.typeName(field.type, "held")} ${pascalCase(field.name)}"); }
+        return shown.join(", ");
+    }
+
+    fun fieldComments(fields: List<BoundValue>, indent: String) {
+        for (field in fields) {
+            if (field.doc != "") { this.out.add("${indent}/// <param name=\"${pascalCase(field.name)}\">${field.doc.replace("\n", " ").replace("&", "&amp;").replace("<", "&lt;")}</param>"); }
+        }
+    }
+
+    fun writeRecord(record: BoundRecord) {
+        this.summary(record.doc, "");
+        this.fieldComments(record.fields, "");
+        this.out.add("public ${if (record.isStruct) "readonly record struct" else "sealed record"} ${pascalCase(record.name)}(${this.fieldList(record.fields)});");
+        this.out.add("");
+    }
+
+    fun writeEnum(one: BoundEnum) {
+        String name = pascalCase(one.name);
+        this.summary(one.doc, "");
+        if (one.isPlain) {
+            this.out.add("public enum ${name}");
+            this.out.add("{");
+            for (case in one.cases) {
+                this.summary(case.doc, "    ");
+                this.out.add("    ${pascalCase(case.name)} = ${case.value},");
+            }
+        } else {
+            this.out.add("public abstract record ${name}");
+            this.out.add("{");
+            this.out.add("    ${name}() { }");
+            for (case in one.cases) {
+                this.out.add("");
+                this.summary(case.doc, "    ");
+                String caseName = pascalCase(case.name);
+                this.out.add("    public sealed record ${if (caseName == name) caseName + "_" else caseName}${if (case.fields.length == 0) "" else "(${this.fieldList(case.fields)})"} : ${name};");
+            }
+        }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// The conversions of the records and enums that cross as bytes, and of the objects.
+    fun writeValues() {
+        this.out.add("internal static class Values");
+        this.out.add("{");
+        for (record in this.library.records) {
+            String name = pascalCase(record.name);
+            this.out.add("    internal static void Write${name}(Writer writer, ${name} value)");
+            this.out.add("    {");
+            if (record.fields.length == 0) { this.out.add("        writer.Truth(false);"); }
+            for (field in record.fields) { this.out.add("        ${this.writingOf(field.type, "writer", "value.${pascalCase(field.name)}", 1)};"); }
+            this.out.add("    }");
+            this.out.add("");
+            List<String> parts = [];
+            for (field in record.fields) { parts.add(this.readingOf(field.type, "reader", 1)); }
+            this.out.add("    internal static ${name} Read${name}(Reader reader)");
+            this.out.add("    {");
+            if (record.fields.length == 0) { this.out.add("        reader.Truth();"); }
+            this.out.add("        return new(${parts.join(", ")});");
+            this.out.add("    }");
+            this.out.add("");
+        }
+        for (one in this.library.enums) {
+            if (one.isPlain) { continue; }
+            String name = pascalCase(one.name);
+            this.out.add("    internal static void Write${name}(Writer writer, ${name} value)");
+            this.out.add("    {");
+            this.out.add("        switch (value)");
+            this.out.add("        {");
+            List<String> reads = [];
+            for (case in one.cases) {
+                String caseName = if (pascalCase(case.name) == name) name + "_" else pascalCase(case.name);
+                this.out.add("            case ${name}.${caseName}${if (case.fields.length == 0) "" else " it"}:");
+                this.out.add("                writer.Whole(${case.value});");
+                List<String> parts = [];
+                for (field in case.fields) {
+                    this.out.add("                ${this.writingOf(field.type, "writer", "it.${pascalCase(field.name)}", 1)};");
+                    parts.add(this.readingOf(field.type, "reader", 1));
+                }
+                this.out.add("                break;");
+                reads.add("${case.value} => new ${name}.${caseName}(${parts.join(", ")}),");
+            }
+            this.out.add("            default:");
+            this.out.add("                throw new ArgumentNullException(nameof(value));");
+            this.out.add("        }");
+            this.out.add("    }");
+            this.out.add("");
+            this.out.add("    internal static ${name} Read${name}(Reader reader) => reader.Whole() switch");
+            this.out.add("    {");
+            for (read in reads) { this.out.add("        ${read}"); }
+            this.out.add("        var other => throw new InvalidDataException($\"${name} has no variant {other}.\"),");
+            this.out.add("    };");
+            this.out.add("");
+        }
+        for (klass in this.library.classes) {
+            String name = pascalCase(klass.name);
+            String type = this.className(klass.name);
+            String plain = "new ${if (klass.isInterface) name + "Object" else name}(number)";
+            List<String> others = [];
+            for (other in this.library.below(klass.name)) {
+                if (!other.isInterface) { others.add("${other.number} => new ${pascalCase(other.name)}(number), "); }
+            }
+            // What is given as one class may be of another that extends it.
+            this.out.add("    internal static ${type} Make${name}(IntPtr number) => ${if (others.length == 0) plain else "Native.${this.library.own["type"]}(number) switch { ${others.join("")}_ => ${plain} }"};");
+            this.out.add("");
+            this.out.add("    internal static ${type}? Maybe${name}(IntPtr number) => number == IntPtr.Zero ? null : Make${name}(number);");
+            this.out.add("");
+        }
+        this.close("");
+        this.out.add("");
+    }
+
+    /// The end of a block, no empty line before it.
+    fun close(indent: String) {
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        this.out.add("${indent}}");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun defaultText(value: BoundValue): String {
+        if (value.given == null) { return "null"; }
+        String text = value.given ?? "";
+        if (value.type.name == "String") { return sharpText(text); }
+        return if (value.type.name == "Float32") text + "f" else text;
+    }
+
+    fun parameterList(function: BoundFunction): String {
+        List<String> shown = [];
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            var optional = true;
+            for (after in k..function.params.length) { optional = optional && function.params[after].isOptional; }
+            shown.add("${this.typeName(p.type, "given")} ${sharpName(p.name)}${if (optional) " = ${this.defaultText(p)}" else ""}");
+        }
+        return shown.join(", ");
+    }
+
+    /// The body of a function: what each argument becomes, the call, what the result becomes. `first`: its object.
+    fun writeCall(function: BoundFunction, first: String, indent: String, made: String) {
+        List<String> given = ["Native.Use"];
+        List<String> kept = [];
+        if (first != "") { given.add(first); }
+        for (p in function.params) {
+            String name = sharpName(p.name);
+            String own = name.replace("@", "");
+            if (p.cross == "text") {
+                this.out.add("${indent}var ${own}Utf8 = Native.Utf8(${name});");
+                given.add("${own}Utf8");
+                given.add("(nuint)${own}Utf8.Length");
+            } else if (p.cross == "bytes") {
+                this.out.add("${indent}var ${own}Bytes = Writer.Bytes(${name}, static (writer, value) => ${this.writingOf(p.type, "writer", "value", 1)}, out var ${own}Held);");
+                given.add("${own}Bytes");
+                given.add("(nuint)${own}Bytes.Length");
+                kept.add("${own}Held");
+            } else if (p.cross == "struct") {
+                given.add("new Native.C${pascalCase(p.type.name)}(${name})");
+            } else if (p.cross == "object") {
+                given.add(if (p.type.isNullable) "${name}?.Handle ?? ObjectHandle.None" else "Native.HandleOf(${name}?.Handle, nameof(${name}))");
+            } else if (p.type.name == "Bool") {
+                given.add("${name} ? (byte)1 : (byte)0");
+            } else {
+                given.add(if (this.library.boundEnum(p.type.name) != null) "(int)${name}" else name);
+            }
+        }
+        BoundValue? returns = function.returns;
+        if (returns != null) { given.add("out var result"); }
+        this.out.add("${indent}Native.Check(Native.${function.link}(${given.join(", ")}));");
+        for (one in kept) { this.out.add("${indent}GC.KeepAlive(${one});"); }
+        if (returns == null) { return; }
+        BoundValue value = returns as BoundValue;
+        LibType type = value.type;
+        String read = if (value.cross == "text") "result.Take()" else if (value.cross == "bytes") this.readingOf(type, "new Reader(result.TakeBytes())", 1) else
+            if (value.cross == "struct") "result.Made()" else if (value.cross == "object") "Values.${if (type.isNullable) "Maybe" else "Make"}${pascalCase(type.name)}(result)" else
+            if (type.name == "Bool") "result != 0" else if (this.library.boundEnum(type.name) != null) "(${pascalCase(type.name)})result" else "result";
+        this.out.add("${indent}${made} ${if (made.contains("Handle")) "new ObjectHandle(result, Native.${this.releaseOf(type.name)})" else read};");
+    }
+
+    fun releaseOf(className: String): String {
+        BoundClass? klass = this.library.boundClass(className);
+        return if (klass == null) "" else klass.release;
+    }
+
+    fun returnsOf(function: BoundFunction): String {
+        return if (function.returns == null) "void" else this.typeName((function.returns as BoundValue).type, "made");
+    }
+
+    /// A member's name: never the class's own, nor one every object has.
+    fun memberName(klass: String, name: String): String {
+        String pascal = pascalCase(name);
+        List<String> taken = [pascalCase(klass), "Handle", "Dispose", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize"];
+        return if (taken.contains(pascal)) pascal + "_" else pascal;
+    }
+
+    fun writeMethod(function: BoundFunction, name: String, modifiers: String, first: String) {
+        this.summary(function.doc, "    ");
+        this.mayFail("    ");
+        this.out.add("    public ${modifiers}${this.returnsOf(function)} ${name}(${this.parameterList(function)})");
+        this.out.add("    {");
+        this.writeCall(function, first, "        ", "return");
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    fun writeProperty(klass: BoundClass, read: BoundFunction, written: BoundFunction?) {
+        String modifiers = if (read.isStatic) "static " else "";
+        String first = if (read.isStatic) "" else "Handle";
+        this.summary(read.doc, "    ");
+        this.out.add("    public ${modifiers}${this.returnsOf(read)} ${this.memberName(klass.name, read.name)}");
+        this.out.add("    {");
+        this.out.add("        get");
+        this.out.add("        {");
+        this.writeCall(read, first, "            ", "return");
+        this.out.add("        }");
+        if (written != null) {
+            this.out.add("        set");
+            this.out.add("        {");
+            this.writeCall(written as BoundFunction, first, "            ", "");
+            this.out.add("        }");
+        }
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    /// The setter whose getter is `read`, or null.
+    fun setterOf(klass: BoundClass, read: BoundFunction): BoundFunction? {
+        for (member in klass.members) {
+            if (member.role == "set" && member.name == read.name) { return member; }
+        }
+        return null;
+    }
+
+    fun hasSubclass(name: String): Bool {
+        for (klass in this.library.classes) {
+            if (klass.bases.contains(name)) { return true; }
+        }
+        return false;
+    }
+
+    /// Whether a class that `klass` extends has the same member: a call of it goes to the object's own already.
+    fun isInherited(klass: BoundClass, member: BoundFunction): Bool {
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above == null || above.isInterface) { continue; }
+            for (other in above.members) {
+                if (other.name == member.name && other.role == member.role && this.plainParameters(other) == this.plainParameters(member) && this.returnsOf(other) == this.returnsOf(member)) { return true; }
+            }
+            if (this.isInherited(above as BoundClass, member)) { return true; }
+        }
+        return false;
+    }
+
+    fun writeMembers(klass: BoundClass) {
+        for (member in klass.members) {
+            if (member.role == "get" && !this.isInherited(klass, member)) { this.writeProperty(klass, member, this.setterOf(klass, member)); }
+        }
+        for (member in klass.members) {
+            Bool isText = member.name == "toString" && member.params.length == 0 && this.returnsOf(member) == "string" && !member.isStatic;
+            if (member.role == "" && !this.isInherited(klass, member)) { this.writeMethod(member, if (isText) "ToString" else this.memberName(klass.name, member.name), if (isText) "override " else if (member.isStatic) "static " else "", if (member.isStatic) "" else "Handle"); }
+        }
+    }
+
+    fun writeInterface(klass: BoundClass) {
+        String name = pascalCase(klass.name);
+        List<String> above = [];
+        for (base in klass.bases) { above.add(this.className(base)); }
+        above.add("IDisposable");
+        this.summary(klass.doc, "");
+        this.out.add("public interface I${name} : ${above.join(", ")}");
+        this.out.add("{");
+        this.out.add("    internal ${if (klass.bases.length > 0) "new " else ""}ObjectHandle Handle { get; }");
+        this.out.add("");
+        // What it does is written once, for whatever object has it.
+        this.writeMembers(klass);
+        this.close("");
+        this.out.add("");
+        this.out.add("internal sealed class ${name}Object : I${name}");
+        this.out.add("{");
+        this.out.add("    readonly ObjectHandle handle;");
+        this.out.add("    internal ${name}Object(IntPtr number) => handle = new ObjectHandle(number, Native.${klass.release});");
+        for (one in this.interfacesOf(klass)) { this.out.add("    ObjectHandle ${this.className(one)}.Handle => handle;"); }
+        this.out.add("    public void Dispose() => handle.Dispose();");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// Every interface that `klass` is, itself included when it is one.
+    fun interfacesOf(klass: BoundClass): List<String> {
+        List<String> found = [];
+        if (klass.isInterface) { found.add(klass.name); }
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above == null) { continue; }
+            for (one in this.interfacesOf(above as BoundClass)) {
+                if (!found.contains(one)) { found.add(one); }
+            }
+        }
+        return found;
+    }
+
+    fun writeClass(klass: BoundClass) {
+        if (klass.isInterface) {
+            this.writeInterface(klass);
+            return;
+        }
+        String name = pascalCase(klass.name);
+        String? base = null;
+        List<String> above = [];
+        for (one in klass.bases) {
+            above.add(this.className(one));
+            BoundClass? found = this.library.boundClass(one);
+            if (found != null && !found.isInterface) { base = one; }
+        }
+        if (base == null) { above.add("IDisposable"); }
+        this.summary(klass.doc, "");
+        this.out.add("public ${if (this.hasSubclass(klass.name)) "" else "sealed "}class ${name} : ${above.join(", ")}");
+        this.out.add("{");
+        if (base == null) {
+            this.out.add("    internal ObjectHandle Handle { get; }");
+        }
+        for (one in this.interfacesOf(klass)) { this.out.add("    ObjectHandle ${this.className(one)}.Handle => Handle;"); }
+        this.out.add("");
+        this.out.add("    internal ${name}(IntPtr number)${if (base == null) " => Handle = new ObjectHandle(number, Native.${klass.release});" else " : base(number) { }"}");
+        this.out.add("");
+        for (member in klass.members) {
+            if (member.role != "new") { continue; }
+            String shown = member.name + (if (member.overload == "") "" else "_" + member.overload);
+            if (member.name == "new") {
+                this.summary(member.doc, "    ");
+                this.mayFail("    ");
+                this.out.add("    public ${name}(${this.parameterList(member)}) : this(New${pascalCase(member.link)}(${this.namesOf(member)})) { }");
+                this.out.add("");
+                this.out.add("    static IntPtr New${pascalCase(member.link)}(${this.plainParameters(member)})");
+                this.out.add("    {");
+                this.writeCall(member, "", "        ", "return (IntPtr)");
+                this.out[this.out.length - 1] = "        return result;";
+                this.out.add("    }");
+                this.out.add("");
+            } else {
+                this.writeMethod(member, this.memberName(klass.name, shown), "static ", "");
+            }
+        }
+        this.writeMembers(klass);
+        if (base == null) {
+            this.out.add("    /// <summary>Lets go of the object at once. Without it, that happens once nothing uses this one any more.</summary>");
+            this.out.add("    public void Dispose() => Handle.Dispose();");
+        }
+        this.close("");
+        this.out.add("");
+    }
+
+    fun namesOf(function: BoundFunction): String {
+        List<String> names = [];
+        for (p in function.params) { names.add(sharpName(p.name)); }
+        return names.join(", ");
+    }
+
+    fun plainParameters(function: BoundFunction): String {
+        List<String> shown = [];
+        for (p in function.params) { shown.add("${this.typeName(p.type, "given")} ${sharpName(p.name)}"); }
+        return shown.join(", ");
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun head(): List<String> {
+        return ["// Written by `frog build --lib --for csharp` from ${this.library.source}: change that file and build again.", "#nullable enable"];
+    }
+
+    fun publicFile(): List<String> {
+        this.out = this.head();
+        for (line in ["using System;", "using System.Collections.Generic;", "", "namespace ${this.name};", ""]) { this.out.add(line); }
+        for (one in this.library.enums) { this.writeEnum(one); }
+        for (record in this.library.records) { this.writeRecord(record); }
+        for (klass in this.library.classes) { this.writeClass(klass); }
+        if (this.library.functions.length > 0) {
+            this.summary(this.library.doc, "");
+            this.out.add("public static class ${this.name}Library");
+            this.out.add("{");
+            for (function in this.library.functions) { this.writeMethod(function, pascalCase(function.name), "static ", ""); }
+            this.close("");
+            this.out.add("");
+        }
+        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("// - ${reason}"); }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        return this.out;
+    }
+
+    /// The declaration of a function of the library.
+    fun writeImport(function: BoundFunction, hasSelf: Bool) {
+        List<String> parameters = ["IntPtr runtime"];
+        if (hasSelf) { parameters.add("ObjectHandle self"); }
+        for (p in function.params) {
+            String name = sharpName(p.name);
+            if (p.cross == "text" || p.cross == "bytes") {
+                parameters.add("byte[] ${name}");
+                parameters.add("nuint ${name.replace("@", "")}Length");
+            } else if (p.cross == "struct") {
+                parameters.add("in C${pascalCase(p.type.name)} ${name}");
+            } else if (p.cross == "object") {
+                parameters.add("ObjectHandle ${name}");
+            } else {
+                parameters.add("${this.rawNumber(p.type)} ${name}");
+            }
+        }
+        if (function.returns is BoundValue returns) {
+            parameters.add("out ${if (returns.cross == "text" || returns.cross == "bytes") "Text" else if (returns.cross == "struct") "C${pascalCase(returns.type.name)}" else if (returns.cross == "object") "IntPtr" else this.rawNumber(returns.type)} result");
+        }
+        this.out.add("    [DllImport(Library)] internal static extern int ${function.link}(${parameters.join(", ")});");
+    }
+
+    /// A bool is one byte in C, and four in .NET unless it is told: a byte is one everywhere.
+    fun rawNumber(type: LibType): String {
+        return if (type.name == "Bool") "byte" else if (this.library.boundEnum(type.name) != null) "int" else this.numberName(type);
+    }
+
+    fun writeStruct(record: BoundRecord) {
+        String name = pascalCase(record.name);
+        this.out.add("    /// <summary>${name}, laid out as the C struct it crosses as.</summary>");
+        this.out.add("    [StructLayout(LayoutKind.Sequential)]");
+        this.out.add("    internal readonly struct C${name}");
+        this.out.add("    {");
+        List<String> reads = [];
+        List<String> sets = [];
+        for (field in record.fields) {
+            String own = pascalCase(field.name);
+            Bool isInner = this.library.boundRecord(field.type.name) != null;
+            this.out.add("        readonly ${if (isInner) "C${pascalCase(field.type.name)}" else this.rawNumber(field.type)} field${own};");
+            sets.add("field${own} = ${if (isInner) "new(value.${own})" else if (field.type.name == "Bool") "value.${own} ? (byte)1 : (byte)0" else "value.${own}"};");
+            reads.add(if (isInner) "field${own}.Made()" else if (field.type.name == "Bool") "field${own} != 0" else "field${own}");
+        }
+        this.out.add("");
+        this.out.add("        internal C${name}(${name} value)");
+        this.out.add("        {");
+        for (assignment in sets) { this.out.add("            ${assignment}"); }
+        this.out.add("        }");
+        this.out.add("");
+        this.out.add("        internal ${name} Made() => new(${reads.join(", ")});");
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    fun privateFile(): List<String> {
+        this.out = List<String>();
+        this.out.add(this.head()[0]);
+        this.out.add(this.target.template("csharp", this.library, {"ERROR": this.errorName(), "NAMESPACE": this.name}));
+        this.out.add("");
+        this.writeValues();
+        this.out.add("internal static partial class Native");
+        this.out.add("{");
+        for (record in this.library.records) {
+            if (record.isStruct) { this.writeStruct(record); }
+        }
+        for (function in this.library.functions) { this.writeImport(function, false); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.writeImport(member, member.role != "new" && !member.isStatic); }
+            this.out.add("    [DllImport(Library)] internal static extern void ${klass.release}(IntPtr handle);");
+        }
+        if (this.library.classes.length > 0) { this.out.add("    [DllImport(Library)] internal static extern int ${this.library.own["type"]}(IntPtr handle);"); }
+        this.close("");
+        return this.out;
+    }
+
+    fun projectFile(): List<String> {
+        String about = if (this.library.doc == "") "The Froglet library ${this.library.name}." else docLines(this.library.doc)[0].replace("&", "&amp;").replace("<", "&lt;");
+        return ["<Project Sdk=\"Microsoft.NET.Sdk\">", "",
+            "  <PropertyGroup>",
+            "    <TargetFramework>net10.0</TargetFramework>",
+            "    <Nullable>enable</Nullable>",
+            "    <PackageId>${this.name}</PackageId>",
+            "    <Version>${this.target.version}</Version>",
+            "    <Description>${about}</Description>",
+            "    <GenerateDocumentationFile>true</GenerateDocumentationFile>",
+            "    <!-- Members without a comment in ${this.library.source}; the package's layout, below. -->",
+            "    <NoWarn>CS1591;NU5128;NU5131</NoWarn>",
+            "    <IncludeBuildOutput>false</IncludeBuildOutput>",
+            "    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackManaged</TargetsForTfmSpecificContentInPackage>",
+            "  </PropertyGroup>", "",
+            "  <!-- The native libraries, one folder for each system: runtimes/linux-x64/native/, runtimes/win-x64/native/... -->",
+            "  <ItemGroup>",
+            "    <None Include=\"runtimes/**\" Pack=\"true\" PackagePath=\"runtimes/\" CopyToOutputDirectory=\"PreserveNewest\" />",
+            "  </ItemGroup>", "",
+            "  <!-- ref/ and runtimes/any/lib/, not lib/: an old project then refuses the package, instead of failing when it runs. -->",
+            "  <Target Name=\"PackManaged\">",
+            "    <ItemGroup>",
+            "      <TfmSpecificPackageFile Include=\"$(TargetPath);$(DocumentationFile)\" PackagePath=\"ref/$(TargetFramework)/\" />",
+            "      <TfmSpecificPackageFile Include=\"$(TargetPath)\" PackagePath=\"runtimes/any/lib/$(TargetFramework)/\" />",
+            "    </ItemGroup>",
+            "  </Target>", "",
+            "</Project>"];
+    }
+}
+
+/// The .NET project of `library`.
+export fun csharpPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    CSharpWriter writer = CSharpWriter(library, target);
+    String name = writer.name;
+    String system = if (target.system == "macos") "osx" else if (target.system == "windows") "win" else "linux";
+    made.add("${name}/${name}.cs", writer.publicFile());
+    made.add("${name}/Native.cs", writer.privateFile());
+    made.add("${name}/${name}.csproj", writer.projectFile());
+    made.copy(target.sharedFile, "${name}/runtimes/${system}-${if (target.processor == "arm64") "arm64" else "x64"}/native/${target.sharedFile}");
+    made.tryIt = ["dotnet add <your project> reference ${name}/${name}.csproj"];
+    return made;
+}

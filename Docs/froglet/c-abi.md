@@ -4,10 +4,14 @@
 that Rust, C, C++, Go, Python or Swift can call: a static library, a shared library, and a public header. CCMEL, the
 native runtime (`Froglet/Native/froglet-rt.h`), is compiled in; the library needs libc and libm and nothing else.
 
+To use the library from Python, C#, Rust or C++, do not start here: `frog build --lib --for python` writes the package, and
+[libraries.md](libraries.md) shows it. This page is what those packages, and a program in C, are written on.
+
 This page is the contract. The decision is Part H of `LILYFRAME_PLAN.md` (§7d); the implementation is
 `Froglet/Compilation/C/FletCLibrary.cs` (the mapping, the header, the wrappers), `Froglet/Native/froglet-rt-lib.h`
-(the boundary inside the library) and `Tools/FrogCli/Cli.Build.cs` (the command). The example is
-`Examples/Froglet/c_library/`.
+(the boundary inside the library) and `Tools/FrogCli/Cli.Build.cs` (the command). The frog written in Froglet keeps the same
+contract through its LLVM back end (`Tools/FrogCliSelfHost/src/Cli/Lib*.flet`, `Tools/FletLlvm/runtime/fletllvm-lib.c`), and adds
+[revision 1](#revision-1-threads-null-elements-other-languages) to it. The example is `Examples/Froglet/c_library/`.
 
 ## Quick start
 
@@ -27,6 +31,7 @@ frog build --lib scoring.flet
 build/scoring.h           the public header
 build/libscoring.a        the static library (scoring_static.lib on Windows)
 build/libscoring.dylib    the shared library (libscoring.so on Linux, scoring.dll on Windows)
+build/scoring.api.json    what it exports, for a tool that writes another language's side
 build/src/                the C sources, to build the library yourself for another platform
 ```
 
@@ -47,10 +52,12 @@ cc -std=c11 -I build main.c build/libscoring.a -lm -o scores
 
 ## The command
 
-`frog build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>]`
+`frog build --lib [file.flet] [--static | --shared] [--for <languages>] [-o <folder>] [--name <name>] [--cc <compiler>]`
 
 - Without a file, the project's library module `<name>.flet` (the module `frog publish` checks).
 - `--static` or `--shared` builds only that kind; both by default.
+- `--for python,rust` or `--for all`: also the library as those languages expect one, each in a folder of its name
+  ([libraries.md](libraries.md)). `--lib` may then be left out.
 - `-o` / `--output`: the folder, `build/` beside the module by default. Only the files the build makes are replaced.
 - `--name`: the library's C name, the prefix of every symbol. By default the project's name, else the file's, made a
   C identifier (`My-Lib` → `my_lib`).
@@ -328,9 +335,11 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
   `sqlite3_open`.
 - **One runtime at a time per library**: the globals are the library's translation unit's. A second `create` while one
   is alive returns `<LIB>_MISUSE` (and a runtime to destroy). After `destroy`, a new `create` starts afresh and runs
-  the top-level code again.
+  the top-level code again. Code that shares the library with code it does not know calls `runtime_shared` instead
+  ([revision 1](#revision-1-threads-null-elements-other-languages)).
 - **One thread at a time**: CCMEL's counts are not atomic and its pools are not locked, as on the VM, where a runtime
-  belongs to the thread that drains its scheduler. Any thread may call, one at a time.
+  belongs to the thread that drains its scheduler. Any thread may call; since revision 1 the library itself makes the
+  others wait, before it the caller had to.
 - After every call, as when a native program's entry point returns, the cycles the call left are collected.
 - Untrusted code does not belong in a native library: it runs on the VM under an instruction budget, or in WASM
   (Part H). A library is code the embedding program trusts.
@@ -359,6 +368,103 @@ built against an older header passes a smaller size and gets the fields it knows
 dozen counters, cheap enough for every frame. What a call leaves is collected as it returns, by default whole; a world
 configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
 `scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
+
+## Revision 1: threads, null, elements, other languages
+
+Everything above still holds: a program written for ABI 2 compiles against the new header and runs against the new library
+unchanged, and `<lib>_abi_version()` is still 2. What is new has a number of its own, `<lib>_abi_revision()`, 1 (0 is a library
+that has no such function). The frog written in Froglet makes these libraries.
+
+### Any thread, any time
+
+- **A call from any thread.** One goes in at a time; the others wait. A thread that is in the library may call it again.
+- **Retain and release from any thread, without waiting**: a collector's thread or a finalizer may release while another
+  thread is in a call. The last release only notes that nobody holds the object; the next call that begins or ends lets it go.
+- **What you hold is a number written as a pointer**, for handles and runtimes both. It is never an address: do not read it. A
+  released handle, a handle of another library, of a runtime that is gone, or a number out of nowhere is told from a live one
+  and gives `<LIB>_MISUSE`, instead of undefined behaviour. It has 47 bits, so a language whose numbers are doubles keeps it whole.
+
+### One library for the whole process
+
+```c
+scoring_status scoring_runtime_shared(scoring_runtime **runtime);
+```
+
+Two parts of a program that do not know each other cannot agree on who calls `create`. With `shared` each gets a runtime of its
+own, which holds the errors of its own calls, on the one library of the process: the first call starts it, and it stays until
+the process ends. A call and the reading of its error are then one step for each thread that has a runtime. `destroy` lets go of
+the runtime it is given and of nothing else. Handles belong to the library, not to a runtime: one made through a runtime is used
+through any other.
+
+A program that called `create` keeps the library to itself as before; a `shared` that comes while it runs joins it.
+
+### What may be null
+
+| Froglet | C parameter | C result |
+|---|---|---|
+| `Int?`, `Float?`, `Bool?`..., an enum or a record of numbers and `?` | `const int64_t *n`: `NULL` is null | `bool *has_result, int64_t *result` |
+| `String?` | `NULL`, with a length of 0 | `utf8` is `NULL` |
+| `Counter?`, `List<Int>?`, any other | `NULL` | `NULL` |
+
+A plain `String` still takes `NULL` with a length of 0 for `""`, and a plain `Counter` still refuses `NULL`.
+
+### Lists, maps, sets, records and enums, one element at a time
+
+What is a handle for C is now read and made there. Each type that an export uses has its functions, with the status, the runtime
+and the result as everywhere:
+
+| Type | Functions, after `<lib>_<Type>` |
+|---|---|
+| `List<Int>`: `scoring_List_Int` | `_new`, `_count`, `_get(index)`, `_set(index, value)`, `_add(value)` |
+| `Map<String, Int>`: `scoring_Map_String_Int` | `_new`, `_count`, `_key_at(index)`, `_value_at(index)`, `_has(key)`, `_get(key)`, `_set(key, value)` |
+| `Set<String>`: `scoring_Set_String` | `_new`, `_count`, `_at(index)`, `_has(value)`, `_add(value)` |
+| a record that is a handle | `_new(every field)`, `_get_<field>` |
+| an enum that holds something | `_new_<Variant>(what it holds)`, `_variant` (its number), `_get_<Variant>_value` (or `_value1`, `_value2`) |
+
+An index out of the list, a key that is not there or the value of another variant is an error with its code, as in Froglet.
+`<lib>_object_type(handle)` says which class an object given as its base class or an interface was made of
+(`scoring_Card_type`...).
+
+### For other languages: numbers and pointers only
+
+A record by value, and one call for each element, are what other languages do worst. Each function that takes or gives a record, a
+list, a map, a set, what may be null or an enum that holds something has a second one, named with `_p`, for them:
+
+```c
+scoring_status scoring_best_p(scoring_runtime *runtime, const scoring_Jump *first, const scoring_Jump *second, scoring_Jump *result);
+team_status team_total_p(team_runtime *runtime, const char *numbers, size_t numbers_length, int64_t *result);
+```
+
+A record of numbers is given and written by pointer. Everything else is **bytes**: as a parameter, a pointer and a count, read
+before the call returns; as a result, a `<lib>_string`, freed by `<lib>_string_free`.
+
+#### Values as bytes
+
+One after the other, nothing between, little-endian:
+
+| Type | Bytes |
+|---|---|
+| `Bool` | one, 0 or 1 |
+| `Int`, every other whole number | eight, signed. A `UInt64` above the greatest `Int` is the `Int` of the same bits |
+| `Float`, `Float32` | eight, a `double` |
+| `String` | the count of its UTF-8 bytes in eight, then they |
+| `T?` | one byte, 0 for null; or 1, then the value |
+| `List<T>`, `Set<T>` | the count in eight, then each value |
+| `List<UInt8>` | the count in eight, then the bytes themselves |
+| `Map<K, V>` | the count in eight, then each key followed by its value |
+| a record | its fields in their order; one that has none, a byte, 0 |
+| an enum | its variant's number in eight, then what the variant holds |
+| a class, an interface, or either and `?` | the handle in eight, 0 for null. A parameter lends it; a result gives it, to be released |
+
+Each byte is checked: a count that goes past the end, a byte left over, a flag that is neither 0 nor 1, a number outside its type,
+a variant that does not exist, text that is not UTF-8, a handle nobody holds, or more than 200 values one inside the other is
+`<LIB>_MISUSE` with a message that says which. The most there may be is 2^31 - 1 bytes.
+
+### A module that uses other languages, or workers
+
+A module may import C and Rust files and declare an `extern`: they are compiled into the library, which shows none of their
+functions. A module that starts workers ([std.parallel](../../Bundled/std.parallel/README.md)) runs in a thread that belongs to
+the library: the caller's thread waits for the answer.
 
 ## Pages (ABI 2)
 
@@ -450,7 +556,8 @@ error: 'maybe.flet' cannot be built as a C library
   the type itself.
 ```
 
-FLETC1515: a nullable type (`Int?`, `Point?`), `Any`, a function value, a parameter without a declared type, a `ref`
+FLETC1515: `Any`, a function value, a nullable type (`Int?`, `Point?`; only before
+[revision 1](#what-may-be-null)), a parameter without a declared type, a `ref`
 parameter, a generic or `async` function, a `struct` (copied on assignment, which a handle cannot be), a `Result`
 parameter. FLETC1516: a module that exports nothing, a library name that is not a C identifier, two names that would
 be one C symbol (a function `runtime_create`, a method `release`, say), a wrong `@symbol`. A class member that cannot
@@ -535,14 +642,10 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 
 ## Not yet
 
-- Nullable types (`T?`): a nullable handle could be `NULL`, a nullable scalar needs a flag; refused for now.
 - Callbacks: a C function pointer passed where Froglet takes a function value (a page script's listeners are the one case: numbered, called through `dom_dispatch`).
-- Reading a non-class handle from C: a record handle's fields, a list's elements. A class's public fields have getters;
-  other handles are passed back to Froglet.
 - Exported variables (FLETC1518 today): a getter and a setter per global would follow the field rule.
 - A subclass's inherited members have no functions of their own; they are called through the base class's, which must
   then be exported by the same module.
-- Enums with payloads as C tagged unions rather than handles.
 - `Result<T, Error>` and `Int(Float)` are not native yet (the C backend's FLETC1501 and FLETC1502), so a library cannot
   use them.
 - A function value's parameter of a map type whose values are held as dynamic values (`Map<String, fun(): Node>`,
