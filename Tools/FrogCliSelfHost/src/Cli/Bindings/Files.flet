@@ -60,7 +60,7 @@ export class BindingFile {
 /// Everything one language gets.
 export class BindingPackage {
     var files: List<BindingFile> = [];
-    /// What to type to try it, one line each, from the language's folder.
+    /// What to type to try it, one line each, `{}` for the language's folder.
     var tryIt: List<String> = [];
 
     fun add(path: String, lines: List<String>) {

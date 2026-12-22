@@ -39,10 +39,14 @@ dotnet_pack() { # <project>: makes its NuGet package and lists what is in it
 }
 
 exported() { # <library...>: the functions each one shows, but those every library has
-    local library names
+    local library nm=nm kind dynamic
+    # Apple's stub would ask to install the tools.
+    [ -z "${without_apple:-}" ] || nm=$(ls -d /opt/homebrew/opt/llvm*/bin/llvm-nm 2> /dev/null | tail -1)
     for library in "$@"; do
-        names=$(PATH="$PATH:$(ls -d /opt/homebrew/opt/llvm*/bin 2> /dev/null | tail -1)"; llvm-nm --defined-only -g "$library" 2> /dev/null || nm --defined-only -g "$library")
-        case "$library" in *.so) names=$(nm -D --defined-only "$library") ;; esac
-        echo "${library##*.}:" $(printf "%s\n" "$names" | awk "NF == 3 { print \$3 }" | sed "s/^_//" | grep -v -E "^_|_(runtime|string|memory|abi|error|object|live)_|_(runtime|string)\$" | sort)
-    done | sed "s/^\(so\|dylib\):/shared:/;s/^a:/static:/"
+        kind=shared dynamic=
+        case "$library" in *.a) kind=static ;; *.so) dynamic=-D ;; esac
+        "${nm:-false}" -g $dynamic "$library" | awk 'NF == 3 && $2 != "U" { print $3 }' | sed 's/^_//' |
+            grep -v -E '^_|_(runtime|string|memory|abi|error|object)_' | sort | tr '\n' ' ' | sed "s/^/$kind: /;s/ $//"
+        echo
+    done
 }

@@ -9,13 +9,13 @@ a runtime where an object goes: 3
 retained as an object: NULL
 a second one: 3 FLETC1517
 one destroyed: 3 FLETC1517
-NULL: 3 Parameter 'self' of '__flet_c_3' is not a live vault_Box handle of this runtime.
-a made up one: 3 Parameter 'self' of '__flet_c_3' is not a live vault_Box handle of this runtime.
+NULL: 3 Parameter 'self' of 'Box.open' is not a live vault_Box handle of this runtime.
+a made up one: 3 Parameter 'self' of 'Box.open' is not a live vault_Box handle of this runtime.
 a Safe as a Box: 0
-a Box as a Safe: 3 Parameter 'self' of '__flet_c_5' is not a live vault_Safe handle of this runtime.
-one let go: 3 Parameter 'self' of '__flet_c_3' is not a live vault_Box handle of this runtime.
+a Box as a Safe: 3 Parameter 'self' of 'Safe.code' is not a live vault_Safe handle of this runtime.
+one let go: 3 Parameter 'self' of 'Box.open' is not a live vault_Box handle of this runtime.
 retained once it is gone: NULL
-the old one, after 3000 new: 3 Parameter 'self' of '__flet_c_3' is not a live vault_Box handle of this runtime.
+the old one, after 3000 new: 3 Parameter 'self' of 'Box.open' is not a live vault_Box handle of this runtime.
 the new ones: 3000 alive
 NULL with a length: 3 Parameter 'text' of 'echo' is not UTF-8 (or is NULL with a length).
 not UTF-8: 3 Parameter 'text' of 'echo' is not UTF-8 (or is NULL with a length).

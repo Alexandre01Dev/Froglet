@@ -596,6 +596,6 @@ export fun rustPackage(library: BoundLibrary, target: BindingTarget): BindingPac
     }
     made.add("${name}/src/library.rs", parts);
     made.copy(target.staticFile, "${name}/native/${triple}/${target.staticFile}");
-    made.tryIt = ["cargo add --path ${name}   (from your crate)"];
+    made.tryIt = ["cargo add --manifest-path <your crate>/Cargo.toml --path {}/${name}"];
     return made;
 }

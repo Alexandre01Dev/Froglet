@@ -8,7 +8,7 @@ import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, createFolder};
-import Host.FileSystem.{combine, getDirectoryName};
+import Host.FileSystem.{combine, currentDirectory, getDirectoryName};
 include std.cli as cli;
 include std.fs as fs;
 
@@ -89,8 +89,11 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             }
         }
         if (!quiet) {
-            print("  ${folder}: the library for ${language.shown}");
-            for (line in made.tryIt) { print("    ${line}"); }
+            // As it is typed from here.
+            String here = currentDirectory() + "/";
+            String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
+            print("  ${shown}: the library for ${language.shown}. To use it:");
+            for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
         }
     }
     return true;

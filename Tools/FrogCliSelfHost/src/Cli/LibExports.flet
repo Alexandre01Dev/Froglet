@@ -664,7 +664,7 @@ export fun readableIdentifier(name: String): String {
     return if (tail == null) source else "${source}_${tail}";
 }
 
-/// Adds to `exports` the comments of the types that the module of `tree`, one it imports, declares.
+/// Adds to `exports` the comments of the types that the module of `tree`, one it imports, declares; those it has stay.
 export fun readTypeComments(tree: SyntaxTree, exports: LibExports) {
     ExportsReader reader = ExportsReader(tree.text);
     reader.result = exports;
