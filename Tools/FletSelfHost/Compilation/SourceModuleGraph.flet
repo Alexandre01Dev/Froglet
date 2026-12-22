@@ -45,6 +45,7 @@ import Foreign.JavaPath.{JavaPath, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
 import Foreign.CSharpMetadata.{DotnetTypes, dotnetTypesIn};
 import Foreign.CSharpPlan.{loadCSharpUnit, loadCSharpType};
+import Foreign.JavaModel.{simpleJavaName};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -68,7 +69,7 @@ import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Compilation.ModuleGrammar.{ModuleGrammar};
-import Host.Files.{readAllText, FileText};
+import Host.Files.{readAllText, FileText, listDir};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
@@ -1594,7 +1595,10 @@ export class SourceModuleGraphBuilder {
         if (language.name == foreignJava) {
             ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
             if (java == null) {
-                if (!this.javaClasses().lacksJars) {
+                String own = name.replace(".", "/") + ".java";
+                if (fileExists(combine(getDirectoryName(module.syntaxTree.text.filePath) ?? "", own)) || fileExists(combine(this.sourceRoot ?? "", own))) {
+                    this.report("FLET1302", "'${name}' is a file of this project, which a plain import names: import ${name}.{${simpleJavaName(name.replace(".", "/"))}}.", module, place);
+                } else if (!this.javaClasses().lacksJars) {
                     ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
                     this.report(problem.code, problem.message, module, place);
                 }
@@ -4110,9 +4114,27 @@ export class SourceModuleGraphBuilder {
         return LocateModuleResult(packagePath, target);
     }
 
+    /// Whether `path` is the importing file, which never imports itself: in geometry.flet, `import geometry` names geometry.rs,
+    /// and so does `import Geometry` name Geometry.java where the names of files ignore case.
+    fun isOwnFile(path: String, module: SourceModule): Bool {
+        String full = getFullPath(path);
+        String own = getFullPath(module.syntaxTree.text.filePath);
+        if (full == own || full.length != own.length || full.toLower() != own.toLower()) {
+            return full == own;
+        }
+        List<String> none = [];
+        return !(listDir(getDirectoryName(full) ?? "") ?? none).contains(getFileName(full));
+    }
+
     /// tryResolvePlatformFile of the full path of `path`, kept per path once resolved (resolvedModulePaths). The answer
     /// depends only on the path, the platform and the files, which do not change while the graph is built.
     fun resolveModulePath(path: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        if (this.isOwnFile(path, module)) {
+            String? foreign = this.foreignFileFor(path.substring(0, path.length - 5), module, pathSpan);
+            if (foreign != null) {
+                return foreign;
+            }
+        }
         String? known = this.resolvedModulePaths.get(path);
         if (known != null) {
             return known;

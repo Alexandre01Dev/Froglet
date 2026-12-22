@@ -338,18 +338,48 @@ export class JavaPath {
         }
     }
 
+    /// The type `first` declared in a class or an interface that the class `name` is made from: `Entry`, in one that is a Map.
+    fun inheritedType(name: String, first: String, depth: Int): String? {
+        JavaClass? made = if (depth > 16) null else this.classes.get(name);
+        if (made == null) {
+            return null;
+        }
+        List<JavaType> bases = [];
+        JavaType? up = made.superclass;
+        if (up != null) {
+            bases.add(up);
+        }
+        for (base in made.interfaces) {
+            bases.add(base);
+        }
+        for (base in bases) {
+            String own = "${base.name}\$${first}";
+            JavaClass? above = if (base.name == "" || base.name == "java/lang/Object") null else this.findJavaClass(base.name);
+            if (this.known.containsKey(own) || (above != null && above.nested.contains(own))) {
+                return own;
+            }
+            String? found = if (above == null) null else this.inheritedType(base.name, first, depth + 1);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
     /// The JVM name of what a file calls `written` in the class `made`, as the language looks for it (JLS 6.5.5).
     fun resolveJavaName(written: String, made: JavaClass, source: JavaSource): String? {
         List<String> parts = splitOn(written, ".");
         String first = parts[0];
         String? found = null;
-        // Declared in this class, or in one it is in.
+        // Declared in this class or in one it is in, or inherited by it.
         var place = made.name;
         while (found == null) {
             if (this.classes.containsKey("${place}\$${first}")) {
                 found = "${place}\$${first}";
             } else if (simpleJavaName(place) == first) {
                 found = place;
+            } else {
+                found = this.inheritedType(place, first, 0);
             }
             if (!place.contains("\$")) {
                 break;

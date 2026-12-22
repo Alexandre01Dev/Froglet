@@ -1,0 +1,3 @@
+import Broken.{length};
+
+print(length("a"));

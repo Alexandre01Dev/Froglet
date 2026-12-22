@@ -1,0 +1,4 @@
+1575
+[Item(book, 1000), Item(book, 500)] [book, book]
+120 1500 2400 [Item(book, 1000)]
+IllegalArgumentException: gift costs -1
