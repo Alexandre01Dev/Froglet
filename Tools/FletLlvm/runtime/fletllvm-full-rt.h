@@ -77,6 +77,7 @@ void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name);
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count);
+void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key);
 void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name);
 

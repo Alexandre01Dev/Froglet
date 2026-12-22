@@ -97,28 +97,44 @@ static void fletllvm_json_fail(const FletLlvmJsonCall *call, const char *what, F
     fletllvm_fail_with(status, FLETLLVM_JSON_CALL_ERROR, fletllvm_copied(message));
 }
 
+/* The kind of `value` as the virtual machine counts them (FletValueKind). */
+static const char *fletllvm_json_kind_of(const FrogletValue *value) {
+    switch (value->kind) {
+        case FROGLET_NULL: return "Null";
+        case FROGLET_BOOL: return "Bool";
+        case FROGLET_INTEGER: return "Integer";
+        case FROGLET_FLOAT: return "Float";
+        case FROGLET_STRING: return "String";
+        case FROGLET_LENGTH: return "Length";
+        case FROGLET_LENGTH_UNIT: return "LengthUnit";
+        case FROGLET_LIST: return "List";
+        case FROGLET_MAP: return "Map";
+        case FROGLET_SET: return "Set";
+        case FROGLET_RECORD: return "Record";
+        case FROGLET_ENUM: return "Enum";
+        case FROGLET_FUNCTION: return "Function";
+        case FROGLET_ERROR: return "Error";
+        case FROGLET_OBJECT: {
+            const FrogletClassDef *klass = froglet_as_object(*value)->klass;
+#ifdef FROGLET_RT_WORKERS
+            if (klass == &froglet_worker_class || klass == &froglet_channel_class || klass == &froglet_worker_step_class)
+                return "Shared";
+#endif
+            return klass == &fletllvm_json_class ? "NativeObject" : klass == &froglet_future_class ? "Future" : "Object";
+        }
+        default: {
+            const char *collection = fletllvm_collection_name(value->kind);
+            return collection != NULL ? collection : "Object";
+        }
+    }
+}
+
 static bool fletllvm_json_takes(const FletLlvmJsonCall *call, const FrogletValue *value, uint8_t kind, const char *expected,
     FrogletStatus *status) {
     if (value->kind == kind)
         return true;
-    const char *found = "Object";
-    switch (value->kind) {
-        case FROGLET_NULL: found = "Null"; break;
-        case FROGLET_BOOL: found = "Bool"; break;
-        case FROGLET_INTEGER: found = "Integer"; break;
-        case FROGLET_FLOAT: found = "Float"; break;
-        case FROGLET_STRING: found = "String"; break;
-        case FROGLET_LIST: found = "List"; break;
-        case FROGLET_MAP: found = "Map"; break;
-        case FROGLET_SET: found = "Set"; break;
-        case FROGLET_RECORD: found = "Record"; break;
-        case FROGLET_ENUM: found = "Enum"; break;
-        case FROGLET_FUNCTION: found = "Function"; break;
-        case FROGLET_ERROR: found = "Error"; break;
-        default: if (fletllvm_is_json(value)) found = "NativeObject"; break;
-    }
     char what[80];
-    snprintf(what, sizeof what, "Expected %s, found %s.", expected, found);
+    snprintf(what, sizeof what, "Expected %s, found %s.", expected, fletllvm_json_kind_of(value));
     fletllvm_json_fail(call, what, status);
     return false;
 }

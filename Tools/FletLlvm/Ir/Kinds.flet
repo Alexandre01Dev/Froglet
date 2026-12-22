@@ -57,23 +57,28 @@ fun withoutNull(fact: Int): Int {
     return if (fact % 64 >= 32) fact - 32 else fact;
 }
 
-/// The text of `name` after its last byte `mark`, all of it when it has none.
-fun afterLast(name: String, mark: Int): String {
+/// The text of `name` after its last dot, all of it when it has none.
+export fun afterDot(name: String): String {
     List<UInt8> bytes = toUtf8(name);
     var at = bytes.length - 1;
-    while (at >= 0 && bytes[at] != mark) {
+    while (at >= 0 && bytes[at] != 46) {
         at -= 1;
     }
     return if (at < 0) name else fromUtf8(bytes[at + 1:]);
 }
 
-/// The text of a type name after its module's prefix (U+001E), as fletllvm_matches_type_name reads it.
-fun displayName(name: String): String {
-    return afterLast(name, 30);
-}
-
-export fun afterDot(name: String): String {
-    return afterLast(name, 46);
+/// What a type name means, as fletllvm_matches_type_name reads it: a record's, the key it starts with (U+001F, then up
+/// to U+001E: RecordDef.key); any other type's, the name itself.
+fun meaningOf(name: String): String {
+    List<UInt8> bytes = toUtf8(name);
+    if (bytes.length == 0 || bytes[0] != 31) {
+        return name;
+    }
+    var end = 0;
+    while (end < bytes.length && bytes[end] != 30) {
+        end += 1;
+    }
+    return fromUtf8(bytes[:end]);
 }
 
 /// One function's code, looked at once.
@@ -273,7 +278,7 @@ export class Kinds {
             this.enumCells.add(this.cellFact.length);
             this.enumWidth.add(width);
             // The runtime makes Results of its own (futures).
-            Bool runtimeMade = afterDot(displayName(definition.name)) == "Result";
+            Bool runtimeMade = afterDot(definition.name) == "Result";
             for (k in 0..width) {
                 this.newCell(if (runtimeMade) ANY() else 0);
             }
@@ -1062,19 +1067,16 @@ export class Kinds {
     fun nameTypes() {
         for (k in 0..this.module.classes.length) {
             ClassDef c = this.module.classes[k];
-            this.nameType(displayName(c.name), OBJECT() + 64 * (k + 1));
+            this.nameType(c.name, OBJECT() + 64 * (k + 1));
             for (name in c.assignableNames) {
-                this.nameType(displayName(name), OBJECT() + 64 * (k + 1));
+                this.nameType(name, OBJECT() + 64 * (k + 1));
             }
         }
         for (e in 0..this.module.enums.length) {
-            this.nameType(displayName(this.module.enums[e].name), ENUM() + 64 * (e + 1));
+            this.nameType(this.module.enums[e].name, ENUM() + 64 * (e + 1));
         }
-        // A record also answers to its name under another module's alias.
         for (r in 0..this.module.records.length) {
-            String name = displayName(this.module.records[r].name);
-            this.nameType(name, RECORD() + 64 * (r + 1));
-            this.nameType("." + afterDot(name), RECORD() + 64 * (r + 1));
+            this.nameType(this.module.records[r].key, RECORD() + 64 * (r + 1));
         }
     }
 
@@ -1132,21 +1134,11 @@ export class Kinds {
         if (runtimeType(bare)) {
             return 15;
         }
-        String display = displayName(bare);
-        if (bare == "Error" || display.startsWith("Result") || display.startsWith("Worker") || display.startsWith("Step") ||
+        if (bare == "Error" || bare.startsWith("Result") || bare.startsWith("Worker") || bare.startsWith("Step") ||
             bare == "Future" || bare.startsWith("Future<")) {
             return 15;
         }
-        Int? known = this.typesByName.get(display);
-        Int? record = this.typesByName.get("." + afterDot(display));
-        var fact = 0;
-        if (known != null) {
-            fact = known as Int;
-        }
-        if (record != null) {
-            fact = this.join(fact, record as Int);
-        }
-        return if (fact == 0 || fact % 64 >= 32) 15 else fact;
+        return this.typesByName.get(meaningOf(bare)) ?? 15;
     }
 
     /// The fact of a value of fact `fact` once it passed a test for type constant `index`; with `converts`, CheckType's,
@@ -1210,16 +1202,17 @@ export class Kinds {
             return 0;
         }
         Module module = this.module;
-        String name = if (base == 9) module.classes[k].name else if (base == 4) module.records[k].name else module.enums[k].name;
+        String name = if (base == 9) module.classes[k].name else if (base == 4) module.records[k].key else module.enums[k].name;
         String text = module.constants[index].text;
-        if (displayName(name) != displayName(if (text.endsWith("?")) text.substring(0, text.length - 1) else text)) {
+        if (name != meaningOf(if (text.endsWith("?")) text.substring(0, text.length - 1) else text)) {
             return 0;
         }
         if (base == 9) {
             return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
         }
         Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
-        return (this.orders[at] * 65536 + 1) * 16 + base;
+        // Without markPlain's mark, which the runtime does not keep in the number either.
+        return (this.orders[at] % 16777216 * 65536 + 1) * 16 + base;
     }
 
     /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those
@@ -2437,7 +2430,7 @@ export class Kinds {
         Int fact = this.typeFact(type);
         String text = this.module.constants[type].text;
         String bare = if (text.endsWith("?")) text.substring(0, text.length - 1) else text;
-        return displayName(this.module.classes[fact / 64 - 1].name) == displayName(bare);
+        return this.module.classes[fact / 64 - 1].name == bare;
     }
 
     fun reference(ip: Int, op: Int, a: Int, b: Int): Bool {
@@ -3148,6 +3141,7 @@ fun runtimeType(bare: String): Bool {
         "PersistentList" => true,
         "PersistentMap" => true,
         "Function" => true,
+        "Json" => true,
         _ => false
     };
 }

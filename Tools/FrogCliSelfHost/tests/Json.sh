@@ -8,6 +8,11 @@
 #   types       json.decode<T> and json.encode<T>, and their failures
 #   limits      256 levels, a million values, 32 MiB, and one past each
 #   crossing    a Json never crosses to another worker; its text does
+#   kinds       what a call says of an argument of each kind of value
+#   named_*     a class, a struct, a record or an enum of the program named Json, told from std.json's
+#   checked     the same with a record, the code's own checks on (FROG_CHECK_KINDS)
+#   tells       is, as?, as and match on a value held as an Any: records, enums and classes, two modules with the same
+#               names, and the types of the runtime
 #   memory      200,000 rounds of messages read, walked, decoded and refused: never more than 24 MB held
 #
 #   bash Tools/FrogCliSelfHost/tests/Json.sh <native frog> [work folder] [more arguments of frog build, as --clang]
@@ -662,6 +667,277 @@ FLET2040 The value sent on a WorkerChannel is the native object 'Json', which ca
 3600
 SAID
 prints crossing
+
+cat > "$work/kinds.flet" <<'END'
+include std.json as json;
+record Row { n: Int }
+class Thing { var n: Int = 1; }
+struct Point { var x: Int = 0; }
+enum Kind { A, B(Int) }
+fun one(): Int { return 1; }
+async fun later(): Int { return 1; }
+fun said(body: fun(): Any?): String {
+    try { return "${body()}"; } catch (e) { return "${e.code} ${e.message}"; }
+}
+fun main() {
+    Json j = json.parse("{\"a\":[1]}");
+    Any any = j;
+    Any lambda = fun(): Int { return 1; };
+    Any thrown = 1;
+    try { json.parse("["); } catch (e) { thrown = e; }
+    List<Any> values = [true, 1, 1.5, "a", [1], { "a": 1 }, Set<Int>(), Deque<Int>(), PriorityQueue<Int>(), PersistentList<Int>([1]),
+        SortedSet<Int>(), SortedMap<Int, Int>(), Row(n: 1), Thing(), Point(), Kind.A,
+        Kind.B(1), lambda, thrown, j, later(), Worker.spawn(one), WorkerChannel<Int>(1)];
+    for (value in values) {
+        print("${typeOf(value)}: ${said(fun(): Any? { return json.quote(value); })} | ${said(fun(): Any? { return any.at(value); })}");
+    }
+}
+END
+cat > "$work/kinds.expected" <<'SAID'
+Bool: FLET3001 Native function 'std.json.quote' failed: Expected String, found Bool. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Bool.
+Int: FLET3001 Native function 'std.json.quote' failed: Expected String, found Integer. | null
+Float: FLET3001 Native function 'std.json.quote' failed: Expected String, found Float. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Float.
+String: "a" | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found String.
+List: FLET3001 Native function 'std.json.quote' failed: Expected String, found List. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found List.
+Map: FLET3001 Native function 'std.json.quote' failed: Expected String, found Map. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Map.
+Set: FLET3001 Native function 'std.json.quote' failed: Expected String, found Set. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Set.
+Deque: FLET3001 Native function 'std.json.quote' failed: Expected String, found Deque. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Deque.
+PriorityQueue: FLET3001 Native function 'std.json.quote' failed: Expected String, found PriorityQueue. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found PriorityQueue.
+PersistentList: FLET3001 Native function 'std.json.quote' failed: Expected String, found PersistentList. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found PersistentList.
+SortedSet: FLET3001 Native function 'std.json.quote' failed: Expected String, found SortedSet. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found SortedSet.
+SortedMap: FLET3001 Native function 'std.json.quote' failed: Expected String, found SortedMap. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found SortedMap.
+Row: FLET3001 Native function 'std.json.quote' failed: Expected String, found Record. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Record.
+Thing: FLET3001 Native function 'std.json.quote' failed: Expected String, found Object. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Object.
+Point: FLET3001 Native function 'std.json.quote' failed: Expected String, found Object. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Object.
+Kind: FLET3001 Native function 'std.json.quote' failed: Expected String, found Enum. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Enum.
+Kind: FLET3001 Native function 'std.json.quote' failed: Expected String, found Enum. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Enum.
+Function: FLET3001 Native function 'std.json.quote' failed: Expected String, found Function. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Function.
+Error: FLET3001 Native function 'std.json.quote' failed: Expected String, found Error. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Error.
+Json: FLET3001 Native function 'std.json.quote' failed: Expected String, found NativeObject. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found NativeObject.
+Future: FLET3001 Native function 'std.json.quote' failed: Expected String, found Future. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Future.
+Worker: FLET3001 Native function 'std.json.quote' failed: Expected String, found Shared. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Shared.
+WorkerChannel: FLET3001 Native function 'std.json.quote' failed: Expected String, found Shared. | FLET3001 Native member 'std.json.Json.at' failed: Expected Integer, found Shared.
+SAID
+prints kinds
+
+cat > "$work/named_reader.flet" <<'END'
+include std.json as json;
+export fun held(text: String): Any {
+    Any value = json.parse(text);
+    return value as Json;
+}
+export fun tells(value: Any): String {
+    var said = "${value is Json} ${(value as? Json) == null}";
+    try { if (value is Json one) { said = said + " is ${one.length}"; } } catch (e) { said = said + " ${e.code}"; }
+    try { said = said + match (value) { Json one => " match ${one.length}"; _ => " no match"; }; } catch (e) { said = said + " ${e.code}"; }
+    try { said = said + " as ${(value as Json).length}"; } catch (e) { said = said + " ${e.code} ${e.message}"; }
+    return said;
+}
+END
+cat > "$work/named.txt" <<'END'
+import named_reader.{held, tells};
+DECLARED
+fun nameOf(value: Json): String { return NAME; }
+fun here(value: Any): String { return "${value is Json} ${(value as? Json) == null}"; }
+fun main() {
+    Any theirs = held("[1,2,3]");
+    Any ours = MADE;
+    print("theirs: ${tells(theirs)}, here ${here(theirs)}");
+    print("ours: ${tells(ours)}, here ${here(ours)}");
+    print(nameOf(MADE));
+    try { print(nameOf(theirs as Json).length); } catch (e) { print("${e.code} ${e.message}"); }
+}
+END
+named() {
+    # named <form> <the declaration of a type Json> <a value of it> <what nameOf gives>
+    sed -e "s|DECLARED|$2|" -e "s|MADE|$3|" -e "s|NAME|$4|" "$work/named.txt" > "$work/named_$1.flet"
+    prints "named_$1"
+}
+cat > "$work/named_class.expected" <<'SAID'
+theirs: true false is 3 match 3 as 3, here true false
+ours: true false FLET3001 FLET3001 FLET3001 Native function 'std.json.$Json.length' failed: Expected native object type 'Json'., here true false
+mine
+FLET2404 Method calls on Froglet objects require an object receiver.
+SAID
+named class 'class Json { var name: String = "mine"; fun told(): String { return this.name; } }' 'Json()' 'value.told()'
+cat > "$work/named_struct.expected" <<'SAID'
+theirs: true false is 3 match 3 as 3, here true false
+ours: true false FLET3001 FLET3001 FLET3001 Native function 'std.json.$Json.length' failed: Expected native object type 'Json'., here true false
+mine
+FLET2401 Field access requires a Froglet object.
+SAID
+named struct 'struct Json { var name: String = "mine"; }' 'Json()' 'value.name'
+cat > "$work/named_record.expected" <<'SAID'
+theirs: true false is 3 match 3 as 3, here false true
+ours: false true no match FLET2012 Cannot cast a 'Json' to 'Json'., here true false
+mine
+FLET2012 Cannot cast a 'Json' to 'Json'.
+SAID
+named record 'record Json { name: String }' 'Json(name: "mine")' 'value.name'
+cat > "$work/named_enum.expected" <<'SAID'
+theirs: true false is 3 match 3 as 3, here true false
+ours: true false FLET3001 FLET3001 FLET3001 Native function 'std.json.$Json.length' failed: Expected native object type 'Json'., here true false
+Mine
+9
+SAID
+named enum 'enum Json { Mine, Named(String) }' 'Json.Mine' '"${value}"'
+
+# Each value whose kind the code takes for granted, checked when it is loaded.
+cat > "$work/checked_reader.flet" <<'END'
+include std.json as json;
+class Holder {
+    var held: Json;
+    init(first: Json) { this.held = first; }
+}
+export fun walk(text: String): Int {
+    Json root = json.parse(text);
+    Holder holder = Holder(root.get("a") as Json);
+    var total = 0;
+    for (round in 0..1000) {
+        total += holder.held.int;
+        holder.held = root.get("b") as Json;
+        total += holder.held.int;
+        holder.held = root.get("a") as Json;
+    }
+    return total;
+}
+END
+cat > "$work/checked.flet" <<'END'
+import checked_reader.{walk};
+record Json { name: String, size: Int }
+fun main() {
+    Any mine = Json(name: "mine", size: 1);
+    print("${mine is Json} ${mine}");
+    print(walk("{\"a\":1,\"b\":2}"));
+}
+END
+cat > "$work/checked.expected" <<'SAID'
+true Json(mine, 1)
+3000
+SAID
+export FROG_CHECK_KINDS=1
+prints checked
+unset FROG_CHECK_KINDS
+
+cat > "$work/tells_left.flet" <<'END'
+record Row { name: String }
+enum Kind { A, B(Int) }
+class Thing { var n: Int = 1; }
+export fun leftValues(): List<Any> { return [Row(name: "left"), Kind.B(1), Thing()]; }
+export fun leftTells(value: Any): String {
+    String matched = match (value) { Row r => "row ${r.name}"; Kind k => "kind ${k}"; Thing t => "thing"; _ => "none"; };
+    return "${value is Row} ${value is Kind} ${value is Thing} ${(value as? Row) == null} ${(value as? Kind) == null} ${matched}";
+}
+END
+cat > "$work/tells_right.flet" <<'END'
+record Row { name: String }
+enum Kind { C, D(Int, Int) }
+class Thing { var n: Int = 2; }
+export fun rightValues(): List<Any> { return [Row(name: "right"), Kind.D(1, 2), Thing()]; }
+export fun rightTells(value: Any): String {
+    String matched = match (value) { Row r => "row ${r.name}"; Kind k => "kind ${k}"; Thing t => "thing"; _ => "none"; };
+    return "${value is Row} ${value is Kind} ${value is Thing} ${(value as? Row) == null} ${(value as? Kind) == null} ${matched}";
+}
+END
+cat > "$work/tells_forms.flet" <<'END'
+export record Line { name: String }
+export enum Sort { Up, Down(Int) }
+export class Item { var n: Int = 1; }
+END
+cat > "$work/tells.flet" <<'END'
+import tells_left.{leftValues, leftTells};
+import tells_right.{rightValues, rightTells};
+include tells_forms as forms;
+record Pair { left: Int, right: String }
+record Link { next: Any }
+enum Color { Red, Mixed(Int) }
+enum Chain { End, More(Chain) }
+enum ResultKind { Good, Bad(Int) }
+record StepRow { n: Int }
+class Futures { var n: Int = 1; }
+fun one(): Int { return 1; }
+async fun later(): Int { return 1; }
+fun split(text: String): Result<Pair, String> { return if (text == "") Err("empty") else Ok(Pair(left: 1, right: text)); }
+fun told(value: Any): String {
+    return match (value) { Pair p => "pair ${p.right}"; Link l => "link ${l.next}"; Color c => "color ${c}"; Chain c => "chain ${c}"; _ => "other"; };
+}
+fun known() {
+    // Of a type the compiler knows, though the test is on an Any.
+    Any pair = Pair(left: 1, right: "x");
+    Any link = Link(next: 1);
+    Any red = Color.Red;
+    Any mixed = Color.Mixed(3);
+    Any more = Chain.More(Chain.End);
+    print("${pair is Pair} ${pair is Link} ${told(pair)} ${(pair as? Pair) == null} ${(pair as Pair).right}");
+    print("${link is Link} ${link is Pair} ${told(link)} ${(link as? Link) == null} ${(link as Link).next}");
+    print("${red is Color} ${mixed is Color} ${more is Color} ${told(mixed)} ${(red as? Color) == null}");
+    print("${more is Chain} ${red is Chain} ${told(more)} ${(more as? Chain) == null}");
+}
+fun others(value: Any): String {
+    List<Bool> bits = [value is Pair, value is Color, value is Chain, value is ResultKind, value is StepRow, value is Futures,
+        value is forms.Line, value is forms.Sort, value is forms.Item, value is Result<Pair, String>, value is Future<Pair>,
+        value is Worker<Pair>, value is WorkerChannel<Pair>, value is List<Pair>, value is Map<String, Pair>];
+    var said = "";
+    for (bit in bits) { said = said + (if (bit) "1" else "0"); }
+    return said;
+}
+fun main() {
+    known();
+    for (value in leftValues()) { print("left: ${leftTells(value)} | ${rightTells(value)} | ${others(value)}"); }
+    for (value in rightValues()) { print("right: ${leftTells(value)} | ${rightTells(value)} | ${others(value)}"); }
+    List<Any> values = [Pair(left: 1, right: "x"), Color.Red, Chain.End, ResultKind.Bad(1), StepRow(n: 1), Futures(), forms.Line(name: "x"),
+        forms.Sort.Down(1), forms.Item(), split("a"), split(""), later(), Worker.spawn(one), WorkerChannel<Int>(1), [1], { "a": 1 }, 1, "x"];
+    for (value in values) { print("${others(value)} ${typeOf(value)}"); }
+    // What an Any is stored as, and cast to.
+    List<String> said = [];
+    for (value in values) {
+        try { Pair p = value as Pair; said.add(p.right); } catch (e) { if (value is Chain) { said.add(e.message); } }
+        try { forms.Line line = value as forms.Line; said.add(line.name); } catch (e) { if (value is Pair) { said.add(e.message); } }
+        try { ResultKind k = value as ResultKind; said.add("${k}"); } catch (e) { if (value is Color) { said.add(e.message); } }
+        try { WorkerChannel<Pair> c = value as WorkerChannel<Pair>; said.add("channel"); } catch (e) { if (value is Color) { said.add(e.message); } }
+    }
+    for (line in said) { print(line); }
+}
+END
+cat > "$work/tells.expected" <<'SAID'
+true false pair x false x
+true false link 1 false 1
+true true false color Mixed(3) false
+true false chain More(End) false
+left: true false false false true row left | false false false true true none | 000000000000000
+left: false true false true false kind B(1) | false true false true false kind B(1) | 000000000000000
+left: false false true true true thing | false false true true true thing | 000000000000000
+right: false false false true true none | true false false false true row right | 000000000000000
+right: false true false true false kind D(1, 2) | false true false true false kind D(1, 2) | 000000000000000
+right: false false true true true thing | false false true true true thing | 000000000000000
+100000000000000 Pair
+010000000000000 Color
+001000000000000 Chain
+000100000000000 ResultKind
+000010000000000 StepRow
+000001000000000 Futures
+000000100000000 Line
+000000010000000 Sort
+000000001000000 Item
+000000000100000 Result
+000000000100000 Result
+000000000010000 Future
+000000000001000 Worker
+000000000000100 WorkerChannel
+000000000000010 List
+000000000000001 Map
+000000000000000 Int
+000000000000000 String
+x
+Cannot cast a 'Pair' to 'forms.Line'.
+Cannot cast a 'Color' to 'ResultKind'.
+Cannot cast a 'Color' to 'WorkerChannel<Pair>'.
+Cannot cast a 'Chain' to 'Pair'.
+Bad(1)
+x
+channel
+SAID
+prints tells
 
 cat > "$work/memory.flet" <<'END'
 include std.json as json;

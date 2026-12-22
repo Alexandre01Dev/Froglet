@@ -166,6 +166,9 @@ typedef struct FletLlvmRecordDesc {
     const char **field_names;
     const char **field_types;
     FrogletRecordDef rt_def;
+    /* What a type name that means it starts with, before U+001E and a name (FletRecordDefinition.runtimeTypeKey); NULL in
+     * a program that an older frog wrote. */
+    const char *key;
 } FletLlvmRecordDesc;
 
 struct FletLlvmModule {
@@ -410,6 +413,21 @@ static const FrogletMapDef fletllvm_any_set_def = {
     true
 };
 
+/* What the virtual machine calls a collection beside List, Map and Set, its type and its kind alike; NULL for a value of
+ * another kind. */
+static const char *fletllvm_collection_name(uint8_t kind) {
+    switch (kind) {
+        case FROGLET_DEQUE: return "Deque";
+        case FROGLET_PRIORITY_QUEUE: return "PriorityQueue";
+        case FROGLET_PERSISTENT_LIST: return "PersistentList";
+        case FROGLET_PERSISTENT_MAP: return "PersistentMap";
+        case FROGLET_SORTED_SET: return "SortedSet";
+        case FROGLET_SORTED_MAP: return "SortedMap";
+        case FROGLET_SLOT_MAP: return "SlotMap";
+        default: return NULL;
+    }
+}
+
 /* std.json: Json is a class of the runtime's, its documents and members (needs the names and definitions above). */
 #include "fletllvm-json.h"
 
@@ -495,7 +513,8 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
 
 /* Helper to find FletLlvmClassDesc from FrogletClassDef. */
 static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
-    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &fletllvm_json_class)
+    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &fletllvm_json_class ||
+            def == &froglet_future_class || def == &froglet_future_link_class)
         return NULL;
 #ifdef FROGLET_RT_WORKERS
     /* The C runtime's own handles (a Worker, a WorkerChannel, a channel's step) belong to no program class. */
@@ -503,6 +522,28 @@ static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
         return NULL;
 #endif
     return (FletLlvmClassDesc *)(void *)((char *)def - offsetof(FletLlvmClassDesc, rt_def));
+}
+
+/* The program's class `value` is an object of; NULL for any other value, an object of the runtime's own among them. */
+static FletLlvmClassDesc *fletllvm_class_of_value(const FrogletValue *value) {
+    return value->kind == FROGLET_OBJECT ? fletllvm_class_of(((const FrogletObject *)value->payload.reference)->klass) : NULL;
+}
+
+static FletLlvmRecordDesc *fletllvm_record_of(const FrogletRecordDef *def) {
+    return (FletLlvmRecordDesc *)(void *)((char *)def - offsetof(FletLlvmRecordDesc, rt_def));
+}
+
+/* Whether a type name that starts with a record's key (\x1F...\x1E<name>) means the record `definition` is of. */
+static bool fletllvm_means_record(const char *type_name, const FrogletRecordDef *definition) {
+    const char *key = fletllvm_record_of(definition)->key;
+    const char *separator = strchr(type_name, '\x1E');
+    if (separator == NULL)
+        return false;
+    if (key != NULL)
+        return strlen(key) == (size_t)(separator - type_name) && memcmp(key, type_name, strlen(key)) == 0;
+    /* Without the keys, by their names, before which this one can have that of a module (checks.Stream). */
+    const char *dot = strrchr(separator, '.');
+    return strcmp(dot != NULL ? dot + 1 : separator + 1, definition->name) == 0;
 }
 
 /* Helper to read string constant C-string from module. */
@@ -850,6 +891,11 @@ void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, con
     r->rt_def.cyclic = true;
 }
 
+void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key) {
+    if (!mod->shared && index >= 0 && index < mod->record_count)
+        mod->records[index].key = key;
+}
+
 void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name) {
     if (mod->shared || record_index < 0 || record_index >= mod->record_count)
@@ -915,8 +961,10 @@ void fletllvm_fail_division(FrogletStatus *status) {
 }
 
 void fletllvm_fail_object(FrogletStatus *status, int32_t what) {
-    froglet_fail(status, "FLET2005", what == 0 ? "Cannot read field from non-object value."
-        : what == 1 ? "Cannot write field on non-object value." : "Cannot call method on non-object value.");
+    if (what == 2)
+        froglet_fail(status, "FLET2404", "Method calls on Froglet objects require an object receiver.");
+    else
+        froglet_fail(status, "FLET2401", "Field access requires a Froglet object.");
 }
 
 void fletllvm_fail_modified(FrogletStatus *status) {
@@ -1423,6 +1471,21 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 static const FrogletRecordDef *fletllvm_result_defs = NULL;
 static int32_t fletllvm_result_def_count = 0;
 
+/* A type's name as its program writes it (FletTypeFacts.DisplayRuntimeTypeName): without the keys (\x1F...\x1E) that tell
+ * two types of one name apart, the type's own and those of its type arguments. */
+static const char *fletllvm_shown_type(const char *name, char *to, size_t size) {
+    size_t at = 0;
+    for (const char *c = name; *c != '\0' && at + 1 < size; c++) {
+        const char *end = *c == '\x1F' ? strchr(c, '\x1E') : NULL;
+        if (end != NULL)
+            c = end;
+        else
+            to[at++] = *c;
+    }
+    to[at] = '\0';
+    return to;
+}
+
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
         return true;
@@ -1520,12 +1583,20 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return true;
     if (fletllvm_is_json(val))
         return strcmp(bare, "Json") == 0;
+    /* A record's type name starts with its definition's key and no other type's does: a record and another type that the
+     * program, or the runtime, calls the same are never taken for each other. */
+    if (val->kind == FROGLET_RECORD || bare[0] == '\x1F')
+        return val->kind == FROGLET_RECORD && bare[0] == '\x1F' &&
+            fletllvm_means_record(bare, froglet_as_record(*val)->header.definition);
     /* Future and Future<T>, not every class whose name starts with Future (FutureCompletionStatementSyntax). */
     if (strcmp(bare, "Future") == 0 || strncmp(bare, "Future<", 7) == 0)
-        return val->kind == FROGLET_OBJECT;
-    /* Strip Froglet's internal runtime qualification prefix (\x1F...\x1E<DisplayName>) on BOTH sides. */
-    const char *sep = strrchr(bare, '\x1E');
-    const char *display_bare = sep != NULL ? sep + 1 : bare;
+        return froglet_is_future(*val);
+    /* Strip Froglet's internal runtime qualification prefix (\x1F...\x1E<DisplayName>) on BOTH sides: the type's own, not
+     * a type argument's (WorkerChannel<\x1F...\x1EDelivery>). */
+    const char *display_bare = bare;
+    for (const char *c = bare; *c != '\0' && *c != '<'; c++)
+        if (*c == '\x1E')
+            display_bare = c + 1;
 
     if (val->kind == FROGLET_OBJECT) {
         FletLlvmClassDesc *c = fletllvm_class_of(((FrogletObject *)val->payload.reference)->klass);
@@ -1564,31 +1635,14 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         }
         return false;
     }
-    if (val->kind == FROGLET_RECORD) {
-        const FrogletRecordDef *rd = froglet_as_record(*val)->header.definition;
-        if (rd == NULL) return false;
-        const char *r_sep = strrchr(rd->name, '\x1E');
-        const char *r_disp = r_sep != NULL ? r_sep + 1 : rd->name;
-        if (strcmp(rd->name, bare) == 0 || strcmp(r_disp, display_bare) == 0)
-            return true;
-        /* A type written through a module alias (`include std.streams as checks`, then checks.Stream) names the
-           record with the alias in front: the record is the same when the names after the alias agree. */
-        const char *expected_dot = strrchr(display_bare, '.');
-        const char *record_dot = strrchr(r_disp, '.');
-        return expected_dot != NULL && strcmp(expected_dot + 1, record_dot != NULL ? record_dot + 1 : r_disp) == 0;
-    }
     if (val->kind == FROGLET_ENUM) {
-        if (strncmp(display_bare, "Result", 6) == 0)
-            return true;
+        /* By the name of its enum, which can be that of others of the program. */
+        const FrogletRecordDef *rd = froglet_as_record(*val)->header.definition;
         for (int32_t i = 0; i < mod->enum_count; i++) {
-            const char *e_sep = strrchr(mod->enums[i].name, '\x1E');
-            const char *e_disp = e_sep != NULL ? e_sep + 1 : mod->enums[i].name;
-            if (strcmp(mod->enums[i].name, bare) == 0 || strcmp(e_disp, display_bare) == 0) {
-                const FrogletRecordDef *rd = froglet_as_record(*val)->header.definition;
-                return rd >= mod->enums[i].variant_defs && rd < mod->enums[i].variant_defs + mod->enums[i].variant_count;
-            }
+            const FletLlvmEnumDesc *e = &mod->enums[i];
+            if (rd >= e->variant_defs && rd < e->variant_defs + e->variant_count)
+                return strcmp(e->name, bare) == 0;
         }
-        return false;
     }
     return false;
 }
@@ -1736,7 +1790,10 @@ static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const Froglet
             }
             break;
         }
-        default: break;
+        default:
+            if (fletllvm_collection_name(value->kind) != NULL)
+                tn = fletllvm_collection_name(value->kind);
+            break;
     }
     return tn;
 }
@@ -1791,10 +1848,8 @@ void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t ty
     if (!ok) {
         /* The virtual machine's message (FletTypeFacts.DescribeFailedCast): the value's type and the target's. */
         char message[512];
-        const char *target = type_name != NULL ? type_name : "?";
-        const char *sep = strrchr(target, '\x1E');
-        if (sep != NULL)
-            target = sep + 1;
+        char shown[256];
+        const char *target = type_name != NULL ? fletllvm_shown_type(type_name, shown, sizeof shown) : "?";
         if (val->kind == FROGLET_NULL) {
             snprintf(message, sizeof message, "Cannot cast null to '%s'.", target);
         } else {
@@ -2225,13 +2280,13 @@ static bool fletllvm_extends(FletLlvmModule *mod, const FletLlvmClassDesc *cls, 
 }
 
 void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_t field_idx, int32_t class_id, FrogletValue *out, FrogletStatus *status) {
-    if (obj_val->kind != FROGLET_OBJECT) {
-        froglet_fail(status, "FLET2005", "Cannot read field from non-object value.");
+    FletLlvmClassDesc *cls = fletllvm_class_of_value(obj_val);
+    if (cls == NULL) {
+        fletllvm_fail_object(status, 0);
         return;
     }
     FletLlvmObjectCell *obj = (FletLlvmObjectCell *)obj_val->payload.reference;
-    FletLlvmClassDesc *cls = fletllvm_class_of(obj->header.klass);
-    if (cls == NULL || field_idx < 0 || field_idx >= cls->field_count) {
+    if (field_idx < 0 || field_idx >= cls->field_count) {
         froglet_fail(status, "FLET2005", "Unknown object field.");
         return;
     }
@@ -2242,13 +2297,13 @@ void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_
 
 void fletllvm_set_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_t field_idx, int32_t class_id, const FrogletValue *val, bool initializing, FrogletStatus *status) {
     (void)initializing;
-    if (obj_val->kind != FROGLET_OBJECT) {
-        froglet_fail(status, "FLET2005", "Cannot write field on non-object value.");
+    FletLlvmClassDesc *cls = fletllvm_class_of_value(obj_val);
+    if (cls == NULL) {
+        fletllvm_fail_object(status, 1);
         return;
     }
     FletLlvmObjectCell *obj = (FletLlvmObjectCell *)obj_val->payload.reference;
-    FletLlvmClassDesc *cls = fletllvm_class_of(obj->header.klass);
-    if (cls == NULL || field_idx < 0 || field_idx >= cls->field_count) {
+    if (field_idx < 0 || field_idx >= cls->field_count) {
         froglet_fail(status, "FLET2005", "Unknown object field.");
         return;
     }
@@ -2269,17 +2324,16 @@ static int32_t fletllvm_find_method(FletLlvmModule *mod, FletLlvmClassDesc *cls,
 
 void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status) {
-    if (receiver->kind != FROGLET_OBJECT) {
-        froglet_fail(status, "FLET2005", "Cannot call method on non-object value.");
+    FletLlvmClassDesc *cls = fletllvm_class_of_value(receiver);
+    if (cls == NULL) {
+        fletllvm_fail_object(status, 2);
         return;
     }
-    FletLlvmObjectCell *obj = (FletLlvmObjectCell *)receiver->payload.reference;
-    FletLlvmClassDesc *cls = fletllvm_class_of(obj->header.klass);
     /* Classes and their methods never change once registered: the search below is remembered by class and name. */
     size_t slot = (((uintptr_t)cls >> 4) * 31u + (uint32_t)name_const_idx) & (FLETLLVM_METHOD_CACHE_SIZE - 1);
     FletLlvmMethodCacheEntry *cached = &fletllvm_method_cache[slot];
     int32_t fn_id = -1;
-    if (cached->mod == mod && cached->cls == cls && cached->name_idx == name_const_idx && cls != NULL) {
+    if (cached->mod == mod && cached->cls == cls && cached->name_idx == name_const_idx) {
         fn_id = cached->fn_id;
     } else {
         fn_id = fletllvm_find_method(mod, cls, fletllvm_const_cstr(mod, name_const_idx));
@@ -2576,10 +2630,6 @@ void fletllvm_copy_record(FletLlvmModule *mod, const FrogletValue *rec, FrogletV
     }
     FrogletRecord *r = froglet_as_record(*rec);
     froglet_move(out, fletllvm_make_record_with_fields(r->header.definition, r->fields, r->header.definition->field_count, status));
-}
-
-static FletLlvmRecordDesc *fletllvm_record_of(const FrogletRecordDef *def) {
-    return (FletLlvmRecordDesc *)(void *)((char *)def - offsetof(FletLlvmRecordDesc, rt_def));
 }
 
 void fletllvm_get_record_field(FletLlvmModule *mod, const FrogletValue *rec, int32_t field_idx, int32_t record_id, FrogletValue *out, FrogletStatus *status) {

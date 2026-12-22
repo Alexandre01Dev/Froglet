@@ -4216,6 +4216,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_mod_set_enum(ptr, i32, i32, ptr, i32)");
     out.add("declare void @fletllvm_mod_set_enum_variant(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record(ptr, i32, i32, ptr, i32)");
+    out.add("declare void @fletllvm_mod_set_record_key(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record_field(ptr, i32, i32, ptr, ptr)");
     out.add("declare void @fletllvm_val_release(ptr)");
     out.add("declare void @fletllvm_val_copy(ptr, ptr, ptr, ptr)");
@@ -4655,6 +4656,7 @@ fun emitModuleInit(module: Module, pool: StringPool, out: List<String>, symbols:
         RecordDef rec = module.records[ri];
         Int rnId = pool.intern(rec.name);
         out.add("  call void @fletllvm_mod_set_record(ptr %mod, i32 ${ri}, i32 ${rec.id}, ptr @.str.${rnId}, i32 ${rec.fields.length})");
+        out.add("  call void @fletllvm_mod_set_record_key(ptr %mod, i32 ${ri}, ptr @.str.${pool.intern(rec.key)})");
         for (fi in 0..rec.fields.length) {
             RecordFieldDef rf = rec.fields[fi];
             Int fnId = pool.intern(rf.name);
