@@ -8245,6 +8245,7 @@ export class FletVirtualMachine {
                 }
             }
             if (count < 2) {
+                list.version += 1;
                 return null;
             }
             List<Any?> source = [];
@@ -8308,6 +8309,7 @@ export class FletVirtualMachine {
                 return this.error("FLET2029", "Function expects ${paramCount} argument(s), but received 2.");
             }
             if (count < 2) {
+                list.version += 1;
                 return null;
             }
             Int savedVersion = list.version;

@@ -15,9 +15,10 @@ import Compilation.BodyRecords.{BodyCache};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
@@ -64,7 +65,7 @@ fun printHelp() {
     print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
     print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
     print("                               --update writes audit.lock, --strict fails on an item it does not list");
-    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang; add --dev while working)");
+    print("  build --native [file]        Compile to a standalone native executable");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
@@ -84,7 +85,7 @@ fun printHelp() {
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
-    print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");
+    print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
     print("  install | list               Inspect or update frog.lock for project.pad");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");
@@ -92,8 +93,10 @@ fun printHelp() {
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
     print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
-    print("  --dev | --release            --dev: the fast build to use while working (units -O1, the runtime objects compiled");
-    print("                               once, lld when installed); --release (the default of build): all -O2");
+    print("  --clang                      Have clang (-O2) and lld make the program; on x86-64 Windows frog writes and links it");
+    print("                               itself, --dev or not, and needs no clang");
+    print("  --dev | --release            Where clang makes the program: --dev, the units at -O1, the build to use while");
+    print("                               working; --release (the default of build), all -O2");
     print("  --cc <path>                  Path to clang compiler");
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
@@ -810,7 +813,7 @@ fun cmdBuild(args: CliArguments): Int {
             cachedOut = cachedOut + ".exe";
             exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
-        ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+        ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
         if (early.error == null) {
             cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
         }
@@ -882,7 +885,7 @@ fun cmdBuild(args: CliArguments): Int {
         return 0;
     }
 
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         if (!wantLib && !args.hasFlag("native") && !args.hasFlag("llvm") && !args.hasFlag("ccmel")) {
@@ -913,7 +916,7 @@ fun cmdBuild(args: CliArguments): Int {
             entryFn = proj.startupFunction;
         }
         Int chunks = chunksFor(args, mod.functions.length);
-        String workDir = combine(tc.cacheDir, "work_${baseName}");
+        String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
         Module native = nativeModuleOf(mod, res.host);
         if (args.hasFlag("verbose")) {
@@ -980,6 +983,23 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
             return false;
         }
     }
+    // The units shared out between three threads, as writeIr does (NativeToolchain).
+    for (part in 0..3) {
+        List<Int> which = [];
+        for (i in 0..made.count()) {
+            if (made.holdsFunctions(i) && i % 3 == part) {
+                which.add(i);
+            }
+        }
+        UnitShare share = shareOf(made, which);
+        ShareReader reader = ShareReader(share.numbers, share.texts);
+        for (i in which) {
+            if (reader.unitIr() != made.unitIr(i)) {
+                cli.eprint("native module check: the IR of unit ${i} written from its share differs");
+                return false;
+            }
+        }
+    }
     print("  native module check: the whole module and its ${made.count()} units give the same IR as the bytecode");
     return true;
 }
@@ -995,6 +1015,8 @@ fun chunksFor(args: CliArguments, functionCount: Int): Int {
 }
 
 fun cmdRun(args: CliArguments): Int {
+    // Recorded from here on, for the build cache: what the last run built runs again when nothing it read has changed.
+    beginBuildObservation();
     SiteProject? site = siteProjectOf(args);
     if (site != null) {
         // A site has no program to run: frog run builds its pages and names the one to open.
@@ -1009,7 +1031,21 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    String baseName = getFileNameWithoutExtension(target.entryPath);
+    String ext = if (isWindowsHost()) ".exe" else "";
+    Bool dev = !args.hasFlag("release");
+    BuildCache cache = BuildCache();
+    ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    if (early.error == null) {
+        cache = openBuildCache(early.cacheDir, args, "run", getFullPath(target.entryPath), nativeCacheKey(early, dev));
+        cache.artifactName = "${baseName}${ext}";
+        if (cache.unchanged() != null) {
+            endBuildObservation();
+            return process.run(cache.artifactPath(), args.passthrough);
+        }
+    }
     FrontendResult res = compileEntry(target.entryPath, args);
+    endBuildObservation();
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }
@@ -1019,16 +1055,14 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error FLET1776: '${getFileName(target.entryPath)}' includes the page '${getFileName(page as String)}', whose elements exist in a browser only: build it with `frog build --target web ${getFileName(target.entryPath)} -o out` and open out/${getFileName(page as String)}.");
         return 1;
     }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;
     }
     Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
-    String baseName = getFileNameWithoutExtension(target.entryPath);
-    String ext = if (isWindowsHost()) ".exe" else "";
-    String workDir = combine(tc.cacheDir, "run_${baseName}");
-    String binPath = combine(workDir, "${baseName}${ext}");
+    String workDir = workFolder(tc, "run", baseName, target.entryPath);
+    String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     String? entryFn = args.getValue("entry");
     ProjectManifest? runProj = target.project;
     if (entryFn == null && runProj != null) {
@@ -1036,10 +1070,10 @@ fun cmdRun(args: CliArguments): Int {
     }
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
     // --dev (NativeToolchain: the fast build) unless --release was requested.
-    Bool dev = !args.hasFlag("release");
     if (!buildNativeFromModule(tc, native, null, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
+    cache.store(binPath);
     return process.run(binPath, args.passthrough);
 }
 
@@ -1078,7 +1112,7 @@ fun cmdTest(args: CliArguments): Int {
         print("No *_test.flet files found in ${root}.");
         return 0;
     }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;
@@ -1098,7 +1132,7 @@ fun cmdTest(args: CliArguments): Int {
             continue;
         }
         Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
-        String workDir = combine(tc.cacheDir, "test_${name}");
+        String workDir = workFolder(tc, "test", name, file);
         String binPath = combine(workDir, "${name}${ext}");
         if (!buildNativeFromModule(tc, native, null, binPath, null, true, 128, workDir, false)) {
             cli.eprint("FAIL ${name} (native build error)");
@@ -1246,11 +1280,21 @@ fun cmdExplain(args: CliArguments): Int {
 fun cmdDiagnose(args: CliArguments): Int {
     print(cliVersion());
     print("  moss:      checks: .moss styles and the screens that include them check here; building a screen into a page does not (no page writer; the released frog does it)");
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         String why = tc.error ?? "";
         cli.eprint("  toolchain: ERROR\n    " + why.replace("\n", "\n    "));
         return 1;
+    }
+    Bool shipped = runtimeShipped(tc);
+    print("  programs:  ${if (hostIsWindowsX64()) "written and linked by frog (${if (shipped) "its runtime is installed compiled" else "clang compiles its runtime, once"}); clang with --clang" else "compiled by clang"}");
+    if (tc.clang == "") {
+        print("  clang:     none: needed for --clang and build --lib only");
+        print("  native-rt: ${tc.nativeRtDir}");
+        print("  llvm-rt:   ${tc.llvmRtDir}");
+        print("  cache:     ${tc.cacheDir}");
+        print("Status: OK");
+        return 0;
     }
     print("  clang:     ${tc.clang}");
     if (tc.vcvars != null) {

@@ -10,6 +10,10 @@
 # (twice: the first compiles the runtime objects into home/.frog/cache/selfhost-rt, the second reuses them; both timed),
 # frog test, frog build and the program it built; frog run of a single file in an empty folder; frog doctor. Last, what
 # a person reads when the runtime is missing (a frog copied alone) and when no C compiler is on PATH.
+#
+# On Windows the install ships its runtime compiled (assemble.sh is given the frog, and the caller's clang compiles it):
+# everything is then done with no clang on PATH, and no runtime object goes in the cache. The last two cases take that
+# compiled runtime away.
 # <work folder> must not be inside a checkout and must be new or empty.
 # Last line: "InstalledRun.sh: N of N checks pass"; exit 1 when a check fails.
 set -u
@@ -36,9 +40,15 @@ done
 home="$work/home"
 bin="$home/.frog/bin"
 mkdir -p "$bin" "$work/play" "$work/single" "$work/alone/bin"
-cp "$frog_in" "$bin/frog"
-chmod +x "$bin/frog"
-sh "$root/installer/runtime/assemble.sh" "$root" "$home/.frog/runtime" > "$work/assemble.log"
+exe=""
+shown() { printf '%s\n' "$1"; } # a path as frog writes it
+if [ -n "${WINDIR:-}" ]; then
+    exe=.exe
+    shown() { cygpath -w "$1"; }
+fi
+cp "$frog_in" "$bin/frog$exe"
+chmod +x "$bin/frog$exe"
+sh "$root/installer/runtime/assemble.sh" "$root" "$home/.frog/runtime" ${exe:+"$frog_in"} > "$work/assemble.log"
 
 total=0
 passed=0
@@ -55,7 +65,7 @@ check() { # <label> <ok 0|1> <detail>
 fresh() {
     local dir=$1
     shift
-    (cd "$dir" && env -i HOME="$home" USERPROFILE="$home" PATH="$bin:/usr/bin:/bin" "$@")
+    (cd "$dir" && env -i ${exe:+WINDIR="$WINDIR" SYSTEMROOT="$SYSTEMROOT" PROCESSOR_ARCHITECTURE="$PROCESSOR_ARCHITECTURE"} HOME="$home" USERPROFILE="$home" PATH="$bin:/usr/bin:/bin" "$@")
 }
 now() { date +%s.%N; }
 secs() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", b - a }'; }
@@ -83,12 +93,18 @@ out=$(fresh "$demo" frog run 2>&1)
 code=$?
 t1=$(now)
 first=$(secs "$t0" "$t1")
-[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1)" = "Hello from demo!" ]
+[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ]
 check "frog run in the new project prints the starter's line (first run, ${first} s)" $? "exit $code: $out"
 objs=$(ls "$cache"/*.o 2>/dev/null | wc -l)
 stamp_before=$(ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null)
-[ "$objs" -ge 2 ]
-check "the first frog run put the runtime objects in ~/.frog/cache/selfhost-rt ($objs objects)" $? "$(ls -la "$cache" 2>&1)"
+if [ -n "$exe" ]; then
+    [ -d "$cache" ] && [ "$objs" = 0 ]
+    check "the first frog run took the runtime objects of the install" $? "$(ls -la "$cache" 2>&1)"
+    stamp_before="none"
+else
+    [ "$objs" -ge 2 ]
+    check "the first frog run put the runtime objects in ~/.frog/cache/selfhost-rt ($objs objects)" $? "$(ls -la "$cache" 2>&1)"
+fi
 
 t0=$(now)
 out=$(fresh "$demo" frog run 2>&1)
@@ -96,7 +112,8 @@ code=$?
 t1=$(now)
 second=$(secs "$t0" "$t1")
 stamp_after=$(ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null)
-[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1)" = "Hello from demo!" ] && [ -n "$stamp_before" ] && [ "$stamp_before" = "$stamp_after" ]
+[ -z "$exe" ] || stamp_after="${stamp_after:-none}"
+[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ] && [ -n "$stamp_before" ] && [ "$stamp_before" = "$stamp_after" ]
 check "a second frog run reuses the runtime objects, compiles none (${second} s)" $? "exit $code: $out / before: $stamp_before / after: $stamp_after"
 
 out=$(fresh "$demo" frog test 2>&1)
@@ -106,9 +123,9 @@ check "frog test runs demo_test.flet" $? "exit $code: $out"
 
 out=$(fresh "$demo" frog build 2>&1)
 code=$?
-[ "$code" = 0 ] && [ -x "$demo/build/demo" ]
+[ "$code" = 0 ] && [ -x "$demo/build/demo$exe" ]
 check "frog build makes build/demo" $? "exit $code: $out"
-out=$(fresh "$work/play" "$demo/build/demo" 2>&1)
+out=$(fresh "$work/play" "$demo/build/demo$exe" 2>&1 | tr -d '\r')
 code=$?
 [ "$code" = 0 ] && [ "$out" = "Hello from demo!" ]
 check "the built program runs" $? "exit $code: $out"
@@ -116,20 +133,20 @@ check "the built program runs" $? "exit $code: $out"
 printf 'print("one file, no project");\n' > "$work/single/hello.flet"
 out=$(fresh "$work/single" frog run hello.flet 2>&1)
 code=$?
-[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1)" = "one file, no project" ]
+[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "one file, no project" ]
 check "frog run hello.flet in a folder with no project" $? "exit $code: $out"
 
 out=$(fresh "$work/play" frog doctor 2>&1)
 code=$?
-[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^Status: OK' && printf '%s' "$out" | grep -qF "native-rt: $home/.frog/runtime/native"
+[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^Status: OK' && printf '%s' "$out" | grep -qF "native-rt: $(shown "$home/.frog/runtime/native")"
 check "frog doctor: the toolchain is fine and the runtime is the install's" $? "exit $code: $out"
 
 # A frog copied alone, with no runtime beside it: what a person reads.
-cp "$frog_in" "$work/alone/bin/frog"
-chmod +x "$work/alone/bin/frog"
+cp "$frog_in" "$work/alone/bin/frog$exe"
+chmod +x "$work/alone/bin/frog$exe"
 out=$(cd "$work/single" && env -i HOME="$home" USERPROFILE="$home" PATH="$work/alone/bin:/usr/bin:/bin" frog run hello.flet 2>&1)
 code=$?
-[ "$code" != 0 ] && printf '%s' "$out" | grep -q 'reinstall Froglet' && printf '%s' "$out" | grep -qF "$work/alone/runtime" && ! printf '%s' "$out" | grep -q 'FROG_REPO_ROOT'
+[ "$code" != 0 ] && printf '%s' "$out" | grep -q 'reinstall Froglet' && printf '%s' "$out" | grep -qF "$(shown "$work/alone/runtime")" && ! printf '%s' "$out" | grep -q 'FROG_REPO_ROOT'
 check "no runtime: frog run says to reinstall, where it looked, and no FROG_REPO_ROOT" $? "exit $code: $out"
 out=$(cd "$work/single" && env -i HOME="$home" USERPROFILE="$home" PATH="$work/alone/bin:/usr/bin:/bin" frog doctor 2>&1)
 code=$?
@@ -137,6 +154,7 @@ code=$?
 check "no runtime: frog doctor says the same" $? "exit $code: $out"
 
 # No C compiler on PATH: only the install's bin.
+[ -z "$exe" ] || mv "$home/.frog/runtime/prebuilt" "$home/.frog/runtime/taken-away"
 out=$(fresh "$work/single" env PATH="$bin" frog run hello.flet 2>&1)
 code=$?
 [ "$code" != 0 ] && printf '%s' "$out" | grep -q 'No C compiler found' && printf '%s' "$out" | grep -q 'apt install clang' && printf '%s' "$out" | grep -q 'xcode-select --install' && printf '%s' "$out" | grep -q 'winget install LLVM.LLVM'

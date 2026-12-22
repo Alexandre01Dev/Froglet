@@ -1,0 +1,3241 @@
+// What a program's values can be, worked out over its whole bytecode, so that the full-language emitter
+// (FullEmitter.flet) writes an Int as an Int instead of a value whose kind is tested at every use.
+//
+// The bytecode is run on facts instead of values: each function's blocks from the facts of its parameters, each place
+// a value goes through (a parameter, a result, a global, a field, a captured local, the elements of a list) keeping
+// the join of all the facts stored in it, a function run again whenever a place it read has grown, until nothing
+// changes. Only what the instructions do counts: a declared type is trusted where the code checks it (CheckType), never
+// otherwise. A value that goes where its uses are not followed (a closure's argument, a native function) takes the
+// lists it holds with it: their elements can then be anything.
+//
+// What is relied on, and must stay true of the runtime (fletllvm-full-rt.c):
+//   - a function is only entered from a CallFlet, a method call by name, a closure, a class's toString, equals or
+//     hashCode, or as the program's entry;
+//   - an object's field is only written by the instructions, its class's defaults, and copies of the object;
+//   - fletllvm_get_field and fletllvm_set_field refuse an object that is not of the instruction's class;
+//   - a global that is not written yet, or that did not cross to a worker, is null.
+//
+// A fact is an Int: its base (below), 32 when the value may also be null, and 64 times one more than an index that
+// depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
+// of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
+// not known. The bases 1 to 9 are the runtime's kinds.
+import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, Parameter};
+
+// 0: nothing (no value reaches this place), or null alone with 32.
+fun BOOL(): Int { return 1; }
+fun INT(): Int { return 2; }
+fun FLOAT(): Int { return 3; }
+fun RECORD(): Int { return 4; }
+fun LIST(): Int { return 5; }
+fun STRING(): Int { return 6; }
+fun MAP(): Int { return 7; }
+fun ENUM(): Int { return 8; }
+fun OBJECT(): Int { return 9; }
+/// An Int or a Float.
+fun NUMBER(): Int { return 10; }
+/// A Bool, an Int or a Float.
+fun SCALAR(): Int { return 11; }
+/// A scalar or a String: nothing that holds other values. Outside this file it is any value (told).
+fun PLAIN(): Int { return 12; }
+/// A reference (CreateLocalReference and the like), never a value of the language.
+fun REFERENCE(): Int { return 13; }
+/// Any value but null.
+fun SOME(): Int { return 15; }
+fun NULL(): Int { return 32; }
+fun ANY(): Int { return 47; }
+
+fun withNull(fact: Int): Int {
+    return if (fact % 64 >= 32) fact else fact + 32;
+}
+
+/// `fact` without its index, as the emitter is told it.
+fun told(fact: Int): Int {
+    return if (fact % 32 == 12) fact % 64 + 3 else fact % 64;
+}
+
+fun withoutNull(fact: Int): Int {
+    return if (fact % 64 >= 32) fact - 32 else fact;
+}
+
+/// The text of `name` after its last byte `mark`, all of it when it has none.
+fun afterLast(name: String, mark: Int): String {
+    List<UInt8> bytes = toUtf8(name);
+    var at = bytes.length - 1;
+    while (at >= 0 && bytes[at] != mark) {
+        at -= 1;
+    }
+    return if (at < 0) name else fromUtf8(bytes[at + 1:]);
+}
+
+/// The text of a type name after its module's prefix (U+001E), as fletllvm_matches_type_name reads it.
+fun displayName(name: String): String {
+    return afterLast(name, 30);
+}
+
+export fun afterDot(name: String): String {
+    return afterLast(name, 46);
+}
+
+/// One function's code, looked at once.
+class CodeRegion {
+    var start: Int = 0;
+    var end: Int = 0;
+    /// Its first block's number, and how many it has.
+    var block: Int = 0;
+    var blocks: Int = 0;
+    /// Each local's place when something other than the function's own loads and stores can reach it, else -1.
+    var cells: List<Int> = [];
+    var parameters: Int = 0;
+    /// Whether each local is given a value more than once: a constant it holds is then not worth following.
+    var many: List<Bool> = [];
+    /// The function has a try: each of its blocks keeps every local (its handlers can start from anywhere in it).
+    var whole: Bool = false;
+}
+
+export class Kinds {
+    var module: Module;
+    /// For each instruction: 0 when it never runs; else 64 plus what it pushes, or stores (StoreLocal, StoreGlobal,
+    /// StoreUpvalue, Return): a base, and 32 when it may be null.
+    var kinds: List<Int> = [];
+    /// For each instruction, what the emitter may take for granted, 0 for nothing:
+    /// GetObjectField, SetObjectField, InitializeObjectField, CreateObjectFieldReference, CallObjectMethod: 1 the
+    /// receiver is of the instruction's class, 2 it is that or null; CallObjectMethod only when it has one target;
+    /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
+    /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
+    var flags: List<Int> = [];
+    /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
+    var stacks: Map<Int, List<Int>> = {};
+    /// The one function a CallObjectMethod with a flag calls, by instruction.
+    var targets: Map<Int, Int> = {};
+    /// For an instruction on a list whose elements' place is known: that place; else -1.
+    var lists: List<Int> = [];
+    /// Whether a place is that of the elements of a list of bytes (std.fs.readBytes), or was merged with one.
+    var cellBytes: List<Bool> = [];
+    /// Whether each function can run.
+    var reached: List<Bool> = [];
+    /// Whether each function is entered otherwise than by a CallFlet or a known target.
+    var open: List<Bool> = [];
+
+    // The places, by number: what goes through each (cellFact), the place it was merged into (cellUp, itself when
+    // none), the place of a Map's values next to its keys' (cellValues), and the functions that read it.
+    var cellFact: List<Int> = [];
+    var cellUp: List<Int> = [];
+    var cellValues: List<Int> = [];
+    var cellReaders: List<List<Int>> = [];
+    var cellMark: List<Int> = [];
+
+    var parameterCells: List<Int> = [];
+    var resultCells: List<Int> = [];
+    var globalCells: Int = 0;
+    var recordCells: List<Int> = [];
+    var enumCells: List<Int> = [];
+    var enumWidth: List<Int> = [];
+    /// Each class's fields' places: an inherited field has the place of the class that declares it.
+    var fieldCells: List<List<Int>> = [];
+    var fieldsByName: Map<String, List<Int>> = {};
+    /// Each function's captured values' places.
+    var upvalueCells: List<List<Int>> = [];
+    /// The places made for an instruction: a new list's elements, a new map's keys, a reference's container and index.
+    var siteCells: Map<Int, Int> = {};
+    /// The place of the captured or referenced local `local` of `function`: "function.local".
+    var localCells: Map<String, Int> = {};
+
+    // Classes: the extended class (-1: none), their numbers in an order where a class comes before those that extend
+    // it and these are together (first to last), whether a class or one that extends it is a struct.
+    var parent: List<Int> = [];
+    var first: List<Int> = [];
+    var last: List<Int> = [];
+    var structs: List<Bool> = [];
+    var unknownStruct: Bool = false;
+    // The structs no one can change once their constructor is done with them (shareStructs): for each class, whether it
+    // still seems to be one; the class each function is a constructor of, or -1; the class whose constructor is being
+    // run, or -1; the instructions that take `this` in one and keep it nowhere; the facts CopyValue found.
+    var shared: List<Bool> = [];
+    var makes: List<Int> = [];
+    var making: Int = 0;
+    var takesThis: Map<Int, Bool> = {};
+    var copied: Map<Int, Int> = {};
+    // What markPlain found: of each class's own fields, and of it and those that extend it, 0 not looked at, 1 being
+    // looked at, 2 leads to no cycle, 3 may; the same of a place of elements; the classes in the order of `first`.
+    var plainOwn: List<Int> = [];
+    var plainTree: List<Int> = [];
+    var plainCells: Map<Int, Int> = {};
+    /// The same of what the records and then the enums hold.
+    var plainTypes: List<Int> = [];
+    var numbered: List<Int> = [];
+    var methodsByName: Map<String, List<Int>> = {};
+    var typeFacts: List<Int> = [];
+    var typesByName: Map<String, Int> = {};
+    /// typeOrders.
+    var orders: List<Int> = [];
+    var nativeFacts: List<Int> = [];
+    // Whether an enum's or a record's part `i` was read, or a record's written, through a value of an unknown type.
+    var looseEnums: List<Bool> = [];
+    var looseReads: List<Bool> = [];
+    var looseWrites: List<Int> = [];
+
+    var regions: List<CodeRegion?> = [];
+    var ends: List<Int> = [];
+    /// The number of the block each instruction starts, or -1.
+    var blockAt: List<Int> = [];
+    // Each block of the functions looked at: its first instruction, its function, whether it is only entered from the
+    // block before it (it then runs with it and keeps nothing of its own), the plain locals it or a block after it
+    // reads before storing them, what they and the operand stack hold when it starts, the try it is in, whether it
+    // can start and whether something it depends on changed since it ran.
+    var blockStart: List<Int> = [];
+    var blockOwner: List<Int> = [];
+    var blockInline: List<Bool> = [];
+    var blockLive: List<List<Int>> = [];
+    var blockFacts: List<List<Int>> = [];
+    var blockStacks: List<List<Int>> = [];
+    var blockTries: List<Int> = [];
+    var visited: List<Bool> = [];
+    var dirty: List<Bool> = [];
+    var queue: List<Int> = [];
+    var pending: List<Bool> = [];
+    var runs: Int = 0;
+    var steps: Int = 0;
+
+    // The function being run.
+    var current: Int;
+    var region: CodeRegion;
+    var locals: List<Int> = [];
+    var stack: List<Int> = [];
+    /// The plain local each entry was loaded from and still equals, or -1.
+    var from: List<Int> = [];
+    /// The block being run: with those that run with it, what reads the places read now.
+    var head: Int = 0;
+    // The tries: their handlers' blocks and the try around each; tryAt: each EnterTry's.
+    var tryAt: Map<Int, Int> = {};
+    var tryHandlers: List<Int> = [];
+    var tryOuter: List<Int> = [];
+    var tries: Int;
+    // What a condition says of a local: the instruction that pushed it, the local, its facts when true and when false.
+    var conditionAt: Int;
+    var conditionLocal: Int;
+    var whenTrue: Int = 0;
+    var whenFalse: Int = 0;
+
+    init(module: Module, ends: List<Int>) {
+        this.module = module;
+        this.ends = ends;
+        this.region = CodeRegion();
+        this.current = -1;
+        this.tries = -1;
+        this.conditionAt = -1;
+        this.conditionLocal = -1;
+        Int size = module.ops.length;
+        for (ip in 0..size) {
+            this.kinds.add(0);
+            this.flags.add(0);
+            this.lists.add(-1);
+            this.blockAt.add(-1);
+        }
+        this.making = -1;
+        this.numberClasses();
+        this.findStructs();
+        this.orders = this.typeOrders();
+        for (function in module.functions) {
+            this.parameterCells.add(this.cellFact.length);
+            for (p in function.parameters) {
+                this.newCell(0);
+            }
+            this.resultCells.add(this.newCell(0));
+            this.reached.add(false);
+            this.open.add(false);
+            this.pending.add(false);
+            this.regions.add(null);
+            List<Int> none = [];
+            this.upvalueCells.add(none);
+        }
+        // The top-level code, as one more function.
+        this.resultCells.add(this.newCell(0));
+        this.pending.add(false);
+        this.regions.add(null);
+        this.globalCells = this.cellFact.length;
+        for (g in module.globalNames) {
+            this.newCell(NULL());
+        }
+        this.makeFields();
+        for (record in module.records) {
+            this.recordCells.add(this.cellFact.length);
+            for (field in record.fields) {
+                this.newCell(0);
+            }
+        }
+        for (definition in module.enums) {
+            var width = 0;
+            for (variant in definition.variants) {
+                if (variant.payloadTypes.length > width) {
+                    width = variant.payloadTypes.length;
+                }
+            }
+            this.enumCells.add(this.cellFact.length);
+            this.enumWidth.add(width);
+            // The runtime makes Results of its own (futures).
+            Bool runtimeMade = afterDot(displayName(definition.name)) == "Result";
+            for (k in 0..width) {
+                this.newCell(if (runtimeMade) ANY() else 0);
+            }
+        }
+        for (c in module.constants) {
+            this.typeFacts.add(-1);
+        }
+        for (n in module.nativeNames) {
+            this.nativeFacts.add(-1);
+        }
+        this.nameTypes();
+        this.bindUpvalues();
+    }
+
+    /// Follows the program from its top-level code and its entry function (-1: none).
+    fun follow(entry: Int) {
+        Int top = this.module.functions.length;
+        this.enqueue(top);
+        if (entry >= 0) {
+            this.reach(entry);
+            this.open[entry] = true;
+        }
+        for (handler in this.module.events) {
+            if (handler.functionId >= 0 && handler.functionId < top) {
+                this.openFunction(handler.functionId);
+            }
+        }
+        // The runtime calls these for display, ==, and a map's keys.
+        for (k in 0..this.module.classes.length) {
+            for (method in this.module.classes[k].methods) {
+                Int id = method.functionId;
+                if (id < 0 || id >= top) {
+                    continue;
+                }
+                if (method.name == "toString" || method.name == "equals" || method.name == "hashCode") {
+                    this.reach(id);
+                    this.open[id] = true;
+                    Int count = this.module.functions[id].parameters.length;
+                    for (p in 0..count) {
+                        this.joinCell(this.parameterCells[id] + p, if (p == 0) OBJECT() + 64 * (k + 1) else OBJECT());
+                    }
+                    this.joinCell(this.resultCells[id], ANY());
+                }
+            }
+        }
+        var head = 0;
+        while (head < this.queue.length) {
+            Int id = this.queue[head];
+            head += 1;
+            if (head > 4096) {
+                List<Int> rest = [];
+                for (k in head..this.queue.length) {
+                    rest.add(this.queue[k]);
+                }
+                this.queue = rest;
+                head = 0;
+            }
+            this.pending[id] = false;
+            this.run(id);
+        }
+        this.shareStructs();
+        this.markPlain();
+    }
+
+    // ── Structs that can be shared, types that are never part of a cycle ───────────────────────────────────────
+
+    /// The structs a copy of which might not be told from the original: no other class involved, no equality of their
+    /// own.
+    fun findStructs() {
+        for (f in this.module.functions) {
+            this.makes.add(-1);
+        }
+        for (k in 0..this.module.classes.length) {
+            ClassDef c = this.module.classes[k];
+            Bool alone = c.isStruct && c.id == k && this.parent[k] < 0 && this.first[k] == this.last[k];
+            for (method in c.methods) {
+                if (method.name == "equals" || method.name == "hashCode") {
+                    alone = false;
+                }
+            }
+            this.shared.add(alone);
+            if (alone) {
+                for (maker in c.constructors) {
+                    this.madeBy(maker, k);
+                }
+                if (c.unnamedConstructor != null) {
+                    this.madeBy(c.unnamedConstructor as ClassConstructor, k);
+                }
+            }
+        }
+    }
+
+    fun madeBy(maker: ClassConstructor, k: Int) {
+        if (maker.functionId >= 0 && maker.functionId < this.makes.length) {
+            this.makes[maker.functionId] = k;
+        }
+    }
+
+    /// Instruction `ip` of a constructor takes the entry at `d` and keeps it nowhere: whether that is always `this`.
+    fun noteThis(ip: Int, d: Int) {
+        if (this.from[d] != 0) {
+            this.takesThis[ip] = false;
+        } else if (!this.takesThis.containsKey(ip)) {
+            this.takesThis[ip] = true;
+        }
+    }
+
+    /// A struct whose fields are only written by its constructors, on `this`, which they keep nowhere, and hold only what
+    /// is always equal to itself, as far as is known or as they are declared: its copies are all the same forever, so
+    /// they can be one.
+    fun shareStructs() {
+        Module module = this.module;
+        for (f in 0..this.makes.length) {
+            Int k = this.makes[f];
+            if (k < 0 || !this.shared[k] || !this.reached[f]) {
+                continue;
+            }
+            CodeRegion region = this.regionOf(f);
+            var loads = 0;
+            var takes = 0;
+            for (ip in region.start..region.end) {
+                if (this.kinds[ip] > 0 && module.ops[ip] == 3 && module.operands[ip] == 0) {
+                    loads += 1;
+                }
+                if (this.takesThis.get(ip) == true) {
+                    takes += 1;
+                }
+            }
+            if (loads != takes || (region.cells.length > 0 && region.cells[0] >= 0)) {
+                this.shared[k] = false;
+            }
+        }
+        var again = true;
+        while (again) {
+            again = false;
+            for (k in 0..this.shared.length) {
+                if (!this.shared[k]) {
+                    continue;
+                }
+                for (i in 0..this.fieldCells[k].length) {
+                    Int fact = this.cellFact[this.find(this.fieldCells[k][i])];
+                    Int base = fact % 32;
+                    Bool steady = base <= 2 || (base >= 5 && base <= 7) ||
+                        (base == 9 && fact >= 64 && this.shared[fact / 64 - 1]);
+                    if (!steady && !steadyType(module.classes[k].fields[i].typeName ?? "")) {
+                        this.shared[k] = false;
+                        again = true;
+                    }
+                }
+            }
+        }
+        this.unknownStruct = false;
+        for (k in 0..this.shared.length) {
+            if (this.shared[k]) {
+                this.structs[k] = false;
+                // For the runtime (fletllvm_mod_types).
+                this.orders[k] = this.orders[k] + 33554432;
+            } else if (module.classes[k].isStruct) {
+                this.unknownStruct = true;
+            }
+        }
+        for (ip in this.copied) {
+            this.flags[ip] = this.staysAsIs(this.copied[ip]);
+        }
+    }
+
+    /// 1 when a value of fact `fact` is no struct to be copied.
+    fun staysAsIs(fact: Int): Int {
+        Int base = fact % 32;
+        Int k = fact / 64 - 1;
+        Bool same = (base != 15 && base != 9) || !this.unknownStruct || (base == 9 && k >= 0 && !this.structs[k]);
+        return if (same) 1 else 0;
+    }
+
+    /// Finds the classes, the records, the enums, and the lists and maps an instruction makes, from which nothing leads
+    /// back to them: the cycle collector need not look at them.
+    fun markPlain() {
+        Module module = this.module;
+        for (k in 0..module.classes.length) {
+            this.plainOwn.add(0);
+            this.plainTree.add(0);
+            this.numbered.add(-1);
+        }
+        for (t in 0..module.records.length + module.enums.length) {
+            this.plainTypes.add(0);
+        }
+        for (k in 0..module.classes.length) {
+            if (this.first[k] >= 0) {
+                this.numbered[this.first[k]] = k;
+            }
+        }
+        for (k in 0..module.classes.length) {
+            if (this.first[k] >= 0 && this.plainClass(k)) {
+                ClassDef c = module.classes[k];
+                c.plain = true;
+                // For the runtime (fletllvm_mod_types) and the code (FullWriter.cycleBit).
+                this.orders[k] = this.orders[k] + 16777216;
+            }
+        }
+        for (t in 0..module.records.length + module.enums.length) {
+            if (this.plainType(t)) {
+                Int at = module.classes.length + t;
+                this.orders[at] = this.orders[at] + 16777216;
+            }
+        }
+        for (ip in 0..module.ops.length) {
+            Int op = module.ops[ip];
+            if (op == 41 && this.kinds[ip] > 0) {
+                Int? known = this.siteCells.get(ip);
+                if (known != null) {
+                    this.flags[ip] = if (this.plainPlace(known as Int)) 1 else 0;
+                }
+            } else if (op == 42 && this.kinds[ip] > 0) {
+                Int? known = this.siteCells.get(ip);
+                if (known != null) {
+                    this.flags[ip] = if (this.plainMap(known as Int)) 1 else 0;
+                }
+            }
+        }
+    }
+
+    /// Whether what a value of fact `fact` holds never leads back to it.
+    fun leadsNowhere(fact: Int): Bool {
+        Int base = fact % 32;
+        Int extra = fact / 64;
+        if (base <= 3 || base == 6 || (base >= 10 && base <= 12)) {
+            return true;
+        }
+        if (extra == 0) {
+            return false;
+        }
+        if (base == 4) {
+            return this.plainType(extra - 1);
+        }
+        if (base == 8) {
+            return this.plainType(this.module.records.length + extra - 1);
+        }
+        if (base == 7) {
+            return this.plainMap(extra - 1);
+        }
+        if (base == 9) {
+            Int k = extra - 1;
+            if (this.plainTree[k] == 0) {
+                this.plainTree[k] = 1;
+                var plain = true;
+                for (at in this.first[k]..this.last[k] + 1) {
+                    if (plain && !this.plainClass(this.numbered[at])) {
+                        plain = false;
+                    }
+                }
+                this.plainTree[k] = if (plain) 2 else 3;
+            }
+            return this.plainTree[k] == 2;
+        }
+        if (base == 5) {
+            return this.plainPlace(extra - 1);
+        }
+        return false;
+    }
+
+    /// Whether nothing record `t`, or enum `t` less the number of records, holds leads back to it.
+    fun plainType(t: Int): Bool {
+        if (this.plainTypes[t] == 0) {
+            this.plainTypes[t] = 1;
+            Int records = this.module.records.length;
+            Int cells = if (t < records) this.recordCells[t] else this.enumCells[t - records];
+            Int count = if (t < records) this.module.records[t].fields.length else this.enumWidth[t - records];
+            var plain = true;
+            for (i in 0..count) {
+                if (plain && !this.leadsNowhere(this.cellFact[this.find(cells + i)])) {
+                    plain = false;
+                }
+            }
+            this.plainTypes[t] = if (plain) 2 else 3;
+        }
+        return this.plainTypes[t] == 2;
+    }
+
+    /// The same of a map, from the place of its keys.
+    fun plainMap(keys: Int): Bool {
+        Int values = this.cellValues[this.find(keys)];
+        return this.plainPlace(keys) && values >= 0 && this.plainPlace(values);
+    }
+
+    fun plainClass(k: Int): Bool {
+        if (this.plainOwn[k] == 0) {
+            this.plainOwn[k] = 1;
+            var plain = true;
+            for (cell in this.fieldCells[k]) {
+                if (plain && !this.leadsNowhere(this.cellFact[this.find(cell)])) {
+                    plain = false;
+                }
+            }
+            this.plainOwn[k] = if (plain) 2 else 3;
+        }
+        return this.plainOwn[k] == 2;
+    }
+
+    fun plainPlace(place: Int): Bool {
+        Int cell = this.find(place);
+        Int? known = this.plainCells.get(cell);
+        if (known != null) {
+            return known as Int == 2;
+        }
+        this.plainCells[cell] = 1;
+        Bool plain = this.leadsNowhere(this.cellFact[cell]);
+        this.plainCells[cell] = if (plain) 2 else 3;
+        return plain;
+    }
+
+    fun enqueue(id: Int) {
+        if (!this.pending[id]) {
+            this.pending[id] = true;
+            this.queue.add(id);
+        }
+    }
+
+    fun reach(id: Int) {
+        if (!this.reached[id]) {
+            this.reached[id] = true;
+            this.enqueue(id);
+        }
+    }
+
+    /// A function called from where its arguments and its result are not followed.
+    fun openFunction(id: Int) {
+        this.reach(id);
+        this.open[id] = true;
+        for (p in 0..this.module.functions[id].parameters.length) {
+            this.joinCell(this.parameterCells[id] + p, ANY());
+        }
+        this.joinCell(this.resultCells[id], ANY());
+    }
+
+    // ── Places ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun newCell(fact: Int): Int {
+        Int id = this.cellFact.length;
+        this.cellFact.add(fact);
+        this.cellBytes.add(false);
+        this.cellUp.add(id);
+        this.cellValues.add(-1);
+        List<Int> none = [];
+        this.cellReaders.add(none);
+        this.cellMark.add(-1);
+        return id;
+    }
+
+    fun find(cell: Int): Int {
+        var at = cell;
+        while (true) {
+            Int up = this.cellUp[at];
+            if (up == at) {
+                return at;
+            }
+            Int over = this.cellUp[up];
+            this.cellUp[at] = over;
+            at = over;
+        }
+        return at;
+    }
+
+    /// The readers of a place that grew run again.
+    fun changed(cell: Int) {
+        List<Int> readers = this.cellReaders[cell];
+        if (readers.length == 0) {
+            return;
+        }
+        List<Int> none = [];
+        this.cellReaders[cell] = none;
+        this.cellMark[cell] = -1;
+        for (b in readers) {
+            this.dirty[b] = true;
+            this.enqueue(this.blockOwner[b]);
+        }
+    }
+
+    fun readCell(cell: Int): Int {
+        Int at = this.find(cell);
+        Int fact = this.cellFact[at];
+        if (fact != 47 && this.cellMark[at] != this.head) {
+            this.cellMark[at] = this.head;
+            this.cellReaders[at].add(this.head);
+        }
+        return fact;
+    }
+
+    fun joinCell(cell: Int, fact: Int) {
+        while (true) {
+            Int at = this.find(cell);
+            Int old = this.cellFact[at];
+            if (old == 47) {
+                this.escape(fact);
+                return;
+            }
+            Int merged = this.join(old, fact);
+            Int now = this.find(cell);
+            if (merged == this.cellFact[now]) {
+                return;
+            }
+            if (now == at) {
+                this.cellFact[now] = merged;
+                this.changed(now);
+            }
+        }
+    }
+
+    /// The fact of a value that is `x` or `y`.
+    fun join(x: Int, y: Int): Int {
+        if (x == y || y == 0) {
+            return x;
+        }
+        if (x == 0) {
+            return y;
+        }
+        Int kx = x % 64;
+        Int ky = y % 64;
+        Int bx = kx % 32;
+        Int by = ky % 32;
+        Int none = if (kx >= 32 || ky >= 32) 32 else 0;
+        if (bx == 0) {
+            return withNull(y);
+        }
+        if (by == 0) {
+            return withNull(x);
+        }
+        if (bx == by) {
+            Int ex = x / 64;
+            Int ey = y / 64;
+            if (ex == ey) {
+                return bx + none + 64 * ex;
+            }
+            if (bx == 5 || bx == 7) {
+                return bx + none + 64 * this.unify(ex, ey);
+            }
+            if (bx == 9) {
+                return bx + none + 64 * this.commonClass(ex, ey);
+            }
+            if (bx == 13) {
+                this.escape(x);
+                this.escape(y);
+                return 47;
+            }
+            return bx + none;
+        }
+        if ((bx == 2 || bx == 3 || bx == 10) && (by == 2 || by == 3 || by == 10)) {
+            return 10 + none;
+        }
+        if ((bx <= 3 || bx == 10 || bx == 11) && (by <= 3 || by == 10 || by == 11)) {
+            return 11 + none;
+        }
+        if ((bx <= 3 || bx == 6 || (bx >= 10 && bx <= 12)) && (by <= 3 || by == 6 || (by >= 10 && by <= 12))) {
+            return 12 + none;
+        }
+        this.escape(x);
+        this.escape(y);
+        return 15 + none;
+    }
+
+    /// The nearest class both extend (each one more than its number, 0 when none).
+    fun commonClass(ex: Int, ey: Int): Int {
+        if (ex == 0 || ey == 0) {
+            return 0;
+        }
+        var at = ex - 1;
+        Int other = this.first[ey - 1];
+        var guard = 0;
+        while (at >= 0 && guard < 10000) {
+            if (this.first[at] <= other && other <= this.last[at]) {
+                return at + 1;
+            }
+            at = this.parent[at];
+            guard += 1;
+        }
+        return 0;
+    }
+
+    /// The two places (each one more than its number, 0 unknown) become one.
+    fun unify(ex: Int, ey: Int): Int {
+        if (ex == 0) {
+            if (ey > 0) {
+                this.pollute(ey - 1);
+            }
+            return 0;
+        }
+        if (ey == 0) {
+            this.pollute(ex - 1);
+            return 0;
+        }
+        var a = this.find(ex - 1);
+        var b = this.find(ey - 1);
+        if (a == b) {
+            return a + 1;
+        }
+        if (b < a) {
+            Int swap = a;
+            a = b;
+            b = swap;
+        }
+        Int fa = this.cellFact[a];
+        Int fb = this.cellFact[b];
+        Int va = this.cellValues[a];
+        Int vb = this.cellValues[b];
+        this.cellUp[b] = a;
+        if (this.cellBytes[b]) {
+            this.cellBytes[a] = true;
+        }
+        if (va < 0) {
+            this.cellValues[a] = vb;
+        }
+        if (fa != fb) {
+            this.changed(a);
+            this.changed(b);
+        } else {
+            for (reader in this.cellReaders[b]) {
+                this.cellReaders[a].add(reader);
+            }
+        }
+        this.joinCell(a, fb);
+        if (va >= 0 && vb >= 0) {
+            this.unify(va + 1, vb + 1);
+        }
+        return this.find(a) + 1;
+    }
+
+    /// Anything may be stored in this place, and what it holds go anywhere.
+    fun pollute(cell: Int) {
+        Int at = this.find(cell);
+        Int old = this.cellFact[at];
+        Int values = this.cellValues[at];
+        if (old != 47) {
+            this.cellFact[at] = 47;
+            this.changed(at);
+            this.escape(old);
+        }
+        if (values >= 0 && this.cellFact[this.find(values)] != 47) {
+            this.pollute(values);
+        }
+    }
+
+    /// The value goes where its uses are not followed.
+    fun escape(fact: Int) {
+        Int base = fact % 32;
+        if (base == 5 || base == 7) {
+            Int extra = fact / 64;
+            if (extra > 0) {
+                this.pollute(extra - 1);
+            }
+        } else if (base == 13) {
+            this.escapeReference(fact / 64 - 1);
+        }
+    }
+
+    /// The reference made by instruction `ip` goes where its uses are not followed: anything may be stored through it.
+    fun escapeReference(ip: Int) {
+        if (ip < 0) {
+            return;
+        }
+        Int op = this.module.ops[ip];
+        Int place = this.referencePlace(ip);
+        if (op == 7) {
+            Int k = this.module.operands2[ip];
+            if (k >= 0 && k < this.shared.length) {
+                this.shared[k] = false;
+            }
+        }
+        if (place >= 0) {
+            this.joinCell(place, ANY());
+        } else if (op == 9) {
+            this.escape(this.cellFact[this.find(this.siteCell(ip, 2))]);
+        }
+    }
+
+    /// The place a reference made by instruction `ip` stands for: a local's, a global's, a captured value's or a
+    /// field's; -1 for an element's.
+    fun referencePlace(ip: Int): Int {
+        Int op = this.module.ops[ip];
+        Int a = this.module.operands[ip];
+        if (op == 6) {
+            return this.globalCells + a;
+        }
+        if (op == 7) {
+            return this.fieldCell(this.module.operands2[ip], a);
+        }
+        Int? known = this.siteCells.get(ip);
+        return if (known != null && op != 9) known as Int else -1;
+    }
+
+    /// The first of the `count` places made for instruction `ip`.
+    fun siteCell(ip: Int, count: Int): Int {
+        Int? known = this.siteCells.get(ip);
+        if (known != null) {
+            return known as Int;
+        }
+        Int cell = this.newCell(0);
+        for (k in 1..count) {
+            this.newCell(0);
+        }
+        this.siteCells[ip] = cell;
+        return cell;
+    }
+
+    /// The list of values of fact `element` the runtime makes for instruction `ip`.
+    fun newListOf(ip: Int, element: Int): Int {
+        Int cell = this.siteCell(ip, 1);
+        this.joinCell(cell, element);
+        return 5 + 64 * (this.find(cell) + 1);
+    }
+
+    /// The place of the keys of the map instruction `ip` makes, its values' place beside it.
+    fun siteMap(ip: Int): Int {
+        Int? known = this.siteCells.get(ip);
+        if (known != null) {
+            return known as Int;
+        }
+        Int keys = this.newCell(0);
+        this.cellValues[keys] = this.newCell(0);
+        this.siteCells[ip] = keys;
+        return keys;
+    }
+
+    // ── Classes, fields, types ─────────────────────────────────────────────────────────────────────────────────
+
+    fun numberClasses() {
+        List<ClassDef> classes = this.module.classes;
+        List<List<Int>> children = [];
+        List<Int> roots = [];
+        for (k in 0..classes.length) {
+            List<Int> none = [];
+            children.add(none);
+            this.first.add(-1);
+            this.last.add(-1);
+            this.structs.add(classes[k].isStruct);
+            if (classes[k].isStruct) {
+                this.unknownStruct = true;
+            }
+        }
+        for (k in 0..classes.length) {
+            Int base = classes[k].baseClassId;
+            Bool known = base >= 0 && base < classes.length && base != k;
+            this.parent.add(if (known) base else -1);
+            if (known) {
+                children[base].add(k);
+            } else {
+                roots.add(k);
+            }
+        }
+        var next = 0;
+        List<Int> path = [];
+        List<Int> child = [];
+        for (root in roots) {
+            path.add(root);
+            child.add(0);
+            this.first[root] = next;
+            next += 1;
+            while (path.length > 0) {
+                Int at = path[path.length - 1];
+                Int c = child[child.length - 1];
+                if (c < children[at].length) {
+                    child[child.length - 1] = c + 1;
+                    Int k = children[at][c];
+                    this.first[k] = next;
+                    next += 1;
+                    path.add(k);
+                    child.add(0);
+                } else {
+                    this.last[at] = next - 1;
+                    path.removeAt(path.length - 1);
+                    child.removeAt(child.length - 1);
+                    if (this.structs[at] && path.length > 0) {
+                        this.structs[path[path.length - 1]] = true;
+                    }
+                }
+            }
+        }
+        for (k in 0..classes.length) {
+            for (method in classes[k].methods) {
+                if (method.functionId < 0 || method.functionId >= this.module.functions.length) {
+                    continue;
+                }
+                List<Int>? known = this.methodsByName.get(method.name);
+                if (known == null) {
+                    List<Int> made = [k, method.functionId];
+                    this.methodsByName[method.name] = made;
+                } else {
+                    List<Int> named = known as List<Int>;
+                    named.add(k);
+                    named.add(method.functionId);
+                }
+            }
+        }
+    }
+
+    /// Whether class `k` is class `ancestor` or extends it.
+    fun extendsClass(k: Int, ancestor: Int): Bool {
+        if (k < 0 || ancestor < 0 || k >= this.first.length || ancestor >= this.first.length || this.first[k] < 0) {
+            return false;
+        }
+        return this.first[ancestor] <= this.first[k] && this.first[k] <= this.last[ancestor];
+    }
+
+    fun makeFields() {
+        List<ClassDef> classes = this.module.classes;
+        for (k in 0..classes.length) {
+            List<Int> none = [];
+            this.fieldCells.add(none);
+        }
+        // A class after the one it extends.
+        List<Int> order = [];
+        for (k in 0..classes.length) {
+            order.add(-1);
+        }
+        for (k in 0..classes.length) {
+            if (this.first[k] >= 0) {
+                order[this.first[k]] = k;
+            }
+        }
+        for (k in order) {
+            if (k < 0) {
+                continue;
+            }
+            List<ClassField> fields = classes[k].fields;
+            Int base = this.parent[k];
+            Int inherited = if (base >= 0) this.fieldCells[base].length else 0;
+            for (i in 0..fields.length) {
+                ClassField field = fields[i];
+                var cell = -1;
+                if (i < inherited) {
+                    cell = this.fieldCells[base][i];
+                    if (classes[base].fields[i].name != field.name) {
+                        // Not laid out as expected: nothing is known of either.
+                        this.cellFact[cell] = 47;
+                    }
+                } else {
+                    cell = this.newCell(0);
+                    List<Int>? known = this.fieldsByName.get(field.name);
+                    if (known == null) {
+                        List<Int> only = [cell];
+                        this.fieldsByName[field.name] = only;
+                    } else {
+                        (known as List<Int>).add(cell);
+                    }
+                }
+                this.fieldCells[k].add(cell);
+                var fact = ANY();
+                if (field.defaultKind == 0) {
+                    fact = this.constantFact(field.defaultConstant, -1);
+                } else if (field.defaultKind == 1) {
+                    fact = LIST() + 64 * (this.newCell(0) + 1);
+                } else if (field.defaultKind == 2) {
+                    Int keys = this.newCell(0);
+                    this.cellValues[keys] = this.newCell(0);
+                    fact = MAP() + 64 * (keys + 1);
+                } else if (field.defaultKind == 3) {
+                    fact = SOME();
+                }
+                if (this.cellFact[cell] != 47) {
+                    this.joinCell(cell, fact);
+                }
+            }
+        }
+    }
+
+    fun fieldCell(k: Int, index: Int): Int {
+        if (k < 0 || k >= this.fieldCells.length || index < 0 || index >= this.fieldCells[k].length) {
+            return -1;
+        }
+        return this.fieldCells[k][index];
+    }
+
+    /// The fact of constant `c`, number `index` (-1: not a constant of the module).
+    fun constantFact(c: Constant, index: Int): Int {
+        return match (c.kind) {
+            0 => 32,
+            1 => 65,
+            2 => 129,
+            3 => 2 + 64 * (index + 1),
+            4 => 3,
+            5 => 6,
+            _ => 15
+        };
+    }
+
+    /// Records, for each type name a CheckType can carry, the fact of a value it accepts: only what its name can match
+    /// (fletllvm_matches_type_name).
+    fun nameTypes() {
+        for (k in 0..this.module.classes.length) {
+            ClassDef c = this.module.classes[k];
+            this.nameType(displayName(c.name), OBJECT() + 64 * (k + 1));
+            for (name in c.assignableNames) {
+                this.nameType(displayName(name), OBJECT() + 64 * (k + 1));
+            }
+        }
+        for (e in 0..this.module.enums.length) {
+            this.nameType(displayName(this.module.enums[e].name), ENUM() + 64 * (e + 1));
+        }
+        // A record also answers to its name under another module's alias.
+        for (r in 0..this.module.records.length) {
+            String name = displayName(this.module.records[r].name);
+            this.nameType(name, RECORD() + 64 * (r + 1));
+            this.nameType("." + afterDot(name), RECORD() + 64 * (r + 1));
+        }
+    }
+
+    fun nameType(name: String, fact: Int) {
+        Int? known = this.typesByName.get(name);
+        this.typesByName[name] = if (known == null) fact else this.join(known as Int, fact);
+    }
+
+    /// The fact of the values type constant `index` accepts, with 32 when it accepts null; a base of 15 when its name
+    /// tells nothing.
+    fun typeFact(index: Int): Int {
+        Int known = this.typeFacts[index];
+        if (known >= 0) {
+            return known;
+        }
+        Constant c = this.module.constants[index];
+        var fact = ANY();
+        if (c.kind == 5) {
+            String text = c.text;
+            Bool nullable = text.endsWith("?");
+            String bare = if (nullable) text.substring(0, text.length - 1) else text;
+            if (text == "" || bare == "Any" || bare.startsWith("Optional<") || bare == "Null" || bare == "Void") {
+                fact = ANY();
+            } else {
+                fact = this.namedFact(bare) + (if (nullable) 32 else 0);
+            }
+        }
+        this.typeFacts[index] = fact;
+        return fact;
+    }
+
+    fun namedFact(bare: String): Int {
+        if (bare == "Bool") {
+            return 1;
+        }
+        if (bare == "Int" || bare == "Int64" || bare == "Int8" || bare == "Int16" || bare == "Int32" ||
+            bare == "UInt8" || bare == "Byte" || bare == "UInt16" || bare == "UInt32" || bare == "UInt64") {
+            return 2;
+        }
+        if (bare == "Float" || bare == "Float64" || bare == "Float32") {
+            return 3;
+        }
+        if (bare == "Number" || bare == "Duration") {
+            return 10;
+        }
+        if (bare == "String") {
+            return 6;
+        }
+        if (bare == "List" || bare.startsWith("List<")) {
+            return 5;
+        }
+        if (bare == "Map" || bare.startsWith("Map<")) {
+            return 7;
+        }
+        if (runtimeType(bare)) {
+            return 15;
+        }
+        String display = displayName(bare);
+        if (bare == "Error" || display.startsWith("Result") || display.startsWith("Worker") || display.startsWith("Step") ||
+            bare == "Future" || bare.startsWith("Future<")) {
+            return 15;
+        }
+        Int? known = this.typesByName.get(display);
+        Int? record = this.typesByName.get("." + afterDot(display));
+        var fact = 0;
+        if (known != null) {
+            fact = known as Int;
+        }
+        if (record != null) {
+            fact = this.join(fact, record as Int);
+        }
+        return if (fact == 0 || fact % 64 >= 32) 15 else fact;
+    }
+
+    /// The fact of a value of fact `fact` once it passed a test for type constant `index`; with `converts`, CheckType's,
+    /// an Int a Float type accepts has become a Float.
+    fun refine(fact: Int, index: Int, converts: Bool): Int {
+        if (index < 0 || index >= this.typeFacts.length) {
+            return fact;
+        }
+        Int type = this.typeFact(index);
+        Int none = if (type % 64 >= 32 && fact % 64 >= 32) 32 else 0;
+        Int base = if (fact % 32 == 12) 15 else fact % 32;
+        var wanted = type % 32;
+        if (base == 0) {
+            return fact;
+        }
+        if (wanted == 3 && !converts) {
+            wanted = 10;
+        }
+        if (wanted == 15) {
+            return withoutNull(fact) + none;
+        }
+        if (base == 15) {
+            return wanted + none + 64 * (type / 64);
+        }
+        if (base == wanted) {
+            if (base == 9 && type / 64 > 0 && (fact / 64 == 0 || this.extendsClass(type / 64 - 1, fact / 64 - 1))) {
+                return 9 + none + 64 * (type / 64);
+            }
+            if ((base == 4 || base == 8) && fact / 64 == 0) {
+                return base + none + 64 * (type / 64);
+            }
+            return withoutNull(fact) + none;
+        }
+        if (wanted == 3 && (base == 2 || base == 10 || base == 11)) {
+            return 3 + none;
+        }
+        if (wanted == 10 && base == 11) {
+            return 10 + none;
+        }
+        if ((base == 10 && (wanted == 2 || wanted == 3)) || (base == 11 && (wanted <= 3))) {
+            return wanted + none;
+        }
+        if (wanted == 10 && (base == 2 || base == 3)) {
+            return withoutNull(fact) + none;
+        }
+        // A test the value cannot pass, by its name: the name may say more than it seems, so nothing is concluded.
+        return fact;
+    }
+
+    /// How a value is tested for type constant `index` by the number of its class, record or enum (typeOrders): the
+    /// first number that passes times 65536, plus how many do, times 16, plus the runtime's kind of what passes (4, 8 or
+    /// 9). 0 when its name may accept anything else.
+    fun typeTest(index: Int): Int {
+        if (index < 0 || index >= this.typeFacts.length || this.orders.length >= 65535) {
+            return 0;
+        }
+        Int fact = this.typeFact(index);
+        Int base = fact % 32;
+        Int k = fact / 64 - 1;
+        if (k < 0 || !(base == 4 || base == 8 || base == 9)) {
+            return 0;
+        }
+        Module module = this.module;
+        String name = if (base == 9) module.classes[k].name else if (base == 4) module.records[k].name else module.enums[k].name;
+        String text = module.constants[index].text;
+        if (displayName(name) != displayName(if (text.endsWith("?")) text.substring(0, text.length - 1) else text)) {
+            return 0;
+        }
+        if (base == 9) {
+            return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
+        }
+        Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
+        return (this.orders[at] * 65536 + 1) * 16 + base;
+    }
+
+    /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those
+    /// of the classes that extend it. 0: none.
+    fun typeOrders(): List<Int> {
+        List<Int> found = [];
+        for (first in this.first) {
+            found.add(first + 1);
+        }
+        for (k in 0..this.module.records.length + this.module.enums.length) {
+            found.add(found.length + 1);
+        }
+        return found;
+    }
+
+    // ── Functions ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Gives each function's captured values their places: the captured local's of the function that makes the
+    /// closure, that function's own captured value's, or the global's.
+    fun bindUpvalues() {
+        Module module = this.module;
+        for (f in 0..module.functions.length) {
+            for (c in module.functions[f].captures) {
+                this.upvalueCells[f].add(this.newCell(0));
+            }
+        }
+        List<Int> starts = [];
+        for (f in module.functions) {
+            starts.add(f.entryPoint);
+        }
+        for (f in 0..module.functions.length) {
+            this.bindIn(f, module.functions[f].entryPoint, this.ends[f]);
+        }
+        Int top = module.functions.length;
+        this.bindIn(top, 0, this.topEnd());
+    }
+
+    fun topEnd(): Int {
+        var end = this.module.ops.length;
+        for (f in this.module.functions) {
+            if (f.entryPoint > 0 && f.entryPoint < end) {
+                end = f.entryPoint;
+            }
+        }
+        return end;
+    }
+
+    fun bindIn(function: Int, start: Int, end: Int) {
+        Module module = this.module;
+        for (ip in start..end) {
+            if (module.ops[ip] != 60) {
+                continue;
+            }
+            Int made = module.operands[ip];
+            if (made < 0 || made >= module.functions.length) {
+                continue;
+            }
+            List<Capture> captures = module.functions[made].captures;
+            for (k in 0..captures.length) {
+                Capture c = captures[k];
+                Int mine = this.upvalueCells[made][k];
+                var other = -1;
+                if (c.source == 0) {
+                    other = this.localCell(function, c.index);
+                } else if (c.source == 1) {
+                    if (function < module.functions.length && c.index < this.upvalueCells[function].length) {
+                        other = this.upvalueCells[function][c.index];
+                    }
+                } else if (c.index >= 0 && c.index < module.globalNames.length) {
+                    other = this.globalCells + c.index;
+                }
+                if (other < 0) {
+                    this.joinCell(mine, ANY());
+                } else {
+                    this.unify(mine + 1, other + 1);
+                }
+            }
+        }
+    }
+
+    fun localCell(function: Int, local: Int): Int {
+        String key = "${function}.${local}";
+        Int? known = this.localCells.get(key);
+        if (known != null) {
+            return known as Int;
+        }
+        // Boxed on entry, or null until it is stored.
+        Int cell = this.newCell(NULL());
+        this.localCells[key] = cell;
+        return cell;
+    }
+
+    fun regionOf(id: Int): CodeRegion {
+        CodeRegion? known = this.regions[id];
+        if (known != null) {
+            return known as CodeRegion;
+        }
+        Module module = this.module;
+        CodeRegion region = CodeRegion();
+        Bool top = id == module.functions.length;
+        region.start = if (top) 0 else module.functions[id].entryPoint;
+        region.end = if (top) this.topEnd() else this.ends[id];
+        region.parameters = if (top) 0 else module.functions[id].parameters.length;
+        List<Int> ops = module.ops;
+        List<Int> operands = module.operands;
+        Int start = region.start;
+        Int end = region.end;
+        var size = if (top) 0 else module.functions[id].localCount;
+        if (region.parameters > size) {
+            size = region.parameters;
+        }
+        List<Int> escaping = [];
+        if (!top) {
+            for (slot in module.functions[id].capturedLocals) {
+                escaping.add(slot);
+            }
+        }
+        // 0 inside a block, -2 its first instruction.
+        List<Int> blockAt = this.blockAt;
+        if (start < end) {
+            blockAt[start] = -2;
+        }
+        for (ip in start..end) {
+            Int op = ops[ip];
+            if (op == 31 || op == 32 || op == 50) {
+                Int target = operands[ip];
+                if (target >= start && target < end) {
+                    blockAt[target] = -2;
+                }
+                if (op == 32 && ip + 1 < end) {
+                    blockAt[ip + 1] = -2;
+                }
+                if (op == 50) {
+                    region.whole = true;
+                }
+            } else if (op == 3 || op == 4 || op == 5 || op == 65) {
+                if (operands[ip] + 1 > size) {
+                    size = operands[ip] + 1;
+                }
+                if (op == 5 || op == 65) {
+                    escaping.add(operands[ip]);
+                }
+            } else if (op == 60) {
+                Int made = operands[ip];
+                if (made >= 0 && made < module.functions.length) {
+                    for (c in module.functions[made].captures) {
+                        if (c.source == 0) {
+                            escaping.add(c.index);
+                        }
+                    }
+                }
+            }
+        }
+        for (slot in escaping) {
+            if (slot + 1 > size) {
+                size = slot + 1;
+            }
+        }
+        for (k in 0..size) {
+            region.cells.add(-1);
+            region.many.add(false);
+        }
+        for (slot in escaping) {
+            if (slot >= 0 && region.cells[slot] < 0) {
+                region.cells[slot] = this.localCell(id, slot);
+            }
+        }
+        this.makeBlocks(id, region);
+        this.regions[id] = region;
+        while (this.locals.length < size) {
+            this.locals.add(0);
+        }
+        return region;
+    }
+
+    /// Numbers the blocks of a function, and works out which locals each has to keep.
+    fun makeBlocks(id: Int, region: CodeRegion) {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        List<Int> blockAt = this.blockAt;
+        Int start = region.start;
+        Int end = region.end;
+        Int base = this.blockStart.length;
+        region.block = base;
+        List<List<Int>> before = [];
+        for (ip in start..end) {
+            if (blockAt[ip] == -2) {
+                blockAt[ip] = this.blockStart.length;
+                this.blockStart.add(ip);
+                this.blockOwner.add(id);
+                this.blockInline.add(false);
+                List<Int> live = [];
+                List<Int> facts = [];
+                List<Int> stack = [];
+                List<Int> from = [];
+                this.blockLive.add(live);
+                this.blockFacts.add(facts);
+                this.blockStacks.add(stack);
+                this.blockTries.add(-1);
+                this.visited.add(false);
+                this.dirty.add(false);
+                before.add(from);
+            }
+        }
+        Int blocks = this.blockStart.length - base;
+        region.blocks = blocks;
+        // For each plain local, the blocks that read it before storing it and those that store it.
+        Int size = region.cells.length;
+        List<List<Int>> reads = [];
+        List<List<Int>> stores = [];
+        List<Int> storedIn = [];
+        for (k in 0..size) {
+            List<Int> r = [];
+            List<Int> w = [];
+            reads.add(r);
+            stores.add(w);
+            storedIn.add(-1);
+        }
+        for (p in 0..region.parameters) {
+            storedIn[p] = -2;
+        }
+        for (b in 0..blocks) {
+            Int stop = if (b + 1 < blocks) this.blockStart[base + b + 1] else end;
+            var ip = this.blockStart[base + b];
+            while (ip < stop) {
+                Int op = ops[ip];
+                if (op == 3) {
+                    Int k = operands[ip];
+                    if (region.cells[k] < 0 && storedIn[k] != b) {
+                        reads[k].add(b);
+                    }
+                } else if (op == 4) {
+                    Int k = operands[ip];
+                    if (region.cells[k] < 0) {
+                        if (storedIn[k] != -1) {
+                            region.many[k] = true;
+                        }
+                        if (storedIn[k] != b) {
+                            storedIn[k] = b;
+                            stores[k].add(b);
+                        }
+                    }
+                } else if (op == 31 || op == 32) {
+                    Int target = operands[ip];
+                    if (target >= start && target < end) {
+                        before[blockAt[target] - base].add(b);
+                    }
+                    if (op == 32 && b + 1 < blocks) {
+                        before[b + 1].add(b);
+                    }
+                    ip = stop;
+                } else if (op == 56 || op == 53 || op == 58) {
+                    ip = stop;
+                } else if (op == 50) {
+                    Int target = operands[ip];
+                    if (target >= start && target < end) {
+                        before[blockAt[target] - base].add(-1);
+                    }
+                }
+                ip += 1;
+                if (ip == stop && b + 1 < blocks) {
+                    before[b + 1].add(b);
+                }
+            }
+        }
+        for (b in 1..blocks) {
+            this.blockInline[base + b] = before[b].length == 1 && before[b][0] == b - 1 &&
+                (ops[this.blockStart[base + b] - 1] != 31);
+        }
+        if (region.whole) {
+            for (b in 0..blocks) {
+                List<Int> live = this.blockLive[base + b];
+                for (k in 0..size) {
+                    live.add(k);
+                }
+            }
+            return;
+        }
+        List<Int> livesIn = [];
+        List<Int> storesIn = [];
+        for (b in 0..blocks) {
+            livesIn.add(-1);
+            storesIn.add(-1);
+        }
+        for (k in 0..size) {
+            if (reads[k].length == 0) {
+                continue;
+            }
+            for (b in stores[k]) {
+                storesIn[b] = k;
+            }
+            List<Int> todo = reads[k];
+            for (b in todo) {
+                livesIn[b] = k;
+            }
+            var next = 0;
+            while (next < todo.length) {
+                Int b = todo[next];
+                next += 1;
+                this.blockLive[base + b].add(k);
+                for (p in before[b]) {
+                    if (p >= 0 && livesIn[p] != k && storesIn[p] != k) {
+                        livesIn[p] = k;
+                        todo.add(p);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs the blocks of function `id` that something changed for.
+    fun run(id: Int) {
+        this.current = id;
+        this.making = if (id < this.makes.length) this.makes[id] else -1;
+        this.runs += 1;
+        Bool first = this.regions[id] == null;
+        CodeRegion region = this.regionOf(id);
+        this.region = region;
+        if (region.start >= region.end) {
+            this.joinCell(this.resultCells[id], NULL());
+            return;
+        }
+        Int base = region.block;
+        List<Bool> dirty = this.dirty;
+        if (first) {
+            dirty[base] = true;
+        }
+        var again = true;
+        while (again) {
+            again = false;
+            for (b in base..base + region.blocks) {
+                if (dirty[b]) {
+                    // The first block's facts are the parameters', which a call in this very function can widen.
+                    if (b == base) {
+                        this.enter(id, region);
+                    }
+                    dirty[b] = false;
+                    again = true;
+                    this.runBlock(b);
+                }
+            }
+        }
+    }
+
+    /// What the locals hold when function `id` starts goes to its first block.
+    fun enter(id: Int, region: CodeRegion) {
+        Int base = region.block;
+        this.head = base;
+        this.tries = -1;
+        List<Int> locals = this.locals;
+        for (k in 0..region.cells.length) {
+            var fact = NULL();
+            if (k < region.parameters) {
+                fact = this.readCell(this.parameterCells[id] + k);
+                if (region.many[k] && fact % 32 <= 2) {
+                    fact = fact % 64;
+                }
+                if (region.cells[k] >= 0) {
+                    this.joinCell(region.cells[k], fact);
+                }
+            }
+            locals[k] = fact;
+        }
+        List<Int> none = [];
+        this.stack = none;
+        this.flow(region.start);
+    }
+
+    fun runBlock(b: Int) {
+        CodeRegion region = this.region;
+        List<Int> locals = this.locals;
+        List<Int> live = this.blockLive[b];
+        List<Int> facts = this.blockFacts[b];
+        for (k in 0..live.length) {
+            locals[live[k]] = facts[k];
+        }
+        List<Int> stack = [];
+        List<Int> from = [];
+        for (fact in this.blockStacks[b]) {
+            stack.add(fact);
+            from.add(-1);
+        }
+        this.stack = stack;
+        this.from = from;
+        this.head = b;
+        this.tries = this.blockTries[b];
+        this.conditionAt = -1;
+        var ip = this.blockStart[b];
+        this.noteStack(ip);
+        if (this.tries >= 0) {
+            this.reachHandlers();
+        }
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        List<Int> operands2 = this.module.operands2;
+        List<Int> blockAt = this.blockAt;
+        Int end = region.end;
+        while (ip < end) {
+            this.steps += 1;
+            if (!this.step(ip, ops[ip], operands[ip], operands2[ip])) {
+                return;
+            }
+            ip += 1;
+            if (ip < end && blockAt[ip] >= 0) {
+                if (!this.blockInline[blockAt[ip]]) {
+                    this.flow(ip);
+                    return;
+                }
+                this.noteStack(ip);
+            }
+        }
+        // The end of the code: null.
+        this.joinCell(this.resultCells[this.current], NULL());
+    }
+
+    /// What the block at `ip` finds on the operand stack, for the emitter.
+    fun noteStack(ip: Int) {
+        List<Int> stack = this.stack;
+        if (stack.length > 0) {
+            List<Int> found = [];
+            for (fact in stack) {
+                found.add(told(fact));
+            }
+            this.stacks[ip] = found;
+        }
+    }
+
+    /// Every handler around the current code can start with the locals as they are.
+    fun reachHandlers() {
+        var at = this.tries;
+        while (at >= 0) {
+            this.joinLocals(this.tryHandlers[at]);
+            at = this.tryOuter[at];
+        }
+    }
+
+    fun joinLocals(b: Int) {
+        List<Int> live = this.blockLive[b];
+        List<Int> into = this.blockFacts[b];
+        List<Int> locals = this.locals;
+        for (k in 0..live.length) {
+            Int old = into[k];
+            Int now = locals[live[k]];
+            if (old != now) {
+                Int merged = this.join(old, now);
+                if (merged != old) {
+                    into[k] = merged;
+                    this.dirty[b] = true;
+                }
+            }
+        }
+    }
+
+    /// The current state goes to the block that starts at `target`.
+    fun flow(target: Int) {
+        CodeRegion region = this.region;
+        if (target < region.start || target >= region.end) {
+            return;
+        }
+        if (this.making >= 0) {
+            for (d in 0..this.stack.length) {
+                if (this.from[d] == 0) {
+                    this.shared[this.making] = false;
+                }
+            }
+        }
+        Int b = this.blockAt[target];
+        if (!this.visited[b]) {
+            this.visited[b] = true;
+            this.dirty[b] = true;
+            List<Int> facts = this.blockFacts[b];
+            List<Int> locals = this.locals;
+            for (k in this.blockLive[b]) {
+                facts.add(locals[k]);
+            }
+            List<Int> stack = this.blockStacks[b];
+            for (fact in this.stack) {
+                stack.add(fact);
+            }
+            this.blockTries[b] = this.tries;
+            return;
+        }
+        this.joinLocals(b);
+        List<Int> into = this.blockStacks[b];
+        List<Int> stack = this.stack;
+        Int depth = if (into.length < stack.length) into.length else stack.length;
+        for (k in 0..depth) {
+            Int old = into[k];
+            Int merged = this.join(old, stack[k]);
+            if (merged != old) {
+                into[k] = merged;
+                this.dirty[b] = true;
+            }
+        }
+    }
+
+    fun push(fact: Int) {
+        this.stack.add(fact);
+        this.from.add(-1);
+    }
+
+    fun drop(): Int {
+        Int top = this.stack.length - 1;
+        Int fact = this.stack[top];
+        this.stack.removeAt(top);
+        this.from.removeAt(top);
+        return fact;
+    }
+
+    /// Local `k`, plain, now holds `fact`.
+    fun setLocal(k: Int, value: Int) {
+        Int fact = if (this.region.many[k] && value % 32 <= 2) value % 64 else value;
+        this.locals[k] = fact;
+        List<Int> from = this.from;
+        for (d in 0..from.length) {
+            if (from[d] == k) {
+                from[d] = -1;
+            }
+        }
+        var at = this.tries;
+        while (at >= 0) {
+            Int b = this.tryHandlers[at];
+            Int old = this.blockFacts[b][k];
+            Int merged = this.join(old, fact);
+            if (merged != old) {
+                this.blockFacts[b][k] = merged;
+                this.dirty[b] = true;
+            }
+            at = this.tryOuter[at];
+        }
+    }
+
+    /// The object on top of the stack, `below` entries down, was used as one of class `k`: from here on, so is the
+    /// local it came from.
+    fun usedAs(below: Int, k: Int) {
+        Int d = this.stack.length - 1 - below;
+        Int local = this.from[d];
+        if (local < 0 || k < 0 || k >= this.first.length) {
+            return;
+        }
+        Int fact = this.locals[local];
+        Int base = fact % 32;
+        if (base == 15 || (base == 9 && (fact / 64 == 0 || this.extendsClass(k, fact / 64 - 1)))) {
+            this.locals[local] = 9 + 64 * (k + 1);
+        } else if (base == 9 && fact >= 32) {
+            this.locals[local] = withoutNull(fact);
+        }
+    }
+
+    /// Whether a value of this fact is of class `k` (1), that or null (2), or possibly neither (0).
+    fun isOf(fact: Int, k: Int): Int {
+        if (fact % 32 != 9 || fact / 64 == 0 || !this.extendsClass(fact / 64 - 1, k)) {
+            return 0;
+        }
+        return if (fact % 64 >= 32) 2 else 1;
+    }
+
+    fun set(ip: Int, fact: Int) {
+        this.kinds[ip] = 64 + told(fact);
+    }
+
+    /// Runs one instruction; false when the code after it is not reached from it.
+    fun step(ip: Int, op: Int, a: Int, b: Int): Bool {
+        Module module = this.module;
+        List<Int> stack = this.stack;
+        Int depth = stack.length;
+        if (op == 3) {
+            // LoadLocal
+            Int cell = this.region.cells[a];
+            if (cell >= 0) {
+                Int fact = this.readCell(cell);
+                this.set(ip, fact);
+                this.push(fact);
+            } else {
+                Int fact = this.locals[a];
+                this.set(ip, fact);
+                stack.add(fact);
+                this.from.add(a);
+            }
+            return true;
+        }
+        if (op == 0) {
+            Int fact = this.constantFact(module.constants[a], a);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 4) {
+            // StoreLocal
+            var fact = this.drop();
+            if (fact % 32 == 13) {
+                this.escape(fact);
+                fact = ANY();
+            }
+            this.set(ip, fact);
+            Int cell = this.region.cells[a];
+            if (this.making >= 0 && a == 0) {
+                this.shared[this.making] = false;
+            }
+            if (cell >= 0) {
+                this.joinCell(cell, fact);
+            } else {
+                this.setLocal(a, fact);
+            }
+            return true;
+        }
+        if (op == 32) {
+            return this.jumpIfFalse(ip, a);
+        }
+        if (op == 31) {
+            this.set(ip, 0);
+            this.flow(a);
+            return false;
+        }
+        if (op >= 17 && op <= 21) {
+            Int y = this.drop();
+            Int x = this.drop();
+            this.escape(x);
+            this.escape(y);
+            Int fact = this.arithmetic(op, x, y);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op >= 23 && op <= 30) {
+            this.condition(ip, op);
+            return true;
+        }
+        if (op == 38) {
+            // GetObjectField
+            Int object = stack[depth - 1];
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
+            this.flags[ip] = this.isOf(object, b);
+            this.usedAs(0, b);
+            this.drop();
+            this.escape(object);
+            Int cell = this.fieldCell(b, a);
+            Int fact = if (cell >= 0) this.readCell(cell) else ANY();
+            this.set(ip, fact);
+            this.push(fact);
+            return fact != 0;
+        }
+        if (op == 39 || op == 40) {
+            // SetObjectField, InitializeObjectField
+            Int object = stack[depth - 2];
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 2);
+            }
+            if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 2] != 0)) {
+                this.shared[b] = false;
+            }
+            this.flags[ip] = this.isOf(object, b);
+            this.usedAs(1, b);
+            Int value = this.drop();
+            this.drop();
+            this.storeField(b, a, value);
+            this.set(ip, value);
+            this.push(value);
+            return true;
+        }
+        if (op == 33) {
+            return this.callFunction(ip, a, b);
+        }
+        if (op == 34) {
+            return this.callMethod(ip, a, b);
+        }
+        if (op == 56) {
+            // Return
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
+            Int fact = this.drop();
+            this.set(ip, fact);
+            if (fact % 32 == 13) {
+                this.escape(fact);
+                this.joinCell(this.resultCells[this.current], ANY());
+            } else {
+                this.joinCell(this.resultCells[this.current], fact);
+            }
+            return false;
+        }
+        if (op == 57) {
+            // Pop
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
+            this.set(ip, 0);
+            this.drop();
+            return true;
+        }
+        if (op == 1) {
+            Int fact = this.readCell(this.globalCells + a);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 2) {
+            Int fact = this.drop();
+            this.set(ip, fact);
+            this.storeCell(this.globalCells + a, fact);
+            return true;
+        }
+        if (op == 13 || op == 80) {
+            return this.checkType(ip, op, a);
+        }
+        if (op == 15) {
+            // CopyValue
+            Int fact = stack[depth - 1];
+            this.set(ip, fact);
+            this.copied[ip] = fact;
+            return true;
+        }
+        if (op == 16) {
+            // Duplicate
+            Int fact = stack[depth - 1];
+            this.set(ip, fact);
+            if (this.making >= 0 && this.from[depth - 1] == 0) {
+                this.shared[this.making] = false;
+            }
+            stack.add(fact);
+            this.from.add(this.from[depth - 1]);
+            return true;
+        }
+        if (op >= 5 && op <= 12) {
+            return this.reference(ip, op, a, b);
+        }
+        if (op >= 41 && op <= 48 || op == 81) {
+            return this.collection(ip, op, a, b);
+        }
+        if (op == 54) {
+            return this.nativeProperty(ip, a);
+        }
+        if (op == 55) {
+            return this.nativeMethod(ip, a, b);
+        }
+        if (op == 35) {
+            return this.nativeFunction(ip, a, b);
+        }
+        return this.other(ip, op, a, b);
+    }
+
+    fun other(ip: Int, op: Int, a: Int, b: Int): Bool {
+        Module module = this.module;
+        Int depth = this.stack.length;
+        if (op == 22) {
+            // Negate
+            Int base = this.drop() % 32;
+            Int fact = if (base == 2 || base == 3) base else if (base == 10 || base == 11) 10 else 15;
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 36) {
+            // CreateObject
+            Int fact = if (a >= 0 && a < this.first.length) 9 + 64 * (a + 1) else 15;
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 49) {
+            // CheckRangeStep
+            Int fact = this.drop();
+            Int kept = if (fact % 64 == 2) fact else 2;
+            this.set(ip, kept);
+            this.push(kept);
+            return true;
+        }
+        if (op == 50) {
+            // EnterTry: the handler starts with the stack as it is and the error.
+            this.set(ip, 0);
+            Int target = a;
+            if (target >= this.region.start && target < this.region.end) {
+                this.push(SOME());
+                this.flow(target);
+                this.drop();
+                Int? known = this.tryAt.get(ip);
+                if (known == null) {
+                    this.tryHandlers.add(this.blockAt[target]);
+                    this.tryOuter.add(this.tries);
+                    this.tries = this.tryHandlers.length - 1;
+                    this.tryAt[ip] = this.tries;
+                } else {
+                    this.tries = known as Int;
+                }
+            }
+            return true;
+        }
+        if (op == 51) {
+            // LeaveTry
+            this.set(ip, 0);
+            if (this.tries >= 0) {
+                this.tries = this.tryOuter[this.tries];
+            }
+            return true;
+        }
+        if (op == 52) {
+            this.set(ip, 0);
+            return true;
+        }
+        if (op == 53) {
+            // Throw
+            this.set(ip, 0);
+            if (a == 0) {
+                this.escape(this.drop());
+            }
+            return false;
+        }
+        if (op == 58) {
+            // Halt
+            this.set(ip, 0);
+            this.joinCell(this.resultCells[this.current], NULL());
+            return false;
+        }
+        if (op == 60) {
+            // MakeClosure
+            if (a >= 0 && a < module.functions.length) {
+                this.openFunction(a);
+            }
+            this.set(ip, SOME());
+            this.push(SOME());
+            return true;
+        }
+        if (op == 61) {
+            // LoadUpvalue
+            Int fact = this.readUpvalue(a);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 62) {
+            // StoreUpvalue
+            Int fact = this.drop();
+            this.set(ip, fact);
+            Int cell = this.upvalueCell(a);
+            if (cell >= 0) {
+                this.storeCell(cell, fact);
+            } else {
+                this.escape(fact);
+            }
+            return true;
+        }
+        if (op == 63) {
+            // CreateUpvalueReference
+            Int cell = this.upvalueCell(a);
+            if (cell >= 0) {
+                this.siteCells[ip] = cell;
+            }
+            Int fact = if (cell >= 0) 13 + 64 * (ip + 1) else ANY();
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 65) {
+            // FreshLocalCell
+            this.set(ip, 0);
+            this.joinCell(this.region.cells[a], NULL());
+            return true;
+        }
+        if (op == 66) {
+            // FreshGlobalCell
+            this.set(ip, 0);
+            this.joinCell(this.globalCells + a, NULL());
+            return true;
+        }
+        if (op == 67) {
+            // MakeEnum
+            var width = 0;
+            if (a >= 0 && a < module.enums.length && b >= 0 && b < module.enums[a].variants.length) {
+                width = module.enums[a].variants[b].payloadTypes.length;
+            }
+            for (k in 0..width) {
+                this.storeCell(this.enumCells[a] + k, this.stack[depth - width + k]);
+            }
+            for (k in 0..width) {
+                this.drop();
+            }
+            Int fact = 8 + 64 * (a + 1);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 14) {
+            // TypeIs: a Bool, with what it says of a local.
+            Int local = this.from[depth - 1];
+            Int fact = this.drop();
+            this.escape(fact);
+            if (local >= 0 && fact % 32 != 13) {
+                this.conditionAt = ip;
+                this.conditionLocal = local;
+                this.whenTrue = this.refine(fact, a, false);
+                this.whenFalse = fact;
+            }
+            this.set(ip, 1);
+            this.push(1);
+            return true;
+        }
+        if (op == 68) {
+            // IsEnumVariant
+            Int fact = this.drop();
+            Bool own = fact % 64 == 8 && fact / 64 == a + 1;
+            this.flags[ip] = if (own) 1 else 0;
+            this.set(ip, 1);
+            this.push(1);
+            return true;
+        }
+        if (op == 69) {
+            // GetEnumPayload
+            Int fact = this.drop();
+            var part = ANY();
+            Int e = fact / 64 - 1;
+            if (fact % 32 == 8 && e >= 0 && a >= 0 && a < this.enumWidth[e]) {
+                part = this.readCell(this.enumCells[e] + a);
+            } else {
+                this.loosenEnums(a);
+            }
+            this.set(ip, part);
+            this.push(part);
+            return part != 0;
+        }
+        if (op == 70) {
+            // MakeRecord
+            for (k in 0..b) {
+                Int fact = this.stack[depth - b + k];
+                if (a >= 0 && a < module.records.length && k < module.records[a].fields.length) {
+                    this.storeCell(this.recordCells[a] + k, fact);
+                } else {
+                    this.escape(fact);
+                }
+            }
+            for (k in 0..b) {
+                this.drop();
+            }
+            Int fact = 4 + 64 * (a + 1);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 71) {
+            // CopyRecord
+            Int fact = this.drop();
+            Int kept = if (fact % 32 == 4) withoutNull(fact) else 15;
+            this.set(ip, kept);
+            this.push(kept);
+            return true;
+        }
+        if (op == 72) {
+            // GetRecordField
+            Int fact = this.drop();
+            var part = ANY();
+            Int r = fact / 64 - 1;
+            if (fact % 32 == 4 && r >= 0 && a >= 0 && a < module.records[r].fields.length) {
+                part = this.readCell(this.recordCells[r] + a);
+                this.flags[ip] = if (fact % 64 < 32) 1 else 0;
+            } else {
+                this.loosenReads(a);
+                this.flags[ip] = 0;
+            }
+            this.set(ip, part);
+            this.push(part);
+            return part != 0;
+        }
+        if (op == 73) {
+            // UpdateRecordField
+            Int value = this.drop();
+            Int fact = this.drop();
+            Int r = fact / 64 - 1;
+            if (fact % 32 == 4 && r >= 0 && a >= 0 && a < module.records[r].fields.length) {
+                this.storeCell(this.recordCells[r] + a, value);
+            } else {
+                for (q in 0..module.records.length) {
+                    if (a < module.records[q].fields.length) {
+                        this.storeCell(this.recordCells[q] + a, value);
+                    }
+                }
+            }
+            Int kept = if (fact % 32 == 4) withoutNull(fact) else 15;
+            this.set(ip, kept);
+            this.push(kept);
+            return true;
+        }
+        // Everything else takes its operands where they are not followed.
+        Int pops = popsOf(op, a, b);
+        for (k in 0..pops) {
+            this.escape(this.drop());
+        }
+        if (op == 59 || op == 77 || op == 79) {
+            this.set(ip, 0);
+            return true;
+        }
+        Int fact = if (op == 37 || op == 75 || op == 76 || op == 78) SOME() else ANY();
+        this.set(ip, fact);
+        this.push(fact);
+        return true;
+    }
+
+    fun storeCell(cell: Int, fact: Int) {
+        if (fact % 32 == 13) {
+            this.escape(fact);
+            this.joinCell(cell, ANY());
+        } else {
+            this.joinCell(cell, fact);
+        }
+    }
+
+    fun storeField(k: Int, index: Int, fact: Int) {
+        Int cell = this.fieldCell(k, index);
+        if (cell >= 0) {
+            this.storeCell(cell, fact);
+        } else {
+            this.escape(fact);
+        }
+    }
+
+    fun upvalueCell(index: Int): Int {
+        if (this.current >= this.upvalueCells.length || index < 0 || index >= this.upvalueCells[this.current].length) {
+            return -1;
+        }
+        return this.upvalueCells[this.current][index];
+    }
+
+    fun readUpvalue(index: Int): Int {
+        Int cell = this.upvalueCell(index);
+        return if (cell >= 0) this.readCell(cell) else ANY();
+    }
+
+    /// Part `index` of an enum value of an unknown enum is read: it can be that of any, and goes anywhere.
+    fun loosenEnums(index: Int) {
+        while (this.looseEnums.length <= index) {
+            this.looseEnums.add(false);
+        }
+        if (index < 0 || this.looseEnums[index]) {
+            return;
+        }
+        this.looseEnums[index] = true;
+        for (e in 0..this.enumWidth.length) {
+            if (index < this.enumWidth[e]) {
+                this.pollute(this.enumCells[e] + index);
+            }
+        }
+    }
+
+    fun loosenReads(index: Int) {
+        while (this.looseReads.length <= index) {
+            this.looseReads.add(false);
+        }
+        if (index < 0 || this.looseReads[index]) {
+            return;
+        }
+        this.looseReads[index] = true;
+        for (r in 0..this.module.records.length) {
+            if (index < this.module.records[r].fields.length) {
+                this.pollute(this.recordCells[r] + index);
+            }
+        }
+    }
+
+    fun arithmetic(op: Int, x: Int, y: Int): Int {
+        Int bx = x % 32;
+        Int by = y % 32;
+        if (op == 17 && (x % 64 == 6 || y % 64 == 6)) {
+            return 6;
+        }
+        if (bx == 2 && by == 2) {
+            return 2;
+        }
+        Bool nx = bx == 2 || bx == 3 || bx == 10 || bx == 11;
+        Bool ny = by == 2 || by == 3 || by == 10 || by == 11;
+        if (op == 17 && (bx == 6 || by == 6)) {
+            return if (nx || ny) SOME() else SOME();
+        }
+        if (nx && ny) {
+            return if (bx == 3 || by == 3) 3 else 10;
+        }
+        if ((op == 18 || op == 21) && (nx || ny)) {
+            return if (bx == 3 || by == 3) 3 else 10;
+        }
+        return SOME();
+    }
+
+    /// Equal, NotEqual, the orders, Not and ToBoolean: a Bool, known when its operands are, with what it says of a
+    /// local (conditionAt).
+    fun condition(ip: Int, op: Int) {
+        var fact = 1;
+        if (op == 23 || op == 30) {
+            Int x = this.drop();
+            this.escape(x);
+            Int known = if (x % 64 == 1) x / 64 else if (x == 32) 1 else 0;
+            if (known > 0) {
+                fact = 1 + 64 * (if (op == 23) 3 - known else known);
+            }
+            if (this.conditionAt == ip - 1 && this.conditionAt >= 0) {
+                this.conditionAt = ip;
+                if (op == 23) {
+                    Int swap = this.whenTrue;
+                    this.whenTrue = this.whenFalse;
+                    this.whenFalse = swap;
+                }
+            }
+        } else {
+            Int depth = this.stack.length;
+            Int fx = this.from[depth - 2];
+            Int fy = this.from[depth - 1];
+            Int y = this.drop();
+            Int x = this.drop();
+            this.escape(x);
+            this.escape(y);
+            if (op <= 25) {
+                var result = 0;
+                if (x == 32 || y == 32) {
+                    Int other = if (x == 32) y else x;
+                    Int local = if (x == 32) fy else fx;
+                    if (other == 32) {
+                        result = 2;
+                    } else if (other % 64 < 32) {
+                        result = 1;
+                    } else if (local >= 0) {
+                        this.conditionAt = ip;
+                        this.conditionLocal = local;
+                        this.whenTrue = if (op == 24) 32 else withoutNull(other);
+                        this.whenFalse = if (op == 24) withoutNull(other) else 32;
+                    }
+                } else if (x % 64 == 2 && y % 64 == 2 && x >= 64 && y >= 64) {
+                    result = if (this.constantInt(x) == this.constantInt(y)) 2 else 1;
+                }
+                if (result > 0) {
+                    fact = 1 + 64 * (if (op == 24) result else 3 - result);
+                }
+            } else if (x % 64 == 2 && y % 64 == 2 && x >= 64 && y >= 64) {
+                Int p = this.constantInt(x);
+                Int q = this.constantInt(y);
+                Bool holds = match (op) {
+                    26 => p < q,
+                    27 => p <= q,
+                    28 => p > q,
+                    _ => p >= q
+                };
+                fact = if (holds) 129 else 65;
+            }
+        }
+        this.set(ip, fact);
+        this.push(fact);
+    }
+
+    fun constantInt(fact: Int): Int {
+        return this.module.constants[fact / 64 - 1].intValue;
+    }
+
+    fun jumpIfFalse(ip: Int, target: Int): Bool {
+        Int fact = this.drop();
+        this.set(ip, 0);
+        this.escape(fact);
+        // A Bool known, or null alone, which is false.
+        Int known = if (fact % 64 == 1) fact / 64 else if (fact == 32) 1 else 0;
+        this.flags[ip] = known;
+        Bool refined = this.conditionAt == ip - 1 && ip > 0 && known == 0;
+        Int local = this.conditionLocal;
+        if (known != 2) {
+            if (refined) {
+                this.locals[local] = this.whenFalse;
+            }
+            this.flow(target);
+        }
+        if (refined) {
+            this.locals[local] = this.whenTrue;
+        }
+        return known != 1;
+    }
+
+    fun checkType(ip: Int, op: Int, type: Int): Bool {
+        Int top = this.stack.length - 1;
+        Int fact = this.stack[top];
+        if (fact % 32 == 13) {
+            this.escape(fact);
+            this.stack[top] = ANY();
+            this.from[top] = -1;
+        }
+        Int before = this.stack[top];
+        Int after = this.refine(before, type, op == 13);
+        this.set(ip, after);
+        this.stack[top] = after;
+        Int wanted = if (type >= 0 && type < this.typeFacts.length) this.typeFact(type) else ANY();
+        // Passed for sure: a value of a kind the type is, or of a class of its own.
+        Int base = before % 32;
+        Bool passes = base == wanted % 32 && base != 15 && base != 0 && (before % 64 < 32 || wanted % 64 >= 32);
+        if (passes && base == 9) {
+            passes = wanted / 64 > 0 && before / 64 > 0 && this.extendsClass(before / 64 - 1, wanted / 64 - 1) &&
+                this.onlyClass(type);
+        } else if (passes && (base == 2 || base == 4 || base == 8)) {
+            passes = base == 2 && this.wholeInt(type);
+        }
+        this.flags[ip] = if (passes) 1 else 0;
+        Int local = this.from[top];
+        if (local >= 0) {
+            if (after % 32 == 3 && before % 32 != 3) {
+                // The value was converted, not the local.
+                this.from[top] = -1;
+            } else {
+                this.locals[local] = after;
+            }
+        }
+        return true;
+    }
+
+    /// Whether type constant `type` accepts every Int.
+    fun wholeInt(type: Int): Bool {
+        String text = this.module.constants[type].text;
+        return text == "Int" || text == "Int64" || text == "Int?" || text == "Int64?";
+    }
+
+    /// Whether a class with the very name type constant `type` gives is the one its fact names: an instance of it, or
+    /// of a class that extends it, passes.
+    fun onlyClass(type: Int): Bool {
+        Int fact = this.typeFact(type);
+        String text = this.module.constants[type].text;
+        String bare = if (text.endsWith("?")) text.substring(0, text.length - 1) else text;
+        return displayName(this.module.classes[fact / 64 - 1].name) == displayName(bare);
+    }
+
+    fun reference(ip: Int, op: Int, a: Int, b: Int): Bool {
+        List<Int> stack = this.stack;
+        Int depth = stack.length;
+        if (op == 5) {
+            Int cell = this.region.cells[a];
+            this.siteCells[ip] = cell;
+        } else if (op == 7) {
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
+            if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 1] != 0)) {
+                this.shared[b] = false;
+            }
+            this.flags[ip] = this.isOf(stack[depth - 1], b);
+            this.usedAs(0, b);
+            this.escape(this.drop());
+            if (this.fieldCell(b, a) < 0) {
+                this.set(ip, ANY());
+                this.push(ANY());
+                return true;
+            }
+        } else if (op == 8) {
+            // A field, by its name.
+            String name = this.module.constants[a].text;
+            for (k in 0..this.shared.length) {
+                if (this.shared[k]) {
+                    for (field in this.module.classes[k].fields) {
+                        if (field.name == name) {
+                            this.shared[k] = false;
+                        }
+                    }
+                }
+            }
+            this.escape(this.drop());
+            this.set(ip, ANY());
+            this.push(ANY());
+            return true;
+        } else if (op == 9) {
+            Int cell = this.siteCell(ip, 2);
+            Int key = this.drop();
+            Int container = this.drop();
+            this.noteList(ip, container);
+            this.joinCell(cell, container);
+            this.joinCell(cell + 1, key);
+        } else if (op == 10) {
+            // LoadReference
+            Int reference = this.drop();
+            var fact = ANY();
+            if (reference % 32 == 13) {
+                Int site = reference / 64 - 1;
+                Int place = this.referencePlace(site);
+                if (place >= 0) {
+                    fact = this.readCell(place);
+                } else if (this.module.ops[site] == 9) {
+                    Int cell = this.siteCell(site, 2);
+                    fact = this.elementOf(this.readCell(cell));
+                }
+            }
+            this.set(ip, fact);
+            this.push(fact);
+            return fact != 0;
+        } else if (op >= 11) {
+            // StoreReference, StoreReferenceDiscard
+            Int value = this.drop();
+            Int reference = this.drop();
+            if (reference % 32 == 13) {
+                Int site = reference / 64 - 1;
+                Int place = this.referencePlace(site);
+                if (place >= 0) {
+                    this.storeCell(place, value);
+                } else if (this.module.ops[site] == 9) {
+                    Int cell = this.siteCell(site, 2);
+                    this.storeElement(this.readCell(cell), this.readCell(cell + 1), value);
+                }
+            } else {
+                this.escape(value);
+            }
+            this.set(ip, value);
+            if (op == 11) {
+                this.push(value);
+            }
+            return true;
+        }
+        Int fact = 13 + 64 * (ip + 1);
+        this.set(ip, 15);
+        this.push(fact);
+        return true;
+    }
+
+    /// What indexing a container of this fact gives.
+    fun elementOf(container: Int): Int {
+        Int base = container % 32;
+        Int extra = container / 64;
+        if (base == 6) {
+            return 6;
+        }
+        if (base == 5 && extra > 0) {
+            return this.readCell(extra - 1);
+        }
+        if (base == 7 && extra > 0) {
+            Int values = this.cellValues[this.find(extra - 1)];
+            return if (values >= 0) this.readCell(values) else ANY();
+        }
+        return ANY();
+    }
+
+    fun storeElement(container: Int, key: Int, value: Int) {
+        Int base = container % 32;
+        Int extra = container / 64;
+        if (base == 5 && extra > 0) {
+            this.storeCell(extra - 1, value);
+            return;
+        }
+        if (base == 7 && extra > 0) {
+            this.storeCell(extra - 1, key);
+            Int values = this.cellValues[this.find(extra - 1)];
+            if (values >= 0) {
+                this.storeCell(values, value);
+                return;
+            }
+        }
+        this.escape(key);
+        this.escape(value);
+    }
+
+    /// Instruction `ip` works on `container`: whether it is a list of whole values is known at the end (factsOf).
+    fun noteList(ip: Int, container: Int) {
+        this.lists[ip] = if (container % 64 == 5) container / 64 - 1 else -1;
+    }
+
+    fun collection(ip: Int, op: Int, a: Int, b: Int): Bool {
+        List<Int> stack = this.stack;
+        Int depth = stack.length;
+        if (op == 41) {
+            // CreateList
+            Int cell = this.siteCell(ip, 1);
+            for (k in 0..a) {
+                this.storeCell(cell, stack[depth - a + k]);
+            }
+            for (k in 0..a) {
+                this.drop();
+            }
+            Int fact = 5 + 64 * (this.find(cell) + 1);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 42) {
+            // CreateMap
+            Int keys = this.siteMap(ip);
+            for (k in 0..a) {
+                this.storeCell(keys, stack[depth - 2 * a + 2 * k]);
+                Int values = this.cellValues[this.find(keys)];
+                this.storeCell(values, stack[depth - 2 * a + 2 * k + 1]);
+            }
+            for (k in 0..2 * a) {
+                this.drop();
+            }
+            Int fact = 7 + 64 * (this.find(keys) + 1);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 43) {
+            // GetIndex
+            this.drop();
+            Int container = this.drop();
+            this.noteList(ip, container);
+            Int fact = this.elementOf(container);
+            this.set(ip, fact);
+            this.push(fact);
+            return fact != 0;
+        }
+        if (op == 44) {
+            // SetIndex
+            Int value = this.drop();
+            Int key = this.drop();
+            Int container = this.drop();
+            this.noteList(ip, container);
+            this.storeElement(container, key, value);
+            this.set(ip, value);
+            this.push(value);
+            return true;
+        }
+        if (op == 45) {
+            // SliceList: a new list of the same elements.
+            this.drop();
+            this.drop();
+            this.drop();
+            Int list = this.drop();
+            Int fact = if (list % 32 == 5) withoutNull(list) else 5;
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
+        if (op == 46) {
+            // GetIterationVersion
+            this.drop();
+            this.set(ip, 2);
+            this.push(2);
+            return true;
+        }
+        if (op == 47) {
+            // GetIterationCount
+            this.drop();
+            this.drop();
+            this.set(ip, 2);
+            this.push(2);
+            return true;
+        }
+        // GetIterationItem, GetIterationValue
+        this.drop();
+        this.drop();
+        Int container = this.drop();
+        Int base = container % 32;
+        Int extra = container / 64;
+        var fact = ANY();
+        if (op == 48 && base == 6) {
+            fact = 6;
+        } else if (op == 48 && (base == 5 || base == 7) && extra > 0) {
+            fact = this.readCell(extra - 1);
+        } else if (op == 81 && base == 7) {
+            fact = this.elementOf(container);
+        }
+        this.noteList(ip, container);
+        this.set(ip, fact);
+        this.push(fact);
+        return fact != 0;
+    }
+
+    // ── Calls ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Gives function `id` the `count` arguments on top of the stack.
+    fun giveArguments(id: Int, count: Int) {
+        this.reach(id);
+        Int wanted = this.module.functions[id].parameters.length;
+        if (wanted != count) {
+            this.openFunction(id);
+        }
+        Int base = this.stack.length - count;
+        for (p in 0..count) {
+            Int fact = this.stack[base + p];
+            if (p < wanted) {
+                this.storeCell(this.parameterCells[id] + p, fact);
+            } else {
+                this.escape(fact);
+            }
+        }
+    }
+
+    fun callFunction(ip: Int, id: Int, count: Int): Bool {
+        this.giveArguments(id, count);
+        for (k in 0..count) {
+            this.drop();
+        }
+        Int fact = this.readCell(this.resultCells[id]);
+        this.set(ip, fact);
+        this.push(fact);
+        return fact != 0;
+    }
+
+    fun callMethod(ip: Int, name: Int, count: Int): Bool {
+        Int depth = this.stack.length;
+        Int receiver = this.stack[depth - count - 1];
+        Constant c = this.module.constants[name];
+        List<Int>? named = this.methodsByName.get(c.text);
+        var result = 0;
+        var target = -1;
+        var several = false;
+        Int k = if (receiver % 32 == 9) receiver / 64 - 1 else -1;
+        if (named != null) {
+            List<Int> methods = named as List<Int>;
+            // The method a receiver of class k itself has: the nearest class it extends that gives one.
+            var nearest = -1;
+            if (k >= 0) {
+                var m = 0;
+                while (m < methods.length) {
+                    if (this.extendsClass(k, methods[m]) && (nearest < 0 || this.extendsClass(methods[m], methods[nearest]))) {
+                        nearest = m;
+                    }
+                    m += 2;
+                }
+            }
+            var m = 0;
+            while (m < methods.length) {
+                Int owner = methods[m];
+                Int id = methods[m + 1];
+                if (k < 0 || m == nearest || (owner != k && this.extendsClass(owner, k))) {
+                    if (target >= 0 && target != id) {
+                        several = true;
+                    }
+                    target = id;
+                    // The receiver this method gets: of its own class.
+                    Int at = this.stack.length - count - 1;
+                    Int given = this.stack[at];
+                    this.stack[at] = if (m == nearest && k >= 0) 9 + 64 * (k + 1) else 9 + 64 * (owner + 1);
+                    this.giveArguments(id, count + 1);
+                    this.stack[at] = given;
+                    result = this.join(result, this.readCell(this.resultCells[id]));
+                }
+                m += 2;
+            }
+        }
+        var flag = 0;
+        if (k >= 0 && target >= 0 && !several && this.module.functions[target].parameters.length == count + 1) {
+            flag = if (receiver % 64 >= 32) 2 else 1;
+            this.targets[ip] = target;
+        }
+        this.flags[ip] = flag;
+        if (k < 0 && target < 0) {
+            // No class of the program has it: the call fails.
+            for (p in 0..count) {
+                this.escape(this.stack[depth - 1 - p]);
+            }
+        }
+        for (p in 0..count + 1) {
+            this.drop();
+        }
+        this.set(ip, result);
+        this.push(result);
+        return result != 0;
+    }
+
+    fun numberOf(fact: Int): Int {
+        Int base = fact % 32;
+        return if (base == 2 || base == 3) base else 10;
+    }
+
+    /// A function of the runtime: what it gives, by its name (fletllvm_call_native), its arguments kept nowhere; an
+    /// unknown one takes them where they are not followed.
+    fun nativeFunction(ip: Int, native: Int, count: Int): Bool {
+        List<Int> stack = this.stack;
+        Int depth = stack.length;
+        String name = if (native >= 0 && native < this.module.nativeNames.length) this.module.nativeNames[native] else "";
+        var fact = -1;
+        if (name != "" && this.nativeFacts[native] < 0) {
+            this.nativeFacts[native] = nativeResult(name);
+        }
+        Int known = if (name == "") 0 else this.nativeFacts[native];
+        if (known == 200) {
+            // abs, min, max, clamp: an Int when every argument is one; of a list, one of its elements.
+            var ints = true;
+            var floats = false;
+            for (k in 0..count) {
+                Int base = stack[depth - 1 - k] % 32;
+                if (base != 2) {
+                    ints = false;
+                }
+                if (base == 3) {
+                    floats = true;
+                }
+            }
+            if (count == 1 && name != "std.abs" && name != "std.math.abs") {
+                Int list = stack[depth - 1];
+                fact = if (list % 32 == 5 && list >= 64) withNull(this.elementOf(list)) else ANY();
+                this.escape(list);
+            } else {
+                fact = if (count > 0 && ints) 2 else if (floats) 3 else 10;
+            }
+        } else if (known == 201) {
+            fact = this.newListOf(ip, INT());
+        } else if (known == 202) {
+            Int cell = this.siteCell(ip, 1);
+            this.cellBytes[this.find(cell)] = true;
+            this.joinCell(cell, INT());
+            fact = 5 + 64 * (this.find(cell) + 1);
+        } else if (known > 0) {
+            fact = known;
+        }
+        for (k in 0..count) {
+            Int argument = this.drop();
+            if (fact < 0) {
+                this.escape(argument);
+            }
+        }
+        if (fact < 0) {
+            fact = ANY();
+        }
+        this.set(ip, fact);
+        this.push(fact);
+        return true;
+    }
+
+    fun nativeProperty(ip: Int, name: Int): Bool {
+        Int receiver = this.drop();
+        String text = this.module.constants[name].text;
+        Int base = receiver % 32;
+        this.noteList(ip, receiver);
+        var fact = ANY();
+        if (text == "length" || text == "utf8Length") {
+            fact = 2;
+        } else if (text == "isEmpty") {
+            fact = 1;
+        } else if ((text == "first" || text == "last") && base == 5) {
+            fact = this.elementOf(receiver);
+        } else if (base == 9 || base == 15 || base == 4) {
+            // A field, by its name: of an object or a record, what it holds goes where it is not followed.
+            List<Int>? cells = this.fieldsByName.get(text);
+            if (cells != null) {
+                for (cell in cells as List<Int>) {
+                    this.escape(this.readCell(cell));
+                }
+            }
+            for (r in 0..this.module.records.length) {
+                RecordDef record = this.module.records[r];
+                for (f in 0..record.fields.length) {
+                    if (record.fields[f].name == text) {
+                        this.escape(this.readCell(this.recordCells[r] + f));
+                    }
+                }
+            }
+        }
+        this.escape(if (base == 5 && fact != 47) 0 else receiver);
+        this.set(ip, fact);
+        this.push(fact);
+        return fact != 0;
+    }
+
+    /// A method of the runtime's own values (fletllvm_call_native_method).
+    fun nativeMethod(ip: Int, name: Int, count: Int): Bool {
+        List<Int> stack = this.stack;
+        Int depth = stack.length;
+        Int receiver = stack[depth - count - 1];
+        Int base = receiver % 32;
+        Int extra = receiver / 64;
+        String text = this.module.constants[name].text;
+        Int argument = if (count > 0) stack[depth - count] else 0;
+        this.noteList(ip, receiver);
+        var fact = -1;
+        if (base == 5 && extra > 0) {
+            fact = this.listMethod(text, extra - 1, count, argument);
+        } else if (base == 7 && extra > 0) {
+            fact = this.mapMethod(text, extra - 1, count, argument);
+        } else if (base == 6) {
+            fact = stringMethod(text);
+            if (fact == 5) {
+                fact = this.newListOf(ip, STRING());
+            }
+        }
+        if (fact < 0) {
+            for (k in 0..count + 1) {
+                this.escape(stack[depth - 1 - k]);
+            }
+            // Whatever has a method of this name gives this.
+            fact = match (text) {
+                "startsWith" => 1,
+                "endsWith" => 1,
+                "containsKey" => 1,
+                "indexOf" => 2,
+                "lastIndexOf" => 2,
+                "charCodeAt" => 2,
+                "codeUnitAt" => 2,
+                "substring" => 6,
+                "trim" => 6,
+                "toUpper" => 6,
+                "toLower" => 6,
+                "toFixed" => 6,
+                _ => 47
+            };
+        }
+        for (k in 0..count + 1) {
+            this.drop();
+        }
+        this.set(ip, fact);
+        this.push(fact);
+        return fact != 0;
+    }
+
+    fun listMethod(name: String, element: Int, count: Int, argument: Int): Int {
+        if ((name == "add" || name == "push") && count == 1) {
+            this.storeCell(element, argument);
+            return 32;
+        }
+        if (name == "contains" || name == "remove") {
+            return 1;
+        }
+        if (name == "indexOf") {
+            return 2;
+        }
+        if (name == "join") {
+            return 6;
+        }
+        if ((name == "pop" || name == "removeAt")) {
+            return this.readCell(element);
+        }
+        if (name == "clear" || name == "truncate" || name == "reverse" || (name == "sort" && count == 0)) {
+            return 32;
+        }
+        if (name == "sort") {
+            // Its elements go to a closure.
+            this.escape(this.readCell(element));
+            this.escape(argument);
+            return 32;
+        }
+        if (name == "insert" && count == 2) {
+            this.storeCell(element, this.stack[this.stack.length - 1]);
+            return 32;
+        }
+        if (name == "resize") {
+            this.storeCell(element, if (count == 2) this.stack[this.stack.length - 1] else 32);
+            return 32;
+        }
+        if (name == "addAll" && argument % 32 == 5 && argument >= 64) {
+            this.unify(element + 1, argument / 64);
+            return 32;
+        }
+        return -1;
+    }
+
+    fun mapMethod(name: String, keys: Int, count: Int, argument: Int): Int {
+        Int values = this.cellValues[this.find(keys)];
+        if (values < 0) {
+            return -1;
+        }
+        if (name == "containsKey" || name == "has" || name == "remove") {
+            return 1;
+        }
+        if (name == "clear") {
+            return 32;
+        }
+        if (name == "get") {
+            Int fact = this.readCell(values);
+            return this.join(fact, if (count == 2) this.stack[this.stack.length - 1] else 32);
+        }
+        if (name == "set" && count == 2) {
+            this.storeCell(keys, argument);
+            this.storeCell(values, this.stack[this.stack.length - 1]);
+            return 32;
+        }
+        // Lists the runtime makes: their elements are the map's, and stay followed with them.
+        if (name == "keys" && count == 0) {
+            return 5 + 64 * (this.find(keys) + 1);
+        }
+        if (name == "values" && count == 0) {
+            return 5 + 64 * (this.find(values) + 1);
+        }
+        return -1;
+    }
+}
+
+/// What the emitter takes from Kinds, for a program that is entered by its entry function only.
+export class Facts {
+    /// For each instruction: 0 when it never runs, else 64 plus the fact, without its index, of what it pushes or
+    /// stores (Kinds.kinds).
+    var kinds: List<Int> = [];
+    /// Kinds.flags.
+    var flags: List<Int> = [];
+    /// For an instruction that stores into a field, a global or an element: the fact, without its index, of everything
+    /// that place ever holds; 0 when it is not known.
+    var places: List<Int> = [];
+    var stacks: Map<Int, List<Int>> = {};
+    var targets: Map<Int, Int> = {};
+    /// For each function: empty when it takes its arguments and gives its result as any values (it is entered from
+    /// elsewhere than a known call); else a fact for each parameter, then its result's, or 60 when that is always its
+    /// first argument (givesFirst), which the caller then goes on with.
+    var shapes: List<List<Int>> = [];
+    var reached: List<Bool> = [];
+    /// Kinds.typeTest of each type constant the code names, when it has one.
+    var tests: Map<Int, Int> = {};
+    /// Kinds.typeOrders.
+    var orders: List<Int> = [];
+    /// Whether the code checks each value it takes for granted (FullWriter.fromMemory), to test this file.
+    var check: Bool = false;
+    // The program's own threshold of the cycle collector, in candidates; 0: the runtime's.
+    var collectorThreshold: Int = 0;
+}
+
+/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
+/// top-level code only).
+export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
+    Kinds kinds = Kinds(module, ends);
+    kinds.follow(entry);
+    Facts facts = Facts();
+    facts.kinds = kinds.kinds;
+    facts.flags = kinds.flags;
+    facts.stacks = kinds.stacks;
+    facts.targets = kinds.targets;
+    facts.reached = kinds.reached;
+    facts.orders = kinds.orders;
+    // A method called by its name on a receiver whose method is not known: every method of that name.
+    Map<String, Bool> named = {};
+    List<Int> ops = module.ops;
+    for (ip in 0..ops.length) {
+        Int op = ops[ip];
+        var place = 0;
+        if (kinds.kinds[ip] > 0) {
+            Int list = kinds.lists[ip];
+            if (list >= 0 && !kinds.cellBytes[kinds.find(list)]) {
+                facts.flags[ip] = 1;
+            }
+            var cell = -1;
+            if (op == 39 || op == 40 || op == 7) {
+                cell = kinds.fieldCell(module.operands2[ip], module.operands[ip]);
+            } else if (op == 2) {
+                cell = kinds.globalCells + module.operands[ip];
+            } else if (op == 44 || op == 9) {
+                if (kinds.flags[ip] == 1) {
+                    cell = list;
+                }
+            } else if (op == 34 && kinds.flags[ip] == 0) {
+                named[module.constants[module.operands[ip]].text] = true;
+            } else if (op == 13 || op == 14 || op == 80) {
+                Int test = kinds.typeTest(module.operands[ip]);
+                if (test > 0) {
+                    facts.tests[module.operands[ip]] = test;
+                }
+            }
+            if (cell >= 0) {
+                place = told(kinds.cellFact[kinds.find(cell)]);
+            }
+        }
+        facts.places.add(place);
+    }
+    List<Bool> whole = [];
+    for (f in 0..module.functions.length) {
+        whole.add(kinds.open[f]);
+    }
+    for (name in named) {
+        List<Int>? methods = kinds.methodsByName.get(name);
+        if (methods != null) {
+            List<Int> known = methods as List<Int>;
+            var m = 1;
+            while (m < known.length) {
+                whole[known[m]] = true;
+                m += 2;
+            }
+        }
+    }
+    for (f in 0..module.functions.length) {
+        List<Int> shape = [];
+        if (kinds.reached[f] && !whole[f]) {
+            for (p in 0..module.functions[f].parameters.length) {
+                shape.add(told(kinds.cellFact[kinds.find(kinds.parameterCells[f] + p)]));
+            }
+            if (shape.length > 0 && shape[0] % 32 == 9 && givesFirst(module, f, ends[f], kinds.kinds)) {
+                shape.add(60);
+            } else {
+                shape.add(told(kinds.cellFact[kinds.find(kinds.resultCells[f])]));
+            }
+        }
+        facts.shapes.add(shape);
+    }
+    return facts;
+}
+
+/// Whether function `f`, whose code ends at `end`, never gives anything but the value of its first parameter, which stays
+/// what it was given: a constructor, a method that ends in `return this`. `runs`: 0 for what never runs (Facts.kinds).
+fun givesFirst(module: Module, f: Int, end: Int, runs: List<Int>): Bool {
+    List<Int> ops = module.ops;
+    List<Int> operands = module.operands;
+    Int start = module.functions[f].entryPoint;
+    if (end <= start || ops[end - 1] != 56) {
+        return false;
+    }
+    Map<Int, Bool> targets = {};
+    var returns = false;
+    for (ip in start..end) {
+        Int op = ops[ip];
+        if ((op == 4 || op == 5 || op == 65) && operands[ip] == 0) {
+            return false;
+        }
+        if (op == 31 || op == 32 || op == 50) {
+            targets[operands[ip]] = true;
+        }
+        if (op == 60) {
+            for (c in module.functions[operands[ip]].captures) {
+                if (c.source == 0 && c.index == 0) {
+                    return false;
+                }
+            }
+        }
+        if (op == 56 && runs[ip] > 0) {
+            if (ip == start || ops[ip - 1] != 3 || operands[ip - 1] != 0) {
+                return false;
+            }
+            returns = true;
+        }
+    }
+    for (ip in start..end) {
+        if (ops[ip] == 56 && runs[ip] > 0 && targets.containsKey(ip)) {
+            return false;
+        }
+    }
+    return returns;
+}
+
+/// Whether the values of the type named `name` are always equal to themselves.
+fun steadyType(name: String): Bool {
+    String bare = if (name.endsWith("?")) name.substring(0, name.length - 1) else name;
+    return bare == "Int" || bare == "Bool" || bare == "String" || bare.startsWith("List<") || bare.startsWith("Map<");
+}
+
+/// Whether a type name is that of the runtime's own values, whatever the program's classes are called.
+fun runtimeType(bare: String): Bool {
+    if (bare.startsWith("fun(") || bare.startsWith("(")) {
+        return true;
+    }
+    Int generic = bare.indexOf("<");
+    return match (if (generic < 0) bare else bare.substring(0, generic)) {
+        "Set" => true,
+        "Deque" => true,
+        "PriorityQueue" => true,
+        "SortedSet" => true,
+        "SortedMap" => true,
+        "SlotMap" => true,
+        "PersistentList" => true,
+        "PersistentMap" => true,
+        "Function" => true,
+        _ => false
+    };
+}
+
+/// What a method of a String gives, by its name; 5 for a list of Strings, -1 for one that is not known.
+fun stringMethod(name: String): Int {
+    return match (name) {
+        "substring" => 6,
+        "trim" => 6,
+        "replace" => 6,
+        "contains" => 1,
+        "startsWith" => 1,
+        "endsWith" => 1,
+        "indexOf" => 2,
+        "lastIndexOf" => 2,
+        "trimStart" => 6,
+        "trimEnd" => 6,
+        "repeat" => 6,
+        "padStart" => 6,
+        "padEnd" => 6,
+        "charCodeAt" => 2,
+        "codeUnitAt" => 2,
+        "toLower" => 6,
+        "toUpper" => 6,
+        "split" => 5,
+        _ => -1
+    };
+}
+
+/// What a function of the runtime gives, by its name, when it keeps none of its arguments; 0 for one that is not
+/// known, 200 for a number like its arguments', 201 for a list of Ints, 202 for a list of bytes.
+fun nativeResult(name: String): Int {
+    if (name.startsWith("nativemath.")) {
+        return if (name == "nativemath.isNaN" || name == "nativemath.isFinite") 1 else 3;
+    }
+    if (name == "std.math.abs") {
+        return 200;
+    }
+    if (name.startsWith("std.math.")) {
+        return 3;
+    }
+    return match (name) {
+        "std.print" => 32,
+        "std.String" => 6,
+        "std.str" => 6,
+        "std.len" => 2,
+        "std.abs" => 200,
+        "std.min" => 200,
+        "std.max" => 200,
+        "std.clamp" => 200,
+        "std.fromCharCode" => 6,
+        "std.Int" => 2,
+        "std.Float" => 3,
+        "std.Bool" => 1,
+        "std.assert" => 32,
+        "std.typeOf" => 6,
+        "std.range" => 201,
+        "std.cpuCount" => 2,
+        "std.now" => 3,
+        "std.toUtf8" => 201,
+        "std.fromUtf8" => 6,
+        "nativememory.collect" => 2,
+        "nativememory.collectFor" => 2,
+        "nativememory.bytes" => 2,
+        "nativememory.underPressure" => 1,
+        "nativeplatform.name" => 6,
+        "nativeplatform.form" => 6,
+        "std.cli.eprint" => 32,
+        "std.cli.isTerminal" => 1,
+        "std.fs.exists" => 1,
+        "std.fs.readBytes" => 202,
+        "std.platform.name" => 6,
+        _ => 0
+    };
+}
+
+/// How many operands the instructions Kinds.other does not follow take.
+fun popsOf(op: Int, a: Int, b: Int): Int {
+    return match (op) {
+        37 => a,
+        59 => 2,
+        64 => b + 1,
+        74 => b,
+        75 => b,
+        76 => 0,
+        77 => 2,
+        78 => 1,
+        79 => 2,
+        _ => 0
+    };
+}

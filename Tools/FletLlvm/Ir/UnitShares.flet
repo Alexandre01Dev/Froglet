@@ -1,0 +1,313 @@
+// A share of a program's LLVM units, for a thread of its own: the IR of many units is written on several threads
+// (Cli/NativeToolchain.flet, writeIr). Threads share no memory (FROGLET_SPEC.md §10.6), and a module is too large to
+// give whole to each: a share holds, as a list of numbers and a list of texts that move to the thread, the code of its
+// units' functions and what that code names, which is what FullUnits.key says a unit's IR is written from:
+//   - of every function of the module: its symbol, its parameter count and how it is called (Facts.shapes);
+//   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant and how a
+//     type is tested by it, a class's field count and what a new instance holds, an enum's variant arities, a closure's captures, a native function's name), and its
+//     functions' code, with what is known of its values (Facts).
+// The thread makes from it a module where everything else is missing, with the module's own indices, and writes each
+// unit with the same code as FullUnits.unitIr (functionUnitIr): the same text, byte for byte
+// (FROG_CHECK_NATIVE_MODULE=1 compares them).
+import Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ClassField, ClassDef, EnumDef, EnumVariantDef};
+import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, packedFacts, newInstance, firstVariant};
+import Ir.Kinds.{Facts};
+
+export class UnitShare {
+    var numbers: List<Int> = [];
+    var texts: List<String> = [];
+}
+
+/// The share of the function units `which` (FullUnits.holdsFunctions).
+export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
+    UnitShare share = UnitShare();
+    Module module = units.module;
+    List<Int> out = share.numbers;
+    List<String> texts = share.texts;
+    List<Int> ops = module.ops;
+    List<Int> operands = module.operands;
+    List<Int> operands2 = module.operands2;
+    Facts facts = units.facts;
+    out.add(if (facts.check) 1 else 0);
+    out.add(module.functions.length);
+    for (fi in 0..module.functions.length) {
+        out.add(module.functions[fi].parameters.length);
+        texts.add(units.symbols[fi]);
+        List<Int> shape = facts.shapes[fi];
+        // 0: never called; 1: called with any values; else one more than its facts' number, then those.
+        out.add(if (facts.reached[fi]) shape.length + 1 else 0);
+        for (fact in shape) {
+            out.add(fact);
+        }
+    }
+    out.add(module.constants.length);
+    out.add(module.classes.length);
+    out.add(module.enums.length);
+    out.add(module.nativeNames.length);
+    out.add(which.length);
+    // Where the next function's code goes in the share's module.
+    var at = 0;
+    for (i in which) {
+        texts.add(units.unitName(i));
+        UnitRefs table = units.tables[i];
+        texts.add(table.table);
+        out.add(table.values.length);
+        for (slot in 0..table.values.length) {
+            String kind = table.kinds[slot];
+            Int value = table.values[slot];
+            texts.add(kind);
+            out.add(value);
+            if (kind == "c") {
+                Constant c = module.constants[value];
+                out.add(c.kind);
+                out.add(c.intValue);
+                out.add(c.unit);
+                Int? test = facts.tests.get(value);
+                out.add(if (test == null) 0 else test as Int);
+                texts.add(c.text);
+            } else if (kind == "k") {
+                Bool known = value < module.classes.length;
+                out.add(if (known) module.classes[value].id else -1);
+                out.add(if (known) module.classes[value].fields.length else 0);
+                texts.add(newInstance(module, value));
+            } else if (kind == "e") {
+                List<EnumVariantDef> variants = [];
+                if (value < module.enums.length) {
+                    variants = module.enums[value].variants;
+                }
+                out.add(if (value < module.enums.length) firstVariant(module, value) else 0);
+                out.add(variants.length);
+                for (variant in variants) {
+                    out.add(variant.payloadTypes.length);
+                }
+            } else if (kind == "n") {
+                texts.add(if (value < module.nativeNames.length) module.nativeNames[value] else "");
+            } else if (kind == "f") {
+                List<Capture> captures = module.functions[value].captures;
+                out.add(captures.length);
+                for (capture in captures) {
+                    out.add(capture.source);
+                    out.add(capture.index);
+                }
+            }
+        }
+        List<Int> functions = units.members[i - 1];
+        out.add(functions.length);
+        for (fi in functions) {
+            Function f = module.functions[fi];
+            Int start = f.entryPoint;
+            Int end = units.ends[fi];
+            out.add(fi);
+            out.add(f.localCount);
+            out.add(f.capturedLocals.length);
+            for (slot in f.capturedLocals) {
+                out.add(slot);
+            }
+            out.add(end - start);
+            for (ip in start..end) {
+                Int op = ops[ip];
+                out.add(op);
+                // Jump, JumpIfFalse and EnterTry name an instruction: moved with the function.
+                out.add(if (op == 31 || op == 32 || op == 50) operands[ip] - start + at else operands[ip]);
+                out.add(operands2[ip]);
+                List<Int>? stack = facts.stacks.get(ip);
+                Int? target = facts.targets.get(ip);
+                Int more = (if (stack != null) 1 else 0) + (if (target != null) 2 else 0);
+                out.add(packedFacts(facts, ip) * 4 + more);
+                if (stack != null) {
+                    List<Int> known = stack as List<Int>;
+                    out.add(known.length);
+                    for (fact in known) {
+                        out.add(fact);
+                    }
+                }
+                if (target != null) {
+                    out.add(target as Int);
+                }
+            }
+            at += end - start;
+        }
+    }
+    return share;
+}
+
+/// A share as its thread reads it: the units left to write, one after the other.
+export class ShareReader {
+    var numbers: List<Int>;
+    var texts: List<String>;
+    var number: Int = 0;
+    var text: Int = 0;
+    var module: Module;
+    var facts: Facts;
+    var symbols: List<String> = [];
+    var ends: List<Int> = [];
+    var units: Int = 0;
+
+    init(numbers: List<Int>, texts: List<String>) {
+        this.numbers = numbers;
+        this.texts = texts;
+        Module module = Module();
+        this.module = module;
+        Facts facts = Facts();
+        this.facts = facts;
+        facts.check = this.next() == 1;
+        Map<Int, List<Parameter>> parameters = {};
+        Parameter parameter = Parameter("", null, false);
+        Int functions = this.next();
+        for (fi in 0..functions) {
+            Int count = this.next();
+            List<Parameter>? known = parameters.get(count);
+            if (known == null) {
+                List<Parameter> made = [];
+                for (p in 0..count) {
+                    made.add(parameter);
+                }
+                parameters[count] = made;
+                known = made;
+            }
+            String symbol = this.nextText();
+            this.symbols.add(symbol);
+            Int called = this.next();
+            List<Int> shape = [];
+            while (shape.length < called - 1) {
+                shape.add(this.next());
+            }
+            facts.reached.add(called > 0);
+            facts.shapes.add(shape);
+            this.ends.add(0);
+            module.functions.add(Function(symbol, 0, known as List<Parameter>, 0, null, 0, 0));
+        }
+        // Everything no unit of the share names stays this.
+        Constant nothing = Constant(0, 0, "");
+        for (c in 0..this.next()) {
+            module.constants.add(nothing);
+        }
+        for (k in 0..this.next()) {
+            module.classes.add(shareClass(-1, 0));
+        }
+        List<EnumVariantDef> none = [];
+        for (e in 0..this.next()) {
+            module.enums.add(EnumDef(e, "", none));
+        }
+        for (n in 0..this.next()) {
+            module.nativeNames.add("");
+        }
+        this.units = this.next();
+    }
+
+    fun next(): Int {
+        Int value = this.numbers[this.number];
+        this.number += 1;
+        return value;
+    }
+
+    fun nextText(): String {
+        String value = this.texts[this.text];
+        this.text += 1;
+        return value;
+    }
+
+    /// The IR of the share's next unit.
+    fun unitIr(): String {
+        Module module = this.module;
+        Facts facts = this.facts;
+        String name = this.nextText();
+        UnitRefs table = UnitRefs(this.nextText());
+        for (slot in 0..this.next()) {
+            String kind = this.nextText();
+            Int value = this.next();
+            table.add(kind, value);
+            if (kind == "c") {
+                Int tag = this.next();
+                Constant c = Constant(tag, this.next(), this.nextText());
+                c.unit = this.next();
+                module.constants[value] = c;
+                Int test = this.next();
+                if (test > 0) {
+                    facts.tests[value] = test;
+                }
+            } else if (kind == "k") {
+                Int id = this.next();
+                Int fields = this.next();
+                String made = this.nextText();
+                if (value < module.classes.length) {
+                    module.classes[value] = shareClass(id, fields);
+                    module.classes[value].made = made;
+                }
+            } else if (kind == "e") {
+                List<EnumVariantDef> variants = [];
+                Int first = this.next();
+                for (v in 0..this.next()) {
+                    List<String> payload = [];
+                    for (p in 0..this.next()) {
+                        payload.add("");
+                    }
+                    variants.add(EnumVariantDef("", payload, null));
+                }
+                if (value < module.enums.length) {
+                    module.enums[value].firstValue = first;
+                    module.enums[value].variants = variants;
+                }
+            } else if (kind == "n") {
+                String native = this.nextText();
+                if (value < module.nativeNames.length) {
+                    module.nativeNames[value] = native;
+                }
+            } else if (kind == "f") {
+                List<Capture> captures = [];
+                for (k in 0..this.next()) {
+                    Int source = this.next();
+                    captures.add(Capture(source, this.next()));
+                }
+                module.functions[value].captures = captures;
+            }
+        }
+        List<Int> functions = [];
+        for (k in 0..this.next()) {
+            Int fi = this.next();
+            Function f = module.functions[fi];
+            functions.add(fi);
+            f.localCount = this.next();
+            List<Int> captured = [];
+            for (slot in 0..this.next()) {
+                captured.add(this.next());
+            }
+            f.capturedLocals = captured;
+            f.entryPoint = module.ops.length;
+            for (ip in 0..this.next()) {
+                module.ops.add(this.next());
+                module.operands.add(this.next());
+                module.operands2.add(this.next());
+                Int known = this.next();
+                Int packed = known / 4;
+                facts.kinds.add(packed % 128);
+                facts.flags.add(packed / 128 % 4);
+                facts.places.add(packed / 512);
+                if (known % 2 == 1) {
+                    List<Int> stack = [];
+                    for (d in 0..this.next()) {
+                        stack.add(this.next());
+                    }
+                    facts.stacks[module.ops.length - 1] = stack;
+                }
+                if (known % 4 >= 2) {
+                    facts.targets[module.ops.length - 1] = this.next();
+                }
+            }
+            this.ends[fi] = module.ops.length;
+        }
+        return functionUnitIr(module, name, table, functions, this.symbols, this.ends, this.facts);
+    }
+}
+
+/// A class of `fields` fields, of which the emitter reads the count only.
+fun shareClass(id: Int, fields: Int): ClassDef {
+    List<ClassField> made = [];
+    if (fields > 0) {
+        ClassField field = ClassField("", null, null, false, true, false, 0, Constant(0, 0, ""));
+        for (k in 0..fields) {
+            made.add(field);
+        }
+    }
+    return ClassDef(id, "", false, false, false, false, -1, [], [], [], made, [], [], null, [], []);
+}

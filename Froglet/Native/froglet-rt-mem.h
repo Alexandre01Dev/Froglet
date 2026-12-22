@@ -169,6 +169,11 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
  * exported call, a program at its end and whenever Memory.collect() runs. */
 FROGLET_RT_API void froglet_world_safe_point(void);
 
+/* A program's last call before its process ends: the world its thread opened is left as it is. */
+FROGLET_RT_API void froglet_process_ends(void);
+/* The collector's threshold of a world to which neither its host nor FROGLET_GC_THRESHOLD gives one; 0: adaptive. */
+extern int64_t froglet_default_gc_threshold;
+
 /* ---- allocating ----------------------------------------------------------------------------------------- */
 
 /* NULL when the world's quota, an injected fault or the system refuses; the caller reports FROGLET_OUT_OF_MEMORY. */
