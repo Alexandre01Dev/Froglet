@@ -12,22 +12,23 @@ export class FletCapabilities {
     static var process: String = "process";
     static var env: String = "env";
     static var ffi: String = "ffi";
+    static var system: String = "system";
 
     /// FletDeviceCapabilities.All's names, in the order of the spec's table.
     static fun deviceNames(): List<String> {
-        return ["camera", "microphone", "location", "location-background", "photos", "photos-add", "notifications", "push", "bluetooth", "contacts", "background-audio", "background-tasks", "local-network", "process"];
+        return ["camera", "microphone", "location", "location-background", "photos", "photos-add", "notifications", "push", "bluetooth", "contacts", "background-audio", "background-tasks", "local-network", "process", "system"];
     }
 
     /// FletDeviceCapabilities.All's summaries, in the same order.
     static fun deviceSummaries(): List<String> {
-        return ["the cameras", "audio input", "the device's position while the app is in use", "the position while the app is in the background", "the user's photo library, to read", "the photo library, to add pictures only", "notifications the app posts", "notifications a server sends", "Bluetooth devices", "the user's contacts, to read", "playing audio in the background", "work the system schedules in the background", "devices on the local network, discovery included", "the system's programs, started by std.process"];
+        return ["the cameras", "audio input", "the device's position while the app is in use", "the position while the app is in the background", "the user's photo library, to read", "the photo library, to add pictures only", "notifications the app posts", "notifications a server sends", "Bluetooth devices", "the user's contacts, to read", "playing audio in the background", "work the system schedules in the background", "devices on the local network, discovery included", "the system's programs, started by std.process", "the machine's processes and their memory, read by std.system"];
     }
 
-    /// Every capability, in documented order: the five above, then the device capabilities that are not among them.
+    /// Every capability, in documented order: the six above, then the device capabilities that are not among them.
     static fun all(): List<String> {
-        List<String> result = [FletCapabilities.net, FletCapabilities.fs, FletCapabilities.process, FletCapabilities.env, FletCapabilities.ffi];
+        List<String> result = [FletCapabilities.net, FletCapabilities.fs, FletCapabilities.process, FletCapabilities.env, FletCapabilities.ffi, FletCapabilities.system];
         for (name in FletCapabilities.deviceNames()) {
-            if (name != FletCapabilities.net && name != FletCapabilities.fs && name != FletCapabilities.process && name != FletCapabilities.env && name != FletCapabilities.ffi) {
+            if (name != FletCapabilities.net && name != FletCapabilities.fs && name != FletCapabilities.process && name != FletCapabilities.env && name != FletCapabilities.ffi && name != FletCapabilities.system) {
                 result.add(name);
             }
         }
@@ -54,6 +55,9 @@ export class FletCapabilities {
         }
         if (capability == FletCapabilities.ffi) {
             return "native code through extern, which can do anything the program can";
+        }
+        if (capability == FletCapabilities.system) {
+            return "reading the processes running on the machine and what memory each holds";
         }
         // FletDeviceCapabilities.Find(capability)?.Summary ?? capability
         Int index = FletCapabilities.deviceNames().indexOf(capability);

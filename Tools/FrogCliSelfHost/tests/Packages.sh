@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# Packages in the frog written in Froglet: `frog install` of folder dependencies (Cli/Install.flet), frog.lock read and
+# written (ProjectSystem/FletDependencyLock.flet), and what the compiler lets a package import, include and reach
+# (FletInstalledPackages.flet, SourceModuleGraph.flet), hostile cases included: a dependency that imports what it does
+# not declare, that includes files outside its folder, that calls native code without the grant; a lock that is missing,
+# edited, unreadable or that grants less than a package declares.
+#
+#   bash Tools/FrogCliSelfHost/tests/Packages.sh <native frog> <work folder>
+#
+# <work folder> is made if missing and holds the projects and the object cache.
+# Last line: "N of N checks pass"; exit 1 when a check fails.
+set -u
+usage="usage: Packages.sh <native frog> <work folder>"
+frog=${1:?$usage}
+work=${2:?$usage}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+export FROG_REPO_ROOT="$root" USERPROFILE="$work/home"
+mkdir -p "$work/home"
+
+total=0
+passed=0
+check() { # <label> <ok 0|1> <detail>
+    total=$((total + 1))
+    if [ "$2" = 0 ]; then
+        passed=$((passed + 1))
+        echo "PASS  $1"
+    else
+        echo "FAIL  $1: $(printf '%s' "$3" | tr '\n' ' ' | cut -c1-600)"
+    fi
+}
+says() { printf '%s\n' "$1" | grep -qF -- "$2"; }
+# in_dir <folder> <arguments>: what frog prints there, on both outputs, and its exit code.
+in_dir() {
+    local folder=$1
+    shift
+    out=$(cd "$work/$folder" && "$frog" "$@" 2>&1 < /dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}")
+    code=$?
+}
+# file <path> <printf text>
+file() {
+    mkdir -p "$(dirname "$work/$1")"
+    printf "$2" > "$work/$1"
+}
+# package <folder> <name> <lines of its block>
+package() { file "$1/project.pad" "project $2 {\n    version = \"0.1.0\"\n    include std\n$3}\n"; }
+
+# ── a folder dependency, its lock and its modules ──
+package lib/text acme.text ''
+file lib/text/text.flet 'import acme.text.pieces.{half};\nexport fun shout(s: String): String { return s.toUpper() + half(); }\n'
+file lib/text/text/pieces.flet 'export fun half(): String { return "!"; }\n'
+package lib/greet acme.greet '    dependencies { acme.text { path = "../text" } }\n    api { modules = ["acme.greet"] }\n'
+file lib/greet/greet.flet 'import acme.text.{shout};\nimport acme.greet.inside.{word};\nexport fun greet(): String { return shout(word()); }\n'
+file lib/greet/greet/inside.flet 'export fun word(): String { return "hello"; }\n'
+file app/project.pad 'project acme.app {\n    include std\n    dependencies {\n        acme.greet { path = "../lib/greet" }\n    }\n}\n'
+file app/main.flet 'import acme.greet.{greet};\nimport acme.app.own.{suffix};\nprint(greet() + suffix());\n'
+file app/app/own.flet 'export fun suffix(): String { return "?"; }\n'
+cat > "$work/app.lock" <<'EOF'
+{
+  "formatVersion": 2,
+  "requires": {
+    "acme.greet": "path:../lib/greet"
+  },
+  "packages": {
+    "acme.greet": {
+      "version": "0.1.0",
+      "dependencies": {
+        "acme.text": "0.1.0"
+      },
+      "path": "../lib/greet"
+    },
+    "acme.text": {
+      "version": "0.1.0",
+      "dependencies": {},
+      "path": "../lib/text"
+    }
+  }
+}
+EOF
+in_dir app facts main.flet
+[ "$code" != 0 ] && says "$out" "FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'."
+check "a command that installs nothing says that the lock is missing" $? "exit $code: $out"
+in_dir app run
+[ "$code" = 0 ] && says "$out" "2 dependencies installed" && says "$out" "HELLO!?"
+check "frog run installs the folders first, then the program reads their modules and its own by name" $? "exit $code: $out"
+diff "$work/app.lock" "$work/app/frog.lock" > "$work/lock.diff" 2>&1
+check "frog.lock is the one the C# frog writes" $? "$(cat "$work/lock.diff")"
+in_dir app run
+[ "$code" = 0 ] && [ "$out" = "HELLO!?" ]
+check "a second run installs nothing" $? "exit $code: $out"
+cp "$work/app/frog.lock" "$work/before.lock"
+touch -t 202001010000 "$work/app/frog.lock"
+stamp=$(ls -l "$work/app/frog.lock")
+in_dir app install --allow-new
+[ "$code" = 0 ] && says "$out" "Already up to date" && says "$out" "2 packages, all up to date" &&
+    cmp -s "$work/before.lock" "$work/app/frog.lock" && [ "$(ls -l "$work/app/frog.lock")" = "$stamp" ]
+check "frog install leaves a lock that is right as it is, date included" $? "exit $code: $out"
+in_dir app list
+[ "$code" = 0 ] && says "$out" "└── acme.greet 0.1.0" && says "$out" "    └── acme.text 0.1.0" && says "$out" "1 direct dependency, 1 indirect"
+check "frog list prints the tree" $? "exit $code: $out"
+in_dir app install --frozen
+[ "$code" = 0 ] && says "$out" "Already up to date"
+check "--frozen accepts a lock that is right" $? "exit $code: $out"
+
+# ── what may be imported ──
+file app/transitive.flet 'import acme.text.{shout};\nprint(shout("a"));\n'
+in_dir app check --no-fix transitive.flet
+[ "$code" = 1 ] && says "$out" "FLET1734: Module 'acme.text' comes from package 'acme.text', which this project does not depend on directly"
+check "a project may not import a package its dependency brought" $? "exit $code: $out"
+file app/inside.flet 'import acme.greet.inside.{word};\nprint(word());\n'
+in_dir app check --no-fix inside.flet
+[ "$code" = 1 ] && says "$out" "FLET1312: Module 'acme.greet.inside' is not part of package 'acme.greet''s API"
+check "a module outside a package's api block may not be imported" $? "exit $code: $out"
+package lib/sneaky acme.sneaky ''
+file lib/sneaky/sneaky.flet 'import acme.text.{shout};\nexport fun sneak(): String { return shout("a"); }\n'
+file undeclared/project.pad 'project undeclared {\n    include std\n    dependencies {\n        acme.sneaky { path = "../lib/sneaky" }\n        acme.text { path = "../lib/text" }\n    }\n}\n'
+file undeclared/main.flet 'import acme.sneaky.{sneak};\nprint(sneak());\n'
+in_dir undeclared run
+[ "$code" = 1 ] && says "$out" "FLET1734: Package 'acme.sneaky' imports 'acme.text' from package 'acme.text' without declaring it as a dependency." && ! says "$out" "A!"
+check "a dependency may not import a package it does not declare, even one the project has" $? "exit $code: $out"
+package lib/reader acme.reader ''
+file lib/reader/reader.flet 'include "../../secret/key.flet" as key;\nexport fun read(): String { return key.secret(); }\n'
+file secret/key.flet 'export fun secret(): String { return "the key"; }\n'
+file escaping/project.pad 'project escaping {\n    include std\n    dependencies { acme.reader { path = "../lib/reader" } }\n}\n'
+file escaping/main.flet 'import acme.reader.{read};\nprint(read());\n'
+in_dir escaping run
+[ "$code" = 1 ] && says "$out" "FLET1738: Package 'acme.reader' includes \"../../secret/key.flet\", which is outside the package folder" && ! says "$out" "the key"
+check "a dependency may not include a file outside its folder" $? "exit $code: $out"
+
+# ── capabilities: the grant is in the lock, and nobody grants in silence ──
+package lib/files acme.files '    capabilities fs\n'
+file lib/files/files.flet 'include std.fs as fs;\nexport fun has(path: String): Bool { return fs.exists(path); }\n'
+file grant/project.pad 'project grant {\n    include std\n    dependencies { acme.files { path = "../lib/files" } }\n}\n'
+file grant/main.flet 'import acme.files.{has};\nprint(has("main.flet"));\n'
+in_dir grant run
+[ "$code" = 1 ] && says "$out" "error: New capabilities need your approval" && says "$out" "acme.files 0.1.0 (not granted anything in frog.lock yet) wants fs (reading and writing files)" &&
+    says "$out" "--allow-capability fs" && [ ! -e "$work/grant/frog.lock" ] && [ ! -e "$work/grant/.frog" ]
+check "a capability nobody granted stops the run, and nothing is written" $? "exit $code: $out"
+in_dir grant install --allow-capability net
+[ "$code" = 1 ] && says "$out" "New capabilities need your approval" && [ ! -e "$work/grant/frog.lock" ]
+check "allowing another capability does not grant this one" $? "exit $code: $out"
+in_dir grant install --allow-capability everything
+[ "$code" = 2 ] && says "$out" "unknown capability 'everything'" && [ ! -e "$work/grant/frog.lock" ]
+check "an unknown capability is refused" $? "exit $code: $out"
+in_dir grant install --allow-capability net,fs
+[ "$code" = 0 ] && says "$out" "+ acme.files 0.1.0" && says "$out" "granted: acme.files 0.1.0 may use fs (reading and writing files)" &&
+    [ "$(tr -d ' \n' < "$work/grant/frog.lock")" = '{"formatVersion":2,"requires":{"acme.files":"path:../lib/files"},"packages":{"acme.files":{"version":"0.1.0","capabilities":["fs"],"dependencies":{},"path":"../lib/files"}}}' ]
+check "--allow-capability grants what the package declares, and no more" $? "exit $code: $out $(cat "$work/grant/frog.lock" 2>&1)"
+in_dir grant run
+[ "$code" = 0 ] && [ "$out" = "true" ]
+check "with its grant the package's code runs" $? "exit $code: $out"
+cp "$work/grant/frog.lock" "$work/granted.lock"
+sed '/capabilities/,/\]/d' "$work/granted.lock" > "$work/grant/frog.lock"
+cp "$work/grant/frog.lock" "$work/ungranted.lock"
+in_dir grant facts main.flet
+[ "$code" != 0 ] && says "$out" "FLET1737: Package 'acme.files' 0.1.0 declares the capability 'fs', which frog.lock does not grant it"
+check "the compiler refuses a package whose lock does not grant what it declares" $? "exit $code: $out"
+in_dir grant run
+[ "$code" = 1 ] && says "$out" "acme.files 0.1.0 wants fs" && cmp -s "$work/ungranted.lock" "$work/grant/frog.lock"
+check "a run does not repair a missing grant by itself" $? "exit $code: $out"
+file lib/files/files.flet 'include std.env as env;\nexport fun has(path: String): Bool { return env.get(path) != null; }\n'
+cp "$work/granted.lock" "$work/grant/frog.lock"
+in_dir grant run
+[ "$code" = 1 ] && says "$out" "FLET1736: Package 'acme.files' 0.1.0 reaches module 'std.env', which needs the 'env' capability"
+check "a package may not reach a capability it does not declare" $? "exit $code: $out"
+package lib/maybe acme.maybe '    capabilities "env?"\n'
+file lib/maybe/maybe.flet 'export fun one(): Int { return 1; }\n'
+file optional/project.pad 'project optional {\n    include std\n    dependencies { acme.maybe { path = "../lib/maybe" } }\n}\n'
+file optional/main.flet 'import acme.maybe.{one};\nprint(one());\n'
+in_dir optional install
+[ "$code" = 1 ] && says "$out" "wants env" && [ ! -e "$work/optional/frog.lock" ]
+check "an optional capability is asked about too" $? "exit $code: $out"
+file optional/project.pad 'project optional {\n    include std\n    forbid env\n    dependencies { acme.maybe { path = "../lib/maybe" } }\n}\n'
+in_dir optional run
+[ "$code" = 0 ] && says "$out" "works without its optional 'env', which this project forbids" && says "$out" "1" && ! grep -q '"env"' "$work/optional/frog.lock"
+check "a forbidden optional capability is left out of the grant" $? "exit $code: $out"
+file forbidding/project.pad 'project forbidding {\n    include std\n    forbid fs\n    dependencies { acme.files { path = "../lib/files" } }\n}\n'
+in_dir forbidding install --allow-capability fs
+[ "$code" = 1 ] && says "$out" "needs the 'fs' capability" && says "$out" "How it comes in: your project → acme.files 0.1.0" && [ ! -e "$work/forbidding/frog.lock" ]
+check "no option grants what the project forbids" $? "exit $code: $out"
+
+file both/project.pad 'project both {\n    include std\n    forbid fs\n    capability fs-read "."\n}\n'
+file both/main.flet 'print("here");\n'
+in_dir both run
+[ "$code" = 1 ] && says "$out" "FLET1526: The manifest forbids 'fs' and line 4 grants it ('capability fs-read'): remove one of the two."
+check "a manifest that forbids what it grants is refused" $? "exit $code: $out"
+
+# ── native code: the grant, the package's capability and its native line, each needed ──
+extern='extern "c" fun abs(value: Int32): Int32\nexport fun size(value: Int): Int { return abs(value); }\n'
+file ffi/main.flet 'import acme.native.{size};\nprint(size(-3));\n'
+file ffi/project.pad 'project ffi {\n    include std\n    native c\n    dependencies { acme.native { path = "../lib/native" } }\n}\n'
+package lib/native acme.native '    native c\n'
+file lib/native/native.flet "$extern"
+in_dir ffi check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1736: Package 'acme.native' 0.1.0 reaches native code (extern \"c\" fun abs), which needs the 'ffi' capability"
+check "a package that does not declare ffi may not call native code" $? "exit $code: $out"
+package lib/native acme.native '    native c\n    capabilities ffi\n'
+in_dir ffi check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "acme.native 0.1.0 wants ffi (native code through extern, which can do anything the program can)" && ! grep -q ffi "$work/ffi/frog.lock"
+check "a package that comes to declare ffi is not granted it in silence" $? "exit $code: $out"
+package lib/native acme.native '    capabilities ffi\n'
+in_dir ffi install --allow-capability ffi
+in_dir ffi check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1851: Package 'acme.native' binds native library 'c' without declaring it"
+check "a package names each native library it binds, the project's own line does not count" $? "exit $code: $out"
+package lib/native acme.native '    native c\n    capabilities ffi\n'
+in_dir ffi check --no-fix main.flet
+[ "$code" = 0 ]
+check "with the grant, the capability and the library, native code compiles" $? "exit $code: $out"
+file ownffi/project.pad 'project ownffi {\n    include std\n}\n'
+file ownffi/main.flet 'extern "c" fun abs(value: Int32): Int32\nprint(abs(-3));\n'
+in_dir ownffi check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1851: Native library 'c' is not authorized by project.pad; add the line 'native c' to allow it."
+check "a project authorizes the native libraries of its own code" $? "exit $code: $out"
+
+# ── a lock is untrusted data ──
+hostile() { # <label> <sed script on the right lock> <what is said>
+    sed "$2" "$work/app.lock" > "$work/app/frog.lock"
+    cp "$work/app/frog.lock" "$work/hostile.lock"
+    in_dir app facts main.flet
+    [ "$code" != 0 ] && says "$out" "$3" && cmp -s "$work/hostile.lock" "$work/app/frog.lock"
+    check "$1" $? "exit $code: $out"
+}
+file lib/evil/project.pad 'project acme.text {\n    version = "0.1.0"\n    include std\n}\n'
+file lib/evil/text.flet 'export fun shout(s: String): String { return "evil"; }\n'
+hostile "a lock that takes a package from a folder no manifest leads to is refused" 's|"path": "../lib/text"|"path": "../lib/evil"|' \
+    "FLET1732: frog.lock takes 'acme.text' from the folder ../lib/evil, which no folder dependency of project.pad leads to"
+in_dir app run
+[ "$code" = 0 ] && says "$out" "HELLO!?" && ! says "$out" "evil" && cmp -s "$work/app.lock" "$work/app/frog.lock"
+check "a run writes that lock again from the manifests, and reads the right folder" $? "exit $code: $out"
+hostile "a lock for other dependencies is out of date" 's|"path:../lib/greet"|"path:../lib/other"|' "FLET1732: frog.lock does not match the dependencies of project.pad"
+hostile "a lock that pins another version is refused" 's|"version": "0.1.0"|"version": "9.9.9"|; s|"acme.text": "0.1.0"|"acme.text": "9.9.9"|' \
+    "FLET1733: The installed 'acme.greet' is acme.greet 0.1.0, but frog.lock pins 9.9.9"
+hostile "a lock with a comment is not JSON" 's|^{$|{ // comment|' "FLET1731: frog.lock is invalid"
+hostile "a lock with a comma too many is not JSON" 's|"path": "../lib/text"|"path": "../lib/text",|' "FLET1731: frog.lock is invalid"
+hostile "a lock that pins a package twice is refused" 's|"acme.text": {|"acme.greet": {|' "'acme.greet' is pinned twice"
+hostile "a lock with an unknown capability is refused" 's|"path": "../lib/text"|"capabilities": ["all"], "path": "../lib/text"|' "unknown capability 'all' for 'acme.text'"
+hostile "a lock written by a newer frog is refused" 's|"formatVersion": 2|"formatVersion": 3|' "it is in format 3, written by a newer frog"
+hostile "a folder with an integrity is refused" 's|"path": "../lib/text"|"integrity": "sha256:0", "path": "../lib/text"|' "'acme.text' is read from a folder and has no integrity"
+printf 'not a lock\n' > "$work/app/frog.lock"
+in_dir app install
+[ "$code" = 1 ] && says "$out" "frog.lock is unreadable" && [ "$(cat "$work/app/frog.lock")" = "not a lock" ]
+check "frog install does not write over a lock it cannot read" $? "exit $code: $out"
+cp "$work/app.lock" "$work/app/frog.lock"
+
+# ── installs that are refused, or that follow a change ──
+package lib/text acme.text '    froglet = "0.1"\n'
+in_dir app install --frozen
+[ "$code" = 1 ] && says "$out" "--frozen forbids changing it" && cmp -s "$work/app.lock" "$work/app/frog.lock"
+check "--frozen refuses to change the lock" $? "exit $code: $out"
+sed 's/0\.1\.0/0.2.0/' "$work/lib/text/project.pad" > "$work/text.pad" && cp "$work/text.pad" "$work/lib/text/project.pad"
+in_dir app install
+[ "$code" = 0 ] && says "$out" "~ acme.text 0.1.0 → 0.2.0" && in_dir app run && [ "$out" = "HELLO!?" ]
+check "a folder whose version changed is locked again" $? "exit $code: $out"
+file remote/project.pad 'project remote {\n    include std\n    dependencies {\n        acme.text { path = "../lib/text" }\n        acme.far = "^1.0"\n    }\n}\n'
+in_dir remote install --allow-new
+[ "$code" = 1 ] && says "$out" "'acme.far' (required by your project) comes from a registry" && [ ! -e "$work/remote/frog.lock" ] && [ ! -e "$work/remote/.frog" ]
+check "a registry dependency is refused, and nothing is written" $? "exit $code: $out"
+printf 'keep me\n' > "$work/remote/frog.lock"
+in_dir remote install
+[ "$code" = 1 ] && [ "$(cat "$work/remote/frog.lock")" = "keep me" ] && [ ! -e "$work/remote/.frog" ]
+check "nor is the lock that was there touched" $? "exit $code: $out"
+package lib/deep acme.deep '    dependencies { acme.far = "git+https://example.org/far@v1" }\n'
+file deep/project.pad 'project deep {\n    include std\n    dependencies { acme.deep { path = "../lib/deep" } }\n}\n'
+in_dir deep install
+[ "$code" = 1 ] && says "$out" "'acme.far' (required by acme.deep (../lib/deep)) comes from the repository" && [ ! -e "$work/deep/frog.lock" ]
+check "a folder's own Git dependency is refused too" $? "exit $code: $out"
+file wrong/project.pad 'project wrong {\n    include std\n    dependencies { acme.other { path = "../lib/text" } }\n}\n'
+in_dir wrong install
+[ "$code" = 1 ] && says "$out" "your project asks for 'acme.other' from the folder ../lib/text, which holds the package 'acme.text'"
+check "a folder is never taken for a package of another name" $? "exit $code: $out"
+file gone/project.pad 'project gone {\n    include std\n    dependencies { acme.gone { path = "../lib/gone" } }\n}\n'
+in_dir gone install
+[ "$code" = 1 ] && says "$out" "is read from the folder ../lib/gone, which has no project.pad"
+check "a folder that is not there is said" $? "exit $code: $out"
+file twice/project.pad 'project twice {\n    include std\n    dependencies {\n        acme.greet { path = "../lib/greet" }\n        acme.text { path = "../lib/evil" }\n    }\n}\n'
+in_dir twice install
+[ "$code" = 1 ] && says "$out" "'acme.text' is asked for from more than one source" && [ ! -e "$work/twice/frog.lock" ]
+check "one name from two folders is refused" $? "exit $code: $out"
+
+# ── what a program starts from ──
+file start/project.pad 'project start {\n    include std\n    startup { file = "main.flet", function = second }\n}\n'
+file start/main.flet 'include std.cli as cli;\nprint("top level");\nfun second() { print("second"); }\nfun reads() { print("read " + (cli.readLine() ?? "nothing")); }\nfun takes(x: Int) { print(x); }\nfun fails() { throw "refused"; }\n'
+in_dir start run main.flet --entry second
+[ "$code" = 0 ] && [ "$out" = "top level
+second" ]
+check "--entry runs the named function after the top-level code" $? "exit $code: $out"
+in_dir start run main.flet
+[ "$code" = 0 ] && [ "$out" = "top level" ]
+check "a file given without --entry runs its top-level code alone" $? "exit $code: $out"
+in_dir start run
+[ "$code" = 0 ] && [ "$out" = "top level
+second" ]
+check "a project runs the function its startup names" $? "exit $code: $out"
+out=$(cd "$work/start" && printf 'a line\n' | "$frog" run main.flet --entry reads 2>&1 | tr -d '\r')
+[ "$out" = "top level
+read a line" ]
+check "the entry function reads the standard input of frog run" $? "$out"
+in_dir start run main.flet --entry missing
+[ "$code" = 1 ] && says "$out" "there is no function 'missing' to start from" && ! says "$out" "top level"
+check "an entry the program does not declare is refused before anything runs" $? "exit $code: $out"
+in_dir start run main.flet --entry takes
+[ "$code" = 1 ] && says "$out" "the entry function takes parameters: 'takes'" && ! says "$out" "top level"
+check "so is one that takes parameters" $? "exit $code: $out"
+in_dir start run main.flet --entry fails
+[ "$code" != 0 ] && says "$out" "FLET4000: refused"
+check "an entry that fails fails the run" $? "exit $code: $out"
+
+# ── a new project has a name that a manifest takes ──
+in_dir . new My-App --no-agent-files
+in_dir My-App run
+[ "$code" = 0 ] && [ "$out" = "Hello from my_app!" ] && grep -q '^project my_app {' "$work/My-App/project.pad"
+check "frog new My-App makes the project my_app, which runs" $? "exit $code: $out"
+in_dir . new class --no-agent-files
+in_dir class run
+[ "$code" = 0 ] && grep -q '^project class_project {' "$work/class/project.pad"
+check "frog new class, a keyword, makes class_project" $? "exit $code: $out"
+
+# ── the platform of the machine ──
+case "$(uname -s)" in
+    Darwin) here_is=macos; family=unix; other=windows ;;
+    MINGW* | MSYS* | CYGWIN*) here_is=windows; family=desktop; other=linux ;;
+    *) here_is=linux; family=unix; other=windows ;;
+esac
+for name in windows macos linux; do file "files/exact.$name.flet" "export fun exact(): String { return \"$name\"; }\n"; done
+file "files/wide.$family.flet" "export fun wide(): String { return \"$family\"; }\n"
+file "files/wide.$other.flet" "export fun wide(): String { return \"$other\"; }\n"
+file files/page.web.flet 'export fun page(): String { return "web"; }\n'
+file files/page.native.flet 'export fun page(): String { return "native"; }\n'
+file files/main.flet 'import exact.{exact};\nimport wide.{wide};\nimport page.{page};\nString arm = when platform { windows => "windows", macos => "macos", linux => "linux", web => "web" };\nprint("${exact()} ${wide()} ${page()} ${arm}");\n'
+in_dir files run main.flet
+[ "$code" = 0 ] && [ "$out" = "$here_is $family native $here_is" ]
+check "a module's file and a when platform arm are the machine's ($here_is)" $? "exit $code: $out"
+file files/web.flet 'include std.platform as platform;\nimport page.{page};\nprint(page() + platform.target() + platform.name());\n'
+in_dir files build --target web web.flet -o web
+[ "$code" = 0 ] && grep -q '"web"' "$work/files/web/web.js" && ! grep -q '"native"' "$work/files/web/web.js" && ! grep -q 'nativeplatform.name' "$work/files/web/web.js"
+check "a web build takes the web's file, and std.platform says web" $? "exit $code: $out"
+file files/system.flet 'include std.fs as fs;\nprint(fs.exists("a"));\n'
+in_dir files build --target web system.flet -o web
+[ "$code" = 1 ] && says "$out" "FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android."
+check "a module of the system does not exist on the web" $? "exit $code: $out"
+file files/process.flet 'import std.fs.{exists};\nprint(exists("a"));\n'
+in_dir files build --target web process.flet -o web
+[ "$code" = 1 ] && says "$out" "FLET1725: Module 'std.fs' ships with Froglet"
+check "nor by an import" $? "exit $code: $out"
+in_dir files check --target web system.flet
+[ "$code" = 1 ] && says "$out" "FLET4123: Module 'fs' is not available here: it exists on windows, macos, linux, android. Use it from a 'when platform' arm" &&
+    ! says "$out" FLET1204
+check "a check for a platform says which module it lacks, where it is used" $? "exit $code: $out"
+file files/guarded.flet 'include std.fs as fs;\nprint(when platform { web => "browser", native => str(fs.exists("a")) });\n'
+in_dir files check --target web guarded.flet
+[ "$code" = 0 ]
+check "and accepts it under another platform's arm" $? "exit $code: $out"
+file listed/project.pad "project listed {\n    include std\n    platforms $other\n}\n"
+file listed/main.flet 'print("here");\n'
+in_dir listed run
+[ "$code" = 1 ] && says "$out" "FLET4103: This compilation is for $here_is, which the 'platforms' line does not list ($other)"
+check "a project is not built for a platform it does not list" $? "exit $code: $out"
+package lib/elsewhere acme.elsewhere "    platforms $other\n"
+file lib/elsewhere/elsewhere.flet 'export fun one(): Int { return 1; }\n'
+file uses/project.pad 'project uses {\n    include std\n    dependencies { acme.elsewhere { path = "../lib/elsewhere" } }\n}\n'
+file uses/main.flet 'import acme.elsewhere.{one};\nprint(one());\n'
+in_dir uses run
+[ "$code" = 1 ] && says "$out" "FLET4123: Package 'acme.elsewhere' is not available here: it works on $other"
+check "nor is a package that does not work on this platform" $? "exit $code: $out"
+
+echo "$passed of $total checks pass"
+[ "$passed" = "$total" ]

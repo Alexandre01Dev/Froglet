@@ -1,0 +1,54 @@
+// A Deque is read by position and walked in order, wherever its first element lies in its cell.
+class Waiter {
+    var id: Int;
+    init(id: Int) { this.id = id; }
+}
+class Queue {
+    private var waiters: Deque<Waiter>;
+    init() { this.waiters = Deque<Waiter>(); }
+    fun add(id: Int) { this.waiters.pushBack(Waiter(id)); }
+    fun first(): Int {
+        Waiter one = this.waiters[0];
+        return one.id;
+    }
+    fun sum(): Int {
+        var sum = 0;
+        for (one in this.waiters) { sum += one.id; }
+        return sum;
+    }
+}
+Queue queue = Queue();
+queue.add(4);
+queue.add(5);
+print(queue.first(), queue.sum());
+
+Deque<Int> numbers = Deque<Int>();
+for (i in 1..6) { numbers.pushBack(i); }
+numbers.popFront();
+numbers.popFront();
+for (i in 6..12) { numbers.pushBack(i); }
+numbers.pushFront(0);
+print(numbers[0], numbers[1], numbers[9], numbers.length, numbers);
+var shown = "";
+for (n in numbers) { shown = shown + "${n} "; }
+print(shown.trim());
+fun at(index: Int): String {
+    try { return "${numbers[index]}"; } catch (error: Error) { return "${error.code} ${error.message}"; }
+}
+print(at(-1));
+print(at(10));
+print(at(-11));
+Deque<String> none = Deque<String>();
+for (text in none) { print("never", text); }
+try {
+    for (n in numbers) { if (n == 3) { numbers.pushBack(99); } }
+} catch (error: Error) { print(error.code, error.message); }
+numbers[1] = 30;
+print(numbers[1], numbers.length);
+try {
+    for (n in numbers) { numbers[0] = n; }
+    print("walked");
+} catch (error: Error) { print(error.code); }
+numbers[-1] = 12;
+print(numbers);
+try { numbers[40] = 1; } catch (error: Error) { print(error.code, error.message); }

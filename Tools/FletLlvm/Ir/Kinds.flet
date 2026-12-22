@@ -288,11 +288,11 @@ export class Kinds {
         this.bindUpvalues();
     }
 
-    /// Follows the program from its top-level code and its entry function (-1: none).
-    fun follow(entry: Int) {
+    /// Follows the program from its top-level code and its entry functions.
+    fun follow(entries: List<Int>) {
         Int top = this.module.functions.length;
         this.enqueue(top);
-        if (entry >= 0) {
+        for (entry in entries) {
             this.reach(entry);
             this.open[entry] = true;
         }
@@ -3035,11 +3035,11 @@ export class Facts {
     var collectorThreshold: Int = 0;
 }
 
-/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
-/// top-level code only).
-export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
+/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then one
+/// of the functions `entries`.
+export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
     Kinds kinds = Kinds(module, ends);
-    kinds.follow(entry);
+    kinds.follow(entries);
     Facts facts = Facts();
     facts.kinds = kinds.kinds;
     facts.flags = kinds.flags;

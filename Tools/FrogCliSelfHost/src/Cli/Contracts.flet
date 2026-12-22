@@ -437,16 +437,17 @@ export fun contractDriver(tree: SyntaxTree, targets: List<ContractTarget>, runs:
 }
 
 /// What a program printed, on each output, and how it ended; `error` when it could not be run.
-class CapturedRun {
+export class CapturedRun {
     var output: String = "";
     var errors: String = "";
     var status: Int = 0;
     var error: String? = null;
 }
 
-/// Runs `program` with `arguments` (and `NAME=value` in `environment`), its outputs written to files of `workDir`
-/// and read back: std.process gives only the exit status of a run, or the output of one that succeeded.
-fun runCaptured(program: String, arguments: List<String>, environment: List<String>, workDir: String): CapturedRun {
+/// Runs `program` with `arguments` (and `NAME=value` in `environment`), in `folder` when one is given, its outputs written
+/// to files of `workDir` and read back: std.process gives only the exit status of a run, or the output of one that
+/// succeeded.
+export fun runCaptured(program: String, arguments: List<String>, environment: List<String>, workDir: String, folder: String = ""): CapturedRun {
     CapturedRun run = CapturedRun();
     createFolder(workDir);
     String outPath = combine(workDir, "stdout.txt");
@@ -455,7 +456,7 @@ fun runCaptured(program: String, arguments: List<String>, environment: List<Stri
     writeAllText(errPath, "");
     try {
         if (isWindowsHost()) {
-            var line = "";
+            var line = if (folder.length == 0) "" else "cd /d \"${folder}\" && ";
             for (setting in environment) {
                 line = line + "set \"${setting}\" && ";
             }
@@ -467,7 +468,8 @@ fun runCaptured(program: String, arguments: List<String>, environment: List<Stri
             run.status = process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]);
         } else {
             // The paths and arguments reach sh as its own arguments, never inside the script's text.
-            List<String> all = ["-c", "out=\$1; err=\$2; shift 2; exec \"\$@\" > \"\$out\" 2> \"\$err\" < /dev/null", "sh", outPath, errPath, "env"];
+            List<String> all = ["-c", "out=\$1; err=\$2; [ -z \"\$3\" ] || cd \"\$3\" || exit 126; shift 3; exec \"\$@\" > \"\$out\" 2> \"\$err\" < /dev/null",
+                "sh", outPath, errPath, folder, "env"];
             for (setting in environment) {
                 all.add(setting);
             }

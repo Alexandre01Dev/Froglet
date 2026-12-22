@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# `frog test` of the frog written in Froglet (Cli/TestRunner.flet): which functions are tests, that each runs, alone,
+# after the file's top-level code, that a failure is reported by name with its message and what it printed and hides no
+# other test, and that a run in which no test ran never reads as a pass.
+#
+#   bash Tools/FrogCliSelfHost/tests/TestCommand.sh <native frog> <work folder>
+#
+# <work folder> is made if missing and holds the projects, the test programs and the object cache.
+# Last line: "N of N checks pass"; exit 1 when a check fails.
+set -u
+usage="usage: TestCommand.sh <native frog> <work folder>"
+frog=${1:?$usage}
+work=${2:?$usage}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+export FROG_REPO_ROOT="$root" USERPROFILE="$work/home"
+mkdir -p "$work/home" "$work/kinds/sub/.hidden" "$work/project/tests" "$work/none"
+windows=0
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
+
+total=0
+passed=0
+check() { # <label> <ok 0|1> <detail>
+    total=$((total + 1))
+    if [ "$2" = 0 ]; then
+        passed=$((passed + 1))
+        echo "PASS  $1"
+    else
+        echo "FAIL  $1: $(printf '%s' "$3" | tr '\n' ' ' | cut -c1-600)"
+    fi
+}
+# frog_test <folder> <arguments>: out.txt, err.txt and the exit code of frog test there, the times taken out.
+frog_test() {
+    local folder=$1
+    shift
+    (cd "$folder" && "$frog" test "$@" > "$work/out.raw" 2> "$work/err.txt")
+    code=$?
+    tr -d '\r' < "$work/out.raw" | sed -E 's/ \([0-9.]+ m?s\)$/ (T)/; s/ · [0-9.]+ m?s$/ · T/' > "$work/out.txt"
+    out=$(cat "$work/out.txt")
+    err=$(tr -d '\r' < "$work/err.txt")
+}
+says() { printf '%s\n' "$1" | grep -qF -- "$2"; }
+
+# ── the tests of a file ──
+cat > "$work/kinds/helper.flet" <<'EOF'
+export fun testHelper(): Int { return 7; }
+EOF
+cat > "$work/kinds/all_test.flet" <<'EOF'
+import helper.{testHelper};
+
+var counter = 0;
+print("top level");
+
+fun testFirst() {
+    counter += 1;
+    assert(counter == 1, "the state of another test");
+}
+
+fun test_second() {
+    counter += 1;
+    assert(counter == 1, "the state of another test");
+}
+
+fun test() { }
+
+fun testament() { assert(false, "not a test"); }
+
+fun testWithParameter(x: Int) { assert(false, "not a test"); }
+
+fun outer() {
+    fun testInner() { assert(false, "not a test"); }
+}
+
+class Holder {
+    fun testMethod() { assert(false, "not a test"); }
+}
+
+fun testReturnsANumber(): Int { return testHelper(); }
+
+export async fun testAsync() {
+    await sleep(1ms);
+    counter += 1;
+}
+EOF
+frog_test "$work/kinds" all_test.flet
+cat > "$work/want.txt" <<'EOF'
+  warning: testWithParameter takes parameters: a test takes none, so it was not run.
+ok    all_test.flet › testFirst (T)
+ok    all_test.flet › test_second (T)
+ok    all_test.flet › test (T)
+ok    all_test.flet › testReturnsANumber (T)
+ok    all_test.flet › testAsync (T)
+5 tests passed
+  1 file · T
+EOF
+diff "$work/want.txt" "$work/out.txt" > "$work/kinds.diff" 2>&1 && [ "$code" = 0 ]
+check "the test… functions of the file run, in order, each with a fresh state; no other function does" $? "exit $code: $(cat "$work/kinds.diff") $err"
+
+programs=$(find "$work/home" -path '*all_test*' -name 'all_test*' -type f \( -perm -u+x -o -name '*.exe' \) | wc -l | tr -d ' ')
+[ "$programs" = 1 ]
+check "one program is built for the file's five tests" $? "$programs programs"
+
+# ── failures ──
+cat > "$work/kinds/sub/fails_test.flet" <<'EOF'
+print("before every test");
+
+fun testAssert() { print("printed by the test"); assert(1 + 1 == 3, "one and one"); }
+
+fun testThrowText() { throw "plain text"; }
+
+fun testThrowError() { throw Error("MyCode", "line one\nline two"); }
+
+fun testPanic() { panic("oh no"); }
+
+fun testIndex() {
+    List<Int> xs = [1];
+    print(xs[3]);
+}
+
+async fun testAsyncFails() {
+    await sleep(1ms);
+    throw "async boom";
+}
+
+fun testStillRuns() { print("quiet when it passes"); }
+EOF
+frog_test "$work/kinds" sub/fails_test.flet
+[ "$code" = 1 ] && [ "$(grep -c '^FAIL  sub/fails_test.flet › test' "$work/out.txt")" = 6 ] &&
+    says "$out" "ok    sub/fails_test.flet › testStillRuns (T)" && says "$err" "error: 6 of 7 tests failed"
+check "each failing test is named, the one after them still runs, the exit code is 1" $? "exit $code: $out $err"
+says "$err" "error FLET2011: one and one" && says "$err" "error FLET4000: plain text" && says "$err" "error MyCode: line one" &&
+    says "$err" "      line two" && says "$err" "error FLET2010: oh no" && says "$err" "error FLET2501: List index must be an Int within bounds." &&
+    says "$err" "FLET4000: async boom"
+check "each failure comes with its code and message" $? "$err"
+says "$err" "        printed by the test" && says "$err" "        before every test" && ! says "$out$err" "quiet when it passes"
+check "what a failing test printed is shown, what a passing one printed is not" $? "$err"
+
+# A failure is told from what the test wrote itself, whatever either looks like.
+cat > "$work/kinds/sub/speaks_test.flet" <<'EOF'
+include std.cli as cli;
+
+fun testSpeaks() {
+    cli.eprint("note: written by the test");
+    throw Error("not-a-word", "expected one\nkey: value\n\nlast line");
+}
+EOF
+frog_test "$work/kinds" sub/speaks_test.flet
+cat > "$work/speaks.want" <<'EOF'
+      error not-a-word: expected one
+      key: value
+EOF
+printf '      \n      last line\n      printed:\n        note: written by the test\nerror: 1 of 1 test failed\n' >> "$work/speaks.want"
+printf '%s\n' "$err" | diff "$work/speaks.want" - > "$work/speaks.diff" 2>&1 && [ "$code" = 1 ]
+check "a message of several lines is whole, and what the test wrote on standard error is its own" $? "exit $code: $(cat "$work/speaks.diff")"
+
+# A test that brings its process down, and one that never ends, hide no other test.
+cat > "$work/kinds/crash_test.flet" <<'EOF'
+include std.process as process;
+
+fun testKilled() {
+    print("about to stop");
+    process.run("sh", ["-c", "kill -SEGV \$PPID"]);
+}
+
+fun testAfter() { }
+EOF
+if [ "$windows" = 0 ]; then
+    frog_test "$work/kinds" crash_test.flet
+    [ "$code" = 1 ] && says "$out" "FAIL  crash_test.flet › testKilled" && says "$err" "the test crashed (signal 11)" &&
+        says "$err" "about to stop" && says "$out" "ok    crash_test.flet › testAfter (T)"
+    check "a test that crashes is reported by name, with what it had printed, and the next one runs" $? "exit $code: $out $err"
+    cat > "$work/kinds/endless_test.flet" <<'EOF'
+fun testEndless() {
+    var i = 0;
+    while (true) { i += 1; }
+}
+
+fun testAfter() { }
+EOF
+    frog_test "$work/kinds" --max-seconds 1 endless_test.flet
+    [ "$code" = 1 ] && says "$out" "FAIL  endless_test.flet › testEndless" && says "$err" "FLET5001: The time limit was exceeded" &&
+        says "$out" "ok    endless_test.flet › testAfter (T)"
+    check "a test that never ends is stopped, and the next one runs" $? "exit $code: $out $err"
+fi
+
+# ── files ──
+printf 'print("only top level");\n' > "$work/kinds/sub/bare_test.flet"
+frog_test "$work/kinds" sub/bare_test.flet
+[ "$code" = 0 ] && says "$out" "ok    sub/bare_test.flet › (top-level code) (T)" && says "$out" "1 test passed"
+check "a file that declares no test function is one test, named as its top-level code" $? "exit $code: $out $err"
+printf 'fun testX() { }\nthrow "the top level fails";\n' > "$work/kinds/sub/top_test.flet"
+frog_test "$work/kinds" sub/top_test.flet
+[ "$code" = 1 ] && says "$out" "FAIL  sub/top_test.flet › testX" && says "$err" "the top level fails"
+check "a file whose top-level code fails fails its tests" $? "exit $code: $out $err"
+printf 'fun testBad() { Int x = "s"; }\n' > "$work/kinds/sub/broken_test.flet"
+frog_test "$work/kinds" sub/broken_test.flet
+[ "$code" = 1 ] && says "$out" "FAIL  sub/broken_test.flet does not compile" && says "$err" "FLET1215" && says "$err" "error: 1 test file does not compile or build"
+check "a file that does not compile is a failure, with its diagnostics" $? "exit $code: $out $err"
+
+# ── discovery and the filter ──
+mkdir -p "$work/found/a/.frog" "$work/found/bin"
+[ "$windows" = 1 ] || ln -sfn .. "$work/found/a/loop"
+for file in a/one_test.flet a/.frog/hidden_test.flet bin/built_test.flet two_test.flet notatest.flet; do
+    printf 'fun testIn() { }\nfun testOther() { }\n' > "$work/found/$file"
+done
+frog_test "$work" found
+[ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 4 ] && says "$out" "ok    found/a/one_test.flet › testIn (T)" && says "$out" "4 tests passed"
+check "frog test <folder> finds the *_test.flet files, but in hidden folders and build output, and follows no link" $? "exit $code: $out $err"
+frog_test "$work" found --filter Other
+[ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 2 ] && says "$out" "› testOther (T)" && says "$out" "2 tests passed"
+check "--filter keeps the tests whose name has it" $? "exit $code: $out $err"
+frog_test "$work" found --filter one_test
+[ "$code" = 0 ] && [ "$(grep -c '^ok    found/a/one_test.flet' "$work/out.txt")" = 2 ] && says "$out" "2 tests passed"
+check "--filter keeps the files whose path has it" $? "exit $code: $out $err"
+
+# ── no test is no pass ──
+frog_test "$work" found --filter nothingHasThisName
+[ "$code" = 1 ] && says "$err" "no test ran" && ! says "$out" "passed"
+check "a filter that keeps no test is a failure" $? "exit $code: $out $err"
+frog_test "$work/none" .
+[ "$code" = 1 ] && says "$out" "No tests found." && says "$err" "no test ran"
+check "a folder with no test file is a failure" $? "exit $code: $out $err"
+frog_test "$work/none" missing_test.flet
+[ "$code" = 1 ] && says "$err" "missing_test.flet"
+check "a test file that does not exist is a failure" $? "exit $code: $out $err"
+
+# ── a project ──
+printf 'project acme.shop {\n    include std\n    sources = "src"\n    capability fs "."\n}\n' > "$work/project/project.pad"
+mkdir -p "$work/project/src/shop"
+printf 'export fun price(): Int { return 3; }\n' > "$work/project/src/shop.flet"
+printf 'export fun tax(): Int { return 1; }\n' > "$work/project/src/shop/tax.flet"
+printf 'from the project\n' > "$work/project/data.txt"
+cat > "$work/project/tests/shop_test.flet" <<'EOF'
+import acme.shop.{price};
+import acme.shop.tax.{tax};
+include std.fs as fs;
+
+fun testPrice() { assert(price() + tax() == 4); }
+
+fun testReadsBesideTheManifest() { assert(fs.readText("data.txt").trim() == "from the project"); }
+EOF
+frog_test "$work" project
+[ "$code" = 0 ] && says "$out" "ok    project/tests/shop_test.flet › testReadsBesideTheManifest (T)" && says "$out" "2 tests passed"
+check "a project's test imports its modules by the project's name and runs in the project's folder" $? "exit $code: $out $err"
+
+echo "$passed of $total checks pass"
+[ "$passed" = "$total" ]

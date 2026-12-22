@@ -1,5 +1,8 @@
-// project.pad manifest & frog.lock reader/writer for the pure Froglet CLI.
-import Host.Files.{readAllText, writeAllText, FileText};
+// project.pad as the pure Froglet CLI's commands read it: the lines they show or start from, never what the compiler or
+// the installer trusts (ProjectSystem/FletProjectManifestLoader.flet, Cli/Install.flet).
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath};
 
 export class ProjectDependency {
@@ -197,50 +200,13 @@ export fun loadProjectManifest(rootDir: String): ProjectManifest? {
     if (ft == null) {
         return null;
     }
-    return parseProjectManifest(ft.text, path, rootDir);
-}
-
-/// Reads frog.lock package names/versions (lightweight JSON line scan).
-export fun readLockfilePackages(rootDir: String): List<ProjectDependency> {
-    List<ProjectDependency> out = [];
-    String path = combine(rootDir, "frog.lock");
-    FileText? ft = readAllText(path);
-    if (ft == null) {
-        return out;
+    ProjectManifest shown = parseProjectManifest(ft.text, path, rootDir);
+    // The startup in each of its forms (`startup { file = "main.flet", function = main }`).
+    FletProjectManifest? manifest = FletProjectManifestLoader.read(path, true).manifest;
+    FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
+    if (startup != null) {
+        shown.startupFile = startup.filePath;
+        shown.startupFunction = if (startup.kind == "function") startup.target else null;
     }
-    List<String> lines = splitLines(ft.text);
-    var curName: String? = null;
-    for (raw in lines) {
-        String line = raw.trim();
-        if (line.startsWith("\"name\"")) {
-            Int colon = line.indexOf(":");
-            if (colon >= 0) {
-                curName = stripQuotes(line.substring(colon + 1).replace(",", ""));
-            }
-        } else if (line.startsWith("\"version\"") && curName != null) {
-            Int colon = line.indexOf(":");
-            if (colon >= 0) {
-                String ver = stripQuotes(line.substring(colon + 1).replace(",", ""));
-                out.add(ProjectDependency(curName as String, ver));
-                curName = null;
-            }
-        }
-    }
-    return out;
-}
-
-export fun writeLockfile(rootDir: String, manifest: ProjectManifest): Bool {
-    List<String> lines = [];
-    lines.add("{");
-    lines.add("  \"version\": 1,");
-    lines.add("  \"package\": \"${manifest.name}\",");
-    lines.add("  \"packages\": [");
-    for (i in 0..manifest.dependencies.length) {
-        ProjectDependency dep = manifest.dependencies[i];
-        String comma = if (i + 1 < manifest.dependencies.length) "," else "";
-        lines.add("    { \"name\": \"${dep.name}\", \"version\": \"${dep.spec}\" }${comma}");
-    }
-    lines.add("  ]");
-    lines.add("}");
-    return writeAllText(combine(rootDir, "frog.lock"), lines.join("\n") + "\n");
+    return shown;
 }

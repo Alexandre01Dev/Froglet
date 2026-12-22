@@ -1,6 +1,7 @@
 // project.pad — contracts handed to the Z3 solver (Examples/Froglet/contracts-z3, README.md).
 project contracts_z3_example {
     version = "0.1.0"
+    include std
 
     // Contracts (requires, ensures) are the library syntax std.contracts (DESIGN-CONTRACTS-LIB.md): this line turns
     // them on.

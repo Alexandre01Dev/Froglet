@@ -4740,35 +4740,90 @@ fun directDeclaration(module: Module, id: Int, symbol: String, facts: Facts?): S
     return "declare { i64, i64 } @${symbol}(ptr, ptr, ptr${params.join("")})";
 }
 
-/// The program's entry function: the one named `name` that takes nothing; -1 without one.
-fun entryFunction(module: Module, name: String?): Int {
-    if (name != null) {
-        for (fi in 0..module.functions.length) {
-            if (module.functions[fi].name == name && module.functions[fi].parameters.length == 0) {
-                return fi;
+/// The program's entry functions, by index: the one named `name` that takes nothing; or, for a `name` that starts with
+/// `#`, the functions of the indexes it lists (`#12,15`), of which the program calls the one FROGLET_ENTRY numbers
+/// (isChosenEntry). Empty without one.
+fun entryFunctions(module: Module, name: String?): List<Int> {
+    List<Int> entries = [];
+    if (name == null) {
+        return entries;
+    }
+    if (isChosenEntry(name)) {
+        var index = 0;
+        var digits = false;
+        String list = name.substring(1) + ",";
+        for (i in 0..list.length) {
+            Int digit = "0123456789".indexOf(list.substring(i, 1));
+            if (digit >= 0) {
+                index = index * 10 + digit;
+                digits = true;
+            } else if (digits) {
+                entries.add(index);
+                index = 0;
+                digits = false;
             }
         }
+        return entries;
     }
-    return -1;
+    for (fi in 0..module.functions.length) {
+        if (module.functions[fi].name == name && module.functions[fi].parameters.length == 0) {
+            entries.add(fi);
+            return entries;
+        }
+    }
+    return entries;
 }
 
-/// The program's entry, @fletllvm_program_main; gives the index of the entry function it calls (-1: none).
-fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): Int {
+/// Whether the program is told which entry to call when it starts (`frog test`: one program per file, started once per
+/// test; `#` alone has the top-level code only).
+fun isChosenEntry(name: String?): Bool {
+    return name != null && (name as String).startsWith("#");
+}
+
+/// The declaration a program whose entry is chosen needs besides the runtime's: only its main unit holds it, so that every
+/// other unit is the one of a program that has one entry.
+fun chosenEntryDeclaration(name: String?, out: List<String>) {
+    if (isChosenEntry(name)) {
+        out.add("declare i64 @fletllvm_chosen_entry(i64)");
+    }
+}
+
+/// The program's entry, @fletllvm_program_main; gives the indexes of the entry functions it may call.
+fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
     // Program entry: run top-level @flet_top, then entry function (if named and 0-arg), returning Int exit code if Int.
-    Int entryId = entryFunction(module, entryFuncName);
+    List<Int> entries = entryFunctions(module, entryFuncName);
+    Bool chosen = isChosenEntry(entryFuncName);
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
+    if (chosen) {
+        out.add("  %chosen = call i64 @fletllvm_chosen_entry(i64 ${entries.length})");
+    }
     out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
     out.add("  call void @flet_top(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
     out.add("  call void @fletllvm_val_release(ptr %ret)");
-    if (entryId >= 0) {
+    if (entries.length > 0) {
         out.add("  %c0 = load ptr, ptr %status");
         out.add("  %f0 = icmp ne ptr %c0, null");
         out.add("  br i1 %f0, label %done, label %run_entry");
         out.add("run_entry:");
         out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
-        out.add("  call void @${symbolOf(symbols, entryId)}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
+    }
+    if (entries.length > 0 && chosen) {
+        // What the entry returns is dropped: it is not the program's exit code.
+        for (k in 0..entries.length) {
+            out.add("  %is${k} = icmp eq i64 %chosen, ${k}");
+            out.add("  br i1 %is${k}, label %call${k}, label %next${k}");
+            out.add("call${k}:");
+            out.add("  call void @${symbolOf(symbols, entries[k])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
+            out.add("  call void @fletllvm_val_release(ptr %ret)");
+            out.add("  br label %done");
+            out.add("next${k}:");
+        }
+        out.add("  br label %done");
+        out.add("done:");
+    } else if (entries.length > 0) {
+        out.add("  call void @${symbolOf(symbols, entries[0])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
         out.add("  %kindPtr = getelementptr inbounds %FrogletValue, ptr %ret, i32 0, i32 1");
         out.add("  %kind = load i8, ptr %kindPtr");
         out.add("  %isInt = icmp eq i8 %kind, 2");
@@ -4782,7 +4837,7 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("  ret i32 0");
     out.add("}");
     out.add("");
-    return entryId;
+    return entries;
 }
 
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
@@ -4792,7 +4847,7 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
 export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0): String {
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
-    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunction(module, entryFuncName));
+    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunctions(module, entryFuncName));
     if (facts != null) {
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
@@ -4812,6 +4867,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     out.add("; Generated by FletLlvm FullEmitter (Tools/FletLlvm) from Froglet bytecode.");
     out.add("");
     emitRuntimeDecls(out);
+    chosenEntryDeclaration(entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
         out.add(g);
@@ -5085,7 +5141,7 @@ export class FullUnits {
         this.entryFuncName = entryFuncName;
         this.ends = functionRegionEnds(module);
         this.symbols = stableSymbols(module, this.ends);
-        this.facts = factsOf(module, this.ends, entryFunction(module, entryFuncName));
+        this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
@@ -5307,13 +5363,13 @@ export class FullUnits {
             List<Int> emptyCaps = [];
             w0.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
             List<String> mainOut = [];
-            Int entryId = emitProgramMain(module, this.entryFuncName, mainOut, this.symbols);
-            if (entryId >= 0) {
+            for (entryId in emitProgramMain(module, this.entryFuncName, mainOut, this.symbols)) {
                 w0.called[entryId] = true;
             }
             u.add("; Generated by FletLlvm FullEmitter — unit_top (top-level code and entry).");
             u.add("");
             emitRuntimeDecls(u);
+            chosenEntryDeclaration(this.entryFuncName, u);
             Map<Int, Bool> none = {};
             calledDeclarations(w0, none, u);
             refTableDeclaration(this.tables[0], u);

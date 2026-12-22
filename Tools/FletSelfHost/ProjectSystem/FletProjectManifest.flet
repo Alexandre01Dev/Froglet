@@ -1,16 +1,16 @@
-// The compiler's view of Froglet/ProjectSystem/FletProjectManifest.cs and FletPackageMetadata.cs: the members the
-// module graph (SourceModuleGraph) and the bytecode compiler read, with FletAutoInclude and
-// FletProjectFeatureAuthorization, which C# declares in FletProjectManifest.cs, and FletProjectForbids.cs's types. They
-// live here and not in files of their own because the settings hold a manifest and Froglet refuses an import cycle.
+// The compiler's and the installer's view of Froglet/ProjectSystem/FletProjectManifest.cs and FletPackageMetadata.cs:
+// the members the module graph (SourceModuleGraph), the bytecode compiler, the installed packages and frog install
+// read, with FletAutoInclude and FletProjectFeatureAuthorization, which C# declares in FletProjectManifest.cs, and
+// FletProjectForbids.cs's types. They live here and not in files of their own because the settings hold a manifest and
+// Froglet refuses an import cycle. A manifest is read by ProjectSystem/FletProjectManifestLoader.flet, whose header says
+// which settings it reads.
 //
-// Not ported: reading a manifest (FletProjectManifestLoader, Discover, Parse), the startup, the black box setting, the
-// directives of manifest directive providers, the manifest format, the dependencies with their version ranges, and
-// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`), reading `forbid` lines
-// (FletProjectForbidsReader) and the installer's side of FletProjectForbids (Capabilities, FirstCapability, Refuses). A driver that reads a
-// manifest builds this view; the parity corpus compiles programs whose manifest has no dependency.
+// Not ported: the black box setting, the directives of manifest directive providers, the manifest format, and
+// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`).
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import ProjectSystem.FletEdition.{FletEdition};
+import Host.FileSystem.{combine, fileExists};
 
 /// A line `include <module>` of a manifest: an auto-included native module, and where the line is.
 export class FletAutoInclude {
@@ -41,11 +41,69 @@ export class FletProjectFeatureAuthorization {
     }
 }
 
-/// The library-package lines of a manifest, as far as the compiler reads them.
+/// One dependency of a manifest: a version range (from the default registry, or the one `registry` names), a folder
+/// (`path`, as written, '/' separators) or a Git source (`git`, as written).
+export class FletProjectDependency {
+    var name: String;
+    /// FletVersionRange.Text: `*` for a folder or a Git source.
+    var range: String;
+    /// The 1-based line of the manifest.
+    var line: Int;
+    var path: String? = null;
+    var registry: String? = null;
+    var git: String? = null;
+
+    init(name: String, range: String, line: Int) {
+        this.name = name;
+        this.range = range;
+        this.line = line;
+    }
+
+    /// What the line asks for, as frog.lock records it: the Git source, `path:<folder>`, `<registry>:<range>`, else the
+    /// range.
+    fun requirement(): String {
+        if (this.git != null) {
+            return this.git as String;
+        }
+        if (this.path != null) {
+            return "path:" + (this.path as String);
+        }
+        return if (this.registry != null) (this.registry as String) + ":" + this.range else this.range;
+    }
+}
+
+/// What a manifest's `startup` names: a file, and the function or event started in it (`kind`: root, function, event).
+export class FletProjectStartup {
+    var filePath: String;
+    var kind: String;
+    var target: String?;
+
+    init(filePath: String, kind: String, target: String?) {
+        this.filePath = filePath;
+        this.kind = kind;
+        this.target = target;
+    }
+}
+
+/// The library-package lines of a manifest, as far as the compiler and the installer read them.
 export class FletPackageMetadata {
     var name: String? = null;
     /// FletSemanticVersion's text, or null.
     var version: String? = null;
+    /// The minimum Froglet language version (`0.1`), or null.
+    var frogletVersion: String? = null;
+    var dependencies: List<FletProjectDependency> = [];
+    /// The capabilities of `capabilities` written with a `?`: the package works without them.
+    var optionalCapabilities: List<String> = [];
+    /// Whether the manifest is a pack's: no code, and its dependencies are the packages it brings.
+    var isPack: Bool = false;
+    /// `registries { }`: name to address, as written.
+    var registries: Map<String, String> = {};
+    /// The project's tools (`tools { alice.fmt = "^1.4" }`).
+    var tools: List<FletProjectDependency> = [];
+    /// The libraries the `native` entries ship, download or build, which frog install puts in place (HasNativeCode: there
+    /// is one); a `native c` that only authorizes a library of the system is not here.
+    var ownLibraries: List<String> = [];
     /// The capabilities its 'capabilities' line declares, in documented order.
     var capabilities: List<String> = [];
     /// Whether the manifest has a 'capabilities' line (even an empty one).
@@ -61,6 +119,17 @@ export class FletPackageMetadata {
         this.nativeLibraryNames = nativeLibraryNames;
     }
 
+    /// The capabilities the package cannot work without: `capabilities` less the optional ones.
+    fun requiredCapabilities(): List<String> {
+        List<String> required = [];
+        for (capability in this.capabilities) {
+            if (!this.optionalCapabilities.contains(capability)) {
+                required.add(capability);
+            }
+        }
+        return required;
+    }
+
     /// FletPackageMetadata.Empty.
     static fun empty(): FletPackageMetadata {
         List<String> none = [];
@@ -71,6 +140,24 @@ export class FletPackageMetadata {
 
 export class FletProjectManifest {
     static var defaultFileName: String = "project.pad";
+    /// The name of the manifest before project.pad, read until its end of support.
+    static var legacyFileName: String = "froglet.fletproj";
+
+    /// The manifest of `directory`: project.pad, else the legacy name when it exists, else null.
+    static fun findIn(directory: String): String? {
+        for (name in [FletProjectManifest.defaultFileName, FletProjectManifest.legacyFileName]) {
+            String candidate = combine(directory, name);
+            if (fileExists(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /// The manifest of `directory`, project.pad when there is none.
+    static fun pathIn(directory: String): String {
+        return FletProjectManifest.findIn(directory) ?? combine(directory, FletProjectManifest.defaultFileName);
+    }
 
     var filePath: String = "";
     var autoIncludes: List<String> = [];
@@ -85,6 +172,14 @@ export class FletProjectManifest {
     /// may load. A field, not a method, because the bytecode compiler's Externs part reads it as one; it is the same
     /// list as package.nativeLibraryNames.
     var nativeLibraries: List<String> = [];
+    /// The folder dotted module paths resolve from (`sources`, FROGLET_SPEC.md §15.1.3), or null.
+    var sourcesFolder: String? = null;
+    var startup: FletProjectStartup? = null;
+    /// The languages of `interop python`, whose runtime the program embeds.
+    var interop: List<String> = [];
+    /// The span of the word `platforms`, when the line exists, and the manifest's text (FLET4103).
+    var platformsWord: TextSpan;
+    var source: SourceText? = null;
     /// The project's `forbid` lines: capabilities, host modules and packages that neither its code nor any dependency
     /// may use. FletProjectForbids.none() without a line; C# sets it as the manifest is read (`internal init`).
     var forbids: FletProjectForbids;
@@ -106,6 +201,7 @@ export class FletProjectManifest {
         this.edition = edition;
         this.package = package ?? FletPackageMetadata.empty();
         this.platformsTargeted = platformsTargeted;
+        this.platformsWord = TextSpan(0, 0);
         this.nativeLibraries = this.package.nativeLibraryNames;
         this.forbids = FletProjectForbids.none();
     }
@@ -159,6 +255,22 @@ export class FletProjectForbids {
 
     fun isEmpty(): Bool {
         return this.entries.length == 0;
+    }
+
+    /// Why a package may not enter the project, or null when it may: its name is forbidden, or one of `capabilities`
+    /// (what it declares and what it is granted, in documented order) is.
+    fun refuses(package: String, capabilities: List<String>): FletForbid? {
+        FletForbid? named = this.package(package);
+        if (named != null) {
+            return named;
+        }
+        for (capability in capabilities) {
+            FletForbid? forbidden = this.capability(capability);
+            if (forbidden != null) {
+                return forbidden;
+            }
+        }
+        return null;
     }
 
     /// The line forbidding `capability`, or null.

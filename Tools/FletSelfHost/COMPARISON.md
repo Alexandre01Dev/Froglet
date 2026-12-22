@@ -136,6 +136,12 @@ The port follows the C# compiler; the C# compiler does not wait for the port.
 The port matches main at **f33f3455** (5 December 2026): the lexer and the parser on main, and the bytecode compiler on
 feat/selfhost, which merged f33f3455.
 
+Since 2026-12-22 the port reads what a project compiles against: `project.pad` in both formats
+(ProjectSystem/FletManifestSyntax.flet and FletProjectManifestLoader.flet, whose headers say which settings are left
+out), `frog.lock` (FletDependencyLock.flet), package names (FletPackageNaming.flet) and
+FletInstalledPackageSet.Load (FletInstalledPackages.flet; FLET1730 to FLET1734, FLET1737, FLET1738, FLET1747 and
+FLET1748). The rows below that say the port reads no manifest or lock were written before.
+
 Changes on main since then, in a part ported or to be ported:
 
 | Commit | Change | Ported |

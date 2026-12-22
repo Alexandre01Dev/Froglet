@@ -1,0 +1,16 @@
+1fr true 30% 12px
+30% % true 30
+length 1fr in fr other 20 other null length 2.5fr in fr
+true false true true false
+1fr 20 true false
+1fr true
+20 false
+30% true
+x false
+60% 3fr 6px 4.5px -3em 3rem
+FLET2001
+FLET2001 Length comparison requires matching units.
+FLET2012 Cannot cast an 'Int' to 'Length'.
+FLET2012 Cannot cast a 'Length' to 'Int'.
+true false 1
+Length LengthUnit

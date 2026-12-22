@@ -1,0 +1,6 @@
+a channel held
+a channel of an enum held
+a delivery is not a channel of them FLET2012 Cannot cast a 'Delivery' to 'WorkerChannel<Delivery>'.
+a channel is not a delivery FLET2012 Cannot cast a 'WorkerChannel' to 'Delivery'.
+a field, a parameter, a result and a record's field take their channel true
+true false false
