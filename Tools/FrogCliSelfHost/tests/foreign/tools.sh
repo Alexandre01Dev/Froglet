@@ -64,3 +64,11 @@ shared_library() { # <name> <source> <arguments>: lib<name>.dylib or lib<name>.s
 archive() { # <library.a> <object...>
     if [ -n "${without_apple:-}" ]; then zig ar rcs "$@"; else ar rcs "$@"; fi
 }
+
+go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its header, made by Go without the network
+    local ending=so
+    [ "$(uname -s)" != Darwin ] || ending=dylib
+    if [ -n "${without_apple:-}" ]; then printf '#!/bin/sh\nexec zig cc "$@"\n' > "$dir/cc" && chmod +x "$dir/cc"; fi
+    CGO_ENABLED=1 CC="${CC:-$([ -x "$dir/cc" ] && echo "$dir/cc" || echo cc)}" GOCACHE="$dir/../home/go" GOFLAGS=-mod=mod GOTELEMETRY=off GOPROXY=off \
+        go build -buildmode=c-shared -o "lib$1.$ending" "$2"
+}

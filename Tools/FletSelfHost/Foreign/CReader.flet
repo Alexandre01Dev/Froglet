@@ -134,6 +134,8 @@ export class CParameter {
     /// `__counted_by(n)`: the parameter that says how many.
     var countedBy: String = "";
     var isNonNull: Bool = false;
+    /// A `char *` that is only read, though its type does not say so.
+    var isText: Bool = false;
 
     init(name: String, type: CType) {
         this.name = name;

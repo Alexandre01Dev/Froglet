@@ -673,10 +673,10 @@ class CPlanner {
         if (counts >= 0 && (target.isScalar() || target.kind == CKind.Void || (target.kind == CKind.Record && this.recordNamed(target.tagged as CRecord) != "" && target.isConst))) {
             return this.planList(at, counts, place, made, name, function, before, after, given);
         }
-        if (target.kind == CKind.Int && target.isChar && target.isConst) {
+        if (target.kind == CKind.Int && target.isChar && (target.isConst || parameter.isText)) {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.parameters.add(ForeignParameter(name, if (type.isNonNull) text else foreignOption(text)));
-            before.add("    const char *${local} = flet_to_text(call, ${from});");
+            before.add("    ${if (target.isConst) "const char *" else "char *"}${local} = ${if (target.isConst) "" else "(char *)"}flet_to_text(call, ${from});");
             given[at] = local;
             return "";
         }
