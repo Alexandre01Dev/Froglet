@@ -248,7 +248,7 @@ extern "shapes" fun add_i32(a: Int32, b: Int32): Int32
 
 assert(add_i32(40, 2) == 42);
 END
-says "frog test calls externs" "PASS calls_test" "$("$frog" test calls_test.flet 2>&1)"
+says "frog test calls externs" "ok    calls_test.flet" "$("$frog" test calls_test.flet 2>&1)"
 
 cat > session.flet <<'END'
 class Session {

@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
@@ -1086,6 +1086,7 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
+    var foreignSymbols: Set<String>;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1124,6 +1125,7 @@ export class SourceModuleGraphBuilder {
         this.dewFailed = Set<String>();
         this.foreignFailed = Set<String>();
         this.ambiguousFiles = Set<String>();
+        this.foreignSymbols = Set<String>();
         this.htmlFailed = Set<String>();
         this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
@@ -1464,7 +1466,7 @@ export class SourceModuleGraphBuilder {
             }
         }
         SourceModule? target = if (path == null) this.loadForeignName(module, language, written, place, package)
-            else this.loadForeignPath(path as String, module, place, alias, package, library);
+            else this.loadForeignPath(path as String, module, place, written, package, library);
         if (target != null) {
             this.addModuleExports(module, foreign.span(), alias, target, importedNames);
         }
@@ -1835,7 +1837,7 @@ export class SourceModuleGraphBuilder {
         if (owner == null) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
-        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension) {
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension || this.isForeignFile(fullPath)) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
@@ -1868,6 +1870,13 @@ export class SourceModuleGraphBuilder {
             }
             if (this.host.mossProvider) {
                 claimed.add(".moss");
+            }
+            if (this.host.foreignProvider) {
+                for (language in foreignLanguages()) {
+                    for (extension in language.extensions) {
+                        claimed.add(extension);
+                    }
+                }
             }
             String handledHere = if (extension.length == 0) relativePath else extension;
             this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
@@ -3564,7 +3573,7 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
+        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, this.foreignSymbol(moduleName, language), this.foreignPlatform(), library);
         if (loaded != null && language.name == foreignC) {
             loaded.needs = this.nativeNames(package);
         }
@@ -3574,6 +3583,17 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return this.bindForeignUnit(loaded, key, "<" + getFileName(modulePath) + ">", importer, place, moduleName, package);
+    }
+
+    /// What the names of a foreign file's shim are made from: the module's name, with its language after it when another file
+    /// of the program has that name.
+    fun foreignSymbol(moduleName: String, language: ForeignLanguage): String {
+        String symbol = symbolText(moduleName);
+        while (this.foreignSymbols.contains(symbol)) {
+            symbol += "_" + language.name;
+        }
+        this.foreignSymbols.add(symbol);
+        return symbol;
     }
 
     /// The module of what `unit` offers, which the graph then visits as any other.

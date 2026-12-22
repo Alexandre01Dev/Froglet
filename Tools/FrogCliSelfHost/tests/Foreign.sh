@@ -8,7 +8,7 @@
 #   expected.txt   what the command prints, both streams, the folder itself written <dir>
 #   command        frog's arguments (default: run main.flet), one command a line; a line `$ ...` is for the shell, with
 #                  the folder in $dir and frog in $frog
-#   needs          programs without which the folder is skipped, one a line (`rustc`)
+#   needs          programs or headers without which the folder is skipped, one a line (`rustc`, `sqlite3.h`)
 # The folders are copied first: nothing is written in the repository. Four run at a time. `FOREIGN_ACCEPT=1` writes each
 # expected.txt from what was printed, to be read before it is kept. Exit 0 when every folder that ran gave what it holds.
 set -u
@@ -37,6 +37,7 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
         rustc) ls "$RUSTUP_HOME"/toolchains/*/bin/rustc > /dev/null 2>&1 || [ -x "$CARGO_HOME/bin/rustc" ] ;;
         javac) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^openjdk' || ls /usr/lib/jvm/*/bin/javac > /dev/null 2>&1 ;;
         dotnet) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^dotnet' || [ -x /usr/share/dotnet/dotnet ] || [ -x /usr/lib/dotnet/dotnet ] ;;
+        *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" 2> /dev/null | grep -q . ;;
         *) return 1 ;;
     esac
 }

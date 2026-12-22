@@ -19,7 +19,7 @@ import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Llvm.Bytecode.ByteSource.{hexDigit};
 import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter, ShimDef};
-import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignPart};
 import Foreign.ForeignModel.{ForeignModule};
 import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
@@ -72,6 +72,10 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
         ShimDef shim = ShimDef(unit.prefix, unit.shim, unit.module.language, unit.module.path);
         shim.files = copyStrings(unit.module.files);
         shim.needs = copyStrings(unit.needs);
+        for (part in unit.parts) {
+            shim.partNames.add(part.name);
+            shim.partTexts.add(part.text);
+        }
         for (id in unit.recordIds) {
             shim.records.add(placeOf(id, module.records.length, fun(k: Int): Int => module.records[k].id));
         }

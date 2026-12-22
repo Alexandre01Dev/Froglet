@@ -6,7 +6,7 @@
 // structs, texts and arrays, and a function pointer takes a Froglet function.
 import Foreign.CReader.{functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
 import Foreign.CTokens.{CMacro};
-import Foreign.ForeignUnit.{ForeignLibrary};
+import Foreign.ForeignUnit.{ForeignLibrary, ForeignPart};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignC};
 import Host.Chars.{codeUnitsOf};
 import Runtime.FletTypeFacts.{FletTypeFacts};
@@ -100,18 +100,6 @@ fun isReleaseName(function: String, record: String): Bool {
     return false;
 }
 
-/// Whether what `function` gives is new, and the caller's.
-fun isOwnerName(function: String): Bool {
-    for (word in smallWords(function)) {
-        for (owner in ["new", "create", "open", "alloc", "init", "dup", "clone", "make", "load"]) {
-            if (word.startsWith(owner) || word.endsWith(owner)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 /// Whether what takes a function keeps it after the call, by its name: `engine_on_tick`, `set_handler`.
 export fun staysAfter(function: String): Bool {
     for (word in smallWords(function)) {
@@ -146,8 +134,9 @@ class CCrossing {
 
 export class CPlan {
     var module: ForeignModule;
-    /// The shim: a C file, but for the lines that include the file it is about (ForeignBuild writes them).
+    /// The shim: a C file, but for the lines that include the file it is about, and for `parts`, one per function.
     var shim: String = "";
+    var parts: List<ForeignPart> = [];
     /// The records and the classes of the module, in the order the shim numbers them.
     var recordNames: List<String> = [];
     var classNames: List<String> = [];
@@ -168,7 +157,6 @@ class CPlanner {
     /// The library the functions are looked up in when the program runs, or none when they are linked into it.
     var library: ForeignLibrary?;
     var helpers: List<String> = [];
-    var bodies: List<String> = [];
     /// Records that cross by value, by their C spelling: the name in Froglet, or "" while and when they cannot.
     var recordOf: Map<String, String> = {};
     var recordTrouble: Map<String, String> = {};
@@ -538,11 +526,8 @@ class CPlanner {
         }
         List<CParameter> parameters = function.type.parameters;
         CRecord? released = if (parameters.length == 1) this.pointedRecord(parameters[0].type) else null;
-        if (released != null && this.closers.get(released.spelling()) != null && isReleaseName(function.name, released.shownName())) {
-            // `engine_free(engine)` is what dispose() does; both would let it go twice.
-            this.leaveOut(function.name, "`dispose()` calls it, and the end of the last use does", function.file, function.line);
-            return;
-        }
+        // `engine_free(engine)` leaves nothing in the instance it is given.
+        Bool letsGo = released != null && this.closers.get(released.spelling()) != null && isReleaseName(function.name, released.shownName());
         ForeignFunction made = ForeignFunction(function.name, function.name, ForeignType(ForeignKind.Void), this.placeOf(function.file, function.line, function.name));
         made.doc = function.doc;
         made.glue = "${this.prefix}_${function.name}";
@@ -580,7 +565,7 @@ class CPlanner {
             this.leaveOut(function.name, trouble, function.file, function.line);
             return;
         }
-        List<String> out = this.bodies;
+        List<String> out = [];
         if (parameters.length > 0) {
             // Read here without a compiler: the compiler holds it to what it reads.
             out.add("_Static_assert(__builtin_types_compatible_p(__typeof__(&${function.name}), ${functionTypeText(function.type, "*")}), " +
@@ -597,7 +582,7 @@ class CPlanner {
             callee = "function";
         }
         for (line in before) {
-            out.add(line);
+            out.add(if (letsGo) line.replace("flet_to_held(", "flet_take_held(") else line);
         }
         out.add("    if (!flet_failed(call)) {");
         String makes = "${callee}(${given.join(", ")})";
@@ -616,6 +601,7 @@ class CPlanner {
         out.add("    }");
         out.add("    flet_end(call);");
         out.add("}");
+        this.plan.parts.add(ForeignPart(made.glue, out.join("\n")));
         this.module.functions.add(made);
     }
 
@@ -833,19 +819,21 @@ class CPlanner {
     /// The function that lets a held struct go, as a C expression.
     fun releaseOf(record: CRecord): String {
         String? closer = this.closers.get(record.spelling());
-        if (closer == null) {
-            return "NULL";
-        }
-        String helper = "${this.prefix}_release_${symbolText(record.shownName())}";
+        return if (closer == null) "NULL" else this.releaserOf(closer, record.spelling());
+    }
+
+    /// The C function `name`, which takes a `type *`, as one that takes a `void *`.
+    fun releaserOf(name: String, type: String): String {
+        String helper = "${this.prefix}_let_go_${name}";
         if (!this.taken.contains("helper " + helper)) {
             this.taken.add("helper " + helper);
             this.helpers.add("static void ${helper}(void *held) {");
-            if (this.library != null) {
+            if (this.library != null && name != "free") {
                 this.helpers.add("    static void *address = NULL;");
-                this.helpers.add("    __typeof__(&${closer}) function = (__typeof__(&${closer}))flet_library_function(NULL, &address, ${(this.library as ForeignLibrary).words()}, \"${closer}\");");
-                this.helpers.add("    if (function != NULL) function((${record.spelling()} *)held);");
+                this.helpers.add("    __typeof__(&${name}) function = (__typeof__(&${name}))flet_library_function(NULL, &address, ${(this.library as ForeignLibrary).words()}, \"${name}\");");
+                this.helpers.add("    if (function != NULL) function((${type} *)held);");
             } else {
-                this.helpers.add("    ${closer}((${record.spelling()} *)held);");
+                this.helpers.add("    ${name}((${type} *)held);");
             }
             this.helpers.add("}");
         }
@@ -1001,9 +989,8 @@ class CPlanner {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.result = if (type.isNonNull) text else foreignOption(text);
             gives.add("        flet_give_text(call, result, (const char *)given);");
-            // A text the function made is the caller's: `char *` and a name that says so.
-            if (!target.isConst && target.isChar && isOwnerName(function.name)) {
-                gives.add("        free((void *)given);");
+            if (!target.isConst && function.releasedBy != "") {
+                gives.add("        ${this.releaserOf(function.releasedBy, "char")}((void *)given);");
             }
             return "";
         }
@@ -1013,9 +1000,10 @@ class CPlanner {
                 String held = this.classNamed(record);
                 ForeignType object = ForeignType(ForeignKind.Object, held, type.written());
                 made.result = if (type.isNonNull) object else foreignOption(object);
-                Bool owned = isOwnerName(function.name);
                 String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, held)}]";
-                gives.add("        flet_give_held(call, result, ${table}, (void *)given, ${if (owned) this.releaseOf(record) else "NULL"});");
+                // C does not say who keeps a pointer it was given, so nothing is let go unasked but what the file says is the caller's.
+                gives.add(if (function.releasedBy != "") "        flet_give_held(call, result, ${table}, (void *)given, ${this.releaserOf(function.releasedBy, record.spelling())});"
+                    else "        flet_give_manual(call, result, ${table}, (void *)given, ${if (target.isConst) "NULL" else this.releaseOf(record)});");
                 return "";
             }
             String copied = this.recordNamed(record);
@@ -1041,9 +1029,6 @@ class CPlanner {
             }
         }
         for (line in this.helpers) {
-            out.add(line);
-        }
-        for (line in this.bodies) {
             out.add(line);
         }
         this.plan.shim = out.join("\n") + "\n";

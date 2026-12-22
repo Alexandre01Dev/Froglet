@@ -2,6 +2,7 @@
 // variables, and the macros that are constants. Bodies and initial values are skipped. What this reader does not know
 // ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro};
+import Foreign.COwnership.{givesNewBlock};
 import Host.Chars.{codeUnitsOf};
 
 export enum CKind { Void, Bool, Int, Float, Pointer, Array, Function, Record, Enum, Unknown }
@@ -223,6 +224,9 @@ export class CFunction {
     var isInline: Bool = false;
     /// Its body is in the text read.
     var isDefined: Bool = false;
+    /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
+    /// one); "" when nothing says so.
+    var releasedBy: String = "";
     /// `int f(a, b) int a; char *b; { ... }`: the C of before 1989.
     var isOldStyle: Bool = false;
 
@@ -232,6 +236,13 @@ export class CFunction {
         this.file = file;
         this.line = line;
     }
+}
+
+/// Whether a function of this type gives a `char *`, which may be its caller's to free.
+export fun givesText(type: CType): Bool {
+    CType? result = type.target;
+    CType? given = if (result == null || result.kind != CKind.Pointer) null else result.target;
+    return given != null && given.kind == CKind.Int && given.isChar && !given.isConst;
 }
 
 export class CVariable {
@@ -336,6 +347,7 @@ class CStart {
     var isStatic: Bool = false;
     var isExtern: Bool = false;
     var isInline: Bool = false;
+    var releasedBy: String = "";
     /// It has no word of a type: not a declaration this reader knows.
     var isEmpty: Bool = true;
 
@@ -350,6 +362,7 @@ class CDeclarator {
     var line: Int = 0;
     var isOldStyle: Bool = false;
     var countedBy: String = "";
+    var releasedBy: String = "";
 
     init(type: CType) {
         this.type = type;
@@ -522,7 +535,11 @@ export class CReader {
                 }
                 if (this.sees("{")) {
                     function.isDefined = true;
+                    Int body = this.at + 1;
                     this.skipBrackets();
+                    if (function.releasedBy == "" && givesText(function.type) && givesNewBlock(this.tokens, body, this.at)) {
+                        function.releasedBy = "free";
+                    }
                     return;
                 }
             } else {
@@ -643,6 +660,9 @@ export class CReader {
             if (known.doc == "") {
                 known.doc = this.docOf(first);
             }
+            if (known.releasedBy == "") {
+                known.releasedBy = if (declarator.releasedBy != "") declarator.releasedBy else start.releasedBy;
+            }
             for (k in 0..min(known.type.parameters.length, declarator.type.parameters.length)) {
                 if (known.type.parameters[k].name == "") {
                     known.type.parameters[k].name = declarator.type.parameters[k].name;
@@ -658,6 +678,7 @@ export class CReader {
         CFunction function = CFunction(declarator.name, declarator.type, first.file, declarator.line);
         function.isStatic = start.isStatic;
         function.isInline = start.isInline;
+        function.releasedBy = if (declarator.releasedBy != "") declarator.releasedBy else start.releasedBy;
         function.doc = this.docOf(first);
         this.functionPlaces[declarator.name] = this.out.functions.length;
         this.out.functions.add(function);
@@ -710,6 +731,7 @@ export class CReader {
             } else if (isSkippedWord(word)) {
                 this.skipOne();
                 if (this.sees("(") && (word.startsWith("__attribute") || word == "__declspec" || word == "_Alignas" || word == "alignas")) {
+                    start.releasedBy = this.releaserHere(start.releasedBy);
                     this.skipBrackets();
                 }
                 continue;
@@ -1040,6 +1062,7 @@ export class CReader {
                             declarator.countedBy = this.tokenAfter(k + 2).text;
                         }
                     }
+                    declarator.releasedBy = this.releaserHere(declarator.releasedBy);
                     this.skipBrackets();
                 }
             } else if (isNullabilityWord(word)) {
@@ -1051,6 +1074,22 @@ export class CReader {
                 return;
             }
         }
+    }
+
+    /// Past the attribute at `(`: the function that its `malloc` says, else `known`.
+    fun releaserHere(known: String): String {
+        var k = 1;
+        while (this.tokenAfter(k).kind != CTokenKind.End && this.tokenAfter(k).text != ";" && this.tokenAfter(k).text != "{") {
+            String word = this.tokenAfter(k).text;
+            if (word == "malloc" || word == "__malloc__") {
+                return if (this.tokenAfter(k + 1).text == "(") this.tokenAfter(k + 2).text else "free";
+            }
+            if (word == ")" && this.tokenAfter(k + 1).text != ")" && this.tokenAfter(k + 1).text != ",") {
+                return known;
+            }
+            k += 1;
+        }
+        return known;
     }
 
     fun noteNullability(word: String, type: CType) {

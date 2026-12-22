@@ -28,6 +28,8 @@ pub struct Call {
     name: *const c_char,
     lent: *mut c_void,
     outer: *mut Call,
+    uses: [*mut c_void; 4],
+    used: i32,
 }
 
 type Release = Option<unsafe extern "C" fn(*mut c_void)>;
@@ -106,7 +108,7 @@ pub fn null() -> Value {
 
 /// Runs one function of the shim: `body` reads the arguments, calls, and gives the result.
 pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, body: impl FnOnce(&Here) -> Taken<Value>) {
-    let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut() };
+    let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
     quiet();
     let here = Here(unsafe { flet_begin(&mut state, module, status, name.as_ptr()) });
     match catch_unwind(AssertUnwindSafe(|| body(&here))) {
@@ -641,7 +643,7 @@ impl Callback {
     /// Calls the program's function with what `given` makes, and reads what it returns. When it fails, the Rust code that
     /// called is left at once, and the program's failure goes on.
     pub fn call<R>(&self, given: impl FnOnce(&Here) -> Vec<Value>, read: impl FnOnce(&Here, &Value) -> Taken<R>) -> R {
-        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut() };
+        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
         let here = Here(unsafe { flet_enter(self.kept, &mut state, self.name) });
         let mut values = given(&here);
         let mut back = null();

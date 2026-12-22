@@ -3,7 +3,8 @@ import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariabl
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{noteToolInput, noteUnknownInputs};
-import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Bytecode.Module.{Module, Function, readModule};
+import Llvm.Ir.Kinds.{Facts};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -1942,11 +1943,48 @@ fun filesTag(files: List<String>): String? {
     return textTag(texts.join("\n"));
 }
 
+/// The functions of the shims that the code of `units` calls: a function nothing reaches is not written.
+fun shimsOfUnits(units: FullUnits): Set<String> {
+    Module mod = units.module;
+    Set<String> called = Set<String>();
+    Facts facts = units.facts;
+    for (f in 0..mod.functions.length) {
+        Function function = mod.functions[f];
+        Int call = function.entryPoint + function.parameters.length;
+        if (facts.reached[f] && call < mod.ops.length && mod.ops[call] == callExtern) {
+            called.add(mod.externs[mod.operands[call]].handle);
+        }
+    }
+    return called;
+}
+
+const callExtern = 74;
+
+/// The same for a module in one unit, whose IR declares each.
+fun shimsOfText(ir: String): Set<String> {
+    const start = "declare void @";
+    Set<String> called = Set<String>();
+    for (line in splitOn(ir, "\n")) {
+        if (line.startsWith(start)) {
+            Int end = line.indexOf("(");
+            called.add(line.substring(start.length, (if (end < 0) line.length else end) - start.length));
+        }
+    }
+    return called;
+}
+
 /// The files of other languages the program calls (Cli/ForeignBuild.flet): each step compiled when what it is made from has
 /// changed, and its product linked.
-fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
+fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, called: Set<String>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
     if (shims.length == 0) {
         return true;
+    }
+    for (shim in shims) {
+        for (k in 0..shim.partNames.length) {
+            if (called.contains(shim.partNames[k])) {
+                shim.text += shim.partTexts[k] + "\n";
+            }
+        }
     }
     List<ForeignStep> steps = [];
     try {
@@ -2031,16 +2069,23 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     List<String> objFiles = [];
     // The externs' object, when the program has any.
     List<String> externObjects = [];
+    Set<String> calledShims = Set<String>();
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
         String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfText(ir);
+        }
         if (!cache.schedule(tc, optFlag, llPath, objPath, ir, cmds)) {
             return false;
         }
         objFiles.add(objPath);
     } else {
         FullUnits units = FullUnits(mod, chunksPerUnit, entryFuncName);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfUnits(units);
+        }
         units.collectorThreshold(collector);
         if (factsChecked()) {
             units.checkFacts();
@@ -2102,7 +2147,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
 
-    if (!scheduleShims(tc, cache, mod.shims, workDir, rtTag, externObjects, cmds)) {
+    if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
         return false;
     }
     var callsLibraries = false;

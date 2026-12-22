@@ -20,13 +20,26 @@ export class ForeignLibrary {
     }
 }
 
+/// The part of a shim that makes the calls of one function, whose name is the symbol the program calls.
+export class ForeignPart {
+    var name: String;
+    var text: String;
+
+    init(name: String, text: String) {
+        this.name = name;
+        this.text = text;
+    }
+}
+
 export class ForeignUnit {
     var module: ForeignModule;
     var text: ForeignText;
     /// The first characters of every name of the shim.
     var prefix: String;
-    /// The shim: a C file, whole.
+    /// The shim: a C file, or a part of a crate. What makes the calls of one function may be apart, in `parts`: only those the
+    /// program calls are compiled, after it.
     var shim: String = "";
+    var parts: List<ForeignPart> = [];
     /// The records and the classes the shim makes, in the order of its tables, and their numbers in the compiled module.
     var recordNames: List<String> = [];
     var classNames: List<String> = [];

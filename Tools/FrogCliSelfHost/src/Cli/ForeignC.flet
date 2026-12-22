@@ -18,7 +18,7 @@ fun cStep(source: String, text: String, name: String, extra: String, natives: Li
         // Last, so that no header of the C library is taken from there.
         options += " -idirafter ${quotedPath(headers)}";
     }
-    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2 -UNDEBUG -Wno-ignored-attributes${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
     step.inputs = inputs.files;
     if (linked) {
         step.links = inputs.libraries;

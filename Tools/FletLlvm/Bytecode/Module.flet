@@ -330,6 +330,9 @@ export class ShimDef {
     var text: String;
     var language: String;
     var path: String;
+    /// What makes the calls of one function, by the symbol the program calls: compiled after `text` when it does.
+    var partNames: List<String> = [];
+    var partTexts: List<String> = [];
     /// The project's files its text depends on.
     var files: List<String> = [];
     /// What its build takes besides (ForeignUnit.needs).
