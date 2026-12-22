@@ -4,8 +4,8 @@
 //     frog run main.flet                                                       (libgreet.so on Linux)
 //
 // The header beside the program is a module, and frog finds the library by its name.
-import libgreet.{greet, fib, Tone}
+import libgreet.{greet, fib, ToneCalm, ToneLoud}
 
-print(greet("Ada", Tone.ToneCalm));
-print(greet("Zoé", Tone.ToneLoud));
+print(greet("Ada", ToneCalm));
+print(greet("Zoé", ToneLoud));
 print("the 50th number of Fibonacci: ${fib(50)}");
