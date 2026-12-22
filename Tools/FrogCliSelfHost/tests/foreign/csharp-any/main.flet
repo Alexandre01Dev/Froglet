@@ -2,6 +2,7 @@ import Anything.*
 
 print(Kind(null), Kind(1), Kind(1.5), Kind("text"), Kind(true));
 print(Named("x"), Named("x", null), Named("x", 2));
+print(Old(), Old("x"), Old(null, [1, 2]));
 print(Kind([1, "two", null]), Kind({ "a": 1, "b": [2] }));
 print(Kind(Pet(Name: "Rex", Legs: 4)), Kind(Size.Large));
 Box box = Box();

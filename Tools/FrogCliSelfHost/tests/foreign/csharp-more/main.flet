@@ -1,0 +1,10 @@
+import More.*
+
+print(Sorted({ "c": 3, "b": 2 }), Both({ 1: "one" }), Nested({ "old": [0] }), Holes());
+print(Read([1, 2]), Linked(["second"]), Seen([1.5]), Answers([false]));
+print(Converted([1, 2, 3], fun(x: Int): Int => x * x), Address(41), Size(7), Same("same"), Same([1, "two"]), Soon(2.5));
+Spot spot = Move(Spot(X: 1, Y: 2));
+print(spot, Spot_Sum(spot), Counted(21));
+Later later = Later();
+later.dispose();
+print("closed ${Later.Closed()}");

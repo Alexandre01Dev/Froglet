@@ -5324,7 +5324,7 @@ export class BytecodeCompiler {
         if (foundField == null) {
             this.report(
                 "FLET1403",
-                "Class '${classBuilder.name}' has no field '${target.nameToken.text}'.",
+                "Class '${classBuilder.name}' has no field '${target.nameToken.text}'${this.foreignFieldNote(classBuilder, "set_${target.nameToken.text}", "value")}.",
                 target.nameToken.span());
             this.compileExpression(assignment.expression);
             if (!valueRequired) {
@@ -7856,7 +7856,7 @@ export class BytecodeCompiler {
                 this.report(
                     "FLET1403",
                     "Class '${classBuilder.name}' has no field '${memberAccess.nameToken.text}'" +
-                    this.narrowingNote(memberAccess.receiver) + ".",
+                    this.foreignFieldNote(classBuilder, memberAccess.nameToken.text, "") + this.narrowingNote(memberAccess.receiver) + ".",
                     memberAccess.nameToken.span());
                 this.noteReceiver("FLET1403", memberAccess, classBuilder.name, false);
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
@@ -8090,6 +8090,12 @@ export class BytecodeCompiler {
         this.compileOverloadedCall(call, "${classBuilder.name}.${memberAccess.nameToken.text}", candidates, memberAccess.receiver, fun(boundCall: CallExpressionSyntax, receiver: ExpressionSyntax?, candidate: OverloadCandidate) {
             this.compileObjectMethodCallTo(boundCall, receiver as ExpressionSyntax, classBuilder, candidate.callee as MethodBuilder, memberAccess.nameToken.text);
         });
+    }
+
+    /// A property of a class of a foreign file is a method in Froglet: the call to write in its place; "" for another class.
+    fun foreignFieldNote(classBuilder: ClassBuilder, method: String, given: String): String {
+        Bool isMethod = classBuilder.module.source.foreign != null && classBuilder.methodsNamed(method).length > 0;
+        return if (isMethod) ": write `${method}(${given})`" else "";
     }
 
     /// A method that the foreign file of a class declares, and that Froglet cannot use: the error says why.
@@ -12908,7 +12914,7 @@ export class BytecodeCompiler {
         if (foundField == null) {
             this.report(
                 "FLET1403",
-                "Class '${classBuilder.name}' has no field '${target.nameToken.text}'.",
+                "Class '${classBuilder.name}' has no field '${target.nameToken.text}'${this.foreignFieldNote(classBuilder, "set_${target.nameToken.text}", "value")}.",
                 target.nameToken.span());
             this.compileExpression(assignment.expression);
             if (!valueRequired) {

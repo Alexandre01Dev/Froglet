@@ -386,7 +386,7 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
         return null;
     }
     CSharpToken first = tokens[0];
-    if (first.kind == CSharpTokenKind.Name && tokens.length == 1 && first.text != "default" && first.text != "true" && first.text != "false") {
+    if (first.kind == CSharpTokenKind.Name && tokens.length == 1 && !["default", "null", "true", "false"].contains(first.text)) {
         List<CSharpToken>? value = named(first.text);
         return if (value == null) null else csharpLiteral(value, type, fun(name: String): List<CSharpToken>? => null);
     }

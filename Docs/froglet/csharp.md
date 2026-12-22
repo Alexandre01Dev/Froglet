@@ -52,7 +52,11 @@ The class that has the file's name is the module: its public static methods, pro
 `import Tools.{...}` takes. The other public types of the file are classes, records and enums of the module. If the class of
 the file's name can be made (`Counter` in `Counter.cs`), it is a class of the module too.
 
-Names stay those of C#. A name that is a word of Froglet gets a `_` (`class_`).
+A program imports every class whose methods it calls, `import Shop.{Open, Door}`, or all of them, `import Shop.*`: `Open().Name()`
+needs `Door` as well.
+
+Only what C# calls `public` is there: in C#, a method or a class that says nothing is not. Names stay those of C#. A name that is
+a word of Froglet gets a `_` (`class_`).
 
 | C# | Froglet |
 |---|---|
@@ -131,7 +135,8 @@ clock.OnTick(fun(now: Int) { print(now); });
 ```
 
 A method that gives a `Task` is waited for. When C# has functions of the program, the method runs on .NET's threads and calls
-them on the program's, one at a time, so that progress and events arrive while the program waits:
+them on the program's, one at a time, so that progress and events arrive while the program waits. To go on meanwhile, call it
+in a worker.
 
 ```froglet
 Download("https://example.org", fun(percent: Int) { print("${percent}%"); });
@@ -140,6 +145,9 @@ Download("https://example.org", fun(percent: Int) { print("${percent}%"); });
 Any other method must call from the thread it was called on: from another, the call is refused with `FLET3108`, as an
 exception that C# sees. A timer that calls a function of the program while it is not waiting ends the program so, as any
 exception does that nothing catches on a thread of .NET.
+
+Workers may call C# too, all at once. An object of C# stays on the worker that has it: like any instance of a class, it cannot
+be passed to another.
 
 ## Errors
 
@@ -154,7 +162,7 @@ error it was, of its own class.
 | `FLET3107` | an object was used after `dispose()` |
 | `FLET3108` | a function of the program was called from another thread |
 | `FLET3110` | .NET was not found, or does not start: the message says where it looked |
-| `FLET1391` | a name that Froglet cannot use, and why |
+| `FLET1391` | a name that the file has and Froglet cannot use, and why: it is generic, or it is not `public` |
 | `FLET1392` | the SDK is missing, or a package is not on this machine |
 
 An error in the C# file is shown by the C# compiler when the program is built, with its line. To see where an exception comes
@@ -197,7 +205,7 @@ The compiled C# is inside the program: one file, which still runs when it is mov
 first call: in `DOTNET_ROOT` alone when it is set, else where it was when the program was built, then the `dotnet` of the
 `PATH`, `/etc/dotnet/install_location` and the usual folders.
 
-The first call starts .NET: about 40 ms on an Apple M2 that was busy, once per program. Then, on the same machine:
+The first call starts .NET, once per program: 40 to 100 ms on an Apple M2 busy with much else. Then, on the same machine:
 
 | A call | Time |
 |---|---|

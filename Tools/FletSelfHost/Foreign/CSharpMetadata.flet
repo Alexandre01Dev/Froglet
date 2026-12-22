@@ -286,13 +286,17 @@ class MetadataFile {
             Int maker = this.cell(12, found, 1);
             Int method = maker / 8;
             var owner = "";
+            var signature = 0;
             if (maker % 8 == 3) {
+                signature = this.cell(10, method, 2);
                 Int parent = this.cell(10, method, 0);
                 owner = if (parent % 8 < 2) this.nameOfType(parent / 8 * 4 + parent % 8) else "";
             } else if (maker % 8 == 2) {
+                signature = this.cell(6, method, 4);
                 owner = this.nameOfType(this.ownerOfMethod(method) * 4);
             }
-            all.add(MetadataAttribute(owner, this.cell(12, found, 2)));
+            // Its length, the kind of call, then how many it takes.
+            all.add(MetadataAttribute(owner, this.cell(12, found, 2), if (signature == 0) 0 else this.byte(this.blobs + signature + 2)));
         }
         return all;
     }
@@ -314,11 +318,14 @@ class MetadataFile {
 
 class MetadataAttribute {
     var name: String;
+    /// Where its values are, and how many are given in their order.
     var value: Int;
+    var count: Int;
 
-    init(name: String, value: Int) {
+    init(name: String, value: Int, count: Int) {
         this.name = name;
         this.value = value;
+        this.count = count;
     }
 }
 
@@ -517,7 +524,7 @@ export class DotnetTypes {
     fun fileNamed(name: String): MetadataFile? {
         MetadataFile? known = this.files.get(name);
         if (known != null) {
-            return known;
+            return if (known.isRead) known else null;
         }
         String path = combine(this.folder, name);
         if (!fs.exists(path)) {
@@ -572,6 +579,10 @@ export class DotnetTypes {
         if (before != null) {
             return before;
         }
+        if (fullName == "System.Void") {
+            // C# has no name for it but `void`.
+            return null;
+        }
         List<String> words = splitOn(fullName, ".");
         String name = words[words.length - 1];
         String space = if (words.length == 1) "" else fullName.substring(0, fullName.length - name.length - 1);
@@ -585,6 +596,9 @@ export class DotnetTypes {
         }
         CSharpFile made = CSharpFile(fullName);
         MetadataType reader = MetadataType(this, file, fullName, known);
+        if (reader.isForbidden(row)) {
+            return null;
+        }
         reader.read(row, space, 0, made.declarations);
         this.read[key] = made;
         return made;
@@ -611,7 +625,8 @@ export class DotnetTypes {
                 }
                 at += next;
                 // A type in this one is part of it.
-                if (!rest.substring(at, 200).startsWith("<member name=\"T:${type}.")) {
+                String inner = "<member name=\"T:${type}.";
+                if (at + inner.length > rest.length || rest.substring(at, inner.length) != inner) {
                     end = at;
                     break;
                 }
@@ -670,7 +685,7 @@ class MetadataType {
         String name = this.file.text(this.file.cell(2, row, 1));
         CSharpForm form = if (flags / 32 % 2 == 1) CSharpForm.Interface else match (base) {
             "System.Enum" => CSharpForm.Enum,
-            "System.ValueType" => CSharpForm.Struct,
+            "System.ValueType" => if (name == "Enum") CSharpForm.Class else CSharpForm.Struct,
             "System.MulticastDelegate" => CSharpForm.Delegate,
             _ => CSharpForm.Class
         };
@@ -710,7 +725,7 @@ class MetadataType {
             }
             return;
         }
-        if (this.known.contains(base)) {
+        if (base != "System.Object" && this.known.contains(base)) {
             made.bases.add(CSharpType(CSharpKind.Named, base));
         }
         for (found in this.file.rowsWhere(9, 0, row, true)) {
@@ -725,7 +740,7 @@ class MetadataType {
         }
         for (found in this.file.rowsWhere(41, 1, row, false)) {
             Int inner = this.file.cell(41, found, 0);
-            if (this.file.cell(2, inner, 0) % 8 == 2) {
+            if (this.file.cell(2, inner, 0) % 8 == 2 && !this.isForbidden(inner)) {
                 this.read(inner, made.fullName(), nesting + 1, all);
             }
         }
@@ -805,6 +820,21 @@ class MetadataType {
         }
     }
 
+    /// Whether C# refuses every use of a type: `[Obsolete("...", true)]`.
+    fun isForbidden(row: Int): Bool {
+        for (attribute in this.file.attributes(3, row)) {
+            if (attribute.name == "System.ObsoleteAttribute" && attribute.count == 2) {
+                List<Int> none = [];
+                MetadataSignature value = MetadataSignature(this.file, attribute.value, none);
+                // Two bytes that every value starts with, then the text.
+                value.at += 2;
+                Int length = value.number();
+                return this.file.byte(value.at + length) == 1;
+            }
+        }
+        return false;
+    }
+
     /// Whether C# refuses, or may, what a row declares: one that is obsolete, or on trial.
     fun isRefused(kind: Int, row: Int): Bool {
         for (attribute in this.file.attributes(kind, row)) {
@@ -845,10 +875,11 @@ class MetadataType {
                     scale = scale * 256;
                 }
             }
+            String shown = str(value);
             if (value < 0) {
                 tokens.add(CSharpToken(CSharpTokenKind.Symbol, "-", 0, 0));
             }
-            tokens.add(CSharpToken(CSharpTokenKind.Number, str(if (value < 0) 0 - value else value), 0, 0));
+            tokens.add(CSharpToken(CSharpTokenKind.Number, if (value < 0) shown.substring(1) else shown, 0, 0));
         } else if (type == 13) {
             String? number = realText(this.file, start + 1);
             if (number != null) {
@@ -894,7 +925,10 @@ class MetadataType {
         for (method in this.file.cell(2, row, 5)..this.file.endOf(2, row, 5, 6)) {
             Int flags = this.file.cell(6, method, 2);
             String name = this.file.text(this.file.cell(6, method, 3));
-            if (name == ".ctor" && flags % 8 != 6) {
+            if (made.form == CSharpForm.Interface && flags / 16 % 2 == 1 && flags / 1024 % 2 == 1) {
+                made.isContract = true;
+            }
+            if (name == ".ctor" && (flags % 8 != 6 || this.isRefused(0, method))) {
                 // One that is there and not for others: without it C# would have made one.
                 made.members.add(CSharpMember(CSharpMemberKind.Constructor, made.name, CSharpType(CSharpKind.Named, "void"), this.place));
                 continue;

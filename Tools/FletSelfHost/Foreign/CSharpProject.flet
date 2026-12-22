@@ -88,7 +88,7 @@ export class CSharpProject {
         String name = declared.fullName();
         for (file in this.files) {
             for (other in file.declarations) {
-                if (other.fullName() == name && (other.place.file.length < owner.place.file.length || (other.place.file == owner.place.file && other.place.line < owner.place.line))) {
+                if (other.fullName() == name && other.isGeneric == declared.isGeneric && (other.place.file.length < owner.place.file.length || (other.place.file == owner.place.file && other.place.line < owner.place.line))) {
                     owner = other;
                 }
             }
@@ -96,10 +96,11 @@ export class CSharpProject {
         return owner;
     }
 
-    fun named(fullName: String): CSharpDeclaration? {
+    /// C# may have a `Result` and a `Result<T>`, which are two types: `isGeneric` says which is meant.
+    fun named(fullName: String, isGeneric: Bool = false): CSharpDeclaration? {
         for (file in this.files) {
             for (declared in file.declarations) {
-                if (declared.fullName() == fullName) {
+                if (declared.isGeneric == isGeneric && declared.fullName() == fullName) {
                     return this.ownerOf(declared);
                 }
             }
@@ -109,10 +110,10 @@ export class CSharpProject {
 
     /// The type that `name` is in `home`, in `file`: one of what holds it, then one of the namespaces that are open, then the
     /// only one of that name.
-    fun find(name: String, home: String, file: CSharpFile): CSharpDeclaration? {
+    fun find(name: String, home: String, file: CSharpFile, isGeneric: Bool = false): CSharpDeclaration? {
         var place = home;
         while (true) {
-            CSharpDeclaration? found = this.named(if (place == "") name else "${place}.${name}");
+            CSharpDeclaration? found = this.named(if (place == "") name else "${place}.${name}", isGeneric);
             if (found != null || place == "") {
                 if (found != null) {
                     return found;
@@ -128,7 +129,7 @@ export class CSharpProject {
             place = place.substring(0, cut);
         }
         for (space in file.usings) {
-            CSharpDeclaration? found = this.named("${space}.${name}");
+            CSharpDeclaration? found = this.named("${space}.${name}", isGeneric);
             if (found != null) {
                 return found;
             }
@@ -136,7 +137,7 @@ export class CSharpProject {
         CSharpDeclaration? only = null;
         for (other in this.files) {
             for (declared in other.declarations) {
-                if (declared.fullName().endsWith("." + name)) {
+                if (declared.isGeneric == isGeneric && declared.fullName().endsWith("." + name)) {
                     if (only != null && only.fullName() != declared.fullName()) {
                         return null;
                     }
@@ -145,6 +146,15 @@ export class CSharpProject {
             }
         }
         return only;
+    }
+
+    /// The type that `using Money = ...;` calls `name` in `file`, or in every file; null when none does.
+    fun meaningOf(name: String, file: CSharpFile): CSharpType? {
+        var meant = file.aliases.get(name);
+        for (other in this.files) {
+            meant = meant ?? other.globals.get(name);
+        }
+        return meant;
     }
 
     /// The members of a type, of all its parts, and those of a base that Froglet does not see.
@@ -186,7 +196,7 @@ export class CSharpProject {
         String name = declared.fullName();
         for (file in this.files) {
             for (part in file.declarations) {
-                if (part == declared || (declared.isPartial && part.fullName() == name)) {
+                if (part == declared || (declared.isPartial && part.isGeneric == declared.isGeneric && part.fullName() == name)) {
                     for (member in part.members) {
                         members.add(member);
                     }
