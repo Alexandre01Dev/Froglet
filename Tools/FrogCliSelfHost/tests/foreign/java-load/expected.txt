@@ -1,0 +1,6 @@
+Built native executable: <dir>/load
+841013340 and no leak
+3000000 3200000 true 0
+a�b 3
+300000 299999 44999850000 [0.5, 1.5]
+true

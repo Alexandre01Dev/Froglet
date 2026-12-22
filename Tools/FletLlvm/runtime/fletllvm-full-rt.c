@@ -5414,6 +5414,7 @@ int main(int argc, char **argv) {
     if (status.code != NULL) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
+        flet_show_where(&status);
         exit_code = 2;
     }
     /* What the program still holds goes with the process; a counted build gives it back first, to show what leaks. */

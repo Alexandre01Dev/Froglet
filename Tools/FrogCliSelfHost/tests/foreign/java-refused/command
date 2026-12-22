@@ -1,0 +1,9 @@
+check --no-fix hidden.flet
+check --no-fix absent.flet
+check --no-fix types.flet
+$ "$frog" check --no-fix names.flet 2>&1 | sed -E 's/the JDK \([^)]*\)/the JDK (<jdk>)/'
+check --no-fix forbidden/main.flet
+check --no-fix capped/main.flet
+run run-broken.flet
+$ JAVA_HOME="$dir/no-jdk" "$frog" run main.flet
+$ JAVA_HOME="$dir/no-jdk" "$frog" check main.flet

@@ -1,0 +1,49 @@
+error FLET1730: frog.lock does not pin maven:com.acme:words 1.0; run 'frog install'.
+  --> <dir>/project.pad:5:1
+  |
+5 |         "maven:com.acme:words" = "1.0"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `loud` (Shout.java:6) cannot be used from Froglet: its parameter `text` is a `Text`: `Text` is not in the project, in a jar it depends on, nor in the JDK.
+  --> <dir>/main.flet:4:1
+  |
+4 | import Shout.{loud};
+  | ^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief
+com.acme:words 1.0 needs com.acme:text, which project.pad does not ask for.
+frog downloads what project.pad says and nothing else. Add:
+  dependency maven:com.acme:text 2.1
+exit 1
+  downloaded file:<dir>/repository/com/acme/words/1.0/words-1.0.jar
+  downloaded file:<dir>/repository/com/acme/text/2.1/text-2.1.jar
+Installed
+  + maven:com.acme:words 1.0
+  + maven:com.acme:text 2.1
+  2 packages
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "maven": {
+    "com.acme:text": {
+      "version": "2.1",
+      "sha256": "<hash>"
+    },
+    "com.acme:words": {
+      "version": "1.0",
+      "sha256": "<hash>"
+    }
+  }
+}
+words 1.0.0
+  maven:com.acme:words 1.0
+  maven:com.acme:text 2.1
+[frog, grenouille, 🐸] pondpond FROG!
+Already up to date
+  2 packages, all up to date
+Built native executable: <dir>/app
+[frog, grenouille, 🐸] pondpond FROG!
+error FLET1396: <home>/.frog/maven/com/acme/text/2.1/text-2.1.jar is not the file frog.lock names: its SHA-256 is <hash>, and <hash> was expected. Delete it, then `frog install` downloads it again.
+error: a compiler of this program failed with exit code 1: what it says is above.
