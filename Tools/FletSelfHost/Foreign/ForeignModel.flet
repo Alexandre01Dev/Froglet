@@ -110,7 +110,8 @@ export class ForeignType {
 }
 
 fun optional(inner: String): String {
-    return if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
+    // `fun(Int): Int?` is a function that gives an Int?.
+    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?")) inner else inner + "?";
 }
 
 fun functionText(parts: List<ForeignType>): String {
@@ -121,8 +122,9 @@ fun functionText(parts: List<ForeignType>): String {
     return "fun(${given.join(", ")}): ${parts[parts.length - 1].wide()}";
 }
 
+/// `T?`: an Any holds no null in Froglet, an `Any?` may.
 export fun foreignOption(inner: ForeignType): ForeignType {
-    if (inner.kind == ForeignKind.Option || inner.kind == ForeignKind.Any) {
+    if (inner.kind == ForeignKind.Option) {
         return inner;
     }
     ForeignType option = ForeignType(ForeignKind.Option, "", inner.written);
@@ -263,6 +265,9 @@ export class ForeignClass {
     var writers: List<ForeignFunction> = [];
     /// The C function of the shim that lets it go.
     var release: String = "";
+    /// The class of the module, or of one it imports, that it extends: its methods are not repeated here. Its makers then take
+    /// the instance first, and fill it (flet_hold).
+    var base: String = "";
     var doc: String = "";
     var place: ForeignPlace?;
 
@@ -320,6 +325,16 @@ export class ForeignModule {
     /// The file the import found, and every file whose text the module depends on.
     var path: String;
     var files: List<String> = [];
+    /// The import lines of its text, for types that are another foreign file's.
+    var imports: List<String> = [];
+    /// The types of another foreign file that a program finds in this module too, as a package of Python gives those of its files:
+    /// the name here, and the name `imports` gives it.
+    var passedOn: Map<String, String> = {};
+    /// The functions that read a variable of the module: under an alias, `math.pi` is read without a call, as in its language.
+    var readers: List<String> = [];
+    /// What is said of a name it does not have, `%` standing for the name: how a program reaches what the text does not say. "":
+    /// nothing.
+    var beyond: String = "";
     var doc: String = "";
     var functions: List<ForeignFunction> = [];
     var records: List<ForeignRecord> = [];

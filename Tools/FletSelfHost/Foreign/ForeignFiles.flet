@@ -9,7 +9,7 @@ import Foreign.CReader.{CDeclarations, CFunction, readC};
 import Foreign.CPlan.{CPlan, planC};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
-import Foreign.PythonPlan.{loadPythonUnit};
+import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.JavaPlan.{loadJavaUnit};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir};
@@ -36,7 +36,16 @@ export fun loadForeignUnit(language: String, path: String, name: String, platfor
 /// The unit of what `language` calls `name`, for a program whose sources are in `folder`: a Python module, a Java class, a C#
 /// type, a crate; null when this frog does not call it yet.
 export fun loadForeignNamed(language: String, name: String, folder: String): ForeignUnit? {
-    return null;
+    return if (language == foreignPython) loadPythonModule(name, folder) else null;
+}
+
+/// Whether `name` is a module of what a language offers beside its files: `froglet.python`.
+export fun isForeignBridge(name: String): Bool {
+    return name == "froglet.python";
+}
+
+export fun loadForeignBridge(name: String): ForeignUnit? {
+    return loadPythonBridge();
 }
 
 /// Why `import c "name"` finds no file.

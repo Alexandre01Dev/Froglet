@@ -1,0 +1,3 @@
+import loud.{say}
+for (k in 0..3) { print("froglet ${k}"); say(k); }
+print("end");

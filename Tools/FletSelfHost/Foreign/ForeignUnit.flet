@@ -1,6 +1,7 @@
 // A file of another language in a program: what it offers (ForeignModel), the Froglet module that stands for it
 // (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
-import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace, foreignPython};
+import Host.FileSystem.{getFileName};
 import Foreign.ForeignModuleText.{ForeignText};
 
 /// A library of the machine: the name the system finds it by, and its file when it is known.
@@ -49,5 +50,22 @@ export class ForeignUnit {
 
     fun language(): String {
         return this.module.language;
+    }
+
+    /// Why `name` is not in the module, or null when nothing is known of it. `isWhole`: a name of the module, not of a class.
+    fun reasonFor(name: String, isWhole: Bool = true): String? {
+        for (skipped in this.module.skipped) {
+            if (skipped.name == name) {
+                ForeignPlace? at = skipped.place;
+                String line = if (at == null) getFileName(this.module.path) else "${getFileName(at.file)}:${at.line}";
+                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+            }
+        }
+        return if (this.module.beyond == "" || !isWhole) null else "`${name}` is not a name that ${getFileName(this.module.path)} says it has. ${this.module.beyond.replace("%", name)}";
+    }
+
+    /// Whether an Any of it may be an object that answers by name (FletOpen, Tools/FletLlvm/runtime/fletllvm-foreign.h).
+    fun givesObjects(): Bool {
+        return this.module.language == foreignPython;
     }
 }

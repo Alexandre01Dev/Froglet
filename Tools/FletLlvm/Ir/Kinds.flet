@@ -2856,15 +2856,17 @@ export class Kinds {
 
     fun nativeProperty(ip: Int, name: Int): Bool {
         Int receiver = this.drop();
-        String text = this.module.constants[name].text;
+        // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
+        Bool marked = this.module.constants[name].text.startsWith("\t");
+        String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
         Int base = receiver % 32;
         this.noteList(ip, receiver);
         var fact = ANY();
-        if (text == "length" || text == "utf8Length") {
+        if (!marked && (text == "length" || text == "utf8Length")) {
             fact = 2;
-        } else if (text == "isEmpty") {
+        } else if (!marked && text == "isEmpty") {
             fact = 1;
-        } else if ((text == "first" || text == "last") && base == 5) {
+        } else if (!marked && (text == "first" || text == "last") && base == 5) {
             fact = this.elementOf(receiver);
         } else if (base == 9 || base == 15 || base == 4) {
             // A field, by its name: of an object or a record, what it holds goes where it is not followed.

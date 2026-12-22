@@ -80,6 +80,22 @@ void flet_fail(FletCall *call, const char *code, const char *message) {
     froglet_release(&parts[1]);
 }
 
+/* The last failure that said where it came from. An Error that ends the program is told to be that one by its message. */
+static FROGLET_RT_TLS char flet_where[1024];
+static FROGLET_RT_TLS char flet_where_message[256];
+
+void flet_say_where(FletCall *call, const char *where) {
+    const FrogletStatus *status = FLET_STATUS(call);
+    snprintf(flet_where, sizeof flet_where, "%s", where);
+    snprintf(flet_where_message, sizeof flet_where_message, "%s", status->message != NULL ? status->message : "");
+}
+
+static void flet_show_where(const FrogletStatus *status) {
+    const char *message = status->message != NULL ? status->message : "";
+    if (flet_where[0] != '\0' && strncmp(message, flet_where_message, sizeof flet_where_message - 1) == 0)
+        fprintf(stderr, "  %s\n", flet_where);
+}
+
 void flet_fail_count(FletCall *call, size_t count, const char *type) {
     flet_fail_saying(call, "FLET2005", " was given a list of %lld elements, more than its count, a '%s', can hold.", (long long)count, type);
 }
@@ -218,6 +234,59 @@ void *flet_to_address(FletCall *call, const FletValue *value) {
 
 bool flet_is_null(const FletValue *value) {
     return value->kind == FROGLET_NULL;
+}
+
+FletKind flet_kind(const FletValue *value) {
+    FrogletValue given = FLET_VALUE(value);
+    switch (given.kind) {
+    case FROGLET_NULL: return FLET_IS_NULL;
+    case FROGLET_BOOL: return FLET_IS_BOOL;
+    case FROGLET_INTEGER: return FLET_IS_INT;
+    case FROGLET_FLOAT: return FLET_IS_REAL;
+    case FROGLET_STRING: return FLET_IS_TEXT;
+    case FROGLET_LIST: return FLET_IS_LIST;
+    case FROGLET_SET: return FLET_IS_SET;
+    case FROGLET_MAP: return FLET_IS_MAP;
+    case FROGLET_RECORD: return FLET_IS_RECORD;
+    case FROGLET_ENUM: return FLET_IS_ENUM;
+    case FROGLET_FUNCTION: return FLET_IS_FUNCTION;
+    case FROGLET_ERROR: return FLET_IS_ERROR;
+    case FROGLET_OBJECT: return froglet_is_error_value(given) ? FLET_IS_ERROR : FLET_IS_OBJECT;
+    default: return FLET_IS_OTHER;
+    }
+}
+
+int32_t flet_number(FletCall *call, const FletValue *value) {
+    FletLlvmModule *module = FLET_MODULE(call);
+    FrogletValue given = FLET_VALUE(value);
+    if (given.kind == FROGLET_RECORD) {
+        for (int32_t k = 0; k < module->record_count; k++) {
+            if (froglet_as_record(given)->header.definition == &module->records[k].rt_def)
+                return k;
+        }
+    } else if (given.kind == FROGLET_ENUM) {
+        const FrogletRecordDef *definition = froglet_as_record(given)->header.definition;
+        for (int32_t k = 0; k < module->enum_count; k++) {
+            const FletLlvmEnumDesc *of = &module->enums[k];
+            if (definition >= of->variant_defs && definition < of->variant_defs + of->variant_count)
+                return k;
+        }
+    } else if (given.kind == FROGLET_OBJECT) {
+        FletLlvmClassDesc *found = fletllvm_class_of(froglet_as_object(given)->klass);
+        return found == NULL ? -1 : (int32_t)(found - module->classes);
+    }
+    return -1;
+}
+
+bool flet_extends(FletCall *call, int32_t klass, int32_t base) {
+    FletLlvmModule *module = FLET_MODULE(call);
+    while (klass >= 0 && klass < module->class_count && klass != base)
+        klass = module->classes[klass].base_id;
+    return klass >= 0 && klass == base;
+}
+
+const char *flet_type_name(FletCall *call, const FletValue *value) {
+    return fletllvm_shown_name(fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value)));
 }
 
 bool flet_is_record(FletCall *call, const FletValue *value, int32_t record) {
@@ -408,6 +477,12 @@ void flet_drop(FletValue *value) {
     froglet_release((FrogletValue *)(void *)value);
 }
 
+FletValue flet_hold_value(const FletValue *value) {
+    FletValue out;
+    flet_put(&out, froglet_retain(FLET_VALUE(value)));
+    return out;
+}
+
 /* ── Values made ── */
 
 void flet_give_null(FletValue *to) {
@@ -525,6 +600,36 @@ void flet_give_error(FletCall *call, FletValue *to, const char *code, const char
     flet_put(to, made);
 }
 
+bool flet_take_error(FletCall *call, FletValue *error) {
+    flet_put(error, froglet_null());
+    if (!flet_failed(call))
+        return false;
+    FrogletStatus boxing = FROGLET_OK;
+    flet_put(error, froglet_error_box(froglet_catch(FLET_STATUS(call)), &boxing));
+    return true;
+}
+
+void flet_throw(FletCall *call, FletValue *error) {
+    if (!flet_failed(call))
+        fletllvm_throw(&FLET_VALUE(error), FLET_STATUS(call));
+    flet_drop(error);
+}
+
+static const char *flet_lend_copy(FletCall *call, const char *text) {
+    size_t size = text == NULL ? 0 : strlen(text);
+    char *lent = (char *)flet_room(call, size + 1);
+    if (lent != NULL && size > 0)
+        memcpy(lent, text, size);
+    return lent == NULL ? "" : lent;
+}
+
+void flet_error_texts(FletCall *call, const FletValue *error, const char **code, const char **message) {
+    FrogletStatus reading = FROGLET_OK;
+    froglet_error_value texts = froglet_error_unbox(FLET_VALUE(error), &reading);
+    *code = flet_lend_copy(call, texts.code);
+    *message = flet_lend_copy(call, texts.message);
+}
+
 /* ── Objects of the other side ──
  * The address is in a cell of its own, counted: the instance's first field. Its class is the runtime's. */
 
@@ -532,6 +637,7 @@ typedef struct FletHeld {
     FrogletObject header;
     void *address;
     void (*release)(void *address);
+    const FletOpen *open;   /* of one an Any holds, without an instance */
 } FletHeld;
 
 static void flet_release_held(FrogletObject *cell) {
@@ -598,6 +704,7 @@ static void flet_hold_in(FletCall *call, FrogletValue *field, void *address, voi
         FletHeld *held = (FletHeld *)(void *)froglet_as_object(made);
         held->address = address;
         held->release = release;
+        held->open = NULL;
     }
     froglet_release(field);
     *field = made;
@@ -631,6 +738,223 @@ void flet_give_loose(FletCall *call, FletValue *to, void *address, void (*releas
     flet_put(to, field);
 }
 
+/* ── Objects an Any holds ── */
+
+static FletHeld *flet_open_of(FrogletValue value);
+
+static FrogletValue flet_open_to_string(FrogletValue self, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self);
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "toString");
+    FletValue made;
+    flet_give_null(&made);
+    held->open->text(call, held->address, &made);
+    flet_end(call);
+    return FLET_VALUE(&made);
+}
+
+static bool flet_open_equals(FrogletValue self, FrogletValue other, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self), *against = flet_open_of(other);
+    if (against == NULL || against->open != held->open || held->open->equals == NULL)
+        return against == held;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "equals");
+    bool same = held->open->equals(call, held->address, against->address);
+    flet_end(call);
+    return same;
+}
+
+static int64_t flet_open_hash(FrogletValue self, FrogletStatus *status) {
+    FletHeld *held = (FletHeld *)(void *)froglet_as_object(self);
+    if (held->open->hash == NULL)
+        return (int64_t)(intptr_t)held->address >> 4;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "hashCode");
+    int64_t hash = held->open->hash(call, held->address);
+    flet_end(call);
+    return hash;
+}
+
+static const FrogletClassDef flet_open_class = {
+    .name = "Foreign", .cell_size = sizeof(FletHeld), .methods = flet_held_methods, .equals = flet_open_equals,
+    .to_string = flet_open_to_string, .hash_code = flet_open_hash, .order = FROGLET_CLASS_OF_FOREIGN
+};
+
+static FletHeld *flet_open_of(FrogletValue value) {
+    bool open = value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass == &flet_open_class;
+    return open ? (FletHeld *)(void *)froglet_as_object(value) : NULL;
+}
+
+void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen *open) {
+    FrogletValue made = froglet_null();
+    if (!flet_failed(call))
+        made = froglet_object_new(&flet_open_class, FLET_STATUS(call));
+    if (made.kind == FROGLET_OBJECT && !flet_failed(call)) {
+        FletHeld *held = (FletHeld *)(void *)froglet_as_object(made);
+        held->address = address;
+        held->release = open->release;
+        held->open = open;
+    } else if (open->release != NULL) {
+        open->release(address);
+    }
+    flet_put(to, made);
+}
+
+/* What a value holds of another language, an open object or an instance of a class frog wrote; NULL for any other value. */
+static FletHeld *flet_held_in(FrogletValue given) {
+    if (given.kind != FROGLET_OBJECT)
+        return NULL;
+    FletHeld *held = flet_open_of(given);
+    FletLlvmClassDesc *of = held == NULL ? fletllvm_class_of(froglet_as_object(given)->klass) : NULL;
+    return of != NULL && of->field_count > 0 ? flet_held_of(&((FletLlvmObjectCell *)(void *)froglet_as_object(given))->fields[0]) : held;
+}
+
+void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open) {
+    FletHeld *held = flet_failed(call) ? NULL : flet_held_in(FLET_VALUE(value));
+    return held != NULL && held->release == open->release ? held->address : NULL;
+}
+
+static const FletOpen *flet_languages[8];
+
+void flet_know_language(const FletOpen *open) {
+    for (size_t k = 0; k < sizeof flet_languages / sizeof flet_languages[0]; k++) {
+        const FletOpen *none = NULL;
+        if (__atomic_load_n(&flet_languages[k], __ATOMIC_ACQUIRE) == open ||
+                __atomic_compare_exchange_n(&flet_languages[k], &none, open, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            return;
+    }
+}
+
+/* The language that answers for a value, and the object it holds; NULL for a value no language answers for. */
+static const FletOpen *flet_language_of(const FrogletValue *value, void **address) {
+    FletHeld *held = flet_held_in(*value);
+    const FletOpen *found = held == NULL ? NULL : held->open;
+    if (held == NULL || held->address == NULL)
+        return NULL;
+    for (size_t k = 0; held->release != NULL && found == NULL && k < sizeof flet_languages / sizeof flet_languages[0]; k++) {
+        const FletOpen *known = __atomic_load_n(&flet_languages[k], __ATOMIC_ACQUIRE);
+        found = known != NULL && known->release == held->release ? known : NULL;
+    }
+    *address = held->address;
+    return found;
+}
+
+/* `=name` changes an attribute; `[]` is what a `for` goes over: the value itself, when no language answers for it. */
+static bool flet_dynamic_call(FletLlvmModule *mod, const FrogletValue *target, const char *name, const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    void *address = NULL;
+    const FletOpen *open = flet_language_of(target, &address);
+    bool is_loop = name != NULL && strcmp(name, "[]") == 0;
+    if (open == NULL && is_loop)
+        froglet_assign(out, *target);
+    if (open == NULL)
+        return is_loop;
+    /* The names of the last arguments are after the method's. */
+    char *own = strdup(name != NULL ? name : "");
+    const char *names[32];
+    int32_t named = 0;
+    for (char *at = own != NULL ? strchr(own, FLETLLVM_BY_NAME) : NULL; at != NULL && named < 32; at = strchr(at, FLETLLVM_BY_NAME)) {
+        *at++ = '\0';
+        names[named++] = at;
+    }
+    FletCall state, *call = flet_begin(&state, mod, status, name != NULL && own != NULL ? own : "call");
+    const FletValue *given = (const FletValue *)(const void *)args;
+    FletValue made;
+    flet_give_null(&made);
+    if (own == NULL)
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    else if (is_loop)
+        open->items(call, address, &made);
+    else if (own[0] == '=')
+        open->set(call, address, own + 1, &given[0]);
+    else
+        open->call(call, address, name != NULL ? own : NULL, given, argc, names, named, &made);
+    flet_end(call);
+    free(own);
+    froglet_move(out, FLET_VALUE(&made));
+    return true;
+}
+
+static bool flet_dynamic_get(FletLlvmModule *mod, const FrogletValue *target, const char *name, FrogletValue *out, FrogletStatus *status) {
+    void *address = NULL;
+    const FletOpen *open = flet_language_of(target, &address);
+    if (open == NULL)
+        return false;
+    FletCall state, *call = flet_begin(&state, mod, status, name);
+    FletValue made;
+    flet_give_null(&made);
+    open->get(call, address, name, &made);
+    flet_end(call);
+    froglet_move(out, FLET_VALUE(&made));
+    return true;
+}
+
+/* `target[key]`, or `target[key] = value`. */
+static bool flet_dynamic_item(const FrogletValue *target, const FrogletValue *key, const FrogletValue *value, FrogletValue *out, FrogletStatus *status) {
+    void *address = NULL;
+    const FletOpen *open = flet_language_of(target, &address);
+    if (open == NULL)
+        return false;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "[]");
+    FletValue made;
+    flet_give_null(&made);
+    if (value != NULL)
+        open->set_item(call, address, (const FletValue *)(const void *)key, (const FletValue *)(const void *)value);
+    else
+        open->item(call, address, (const FletValue *)(const void *)key, &made);
+    flet_end(call);
+    if (out != NULL)
+        froglet_move(out, FLET_VALUE(&made));
+    return true;
+}
+
+static bool flet_dynamic_slice(const FrogletValue *target, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step, FrogletValue *out, FrogletStatus *status) {
+    void *address = NULL;
+    const FletOpen *open = flet_language_of(target, &address);
+    if (open == NULL || open->slice == NULL)
+        return false;
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, "[:]");
+    FletValue made;
+    flet_give_null(&made);
+    open->slice(call, address, (const FletValue *)(const void *)start, (const FletValue *)(const void *)end, (const FletValue *)(const void *)step, &made);
+    flet_end(call);
+    froglet_move(out, FLET_VALUE(&made));
+    return true;
+}
+
+/* The runtime has no such operator for these values, and has just failed: when one of them is an object of a language that has it, that
+ * failure is forgotten. A program without such objects comes here only to fail. */
+static bool flet_dynamic_operate(char operation, const FrogletValue *left, const FrogletValue *right, FrogletValue *out, FrogletStatus *status) {
+    void *address = NULL;
+    const FletOpen *open = flet_language_of(left, &address);
+    if (open == NULL && right != NULL)
+        open = flet_language_of(right, &address);
+    if (open == NULL || open->operate == NULL)
+        return false;
+    const char name[2] = { operation, '\0' };
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, status, name);
+    FletValue failure, made;
+    if (flet_take_error(call, &failure))
+        flet_drop(&failure);
+    flet_give_null(&made);
+    open->operate(call, operation, (const FletValue *)(const void *)left, (const FletValue *)(const void *)right, &made);
+    flet_end(call);
+    froglet_move(out, FLET_VALUE(&made));
+    return true;
+}
+
+/* Whether an object is equal to a value of the runtime's own: 1/2 and 0.5. One that cannot be compared is not. */
+static bool flet_dynamic_equal(FrogletValue left, FrogletValue right) {
+    FrogletStatus status = FROGLET_OK;
+    FrogletValue made = froglet_null();
+    if (left.kind == FROGLET_NULL || right.kind == FROGLET_NULL || !flet_dynamic_operate('=', &left, &right, &made, &status))
+        return false;
+    bool equal = !froglet_failed(&status) && made.kind == FROGLET_BOOL && froglet_as_bool(made);
+    froglet_release(&made);
+    FletCall state, *call = flet_begin(&state, fletllvm_active_mod, &status, "==");
+    FletValue failure;
+    if (flet_take_error(call, &failure))
+        flet_drop(&failure);
+    flet_end(call);
+    return equal;
+}
+
 /* dispose(), a function of every module with objects. */
 void flet_foreign_dispose(void *module, const FletValue *args, FletValue *result, void *status);
 
@@ -658,12 +982,14 @@ struct FletCallback {
 typedef struct FletKept {
     FletCallback callback;
     uint32_t uses;
-    bool live;
+    uint32_t next_free;     /* the place after this one among the free ones, plus 1 */
+    bool live, stays;
 } FletKept;
 
 static FROGLET_RT_TLS FletKept **flet_kept = NULL;
 static FROGLET_RT_TLS uint32_t flet_kept_count = 0;
 static FROGLET_RT_TLS uint32_t flet_kept_room = 0;
+static FROGLET_RT_TLS uint32_t flet_kept_free = 0;
 
 static FletCallback *flet_number_of(uint32_t index, uint32_t uses) {
     return (FletCallback *)(uintptr_t)(((uint64_t)(uses & 0xFFFFFF) << 32) | ((uint64_t)index + 1) << 4);
@@ -682,28 +1008,23 @@ static void flet_forget_callback(FletCallback *number) {
     FletKept *kept = flet_find_callback(number);
     if (kept != NULL) {
         kept->live = false;
+        kept->next_free = flet_kept_free;
+        flet_kept_free = (uint32_t)(((uint64_t)(uintptr_t)number & 0xFFFFFFFF) >> 4);
         froglet_release(&kept->callback.function);
     }
 }
 
-FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
-    if (flet_failed(call) || function->kind == FROGLET_NULL)
-        return NULL;
-    if (function->kind != FROGLET_FUNCTION) {
-        flet_misfit(call, function, "function");
-        return NULL;
-    }
+void flet_forget(FletCallback *number) {
+    flet_forget_callback(number);
+}
+
+/* `lent`: what forgets it when the call ends, or NULL. */
+static FletCallback *flet_keep(FletCall *call, const FletValue *function, FletLent *lent, bool stays) {
     FrogletValue given = FLET_VALUE(function);
-    uint32_t index = flet_kept_count;
-    for (uint32_t k = 0; k < flet_kept_count; k++) {
-        /* The same function kept again is the same number. */
-        if (stays && flet_kept[k]->live && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
-            return flet_number_of(k, flet_kept[k]->uses);
-        if (!flet_kept[k]->live && index == flet_kept_count)
-            index = k;
-    }
-    FletLent *lent = stays ? NULL : flet_lend(call, 0);
-    if (index == flet_kept_count) {
+    uint32_t index = flet_kept_free > 0 ? flet_kept_free - 1 : flet_kept_count;
+    if (flet_kept_free > 0) {
+        flet_kept_free = flet_kept[index]->next_free;
+    } else {
         if (flet_kept_count == flet_kept_room) {
             uint32_t room = flet_kept_room == 0 ? 8 : flet_kept_room * 2;
             FletKept **grown = (FletKept **)realloc(flet_kept, room * sizeof *grown);
@@ -724,10 +1045,35 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
     kept->callback.module = FLET_MODULE(call);
     kept->uses += 1;
     kept->live = true;
+    kept->stays = stays;
     FletCallback *number = flet_number_of(index, kept->uses);
     if (lent != NULL)
         lent->callback = number;
     return number;
+}
+
+static bool flet_is_function(FletCall *call, const FletValue *function) {
+    if (flet_failed(call) || function->kind == FROGLET_NULL)
+        return false;
+    if (function->kind != FROGLET_FUNCTION)
+        flet_misfit(call, function, "function");
+    return function->kind == FROGLET_FUNCTION;
+}
+
+FletCallback *flet_hold_callback(FletCall *call, const FletValue *function) {
+    return flet_is_function(call, function) ? flet_keep(call, function, NULL, false) : NULL;
+}
+
+FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
+    if (!flet_is_function(call, function))
+        return NULL;
+    /* The same function kept again is the same number. */
+    for (uint32_t k = 0; stays && k < flet_kept_count; k++) {
+        if (flet_kept[k]->live && flet_kept[k]->stays && flet_kept[k]->callback.function.payload.bits == FLET_VALUE(function).payload.bits)
+            return flet_number_of(k, flet_kept[k]->uses);
+    }
+    FletLent *lent = stays ? NULL : flet_lend(call, 0);
+    return stays || lent != NULL ? flet_keep(call, function, lent, stays) : NULL;
 }
 
 /* A call from the other side that no Error can answer: nothing of the program is waiting for it, or its memory is not this

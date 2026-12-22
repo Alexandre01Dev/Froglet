@@ -35,10 +35,10 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
-import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
@@ -1497,6 +1497,10 @@ export class SourceModuleGraphBuilder {
         if (this.foreignFailed.contains(key)) {
             return null;
         }
+        if (this.isForWeb(language, "'${name}'", module, place)) {
+            this.foreignFailed.add(key);
+            return null;
+        }
         String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
         ForeignUnit? unit = loadForeignNamed(language.name, name, folder);
         if (unit == null) {
@@ -1508,8 +1512,11 @@ export class SourceModuleGraphBuilder {
     }
 
     /// `include froglet.python;`: what a language offers to every program, beside its files.
-    fun isForeignBridge(module: SourceModule, name: String, span: TextSpan): Bool {
-        return false;
+    fun loadBridge(module: SourceModule, name: String, span: TextSpan): SourceModule? {
+        String key = "<${name}>";
+        SourceModule? existing = this.modulesByPath.get(key);
+        ForeignUnit? unit = if (existing == null) loadForeignBridge(name) else null;
+        return if (unit == null) existing else this.bindForeignUnit(unit, key, key, module, span, name, null);
     }
 
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
@@ -1528,9 +1535,10 @@ export class SourceModuleGraphBuilder {
             moduleSegments.add(importValue.pathSegments[i].text);
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
-        if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, importValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, importValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1551,7 +1559,7 @@ export class SourceModuleGraphBuilder {
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         List<String> symbols = [];
         if (importValue.isWildcard()) {
-            List<String> names = [];
+            List<String> names = SourceModuleGraphBuilder.passedNames(target);
             for (name in target.exports) {
                 if (!name.endsWith("__form") && (samePackage || !target.internalExports.contains(name))) {
                     names.add(name);
@@ -1578,6 +1586,11 @@ export class SourceModuleGraphBuilder {
                     continue;
                 }
                 this.addConstantImport(module, importValue.span(), constant, target, importedNames);
+                continue;
+            }
+            ResolvedModuleImport? passed = SourceModuleGraphBuilder.passedOn(target, symbolName);
+            if (passed != null) {
+                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, passed.sourceModule, passed.sourceSymbolName, null, null, importedNames, false);
                 continue;
             }
             if (!target.exports.containsKey(symbolName)) {
@@ -1633,8 +1646,6 @@ export class SourceModuleGraphBuilder {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
             return;
         }
-        if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
-
         FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
         if (nativeInfo != null) {
             // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
@@ -1657,7 +1668,9 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, includeValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, includeValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1695,6 +1708,12 @@ export class SourceModuleGraphBuilder {
             }
             String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
             this.addIncludedImport(module, span, alias, symbolName, target, selected, null, null, importedNames);
+        }
+        for (name in SourceModuleGraphBuilder.passedNames(target)) {
+            ResolvedModuleImport? passed = SourceModuleGraphBuilder.passedOn(target, name);
+            if (passed != null) {
+                this.addIncludedImport(module, span, alias, name, passed.sourceModule, passed.sourceSymbolName, null, null, importedNames);
+            }
         }
 
         if (target.constantExports.length == 0) {
@@ -3559,8 +3578,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         ForeignLanguage language = foreignLanguageOf(modulePath) as ForeignLanguage;
-        if (this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web) {
-            this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        if (this.isForWeb(language, "`${getFileName(modulePath)}`", importer, place)) {
             this.foreignFailed.add(key);
             return null;
         }
@@ -3574,6 +3592,15 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return this.bindForeignUnit(loaded, key, "<" + getFileName(modulePath) + ">", importer, place, moduleName, package);
+    }
+
+    /// Whether the program is for a web page, which runs nothing of another language: reported.
+    fun isForWeb(language: ForeignLanguage, shown: String, importer: SourceModule, place: TextSpan): Bool {
+        if (!this.host.isForPage && this.host.buildTarget != FletBuildTarget.Web) {
+            return false;
+        }
+        this.report("FLET1395", "${shown} is ${language.shown}: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        return true;
     }
 
     /// The module of what `unit` offers, which the graph then visits as any other.
@@ -3616,20 +3643,34 @@ export class SourceModuleGraphBuilder {
         this.diagnostics.report(problem.code, problem.message, source, TextSpan.fromBounds(start, end));
     }
 
-    /// Why `name` is not in the module of a foreign file that declares it, or null.
-    fun leftOutReason(target: SourceModule, name: String): String? {
+    /// The types that the module of a foreign file gives though another one has them.
+    static fun passedNames(target: SourceModule): List<String> {
+        List<String> names = [];
         ForeignUnit? unit = target.foreign;
-        if (unit == null) {
-            return null;
+        if (unit != null) {
+            for (name in unit.module.passedOn) {
+                names.add(name);
+            }
         }
-        for (skipped in unit.module.skipped) {
-            if (skipped.name == name) {
-                ForeignPlace? at = skipped.place;
-                String line = if (at == null) getFileName(unit.module.path) else "${getFileName(at.file)}:${at.line}";
-                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+        return names;
+    }
+
+    /// Where such a type is, or null.
+    static fun passedOn(target: SourceModule, name: String): ResolvedModuleImport? {
+        ForeignUnit? unit = target.foreign;
+        String? own = if (unit == null) null else unit.module.passedOn.get(name);
+        for (importValue in target.imports) {
+            if (own != null && importValue.localName == own) {
+                return importValue;
             }
         }
         return null;
+    }
+
+    /// Why `name` is not in the module of a foreign file that declares it, or null.
+    fun leftOutReason(target: SourceModule, name: String): String? {
+        ForeignUnit? unit = target.foreign;
+        return if (unit == null) null else unit.reasonFor(name);
     }
 
     /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else
@@ -3646,6 +3687,11 @@ export class SourceModuleGraphBuilder {
                     break;
                 }
             }
+        }
+        // A folder that is a package of Python.
+        String package = combine(stem, "__init__.py");
+        if (found.length == 0 && fileExists(package)) {
+            found.add(package);
         }
         if (found.length > 1) {
             ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;

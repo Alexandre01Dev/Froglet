@@ -26,6 +26,18 @@ export fun readAllBytes(path: String): List<UInt8>? {
     }
 }
 
+/// The bytes of a file that an installer wrote, a library or a module of a language, where only its presence is an input of the
+/// build: it changes with the installation, not with the program. Empty when it cannot be read.
+export fun readInstalledBytes(path: String): List<UInt8> {
+    List<UInt8> none = [];
+    noteInput("exists", path, if (fs.exists(path)) "1" else "0");
+    try {
+        return fs.readBytes(path);
+    } catch (error: Error) {
+        return none;
+    }
+}
+
 /// Texts read instead of the files at these paths: `frog check --watch` (Cli/Watch.flet) gives the modules it does not
 /// check again without their function bodies, for one compilation, then an empty map.
 Map<String, String> readInstead = {};

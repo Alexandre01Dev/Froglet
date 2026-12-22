@@ -99,6 +99,9 @@ class ForeignTextWriter {
     fun writeText(): ForeignText {
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
+        for (line in this.module.imports) {
+            this.put("${line}\n");
+        }
         for (constant in this.module.constants) {
             this.put("\n");
             this.putDoc(constant.doc, "");
@@ -154,7 +157,10 @@ class ForeignTextWriter {
     /// before its last use does.
     fun putClass(held: ForeignClass) {
         String hidden = "foreign${held.name}";
-        this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"flet_foreign_dispose\"\n");
+        Bool derived = held.base != "";
+        if (!derived) {
+            this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"flet_foreign_dispose\"\n");
+        }
         var number = 0;
         Map<String, String> names = {};
         for (group in [held.makers, held.methods, held.statics, held.readers, held.writers]) {
@@ -162,7 +168,7 @@ class ForeignTextWriter {
                 String name = "${hidden}${number}";
                 number += 1;
                 names[function.glue] = name;
-                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
+                Bool instance = function.glue != "" && (derived || !held.makers.contains(function)) && !held.statics.contains(function);
                 this.putExtern(function, name, false, if (instance) held.name else "");
             }
         }
@@ -170,7 +176,7 @@ class ForeignTextWriter {
         this.putDoc(held.doc, "");
         this.put("export class ");
         this.putName(held.name, held.place);
-        this.put(" : Disposable {\n    private var held: Any? = null;\n");
+        this.put(if (derived) " extends ${held.base} {\n" else " : Disposable {\n    private var held: Any? = null;\n");
         for (maker in held.makers) {
             this.put("\n");
             this.putDoc(maker.doc, "    ");
@@ -181,7 +187,8 @@ class ForeignTextWriter {
             }
             this.put("(");
             this.putParameters(maker.parameters);
-            this.put(") {\n        this.held = ${names[maker.glue]}(${givenNames(maker)});\n    }\n");
+            String given = givenNames(maker);
+            this.put(") {\n        ${if (derived) "" else "this.held = "}${names[maker.glue]}(${if (!derived) given else if (given == "") "this" else "this, " + given});\n    }\n");
         }
         if (held.makers.length == 0) {
             this.put("\n    init() {\n    }\n");
@@ -197,6 +204,10 @@ class ForeignTextWriter {
         }
         for (writer in held.writers) {
             this.putMember(writer, names[writer.glue], false);
+        }
+        if (derived) {
+            this.put("}\n");
+            return;
         }
         this.put("\n    /// Lets it go now. Without this call it goes when its last use does.\n");
         this.put("    fun dispose() {\n        ${hidden}Dispose(this);\n    }\n}\n");

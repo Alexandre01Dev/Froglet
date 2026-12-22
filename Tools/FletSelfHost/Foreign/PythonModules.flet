@@ -1,0 +1,208 @@
+// The modules of a Python installation or of an environment: where each is, and what it says of itself, its stubs (.pyi), else
+// its source, else, for one written in C, the text signatures its binary holds. None is loaded to be read.
+import Foreign.PythonHome.{PythonHome};
+import Host.Files.{listDir, readInstalledBytes};
+import Host.FileSystem.{combine, fileExists, isDirectory, getFileName};
+
+export class PythonFound {
+    /// The file that says what the module offers, or "" for one that is inside Python itself.
+    var path: String = "";
+    var isPackage: Bool = false;
+    /// It is a binary: `text` is what its signatures say, as a .pyi would.
+    var isBinary: Bool = false;
+    var text: String = "";
+}
+
+fun lastName(name: String): String {
+    var start = 0;
+    for (k in 0..name.length) {
+        if (name.substring(k, 1) == ".") {
+            start = k + 1;
+        }
+    }
+    return name.substring(start);
+}
+
+/// The module `name` in `folder`, or null.
+fun moduleIn(folder: String, name: String, minor: Int): PythonFound? {
+    String stem = combine(folder, name.replace(".", "/"));
+    Int dot = name.indexOf(".");
+    String top = if (dot < 0) name else name.substring(0, dot);
+    String stubs = combine(folder, "${top}-stubs${if (dot < 0) "" else name.substring(dot).replace(".", "/")}");
+    PythonFound found = PythonFound();
+    for (path in [combine(stubs, "__init__.pyi"), stubs + ".pyi", combine(stem, "__init__.pyi"), combine(stem, "__init__.py"), stem + ".pyi", stem + ".py"]) {
+        if (fileExists(path)) {
+            found.path = path;
+            found.isPackage = getFileName(path).startsWith("__init__");
+            return found;
+        }
+    }
+    // math.cpython-314-darwin.so, or the names every version loads.
+    for (ending in [".abi3.so", ".so"]) {
+        if (fileExists(stem + ending)) {
+            found.path = stem + ending;
+        }
+    }
+    if (found.path == "") {
+        List<String> none = [];
+        String start = lastName(name) + ".cpython-3${minor}";
+        String parent = if (dot < 0) folder else stem.substring(0, stem.length - lastName(name).length - 1);
+        List<String> names = if (isDirectory(parent)) listDir(parent) ?? none else none;
+        for (entry in names) {
+            if (getFileName(entry).startsWith(start) && entry.endsWith(".so")) {
+                found.path = combine(parent, getFileName(entry));
+            }
+        }
+    }
+    if (found.path == "") {
+        return null;
+    }
+    found.isBinary = true;
+    found.text = signaturesIn(readInstalledBytes(found.path));
+    return found;
+}
+
+/// The module `name` as `home` would import it, or null.
+export fun findPythonModule(home: PythonHome, name: String): PythonFound? {
+    // Those that Python makes of another module when it starts.
+    String real = match (name) {
+        "os.path" => "posixpath",
+        "collections.abc" => "_collections_abc",
+        _ => name
+    };
+    for (folder in home.folders) {
+        PythonFound? found = moduleIn(folder, real, home.minor);
+        if (found != null) {
+            if (found.isBinary && real == "math") {
+                // The names of math that have no signature, and those that Python 3.15 has in another file.
+                PythonFound? whole = moduleIn(folder, "_math_integer", home.minor);
+                found.text = "${insidePython(real)}\n${found.text}\n${if (whole == null) "" else whole.text}";
+            } else if (found.isBinary) {
+                found.text = "${insidePython(real)}\n${found.text}";
+            }
+            return found;
+        }
+    }
+    if (!isInsidePython(real)) {
+        return null;
+    }
+    PythonFound found = PythonFound();
+    found.isBinary = true;
+    found.text = insidePython(real);
+    return found;
+}
+
+/// What the text signatures of a module written in C say, written as a .pyi. Python's own tools leave one before the
+/// documentation of each function: `sqrt($module, x, /)`, a line `--`, an empty line, then the text.
+fun signaturesIn(bytes: List<UInt8>): String {
+    List<String> out = [];
+    var start = 0;
+    for (k in 0..bytes.length) {
+        if (bytes[k] != 0) {
+            continue;
+        }
+        // `name($module` is at least 11 bytes.
+        if (k - start > 11) {
+            Int open = openingOf(bytes, start, k);
+            if (open > start && bytes[open + 1] == 36 && bytes[open + 2] == 109 && bytes[open + 3] == 111) {
+                String declared = declarationOf(fromUtf8(bytes[start:k]));
+                if (declared != "") {
+                    out.add(declared);
+                }
+            }
+        }
+        start = k + 1;
+    }
+    return out.join("\n");
+}
+
+/// Where the `(` after a name that starts at `start` is, or -1.
+fun openingOf(bytes: List<UInt8>, start: Int, end: Int): Int {
+    var at = start;
+    while (at < end) {
+        Int c = bytes[at];
+        if (c == 40) {
+            return at;
+        }
+        if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57))) {
+            return -1;
+        }
+        at += 1;
+    }
+    return -1;
+}
+
+fun declarationOf(text: String): String {
+    Int end = text.indexOf(")\n--\n\n");
+    Int open = text.indexOf("(\$module");
+    if (end < 0 || open < 0) {
+        return "";
+    }
+    var parameters = text.substring(open + 8, end - open - 8);
+    parameters = if (parameters.startsWith(", ")) parameters.substring(2) else parameters;
+    // `f($module, /, a, b)`: only $module is before the `/`.
+    parameters = if (parameters == "/") "" else if (parameters.startsWith("/, ")) parameters.substring(3) else parameters;
+    String doc = text.substring(end + 6).replace("\"\"\"", "'''");
+    return "def ${text.substring(0, open)}(${parameters}):\n    \"\"\"${doc}\n    \"\"\"\n    ...";
+}
+
+/// What some modules of Python do not say in a file: those inside libpython, whose functions nothing there ties to them, and the
+/// names of math that have no signature. The others are reached by their name (pyCall).
+fun insidePython(name: String): String {
+    return match (name) {
+        "math" => "pi: float\ne: float\ntau: float\ninf: float\nnan: float\ndef log(x: float, base: float = ...) -> float: ...",
+        "time" => "def time() -> float: ...\ndef time_ns() -> int: ...\ndef sleep(seconds: float, /) -> None: ...\ndef monotonic() -> float: ...\n" +
+            "def perf_counter() -> float: ...\ndef process_time() -> float: ...\ndef ctime(seconds: float | None = ..., /) -> str: ...\n" +
+            "def localtime(seconds: float | None = ..., /): ...\ndef gmtime(seconds: float | None = ..., /): ...\ndef mktime(moment, /) -> float: ...\n" +
+            "def strftime(format: str, moment=..., /) -> str: ...\ndef strptime(text: str, format: str = ..., /): ...\n" +
+            "def asctime(moment=..., /) -> str: ...\ndef monotonic_ns() -> int: ...\ndef perf_counter_ns() -> int: ...\ndef process_time_ns() -> int: ...\n" +
+            "def thread_time() -> float: ...\ndef thread_time_ns() -> int: ...\ntimezone: int\naltzone: int\ndaylight: int",
+        "sys" => "version: str\nplatform: str\nexecutable: str\nprefix: str\nmaxsize: int\nbyteorder: str\npath: list[str]\nversion_info: object\n" +
+            "def getsizeof(object, default: int = ...) -> int: ...\ndef getrefcount(object, /) -> int: ...\ndef getrecursionlimit() -> int: ...\n" +
+            "def setrecursionlimit(limit: int, /) -> None: ...",
+        "gc" => "def collect(generation: int = ...) -> int: ...\ndef enable() -> None: ...\ndef disable() -> None: ...\ndef isenabled() -> bool: ...\ndef get_count(): ...",
+        "atexit" => "def register(function, /, *args, **kwargs): ...",
+        // Of what `os` takes from it, that which programs use.
+        "posix" => "def getcwd() -> str: ...\ndef listdir(path: str = ...) -> list[str]: ...\ndef scandir(path: str = ...): ...\n" +
+            "def mkdir(path: str, mode: int = 511, *, dir_fd: int | None = None) -> None: ...\ndef rmdir(path: str, *, dir_fd: int | None = None) -> None: ...\n" +
+            "def remove(path: str, *, dir_fd: int | None = None) -> None: ...\ndef unlink(path: str, *, dir_fd: int | None = None) -> None: ...\n" +
+            "def rename(src: str, dst: str, *, src_dir_fd: int | None = None, dst_dir_fd: int | None = None) -> None: ...\n" +
+            "def replace(src: str, dst: str, *, src_dir_fd: int | None = None, dst_dir_fd: int | None = None) -> None: ...\n" +
+            "def link(src: str, dst: str, *, src_dir_fd: int | None = None, dst_dir_fd: int | None = None, follow_symlinks: bool = True) -> None: ...\n" +
+            "def symlink(src: str, dst: str, target_is_directory: bool = False, *, dir_fd: int | None = None) -> None: ...\n" +
+            "def readlink(path: str, *, dir_fd: int | None = None) -> str: ...\ndef chdir(path: str) -> None: ...\n" +
+            "def chmod(path: str, mode: int, *, dir_fd: int | None = None, follow_symlinks: bool = True) -> None: ...\n" +
+            "def access(path: str, mode: int, *, dir_fd: int | None = None, effective_ids: bool = False, follow_symlinks: bool = True) -> bool: ...\n" +
+            "def stat(path, *, dir_fd: int | None = None, follow_symlinks: bool = True): ...\ndef lstat(path, *, dir_fd: int | None = None): ...\n" +
+            "def utime(path, times=..., *, ns=..., dir_fd: int | None = None, follow_symlinks: bool = True) -> None: ...\n" +
+            "def truncate(path, length: int) -> None: ...\ndef getpid() -> int: ...\ndef getppid() -> int: ...\ndef getuid() -> int: ...\n" +
+            "def geteuid() -> int: ...\ndef getgid() -> int: ...\ndef getegid() -> int: ...\ndef getlogin() -> str: ...\n" +
+            "def kill(pid: int, signal: int, /) -> None: ...\ndef waitpid(pid: int, options: int, /) -> tuple[int, int]: ...\n" +
+            "def system(command: str) -> int: ...\ndef cpu_count() -> int | None: ...\ndef getloadavg() -> tuple[float, float, float]: ...\ndef uname(): ...\n" +
+            "def times(): ...\ndef umask(mask: int, /) -> int: ...\ndef urandom(size: int, /) -> bytes: ...\ndef strerror(code: int, /) -> str: ...\n" +
+            "def putenv(name: str, value: str, /) -> None: ...\ndef unsetenv(name: str, /) -> None: ...\n" +
+            "def open(path: str, flags: int, mode: int = 511, *, dir_fd: int | None = None) -> int: ...\ndef close(fd: int) -> None: ...\n" +
+            "def read(fd: int, length: int, /) -> bytes: ...\ndef write(fd: int, data: bytes, /) -> int: ...\ndef pipe() -> tuple[int, int]: ...\n" +
+            "def dup(fd: int, /) -> int: ...\ndef isatty(fd: int, /) -> bool: ...\ndef fsync(fd: int) -> None: ...\ndef get_terminal_size(fd: int = ..., /): ...",
+        "itertools" => "def accumulate(iterable, func=..., *, initial=...): ...\ndef batched(iterable, n, *, strict=...): ...\ndef chain(*iterables): ...\n" +
+            "def combinations(iterable, r): ...\ndef combinations_with_replacement(iterable, r): ...\ndef compress(data, selectors): ...\n" +
+            "def count(start=..., step=...): ...\ndef cycle(iterable, /): ...\ndef dropwhile(predicate, iterable, /): ...\n" +
+            "def filterfalse(function, iterable, /): ...\ndef groupby(iterable, key=...): ...\ndef islice(iterable, start, stop=..., step=..., /): ...\n" +
+            "def pairwise(iterable, /): ...\ndef permutations(iterable, r=...): ...\ndef product(*iterables, repeat=...): ...\ndef repeat(object, times=...): ...\n" +
+            "def starmap(function, iterable, /): ...\ndef takewhile(predicate, iterable, /): ...\ndef tee(iterable, n=..., /): ...\ndef zip_longest(*iterables, fillvalue=...): ...",
+        "unicodedata" => "def normalize(form: str, text: str, /) -> str: ...\ndef is_normalized(form: str, text: str, /) -> bool: ...\ndef name(character: str, default=..., /) -> str: ...\n" +
+            "def lookup(name: str, /) -> str: ...\ndef category(character: str, /) -> str: ...\ndef bidirectional(character: str, /) -> str: ...\n" +
+            "def combining(character: str, /) -> int: ...\ndef east_asian_width(character: str, /) -> str: ...\ndef mirrored(character: str, /) -> int: ...\n" +
+            "def decomposition(character: str, /) -> str: ...\ndef decimal(character: str, default=..., /): ...\ndef digit(character: str, default=..., /): ...\n" +
+            "def numeric(character: str, default=..., /): ...",
+        _ => ""
+    };
+}
+
+/// Whether `name` is a module written in C that some Python has inside itself, without a file.
+export fun isInsidePython(name: String): Bool {
+    return ["_abc", "_ast", "_codecs", "_collections", "_contextvars", "_datetime", "_functools", "_io", "_locale", "_operator", "_signal", "_socket", "_sre",
+        "_stat", "_string", "_symtable", "_thread", "_tracemalloc", "_types", "_typing", "_warnings", "_weakref", "array", "atexit", "binascii", "builtins", "cmath",
+        "errno", "faulthandler", "fcntl", "gc", "grp", "itertools", "marshal", "math", "mmap", "posix", "pwd", "pyexpat", "readline", "resource", "select", "sys",
+        "syslog", "termios", "time", "unicodedata", "zlib"].contains(name);
+}
