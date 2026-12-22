@@ -9,6 +9,7 @@ import Foreign.CReader.{CDeclarations, CFunction, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
+import Foreign.RustPackage.{RustPackage, rustPackageOf};
 import Foreign.PythonPlan.{loadPythonUnit};
 import Foreign.JavaPlan.{loadJavaUnit};
 import Foreign.CSharpPlan.{loadCSharpUnit};
@@ -191,12 +192,16 @@ fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
 /// A longer C file is not read for what its functions give: an editor asks at every key.
 const mostOfSource = 400000;
 
-/// The unit of the Rust file at `path`, the module `name`. Its shim is a part of the crate that the program's Rust files are
-/// compiled in (rustCrate).
+/// The unit of the Rust file at `path`, the module `name`: a file alone, or the root of a Cargo package's library. Its shim is a
+/// part of the crate that the program's Rust files are compiled in (rustCrate).
 fun loadRustUnit(path: String, name: String): ForeignUnit {
     FileText? text = readAllText(path);
     String prefix = "fletf_${symbolText(name)}";
     RustPlan plan = planRust(readRust(if (text == null) "" else text.text, path), prefix, rustHome(prefix));
+    RustPackage? package = rustPackageOf(path);
+    if (package != null) {
+        plan.module.files.add(combine(package.folder, "Cargo.toml"));
+    }
     ForeignUnit unit = ForeignUnit(plan.module, prefix);
     unit.text = foreignModuleText(plan.module);
     unit.recordNames = plan.recordNames;
@@ -211,12 +216,15 @@ fun rustHome(prefix: String): String {
     return "m" + prefix.substring(5);
 }
 
-/// The crate of a program's Rust files: the support of the runtime's folder, then each file and its shim.
+/// The crate of a program's Rust files: the support of the runtime's folder, then each file, a module of it or a crate it
+/// depends on, and its shim.
 export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
     List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
         "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
     for (k in 0..prefixes.length) {
-        out.add("#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+        RustPackage? package = rustPackageOf(paths[k]);
+        out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
+            else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
         out.add(shims[k]);
     }
     return out.join("\n");

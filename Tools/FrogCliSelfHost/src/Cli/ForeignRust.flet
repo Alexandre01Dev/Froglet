@@ -1,27 +1,73 @@
-// The step of a program's Rust files: one crate, a static library that the program is linked with.
+// The step of a program's Rust files: one crate, a static library that the program is linked with. rustc makes it, or cargo when
+// one of the files is the library of a Cargo package, which the crate then depends on.
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
-import Cli.ForeignTools.{findRustc};
+import Cli.ForeignTools.{findRustc, programIn};
+import Cli.BuildCache.{textTag, copyFile};
 import Foreign.ForeignFiles.{rustCrate};
 import Foreign.ForeignModel.{foreignRust};
+import Foreign.RustPackage.{RustPackage, rustPackageOf};
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{combine, getFileName};
+import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import Host.FileSystem.{combine, getFileName, getDirectoryName, fileExists};
 
-/// The files rustc said a crate is made of when it last compiled it (`--emit dep-info`), or null.
-fun rustInputs(path: String): List<String>? {
+/// The files a crate was made of when it was last compiled, from the file rustc or cargo wrote then
+/// (`library: a.rs b.rs`, the spaces of a name written `\\ `), or null.
+fun rustInputs(path: String, own: String): List<String>? {
     FileText? text = readAllText(path);
     if (text == null) {
         return null;
     }
     List<String> files = [];
-    for (line in splitOn(text.text, "\n")) {
-        // `file.rs:` alone on its line names an input.
-        if (line.endsWith(":") && !line.contains(": ")) {
-            files.add(line.substring(0, line.length - 1).replace("\\ ", " "));
+    String first = splitOn(text.text, "\n")[0];
+    Int colon = first.indexOf(": ");
+    if (colon < 0) {
+        return null;
+    }
+    for (part in splitOn(first.substring(colon + 2).replace("\\ ", "\t"), " ")) {
+        String file = part.replace("\t", " ").trim();
+        if (file != "" && file != own) {
+            files.add(file);
         }
     }
-    return if (files.length == 0) null else files;
+    return files;
+}
+
+/// The step that has cargo compile the crate at `root`, which depends on `packages`.
+fun cargoStep(rustc: String, root: String, crate: String, packages: List<RustPackage>, folder: String): ForeignStep {
+    String beside = combine(getDirectoryName(rustc) ?? "", getFileName(rustc).replace("rustc", "cargo"));
+    List<String> nowhere = [];
+    String? cargo = if (fileExists(beside)) beside else programIn("cargo", nowhere);
+    if (cargo == null) {
+        throw Error("FLET1392", "${packages[0].name} is a Cargo package, and cargo is not installed: https://rustup.rs installs it with rustc.");
+    }
+    String place = combine(folder, "cargo");
+    createFolder(combine(place, "target/release"));
+    writeAllText(root, crate);
+    String settings = combine(place, "config.toml");
+    writeAllText(settings, "[build]\nrustc = \"${rustc.replace("\\", "/")}\"\ntarget-dir = \"${combine(place, "target").replace("\\", "/")}\"\n");
+    List<String> manifest = ["[package]", "name = \"froglet_foreign\"", "version = \"0.0.0\"", "edition = \"2021\"", "", "[lib]",
+        "crate-type = [\"staticlib\"]", "path = \"${root.replace("\\", "/")}\"", "", "[workspace]", "", "[dependencies]"];
+    for (package in packages) {
+        manifest.add("${package.name} = { path = \"${package.folder.replace("\\", "/")}\" }");
+    }
+    // The versions its author chose, the first time.
+    String lock = combine(place, "Cargo.lock");
+    String chosen = combine(packages[0].folder, "Cargo.lock");
+    if (packages.length == 1 && !fileExists(lock) && fileExists(chosen)) {
+        copyFile(chosen, lock, true);
+    }
+    String path = combine(place, "Cargo.toml");
+    ForeignStep step = ForeignStep(path, combine(place, "target/release/libfroglet_foreign.a"), manifest.join("\n") + "\n",
+        "${quotedPath(cargo)} build --release --quiet --config ${quotedPath(settings)} --manifest-path ${quotedPath(path)}");
+    List<String>? inputs = rustInputs(combine(place, "target/release/libfroglet_foreign.d"), root);
+    step.knowsInputs = inputs != null;
+    step.inputs = inputs ?? nowhere;
+    for (package in packages) {
+        step.inputs.add(combine(package.folder, "Cargo.toml"));
+    }
+    step.needs = "${rustc}\n${textTag(crate)}";
+    return step;
 }
 
 export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): List<ForeignStep> {
@@ -29,11 +75,16 @@ export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): Lis
     List<String> prefixes = [];
     List<String> paths = [];
     List<String> texts = [];
+    List<RustPackage> packages = [];
     for (shim in shims) {
         if (shim.language == foreignRust) {
             prefixes.add(shim.name);
             paths.add(shim.path);
             texts.add(shim.text);
+            RustPackage? package = rustPackageOf(shim.path);
+            if (package != null) {
+                packages.add(package);
+            }
         }
     }
     if (paths.length == 0) {
@@ -44,19 +95,19 @@ export fun rustSteps(shims: List<ShimDef>, runtime: String, folder: String): Lis
         throw Error("FLET1392", "${getFileName(paths[0])} is compiled by rustc, which is not installed: https://rustup.rs installs it, or set RUSTC to where it is.");
     }
     String root = combine(folder, "foreign.rs");
+    String crate = rustCrate(prefixes, paths, texts, runtime);
+    if (packages.length > 0) {
+        steps.add(cargoStep(rustc, root, crate, packages, folder));
+        return steps;
+    }
     String library = combine(folder, "libfroglet_foreign.a");
     String known = combine(folder, "foreign.d");
-    ForeignStep step = ForeignStep(root, library, rustCrate(prefixes, paths, texts, runtime),
+    ForeignStep step = ForeignStep(root, library, crate,
         "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
-    List<String>? inputs = rustInputs(known);
+    List<String> none = [];
+    List<String>? inputs = rustInputs(known, root);
     step.knowsInputs = inputs != null;
-    if (inputs != null) {
-        for (input in inputs) {
-            if (input != root) {
-                step.inputs.add(input);
-            }
-        }
-    }
+    step.inputs = inputs ?? none;
     step.needs = rustc;
     steps.add(step);
     return steps;

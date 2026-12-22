@@ -38,6 +38,7 @@ import Compilation.DewFiles.{DewFiles};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
+import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
@@ -3666,6 +3667,11 @@ export class SourceModuleGraphBuilder {
                     break;
                 }
             }
+        }
+        RustPackage? package = if (found.length == 0) rustPackageIn(stem) else null;
+        if (package != null && fileExists(package.root)) {
+            // A folder with a Cargo.toml: its library.
+            found.add(package.root);
         }
         if (found.length > 1) {
             ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;

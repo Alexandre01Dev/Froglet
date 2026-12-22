@@ -103,7 +103,9 @@ Give the C++ file a header in C, and drop both: `bag.h` and `bag.cpp`. An except
 
 ## Rust
 
-- `words.rs` is a module of a crate that frog makes: the standard library is there, other crates are not.
+- `words.rs` alone is a module of a crate that frog makes: the standard library is there, other crates are not.
+- A Cargo package is a folder beside the program: `import shapes.{area}` finds `shapes/Cargo.toml` and offers what the first file of its
+  library declares `pub`. cargo compiles it, with the crates it depends on, which it downloads the first time as it always does.
 - `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
   whose code is the type's name and whose message is what it displays.
 - A panic is an `Error` whose code is `Panic`.
