@@ -314,7 +314,15 @@ fun outOfIntRange(value: String): String {
     return "Cannot convert ${value} to Int: it is outside the Int range ${smallest}..${largest}.";
 }
 
+/// Where `print` writes when it is not the standard output: a debugger's, which speaks its protocol there.
+export interface FletTextOutput {
+    fun write(text: String)
+}
+
 export class StandardFletModule : IFletHostModule {
+    /// Where `print` writes; null: the standard output.
+    var output: FletTextOutput? = null;
+
     init() {}
 
     fun resolveFunction(qualifiedName: String): Int {
@@ -564,7 +572,12 @@ export class StandardFletModule : IFletHostModule {
                 return null;
             }
         }
-        print(line);
+        FletTextOutput? output = this.output;
+        if (output != null) {
+            output.write(line + "\n");
+        } else {
+            print(line);
+        }
         return null;
     }
 
