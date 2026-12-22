@@ -3,7 +3,8 @@
 import Foreign.PythonHome.{PythonHome};
 import Foreign.ForeignModel.{foreignPython};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
-import Host.Files.{listDir};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{listDir, readAllText, FileText};
 import Host.FileSystem.{combine, fileExists, getFileName, isDirectory};
 
 /// The virtual environment of the project in `folder`, `.venv` or `venv`; "" when it has none.
@@ -42,6 +43,43 @@ export fun hasPackage(packages: List<String>, package: FletLockedForeign): Bool 
         }
     }
     return false;
+}
+
+/// The modules that `package` brings, from the list of its files that pip keeps, the one that has its name first: `yaml` for PyYAML. Those that
+/// start with `_` are not meant to be imported.
+export fun modulesOf(home: PythonHome, package: FletLockedForeign): List<String> {
+    // The module that has the package's name, then the others.
+    List<String> modules = [];
+    List<String> others = [];
+    List<String> none = [];
+    for (folder in home.folders) {
+        for (entry in if (folder.endsWith("-packages") && isDirectory(folder)) listDir(folder) ?? none else none) {
+            String name = getFileName(entry);
+            Int dash = name.indexOf("-");
+            if (!name.endsWith("-${package.version}.dist-info") || dash < 1 || !isSameForeign(foreignPython, name.substring(0, dash), package.name)) {
+                continue;
+            }
+            FileText? record = readAllText(combine(combine(folder, name), "RECORD"));
+            for (line in splitOn(if (record == null) "" else record.text, "\n")) {
+                String path = splitOn(line, ",")[0];
+                Int slash = path.indexOf("/");
+                String module = if (slash > 0 && path == path.substring(0, slash) + "/__init__.py") path.substring(0, slash)
+                    else if (slash < 0 && path.endsWith(".py")) path.substring(0, path.length - 3) else "";
+                if (module == "" || module.startsWith("_") || module.contains(".") || modules.contains(module) || others.contains(module)) {
+                    continue;
+                }
+                if (isSameForeign(foreignPython, module, package.name)) {
+                    modules.add(module);
+                } else {
+                    others.add(module);
+                }
+            }
+        }
+    }
+    for (module in others) {
+        modules.add(module);
+    }
+    return modules;
 }
 
 /// The first of the packages asked for that is pinned and that `home`, the Python of the project, does not have; null when it has all.

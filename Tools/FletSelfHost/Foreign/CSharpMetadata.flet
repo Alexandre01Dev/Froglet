@@ -620,6 +620,25 @@ export class DotnetTypes {
         return made;
     }
 
+    /// The public types of the libraries of packages, by their whole names, in order; the generic ones, which no import names, are left out.
+    fun packageTypes(): List<String> {
+        List<String> names = [];
+        for (package in this.packages) {
+            MetadataFile? file = this.fileNamed(getFileName(package));
+            for (row in 1..(if (file == null) 0 else file.counts[2]) + 1) {
+                if (file != null && file.cell(2, row, 0) % 8 == 1) {
+                    String space = file.text(file.cell(2, row, 2));
+                    String name = file.text(file.cell(2, row, 1));
+                    if (!name.contains("`")) {
+                        names.add(if (space == "") name else "${space}.${name}");
+                    }
+                }
+            }
+        }
+        names.sort();
+        return names;
+    }
+
     /// What the documentation of the assembly `name` says of the members of `type`, which follow it there.
     fun documentsOf(name: String, type: String): String {
         String? known = this.documents.get(type);

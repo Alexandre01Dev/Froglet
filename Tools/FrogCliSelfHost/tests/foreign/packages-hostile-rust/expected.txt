@@ -1,0 +1,44 @@
+== corrupt
+$ frog add rust tiny-words
+error: Not installed
+  cargo did not install rust:tiny-words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== other
+$ frog add rust tiny-words
+error: Not installed
+  cargo did not install rust:tiny-words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== yanked
+$ frog add rust tiny-words
+Added rust:tiny-words 1.1.0
+  project.pad  "rust:tiny-words" = "1.1" (this file is new)
+  frog.lock    its version and its hash; the same for 1 that it needs: small-numbers 0.3.0
+  A crate is compiled into your program and runs with your rights.
+  To use it: import rust "tiny-words" as tiny_words, or `use tiny_words::...;` in a .rs file of the project.
+  What it offers: frog doc rust:tiny-words
+locked: "rust:small-numbers 0.3.0" "rust:tiny-words 1.1.0" 
+== error
+$ frog add rust tiny-words
+error: Not installed
+  cargo did not install rust:tiny-words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== locked here, then installed on another machine from a registry that gives other archives
+$ frog install
+error: Not installed
+  cargo did not install rust:tiny-words: what it says is above.
+exit 1
+== and from the honest one
+$ frog install
+Installed
+  rust:small-numbers 0.3.1, as frog.lock pins it
+  rust:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog install --offline --frozen
+Already up to date
+  2 packages, all up to date

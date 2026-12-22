@@ -669,3 +669,25 @@ export fun missingJavaClass(path: JavaPath, name: String): ForeignProblem {
     return ForeignProblem("FLET1302", "'${name}' is not ${where}. A class is written with its package, `java.util.UUID`; one of a library needs the library: " +
         "`frog add java <group>:<artifact>`.");
 }
+
+/// The public classes of the library at `jar`, as a program names them, in order; those declared in another are left to its page.
+export fun classesOfJar(jar: String): List<String> {
+    List<String> names = [];
+    List<UInt8>? bytes = readInstalledBytes(jar);
+    if (bytes == null) {
+        return names;
+    }
+    ZipFile file = ZipFile(bytes);
+    file.entriesEnding(".class", fun(entry: ZipEntry) {
+        if (entry.name.contains("\$") || entry.name.contains("-info.") || entry.name.startsWith("META-INF/")) {
+            return;
+        }
+        List<UInt8>? code = file.read(entry);
+        JavaClass? made = if (code == null) null else readClassFile(code);
+        if (made != null && made.isPublic) {
+            names.add(made.name.replace("/", "."));
+        }
+    });
+    names.sort();
+    return names;
+}

@@ -1,0 +1,29 @@
+== other
+$ frog add csharp Tiny.Words
+error: Not installed
+  NuGet did not install csharp:Tiny.Words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== error
+$ frog add csharp Tiny.Words
+error: Not installed
+  NuGet did not install csharp:Tiny.Words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== locked here, then installed on another machine from a registry that gives other archives
+$ frog install
+error: Not installed
+  csharp:Small.Numbers 0.3.1 is not the package that frog.lock pins: the hash of its content is sha512:<hash>, and sha512:<hash> was expected.
+  → A published version never changes: do not use this one before you know why.
+exit 1
+== and from the honest one
+$ frog install
+Installed
+  csharp:Small.Numbers 0.3.1, as frog.lock pins it
+  csharp:Tiny.Words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog install --offline --frozen
+Already up to date
+  2 packages, all up to date

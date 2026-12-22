@@ -2,8 +2,10 @@
 // the reason. `frog doc rust:regex`: the same of what a language finds by its name, a crate, a module of Python, a class of Java or
 // a type of .NET. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
 import Cli.AnalysisSession.{defaultHost};
-import Cli.ForeignTools.{foreignMachine};
+import Cli.ForeignCSharp.{dotnetReferences, dotnetLibraries};
+import Cli.ForeignTools.{foreignMachine, mavenFolder};
 import Cli.Install.{plural};
+import Cli.ProjectManifest.{findProjectRoot};
 import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
 import CompileDriver.{projectSettingsOf};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, SourceModule, ResolvedModuleImport};
@@ -13,7 +15,11 @@ import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, symbolText};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.CSharpMetadata.{DotnetTypes};
+import Foreign.JavaPath.{classesOfJar};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, mavenJar};
+import ProjectSystem.FletForeignPackages.{FletLockedForeign, isSameForeign};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Host.FileSystem.{combine, currentDirectory, fileExists, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
@@ -86,6 +92,10 @@ fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all
             return ForeignPage("usage: frog doc ${language.name}:<name> [word]   (what `import ${language.name} \"<name>\" as x` offers)", 2);
         }
     }
+    ForeignPage? whole = packagePage(language, name, wanted);
+    if (whole != null) {
+        return whole;
+    }
     SourceText source = SourceText.from("import ${language.name} \"${name}\" as it;\n", combine(currentDirectory(), "frog-doc.flet"));
     DiagnosticBag problems = DiagnosticBag();
     FletProjectSettings? settings = projectSettingsOf(source, problems);
@@ -110,6 +120,71 @@ fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all
         lines.add("${problem.code}: ${problem.message}");
     }
     return ForeignPage(if (lines.length == 0) "'${name}' offers nothing to Froglet." else lines.join("\n"), 1);
+}
+
+/// The page of a package of the project whose name is not what a program imports: the classes of a Java library, the types of a NuGet
+/// package. Null for any other name.
+fun packagePage(language: ForeignLanguage, name: String, wanted: List<String>): ForeignPage? {
+    String root = findProjectRoot(currentDirectory()) ?? currentDirectory();
+    FletDependencyLock? lock = if (language.name == foreignJava || language.name == foreignCSharp) FletDependencyLock.of(root) else null;
+    FletLockedForeign? package = null;
+    for (pinned in if (lock == null) List<FletLockedForeign>() else lock.pinnedOf(language.name)) {
+        package = if (isSameForeign(language.name, pinned.name, name)) pinned else package;
+    }
+    if (package == null) {
+        return null;
+    }
+    var names: List<String> = [];
+    if (language.name == foreignJava) {
+        names = classesOfJar(mavenJar(mavenFolder(), package.name, package.version));
+    } else {
+        // Its own libraries, without those it needs.
+        String place = "/${package.name.toLower()}/";
+        List<String> own = dotnetLibraries(["${package.name}@${package.version}"]).filter(fun(path: String): Bool => path.replace("\\", "/").toLower().contains(place));
+        names = DotnetTypes(dotnetReferences(), own).packageTypes();
+    }
+    if (names.length == 0) {
+        return ForeignPage("${package.key()} is not on this machine: `frog install` puts it there.", 1);
+    }
+    String kind = if (language.name == foreignJava) "class" else "type";
+    List<String> lines = ["// ${package.name} ${package.version}, a package of ${language.shown}: ${plural(names.length, "public ${kind}", if (kind == "class") "public classes" else "public types")}.",
+        "// In a program: import ${language.name} \"${names[0]}\";", "// What one of them offers: frog doc ${language.name}:${names[0]}"];
+    var space = "";
+    List<String> row = [];
+    for (each in names) {
+        if (!isWanted(each, wanted)) {
+            continue;
+        }
+        Int dot = lastIndexOf(each, ".");
+        String own = if (dot < 0) "" else each.substring(0, dot);
+        if (own != space || row.length == 0) {
+            addNames(lines, space, row);
+            row = List<String>();
+            space = own;
+        }
+        row.add(each.substring(dot + 1));
+    }
+    addNames(lines, space, row);
+    return ForeignPage(lines.join("\n"), 0);
+}
+
+/// `space`, then the names in it, a hundred characters a line.
+fun addNames(lines: List<String>, space: String, names: List<String>) {
+    if (names.length == 0) {
+        return;
+    }
+    lines.add("");
+    lines.add(space);
+    var line = "   ";
+    for (k in 0..names.length) {
+        String next = " ${names[k]}${if (k < names.length - 1) "," else ""}";
+        if (line.length + next.length > 100) {
+            lines.add(line);
+            line = "   ";
+        }
+        line += next;
+    }
+    lines.add(line);
 }
 
 fun isWanted(name: String, wanted: List<String>): Bool {
