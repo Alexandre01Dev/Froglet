@@ -1,5 +1,5 @@
 // La grenouille de trois quarts, tout entiere en articulations : hanche, dos, tete, deux jambes, deux bras. On lui donne une pose, elle y va en douceur.
-import { lisse, bras, genou } from './marche.js?v=46'
+import { lisse, bras, genou } from './marche.js?v=50'
 const NS = 'http://www.w3.org/2000/svg', { sin: S, cos: C, PI, abs, max, min, exp, hypot } = Math
 export const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }
 export const met = (e, k, v) => e.setAttribute(k, v), mel = (a, b, t) => a + (b - a) * t, borne = (x, a, b) => max(a, min(b, x)), doux = t => t * t * (3 - 2 * t), vers = (a, b, dt, k) => mel(a, b, 1 - exp(-dt * k))

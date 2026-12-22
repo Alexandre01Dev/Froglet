@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Froglet in a page: a trial</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+  body { margin: 0; padding: 20px; max-width: 1180px; margin-inline: auto; }
+  h1 { font-size: 1.15rem; margin: 0 0 4px; }
+  p { margin: 0 0 14px; max-width: 70ch; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .two { grid-template-columns: minmax(0, 1fr); } body { padding: 14px; } }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  nav button[aria-pressed=true] { font-weight: 650; }
+  textarea { width: 100%; box-sizing: border-box; font: 13px/1.55 ui-monospace, Menlo, monospace; tab-size: 4; resize: vertical; padding: 10px; border: 1px solid #8886; border-radius: 6px; white-space: pre; overflow: auto; }
+  label { display: block; font: 12px ui-monospace, Menlo, monospace; margin: 0 0 4px; }
+  textarea + label { margin-top: 10px; }
+  #out { border: 1px solid #8886; border-radius: 6px; padding: 14px; min-height: 220px; overflow: auto; }
+  #out svg { display: block; width: min(100%, 300px); margin: auto; fill: #4c9a5f; }
+  #out pre { margin: 0; font: 13px/1.55 ui-monospace, Menlo, monospace; }
+  #state { font-size: 13px; margin: 8px 0; min-height: 1.5em; }
+  #problems { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  #problems li { border-left: 3px solid #c33; padding: 4px 10px; margin: 0 0 10px; }
+  #problems li.warning { border-color: #b80; }
+  #problems code { font: 12.5px ui-monospace, Menlo, monospace; display: block; white-space: pre-wrap; margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>Froglet in a page: a trial</h1>
+<p>Change the program. It is compiled in this page, by the compiler written in Froglet, about 300&nbsp;ms after the last key. Nothing is sent anywhere.</p>
+<nav id="programs" aria-label="Programs"></nav>
+<div class="two">
+  <div id="files"></div>
+  <div>
+    <div id="out"></div>
+    <div id="state" role="status"></div>
+    <ul id="problems"></ul>
+  </div>
+</div>
+<script type="module">
+import { charge, compile, run } from "./froglet-page.js";
+const $ = (id) => document.getElementById(id);
+const programs = {
+  wheel: {
+    "main.fletx": `include std.dom;
+import roue.{corners}
+
+state sides = 4;
+
+export fun App(): Node {
+    return <svg viewBox="-60 -60 120 120">
+        <polygon points={corners(sides)}/>
+    </svg>;
+}
+`,
+    "roue.flet": `import std.math.{PI, cos, sin}
+
+/// Les coins d'une roue à n côtés.
+export fun corners(n: Int): String {
+    var points = "";
+    for (i in 0..n) {
+        const a = 2.0 * PI * Float(i) / Float(n);
+        points += "\${50.0 * cos(a)},\${50.0 * sin(a)} ";
+    }
+    return points;
+}
+`,
+  },
+  hello: { "main.flet": `print("hello")\n` },
+  clicks: {
+    "main.fletx": `include std.dom;
+
+state count = 0;
+derived double = count * 2;
+
+export fun App(): Node {
+    return <main>
+        <p>{count} clicks, twice that is {double}</p>
+        <button onClick={fun(e: Event) { count += 1; }}>Click</button>
+    </main>;
+}
+`,
+  },
+  words: {
+    "main.flet": `record Word { text: String, times: Int }
+
+fun mostUsed(text: String): List<Word> {
+    Map<String, Int> times = {};
+    for (word in text.split(" ")) {
+        times[word] = (times.get(word) ?? 0) + 1;
+    }
+    List<Word> words = [];
+    for (word, count in times) {
+        words.add(Word(text: word, times: count));
+    }
+    words.sort((a, b) -> b.times - a.times);
+    return words;
+}
+
+for (word in mostUsed("the frog saw the fly and the fly saw the frog")) {
+    print("\${word.text}: \${word.times}");
+}
+`,
+  },
+};
+let areas = {}, clock = 0;
+const files = () => Object.fromEntries(Object.entries(areas).map(([name, area]) => [name, area.value]));
+function open(name) {
+  for (const b of $("programs").children) b.setAttribute("aria-pressed", b.textContent === name);
+  areas = {};
+  $("files").replaceChildren();
+  for (const [file, text] of Object.entries(programs[name])) {
+    const label = document.createElement("label"), area = document.createElement("textarea");
+    label.textContent = file; label.htmlFor = area.id = "file-" + file;
+    area.value = text; area.rows = Math.min(24, text.split("\n").length + 1); area.spellcheck = false; area.autocapitalize = "off";
+    area.oninput = () => { clearTimeout(clock); clock = setTimeout(update, 300); };
+    $("files").append(label, area);
+    areas[file] = area;
+  }
+  return update();
+}
+async function update() {
+  clearTimeout(clock);
+  $("state").textContent = "Compiling…";
+  const answer = await compile(files());
+  if (answer.cancelled) return;
+  let { problems } = answer, said = `Compiled in ${Math.round(answer.ms)} ms`;
+  if (answer.ok) {
+    const from = performance.now();
+    const ran = run(answer.module, $("out"), { onProblem: (p) => show([p]) });
+    said += `, started in ${(performance.now() - from).toFixed(1)} ms.`;
+    problems = [...problems, ...ran.problems];
+  } else said += ".";
+  $("state").textContent = said;
+  show(problems);
+}
+function show(problems) {
+  $("problems").replaceChildren(...problems.map((p) => {
+    const li = document.createElement("li");
+    li.className = p.severity;
+    li.append(`${p.file}, line ${p.line}, column ${p.column}: ${p.message}${p.help ? " " + p.help : ""}${p.code ? ` (${p.code})` : ""}`);
+    if (p.write !== undefined) {
+      const code = document.createElement("code"), button = document.createElement("button");
+      code.textContent = p.write;
+      button.type = "button";
+      button.textContent = p.certain ? "Repair this line" : "Try this line";
+      button.onclick = () => {
+        const area = areas[p.file], text = area.value.split("\n"), indent = /^\s*/.exec(text[p.line - 1])[0];
+        text.splice(p.line - 1, p.joinsNext ? 2 : 1, ...p.write.split("\n").map((l, i) => (i === 0 ? indent + l.trimStart() : l)));
+        area.value = text.join("\n");
+        update();
+      };
+      li.append(code, button);
+    }
+    return li;
+  }));
+}
+for (const name in programs) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = name; b.onclick = () => open(name);
+  $("programs").append(b);
+}
+$("state").textContent = "Loading the compiler…";
+const from = performance.now();
+await charge();
+const loaded = Math.round(performance.now() - from);
+await open("wheel");
+$("state").textContent += ` The compiler was loaded in ${loaded} ms.`;
+window.demo = { charge, compile, run, open, update, files, get areas() { return areas; } };
+</script>
+</body>
+</html>

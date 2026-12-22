@@ -1,24 +1,24 @@
-import { scene } from './marche.js?v=46'
-import { tadpole, ENUMS } from './tadpole.js?v=46'
-import { danse } from './danse.js?v=46'
-import { coffre } from './coffre.js?v=46'
-import { cirque } from './cirque.js?v=46'
-import { lien, mot as mot_ } from './lien.js?v=46'
-import { filet } from './filet.js?v=46'
-import { DE } from './langues-du-de.js?v=46'
-import { REFLEXES } from './reflexes.js?v=46'
-import { robot } from './robot.js?v=46'
-import { terminal } from './terminal.js?v=46'
-import { magie } from './magie.js?v=46'
-import { rayon } from './rayon.js?v=46'
-import { SORTIES, LIVRES } from './sorties.js?v=46'
-import { etapes } from './etapes.js?v=46'
-import { INTEROP, ROUE_FLET } from './interop.js?v=46'
-import { ech, teinte, volet } from './code.js?v=46'
-import { menu } from './menu.js?v=46'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=46'
-import { ressort } from './ressort.js?v=46'
-import { ligneDeau } from './ligne.js?v=46'
+import { scene } from './marche.js?v=50'
+import { tadpole, ENUMS } from './tadpole.js?v=50'
+import { danse } from './danse.js?v=50'
+import { coffre } from './coffre.js?v=50'
+import { cirque } from './cirque.js?v=50'
+import { lien, mot as mot_ } from './lien.js?v=50'
+import { filet } from './filet.js?v=50'
+import { DE } from './langues-du-de.js?v=50'
+import { REFLEXES } from './reflexes.js?v=50'
+import { robot } from './robot.js?v=50'
+import { terminal } from './terminal.js?v=50'
+import { magie } from './magie.js?v=50'
+import { rayon } from './rayon.js?v=50'
+import { SORTIES, LIVRES } from './sorties.js?v=50'
+import { etapes } from './etapes.js?v=50'
+import { INTEROP, ROUE_FLET } from './interop.js?v=50'
+import { ech, teinte, volet } from './code.js?v=50'
+import { menu } from './menu.js?v=50'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=50'
+import { ressort } from './ressort.js?v=50'
+import { ligneDeau } from './ligne.js?v=50'
 const $ = i => document.getElementById(i)
 // ---------- la roue
 const ECRAN = `include std.dom;
@@ -84,9 +84,9 @@ const depart = +q.get('n') || 4, GABARIT = etroit ? ECRAN.replace(';\n\nexport',
 const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte) }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
 const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
 const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
-const ide = () => import('../ribbit/ribbit-ide.js')
-$('ribbit').addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
-$('ribbit').onclick = async () => { const m = await ide(); m.ouvre({ files: { 'main.fletx': ed.texte, 'roue.flet': er.texte }, actif: 'main.fletx', depuis: $('hero'), compile, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, 'roue.flet']]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
+const ide = () => import('../ribbit/ribbit-ide.js'), vraiFrog = () => import('../froglet/frog-cli.js') // le meme frog dans Ribbit et dans le terminal plus bas
+const boutonsR = document.querySelectorAll('.ouvre-ribbit'); for (const b of boutonsR) b.addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
+for (const b of boutonsR) b.onclick = async () => { const m = await ide(); m.ouvre({ files: { 'main.fletx': ed.texte, 'roue.flet': er.texte }, actif: 'main.fletx', projet: 'roue', depuis: $('hero'), compile, frog: vraiFrog, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, 'roue.flet']]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
 for (const z of document.querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 // ---------- le petit tuto, accroche au nombre
 $('ecran').append(bulle)
@@ -192,7 +192,6 @@ $('corrige').onclick = async () => {
 }
 // ---------- l'IA : le vrai frog, dans un terminal de la page
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()
-const vraiFrog = () => import('../froglet/frog-cli.js')
 const term = terminal($('terminal'), { module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h) })
 term.ecris('Le vrai frog, compilé pour le web. Essayez une commande, ou tapez la vôtre.', 't-gris')
 for (const c of document.querySelectorAll('[data-commande]')) c.onclick = () => term.tape(c.dataset.commande)

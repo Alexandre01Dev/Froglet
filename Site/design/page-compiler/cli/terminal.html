@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>frog in a page: a trial</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: #10150f; color: #dfe8dc; font: 13.5px/1.55 ui-monospace, Menlo, monospace; }
+  main { max-width: 980px; margin: auto; }
+  p { font: 14px/1.5 system-ui, sans-serif; color: #a9b8a4; margin: 0 0 12px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  button { font: inherit; background: #1d261b; color: inherit; border: 1px solid #344330; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+  #screen { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .error { color: #ffb3a3; } .line { color: #9be08c; } .note { color: #7d8c78; }
+  form { display: flex; gap: 8px; } form span { color: #9be08c; }
+  input { flex: 1; min-width: 0; background: none; border: 0; color: inherit; font: inherit; outline: none; }
+</style>
+</head>
+<body><main>
+<p>The real frog command line, in this page. Its disk is in memory: nothing is written on your machine.</p>
+<nav id="examples"></nav>
+<div id="screen" aria-live="polite"></div>
+<form id="prompt"><span>$</span><input id="line" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false"></form>
+</main>
+<script type="module">
+import { charge, frog, send, stop, files } from "./frog-cli.js";
+const $ = (id) => document.getElementById(id), screen = $("screen"), input = $("line");
+const say = (text, kind) => { const s = document.createElement("span"); if (kind) s.className = kind; s.textContent = text; screen.append(s); scrollTo(0, document.body.scrollHeight); };
+let waits = false, busy = false;
+const split = (line) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+export async function type(line) {
+  if (waits) { waits = false; say(line + "\n", "line"); send(line); return; }
+  if (busy) return;
+  say("$ " + line + "\n", "line");
+  const words = split(line);
+  if (words[0] === "ls" || words[0] === "cat") { // not frog's: enough of a shell to look around
+    const all = files();
+    if (words[0] === "ls") say(Object.keys(all).filter((f) => f.startsWith("/pond/")).map((f) => f.slice(6)).join("\n") + "\n"); else say((all[words[1]?.startsWith("/") ? words[1] : "/pond/" + words[1]] ?? "no such file") + "\n");
+    return;
+  }
+  if (words[0] !== "frog") { say("This terminal knows frog, ls and cat.\n", "note"); return; }
+  busy = true;
+  const from = performance.now();
+  const answer = await frog(words.slice(1), { onOut: (text, { error }) => say(text, error ? "error" : ""), onWait: () => { waits = true; input.focus(); } });
+  busy = waits = false;
+  say(`[${answer.code === 0 ? "" : "code " + answer.code + ", "}${Math.round(performance.now() - from)} ms]\n`, "note");
+  return answer;
+}
+$("prompt").onsubmit = (e) => { e.preventDefault(); const line = input.value; input.value = ""; type(line); };
+addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "c" && busy) { stop(); say("^C\n", "note"); } });
+for (const line of ["frog --help", "frog check main.flet", "frog run main.flet", "frog fix habits.flet", "frog test", "frog explain FLET1204", "frog new pond2", "frog brief", "frog doc std.json", "frog build --target web screen.fletx"]) { const b = document.createElement("button"); b.textContent = line; b.onclick = () => type(line); $("examples").append(b); }
+await charge({ files: {
+  "main.flet": 'for (name in ["Kero", "Lily", "Moss"]) {\n    print("Hello ${name}")\n}\n',
+  "habits.flet": 'let pond = ["Kero", "Lily"];\npond.push("Moss");\nconsole.log(pond);\n',
+  "greet.flet": 'export fun greet(name: String): String {\n    return "Hello ${name}";\n}\n',
+  "greet_test.flet": 'import greet.{greet}\n\nfun testGreets() {\n    assert(greet("Kero") == "Hello Kero")\n}\n\nfun testNoName() {\n    assert(greet("") == "Hello", "an empty name leaves a space")\n}\n',
+  "guess.flet": 'include std.cli as cli\n\nprint("Your name?")\nconst name = cli.readLine()\nprint("Hello ${name ?? "nobody"}")\n',
+  "screen.fletx": 'include std.dom;\n\nstate count = 0;\n\nexport fun App(): Node {\n    return <button onClick={fun(e: Event) { count += 1; }}>{count}</button>;\n}\n',
+}, cwd: "/pond" });
+say("frog is ready.\n", "note");
+window.terminal = { type, frog, send, stop, files, charge };
+</script>
+</body>
+</html>

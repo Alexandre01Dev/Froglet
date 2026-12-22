@@ -1,5 +1,5 @@
 // En equilibre sur une roue : elle avance d'un tour, et le trait qu'elle laisse derriere elle mesure ce tour. C'est ce que calcule turn(0.3).
-import { pantin, el, met, mel, borne, doux } from './pantin.js?v=46'
+import { pantin, el, met, mel, borne, doux } from './pantin.js?v=50'
 const { sin: S, cos: C, PI, abs, max, min, exp } = Math, SOL = 800, R = 158, TOUR = 2 * PI * R
 export function cirque(svg, { nombre = '1,88 m' } = {}) {
   const sol = el('g', svg), roue = el('g', svg), qui = el('g', svg), X0 = -TOUR / 2
@@ -11,7 +11,7 @@ export function cirque(svg, { nombre = '1,88 m' } = {}) {
     t += dt; q += dt
     if (etat === 'pause') { if (suivant) { etat = 'change'; q = 0; depart = x } else if (q > 1.5) { etat = 'roule'; q = 0 } }
     else if (etat === 'roule') { const z = min(1, q / 2.9), e = z < .5 ? 2 * z * z : 1 - 2 * (1 - z) * (1 - z); x = sens > 0 ? X0 + TOUR * e : X0 + TOUR * (1 - e); th = (x - X0) / R; if (z >= 1) { etat = 'pause'; q = 0; sens = -sens } if (suivant) { etat = 'change'; q = 0; depart = x } }
-    else { const z = min(1, q / .95); saut = 520 * 4 * z * (1 - z) * .55; taille = abs(C(PI * min(1, z * 1.25))); if (z > .4 && suivant) { nom.textContent = suivant; met(nom, 'font-size', suivant.length > 5 ? 56 : 66); suivant = null; sens = 1 } x = mel(depart, X0, doux(z)); th = (x - X0) / R; if (z >= 1) { saut = 0; taille = 1; p.P.ec = .9; etat = 'pause'; q = .4 } }
+    else { const z = min(1, q / .95); saut = 175 * 4 * z * (1 - z); taille = abs(C(PI * min(1, z * 1.25))); if (z > .4 && suivant) { nom.textContent = suivant; met(nom, 'font-size', suivant.length > 5 ? 56 : 66); suivant = null; sens = 1 } x = mel(depart, X0, doux(z)); th = (x - X0) / R; if (z >= 1) { saut = 0; taille = 1; p.P.ec = .9; etat = 'pause'; q = .4 } }
     v = mel(v, (x - avant) / dt, 1 - exp(-dt * 12)); avant = x; ph += abs(v) * dt / 120
     // il trottine sur la roue pour rester en haut, les bras ecartes
     const allure = borne(abs(v) / 420, 0, 1), o = S(t * 2.1) * 5 + S(t * 5.3) * 2, pas = k => { const a = 2 * PI * (ph + k); return [mel(k ? -34 : 40, 46 * C(a), allure), max(0, S(a)) * 62 * allure + (k ? 0 : 0)] }, [a1, b1] = pas(0), [a2, b2] = pas(.5), air = saut > 20

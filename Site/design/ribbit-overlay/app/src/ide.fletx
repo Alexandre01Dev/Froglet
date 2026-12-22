@@ -1,0 +1,505 @@
+/// Ribbit over a page: the workbench itself, on the few files a page gives it, in a frame that frame.js drives.
+///
+/// The page owns the files: it gives them (`open`), hears of every change, and has them back when it closes the frame.
+/// What a page cannot do (a folder of the disk, extensions, Git) has no button here. What depends on the page comes with
+/// it: the problems of the compiler (`problems`), and a terminal when it has a `frog` to run (`frog`).
+///
+/// Nothing of Ribbit is changed for this: PageWorkbench extends its Workbench, PageHost is its host.
+include std.dom;
+include std.ui;
+include std.json as json;
+import frogengine.ribbit.core.buffer.{TextBuffer};
+import frogengine.ribbit.core.editor.{EditorModel, Change};
+import frogengine.ribbit.core.history.{History};
+import frogengine.ribbit.core.keymap.{Keymap};
+import frogengine.ribbit.core.links.{LinkTarget};
+import frogengine.ribbit.core.settings.{Settings, Layer};
+import frogengine.ribbit.lang.providers.{Features, LanguageProvider};
+import frogengine.ribbit.ui.docks.{DockSpace, Pane};
+import frogengine.ribbit.ui.editor.{EditorOptions, EditorView};
+import frogengine.ribbit.ui.host.{EditorHost, TerminalProcess, TerminalSpec};
+import frogengine.ribbit.ui.i18n.{setLocale, tr};
+import frogengine.ribbit.ui.pick.{QuickPick};
+import frogengine.ribbit.ui.terminal.{TerminalPanel, TerminalSession};
+import frogengine.ribbit.ui.workbench.{Workbench, WorkbenchFile};
+import problems.{PageFeatures, FrogProvider, Fix, Found, problemsOf};
+import shell.{PageShell, FrogCall};
+import talk.{tell, member, textOf, numberOf, flagOf, itemsOf};
+
+/// The workbench without what a page has not, and with one pane at a time on a narrow screen. It has no card on the
+/// right: Ribbit keeps it for its host's panels, and the Étang, alone there, is a tab beside the problems.
+class PageWorkbench extends Workbench {
+    var frog: Bool = false;
+    /// A screen one touches: what is opened is read first, and the keyboard waits for a touch in the text.
+    var touch: Bool = false;
+    var narrow: Bool = false;
+    /// The pane shown on a narrow screen: "editor", "side", or a panel ("problems", "pond", "terminal").
+    var alone: String = "editor";
+
+    init(files: List<WorkbenchFile>, options: EditorOptions) {
+        super(files, options);
+        this.showRight = false;
+        this.showPanel = false;
+        const docks: DockSpace = this.docks;
+        for (p in docks.panes) {
+            if (p.id != "pond") { continue; }
+            p.home = "1101";
+            p.path = p.home;
+        }
+    }
+
+    override fun topButton(name: String, label: String, command: String, pressed: Bool) {
+        if (name == "folder" || name == "extensions" || name == "sidebar-right") { return; }
+        if (!this.frog && (name == "run" || name == "terminal")) { return; }
+        super.topButton(name, label, command, pressed);
+    }
+
+    /// The side card's views, without Git: no page has a repository.
+    override fun drawSideHead() {
+        const mark = held(this.sideHead, "data-side");
+        super.drawSideHead();
+        const git = this.sideHead.querySelector("[data-side=git]");
+        if (git != null) { git.remove(); }
+        hold(this.sideHead, "data-side", mark);
+    }
+
+    // ───────────────────────────── the keyboard ─────────────────────────────
+
+    // Ribbit draws its bars again at each change: the focus stays on the button that had it.
+
+    override fun drawTop() {
+        const mark = held(this.top, "data-wb");
+        super.drawTop();
+        hold(this.top, "data-wb", mark);
+    }
+
+    override fun drawZones() {
+        const mark = held(this.body, "data-panel");
+        super.drawZones();
+        hold(this.body, "data-panel", mark);
+    }
+
+    override fun drawFiles() {
+        const mark = held(this.files, "data-path");
+        super.drawFiles();
+        hold(this.files, "data-path", mark);
+    }
+
+    override fun drawSettings() {
+        const mark = held(this.page, "data-set");
+        const side = held(this.page, "data-page");
+        super.drawSettings();
+        hold(this.page, "data-set", mark);
+        hold(this.page, "data-page", side);
+    }
+
+    override fun drawTabs() {
+        super.drawTabs();
+        // The tab shown is in view, whatever the number of tabs.
+        const bar = this.tabsBar;
+        const tab = bar.querySelector("[aria-selected=true]");
+        if (tab == null || bar.clientWidth == 0) { return; }
+        const at = tab.getBoundingClientRect();
+        const room = bar.getBoundingClientRect();
+        if (at.right > room.right) { bar.scrollLeft = bar.scrollLeft + at.right - room.right; }
+        if (at.left < room.left) { bar.scrollLeft = bar.scrollLeft + at.left - room.left; }
+    }
+
+    /// The rows of the explorer: Enter opens the file, the arrows go from one to the next.
+    override fun fileRow(index: Int, cls: String): Element {
+        const self = this;
+        const row = super.fileRow(index, cls);
+        row.setAttribute("role", "button");
+        row.setAttribute("tabindex", "0");
+        row.addEventListener("keydown", fun(e: Event) {
+            if (e.key == "Enter" || e.key == " ") {
+                e.preventDefault();
+                self.open(index);
+                return;
+            }
+            const next = if (e.key == "ArrowDown") row.nextElementSibling else if (e.key == "ArrowUp") row.previousElementSibling else null;
+            if (next == null) { return; }
+            e.preventDefault();
+            next.focus();
+        });
+        return row;
+    }
+
+    // ───────────────────────────── a narrow screen ─────────────────────────────
+
+    /// The side card, the editor or a panel, over the whole body: a phone has no room for two.
+    fun showAlone(pane: String) {
+        this.alone = pane;
+        this.showSide = pane == "side";
+        this.showPanel = this.placeOf(pane) == "bottom";
+    }
+
+    fun setNarrow(narrow: Bool) {
+        if (narrow == this.narrow) { return; }
+        this.narrow = narrow;
+        if (narrow) { this.showAlone("editor"); } else { this.showSide = true; }
+        this.drawAll();
+    }
+
+    override fun placeOf(id: String): String { return if (id == "pond") "bottom" else super.placeOf(id); }
+
+    override fun paneVisible(p: Pane): Bool {
+        const panel = this.placeOf(p.id) == "bottom";
+        if (this.narrow) { return if (panel) this.showPanel else p.id == this.alone; }
+        if (panel && this.maximized == "") { return this.showPanel; }
+        return super.paneVisible(p);
+    }
+
+    override fun open(index: Int) {
+        if (this.narrow) { this.showAlone("editor"); }
+        super.open(index);
+        if (this.touch) { this.view.input.blur(); }
+    }
+
+    override fun refocus() { if (!this.touch) { super.refocus(); } }
+
+    override fun openSettings() {
+        if (this.narrow) { this.showAlone("editor"); }
+        super.openSettings();
+        hold(this.page, "data-page", "settings");
+    }
+
+    override fun openKeybindings() {
+        if (this.narrow) { this.showAlone("editor"); }
+        super.openKeybindings();
+        hold(this.page, "data-page", "keys");
+    }
+
+    override fun revealPanel(id: String) {
+        if (this.narrow) { this.showAlone(id); }
+        super.revealPanel(id);
+    }
+
+    /// The buttons and the keys that show or hide a card go from one pane to another.
+    fun narrowCommand(command: String): Bool {
+        var pane = "";
+        if (command == "workbench.action.toggleSidebarVisibility" || command == "workbench.view.explorer") { pane = "side"; }
+        if (command == "workbench.actions.view.problems") { pane = if (this.shownBottom == "") "problems" else this.shownBottom; }
+        if (command == "ribbit.search") {
+            this.sideView = "search";
+            this.showAlone("side");
+            this.drawAll();
+            return true;
+        }
+        if (pane == "") { return false; }
+        this.showAlone(if (pane == this.alone) "editor" else pane);
+        this.drawAll();
+        if (this.alone == "editor") { this.refocus(); }
+        return true;
+    }
+
+    override fun runCommand(command: String, args: String): Bool {
+        if (this.narrow && this.narrowCommand(command)) { return true; }
+        if (command == "workbench.view.explorer") { this.sideView = "files"; }
+        const done = super.runCommand(command, args);
+        // « Afficher l'explorateur » takes the keyboard there, on the file that is open.
+        if (command == "workbench.view.explorer" && this.active >= 0) { hold(this.files, "data-path", this.paths[this.active]); }
+        return done;
+    }
+
+    // ───────────────────────────── the page ─────────────────────────────
+
+    /// The frame around the workbench takes its colours.
+    override fun applyTheme() {
+        super.applyTheme();
+        tell("theme", "");
+    }
+
+    /// A theme changed from the palette is kept like one chosen in the settings.
+    override fun setTheme(name: String) {
+        super.setTheme(name);
+        const settings: Settings = this.opts.settings;
+        if (settings.string("workbench.colorTheme", "", "auto") != name) { settings.setUser("workbench.colorTheme", json.quote(name)); }
+    }
+
+    /// One step back inside the workbench, for Escape: whether there was one to make.
+    fun stepBack(): Bool {
+        if (this.maximized != "") { this.restorePanels(); return true; }
+        if (this.onSettings || this.previewTitle != "") {
+            this.onSettings = false;
+            this.closePreview();
+        } else if (this.narrow && this.alone != "editor") {
+            this.showAlone("editor");
+        } else {
+            return false;
+        }
+        this.drawAll();
+        this.refocus();
+        return true;
+    }
+
+    fun allSaved() {
+        for (m in this.models) {
+            const history: History = m.history;
+            history.markSaved();
+        }
+    }
+
+    /// The files are the page's again: nothing is left to save.
+    fun handedOver() {
+        const palette: QuickPick = this.palette;
+        palette.close();
+        this.allSaved();
+        this.drawTabs();
+        this.drawFiles();
+    }
+
+    // ───────────────────────────── the terminal ─────────────────────────────
+
+    fun addTerminal(host: EditorHost) {
+        const panel = TerminalPanel(host);
+        panel.externalNewButton = true;
+        panel.drawTabs();
+        this.addPanel("terminal", tr("wb.terminal"), "bottom", panel.root, false);
+        const docks: DockSpace = this.docks;
+        const resized = docks.resized;
+        docks.resized = fun() {
+            resized();
+            if (panel.active >= 0) { panel.redrawSoon(); }
+        };
+        this.opts.registerCommand("ribbit.run", tr("wb.run"), "f5");
+        this.opts.registerCommand("ribbit.newTerminal", tr("terminal.new"), "");
+        const self = this;
+        this.actionHandlers.add(fun(id: String): Bool {
+            if (id == "ribbit.run") { self.run(panel); return true; }
+            if (id == "ribbit.newTerminal") { self.shell(panel, true); return true; }
+            if (id == "ribbit.terminal") { self.shell(panel, false); return true; }
+            return false;
+        });
+    }
+
+    /// A shell: a new one, or the last one that still runs.
+    fun shell(panel: TerminalPanel, fresh: Bool) {
+        this.revealPanel("terminal");
+        if (!fresh) {
+            var i = panel.sessions.length - 1;
+            while (i >= 0) {
+                const session: TerminalSession = panel.sessions[i];
+                if (!session.exited && session.title != tr("wb.run")) { panel.show(i); return; }
+                i = i - 1;
+            }
+        }
+        var none: List<String> = [];
+        panel.open(TerminalSpec(shell: "", args: none, cwd: "", cols: 80, rows: 12, title: ""));
+    }
+
+    /// `frog run` on the active file, in a tab of its own that the next run takes again.
+    fun run(panel: TerminalPanel) {
+        const index = this.activeIndex();
+        if (index < 0 || this.onSettings) { return; }
+        this.revealPanel("terminal");
+        var i = panel.sessions.length - 1;
+        while (i >= 0) {
+            const session: TerminalSession = panel.sessions[i];
+            if (session.title == tr("wb.run")) { panel.close(i); }
+            i = i - 1;
+        }
+        var args: List<String> = ["run", this.paths[index]];
+        panel.open(TerminalSpec(shell: "frog", args: args, cwd: "", cols: 80, rows: 12, title: tr("wb.run")));
+    }
+}
+
+/// The mark (an attribute) of the button that has the focus in a bar, "" when the focus is elsewhere.
+fun held(bar: Element, name: String): String {
+    const at = bar.querySelector("[" + name + "]:focus");
+    if (at == null) { return ""; }
+    return at.getAttribute(name) ?? "";
+}
+
+/// Gives the focus back to the button with that mark, drawn again.
+fun hold(bar: Element, name: String, mark: String) {
+    if (mark == "") { return; }
+    const again = bar.querySelector("[" + name + "='" + mark + "']");
+    if (again != null) { again.focus(); }
+}
+
+/// What the workbench asks of the page, sent to frame.js.
+class PageHost extends EditorHost {
+    /// The folder of the files on the disk of `frog`.
+    var home: String = "";
+    var calls: Map<String, FrogCall> = {};
+    var serial: Int = 0;
+
+    init() { super(); }
+
+    override fun clipboardWrite(text: String) { tell("copy", member("text", text)); }
+
+    override fun openLink(fromUri: String, target: LinkTarget): Bool {
+        if (target.kind != "url") { return false; }
+        tell("link", member("url", target.target));
+        return true;
+    }
+
+    override fun notify(message: String) { bench().dropNotice(message); }
+
+    override fun runCommand(command: String, args: String): Bool {
+        if (command != "ribbit.keybindings") { return false; }
+        tell("keys", member("text", args));
+        return true;
+    }
+
+    /// The page's shell, or one `frog` command (Run).
+    override fun openTerminal(spec: TerminalSpec, onData: fun(String): Void, onExit: fun(Int): Void): TerminalProcess? {
+        const self = this;
+        const shell = PageShell(this.home, filesNow, onData, onExit, fun(call: FrogCall) { self.call(call); });
+        shell.start(spec);
+        return shell;
+    }
+
+    fun call(c: FrogCall) {
+        this.serial = this.serial + 1;
+        const id = str(this.serial);
+        this.calls.set(id, c);
+        c.stop = fun() { tell("stop", member("id", id)); };
+        c.send = fun(line: String?) { tell("line", member("id", id) + (if (line == null) "" else member("text", line))); };
+        var words = "";
+        for (a in c.args) { words = words + (if (words == "") "" else ",") + json.quote(a); }
+        tell("frog", member("id", id) + ",\"args\":[" + words + "]" + member("cwd", c.cwd));
+    }
+
+    /// What `frog` wrote (`out`), or its end, with its exit code and the files it changed.
+    fun answered(o: Json) {
+        const id = textOf(o, "id");
+        const found = this.calls.get(id);
+        if (found == null) { return; }
+        const c: FrogCall = found;
+        const out = textOf(o, "out");
+        if (out != "") { c.out(out); }
+        if (flagOf(o, "asks")) { c.asks(); }
+        if (!flagOf(o, "ended")) { return; }
+        this.calls.remove(id);
+        for (f in itemsOf(o, "files")) { give(textOf(f, "path"), textOf(f, "text")); }
+        c.ended(numberOf(o, "code"));
+    }
+}
+
+// ───────────────────────────── the frame ─────────────────────────────
+
+const host = PageHost();
+const features = PageFeatures();
+const compiler = FrogProvider();
+/// The workbench, once the page has given its first files.
+var made: List<PageWorkbench> = [];
+/// While the page puts a text in, its change is not told back.
+var giving: Bool = false;
+
+fun bench(): PageWorkbench { return made[0]; }
+
+fun build(o: Json) {
+    const pageLocale = textOf(o, "locale");
+    setLocale(pageLocale);
+    const options = EditorOptions();
+    const own: Features = options.features;
+    for (p in own.providers) { features.add(p); }
+    options.features = features;
+    options.host = host;
+    host.home = textOf(o, "home");
+    const settings: Settings = options.settings;
+    const machine: Layer = settings.defaults;
+    machine.values.set("keyboard.platform", json.quote(textOf(o, "platform")));
+    settings.setUserText(textOf(o, "settings"));
+    const keys: Keymap = options.keymap;
+    keys.loadUser(textOf(o, "keys"));
+    options.theme = settings.string("workbench.colorTheme", "", "auto");
+    var locale = settings.string("ribbit.locale", "", "auto");
+    if (locale != "auto") { setLocale(locale); }
+    var none: List<WorkbenchFile> = [];
+    const wb = PageWorkbench(none, options);
+    made.add(wb);
+    wb.touch = flagOf(o, "touch");
+    if (flagOf(o, "frog")) {
+        wb.frog = true;
+        wb.addTerminal(host);
+    }
+    if (flagOf(o, "narrow")) { wb.setNarrow(true); }
+    wb.setProject(textOf(o, "project"), "", false);
+    settings.onChange(fun() {
+        const user: Layer = settings.user;
+        tell("settings", member("text", user.write()));
+        const chosen = settings.string("ribbit.locale", "", "auto");
+        if (chosen == locale) { return; }
+        locale = chosen;
+        setLocale(if (chosen == "auto") pageLocale else chosen);
+        wb.drawAll();
+    });
+    document.body.append(wb.root);
+}
+
+/// A file as the page has it now: a new one, or a new text for one that is there (one step to undo).
+fun give(path: String, text: String) {
+    const wb = bench();
+    const known = wb.paths.contains(path);
+    giving = true;
+    const index = wb.putFile(path, text);
+    giving = false;
+    if (known) { return; }
+    const model: EditorModel = wb.models[index];
+    model.onChange(fun(c: Change) {
+        if (giving) { return; }
+        const buffer: TextBuffer = model.buffer;
+        tell("change", member("path", path) + member("text", buffer.text(true)));
+    });
+}
+
+fun filesNow(): Map<String, String> {
+    const wb = bench();
+    var files: Map<String, String> = {};
+    var i = 0;
+    while (i < wb.paths.length) {
+        const model: EditorModel = wb.models[i];
+        files.set(wb.paths[i], model.text());
+        i = i + 1;
+    }
+    return files;
+}
+
+/// The page's files: in the workbench made at the first call, whose history and layout stay for the next ones.
+fun open(o: Json) {
+    const first = made.length == 0;
+    if (first) { build(o); }
+    for (f in itemsOf(o, "files")) { give(textOf(f, "path"), textOf(f, "text")); }
+    const wb = bench();
+    wb.allSaved();
+    // A terminal is worth its place from the start, under the editor, which keeps the focus.
+    if (first && wb.frog && !wb.narrow) { wb.runCommand("ribbit.terminal", ""); }
+    const active = wb.paths.indexOf(textOf(o, "active"));
+    wb.open(if (active < 0) 0 else active);
+    wb.lintSoon();
+}
+
+/// The compiler's problems, as `compile` answers them: under the text, in the panel, in the explorer.
+fun showProblems(o: Json) {
+    const wb = bench();
+    const found: Found = problemsOf(o, wb.paths, wb.models);
+    compiler.fixes = found.fixes;
+    if (!features.hasCompiler) { features.add(compiler); }
+    var i = 0;
+    while (i < wb.paths.length) {
+        const model: EditorModel = wb.models[i];
+        features.compiled(model.uri, found.lists[i]);
+        i = i + 1;
+    }
+}
+
+/// The door for frame.js: `op` says what, `payload` is a JSON object.
+export fun receive(op: String, payload: String) {
+    const o = json.parse(payload);
+    if (op == "open") { open(o); return; }
+    if (made.length == 0) { return; }
+    if (op == "problems") { showProblems(o); }
+    if (op == "narrow") { bench().setNarrow(flagOf(o, "narrow")); }
+    if (op == "focus") { bench().refocus(); }
+    if (op == "frog") { host.answered(o); }
+    if (op == "close") { bench().handedOver(); }
+}
+
+/// Escape, when nothing of Ribbit's took it: false when the reader wants to leave.
+export fun back(): Bool { return bench().stepBack(); }
+
+/// The page calls `receive` and `back`: named here so that frog keeps them.
+export fun start() { const kept: List<Any> = [receive, back]; }

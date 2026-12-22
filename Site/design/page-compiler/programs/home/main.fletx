@@ -1,0 +1,10 @@
+include std.dom;
+import roue.{corners}
+
+state sides = 4;
+
+export fun App(): Node {
+    return <svg viewBox="-60 -60 120 120">
+        <polygon points={corners(sides)}/>
+    </svg>;
+}
