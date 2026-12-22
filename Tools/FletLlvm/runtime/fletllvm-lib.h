@@ -95,7 +95,8 @@ int32_t fletllvm_lib_text_in(void *view, const char *utf8, size_t length, Frogle
 int32_t fletllvm_lib_text_out(void *view, const FrogletValue *value, FletLlvmLibText *result);
 /* A scalar parameter. */
 FrogletValue fletllvm_lib_scalar_in_i64(int64_t value);
-FrogletValue fletllvm_lib_scalar_in_u64(uint64_t value);
+/* A UInt64 one: `about` names it in the message of a number above the greatest Int, which Froglet holds none above. */
+int32_t fletllvm_lib_unsigned_in(void *view, uint64_t value, FrogletValue *out, const char *about);
 FrogletValue fletllvm_lib_scalar_in_f64(double value);
 FrogletValue fletllvm_lib_scalar_in_bool(bool value);
 /* A scalar result (borrowed) to `result`, of the C type `kind` names; `result` may be NULL. A value out of the
@@ -150,6 +151,8 @@ typedef struct FletLlvmLibType {
  * owned. */
 int32_t fletllvm_lib_handle_in(void *view, uint32_t magic, void *handle, const FletLlvmLibType *type, const char *refusal,
     FrogletValue *out);
+/* Gives back what fletllvm_lib_handle_in read, before the rest of the call's values are released; null stays null. */
+void fletllvm_lib_handle_back(uint32_t magic, const void *handle, FrogletValue *value);
 /* An object result: the value (taken) in a new object, of the handle type of its own class when `type` accepts one; `result`
  * may be NULL (the value is released). */
 int32_t fletllvm_lib_handle_out(void *view, uint32_t magic, FletLlvmModule *mod, const FletLlvmLibType *type, FrogletValue *owned,

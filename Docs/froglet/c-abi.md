@@ -139,7 +139,7 @@ tables with `nm`.
 | `Int` | `int64_t` | `int64_t *result` |
 | `Float` | `double` | `double *result` |
 | `Bool` | `bool` (`<stdbool.h>`) | `bool *result` |
-| `Int8` … `Int64`, `UInt8` … `UInt64` | `int8_t` … `uint64_t` | the same, by pointer |
+| `Int8` … `Int64`, `UInt8` … `UInt64` | `int8_t` … `uint64_t`; one above 9223372036854775807 is `<LIB>_MISUSE`: Froglet holds none | the same, by pointer |
 | `Float32`, `Float64` | `float`, `double` | the same, by pointer |
 | `String` | `const char *name, size_t name_length` | `<lib>_string *result` |
 | a record of scalars (and of such records) | `<lib>_Point` by value | `<lib>_Point *result` |
@@ -340,7 +340,8 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
 - **One thread at a time**: CCMEL's counts are not atomic and its pools are not locked, as on the VM, where a runtime
   belongs to the thread that drains its scheduler. Any thread may call; since revision 1 the library itself makes the
   others wait, before it the caller had to.
-- After every call, as when a native program's entry point returns, the cycles the call left are collected.
+- After every call, as when a native program's entry point returns, the cycles the call left are collected. A library made by the
+  frog written in Froglet lets some calls go by when looking for them is long, in an object that holds very much.
 - Untrusted code does not belong in a native library: it runs on the VM under an instruction budget, or in WASM
   (Part H). A library is code the embedding program trusts.
 
@@ -480,7 +481,7 @@ One after the other, nothing between, little-endian:
 | Type | Bytes |
 |---|---|
 | `Bool` | one, 0 or 1 |
-| `Int`, every other whole number | eight, signed. A `UInt64` above the greatest `Int` is the `Int` of the same bits |
+| `Int`, every other whole number | eight, signed |
 | `Float`, `Float32` | eight, a `double` |
 | `String` | the count of its UTF-8 bytes in eight, then they |
 | `T?` | one byte, 0 for null; or 1, then the value |
@@ -500,6 +501,9 @@ a variant that does not exist, text that is not UTF-8, a handle nobody holds, or
 A module may import C and Rust files and declare an `extern`: they are compiled into the library, which shows none of their
 functions. A module that starts workers ([std.parallel](../../Bundled/std.parallel/README.md)) runs in a thread that belongs to
 the library: the caller's thread waits for the answer.
+
+`build/src/` then has not everything: build such a library with frog on the other system. By hand, `fletllvm-lib.c` needs
+`-DFROGLET_RT_WORKERS=1` for a module that starts workers.
 
 ## Pages (ABI 2)
 

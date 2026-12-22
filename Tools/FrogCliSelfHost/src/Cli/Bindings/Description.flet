@@ -364,8 +364,8 @@ export fun isReal(type: LibType): Bool {
     return type.name.startsWith("Float");
 }
 
-/// The least and the greatest a whole number of `type` can be, as a language's literal writes them: a UInt64 crosses as the
-/// Int of the same bits.
+/// The least and the greatest a whole number of `type` can be, as a language's literal writes them: Froglet holds no number
+/// above the greatest Int, not even a UInt64.
 export fun rangeOf(type: LibType): List<String> {
     return match (type.name) {
         "Int8" => ["-128", "127"],
@@ -374,7 +374,7 @@ export fun rangeOf(type: LibType): List<String> {
         "UInt8" => ["0", "255"],
         "UInt16" => ["0", "65535"],
         "UInt32" => ["0", "4294967295"],
-        "UInt64" => ["0", "18446744073709551615"],
+        "UInt64" => ["0", "9223372036854775807"],
         _ => ["-9223372036854775808", "9223372036854775807"]
     };
 }

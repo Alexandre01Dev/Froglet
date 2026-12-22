@@ -250,7 +250,7 @@ def number_of(value, kind, name, nullable=False):
 
 # ── Values as bytes (Docs/froglet/c-abi.md) ──
 
-_WORD, _REAL, _UNSIGNED = struct.Struct("<q"), struct.Struct("<d"), struct.Struct("<Q")
+_WORD, _REAL = struct.Struct("<q"), struct.Struct("<d")
 
 
 class Writer:
@@ -283,8 +283,7 @@ def write_whole(out, value) -> None:
 
 def write_within(least, most):
     def write(out, value) -> None:
-        checked = whole(value, "a number", least, most)
-        out.parts.append((_UNSIGNED if checked > 2**63 - 1 else _WORD).pack(checked))
+        out.parts.append(_WORD.pack(whole(value, "a number", least, most)))
     return write
 
 
@@ -354,10 +353,6 @@ def write_object(kind, nullable=False):
 
 def read_whole(data) -> int:
     return data.take(_WORD)
-
-
-def read_unsigned(data) -> int:
-    return data.take(_UNSIGNED)
 
 
 def read_real(data) -> float:

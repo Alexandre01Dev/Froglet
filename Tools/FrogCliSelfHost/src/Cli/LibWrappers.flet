@@ -7,7 +7,7 @@ import Cli.LibEmitter.{LibWriter, CFunction, CParameter, Mapping, HandleType, Ty
 
 /// The cast that boxes a scalar of C type `cType`.
 fun castOf(cType: String): String {
-    if (cType == "bool" || cType == "uint64_t") { return ""; }
+    if (cType == "bool") { return ""; }
     return if (cType == "double" || cType == "float") "(double)" else "(int64_t)";
 }
 
@@ -32,12 +32,12 @@ fun renderRecordHelpers(lib: LibWriter, c: List<String>, recordIndex: Int) {
             c.add("        memcpy(&flet_byte, &value->${members[index]}, 1);");
             c.add("        fields[${index}] = fletllvm_lib_scalar_in_bool(flet_byte != 0);");
             c.add("    }");
-        } else if (cType != "") {
+        } else if (cType != "" && cType != "uint64_t") {
             c.add("    fields[${index}] = ${boxingOf(cType)}(${castOf(cType)}value->${members[index]});");
         } else {
-            Int inner = lib.indexOfRecord(fieldType);
+            String read = if (cType == "") "flet_record_in_${lib.indexOfRecord(fieldType)}(view, flet_mod, &value->${members[index]}, &fields[${index}])" else "fletllvm_lib_unsigned_in(view, value->${members[index]}, &fields[${index}], ${cString("The field '${record.fields[index].name}' of a ${record.name}")})";
             c.add("    {");
-            c.add("        int32_t outcome = flet_record_in_${inner}(view, flet_mod, &value->${members[index]}, &fields[${index}]);");
+            c.add("        int32_t outcome = ${read};");
             c.add("        if (outcome != FLETLLVM_LIB_OK) {");
             c.add("            for (int32_t index = 0; index < ${count}; index++)");
             c.add("                fletllvm_lib_release(&fields[index]);");
@@ -167,11 +167,13 @@ fun renderArgument(lib: LibWriter, c: List<String>, p: CParameter, slot: String,
         c.add("    if (${value} != NULL) {");
         indent = "        ";
     }
-    if (type.kind == 0) {
+    if (type.kind == 0 && type.publicType != "uint64_t") {
         String read = if (type.isMaybe()) "*${value}" else value;
         c.add("${indent}${slot} = ${type.boxing}(${castOf(type.publicType)}${read});");
     } else {
-        if (type.kind == 1) {
+        if (type.kind == 0) {
+            c.add("${indent}outcome = fletllvm_lib_unsigned_in(view, ${if (type.isMaybe()) "*" else ""}${value}, &${slot}, ${cString(about)});");
+        } else if (type.kind == 1) {
             c.add("${indent}outcome = fletllvm_lib_text_in(view, ${value}, ${value}_length, &${slot}, ${cString("${about} is not UTF-8 (or is NULL with a length).")});");
         } else if (type.kind == 2) {
             String missing = "fletllvm_lib_misuse(view, ${cString("${about} is NULL.")})";
@@ -277,6 +279,10 @@ fun renderBody(lib: LibWriter, c: List<String>, function: CFunction, body: Strin
     c.add("    goto flet_done;");
     c.add("flet_done:");
     c.add("    fletllvm_lib_release(&flet_r);");
+    for (index in 0..function.parameters.length) {
+        CParameter p = function.parameters[index];
+        if (p.type.kind == 4 && !(pointers && p.type.bytes >= 0)) { c.add("    fletllvm_lib_handle_back(FLET_LIB_MAGIC, with->${p.cName}, &flet_args[${index}]);"); }
+    }
     c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
     c.add("        fletllvm_lib_release(&flet_args[flet_i]);");
     c.add("    return outcome;");
