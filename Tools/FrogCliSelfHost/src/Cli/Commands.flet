@@ -253,7 +253,9 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(chosen);
-    chosen.javaRelease = wholeNumber(args.getValue("java-release") ?? "") ?? 0;
+    // A jar is for one version of Java: a class of the JDK must not offer what that version lacks.
+    String? release = args.getValue("java-release");
+    chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
     return chosen;
 }

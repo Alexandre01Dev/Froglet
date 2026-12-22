@@ -687,7 +687,7 @@ export fun missingJavaClass(path: JavaPath, name: String): ForeignProblem {
     }
     List<String> words = splitOn(name.replace("/", "."), ".");
     String simple = words[words.length - 1];
-    String jdk = if (path.release > 0) "in Java ${path.release}, which --java-release asks for" else "in the JDK (${path.home})";
+    String jdk = if (path.release > 0) "in Java ${path.release}, which this build is for (--java-release)" else "in the JDK (${path.home})";
     String where = if (path.jars.length == 0) jdk else "in a Java library of this project, nor ${jdk}";
     for (package in ["java/lang", "java/util", "java/io", "java/time", "java/math", "java/net", "java/nio/file", "java/text", "java/util/function", "java/util/concurrent",
             "java/util/regex", "java/util/stream", "java/util/concurrent/atomic", "java/security", "java/sql", "java/net/http"]) {

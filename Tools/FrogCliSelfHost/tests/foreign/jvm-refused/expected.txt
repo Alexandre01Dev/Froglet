@@ -48,3 +48,12 @@ error FLET1853: 'parseInt(I)I': argument 1 is I, which a String does not convert
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
 status 1
+error FLET1204: Undefined function 'math.clamp'.
+  --> <dir>/newer.flet:3:7
+  |
+3 | print(math.clamp(9, 1, 5));
+  |       ^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+status 1
