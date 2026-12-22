@@ -53,7 +53,7 @@ else if(c==","&&d==0)return[t.slice(7,i),t.slice(i+1,-1).trim()]}return["Any","A
 // does not know answers true (the compiler checked the program already: a check here only catches what a value of
 // unknown type turns out to be).
 const $is=(v,t)=>{
-if(t.startsWith("fun(")||t[0]=="("&&!t.endsWith("?")||t=="Function")return typeof v=="function";
+if(t.startsWith("fun(")||t[0]=="("&&!t.endsWith("?")||t=="Function"&&!TYPES.has(t))return typeof v=="function";
 if(t.endsWith("?"))return v===null||$is(v,t.slice(0,-1));
 if(t.startsWith("Optional<"))return v===null||$is(v,t.slice(9,-1));
 if(t=="Any")return v!==null;

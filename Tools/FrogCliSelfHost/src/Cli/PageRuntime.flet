@@ -237,7 +237,7 @@ fun pageRuntimePart1(out: List<String>) {
     out.add("else if(c==\",\"&&d==0)return[t.slice(7,i),t.slice(i+1,-1).trim()]}return[\"Any\",\"Any\"]};");
     out.add("");
     out.add("const \$is=(v,t)=>{");
-    out.add("if(t.startsWith(\"fun(\")||t[0]==\"(\"&&!t.endsWith(\"?\")||t==\"Function\")return typeof v==\"function\";");
+    out.add("if(t.startsWith(\"fun(\")||t[0]==\"(\"&&!t.endsWith(\"?\")||t==\"Function\"&&!TYPES.has(t))return typeof v==\"function\";");
     out.add("if(t.endsWith(\"?\"))return v===null||\$is(v,t.slice(0,-1));");
     out.add("if(t.startsWith(\"Optional<\"))return v===null||\$is(v,t.slice(9,-1));");
     out.add("if(t==\"Any\")return v!==null;");
