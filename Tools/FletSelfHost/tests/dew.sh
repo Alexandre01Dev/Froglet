@@ -158,6 +158,10 @@ FLET
         (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/page")" > "$work/page.got" 2>&1
         check page-functions "$work/page.got" "$here/dew/functions.want"
+        mkdir -p "$work/classes"; cp "$here/dew/animals.flet" "$here/dew/classes.flet" "$examples/project.pad" "$work/classes/"
+        (cd "$work/classes" && timeout 300 "$frog" build --target web classes.flet -o "$work/classes/page" > "$work/classes.log" 2>&1)
+        timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/classes/page")" > "$work/classes.got" 2>&1
+        check page-classes "$work/classes.got" "$here/dew/classes.want"
         node "$here/webgl_runtime.mjs" > "$work/webgl-runtime.got" 2>&1
         check page-webgl-runtime "$work/webgl-runtime.got" "$here/dew/webgl_runtime.want"
         (cd "$examples" && timeout 300 "$frog" build --target web main.flet -o "$work/world-page" > "$work/world-page.log" 2>&1)

@@ -1,0 +1,10 @@
+// A class tested by its qualified name says the same on a page and in a program (tests/dew.sh).
+include animals as life;
+import animals.{Animal, Frog};
+
+fun told(animal: life.Animal): String {
+    return "${animal.name} ${animal is life.Frog} ${animal is Frog} ${animal is life.Animal}";
+}
+
+print(told(life.Animal("newt")));
+print(told(life.Frog()));

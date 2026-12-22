@@ -1,0 +1,14 @@
+// A module whose classes a page tests by their name in the module that includes it.
+export class Animal {
+    var name: String;
+
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+export class Frog extends Animal {
+    init() {
+        super("frog");
+    }
+}
