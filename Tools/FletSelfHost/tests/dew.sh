@@ -89,6 +89,9 @@ if [ "$only" != parser ]; then
     #    numbers of expected.txt were computed outside of DEW, from the formulas and the std140 rules.
     (cd "$examples" && timeout 300 "$frog" run main.flet > "$work/example.got" 2>&1)
     check froglet-example "$work/example.got" "$examples/expected.txt"
+    mkdir -p "$work/functions"; cp "$here/dew/functions.dew" "$here/dew/calls.flet" "$examples/project.pad" "$work/functions/"
+    (cd "$work/functions" && timeout 300 "$frog" run calls.flet > "$work/functions.got" 2>&1)
+    check froglet-functions "$work/functions.got" "$here/dew/functions.want"
     mkdir -p "$work/wrong"; cp "$examples"/*.dew "$examples/project.pad" "$work/wrong/"
     printf 'import world.{World};\nconst world = World(tiem: 0.0);\nprint(world.level);\n' > "$work/wrong/main.flet"
     (cd "$work/wrong" && timeout 300 "$frog" check --no-fix main.flet > "$work/wrong.out" 2>&1); echo "exit $?" > "$work/wrong.got"

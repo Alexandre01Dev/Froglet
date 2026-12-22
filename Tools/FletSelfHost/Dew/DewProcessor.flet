@@ -554,8 +554,15 @@ export class DewProcessor {
         if (name == "inversesqrt") {
             return "(1.0 / ${this.math("sqrt", x)})";
         }
-        if (name == "atan" && args.length == 2) {
-            return this.math("atan2", "${x}, ${args[1]}");
+        // std.math has one of the four: the others are made of it.
+        if (name == "atan") {
+            return this.math("atan2", "${x}, ${if (args.length == 2) args[1] else "1.0"}");
+        }
+        if (name == "asin") {
+            return this.math("atan2", "${x}, ${this.math("sqrt", "max(1.0 - ${x} * ${x}, 0.0)")}");
+        }
+        if (name == "acos") {
+            return this.math("atan2", "${this.math("sqrt", "max(1.0 - ${x} * ${x}, 0.0)")}, ${x}");
         }
         return this.math(name, args.join(", "));
     }
