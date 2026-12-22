@@ -92,8 +92,16 @@ need, and call that.
   memory without saying it leaks, as it does from C.
 - **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`.
 - **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
-  library beside it. When its name is not the header's, one line of `project.pad` says it: `native glfw`. The header of the C library
+  library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The header of the C library
   itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
+- **A header that wants a macro first** (`FLET1393`): write one of yours that defines it and includes the other, and import yours.
+
+  ```c
+  /* regex.h */
+  #define PCRE2_CODE_UNIT_WIDTH 8
+  #include <pcre2.h>
+  ```
+- **A library in one header** (`stb_image.h` and its like): put it beside the program with the `.c` file of two lines that its author asks for.
 - **Left out**: functions with `...`, unions, macros with parameters.
 
 ### C++

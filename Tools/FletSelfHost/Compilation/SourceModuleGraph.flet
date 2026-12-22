@@ -1455,10 +1455,10 @@ export class SourceModuleGraphBuilder {
                 }
             }
             if (path == null && language.name == foreignC && !isPathRooted(written)) {
-                CPlatform machine = this.foreignPlatform();
+                CPlatform machine = this.foreignPlatform(package);
                 path = foreignHeader(written, machine);
                 if (path != null) {
-                    library = foreignLibraryOf(written, path as String, this.nativeNames(package));
+                    library = foreignLibraryOf(written, path as String, machine.natives);
                 }
             }
             if (path == null) {
@@ -3550,7 +3550,7 @@ export class SourceModuleGraphBuilder {
     }
 
     /// The machine the program is for, as the C headers it reads ask.
-    fun foreignPlatform(): CPlatform {
+    fun foreignPlatform(package: FletInstalledPackage?): CPlatform {
         DefaultPlatformSelection? platforms = this.platforms;
         String system = if (platforms == null) this.host.platform else platforms.platform;
         String processor = if (this.host.processor != "") this.host.processor else if (system == "macos") "aarch64" else "x86_64";
@@ -3559,6 +3559,7 @@ export class SourceModuleGraphBuilder {
             machine.includes.add(folder);
         }
         machine.packages = this.host.foreignPackages;
+        machine.natives = this.nativeNames(package);
         return machine;
     }
 
@@ -3574,10 +3575,7 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, this.foreignSymbol(moduleName, language), this.foreignPlatform(), library);
-        if (loaded != null && language.name == foreignC) {
-            loaded.needs = this.nativeNames(package);
-        }
+        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, this.foreignSymbol(moduleName, language), this.foreignPlatform(package), library);
         if (loaded == null) {
             this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
             this.foreignFailed.add(key);

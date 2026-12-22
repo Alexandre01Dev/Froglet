@@ -5,7 +5,7 @@ import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.CTokens.{CTokens, CToken};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader};
-import Foreign.CReader.{CDeclarations, CFunction, readC, givesText};
+import Foreign.CReader.{CDeclarations, CFunction, CRecord, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
@@ -90,14 +90,65 @@ export fun foreignLibraryOf(header: String, path: String, natives: List<String>)
     return if (found.file == null && natives.length == 1) ForeignLibrary(natives[0]) else found;
 }
 
-/// The unit of the C file at `path`, the module `name`. `library`: the library of the system its functions are in, for a
-/// header that is not the project's.
-fun loadCUnit(path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit {
+/// Whether no file of the project that was read declares a function or a type.
+fun declaresNothing(declared: CDeclarations): Bool {
+    for (function in declared.functions) {
+        if (!declared.system[function.file]) {
+            return false;
+        }
+    }
+    for (record in declared.records) {
+        if (!declared.system[record.file]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Where the headers of the library of the header at `path` are: its folder, or the one of its name when others share it.
+fun ownFolder(path: String): String {
+    String folder = getDirectoryName(path) ?? "";
+    if (getFileName(folder) != "include") {
+        return folder;
+    }
+    // Homebrew keeps each package in its own folder: opt/<package>/include.
+    String holder = getDirectoryName(getDirectoryName(folder) ?? "") ?? "";
+    return if (getFileName(holder) == "opt") folder else path.substring(0, path.length - 2);
+}
+
+/// The unit of the C file at `path`, the module `name`. `installed`: the library its functions are in, for a header that is not
+/// the project's.
+fun loadCUnit(path: String, name: String, platform: CPlatform, installed: ForeignLibrary?): ForeignUnit {
     CTokens tokens = preprocessC(path, platform);
-    CDeclarations declared = readC(tokens, platform.shortLong());
+    if (tokens.cpp.length > 0) {
+        // Its declarations are not C's: none is read.
+        tokens.tokens = [tokens.tokens[tokens.tokens.length - 1]];
+        tokens.macroNames = List<String>();
+    }
+    CDeclarations declared = readC(tokens, platform.shortLong(), installed != null);
+    ForeignLibrary? library = installed;
+    // The files whose functions are the module's: the project's; or, of an installed library, its header and those of its folder.
+    String own = if (installed == null) "" else ownFolder(path);
+    if (installed == null && declaresNothing(declared)) {
+        // A header of the project that only chooses how an installed one is read: `#define WIDTH 8`, `#include <pcre2.h>`.
+        for (k in 0..declared.files.length) {
+            String file = declared.files[k];
+            if (library == null && declared.system[k] && tokens.includedBy[k] >= 0 && !declared.system[tokens.includedBy[k]] && fileExists(file)) {
+                own = ownFolder(file);
+                for (folder in platform.includes) {
+                    if (file.startsWith(folder + "/")) {
+                        library = foreignLibraryOf(file.substring(folder.length + 1), file, platform.natives);
+                    }
+                }
+            }
+        }
+        if (library != null) {
+            declared = readC(tokens, platform.shortLong(), true);
+        }
+    }
     List<Bool> offered = [];
     for (k in 0..declared.files.length) {
-        offered.add(!declared.system[k]);
+        offered.add(!declared.system[k] || (own != "" && (declared.files[k].startsWith(own + "/") || declared.files[k] == own + ".h")));
     }
     String prefix = "fletf_${symbolText(name)}";
     Bool alone = path.toLower().endsWith(".c");
@@ -114,10 +165,27 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, library: ForeignL
         }
     }
     for (missing in tokens.missing) {
+        if (installed != null) {
+            // Not the program's to repair: what needs it is left out.
+            break;
+        }
         module.problems.add(ForeignProblem("FLET1390", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
             ForeignPlace(tokens.files[missing.file], missing.line, 1, 0)));
     }
+    for (error in tokens.errors) {
+        if (tokens.cpp.length > 0) {
+            break;
+        }
+        module.problems.add(ForeignProblem("FLET1393", "The C compiler stops here: ${error.text}${if (error.text.endsWith(".")) "" else "."} When the header is not yours, write one of your own that defines what it asks for, then includes it, and import that.",
+            ForeignPlace(tokens.files[error.file], error.line, 1, 0)));
+    }
+    if (tokens.cpp.length > 0) {
+        CToken first = tokens.cpp[0];
+        module.problems.add(ForeignProblem("FLET1393", "This header is C++: it includes <${first.text}>. Froglet calls C++ through a header in C, which declares the functions you need; frog compiles the .cpp beside it.",
+            ForeignPlace(tokens.files[first.file], first.line, 1, 0)));
+    }
     ForeignUnit unit = ForeignUnit(module, prefix);
+    unit.needs = platform.natives;
     unit.text = foreignModuleText(module);
     unit.recordNames = plan.recordNames;
     unit.classNames = plan.classNames;
@@ -125,8 +193,9 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, library: ForeignL
     if (hasCpp) {
         unit.beside = guardStart(path);
     }
-    // The project's file comes first, as in a file of its own: what it defines is seen by nothing written before it.
-    unit.shim = "/* Written by frog: the calls of ${getFileName(path)} from Froglet. */\n#include \"${path.replace("\\", "/")}\"\n" +
+    // The project's file comes first, as in a file of its own: what it defines is seen by nothing written before it. An installed
+    // one may count on what everybody includes.
+    unit.shim = "/* Written by frog: the calls of ${getFileName(path)} from Froglet. */\n${if (installed == null) "" else "#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n"}#include \"${path.replace("\\", "/")}\"\n" +
         "#include <stdlib.h>\n#include <string.h>\n#include \"fletllvm-foreign.h\"\n\n${plan.shim}";
     return unit;
 }
@@ -333,7 +402,7 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
         }
         String candidate = getFullPath(combine(folder, name));
         FileText? text = readAllText(candidate);
-        if (text == null || !callsAny(text.text, wanted)) {
+        if (text == null || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
             continue;
         }
         if (isCppFile(name)) {

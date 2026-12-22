@@ -1,7 +1,7 @@
 // The declarations of a C file, read from its tokens after its macros (Foreign/CPreprocessor.flet): functions, structs, unions, enums, typedefs,
 // variables, and the macros that are constants. Bodies and initial values are skipped. What this reader does not know
 // ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
-import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro};
+import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, wholeNumber};
 import Foreign.COwnership.{givesNewBlock};
 import Host.Chars.{codeUnitsOf};
 
@@ -12,6 +12,7 @@ export class CType {
     /// Int and Float: Froglet's name of the width, CLong and CULong for `long`.
     var name: String = "";
     var isConst: Bool = false;
+    var isVolatile: Bool = false;
     /// `char` itself, neither signed nor unsigned; and size_t.
     var isChar: Bool = false;
     var isSize: Bool = false;
@@ -47,6 +48,7 @@ export class CType {
         this.kind = other.kind;
         this.name = other.name;
         this.isConst = other.isConst;
+        this.isVolatile = other.isVolatile;
         this.isChar = other.isChar;
         this.isSize = other.isSize;
         this.target = other.target;
@@ -67,7 +69,7 @@ export class CType {
 
     /// The type as C writes it, close to how the file does.
     fun written(): String {
-        String constant = if (this.isConst) "const " else "";
+        String constant = "${if (this.isConst) "const " else ""}${if (this.isVolatile) "volatile " else ""}";
         if (this.alias != "") {
             return constant + this.alias;
         }
@@ -92,7 +94,7 @@ fun pointerText(type: CType): String {
         return functionTypeText(target, "*");
     }
     String inner = target.written();
-    return if (inner.endsWith("*")) inner + "*" else inner + " *";
+    return "${if (inner.endsWith("*")) inner else inner + " "}*${if (type.isConst) "const" else ""}";
 }
 
 export fun functionTypeText(type: CType, name: String): String {
@@ -224,6 +226,8 @@ export class CFunction {
     var isInline: Bool = false;
     /// Its body is in the text read.
     var isDefined: Bool = false;
+    /// The header says that it cannot be called here.
+    var isUnavailable: Bool = false;
     /// Its body is in a C++ file: what it throws has to be caught.
     var isCpp: Bool = false;
     /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
@@ -330,6 +334,7 @@ export class CDeclarations {
 }
 
 /// An integer of C, by C's rules: its value, and whether its type is unsigned and 64 bits wide.
+/// A number of an `#if` or a constant. One of 64 bits without a sign that no Int holds is the negative Int of the same bits.
 class CInteger {
     var value: Int;
     var isUnsigned: Bool;
@@ -339,6 +344,10 @@ class CInteger {
         this.value = value;
         this.isUnsigned = isUnsigned;
         this.isWide = isWide;
+    }
+
+    fun isTooLarge(): Bool {
+        return this.isUnsigned && this.value < 0;
     }
 }
 
@@ -365,6 +374,7 @@ class CDeclarator {
     var isOldStyle: Bool = false;
     var countedBy: String = "";
     var releasedBy: String = "";
+    var isUnavailable: Bool = false;
 
     init(type: CType) {
         this.type = type;
@@ -374,6 +384,7 @@ class CDeclarator {
 export class CReader {
     var tokens: List<CToken>;
     var source: CTokens;
+    var ofEveryFile: Bool = false;
     var at: Int = 0;
     var out: CDeclarations;
     /// Whether `long` has 32 bits: Windows.
@@ -681,6 +692,7 @@ export class CReader {
         function.isStatic = start.isStatic;
         function.isInline = start.isInline;
         function.releasedBy = if (declarator.releasedBy != "") declarator.releasedBy else start.releasedBy;
+        function.isUnavailable = declarator.isUnavailable;
         function.doc = this.docOf(first);
         this.functionPlaces[declarator.name] = this.out.functions.length;
         this.out.functions.add(function);
@@ -705,6 +717,7 @@ export class CReader {
         CType? given = null;
         List<String> words = [];
         var isConst = false;
+        var isVolatile = false;
         while (!this.atEnd()) {
             CToken token = this.token();
             if (token.kind == CTokenKind.Symbol) {
@@ -730,6 +743,8 @@ export class CReader {
                 start.isInline = true;
             } else if (["const", "__const", "__const__"].contains(word)) {
                 isConst = true;
+            } else if (["volatile", "__volatile", "__volatile__"].contains(word)) {
+                isVolatile = true;
             } else if (isSkippedWord(word)) {
                 this.skipOne();
                 if (this.sees("(") && (word.startsWith("__attribute") || word == "__declspec" || word == "_Alignas" || word == "alignas")) {
@@ -785,9 +800,10 @@ export class CReader {
         if (given != null) {
             start.isEmpty = false;
             start.type = given;
-            if (isConst) {
+            if (isConst || isVolatile) {
                 start.type = given.copied();
-                start.type.isConst = true;
+                start.type.isConst = isConst || given.isConst;
+                start.type.isVolatile = isVolatile || given.isVolatile;
             }
         }
         return start;
@@ -1065,6 +1081,7 @@ export class CReader {
                         }
                     }
                     declarator.releasedBy = this.releaserHere(declarator.releasedBy);
+                    declarator.isUnavailable = declarator.isUnavailable || this.tokenAfter(2).text == "unavailable" || this.tokenAfter(2).text == "__unavailable__";
                     this.skipBrackets();
                 }
             } else if (isNullabilityWord(word)) {
@@ -1120,6 +1137,8 @@ export class CReader {
                     String word = this.token().text;
                     if (word == "const" || word == "__const") {
                         pointer.isConst = true;
+                    } else if (word == "volatile") {
+                        pointer.isVolatile = true;
                     } else if (isNullabilityWord(word)) {
                         this.noteNullability(word, pointer);
                     } else if (word.startsWith("__attribute") || word == "__declspec") {
@@ -1387,7 +1406,7 @@ export class CReader {
             if (!value.isUnsigned) {
                 return CInteger(-1 - value.value, false, value.isWide);
             }
-            return if (value.isWide) null else CInteger(4294967295 - value.value, true, false);
+            return if (value.isWide) CInteger(-1 - value.value, true, true) else CInteger(4294967295 - value.value, true, false);
         }
         if (this.accepts("!")) {
             CInteger? value = this.readUnary();
@@ -1419,11 +1438,11 @@ export class CReader {
         return value;
     }
 
-    /// The macros the project's own files define: a number, a text, or something else.
+    /// The macros the project's own files define, or those of every file: a number, a text, or something else.
     fun readMacros() {
         for (name in this.source.macroNames) {
             CMacro? macro = this.source.macros.get(name);
-            if (macro == null || this.source.system[macro.file] || this.source.files[macro.file].startsWith("<") || name.startsWith("_")) {
+            if (macro == null || (this.source.system[macro.file] && !this.ofEveryFile) || this.source.files[macro.file].startsWith("<") || name.startsWith("_")) {
                 continue;
             }
             if (macro.value == "" && !macro.takesParameters) {
@@ -1468,7 +1487,7 @@ export class CReader {
             }
         }
         CInteger? value = this.macroInteger(macro.name);
-        if (value == null) {
+        if (value == null || value.isTooLarge()) {
             return null;
         }
         return CConstant(macro.name, "Int", str(value.value), macro.doc, macro.file, macro.line);
@@ -1566,14 +1585,25 @@ fun readCInteger(text: String, shortLong: Bool): CInteger? {
     if (digits == "") {
         return null;
     }
-    var value = 0;
+    // Two halves of 32 bits.
+    var high = 0;
+    var low = 0;
     for (k in 0..digits.length) {
         Int digit = "0123456789abcdef".indexOf(digits.substring(k, 1));
-        if (digit < 0 || digit >= base || value > (9223372036854775807 - digit) / base) {
+        if (digit < 0 || digit >= base) {
             return null;
         }
-        value = value * base + digit;
+        low = low * base + digit;
+        high = high * base + low / 4294967296;
+        low = low % 4294967296;
+        if (high > 4294967295) {
+            return null;
+        }
     }
+    if (high > 2147483647) {
+        return CInteger((high - 4294967296) * 4294967296 + low, true, true);
+    }
+    Int value = high * 4294967296 + low;
     Bool wideLong = longs >= 2 || (longs == 1 && !shortLong);
     Bool isWide = wideLong || value > 4294967295 || (value > 2147483647 && base == 10 && !isUnsigned);
     if (!isWide && value > 2147483647) {
@@ -1589,6 +1619,20 @@ fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool)
     Int a = left.value;
     Int b = right.value;
     if (["==", "!=", "<", ">", "<=", ">=", "&&", "||"].contains(operator)) {
+        if (isUnsigned && isWide && (a < 0) != (b < 0)) {
+            // The one whose first bit is set is the larger.
+            Bool less = b < 0;
+            return CInteger(if (match (operator) {
+                "==" => false,
+                "!=" => true,
+                "<" => less,
+                "<=" => less,
+                ">" => !less,
+                ">=" => !less,
+                "&&" => a != 0 && b != 0,
+                _ => true
+            }) 1 else 0);
+        }
         Bool holds = match (operator) {
             "==" => a == b,
             "!=" => a != b,
@@ -1626,6 +1670,9 @@ fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool)
         Int? bits = combineBits(operator, a, b);
         return if (bits == null) null else CInteger(bits, isUnsigned, isWide);
     }
+    if (isUnsigned && isWide && (operator == "/" || operator == "%") && (a < 0 || b < 0)) {
+        return null;
+    }
     try {
         Int value = match (operator) {
             "+" => a + b,
@@ -1643,7 +1690,7 @@ fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool)
 /// `value` in a type of 32 or 64 bits.
 fun wrapC(value: Int, isUnsigned: Bool, isWide: Bool): CInteger? {
     if (isWide) {
-        return if (isUnsigned && value < 0) null else CInteger(value, isUnsigned, true);
+        return CInteger(value, isUnsigned, true);
     }
     if (isUnsigned) {
         Int rest = value % 4294967296;
@@ -1740,10 +1787,47 @@ fun realLiteral(text: String): String? {
         body = "0" + body;
     }
     // 1. and 1.e5: Froglet has a digit after the point.
-    if (body.endsWith(".")) {
-        body = body + "0";
+    Int exponent = body.indexOf("e");
+    String power = if (exponent < 0) "" else body.substring(exponent);
+    String number = if (exponent < 0) body else body.substring(0, exponent);
+    if (!number.contains(".")) {
+        number += ".0";
+    } else if (number.endsWith(".")) {
+        number += "0";
     }
-    return body.replace(".e", ".0e");
+    // `3.2.2` is a version.
+    for (digits in [number.replace(".", ""), power.replace("e", "").replace("+", "").replace("-", "")]) {
+        for (k in 0..digits.length) {
+            if (!"0123456789".contains(digits.substring(k, 1))) {
+                return null;
+            }
+        }
+    }
+    if (number.length - number.replace(".", "").length != 1) {
+        return null;
+    }
+    return if (power == "") number else plainNumber(number, power.substring(1));
+}
+
+/// `number` times ten to the `power`, without an exponent, which Froglet does not write; null when that takes too many zeros.
+fun plainNumber(number: String, power: String): String? {
+    Bool isSmall = power.startsWith("-");
+    Int? count = wholeNumber(power.replace("+", "").replace("-", ""));
+    if (count == null || count > 60) {
+        return null;
+    }
+    String whole = number.substring(0, number.indexOf("."));
+    String rest = number.substring(whole.length + 1);
+    for (k in 0..count) {
+        if (isSmall) {
+            rest = (if (whole == "") "0" else whole.substring(whole.length - 1)) + rest;
+            whole = if (whole == "") "" else whole.substring(0, whole.length - 1);
+        } else {
+            whole += if (rest == "") "0" else rest.substring(0, 1);
+            rest = if (rest == "") "" else rest.substring(1);
+        }
+    }
+    return "${if (whole == "") "0" else whole}.${if (rest == "") "0" else rest}";
 }
 
 /// The inside of C text literals as a Froglet literal; null when it holds an escape Froglet does not write.
@@ -1768,7 +1852,10 @@ fun frogletText(inner: String): String? {
     return parts.join("");
 }
 
-/// What the C text the preprocessor gave declares. `shortLong`: `long` has 32 bits, as on Windows.
-export fun readC(source: CTokens, shortLong: Bool): CDeclarations {
-    return CReader(source, shortLong).readDeclarations();
+/// What the C text the preprocessor gave declares. `shortLong`: `long` has 32 bits, as on Windows. `ofEveryFile`: with the
+/// constants of the installed headers it reads.
+export fun readC(source: CTokens, shortLong: Bool, ofEveryFile: Bool = false): CDeclarations {
+    CReader reader = CReader(source, shortLong);
+    reader.ofEveryFile = ofEveryFile;
+    return reader.readDeclarations();
 }

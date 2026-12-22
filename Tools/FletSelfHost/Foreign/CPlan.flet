@@ -244,6 +244,10 @@ class CPlanner {
             this.leaveOut(name, "its name is a word of Froglet", file, line);
             return;
         }
+        if (literal == "-9223372036854775808") {
+            this.leaveOut(name, "Froglet does not write the smallest Int as a number", file, line);
+            return;
+        }
         ForeignConstant constant = ForeignConstant(name, type, literal, this.placeOf(file, line, name));
         constant.doc = doc;
         this.module.constants.add(constant);
@@ -519,6 +523,10 @@ class CPlanner {
     fun planFunction(function: CFunction) {
         if (function.type.isVariadic) {
             this.leaveOut(function.name, "it takes `...`: write a C function with the parameters you need, and call that", function.file, function.line);
+            return;
+        }
+        if (function.isUnavailable) {
+            this.leaveOut(function.name, "its header says that it is not available on this system", function.file, function.line);
             return;
         }
         if (function.isOldStyle) {

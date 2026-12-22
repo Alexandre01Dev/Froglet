@@ -17,6 +17,8 @@ export class CPlatform {
     var processor: String;
     /// The folders `#include <name.h>` looks in, for the headers this file does not know.
     var includes: List<String> = [];
+    /// The libraries that the `native` lines of the project.pad in force name.
+    var natives: List<String> = [];
     /// The folders that hold one folder per installed package, each with its `include` (Homebrew's opt): looked in last. The
     /// `include` of a package one of whose headers was read joins `includes`.
     var packages: List<String> = [];
@@ -81,10 +83,13 @@ export class CPreprocessor {
     /// Files that say `#pragma once`, or that `#import` names.
     var once: Map<String, Bool> = {};
     var depth: Int = 0;
+    /// The number of the file being read, or -1.
+    var reading: Int;
     var filesRead: Int = 0;
 
     init(platform: CPlatform) {
         this.platform = platform;
+        this.reading = -1;
         this.out = CTokens();
         Int own = this.fileNumber("<built-in>", true);
         for (line in builtInMacros(platform)) {
@@ -102,6 +107,7 @@ export class CPreprocessor {
         this.fileNumbers[path] = number;
         this.out.files.add(path);
         this.out.system.add(isSystem);
+        this.out.includedBy.add(this.reading);
         return number;
     }
 
@@ -122,6 +128,8 @@ export class CPreprocessor {
         }
         this.depth += 1;
         Int number = this.fileNumber(path, isSystem);
+        Int includer = this.reading;
+        this.reading = number;
         List<CToken> tokens = readCTokens(text, number);
         List<CCondition> conditions = [];
         List<String> hidden = [];
@@ -139,6 +147,7 @@ export class CPreprocessor {
             }
             at = this.expandAt(tokens, at, hidden, this.out.tokens);
         }
+        this.reading = includer;
         this.depth -= 1;
     }
 
@@ -190,6 +199,8 @@ export class CPreprocessor {
             this.out.macros.remove(firstName(rest));
         } else if (word == "include" || word == "import" || word == "include_next") {
             this.readInclude(rest, token, path, isSystem, word == "import");
+        } else if (word == "error") {
+            this.out.errors.add(CToken(CTokenKind.Text, rest, token.file, token.line));
         } else if (word == "pragma" && rest == "once") {
             this.once[path] = true;
         }
@@ -267,7 +278,10 @@ export class CPreprocessor {
             this.readOnce(found, true, isImport);
             return;
         }
-        if (!isSystem) {
+        if (!name.contains(".")) {
+            // <string>, <vector>: only C++ has headers without an extension.
+            this.out.cpp.add(CToken(CTokenKind.Text, name, token.file, token.line));
+        } else if (!isSystem && (quoted || !isSystemHeader(name))) {
             for (missing in this.out.missing) {
                 if (missing.text == name) {
                     return;
@@ -361,8 +375,12 @@ export class CPreprocessor {
 
     /// `tokens`, which end with an End, after their macros; without the End.
     fun expanded(tokens: List<CToken>): List<CToken> {
+        List<String> none = [];
+        return this.expandedWithin(tokens, none);
+    }
+
+    fun expandedWithin(tokens: List<CToken>, hidden: List<String>): List<CToken> {
         List<CToken> out = [];
-        List<String> hidden = [];
         var at = 0;
         while (at < tokens.length && tokens[at].kind != CTokenKind.End) {
             at = this.expandAt(tokens, at, hidden, out);
@@ -414,7 +432,7 @@ export class CPreprocessor {
             }
             given.add(one);
         }
-        List<CToken> body = this.substituted(macro, given, token);
+        List<CToken> body = this.substituted(macro, given, token, hidden);
         hidden.add(token.text);
         Int before = out.length;
         var k = 0;
@@ -437,8 +455,8 @@ export class CPreprocessor {
         return next;
     }
 
-    /// The body of `macro` with what it was given in place of its parameters, at the place of `site`.
-    fun substituted(macro: CMacro, given: List<List<CToken>>, site: CToken): List<CToken> {
+    /// The body of `macro` with what it was given in place of its parameters, at the place of `site`, inside the macros `hidden`.
+    fun substituted(macro: CMacro, given: List<List<CToken>>, site: CToken, hidden: List<String>): List<CToken> {
         List<CToken> out = [];
         List<CToken> body = macro.body;
         var at = 0;
@@ -467,7 +485,7 @@ export class CPreprocessor {
                     } else {
                         List<CToken> argument = given[parameter][:];
                         argument.add(CToken(CTokenKind.End, "", site.file, site.line));
-                        parts = this.expanded(argument);
+                        parts = this.expandedWithin(argument, hidden);
                     }
                 }
             } else {
@@ -557,6 +575,23 @@ fun builtInMacros(platform: CPlatform): List<String> {
     return lines;
 }
 
+/// Whether `name` is a header of the system or of the compiler, which the C compiler has even when no folder that frog knows
+/// does. What its types are is then not known here: a function that takes one is left out.
+fun isSystemHeader(name: String): Bool {
+    for (folder in ["sys/", "net/", "netinet/", "netinet6/", "arpa/", "mach/", "machine/", "os/", "dispatch/", "objc/", "libkern/", "IOKit/", "CoreFoundation/", "CoreServices/",
+            "CoreGraphics/", "Foundation/", "Security/", "linux/", "asm/", "asm-generic/", "bits/", "gnu/"]) {
+        if (name.startsWith(folder)) {
+            return true;
+        }
+    }
+    return ["Availability.h", "AvailabilityMacros.h", "TargetConditionals.h", "xlocale.h", "langinfo.h", "syslog.h", "utime.h", "utmpx.h", "poll.h", "netdb.h", "termios.h",
+        "pwd.h", "grp.h", "regex.h", "glob.h", "ftw.h", "fts.h", "fnmatch.h", "wordexp.h", "spawn.h", "semaphore.h", "sched.h", "mqueue.h", "aio.h", "libgen.h", "getopt.h",
+        "search.h", "err.h", "execinfo.h", "ucontext.h", "link.h", "elf.h", "alloca.h", "endian.h", "features.h", "byteswap.h", "resolv.h", "ifaddrs.h", "nl_types.h", "monetary.h",
+        "tar.h", "cpio.h", "ulimit.h", "crt_externs.h", "copyfile.h", "libproc.h", "stdatomic.h", "threads.h", "uchar.h", "complex.h", "iso646.h", "mm_malloc.h", "varargs.h",
+        "windows.h", "Windows.h", "winsock2.h", "ws2tcpip.h", "io.h", "direct.h", "process.h", "conio.h", "tchar.h", "intrin.h", "x86intrin.h", "immintrin.h",
+        "emmintrin.h", "xmmintrin.h", "nmmintrin.h", "arm_neon.h", "arm_acle.h", "cpuid.h"].contains(name);
+}
+
 /// Whether `name` is a header of the C library.
 export fun isStandardHeader(name: String): Bool {
     return standardHeader(name, CPlatform("linux", "x86_64")) != null;
@@ -576,7 +611,7 @@ fun standardHeader(name: String, platform: CPlatform): String? {
         "typedef unsigned char uint_least8_t;\ntypedef unsigned short uint_least16_t;\ntypedef unsigned int uint_least32_t;\ntypedef unsigned long long uint_least64_t;\n" +
         "#define INT8_MAX 127\n#define INT16_MAX 32767\n#define INT32_MAX 2147483647\n#define INT64_MAX 9223372036854775807LL\n" +
         "#define INT8_MIN (-128)\n#define INT16_MIN (-32768)\n#define INT32_MIN (-2147483647 - 1)\n" +
-        "#define UINT8_MAX 255\n#define UINT16_MAX 65535\n#define UINT32_MAX 4294967295U\n" +
+        "#define UINT8_MAX 255\n#define UINT16_MAX 65535\n#define UINT32_MAX 4294967295U\n#define UINT64_MAX 18446744073709551615ULL\n#define SIZE_MAX 18446744073709551615ULL\n" +
         "#define INT64_C(c) c##LL\n#define UINT64_C(c) c##ULL\n#define INT32_C(c) c\n#define UINT32_C(c) c##U\n";
     return match (name) {
         "stdint.h" => integers,
@@ -586,6 +621,8 @@ fun standardHeader(name: String, platform: CPlatform): String? {
         "stdarg.h" => "typedef __builtin_va_list va_list;\n",
         "limits.h" => "#define CHAR_BIT 8\n#define INT_MAX 2147483647\n#define INT_MIN (-2147483647 - 1)\n#define UINT_MAX 4294967295U\n#define SHRT_MAX 32767\n" +
             "#define SCHAR_MAX 127\n#define UCHAR_MAX 255\n#define CHAR_MAX 127\n#define USHRT_MAX 65535\n#define LLONG_MAX 9223372036854775807LL\n" +
+            "#define ULONG_MAX ${if (platform.shortLong()) "4294967295UL" else "18446744073709551615UL"}\n#define ULLONG_MAX 18446744073709551615ULL\n" +
+            "#define LLONG_MIN (-9223372036854775807LL - 1)\n#define LONG_MIN (-LONG_MAX - 1)\n#define SHRT_MIN (-32768)\n#define SCHAR_MIN (-128)\n#define CHAR_MIN (-128)\n" +
             "#define LONG_MAX ${if (platform.shortLong()) "2147483647L" else "9223372036854775807L"}\n#define PATH_MAX ${if (platform.system == "linux") "4096" else "1024"}\n",
         "float.h" => "#define FLT_EPSILON 1.1920929e-7F\n#define DBL_EPSILON 2.2204460492503131e-16\n#define FLT_MAX 3.40282347e+38F\n#define DBL_MAX 1.7976931348623157e+308\n",
         "math.h" => "#define M_PI 3.14159265358979323846\n#define M_E 2.71828182845904523536\ntypedef float float_t;\ntypedef double double_t;\n",
