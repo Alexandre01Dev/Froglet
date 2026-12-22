@@ -171,7 +171,7 @@ cp "$work/fletobj.exe" "$writer"
 
 rm -rf "$units" "$cache/builds"
 build level "$work/p/p.flet" FROG_DEV_OPT=1
-! grep -q fletobj "$work/level.log" && prints level "27 2.5 fine too big: 7"
+! grep -q 'fletobj wrote\|did not run' "$work/level.log" && prints level "27 2.5 fine too big: 7"
 case_is level $? "$(line level fletobj)"
 
 mkdir -p "$work/Mes programmes"

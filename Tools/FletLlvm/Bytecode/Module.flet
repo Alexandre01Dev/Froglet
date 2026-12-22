@@ -183,6 +183,8 @@ export class ClassDef {
     var staticMethods: List<ClassMethod>;
     /// What the emitter knows of a new instance (FullEmitter.newInstance), when it was worked out elsewhere; else "?".
     var made: String = "?";
+    /// Whether an instance is never part of a cycle (Kinds.markPlain).
+    var plain: Bool = false;
 
     init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, isError: Bool, baseClassId: Int, interfaces: List<String>, compatibleClassIds: List<Int>, assignableNames: List<String>, fields: List<ClassField>, staticFields: List<ClassStaticField>, constructors: List<ClassConstructor>, unnamedConstructor: ClassConstructor?, methods: List<ClassMethod>, staticMethods: List<ClassMethod>) {
         this.id = id;

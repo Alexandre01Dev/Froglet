@@ -202,6 +202,40 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *out, FrogletStatus *status);
+/* What a String, a Map or a number is asked most, called with the words of its operands: a String is its cell, a Map's
+ * key its two words. Each does what fletllvm_call_native_method, fletllvm_get_index or fletllvm_call_native does; a
+ * new String is given as its cell, and one that fails gives 0. */
+bool fletllvm_text_has(uint64_t text, uint64_t part);
+bool fletllvm_text_has_start(uint64_t text, uint64_t part);
+bool fletllvm_text_has_end(uint64_t text, uint64_t part);
+int64_t fletllvm_text_find(uint64_t text, uint64_t part, int64_t from);
+int64_t fletllvm_text_unit(uint64_t text, int64_t at, FrogletStatus *status);
+int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletStatus *status);
+int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletStatus *status);
+int64_t fletllvm_text_trim(uint64_t text, FrogletStatus *status);
+int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status);
+int64_t fletllvm_text_of_int(int64_t value, FrogletStatus *status);
+int64_t fletllvm_int_of_real(double value, FrogletStatus *status);
+/* Where the map keeps the key's value, of a key that runs none of the program's code; for get, a null when it has no
+ * such key. */
+const FrogletValue *fletllvm_map_get(uint64_t map, uint64_t payload, uint64_t tag);
+const FrogletValue *fletllvm_map_at(uint64_t map, uint64_t payload, uint64_t tag, FrogletStatus *status);
+bool fletllvm_map_has(uint64_t map, uint64_t payload, uint64_t tag);
+void fletllvm_fail_pop(FrogletStatus *status);
+double fletllvm_math_sin(double x);
+double fletllvm_math_cos(double x);
+double fletllvm_math_tan(double x);
+double fletllvm_math_exp(double x);
+double fletllvm_math_log(double x);
+double fletllvm_math_log10(double x);
+double fletllvm_math_floor(double x);
+double fletllvm_math_ceil(double x);
+double fletllvm_math_round(double x);
+double fletllvm_math_atan2(double x, double y);
+double fletllvm_math_pow(double x, double y);
+double fletllvm_math_hypot(double x, double y);
+/* A List whose elements are never part of a cycle (Kinds.flet): the collector does not look at it. */
+void fletllvm_create_plain_list(const FrogletValue *items, int32_t count, FrogletValue *out, FrogletStatus *status);
 void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_append_children(const FrogletValue *parent, const FrogletValue *child, FrogletStatus *status);

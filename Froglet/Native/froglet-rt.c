@@ -1884,6 +1884,39 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
     froglet_gc_threshold_now = live;
 }
 
+/*
+ * Whether an object or a short list holds, now, something that can be on a cycle. When it does not, it is on none, and
+ * need not be remembered: a cycle becomes garbage when the last count from outside it goes, a count of one of its own
+ * cells, which holds the next one by then.
+ */
+static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
+    if (type == FROGLET_OBJECT) {
+        const FrogletObject *object = (const FrogletObject *)cell;
+        const FrogletClassDef *klass = object->klass;
+        for (uint16_t index = 0; index < klass->reference_count; index++) {
+            FrogletValue field;
+            memcpy(&field, (const char *)object + klass->reference_offsets[index], sizeof field);
+            if ((field.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(field))
+                return true;
+        }
+        return false;
+    }
+    if (type == FROGLET_LIST) {
+        const FrogletList *list = (const FrogletList *)cell;
+        if (!list->definition->holds_references)
+            return false;
+        if (list->count > 16)
+            return true;
+        for (int64_t index = 0; index < list->count; index++) {
+            FrogletValue item = ((const FrogletValue *)list->items)[index];
+            if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
+                return true;
+        }
+        return false;
+    }
+    return true;
+}
+
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
     uint8_t *state = froglet_state_of(cell, type);
     if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE)
@@ -1892,6 +1925,8 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
         *state = FROGLET_BUFFERED | FROGLET_PURPLE;
         return;
     }
+    if (!froglet_holds_cyclic(cell, type))
+        return;
     FrogletWorld *world = froglet_world_current();
     /* No room, and the system refuses more: the cell is not remembered. That is safe — trial deletion only ever
      * frees what it was shown — and it is counted; the next decrement of the cell proposes it again. */

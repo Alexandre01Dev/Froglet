@@ -19,7 +19,7 @@
 // depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
 // of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
 // not known. The bases 1 to 9 are the runtime's kinds.
-import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, Parameter};
+import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, Parameter};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
@@ -35,6 +35,8 @@ fun OBJECT(): Int { return 9; }
 fun NUMBER(): Int { return 10; }
 /// A Bool, an Int or a Float.
 fun SCALAR(): Int { return 11; }
+/// A scalar or a String: nothing that holds other values. Outside this file it is any value (told).
+fun PLAIN(): Int { return 12; }
 /// A reference (CreateLocalReference and the like), never a value of the language.
 fun REFERENCE(): Int { return 13; }
 /// Any value but null.
@@ -44,6 +46,11 @@ fun ANY(): Int { return 47; }
 
 fun withNull(fact: Int): Int {
     return if (fact % 64 >= 32) fact else fact + 32;
+}
+
+/// `fact` without its index, as the emitter is told it.
+fun told(fact: Int): Int {
+    return if (fact % 32 == 12) fact % 64 + 3 else fact % 64;
 }
 
 fun withoutNull(fact: Int): Int {
@@ -65,7 +72,7 @@ fun displayName(name: String): String {
     return afterLast(name, 30);
 }
 
-fun afterDot(name: String): String {
+export fun afterDot(name: String): String {
     return afterLast(name, 46);
 }
 
@@ -94,7 +101,7 @@ export class Kinds {
     /// GetObjectField, SetObjectField, InitializeObjectField, CreateObjectFieldReference, CallObjectMethod: 1 the
     /// receiver is of the instruction's class, 2 it is that or null; CallObjectMethod only when it has one target;
     /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
-    /// values (not bytes); IsEnumVariant: 1 a value of that enum, whose auxiliary byte is its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
+    /// values (not bytes); CreateList: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose auxiliary byte is its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
     var stacks: Map<Int, List<Int>> = {};
@@ -132,9 +139,6 @@ export class Kinds {
     var siteCells: Map<Int, Int> = {};
     /// The place of the captured or referenced local `local` of `function`: "function.local".
     var localCells: Map<String, Int> = {};
-    /// The elements of the lists the runtime makes, by what they hold.
-    var intList: Int;
-    var stringList: Int;
 
     // Classes: the extended class (-1: none), their numbers in an order where a class comes before those that extend
     // it and these are together (first to last), whether a class or one that extends it is a struct.
@@ -143,6 +147,20 @@ export class Kinds {
     var last: List<Int> = [];
     var structs: List<Bool> = [];
     var unknownStruct: Bool = false;
+    // The structs no one can change once their constructor is done with them (shareStructs): for each class, whether it
+    // still seems to be one; the class each function is a constructor of, or -1; the class whose constructor is being
+    // run, or -1; the instructions that take `this` in one and keep it nowhere; the facts CopyValue found.
+    var shared: List<Bool> = [];
+    var makes: List<Int> = [];
+    var making: Int = 0;
+    var takesThis: Map<Int, Bool> = {};
+    var copied: Map<Int, Int> = {};
+    // What markPlain found: of each class's own fields, and of it and those that extend it, 0 not looked at, 1 being
+    // looked at, 2 leads to no cycle, 3 may; the same of a place of elements; the classes in the order of `first`.
+    var plainOwn: List<Int> = [];
+    var plainTree: List<Int> = [];
+    var plainCells: Map<Int, Int> = {};
+    var numbered: List<Int> = [];
     var methodsByName: Map<String, List<Int>> = {};
     var typeFacts: List<Int> = [];
     var typesByName: Map<String, Int> = {};
@@ -200,8 +218,6 @@ export class Kinds {
         this.module = module;
         this.ends = ends;
         this.region = CodeRegion();
-        this.intList = -1;
-        this.stringList = -1;
         this.current = -1;
         this.tries = -1;
         this.conditionAt = -1;
@@ -213,7 +229,9 @@ export class Kinds {
             this.lists.add(-1);
             this.blockAt.add(-1);
         }
+        this.making = -1;
         this.numberClasses();
+        this.findStructs();
         this.orders = this.typeOrders();
         for (function in module.functions) {
             this.parameterCells.add(this.cellFact.length);
@@ -264,8 +282,6 @@ export class Kinds {
         for (n in module.nativeNames) {
             this.nativeFacts.add(-1);
         }
-        this.intList = this.newCell(INT());
-        this.stringList = this.newCell(STRING());
         this.nameTypes();
         this.bindUpvalues();
     }
@@ -316,6 +332,211 @@ export class Kinds {
             this.pending[id] = false;
             this.run(id);
         }
+        this.shareStructs();
+        this.markPlain();
+    }
+
+    // ── Structs that can be shared, types that are never part of a cycle ───────────────────────────────────────
+
+    /// The structs a copy of which might not be told from the original: no other class involved, no equality of their
+    /// own.
+    fun findStructs() {
+        for (f in this.module.functions) {
+            this.makes.add(-1);
+        }
+        for (k in 0..this.module.classes.length) {
+            ClassDef c = this.module.classes[k];
+            Bool alone = c.isStruct && c.id == k && this.parent[k] < 0 && this.first[k] == this.last[k];
+            for (method in c.methods) {
+                if (method.name == "equals" || method.name == "hashCode") {
+                    alone = false;
+                }
+            }
+            this.shared.add(alone);
+            if (alone) {
+                for (maker in c.constructors) {
+                    this.madeBy(maker, k);
+                }
+                if (c.unnamedConstructor != null) {
+                    this.madeBy(c.unnamedConstructor as ClassConstructor, k);
+                }
+            }
+        }
+    }
+
+    fun madeBy(maker: ClassConstructor, k: Int) {
+        if (maker.functionId >= 0 && maker.functionId < this.makes.length) {
+            this.makes[maker.functionId] = k;
+        }
+    }
+
+    /// Instruction `ip` of a constructor takes the entry at `d` and keeps it nowhere: whether that is always `this`.
+    fun noteThis(ip: Int, d: Int) {
+        if (this.from[d] != 0) {
+            this.takesThis[ip] = false;
+        } else if (!this.takesThis.containsKey(ip)) {
+            this.takesThis[ip] = true;
+        }
+    }
+
+    /// A struct whose fields are only written by its constructors, on `this`, which they keep nowhere, and hold only what
+    /// is always equal to itself, as far as is known or as they are declared: its copies are all the same forever, so
+    /// they can be one.
+    fun shareStructs() {
+        Module module = this.module;
+        for (f in 0..this.makes.length) {
+            Int k = this.makes[f];
+            if (k < 0 || !this.shared[k] || !this.reached[f]) {
+                continue;
+            }
+            CodeRegion region = this.regionOf(f);
+            var loads = 0;
+            var takes = 0;
+            for (ip in region.start..region.end) {
+                if (this.kinds[ip] > 0 && module.ops[ip] == 3 && module.operands[ip] == 0) {
+                    loads += 1;
+                }
+                if (this.takesThis.get(ip) == true) {
+                    takes += 1;
+                }
+            }
+            if (loads != takes || (region.cells.length > 0 && region.cells[0] >= 0)) {
+                this.shared[k] = false;
+            }
+        }
+        var again = true;
+        while (again) {
+            again = false;
+            for (k in 0..this.shared.length) {
+                if (!this.shared[k]) {
+                    continue;
+                }
+                for (i in 0..this.fieldCells[k].length) {
+                    Int fact = this.cellFact[this.find(this.fieldCells[k][i])];
+                    Int base = fact % 32;
+                    Bool steady = base <= 2 || (base >= 5 && base <= 7) ||
+                        (base == 9 && fact >= 64 && this.shared[fact / 64 - 1]);
+                    if (!steady && !steadyType(module.classes[k].fields[i].typeName ?? "")) {
+                        this.shared[k] = false;
+                        again = true;
+                    }
+                }
+            }
+        }
+        this.unknownStruct = false;
+        for (k in 0..this.shared.length) {
+            if (this.shared[k]) {
+                this.structs[k] = false;
+                // For the runtime (fletllvm_mod_types).
+                this.orders[k] = this.orders[k] + 33554432;
+            } else if (module.classes[k].isStruct) {
+                this.unknownStruct = true;
+            }
+        }
+        for (ip in this.copied) {
+            this.flags[ip] = this.staysAsIs(this.copied[ip]);
+        }
+    }
+
+    /// 1 when a value of fact `fact` is no struct to be copied.
+    fun staysAsIs(fact: Int): Int {
+        Int base = fact % 32;
+        Int k = fact / 64 - 1;
+        Bool same = (base != 15 && base != 9) || !this.unknownStruct || (base == 9 && k >= 0 && !this.structs[k]);
+        return if (same) 1 else 0;
+    }
+
+    /// Finds the classes, and the lists an instruction makes, from which nothing leads back to them: the cycle collector
+    /// need not look at them.
+    fun markPlain() {
+        Module module = this.module;
+        for (k in 0..module.classes.length) {
+            this.plainOwn.add(0);
+            this.plainTree.add(0);
+            this.numbered.add(-1);
+        }
+        for (k in 0..module.classes.length) {
+            if (this.first[k] >= 0) {
+                this.numbered[this.first[k]] = k;
+            }
+        }
+        for (k in 0..module.classes.length) {
+            if (!module.classes[k].isStruct && this.first[k] >= 0 && this.plainClass(k)) {
+                ClassDef c = module.classes[k];
+                c.plain = true;
+                // For the runtime (fletllvm_mod_types).
+                this.orders[k] = this.orders[k] + 16777216;
+            }
+        }
+        for (ip in 0..module.ops.length) {
+            Int op = module.ops[ip];
+            if (op == 41 && this.kinds[ip] > 0) {
+                Int? known = this.siteCells.get(ip);
+                if (known != null) {
+                    this.flags[ip] = if (this.plainPlace(known as Int)) 1 else 0;
+                }
+            }
+        }
+    }
+
+    /// Whether what a value of fact `fact` holds never leads back to it, as far as the collector goes: it does not go
+    /// through a map, a record, an enum value or a struct.
+    fun leadsNowhere(fact: Int): Bool {
+        Int base = fact % 32;
+        Int extra = fact / 64;
+        if (base <= 4 || (base >= 6 && base <= 8) || (base >= 10 && base <= 12)) {
+            return true;
+        }
+        if (extra == 0) {
+            return false;
+        }
+        if (base == 9) {
+            Int k = extra - 1;
+            if (this.plainTree[k] == 0) {
+                this.plainTree[k] = 1;
+                var plain = true;
+                for (at in this.first[k]..this.last[k] + 1) {
+                    if (plain && !this.plainClass(this.numbered[at])) {
+                        plain = false;
+                    }
+                }
+                this.plainTree[k] = if (plain) 2 else 3;
+            }
+            return this.plainTree[k] == 2;
+        }
+        if (base == 5) {
+            return this.plainPlace(extra - 1);
+        }
+        return false;
+    }
+
+    fun plainClass(k: Int): Bool {
+        if (this.module.classes[k].isStruct) {
+            return true;
+        }
+        if (this.plainOwn[k] == 0) {
+            this.plainOwn[k] = 1;
+            var plain = true;
+            for (cell in this.fieldCells[k]) {
+                if (plain && !this.leadsNowhere(this.cellFact[this.find(cell)])) {
+                    plain = false;
+                }
+            }
+            this.plainOwn[k] = if (plain) 2 else 3;
+        }
+        return this.plainOwn[k] == 2;
+    }
+
+    fun plainPlace(place: Int): Bool {
+        Int cell = this.find(place);
+        Int? known = this.plainCells.get(cell);
+        if (known != null) {
+            return known as Int == 2;
+        }
+        this.plainCells[cell] = 1;
+        Bool plain = this.leadsNowhere(this.cellFact[cell]);
+        this.plainCells[cell] = if (plain) 2 else 3;
+        return plain;
     }
 
     fun enqueue(id: Int) {
@@ -459,6 +680,9 @@ export class Kinds {
         if ((bx <= 3 || bx == 10 || bx == 11) && (by <= 3 || by == 10 || by == 11)) {
             return 11 + none;
         }
+        if ((bx <= 3 || bx == 6 || (bx >= 10 && bx <= 12)) && (by <= 3 || by == 6 || (by >= 10 && by <= 12))) {
+            return 12 + none;
+        }
         this.escape(x);
         this.escape(y);
         return 15 + none;
@@ -565,6 +789,12 @@ export class Kinds {
         }
         Int op = this.module.ops[ip];
         Int place = this.referencePlace(ip);
+        if (op == 7) {
+            Int k = this.module.operands2[ip];
+            if (k >= 0 && k < this.shared.length) {
+                this.shared[k] = false;
+            }
+        }
         if (place >= 0) {
             this.joinCell(place, ANY());
         } else if (op == 9) {
@@ -599,6 +829,13 @@ export class Kinds {
         }
         this.siteCells[ip] = cell;
         return cell;
+    }
+
+    /// The list of values of fact `element` the runtime makes for instruction `ip`.
+    fun newListOf(ip: Int, element: Int): Int {
+        Int cell = this.siteCell(ip, 1);
+        this.joinCell(cell, element);
+        return 5 + 64 * (this.find(cell) + 1);
     }
 
     /// The place of the keys of the map instruction `ip` makes, its values' place beside it.
@@ -875,7 +1112,7 @@ export class Kinds {
         }
         Int type = this.typeFact(index);
         Int none = if (type % 64 >= 32 && fact % 64 >= 32) 32 else 0;
-        Int base = fact % 32;
+        Int base = if (fact % 32 == 12) 15 else fact % 32;
         var wanted = type % 32;
         if (base == 0) {
             return fact;
@@ -1251,6 +1488,7 @@ export class Kinds {
     /// Runs the blocks of function `id` that something changed for.
     fun run(id: Int) {
         this.current = id;
+        this.making = if (id < this.makes.length) this.makes[id] else -1;
         this.runs += 1;
         Bool first = this.regions[id] == null;
         CodeRegion region = this.regionOf(id);
@@ -1358,7 +1596,7 @@ export class Kinds {
         if (stack.length > 0) {
             List<Int> found = [];
             for (fact in stack) {
-                found.add(fact % 64);
+                found.add(told(fact));
             }
             this.stacks[ip] = found;
         }
@@ -1395,6 +1633,13 @@ export class Kinds {
         CodeRegion region = this.region;
         if (target < region.start || target >= region.end) {
             return;
+        }
+        if (this.making >= 0) {
+            for (d in 0..this.stack.length) {
+                if (this.from[d] == 0) {
+                    this.shared[this.making] = false;
+                }
+            }
         }
         Int b = this.blockAt[target];
         if (!this.visited[b]) {
@@ -1488,7 +1733,7 @@ export class Kinds {
     }
 
     fun set(ip: Int, fact: Int) {
-        this.kinds[ip] = 64 + fact % 64;
+        this.kinds[ip] = 64 + told(fact);
     }
 
     /// Runs one instruction; false when the code after it is not reached from it.
@@ -1526,6 +1771,9 @@ export class Kinds {
             }
             this.set(ip, fact);
             Int cell = this.region.cells[a];
+            if (this.making >= 0 && a == 0) {
+                this.shared[this.making] = false;
+            }
             if (cell >= 0) {
                 this.joinCell(cell, fact);
             } else {
@@ -1558,6 +1806,9 @@ export class Kinds {
         if (op == 38) {
             // GetObjectField
             Int object = stack[depth - 1];
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
             this.flags[ip] = this.isOf(object, b);
             this.usedAs(0, b);
             this.drop();
@@ -1571,6 +1822,12 @@ export class Kinds {
         if (op == 39 || op == 40) {
             // SetObjectField, InitializeObjectField
             Int object = stack[depth - 2];
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 2);
+            }
+            if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 2] != 0)) {
+                this.shared[b] = false;
+            }
             this.flags[ip] = this.isOf(object, b);
             this.usedAs(1, b);
             Int value = this.drop();
@@ -1588,6 +1845,9 @@ export class Kinds {
         }
         if (op == 56) {
             // Return
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
             Int fact = this.drop();
             this.set(ip, fact);
             if (fact % 32 == 13) {
@@ -1600,6 +1860,9 @@ export class Kinds {
         }
         if (op == 57) {
             // Pop
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
             this.set(ip, 0);
             this.drop();
             return true;
@@ -1623,16 +1886,16 @@ export class Kinds {
             // CopyValue
             Int fact = stack[depth - 1];
             this.set(ip, fact);
-            Int base = fact % 32;
-            Int k = fact / 64 - 1;
-            Bool same = (base != 15 && base != 9) || !this.unknownStruct || (base == 9 && k >= 0 && !this.structs[k]);
-            this.flags[ip] = if (same) 1 else 0;
+            this.copied[ip] = fact;
             return true;
         }
         if (op == 16) {
             // Duplicate
             Int fact = stack[depth - 1];
             this.set(ip, fact);
+            if (this.making >= 0 && this.from[depth - 1] == 0) {
+                this.shared[this.making] = false;
+            }
             stack.add(fact);
             this.from.add(this.from[depth - 1]);
             return true;
@@ -2139,6 +2402,12 @@ export class Kinds {
             Int cell = this.region.cells[a];
             this.siteCells[ip] = cell;
         } else if (op == 7) {
+            if (this.making >= 0) {
+                this.noteThis(ip, depth - 1);
+            }
+            if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 1] != 0)) {
+                this.shared[b] = false;
+            }
             this.flags[ip] = this.isOf(stack[depth - 1], b);
             this.usedAs(0, b);
             this.escape(this.drop());
@@ -2148,6 +2417,17 @@ export class Kinds {
                 return true;
             }
         } else if (op == 8) {
+            // A field, by its name.
+            String name = this.module.constants[a].text;
+            for (k in 0..this.shared.length) {
+                if (this.shared[k]) {
+                    for (field in this.module.classes[k].fields) {
+                        if (field.name == name) {
+                            this.shared[k] = false;
+                        }
+                    }
+                }
+            }
             this.escape(this.drop());
             this.set(ip, ANY());
             this.push(ANY());
@@ -2475,7 +2755,7 @@ export class Kinds {
                 fact = if (count > 0 && ints) 2 else if (floats) 3 else 10;
             }
         } else if (known == 201) {
-            fact = 5 + 64 * (this.intList + 1);
+            fact = this.newListOf(ip, INT());
         } else if (known == 202) {
             Int cell = this.siteCell(ip, 1);
             this.cellBytes[this.find(cell)] = true;
@@ -2511,18 +2791,18 @@ export class Kinds {
         } else if ((text == "first" || text == "last") && base == 5) {
             fact = this.elementOf(receiver);
         } else if (base == 9 || base == 15 || base == 4) {
-            // A field, by its name: of an object or a record, it goes where it is not followed.
+            // A field, by its name: of an object or a record, what it holds goes where it is not followed.
             List<Int>? cells = this.fieldsByName.get(text);
             if (cells != null) {
                 for (cell in cells as List<Int>) {
-                    this.pollute(cell);
+                    this.escape(this.readCell(cell));
                 }
             }
             for (r in 0..this.module.records.length) {
                 RecordDef record = this.module.records[r];
                 for (f in 0..record.fields.length) {
                     if (record.fields[f].name == text) {
-                        this.pollute(this.recordCells[r] + f);
+                        this.escape(this.readCell(this.recordCells[r] + f));
                     }
                 }
             }
@@ -2551,7 +2831,7 @@ export class Kinds {
         } else if (base == 6) {
             fact = stringMethod(text);
             if (fact == 5) {
-                fact = 5 + 64 * (this.stringList + 1);
+                fact = this.newListOf(ip, STRING());
             }
         }
         if (fact < 0) {
@@ -2721,7 +3001,7 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
                 }
             }
             if (cell >= 0) {
-                place = kinds.cellFact[kinds.find(cell)] % 64;
+                place = told(kinds.cellFact[kinds.find(cell)]);
             }
         }
         facts.places.add(place);
@@ -2745,12 +3025,12 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
         List<Int> shape = [];
         if (kinds.reached[f] && !whole[f]) {
             for (p in 0..module.functions[f].parameters.length) {
-                shape.add(kinds.cellFact[kinds.find(kinds.parameterCells[f] + p)] % 64);
+                shape.add(told(kinds.cellFact[kinds.find(kinds.parameterCells[f] + p)]));
             }
             if (shape.length > 0 && shape[0] % 32 == 9 && givesFirst(module, f, ends[f], kinds.kinds)) {
                 shape.add(60);
             } else {
-                shape.add(kinds.cellFact[kinds.find(kinds.resultCells[f])] % 64);
+                shape.add(told(kinds.cellFact[kinds.find(kinds.resultCells[f])]));
             }
         }
         facts.shapes.add(shape);
@@ -2797,6 +3077,12 @@ fun givesFirst(module: Module, f: Int, end: Int, runs: List<Int>): Bool {
         }
     }
     return returns;
+}
+
+/// Whether the values of the type named `name` are always equal to themselves.
+fun steadyType(name: String): Bool {
+    String bare = if (name.endsWith("?")) name.substring(0, name.length - 1) else name;
+    return bare == "Int" || bare == "Bool" || bare == "String" || bare.startsWith("List<") || bare.startsWith("Map<");
 }
 
 /// Whether a type name is that of the runtime's own values, whatever the program's classes are called.

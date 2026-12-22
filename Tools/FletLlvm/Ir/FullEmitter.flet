@@ -19,7 +19,7 @@
 //   large self-hosted programs.
 import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
 import Bytecode.ByteSource.{hexDigit};
-import Ir.Kinds.{Facts, factsOf};
+import Ir.Kinds.{Facts, factsOf, afterDot};
 
 class StringPool {
     var literals: List<String> = [];
@@ -318,7 +318,8 @@ fun classFieldCount(module: Module, classId: Int, fieldIndex: Int): Int {
     return c.fields.length;
 }
 
-/// What a new instance of class `k` holds, when the code can write it: "s" for a struct or "c", then each field's default
+/// What a new instance of class `k` holds, when the code can write it: "s" for a struct or a class that is never part of a
+/// cycle (Kinds.markPlain), or "c", then each field's default
 /// (scalarConstant), a space before each. "" when the runtime makes some of it (a text, a list, a map), or for a class
 /// of many fields.
 export fun newInstance(module: Module, k: Int): String {
@@ -329,7 +330,7 @@ export fun newInstance(module: Module, k: Int): String {
     if (c.made != "?") {
         return c.made;
     }
-    var text = if (c.isStruct) "s" else "c";
+    var text = if (c.isStruct || c.plain) "s" else "c";
     if (c.id != k || c.fields.length > 32) {
         return "";
     }
@@ -3000,6 +3001,14 @@ class FullWriter {
     /// GetIndex, and with a version GetIterationItem: a List's element by an Int within its bounds in place, anything
     /// else (a negative index, a map, a string, an error to report) by the runtime.
     fun readElement(c: VEntry, i: VEntry, ver: VEntry?, flag: Int, kind: Int, alive: Bool = false): VEntry {
+        if (c.kind == 7 && ver == null && simple(i)) {
+            String at = this.op("call ptr @fletllvm_map_at(i64 ${c.bits}, i64 ${i.bits}, i64 ${i.tag}, ptr %status)");
+            this.checkStatus(false);
+            return this.taken(at, 0, kind, alive || c.state != 5, memoryNote(7));
+        }
+        if (c.kind == 6 && i.kind == 2) {
+            return this.newText("at(i64 ${c.bits}, i64 ${i.bits}, ptr %status)");
+        }
         // Of a List, what the runtime gives is still in it.
         Bool stays = (alive || c.state != 5) && c.kind % 32 == 5;
         // A List's have names of their own, which say that they run no code of the program.
@@ -3187,6 +3196,14 @@ class FullWriter {
     /// and version moved on as fletllvm_list_append_val does; anything else is the runtime's.
     fun nativeMethod(ip: Int, nameConst: Int, argc: Int, kind: Int) {
         VEntry receiver = this.top(argc);
+        String method = this.module.constants[nameConst].text;
+        if ((receiver.kind == 6 && this.textMethod(method, argc)) || (receiver.kind == 7 && this.mapLookup(method, argc, kind))) {
+            return;
+        }
+        if (receiver.kind == 5 && argc == 0 && method == "pop" && this.flagAt(ip) == 1) {
+            this.popElement(kind);
+            return;
+        }
         Bool adds = argc == 1 && listMethodOf(this.module.constants[nameConst]) == 1 && this.can(receiver, 5);
         if (!(adds && receiver.kind % 32 == 5) && !this.onlyReads(nameConst, argc, receiver)) {
             this.pin();
@@ -3241,6 +3258,106 @@ class FullWriter {
             a.state = 2;
         }
         this.finish(2, this.merge(kind, 5, [this.nullEntry(), other], [hitEnd, slowEnd]));
+    }
+
+    /// The String the function `text` of the runtime makes, or its failure.
+    fun newText(text: String): VEntry {
+        String bits = this.op("call i64 @fletllvm_text_" + text);
+        this.checkStatus(false);
+        return this.entry(5, 6, bits, "6");
+    }
+
+    /// A method of a String that has a function of its own in the runtime (fletllvm_text_has and those after it), which
+    /// takes the words of its operands. False for any other.
+    fun textMethod(name: String, argc: Int): Bool {
+        VEntry receiver = this.top(argc);
+        String words = "i64 ${receiver.bits}";
+        if (argc == 0) {
+            if (name != "trim") {
+                return false;
+            }
+            this.finish(1, this.newText("trim(${words}, ptr %status)"));
+            return true;
+        }
+        if (argc > 2) {
+            return false;
+        }
+        VEntry a = this.top(argc - 1);
+        VEntry last = this.top(0);
+        if (a.kind == 6) {
+            if (name == "indexOf" && (argc == 1 || last.kind == 2)) {
+                String from = if (argc == 2) last.bits else "0";
+                String at = this.op("call i64 @fletllvm_text_find(${words}, i64 ${a.bits}, i64 ${from})");
+                this.finish(argc + 1, this.intEntry(at));
+                return true;
+            }
+            String test = if (name == "startsWith") "has_start" else if (name == "endsWith") "has_end" else if (name == "contains") "has" else "";
+            if (test == "" || argc != 1) {
+                return false;
+            }
+            String bit = this.op("call i1 @fletllvm_text_${test}(${words}, i64 ${a.bits})");
+            this.finish(2, this.boolEntry(bit));
+            return true;
+        }
+        if (a.kind != 2 || last.kind != 2) {
+            return false;
+        }
+        if (name == "substring") {
+            String text = if (argc == 2) "part(${words}, i64 ${a.bits}, i64 ${last.bits}, ptr %status)" else "rest(${words}, i64 ${a.bits}, ptr %status)";
+            this.finish(argc + 1, this.newText(text));
+            return true;
+        }
+        if ((name == "charCodeAt" || name == "codeUnitAt") && argc == 1) {
+            String unit = this.op("call i64 @fletllvm_text_unit(${words}, i64 ${a.bits}, ptr %status)");
+            this.checkStatus(false);
+            this.finish(2, this.intEntry(unit));
+            return true;
+        }
+        return false;
+    }
+
+    /// A Map asked for a scalar or a String, which runs none of the program's code: what it finds stays in the map. False
+    /// for any other method.
+    fun mapLookup(name: String, argc: Int, kind: Int): Bool {
+        if (argc != 1 || !simple(this.top(0))) {
+            return false;
+        }
+        VEntry receiver = this.top(1);
+        VEntry key = this.top(0);
+        String words = "i64 ${receiver.bits}, i64 ${key.bits}, i64 ${key.tag}";
+        if (name == "containsKey" || name == "has") {
+            this.finish(2, this.boolEntry(this.op("call i1 @fletllvm_map_has(${words})")));
+            return true;
+        }
+        if (name == "get") {
+            String at = this.op("call ptr @fletllvm_map_get(${words})");
+            this.finish(2, this.taken(at, 0, kind, receiver.state != 5, memoryNote(7)));
+            return true;
+        }
+        return false;
+    }
+
+    /// `pop` of a List of values: its last element, whose count goes with it.
+    fun popElement(kind: Int) {
+        VEntry receiver = this.top(0);
+        for (e in this.held(0)) {
+            if (e.state == 6 && e != receiver) {
+                this.ownCount(e);
+            }
+        }
+        String cell = this.cell(receiver);
+        String countAt = this.at(cell, 8);
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String some = this.freshLabel("pop");
+        this.likely(this.op("icmp sgt i64 ${count}, 0"), some, this.failure("call void @fletllvm_fail_pop(ptr %status)", false));
+        this.label(some);
+        String left = this.op("sub i64 ${count}, 1");
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        String place = this.op("getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${left}");
+        VEntry e = this.fromMemory(place, 0, kind, 5, memoryNote(7));
+        this.line("store i64 ${left}, ptr ${countAt}${memoryNote(5)}");
+        this.moveVersion(cell);
+        this.finish(1, e);
     }
 
     /// Whether a method only reads, and runs none of the program's code: a String's with scalars and Strings, a scalar
@@ -3479,8 +3596,8 @@ class FullWriter {
         String offset = this.op("sub i64 ${ki}, ${ci}");
         this.likely(this.op("icmp ult i64 ${offset}, ${size}"), probe, slow);
         this.label(probe);
-        // is_struct, at 20 in the class's descriptor, whose FrogletClassDef is at 80.
-        String valueClass = this.op("load i8, ptr ${this.at(klass, -60)}${memoryNote(11)}");
+        // copied, at 22 in the class's descriptor, whose FrogletClassDef is at 80.
+        String valueClass = this.op("load i8, ptr ${this.at(klass, -58)}${memoryNote(11)}");
         this.line("br i1 ${this.op("icmp eq i8 ${valueClass}, 0")}, label %${keep}, label %${slow}");
         this.label(keep);
         this.line("br label %${join}");
@@ -3758,7 +3875,7 @@ class FullWriter {
             10 => "@fletllvm_ref_load(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             36 => "@fletllvm_create_object(ptr %mod, i32 ${a1}, ptr %tmp, ptr %status)",
             37 => "@fletllvm_create_error(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
-            41 => "@fletllvm_create_list(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
+            41 => "@fletllvm_create_${if (this.flagAt(ip) == 1) "plain_list" else "list"}(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
             42 => "@fletllvm_create_map(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
             45 => "@fletllvm_slice_list(ptr %s0, ptr %s1, ptr %s2, ptr %s3, ptr %tmp, ptr %status)",
             61 => "@fletllvm_load_upvalue(ptr null, i32 ${op1}, ptr %tmp)",
@@ -3844,9 +3961,117 @@ class FullWriter {
         return if (text.startsWith("f")) this.floatEntry(text.substring(1)) else this.intEntry(text);
     }
 
+    /// The value of a function of the runtime that the code works out in place, or that a C function gives of its operands'
+    /// words, as fletllvm_call_native would; null for any other.
+    fun nativeResult(name: String, argc: Int): VEntry? {
+        if (argc < 1 || argc > 3) {
+            return null;
+        }
+        VEntry e = this.top(argc - 1);
+        VEntry last = this.top(0);
+        if (argc == 1) {
+            if (name == "std.str" || name == "std.String") {
+                if (e.kind == 6) {
+                    return e;
+                }
+                return if (e.kind == 2) this.newText("of_int(i64 ${e.bits}, ptr %status)") else null;
+            }
+            if (name == "std.len") {
+                return if (e.kind >= 5 && e.kind <= 7) this.lengthOf(e, 1) else null;
+            }
+        }
+        Bool ints = e.kind == 2 && last.kind == 2;
+        if (!(ints || ((e.kind == 2 || e.kind == 3) && (last.kind == 2 || last.kind == 3)))) {
+            return null;
+        }
+        String shared = afterDot(name);
+        Bool host = name.startsWith("nativemath.");
+        Bool math = host || name.startsWith("std.math.");
+        if (!math && name != "std." + shared) {
+            return null;
+        }
+        if (argc == 1) {
+            if (name == "std.Int") {
+                if (ints) {
+                    return e;
+                }
+                String whole = this.op("call i64 @fletllvm_int_of_real(double ${e.real}, ptr %status)");
+                this.checkStatus(false);
+                return this.intEntry(whole);
+            }
+            if (name == "std.Float") {
+                return if (ints) this.floatEntry(this.asDouble(e)) else e;
+            }
+            if (shared == "abs") {
+                if (ints && !host) {
+                    String minus = this.op("sub i64 0, ${e.bits}");
+                    return this.intEntry(this.op("select i1 ${this.op("icmp slt i64 ${e.bits}, 0")}, i64 ${minus}, i64 ${e.bits}"));
+                }
+                return this.floatEntry(this.op("call double @llvm.fabs.f64(double ${this.asDouble(e)})"));
+            }
+            if (!math) {
+                return null;
+            }
+            if (shared == "sqrt") {
+                return this.floatEntry(this.op("call double @llvm.sqrt.f64(double ${this.asDouble(e)})"));
+            }
+            Bool known = match (shared) {
+                "sin" => true,
+                "cos" => true,
+                "tan" => true,
+                "exp" => true,
+                "log" => true,
+                "floor" => true,
+                "ceil" => true,
+                "round" => true,
+                "log10" => host,
+                _ => false
+            };
+            return if (known) this.floatEntry(this.op("call double @fletllvm_math_${shared}(double ${this.asDouble(e)})")) else null;
+        }
+        if (argc == 2) {
+            if (math && (shared == "atan2" || shared == "pow" || (shared == "hypot" && host))) {
+                String x = this.asDouble(e);
+                String y = this.asDouble(last);
+                return this.floatEntry(this.op("call double @fletllvm_math_${shared}(double ${x}, double ${y})"));
+            }
+            if ((shared == "min" || shared == "max") && !host) {
+                return if (ints && !math) this.lesser(e.bits, last.bits, shared == "min") else this.lesserReal(e, last, shared == "min");
+            }
+            return null;
+        }
+        VEntry low = this.top(1);
+        if (name == "std.clamp" && ints && low.kind == 2) {
+            // Its low bound before its high one.
+            String capped = this.op("select i1 ${this.op("icmp sgt i64 ${e.bits}, ${last.bits}")}, i64 ${last.bits}, i64 ${e.bits}");
+            return this.intEntry(this.op("select i1 ${this.op("icmp slt i64 ${e.bits}, ${low.bits}")}, i64 ${low.bits}, i64 ${capped}"));
+        }
+        return null;
+    }
+
+    fun lesser(a: String, b: String, least: Bool): VEntry {
+        String test = this.op("icmp ${if (least) "slt" else "sgt"} i64 ${a}, ${b}");
+        return this.intEntry(this.op("select i1 ${test}, i64 ${a}, i64 ${b}"));
+    }
+
+    fun lesserReal(a: VEntry, b: VEntry, least: Bool): VEntry {
+        String x = this.asDouble(a);
+        String y = this.asDouble(b);
+        String test = this.op("fcmp ${if (least) "olt" else "ogt"} double ${x}, ${y}");
+        return this.floatEntry(this.op("select i1 ${test}, double ${x}, double ${y}"));
+    }
+
     /// CallNative(nativeIdx, argc): a function of the runtime, by its number.
     fun nativeCall(native: Int, argc: Int, kind: Int) {
         String name = if (native >= 0 && native < this.module.nativeNames.length) this.module.nativeNames[native] else "";
+        VEntry? quick = this.nativeResult(name, argc);
+        if (quick != null) {
+            VEntry found = quick as VEntry;
+            if (argc != 1 || found != this.top(0)) {
+                this.finish(argc, found);
+            }
+            return;
+        }
         if (!(name.startsWith("nativemath.") || name.startsWith("std.math."))) {
             this.pin();
         }
@@ -4012,6 +4237,30 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_drop(i64, i64)");
     out.add("declare void @fletllvm_dropped(i64, i64)");
     out.add("declare i1 @fletllvm_same_text(i64, i64)");
+    out.add("declare void @fletllvm_fail_pop(ptr)");
+    for (name in ["has", "has_start", "has_end"]) {
+        out.add("declare i1 @fletllvm_text_${name}(i64, i64)");
+    }
+    out.add("declare i64 @fletllvm_text_find(i64, i64, i64)");
+    out.add("declare i64 @fletllvm_text_part(i64, i64, i64, ptr)");
+    for (name in ["unit", "rest", "at"]) {
+        out.add("declare i64 @fletllvm_text_${name}(i64, i64, ptr)");
+    }
+    out.add("declare i64 @fletllvm_text_trim(i64, ptr)");
+    out.add("declare i64 @fletllvm_text_of_int(i64, ptr)");
+    out.add("declare i64 @fletllvm_int_of_real(double, ptr)");
+    out.add("declare ptr @fletllvm_map_get(i64, i64, i64)");
+    out.add("declare ptr @fletllvm_map_at(i64, i64, i64, ptr)");
+    out.add("declare i1 @fletllvm_map_has(i64, i64, i64)");
+    out.add("declare double @llvm.sqrt.f64(double)");
+    out.add("declare double @llvm.fabs.f64(double)");
+    for (name in ["sin", "cos", "tan", "exp", "log", "log10", "floor", "ceil", "round"]) {
+        out.add("declare double @fletllvm_math_${name}(double)");
+    }
+    for (name in ["atan2", "pow", "hypot"]) {
+        out.add("declare double @fletllvm_math_${name}(double, double)");
+    }
+    out.add("declare void @fletllvm_create_plain_list(ptr, i32, ptr, ptr)");
     emitValueHelpers(out);
     out.add("declare void @fletllvm_store_cell(ptr, ptr)");
     out.add("declare void @fletllvm_make_closure(ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr)");
@@ -4878,7 +5127,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 5", "${this.unitName(i)} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 6", "${this.unitName(i)} table ${table.values.length}"];
         for (fi in this.members[i - 1]) {
             Function f = this.module.functions[fi];
             Int start = f.entryPoint;

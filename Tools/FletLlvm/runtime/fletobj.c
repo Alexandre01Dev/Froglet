@@ -147,7 +147,7 @@ enum {
     N_FSUB,
     N_FMUL,
     N_FDIV,
-    N_FNEG,
+    N_FNEG, /* cc: 0 negated, 1 its square root, 2 its absolute value */
     N_OADD, /* the sum; N_OFLAG(it): whether it overflowed */
     N_OSUB,
     N_OMUL,
@@ -445,6 +445,21 @@ static void known(Sym *y) {
         {"fletllvm_keep", BIT(M_COUNT), true},
         {"fletllvm_val_release", RESULT | BIT(M_COUNT) | BIT(M_FREED), false},
         {"fletllvm_same_text", 0, false},
+        {"fletllvm_math_", 0, false},
+        {"fletllvm_text_has", 0, false},
+        {"fletllvm_text_has_start", 0, false},
+        {"fletllvm_text_has_end", 0, false},
+        {"fletllvm_text_find", 0, false},
+        {"fletllvm_text_unit", BIT(M_STATUS), true},
+        {"fletllvm_text_part", BIT(M_STATUS) | BIT(M_COUNT), false},
+        {"fletllvm_text_rest", BIT(M_STATUS) | BIT(M_COUNT), false},
+        {"fletllvm_text_trim", BIT(M_STATUS) | BIT(M_COUNT), false},
+        {"fletllvm_text_at", BIT(M_STATUS) | BIT(M_COUNT), false},
+        {"fletllvm_text_of_int", BIT(M_STATUS), false},
+        {"fletllvm_int_of_real", BIT(M_STATUS), false},
+        {"fletllvm_map_get", 0, false},
+        {"fletllvm_map_has", 0, false},
+        {"fletllvm_map_at", BIT(M_STATUS), false},
         {"fletllvm_is_type", BIT(M_ANY), false},
         {"fletllvm_check_type", RESULT | BIT(M_STATUS), true},
         {"fletllvm_check_type_at", RESULT | BIT(M_STATUS), true},
@@ -884,6 +899,13 @@ static Val call(const char **p, int scope) {
                     N[c].x = symOf("memset", 6);
                     N[c].k = 3;
                 } else made1(N_ZERO, T_VOID, a, -1)->x = (i32)len;
+                return r;
+            }
+            if (!memcmp(s, "llvm.sqrt", 9) || !memcmp(s, "llvm.fabs", 9)) {
+                need(p, "double ");
+                r.lo = mk(N_FNEG, T_DBL, operand(T_DBL, p, scope).lo, -1);
+                N[r.lo].cc = s[5] == 's' ? 1 : 2;
+                need(p, ")");
                 return r;
             }
             int op = !memcmp(s, "llvm.sadd", 9)   ? N_OADD
@@ -2597,7 +2619,8 @@ static int simpler(int n) {
         }
         break;
     case N_FNEG:
-        if (isD(a)) return same(N_DCONST, 0, N[a].k ^ INT64_MIN);
+        if (isD(a) && !i->cc) return same(N_DCONST, 0, N[a].k ^ INT64_MIN);
+        if (isD(a) && i->cc == 2) return same(N_DCONST, 0, N[a].k & INT64_MAX);
         break;
     case N_FSET:
         if (isD(a) && isD(b)) return cst(fcompare(i->cc, dbl(a), dbl(b)));
@@ -5599,13 +5622,19 @@ static void write1(int n, int next) {
     case N_FNEG:
         d = dest(n);
         put1(d, src(i->a), 8);
+        if (i->cc == 1) {
+            rrp(0xF2, 0x0F51, 4, d, d);
+            result(n, d);
+            return;
+        }
         if (signAt < 0) {
-            static const u64 bits[2] = {1ull << 63, 0};
+            static const u64 bits[4] = {1ull << 63, 0, ~0ull >> 1, 0};
             alignSec(&sec[RDATA], 16, 0);
             signAt = sec[RDATA].n;
-            put(&sec[RDATA], bits, 16);
+            put(&sec[RDATA], bits, 32);
         }
-        rm(0, 0x0F57, 4, d, inData((u32)signAt), 0);
+        if (i->cc) rm(0, 0x0F54, 4, d, inData((u32)signAt + 16), 0);
+        else rm(0, 0x0F57, 4, d, inData((u32)signAt), 0);
         result(n, d);
         return;
     case N_LD: {
