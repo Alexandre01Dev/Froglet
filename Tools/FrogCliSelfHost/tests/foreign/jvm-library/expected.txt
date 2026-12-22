@@ -1,8 +1,6 @@
 warning FLETJ1001: The exported variable 'level' (line 103) is left out of the Java classes: a global crosses only through a function. Export one that returns it.
 warning FLETJ1001: The exported struct 'Pixel' (line 104) is left out of the Java classes: a struct is copied on every assignment, which a handle cannot be. Export a class, or a record of scalars, instead.
-warning FLETJ1001: the interface 'Shape' is left out of the Java classes, and what takes or gives one: export a class instead.
 warning FLETJ1001: the function 'first' (line 99) is left out of the Java classes: it is generic, and a Java method has one signature.
-warning FLETJ1001: the function 'shapes' (line 101) is left out of the Java classes: it returns List<Shape>, which has no Java type here.
 warning FLETJ1001: the function 'anything' (line 102) is left out of the Java classes: its parameter 'value' is of type Any, which has no Java type here.
 Built the Java library: <dir>/out/scoring.jar (class com.acme.games.Scoring, Java 17 or later)
 64
@@ -89,7 +87,7 @@ public class Counter {
     }
 }
 -- the sources compile
--- Scoring: 26 members, the same in its source
+-- Scoring: 27 members, the same in its source
 -- Point: 5 members, the same in its source
 -- Hit: 9 members, the same in its source
 -- Counter: 9 members, the same in its source
