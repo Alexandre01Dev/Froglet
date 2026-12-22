@@ -30,7 +30,8 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromBytecode, buildNativeFromModule, isWindowsHost};
+import Cli.NativeModule.{nativeModuleOf};
 include std.cli as cli;
 include std.process as process;
 
@@ -559,7 +560,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
     String workDir = workFolder(tc, "contracts", name, entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
     String binPath = combine(workDir, "${name}_contracts${ext}");
-    if (!buildNativeFromBytecode(tc, writeBytecode(module as BytecodeModule, host), binPath, null, true, 128, workDir, false)) {
+    if (!buildNativeFromModule(tc, nativeModuleOf(module as BytecodeModule, host), null, binPath, null, true, 128, workDir, false)) {
         cli.eprint("error: the contracts driver of ${given} did not build.");
         return 1;
     }

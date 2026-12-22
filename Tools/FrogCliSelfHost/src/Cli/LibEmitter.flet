@@ -1468,10 +1468,12 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
             cmds.add("if command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${quoted(staticOut)} ${linkInputs}; else ar rcD ${quoted(staticOut)} ${linkInputs}; fi");
         }
     }
-    // build/src: what builds the library elsewhere, beside the module's IR and the wrappers.
-    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-lib.h", "fletllvm-full-rt.c", "fletllvm-full-rt.h", "fletllvm-case-tables.h", "fletllvm-process.h"]) {
+    // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
+    // goes, whichever its two C files include.
+    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
         cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)} >nul" else "cp ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)}");
     }
+    cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.llvmRtDir)}/fletllvm-*.h ${quoted(srcDir)}");
     cmds.add(if (windows) "copy /Y ${quoted(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.nativeRtDir)}/froglet-rt*.h ${quoted(tc.nativeRtDir)}/froglet-rt.c ${quoted(srcDir)}");
     Int rc = runBuildBatch(tc, cmds, workDir);
     if (rc != 0) {

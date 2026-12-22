@@ -19,7 +19,7 @@
 // depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
 // of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
 // not known. The bases 1 to 9 are the runtime's kinds.
-import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, Parameter};
+import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
@@ -1111,7 +1111,8 @@ export class Kinds {
             return 1;
         }
         if (bare == "Int" || bare == "Int64" || bare == "Int8" || bare == "Int16" || bare == "Int32" ||
-            bare == "UInt8" || bare == "Byte" || bare == "UInt16" || bare == "UInt32" || bare == "UInt64") {
+            bare == "UInt8" || bare == "Byte" || bare == "UInt16" || bare == "UInt32" || bare == "UInt64" ||
+            bare == "CLong" || bare == "CULong") {
             return 2;
         }
         if (bare == "Float" || bare == "Float64" || bare == "Float32") {
@@ -2211,10 +2212,34 @@ export class Kinds {
             this.set(ip, 0);
             return true;
         }
+        if (op == 74 && a >= 0 && a < module.externs.length) {
+            // CallExtern
+            Int given = this.externResult(module.externs[a]);
+            this.set(ip, given);
+            this.push(given);
+            return true;
+        }
         Int fact = if (op == 37 || op == 75 || op == 76 || op == 78) SOME() else ANY();
         this.set(ip, fact);
         this.push(fact);
         return true;
+    }
+
+    /// What a native function gives, as the runtime makes it from its C type (fletllvm_call_extern). A record's fields
+    /// are written then: no instruction shows what they hold.
+    fun externResult(definition: ExternDef): Int {
+        Int r = definition.record;
+        if (r >= 0 && r < this.module.records.length) {
+            Int fields = this.module.records[r].fields.length;
+            for (k in 0..fields) {
+                this.joinCell(this.recordCells[r] + k, scalarFact(definition.returns.substring(k + 1, 1)));
+            }
+            return RECORD() + 64 * (r + 1);
+        }
+        if (definition.returns.startsWith("?")) {
+            return withNull(scalarFact(definition.returns.substring(1)));
+        }
+        return scalarFact(definition.returns);
     }
 
     fun storeCell(cell: Int, fact: Int) {
@@ -2411,6 +2436,9 @@ export class Kinds {
                 this.onlyClass(type);
         } else if (passes && (base == 2 || base == 4 || base == 8)) {
             passes = base == 2 && this.wholeInt(type);
+        } else if (passes && base == 3) {
+            // A Float32 has a range.
+            passes = !this.module.constants[type].text.startsWith("Float32");
         }
         this.flags[ip] = if (passes) 1 else 0;
         Int local = this.from[top];
@@ -3221,6 +3249,18 @@ fun nativeResult(name: String): Int {
         "std.fs.readBytes" => 202,
         "std.platform.name" => 6,
         _ => 0
+    };
+}
+
+/// What a C scalar is once it has crossed, by its letter (ExternDef.returns): a Pointer is its address, an Int.
+fun scalarFact(letter: String): Int {
+    return match (letter) {
+        "v" => NULL(),
+        "b" => BOOL(),
+        "f" => FLOAT(),
+        "d" => FLOAT(),
+        "z" => STRING(),
+        _ => INT()
     };
 }
 

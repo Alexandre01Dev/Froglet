@@ -1,0 +1,69 @@
+// Functions of the C library, some of them declared with `...` in C: what follows the parameters those name is passed
+// another way on Apple's arm64 (Tools/FletLlvm/Ir/ExternCalls.flet). And errno, read by an extern of its own.
+extern "shapes" fun constant(name: String): Int
+extern "shapes" fun permissions(path: String): Int32
+extern "shapes" fun my_errno(): Pointer
+extern "shapes" fun int_at(at: Pointer): Int32
+
+extern "c" {
+    fun open(path: String, flags: Int32, mode: Int32): Int32
+    fun fcntl(fd: Int32, command: Int32, value: Int32): Int32
+    fun ioctl(fd: Int32, request: UInt64, ref count: Int32): Int32
+    fun snprintf(ref text: List<UInt8>, size: UInt64, format: String, a: Int32, b: Float, c: String, d: Int8, e: Float32): Int32
+    fun pipe(ref ends: List<Int32>): Int32
+    fun write(fd: Int32, bytes: List<UInt8>): Int
+    fun read(fd: Int32, bytes: List<UInt8>): Int
+    fun close(fd: Int32): Int32
+    fun unlink(path: String): Int32
+    fun umask(mask: UInt16): UInt16
+    fun strlen(text: String): UInt64
+    fun toupper(letter: Int32): Int32
+}
+// Never called: a program starts without the libraries of the functions it does not call.
+extern "a library of another system" fun other_system(handle: Pointer?): Bool
+
+fun shout(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    for (i in 0..bytes.length) {
+        bytes[i] = toupper(bytes[i]);
+    }
+    return fromUtf8(bytes);
+}
+
+fun main() {
+    String path = "extern-test-file";
+    unlink(path);
+    umask(0);
+    Int32 fd = open(path, constant("O_RDWR|O_CREAT|O_EXCL"), 416);
+    print("opened", fd >= 0, "mode", permissions(path));
+    Int32 missing = open("no/such/file", 0, 0);
+    print("missing", missing, int_at(my_errno()) == constant("ENOENT"));
+
+    Int32 before = fcntl(fd, constant("F_GETFL"), 0);
+    fcntl(fd, constant("F_SETFL"), constant("O_NONBLOCK"));
+    Int32 after = fcntl(fd, constant("F_GETFL"), 0);
+    print("flags", after - before == constant("O_NONBLOCK"));
+    close(fd);
+    print("closed twice", close(fd), int_at(my_errno()) == constant("EBADF"));
+    unlink(path);
+
+    List<Int32> ends = [0, 0];
+    print("pipe", pipe(ref ends), write(ends[1], toUtf8("hello")));
+    Int32 waiting = -1;
+    print("ioctl", ioctl(ends[0], constant("FIONREAD"), ref waiting), waiting);
+    List<UInt8> bytes = [];
+    bytes.resize(16, 46);
+    Int count = read(ends[0], bytes);
+    print("read", count, fromUtf8(bytes));
+
+    List<UInt8> text = [];
+    text.resize(64, 0);
+    Int32 size = snprintf(ref text, 64, "%d %.2f %s %d %.1f", -7, 2.5, "héé", -8, 0.5);
+    print("snprintf", size, fromUtf8(text[:size]));
+
+    Worker<String> first = Worker.spawn(shout, "from a worker");
+    Worker<String> second = Worker.spawn(shout, "from another");
+    print(first.joinBlocking(), "and", second.joinBlocking(), strlen("héé"));
+}
+
+main();

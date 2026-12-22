@@ -1,0 +1,193 @@
+// Every shape of extern, over shapes.c: numbers of each width, lists, refs, pointers, texts, records, and the errors of a
+// call. ../Extern.sh has what it prints on the virtual machine of the C# frog.
+record Small { x: Int32, y: Int32 }
+record Vector { x: Float, y: Float, z: Float }
+record Mixed { a: Int8, b: Float, c: UInt16, d: Bool, e: Float32 }
+record Door { id: Int32, open: Bool }
+record Gate { x: Float, y: Float, z: Float, open: Bool }
+
+extern "shapes" {
+    fun add_i8(a: Int8, b: Int8): Int8
+    fun add_i16(a: Int16, b: Int16): Int16
+    fun add_i32(a: Int32, b: Int32): Int32
+    fun add_i64(a: Int, b: Int): Int
+    fun add_u8(a: UInt8, b: UInt8): UInt8
+    fun add_u16(a: UInt16, b: UInt16): UInt16
+    fun add_u32(a: UInt32, b: UInt32): UInt32
+    fun add_u64(a: UInt64, b: UInt64): UInt64
+    fun half_f32(a: Float32): Float32
+    fun half_f64(a: Float): Float
+    fun negate(a: Bool): Bool
+    fun widened(a: Int8, b: UInt8, c: Int16, d: UInt16): Int
+    fun many(a: Int8, b: Float, c: Int, d: Float32, e: UInt8, f: Int32, g: Int16, h: UInt16, i: Int, j: UInt8, k: Int16, l: Int8, m: Float, n: Float, o: Float, p: Float, q: Float, r: Float, s: Float, t: Float32, u: Float): Int
+    fun sum_i32(items: List<Int32>): Int
+    fun sum_f32(items: List<Float32> count UInt32): Float
+    fun double_i16(items: List<Int16>): Void
+    fun flip(items: List<Bool>): Void
+    fun fill(ref items: List<UInt8>, with: UInt8, count: UInt64): Void
+    fun short_count(items: List<UInt8> count UInt8): Int32
+    fun big_list(items: List<UInt64>): Void
+    fun swap_i32(ref a: Int32, ref b: Int32): Void
+    fun set_all(ref a: Bool, ref b: UInt8, ref c: Float32, ref d: Float, ref e: Int): Void
+    fun big_u64(ref a: UInt64): Void
+    fun give_u64(): UInt64
+    fun open_box(value: Int32): Pointer
+    fun read_box(at: Pointer?): Int32
+    fun make_box(ref at: Pointer?, value: Int32): Int32
+    fun name_of(which: Int32): String?
+    fun text_size(text: String?): Int32
+    fun new_text(size: Int32): String? free "free_text"
+    fun texts_alive(): Int32
+    fun turn(s: Small): Small
+    fun scale(v: Vector, by: Float): Vector
+    fun mix(before: Int32, m: Mixed, after: Int32): Mixed
+    fun door(id: Int32, open: UInt8): Door
+    fun gate(x: Float, open: UInt8): Gate
+    fun opened(d: Door): UInt8
+    fun seal(ref out: List<UInt8>, bytes: List<UInt8>, key: UInt8): Void
+    fun copy_first(a: List<UInt8>, b: List<UInt8>): Void
+    fun running(ref out: List<Int32>, items: List<Int32>): Void
+    const BIG: CLong = 5000000000
+    fun negate_long(a: CLong): CLong
+    fun next_ulong(a: CULong): CULong
+    fun fill_longs(ref items: List<CLong>, count: UInt64): Void
+    fun sum_longs(items: List<CLong> count CULong): CLong
+    fun long_out(ref a: CLong, ref b: CULong): Void
+    fun fail_with(code: Int32): Int32
+    fun my_errno(): Pointer
+    fun int_at(at: Pointer): Int32
+}
+extern "shapes" fun dirty_result(): Bool
+extern "shapes" fun missing(x: Int32): Int32
+extern "nolibrary" fun absent(x: Int32): Int32
+extern "c" fun strdup(text: String): String free "no_such_free"
+extern "c" fun getenv(name: String): String
+
+fun failure(what: String, call: fun(): Void) {
+    try {
+        call();
+        print("${what}: no error");
+    } catch (e: Error) {
+        print("${what}: ${e.code} ${e.message}");
+    }
+}
+
+fun numbers() {
+    print(add_i8(-100, -20), add_i16(-30000, -2000), add_i32(-2000000000, -5), add_i64(-9000000000, -1));
+    print(add_u8(200, 50), add_u16(60000, 5000), add_u32(4000000000, 5), add_u64(9000000000, 1));
+    print(add_i8(100, 100), add_u8(200, 100), add_i16(30000, 30000), add_u16(60000, 60000));
+    print(half_f32(5), half_f64(5.5), negate(true), negate(false), dirty_result());
+    print(widened(-1, 255, -2, 65535));
+    print(many(-1, 2.0, 3, 4.0, 255, -6, -7, 65535, 9, 200, -11, -12, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0));
+}
+
+fun lists() {
+    print(sum_i32([1, -2, 300000]), sum_i32([]), sum_f32([1.5, 2, 0.25]));
+    List<Int16> shorts = [1, -2, 300];
+    double_i16(shorts);
+    List<Bool> flags = [true, false, true];
+    flip(flags);
+    List<UInt8> bytes = [];
+    bytes.resize(6, 1);
+    fill(ref bytes, 250, 4);
+    print(shorts, flags, bytes, bytes[0] + bytes[5]);
+    List<UInt8> long = [];
+    long.resize(256, 7);
+    print(short_count(long[:255]), short_count([]));
+    failure("count", fun() { short_count(long); });
+    List<UInt64> big = [1, 2];
+    failure("big list", fun() { big_list(big); });
+    // One list to read and to write is one array.
+    List<UInt8> secret = [112, 97, 115, 115];
+    seal(ref secret, secret, 42);
+    List<UInt8> twice = [1, 2, 3, 4];
+    copy_first(twice, twice);
+    List<Int32> sums = [1, 2, 3, 4];
+    running(ref sums, sums);
+    print(secret, twice, sums);
+}
+
+// C's long: 64 bits, but on Windows.
+fun longs() {
+    print(negate_long(BIG), next_ulong(6000000000), BIG);
+    List<CLong> items = [];
+    items.resize(4096, 0);
+    fill_longs(ref items, 4096);
+    CLong a = 0;
+    CULong b = 0;
+    long_out(ref a, ref b);
+    print(items[0], items[1], items[4095], sum_longs(items), a, b);
+}
+
+fun references() {
+    Int32 a = 1;
+    Int32 b = -2;
+    swap_i32(ref a, ref b);
+    Bool flag = false;
+    UInt8 byte = 254;
+    Float32 single = 1.5;
+    Float real = 0.1;
+    Int whole = 0;
+    set_all(ref flag, ref byte, ref single, ref real, ref whole);
+    print(a, b, flag, byte, single, real, whole, a + b);
+    UInt64 big = 5;
+    failure("big ref", fun() { UInt64 own = 5; big_u64(ref own); });
+    failure("big result", fun() { print(give_u64()); });
+    print(big);
+    // By reference to what a closure captured.
+    List<UInt8> held = [1, 2, 3];
+    fun(): Void swap = fun() {
+        swap_i32(ref a, ref b);
+        fill(ref held, 9, 2);
+    };
+    swap();
+    print(a, b, held);
+}
+
+fun pointers() {
+    Pointer box = open_box(42);
+    print(read_box(box), read_box(null));
+    failure("null pointer", fun() { open_box(0); });
+    Pointer? found = null;
+    print(make_box(ref found, 7), found != null, read_box(found));
+    print(make_box(ref found, 0), found == null);
+}
+
+fun texts() {
+    print(name_of(1) ?? "none", name_of(0) ?? "none", name_of(2) ?? "none");
+    print(text_size("héé"), text_size(""), text_size(null));
+    print((new_text(5) ?? "none"), (new_text(-1) ?? "none"), (new_text(0) ?? "none").length, texts_alive());
+    List<UInt8> zero = [97, 0, 98];
+    failure("zero", fun() { text_size(fromUtf8(zero)); });
+    failure("null text", fun() { getenv("NO_SUCH_VARIABLE_HERE"); });
+}
+
+fun records() {
+    Small turned = turn(Small(x: 1, y: -2));
+    print(turned.x, turned.y, turned);
+    Vector scaled = scale(Vector(x: 1.0, y: 2.5, z: -3.0), 2.0);
+    print(scaled.x, scaled.y, scaled.z);
+    Mixed mixed = mix(1, Mixed(a: -128, b: 2.5, c: 65535, d: true, e: 0.5), 2);
+    print(mixed.a, mixed.b, mixed.c, mixed.d, mixed.e);
+    // Any byte but 0 is true.
+    for (byte in [0, 1, 2, 128, 254]) {
+        Door found = door(7, byte);
+        print(found, if (found.open) "open" else "closed", gate(1.5, byte), opened(found));
+    }
+}
+
+fun errors() {
+    failure("symbol", fun() { missing(1); });
+    failure("library", fun() { absent(1); });
+    failure("release", fun() { strdup("a"); });
+    print(fail_with(33), int_at(my_errno()));
+}
+
+numbers();
+lists();
+longs();
+references();
+pointers();
+texts();
+records();
+errors();

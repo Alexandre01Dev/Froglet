@@ -1,0 +1,8 @@
+// The operating system the compiler runs on, where the language depends on it.
+
+/// OperatingSystem.IsWindows(): Windows's answer, as Host/FileSystem.flet takes Windows's paths; the C# compiler the port
+/// is compared with runs on Windows (GAPS.md §39). The self-hosted frog has its own file in place of this one
+/// (Tools/FrogCliSelfHost/src/Host/System.flet).
+export fun runsOnWindows(): Bool {
+    return true;
+}

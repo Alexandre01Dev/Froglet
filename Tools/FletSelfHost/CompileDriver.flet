@@ -184,6 +184,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
+        settings.manifest = settings.manifest ?? policy.settings.consent();
     }
     if (parsed.diagnostics.length > 0) {
         return CompiledSource(null, parsed.diagnostics);

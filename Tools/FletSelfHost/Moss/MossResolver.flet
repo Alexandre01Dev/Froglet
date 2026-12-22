@@ -265,6 +265,9 @@ export class MossResolvedSheet {
     var hasPage: Bool = false;
     var pageSelectors: List<List<String>> = [];
     var pageBlocks: List<Map<String, MossBlockRecord>> = [];
+    /// The breakpoints, in ascending order, and the px width each one starts at (for the CSS's media queries).
+    var breakpoints: List<String> = [];
+    var breakpointWidths: List<Float> = [];
 
     init() {
     }
@@ -321,6 +324,7 @@ class MossResolver {
     var expander: MossValueExpander;
     var themes: Map<String, MossThemeScope> = {};
     var breakpoints: List<String> = [];
+    var breakpointWidths: List<Float> = [];
     var styleNodes: Map<String, StyleNode> = {};
     var resolved: Map<String, MossResolvedStyle> = {};
     var settled: Set<String>;
@@ -357,6 +361,8 @@ class MossResolver {
             }
         }
         this.breakpoints = this.resolveBreakpoints();
+        sheet.breakpoints = this.breakpoints;
+        sheet.breakpointWidths = this.breakpointWidths;
         this.collectStyles();
         this.resolveKeyframes(keyframeNodes);
         List<String> styleNames = [];
@@ -497,10 +503,13 @@ class MossResolver {
             }
         }
         List<String> defaults = ["compact", "medium", "wide"];
+        List<Float> widths = [0.0, 768.0, 1200.0];
+        this.breakpointWidths = widths;
         if (!any) {
             return defaults;
         }
         List<String> breakpoints = [];
+        List<Float> starts = [];
         Set<String> names = Set<String>();
         var previous = -1.0;
         for (declaration in declarations) {
@@ -537,10 +546,12 @@ class MossResolver {
             }
             previous = width;
             breakpoints.add(declaration.name);
+            starts.add(width);
         }
         if (breakpoints.length == 0) {
             return defaults;
         }
+        this.breakpointWidths = starts;
         return breakpoints;
     }
 

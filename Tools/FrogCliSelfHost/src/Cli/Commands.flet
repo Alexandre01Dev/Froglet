@@ -841,10 +841,12 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    Bool keepBytecode = wantBytecode || (wantNative && !wantWeb && !wantLib && keepBytecodeAsked());
+    // A module with an extern is refused as bytecode (CCMEL04), so for the web and the C library too: a native program
+    // alone calls externs, and keeps no copy.
+    Bool nativeProgram = wantNative && !wantWeb && !wantLib;
+    Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
     List<UInt8> bcBytes = [];
-    if (keepBytecode || mod.externs.length > 0) {
-        // A module with an extern is refused here as before (CCMEL04), whatever the target.
+    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram)) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -965,7 +967,8 @@ fun keepBytecodeAsked(): Bool {
 }
 
 /// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
-/// keys and the IR that writing the bytecode and reading it back gives. True when the check is off or passes.
+/// keys and the IR that writing the bytecode and reading it back gives, and the same IR from its shares
+/// (Llvm/Ir/UnitShares.flet). True when the check is off or passes.
 fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chunks: Int, entryFn: String?): Bool {
     var asked = "";
     try {
@@ -976,7 +979,9 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     if (asked == "" || asked == "0") {
         return true;
     }
-    Module read = readModule(writeBytecode(mod, host));
+    // A module with externs has no bytecode to compare with: its units are compared with those written from shares.
+    Bool hasBytecode = mod.externs.length == 0;
+    Module read = if (hasBytecode) readModule(writeBytecode(mod, host)) else native;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
@@ -1014,7 +1019,7 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
             }
         }
     }
-    print("  native module check: the whole module and its ${made.count()} units give the same IR as the bytecode");
+    print("  native module check: the whole module and its ${made.count()} units give the same IR as ${if (hasBytecode) "the bytecode" else "their shares"}");
     return true;
 }
 
