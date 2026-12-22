@@ -1,0 +1,9 @@
+error FLET1302: Unable to read imported module '<dir>/bag.flet'.
+  --> <dir>/main.flet:1:1
+  |
+1 | import bag.{hop}
+  | ^^^^^^^^^^^^^^^^
+  = help: bag.cpp is C++, which Froglet calls through a header in C: declare in bag.h, beside it, the functions you need. frog compiles both.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

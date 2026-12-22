@@ -9,6 +9,7 @@ import Foreign.CTokens.{CMacro};
 import Foreign.ForeignUnit.{ForeignLibrary, ForeignPart};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignC};
 import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{getFileName};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 
 /// The words of a C name: split at `_` and where a capital follows a small letter.
@@ -566,6 +567,10 @@ class CPlanner {
             return;
         }
         List<String> out = [];
+        String guard = "${this.prefix}_guard_${function.name}";
+        if (function.isCpp) {
+            out.add(guardHeader(function, guard) + ";");
+        }
         if (parameters.length > 0) {
             // Read here without a compiler: the compiler holds it to what it reads.
             out.add("_Static_assert(__builtin_types_compatible_p(__typeof__(&${function.name}), ${functionTypeText(function.type, "*")}), " +
@@ -586,6 +591,10 @@ class CPlanner {
         }
         out.add("    if (!flet_failed(call)) {");
         String makes = "${callee}(${given.join(", ")})";
+        if (function.isCpp) {
+            // Its exceptions stop in a function of the shim's C++ file, which says them to the call.
+            makes = "${guard}(call${if (given.length > 0) ", " else ""}${given.join(", ")})";
+        }
         if (result.kind == CKind.Void) {
             out.add("        ${makes};");
             out.add("        flet_give_null(result);");
@@ -601,7 +610,9 @@ class CPlanner {
         out.add("    }");
         out.add("    flet_end(call);");
         out.add("}");
-        this.plan.parts.add(ForeignPart(made.glue, out.join("\n")));
+        ForeignPart part = ForeignPart(made.glue, out.join("\n"));
+        part.beside = if (function.isCpp) guardText(function, guard) else "";
+        this.plan.parts.add(part);
         this.module.functions.add(made);
     }
 
@@ -1033,6 +1044,39 @@ class CPlanner {
         }
         this.plan.shim = out.join("\n") + "\n";
     }
+}
+
+/// The function that calls a C++ `function` and catches what it throws: its first line, in C and in C++.
+fun guardHeader(function: CFunction, name: String): String {
+    List<String> takes = ["FletCall *call"];
+    for (k in 0..function.type.parameters.length) {
+        takes.add(declared(function.type.parameters[k].type, "p${k}"));
+    }
+    return declared(function.type.target as CType, "${name}(${takes.join(", ")})");
+}
+
+fun guardText(function: CFunction, name: String): String {
+    List<String> given = [];
+    for (k in 0..function.type.parameters.length) {
+        given.add("p${k}");
+    }
+    CType result = function.type.target as CType;
+    Bool gives = result.kind != CKind.Void;
+    return "extern \"C\" ${guardHeader(function, name)} {\n    try {\n        ${if (gives) "return " else ""}${function.name}(${given.join(", ")});\n" +
+        "    } catch (const std::exception &error) {\n        flet_say_thrown(call, typeid(error).name(), error.what());\n" +
+        "    } catch (...) {\n        flet_say_thrown(call, abi::__cxa_current_exception_type()->name(), \"it is not a std::exception: C++ says no more.\");\n    }\n" +
+        "${if (gives) "    ${declared(result, "nothing")} = {};\n    return nothing;\n" else ""}}\n";
+}
+
+/// The start of the C++ file of a shim: `header` is the file of the project it is about.
+export fun guardStart(header: String): String {
+    return "/* Written by frog: the C++ functions of ${getFileName(header)}, whose exceptions stop here. */\nextern \"C\" {\n#include \"${header.replace("\\", "/")}\"\n}\n" +
+        "#include <cstdlib>\n#include <cxxabi.h>\n#include <exception>\n#include <typeinfo>\n#include \"fletllvm-foreign.h\"\n" +
+        "static void flet_say_thrown(FletCall *call, const char *type, const char *message) {\n" +
+        "    int status = 0;\n    char *name = abi::__cxa_demangle(type, nullptr, nullptr, &status);\n" +
+        "    const char *code = name != nullptr ? name : type;\n" +
+        "    for (const char *at = code; *at != '\\0' && *at != '<'; at++)\n        if (at[0] == ':' && at[1] == ':') code = at + 2;\n" +
+        "    flet_fail(call, code, message);\n    std::free(name);\n}\n";
 }
 
 /// A C type and a name, as C declares it.

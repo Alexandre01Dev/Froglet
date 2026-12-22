@@ -6,7 +6,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.CTokens.{CTokens, CToken};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader};
 import Foreign.CReader.{CDeclarations, CFunction, readC, givesText};
-import Foreign.CPlan.{CPlan, planC};
+import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
 import Foreign.PythonPlan.{loadPythonUnit};
@@ -101,6 +101,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, library: ForeignL
     String prefix = "fletf_${symbolText(name)}";
     Bool alone = path.toLower().endsWith(".c");
     List<String> sources = if (library == null) readOwners(declared, platform) else List<String>();
+    Bool hasCpp = library == null && noteCpp(declared, platform);
     CPlan plan = planC(declared, path, prefix, offered, alone, library);
     ForeignModule module = plan.module;
     for (source in sources) {
@@ -120,10 +121,39 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, library: ForeignL
     unit.recordNames = plan.recordNames;
     unit.classNames = plan.classNames;
     unit.parts = plan.parts;
+    if (hasCpp) {
+        unit.beside = guardStart(path);
+    }
     // The project's file comes first, as in a file of its own: what it defines is seen by nothing written before it.
     unit.shim = "/* Written by frog: the calls of ${getFileName(path)} from Froglet. */\n#include \"${path.replace("\\", "/")}\"\n" +
         "#include <stdlib.h>\n#include <string.h>\n#include \"fletllvm-foreign.h\"\n\n${plan.shim}";
     return unit;
+}
+
+export fun isCppFile(path: String): Bool {
+    String lower = path.toLower();
+    return lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".cxx");
+}
+
+/// Says of each function of a header whose source is C++ that it is, and whether there is one.
+fun noteCpp(declared: CDeclarations, platform: CPlatform): Bool {
+    var found = false;
+    for (k in 0..declared.files.length) {
+        if (declared.system[k] || !declared.files[k].toLower().endsWith(".h")) {
+            continue;
+        }
+        var isCpp = false;
+        for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
+            isCpp = isCpp || isCppFile(source);
+        }
+        for (function in declared.functions) {
+            if (isCpp && function.file == k && !function.isDefined && !function.isInline) {
+                function.isCpp = true;
+                found = true;
+            }
+        }
+    }
+    return found;
 }
 
 /// Says of each function of a header that gives a `char *` whether the project's source shows that it is the caller's to free,
@@ -142,7 +172,7 @@ fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
         }
         for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
             FileText? text = readAllText(source);
-            if (text == null || text.text.length > mostOfSource || sources.contains(source)) {
+            if (text == null || text.text.length > mostOfSource || sources.contains(source) || isCppFile(source)) {
                 continue;
             }
             sources.add(source);
@@ -226,7 +256,7 @@ export fun cInputsOf(path: String, platform: CPlatform, natives: List<String>): 
     return inputs;
 }
 
-/// The .c files a program that uses the C file at `path` is compiled with, but the shim, which includes `path`: for each
+/// The .c and C++ files a program that uses the C file at `path` is compiled with, but the shim, which includes `path`: for each
 /// header of the project read from it, the .c file of the same name, else those of its folder that define what it declares;
 /// then the same for each of them.
 export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
@@ -252,16 +282,28 @@ export fun cSourcesOf(path: String, platform: CPlatform): List<String> {
     return sources;
 }
 
+/// Whether `text` has one of `names` before a bracket.
+fun callsAny(text: String, names: List<String>): Bool {
+    for (name in names) {
+        if (text.contains(name + "(")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: CPlatform): List<String> {
     List<String> found = [];
     String folder = getDirectoryName(header) ?? "";
     String stem = getFileName(header);
     stem = stem.substring(0, stem.length - 2);
     for (place in ["", "src", "../src", ".."]) {
-        String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + ".c"));
-        if (fileExists(candidate)) {
-            found.add(candidate);
-            return found;
+        for (extension in [".c", ".cpp", ".cc", ".cxx"]) {
+            String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + extension));
+            if (fileExists(candidate)) {
+                found.add(candidate);
+                return found;
+            }
         }
     }
     // The functions it declares and no text read so far defines.
@@ -278,14 +320,23 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
     names.sort();
     for (entry in names) {
         String name = getFileName(entry);
-        if (!name.toLower().endsWith(".c")) {
+        if (!name.toLower().endsWith(".c") && !isCppFile(name)) {
             continue;
         }
         String candidate = getFullPath(combine(folder, name));
-        CDeclarations other = readC(preprocessC(candidate, platform), platform.shortLong());
+        FileText? text = readAllText(candidate);
+        if (text == null || !callsAny(text.text, wanted)) {
+            continue;
+        }
+        if (isCppFile(name)) {
+            if (!text.text.contains("int main(")) {
+                found.add(candidate);
+            }
+            continue;
+        }
         var defines = false;
         var starts = false;
-        for (function in other.functions) {
+        for (function in readC(preprocessC(candidate, platform), platform.shortLong()).functions) {
             if (function.isDefined && !function.isStatic) {
                 starts = starts || function.name == "main";
                 defines = defines || wanted.contains(function.name);

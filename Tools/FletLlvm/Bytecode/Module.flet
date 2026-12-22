@@ -333,6 +333,9 @@ export class ShimDef {
     /// What makes the calls of one function, by the symbol the program calls: compiled after `text` when it does.
     var partNames: List<String> = [];
     var partTexts: List<String> = [];
+    /// A second file, in C++ (ForeignUnit.beside), and what each part adds to it.
+    var beside: String = "";
+    var partsBeside: List<String> = [];
     /// The project's files its text depends on.
     var files: List<String> = [];
     /// What its build takes besides (ForeignUnit.needs).

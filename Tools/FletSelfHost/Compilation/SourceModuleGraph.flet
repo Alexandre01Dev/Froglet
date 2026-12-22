@@ -3967,6 +3967,11 @@ export class SourceModuleGraphBuilder {
             if (last.code != "FLET1302" || last.help != null) {
                 return;
             }
+            String? cpp = this.cppWithoutHeader(last.message);
+            if (cpp != null) {
+                last.help = "${getFileName(cpp)} is C++, which Froglet calls through a header in C: declare in ${getFileNameWithoutExtension(cpp)}.h, beside it, the functions you need. frog compiles both.";
+                return;
+            }
             Hint? hint = importHint(module.syntaxTree.text, span, stdModulesOf(this.host));
             if (hint != null) {
                 last.help = hint.help;
@@ -3975,6 +3980,22 @@ export class SourceModuleGraphBuilder {
             }
         } catch (error) {
         }
+    }
+
+    /// The C++ file that stands where `message` says a module is missing, or null.
+    fun cppWithoutHeader(message: String): String? {
+        Int start = message.indexOf("'");
+        Int end = message.indexOf(".flet'");
+        if (!this.host.foreignProvider || start < 0 || end < start) {
+            return null;
+        }
+        String stem = message.substring(start + 1, end - start - 1);
+        for (extension in [".cpp", ".cc", ".cxx", ".hpp"]) {
+            if (fileExists(stem + extension)) {
+                return stem + extension;
+            }
+        }
+        return null;
     }
 
     fun report(code: String, message: String, module: SourceModule, span: TextSpan) {

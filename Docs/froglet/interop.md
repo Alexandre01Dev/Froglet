@@ -1,0 +1,127 @@
+# Files of other languages in a Froglet program
+
+Put a C, C++ or Rust file beside your program and call what is in it. There is nothing to declare, no line to add to
+`project.pad`, and no binding to generate: frog reads the file, checks your calls against it, compiles it with your program and
+keeps the result until something changes.
+
+```text
+my-game/
+  main.flet
+  physics.h
+  physics.c
+```
+
+```froglet
+import physics.{step, mean, Vec2, GRAVITY}
+
+Vec2 at = Vec2(x: 0.0, y: 100.0);
+Vec2 speed = Vec2(x: 3.0, y: 0.0);
+at = step(at, ref speed, 1.0);
+print("${at}, ${mean([1.0, 2.0, 6.0])}, g = ${GRAVITY}");
+```
+
+`frog run main.flet` is all. The complete programs are in [`Examples/Interop`](../../Examples/Interop).
+
+Each language has its page: [Python](python.md), [Java](java.md), [C#](csharp.md). C, C++ and Rust are on this one. To write in
+Froglet a library that other languages use, see [libraries](libraries.md).
+
+## Naming the file
+
+| You write | You get |
+|---|---|
+| `import physics.{step, Vec2}` | the names you list |
+| `include physics;` | every name, as it is: `step(...)` |
+| `include physics as p;` | every name, behind yours: `p.step(...)` |
+| `include "csrc/physics.h" as p;` | the same, for a file you name by its path |
+| `import c "physics.h" as p` | the same, when a `physics.rs` is there too and frog has to be told which one |
+| `import c "sqlite3.h" as sqlite` | a library installed on the machine, by its header |
+
+`import physics` looks for `physics.flet`, then `physics.dew`, then a file of another language with that name.
+
+## What crosses
+
+| Froglet | C | Rust |
+|---|---|---|
+| `Int`, `Float`, `Bool` | numbers, enums, `bool` | numbers, `bool` |
+| `String` | `char *`, `char[n]` | `String`, `&str`, `char` |
+| `T?` | a pointer that may be NULL | `Option<T>` |
+| `List`, `Set`, `Map` | a pointer and its length, `T[n]` | `Vec`, slices, `HashSet`, `HashMap` and their like |
+| a record | a struct | a struct whose fields are `pub` |
+| an enum | constants | an enum, with what its variants hold |
+| a class | a struct that is only known by its pointer | a struct with methods |
+| a function | a function pointer, with its `void *` | `impl Fn`, `&dyn Fn`, `Box<dyn Fn>` |
+| `Result`, an `Error` | | `Result`, a panic |
+
+Names are those of the file, so its documentation still applies; a C type that starts with a small letter gets a capital
+(`sqlite3_stmt` is `Sqlite3Stmt`). The comment above a function is its documentation in the editor.
+
+A number that does not fit the other side's type is an error, never a wrong number:
+`FLET2005 Parameter 'count' expects 'Int32', but received 'Int'.`
+
+What cannot cross is left out, and the line that uses it says why:
+
+```text
+error FLET1391: `log_all` (physics.h:48) cannot be used from Froglet: it takes `...`: write a C function with the parameters you
+need, and call that.
+```
+
+## C
+
+- **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above; else the files of its
+  folder that define what it declares. Then the same for each header of the project that they include.
+- **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The
+  parameter that counts is found by its name (`count`, `n`, `len`, `size`...) or by `__counted_by`. A list whose elements C may
+  change (`int *values`) holds what C left in it after the call.
+- **`Vec2 *speed`** is written by C: pass it with `ref`. `const Vec2 *` is only read.
+- **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
+  it ends; or for as long as the program runs, when the C function's name says that it is kept (`on_`, `set_`, `register_`...).
+- **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
+  on its own: do as the library's documentation says.
+
+  ```froglet
+  using World world = world_new() ?? throw Error("no world") {
+      world_add(world, body);
+  }                                   // world_free is called here, whatever happened
+  ```
+
+  `world.dispose()` and `world_free(world)` do it too. Afterwards the instance holds nothing, and using it is an error
+  (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
+  `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
+- **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
+  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
+  memory without saying it leaks, as it does from C.
+- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`.
+- **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
+  library beside it. When its name is not the header's, one line of `project.pad` says it: `native glfw`. The header of the C library
+  itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
+- **Left out**: functions with `...`, unions, macros with parameters.
+
+### C++
+
+Give the C++ file a header in C, and drop both: `bag.h` and `bag.cpp`. An exception that leaves one of its functions is a Froglet
+`Error`, whose code is the exception's type: `length_error: a word longer than 12 bytes`.
+
+## Rust
+
+- `words.rs` is a module of a crate that frog makes: the standard library is there, other crates are not.
+- `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
+  whose code is the type's name and whose message is what it displays.
+- A panic is an `Error` whose code is `Panic`.
+- An object is let go when Froglet's last use of it is gone; `dispose()` does it sooner. One that is given to a function that keeps it is
+  gone for Froglet too (`FLET3107`). Rust's rule of borrowing holds while the program runs: an object that a call is changing cannot be used
+  inside that call (`FLET3109`).
+- Left out: generic, `async` and `unsafe` functions, and what a macro writes.
+
+## What a project allows
+
+A file of your project needs no permission: you put it there. `forbid ffi` in `project.pad` refuses all of them, and a project with a
+`capabilities` line has to list `ffi`. An installed package that brings one must declare `capabilities ffi`, which you grant when you add
+it. `frog audit` lists every foreign file that the program uses.
+
+Opening a folder in an editor and `frog check` read these files and start nothing. `frog build`, `run` and `test` run the C compiler
+and `rustc`.
+
+## Limits
+
+- A page for the web runs none of this (`FLET1395`), and a bytecode file cannot carry it (`CCMEL04`).
+- An object of the other side stays in the thread that made it: a worker cannot be given one.

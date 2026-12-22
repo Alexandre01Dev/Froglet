@@ -1983,6 +1983,7 @@ fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>
         for (k in 0..shim.partNames.length) {
             if (called.contains(shim.partNames[k])) {
                 shim.text += shim.partTexts[k] + "\n";
+                shim.beside += shim.partsBeside[k];
             }
         }
     }

@@ -224,6 +224,8 @@ export class CFunction {
     var isInline: Bool = false;
     /// Its body is in the text read.
     var isDefined: Bool = false;
+    /// Its body is in a C++ file: what it throws has to be caught.
+    var isCpp: Bool = false;
     /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
     /// one); "" when nothing says so.
     var releasedBy: String = "";

@@ -1,0 +1,21 @@
+// bag.cpp is C++, its header is C: nothing else to write, and what it throws is an Error.
+import bag.*
+
+fun says(what: fun(): Void): Void {
+    try {
+        what();
+    } catch (e: Error) {
+        print("${e.code}: ${e.message}");
+    }
+}
+
+using Bag bag = bag_new() ?? throw Error("no bag") {
+    print("${bag_add(bag, "sun moon frog")} words");
+    print("${bag_at(bag, 0)}, ${bag_size(bag)}");
+    bag_each(bag, fun(word: String?) => print("  ${word}"));
+    says(fun() { bag_add(bag, "pond extraordinarily"); });
+    print("${bag_size(bag)} words");
+    says(fun() { bag_each(bag, fun(word: String?) { throw Error("STOP", "from Froglet"); }); });
+}
+says(fun() { throw_number(3); });
+says(fun() { throw_own(); });
