@@ -4,7 +4,7 @@
 // What is at the first level of the file is read, and what an `if` or a `try` holds there; of a function's body, only
 // whether it gives a value, and what `__init__` puts in `self`.
 import Foreign.ForeignModel.{ForeignPlace};
-import Host.Chars.{codeUnitsOf};
+import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.CTokens.{wholeNumber};
 
@@ -69,6 +69,8 @@ export class PythonFunction {
     var givesValue: Bool = false;
     var isGenerator: Bool = false;
     var isStub: Bool = false;
+    /// Its first line is not one of Python: a mistake, which Python says when the program runs.
+    var isBroken: Bool = false;
     /// Its @overload definitions, each with types of its own.
     var overloads: List<PythonFunction> = [];
     var place: ForeignPlace;
@@ -217,11 +219,14 @@ class PythonTokens {
         return if (offset < this.codes.length) this.codes[offset] else 0;
     }
 
+    /// What a name is made of, in Python and in Froglet: another character ends it.
     fun isNameCode(c: Int): Bool {
-        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57) || c > 127;
+        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57) || (c > 127 && isLetterOrDigit(c));
     }
 
     fun keep(kind: PythonTokenKind, start: Int, line: Int, column: Int): PythonToken {
+        // A file may end inside a literal.
+        this.at = min(this.at, this.codes.length);
         PythonToken token = PythonToken(kind, this.text.substring(start, this.at - start), line, column);
         this.tokens.add(token);
         return token;
@@ -369,6 +374,17 @@ class PythonTokens {
     }
 }
 
+/// Whether Froglet can write `name` as a name.
+export fun isName(name: String): Bool {
+    List<Int> codes = codeUnitsOf(name);
+    for (k in 0..codes.length) {
+        if (codes[k] != 95 && !(if (k == 0) isLetter(codes[k]) else isLetterOrDigit(codes[k]))) {
+            return false;
+        }
+    }
+    return codes.length > 0;
+}
+
 /// The text of a literal, without its quotes.
 fun literalInside(token: PythonToken): String {
     return insideQuotes(token.text);
@@ -425,11 +441,16 @@ class PythonParser {
     }
 
     fun token(): PythonToken {
-        return this.tokens[this.at];
+        return this.tokenAt(this.at);
     }
 
     fun ahead(count: Int): PythonToken {
-        return this.tokens[min(this.at + count, this.tokens.length - 1)];
+        return this.tokenAt(this.at + count);
+    }
+
+    /// The token at `index`, the last one after the end.
+    fun tokenAt(index: Int): PythonToken {
+        return this.tokens[min(index, this.tokens.length - 1)];
     }
 
     fun atEnd(): Bool {
@@ -508,11 +529,11 @@ class PythonParser {
     fun readImports() {
         Int start = this.at;
         for (k in 0..this.tokens.length) {
-            Bool from = this.tokens[k].text == "from";
-            if (this.tokens[k].kind != PythonTokenKind.Name || (!from && this.tokens[k].text != "import") || k == 0) {
+            Bool from = this.tokenAt(k).text == "from";
+            if (this.tokenAt(k).kind != PythonTokenKind.Name || (!from && this.tokenAt(k).text != "import") || k == 0) {
                 continue;
             }
-            PythonToken before = this.tokens[k - 1];
+            PythonToken before = this.tokenAt(k - 1);
             if (before.kind == PythonTokenKind.Line || before.text == ":" || before.text == ";") {
                 this.at = k + 1;
                 Int first = this.file.imports.length;
@@ -573,7 +594,9 @@ class PythonParser {
             Bool isRepeated = this.sees("as") && this.ahead(1).text == name;
             PythonImport written = PythonImport(dots, module, name, this.aliasAfter(name));
             written.isRepeated = isRepeated;
-            this.file.imports.add(written);
+            if (name == "*" || (isName(name) && isName(written.alias))) {
+                this.file.imports.add(written);
+            }
             if (!this.accepts(",")) {
                 return;
             }
@@ -633,7 +656,12 @@ class PythonParser {
     /// The names `__all__` gives: the texts of its list, and those of a list it names. `__all__ += [...]` adds some.
     fun readOffered(adds: Bool) {
         List<String> none = [];
-        List<String> offered = if (adds) this.file.offered ?? none else none;
+        List<String> offered = [];
+        if (adds) {
+            for (name in this.file.offered ?? none) {
+                offered.add(name);
+            }
+        }
         while (!this.atLine()) {
             PythonToken token = this.token();
             if (token.kind == PythonTokenKind.Text) {
@@ -686,6 +714,11 @@ class PythonParser {
                 PythonFunction function = this.readFunction(start.indent, owner);
                 function.isAsync = isAsync;
                 function.decorators = decorators;
+                if (!isName(function.name)) {
+                    decorators = List<String>();
+                    options = "";
+                    continue;
+                }
                 if (owner == null) {
                     this.keepFunction(this.file.functions, function);
                 } else {
@@ -695,7 +728,7 @@ class PythonParser {
                 PythonClass made = this.readClass(start.indent);
                 made.decorators = decorators;
                 made.options = options;
-                if (owner == null) {
+                if (owner == null && isName(made.name)) {
                     this.file.classes.add(made);
                 }
             } else if (this.sees("if") || this.sees("else") || this.sees("elif") || this.sees("try") || this.sees("except") || this.sees("finally")) {
@@ -767,6 +800,7 @@ class PythonParser {
             // def first[T](items: list[T]): the names of its types.
             this.skipBrackets();
         }
+        function.isBroken = !isName(name.text) || !this.sees("(");
         var keywordOnly = false;
         if (this.accepts("(")) {
             while (!this.atEnd() && !this.sees(")")) {
@@ -787,6 +821,10 @@ class PythonParser {
                     }
                 }
                 PythonParameter parameter = PythonParameter(this.token().text, null);
+                if (!isName(parameter.name)) {
+                    function.isBroken = true;
+                    break;
+                }
                 this.skipOne();
                 parameter.star = star;
                 parameter.isKeywordOnly = keywordOnly;
@@ -857,15 +895,15 @@ class PythonParser {
                     Bool nothing = next.kind == PythonTokenKind.Line || next.kind == PythonTokenKind.End || next.text == ";" ||
                         (next.text == "None" && (this.ahead(2).kind == PythonTokenKind.Line || this.ahead(2).kind == PythonTokenKind.End));
                     function.givesValue = function.givesValue || !nothing;
-                } else if (starts && self != "" && token.text == self && next.text == "." && (this.ahead(3).text == "=" || this.ahead(3).text == ":")) {
+                } else if (starts && self != "" && token.text == self && next.text == "." && isName(this.ahead(2).text) && (this.ahead(3).text == "=" || this.ahead(3).text == ":")) {
                     this.readAttribute(owner as PythonClass, function);
                     continue;
                 } else if (starts && self != "" && token.text == self && next.text == "." && this.ahead(3).text == ",") {
                     // self.a, self.b = 1, 2
                     var at = this.at;
-                    while (this.tokens[at].text == self && this.tokens[at + 1].text == "." && this.tokens[at + 2].kind == PythonTokenKind.Name) {
-                        addAttribute(owner as PythonClass, PythonField(this.tokens[at + 2].text, null, this.place(this.tokens[at + 2])));
-                        at += if (this.tokens[at + 3].text == ",") 4 else 3;
+                    while (this.tokenAt(at).text == self && this.tokenAt(at + 1).text == "." && this.tokenAt(at + 2).kind == PythonTokenKind.Name) {
+                        addAttribute(owner as PythonClass, PythonField(this.tokenAt(at + 2).text, null, this.place(this.tokenAt(at + 2))));
+                        at += if (this.tokenAt(at + 3).text == ",") 4 else 3;
                     }
                 }
             }
@@ -888,8 +926,9 @@ class PythonParser {
             String value = this.readValue([";", "="]);
             // self.a = self.b = 0
             while (this.accepts("=")) {
-                if (value.startsWith(function.parameters[0].name + " . ")) {
-                    addAttribute(owner, PythonField(value.substring(function.parameters[0].name.length + 3), null, this.place(name)));
+                String self = function.parameters[0].name + " . ";
+                if (value.startsWith(self) && isName(value.substring(self.length))) {
+                    addAttribute(owner, PythonField(value.substring(self.length), null, this.place(name)));
                 }
                 value = this.readValue([";", "="]);
             }
@@ -915,7 +954,7 @@ class PythonParser {
                 Int from = this.at;
                 this.skipBrackets();
                 for (k in from..this.at) {
-                    parts.add(this.tokens[k].text);
+                    parts.add(this.tokenAt(k).text);
                 }
                 continue;
             }
@@ -994,13 +1033,13 @@ class PythonParser {
             }
             // A name for a type: `Vector = list[float]`, `Number = int | float`, `UserId = NewType("UserId", int)`.
             var first = from;
-            while (this.tokens[first + 1].text == ".") {
+            while (this.tokenAt(first + 1).text == ".") {
                 first += 2;
             }
-            String called = this.tokens[first].text;
-            Bool isNew = called == "NewType" && this.tokens[first + 1].text == "(";
-            Bool isUnion = this.tokens[first + 1].text == "|" && name.text.substring(0, 1) != name.text.substring(0, 1).toLower();
-            Bool isAlias = this.tokens[from].kind == PythonTokenKind.Name && (this.tokens[first + 1].text == "[" || isUnion || isNew || field.type?.name == "TypeAlias");
+            String called = this.tokenAt(first).text;
+            Bool isNew = called == "NewType" && this.tokenAt(first + 1).text == "(";
+            Bool isUnion = this.tokenAt(first + 1).text == "|" && name.text.substring(0, 1) != name.text.substring(0, 1).toLower();
+            Bool isAlias = this.tokenAt(from).kind == PythonTokenKind.Name && (this.tokenAt(first + 1).text == "[" || isUnion || isNew || field.type?.name == "TypeAlias");
             if (owner == null && isAlias) {
                 Int after = this.at;
                 this.at = if (isNew) first + 4 else from;
@@ -1026,10 +1065,10 @@ class PythonParser {
     /// `Point = namedtuple("Point", ["x", "y"])`, or "x y": the class it makes. `from`: the first token after the `=`.
     fun readNamedTuple(name: PythonToken, from: Int, owner: PythonClass?): Bool {
         var at = from;
-        while (at < this.at && this.tokens[at + 1].text == ".") {
+        while (at < this.at && this.tokenAt(at + 1).text == ".") {
             at += 2;
         }
-        if (this.tokens[at].text != "namedtuple" || this.tokens[at + 1].text != "(" || owner != null) {
+        if (this.tokenAt(at).text != "namedtuple" || this.tokenAt(at + 1).text != "(" || owner != null) {
             return false;
         }
         PythonClass made = PythonClass(name.text, this.place(name));
@@ -1037,15 +1076,15 @@ class PythonParser {
         // The texts after the first: the fields.
         var isFirst = true;
         for (k in at + 2..this.at) {
-            PythonToken token = this.tokens[k];
-            if (token.kind == PythonTokenKind.Name && this.tokens[k + 1].text == "=") {
+            PythonToken token = this.tokenAt(k);
+            if (token.kind == PythonTokenKind.Name && this.tokenAt(k + 1).text == "=") {
                 break;
             }
             if (token.kind != PythonTokenKind.Text) {
                 continue;
             }
             for (word in splitOn(literalInside(token).replace(",", " "), " ")) {
-                if (!isFirst && word != "") {
+                if (!isFirst && isName(word)) {
                     made.fields.add(PythonField(word, PythonType("Any"), this.place(name)));
                 }
             }
@@ -1071,7 +1110,7 @@ class PythonParser {
         }
         List<String> words = [];
         for (k in from..this.at) {
-            String word = this.tokens[k].text;
+            String word = this.tokenAt(k).text;
             words.add(if (word == "," ) ", " else if (word == "|") " | " else word);
         }
         type.written = words.join("");

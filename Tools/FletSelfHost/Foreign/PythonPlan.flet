@@ -9,7 +9,7 @@
 //   a class                              a class, which holds the object
 //   Callable[[A], B]                     a function of the program
 //   anything else, no annotation         Any: a value when it is one of the above, else the object
-import Foreign.PythonReader.{readPythonType, insideQuotes, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
+import Foreign.PythonReader.{readPythonType, insideQuotes, isName, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
 import Foreign.PythonFiles.{pythonSources, installedSources, sourcesOfText, PythonSources, PythonSource};
 import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
 import Foreign.PythonModules.{findPythonModule, PythonFound};
@@ -991,6 +991,10 @@ class PythonPlanner {
     /// first parameter is `self`, or `cls`, which Python gives.
     fun planFunction(function: PythonFunction, name: String, owner: PythonMade?, act: String, isBound: Bool): ForeignFunction? {
         String shown = if (owner == null) name else "${owner.symbol}.${name}";
+        if (function.isBroken) {
+            this.leaveOut(shown, "its first line is not Python: run the file with python, which says the mistake", function.place);
+            return null;
+        }
         if (function.isAsync) {
             this.leaveOut(shown, "it is async: write a function that runs it, with asyncio.run", function.place);
             return null;
@@ -1525,7 +1529,7 @@ class PythonPlanner {
         }
         List<String> seen = [];
         for (name in names) {
-            if (seen.contains(name)) {
+            if (seen.contains(name) || !isName(name)) {
                 continue;
             }
             seen.add(name);

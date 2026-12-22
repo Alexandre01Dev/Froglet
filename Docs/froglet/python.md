@@ -87,8 +87,8 @@ is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 - `*args` is a List and `**kwargs` a Map: `total([1, 2, 3], named: {"a": 4})`.
 - A name in capitals with a plain value (`SIDES = 4`) is a constant. Any other variable of a module is read as it is now: `math.pi`,
   `sys.platform` under the module's alias, or by a call when it is imported by its name: `import tools.{made}`, then `made()`.
-- Overloads that take different things in one place, as `range(stop)` and `range(start, stop)`, show `arg1`, `arg2`... for what is
-  given by its place, then every name.
+- Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
+  is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
 
 ### Classes
@@ -118,7 +118,8 @@ print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
 An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
 attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
 constant of the class are called on the class. As everywhere in Froglet, a file imports the classes whose methods it uses:
-`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a `Shape` is asked for.
+`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
+`Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
 
@@ -357,5 +358,5 @@ fails keeps the old code (`reload` raises; `watch` writes it to stderr).
 `Tools/FrogPython/scripts/test.sh` builds the native library, both wheels and the sample (the Java sample's library),
 installs them in a fresh virtual environment with `uv` (offline) and compares `sample/main.py`'s output with
 `sample/expected.txt`. The generator's own tests are `Tests/Froglet.Tests/PythonExportTests.cs`.
-`Tools/FrogPython/scripts/test-import.sh` runs `Examples/FrogletPython` on the VM and natively against its
-`expected.txt`; the compiler's side is `Tests/Froglet.Tests/PythonImportTests.cs`.
+The tests of the first part of this page are the folders `python*` of `Tools/FrogCliSelfHost/tests/foreign/`, which
+`Tools/FrogCliSelfHost/tests/Foreign.sh` runs; one of them runs `Examples/FrogletPython` against its `expected.txt`.

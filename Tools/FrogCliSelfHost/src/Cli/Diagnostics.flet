@@ -319,6 +319,9 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET3002") {
         return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
     }
+    if (c == "FLET1875") {
+        return "FLET1875: A line of python/<module>.fleti that frog does not understand.\nThis file gives types to a Python module that says none: `module math;`, then `native fun sqrt(x: Float): Float;` for a function and `native let pi: Float;` for a variable. Its types are Int, Float, Bool, String, Any, PyObject, and a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result. Docs/froglet/python.md.";
+    }
     if (c == "FLET3110") {
         return "FLET3110: The Python a program needs was not found, or does not start.\nA program that calls Python loads its library (libpython) at the first call: the one its build found, else one that FROG_PYTHON names, a .venv beside the program, VIRTUAL_ENV, or the newest that Homebrew, python.org, uv or pyenv installed. The message says where it looked. Install Python 3.9 or later with its library (libpython3.13 on Debian), or set FROG_PYTHON to its python; when FROG_PYTHON is set, no other is taken. Docs/froglet/python.md.";
     }
