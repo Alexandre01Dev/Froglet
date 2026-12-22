@@ -34,5 +34,5 @@ export fun writeProgramPackages(asked: String, program: String, name: String, ab
             return false;
         }
     }
-    return writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet, fun(text: String, path: String): Bool => false);
+    return writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet);
 }

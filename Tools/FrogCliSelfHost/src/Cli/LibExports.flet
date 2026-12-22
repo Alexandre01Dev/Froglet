@@ -49,6 +49,8 @@ export class LibExport {
     var defaults: Map<String, LibDefault> = {};
     /// For Java: the function without its last parameters, whose defaults it takes (ExportsReader.parameterLists).
     var isShorter: Bool = false;
+    /// Of a shorter constructor, which Java runs on an instance it made: the glue functions that give those defaults.
+    var fills: List<String> = [];
 
     init(name: String, documentation: String?, line: Int) {
         this.name = name;
@@ -411,6 +413,7 @@ class ExportsReader {
                             made.belongs(name, if (constructorName == null) "new" else given, "new", if (overloaded) suffix(constructor.parameters) else null);
                             made.defaults = defaultsOf(taken);
                             made.isShorter = taken.length < constructor.parameters.length;
+                            for (p in constructor.parameters[taken.length:]) { made.fills.add(this.addDefault(p)); }
                         }
                         symbolUsed = true;
                     }
@@ -561,6 +564,14 @@ class ExportsReader {
         String name = "${gluePrefix()}${this.glueCount}";
         this.glueCount += 1;
         this.glue.add("fun ${name}(${parameters(taken)})${returns} {\n${body}\n}\n\n");
+        return name;
+    }
+
+    /// The glue that gives the default of a parameter.
+    fun addDefault(p: ParameterSyntax): String {
+        String name = "${gluePrefix()}${this.glueCount}";
+        this.glueCount += 1;
+        this.glue.add("fun ${name}(): ${typeOf(p)} {\n    return ${this.text.getText((p.defaultValue as ExpressionSyntax).span())};\n}\n\n");
         return name;
     }
 

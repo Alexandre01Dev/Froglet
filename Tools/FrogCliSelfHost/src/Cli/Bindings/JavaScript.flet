@@ -3,7 +3,7 @@
 // and needs no other package. Node 18 and later. The files are CommonJS, which `import` takes as well as `require`, and say so by
 // their names: Deno looks at no package.json for a file that is imported by its path.
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, wordsOf, camelCase, pascalCase, docLines, isWhole, isReal, rangeOf};
-import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
 import Cli.BuildCache.{textTag};
 import Cli.Json.{jsonQuote};
 import Cli.LibTypes.{LibType};
@@ -955,7 +955,9 @@ export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): Bind
     made.add("${folder}/index.cjs", index);
     made.add("${folder}/index.d.cts", writer.typesText());
     made.add("${folder}/library.cjs", writer.libraryCode(built));
-    made.addCompiled("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", writer.addonCode(built));
+    made.bridge = BindingBridge(writer.addonCode(built).join("\n") + "\n", ["napi_register_module_v1"], fun(addon: List<UInt8>): Void {
+        made.data("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", addon);
+    });
     made.tryIt = ["npm install {}/${folder}"];
     return made;
 }

@@ -1146,6 +1146,12 @@ int32_t fletllvm_lib_handle_type(uint32_t magic, const void *handle) {
     return slot != NULL && fletllvm_lib_is_held(slot, uses) ? (int32_t)slot->type : -1;
 }
 
+int64_t fletllvm_lib_handle_identity(uint32_t magic, const void *handle) {
+    uint32_t place, uses;
+    FletLibSlot *slot = fletllvm_lib_slot_of(magic, false, handle, &place, &uses);
+    return slot != NULL && fletllvm_lib_is_held(slot, uses) ? (int64_t)(intptr_t)slot->value.payload.reference : 0;
+}
+
 static void fletllvm_lib_sweep_now(void *with) {
     (void)with;
     if (fletllvm_lib.running > 0)
