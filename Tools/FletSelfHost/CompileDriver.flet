@@ -185,7 +185,7 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
 /// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
 /// standard library for a file of no project. Null after diagnostics: a manifest or an install that is not right stops
 /// the compile before any module is read, as in C#.
-fun projectSettingsOf(source: SourceText, diagnostics: DiagnosticBag): FletProjectSettings? {
+export fun projectSettingsOf(source: SourceText, diagnostics: DiagnosticBag): FletProjectSettings? {
     String path = source.filePath;
     if (path.length == 0 || path.startsWith("<")) {
         return FletProjectSettings.withDefaultStandardLibrary(source);
