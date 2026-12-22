@@ -1,0 +1,20 @@
+3 2
+2 0.5 NormalDist(mu=1.0, sigma=2.0)
+{"list": [1, 2.5, true], "name": "Ada 🐸"}
+{a: [1, null, {b: false}]} 1
+JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+4 12 0 3 2432902008176640000
+1.10 1.1 2.30
+true 2 only
+2026-12-22 2026-12-22 2026 2027-01-01 true 10
+[[d, 7], [a, 2]] 2 4 Counter({'d': 7, 'a': 2, 'b': 1, 'c': 1})
+- Froglet calls
+Python, and Python
+calls Froglet.
+true
+b.txt
+true true true true
+6.283185307179586 3.141592653589793 /
+3
+true
+10
