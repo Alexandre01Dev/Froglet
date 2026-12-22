@@ -16,7 +16,7 @@ import Foreign.ForeignModel.{foreignPython};
 import Foreign.PythonHome.{findPython, environmentIn, PythonHome};
 import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, fileExists, getFileName};
+import Host.FileSystem.{combine, fileExists, getFileName, separator};
 include std.cli as cli;
 include std.process as process;
 
@@ -83,6 +83,12 @@ fun pipRequirement(dependency: FletForeignDependency): String {
 /// Has pip choose the versions, when it may, and put the packages in the project's environment.
 export fun installPython(job: PackageJob) {
     String shown = if (job.asked.length > 0) job.asked[0].key() else "python";
+    if (separator() == "\\") {
+        if (job.asked.length > 0) {
+            job.refuse("${shown} cannot be installed on Windows yet.");
+        }
+        return;
+    }
     var place = projectEnvironment(job.project);
     if (job.asked.length == 0 && place == "") {
         return;
