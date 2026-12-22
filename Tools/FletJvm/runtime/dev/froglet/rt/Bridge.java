@@ -18,9 +18,10 @@ import java.util.function.Supplier;
 /**
  * What crosses between Java and the classes of a Froglet library, which call it. A shape says what a value is on the Java side:
  * {@code J} Long, {@code D} Double, {@code Z} Boolean, {@code S} String, {@code I} Integer, {@code F} Float, {@code Nname;} a
- * Long that the Froglet type {@code name} holds, {@code Lname;} an instance of a class, {@code [} a List of the shape that
- * follows, {@code (} a Set, <code>{</code> a Map of the two that follow, {@code f} a function: a digit, how many arguments it
- * takes, their shapes, then what it gives, {@code V} for nothing; and {@code ?} null or the shape that follows.
+ * Long that the Froglet type {@code name} holds, {@code Lname;} an instance of a class, {@code B} a byte[], a List of UInt8
+ * in the program, {@code [} a List of the shape that follows, {@code (} a Set, <code>{</code> a Map of the two that follow,
+ * {@code f} a function: a digit, how many arguments it takes, their shapes, then what it gives, {@code V} for nothing; and
+ * {@code ?} null or the shape that follows.
  */
 public final class Bridge {
     private Bridge() {
@@ -61,6 +62,14 @@ public final class Bridge {
                 return (double) (Float) value;
             case 'N':
                 return Rt.check(value, shape.substring(at + 1, shape.indexOf(';', at)));
+            case 'B': {
+                byte[] bytes = (byte[]) value;
+                Object[] items = new Object[bytes.length];
+                for (int k = 0; k < items.length; k++) {
+                    items[k] = (long) (bytes[k] & 255);
+                }
+                return new FList(items);
+            }
             case '[': {
                 FList list = new FList();
                 for (Object item : (List<?>) value) {
@@ -91,7 +100,7 @@ public final class Bridge {
     }
 
     /** {@code value} when it is what the shape says: a raw List can hold anything. */
-    private static Object instance(Object value, String shape, int at) {
+    static Object instance(Object value, String shape, int at) {
         boolean is;
         String wanted;
         switch (shape.charAt(at)) {
@@ -126,7 +135,7 @@ public final class Bridge {
     }
 
     /** Where the shape that starts at {@code at} ends. */
-    private static int after(String shape, int at) {
+    static int after(String shape, int at) {
         switch (shape.charAt(at)) {
             case '?':
             case '[':
@@ -143,6 +152,8 @@ public final class Bridge {
             }
             case 'N':
             case 'L':
+            case 'T':
+            case 'O':
                 return shape.indexOf(';', at) + 1;
             default:
                 return at + 1;
@@ -167,6 +178,14 @@ public final class Bridge {
                 return (float) Rt.toFloat(value);
             case 'D':
                 return Rt.toFloat(value);
+            case 'B': {
+                Walked list = (Walked) value;
+                byte[] bytes = new byte[list.count()];
+                for (int k = 0; k < bytes.length; k++) {
+                    bytes[k] = (byte) Rt.toInt(list.walk(k));
+                }
+                return bytes;
+            }
             case '[': {
                 Walked list = (Walked) value;
                 List<Object> copy = new ArrayList<>(list.count());
@@ -234,7 +253,6 @@ public final class Bridge {
             return run(a, b);
         }
 
-        @SuppressWarnings("unchecked")
         private Object run(Object... arguments) {
             int next = at + 2;
             for (int k = 0; k < arguments.length; k++) {
@@ -242,28 +260,35 @@ public final class Bridge {
                 next = after(shape, next);
             }
             char gives = shape.charAt(next);
-            Object answer = null;
-            if (arguments.length == 0) {
-                if (gives == 'V') {
-                    ((Runnable) target).run();
-                } else {
-                    answer = ((Supplier<Object>) target).get();
-                }
-            } else if (arguments.length == 1) {
-                if (gives == 'V') {
-                    ((Consumer<Object>) target).accept(arguments[0]);
-                } else {
-                    answer = gives == 'Z' ? (Object) ((Predicate<Object>) target).test(arguments[0])
-                        : ((Function<Object, Object>) target).apply(arguments[0]);
-                }
-            } else if (gives == 'V') {
-                ((BiConsumer<Object, Object>) target).accept(arguments[0], arguments[1]);
-            } else {
-                answer = gives == 'Z' ? (Object) ((BiPredicate<Object, Object>) target).test(arguments[0], arguments[1])
-                    : ((BiFunction<Object, Object, Object>) target).apply(arguments[0], arguments[1]);
-            }
+            Object answer = invoke(target, arguments, gives);
             return gives == 'V' ? null : in(answer, shape, next, "the result of " + name);
         }
+    }
+
+    /** Calls a function of java.util.function's, which one it is following from what it takes and {@code gives}. */
+    @SuppressWarnings("unchecked")
+    static Object invoke(Object target, Object[] arguments, char gives) {
+        if (arguments.length == 0) {
+            if (gives == 'V') {
+                ((Runnable) target).run();
+                return null;
+            }
+            return ((Supplier<Object>) target).get();
+        }
+        if (arguments.length == 1) {
+            if (gives == 'V') {
+                ((Consumer<Object>) target).accept(arguments[0]);
+                return null;
+            }
+            return gives == 'Z' ? (Object) ((Predicate<Object>) target).test(arguments[0])
+                : ((Function<Object, Object>) target).apply(arguments[0]);
+        }
+        if (gives == 'V') {
+            ((BiConsumer<Object, Object>) target).accept(arguments[0], arguments[1]);
+            return null;
+        }
+        return gives == 'Z' ? (Object) ((BiPredicate<Object, Object>) target).test(arguments[0], arguments[1])
+            : ((BiFunction<Object, Object, Object>) target).apply(arguments[0], arguments[1]);
     }
 
     /** A function of the program as Java code calls it. */
