@@ -103,7 +103,7 @@ error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
 exit 1
 == forbidden.pad
-error FLET1526: The manifest forbids 'ffi' and line 6 depends on rust:regex, whose code is not Froglet's: remove one of the two.
+error FLET1526: The manifest forbids 'ffi' and line 7 depends on rust:regex, whose code is not Froglet's: remove one of the two.
   --> <dir>/try-forbidden/project.pad:5:1
   |
 5 |     forbid ffi
@@ -125,10 +125,10 @@ help: Froglet's rules in one page: frog brief
 exit 1
 == a program is checked, and nothing is started
 error FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.
-  --> <dir>/plain/project.pad:5:1
+  --> <dir>/plain/project.pad:6:1
   |
-5 |     dependencies {
-  | ^^^^^^^^^^^^^^^^^^
+6 |         "rust:regex" = "1.13"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

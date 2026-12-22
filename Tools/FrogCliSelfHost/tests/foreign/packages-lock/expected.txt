@@ -1,0 +1,27 @@
+== nothing pinned
+  frog.lock is unreadable: it asks for 'rust:regex' and pins no version of it.
+== a version that is not the one asked for
+OK main.flet
+== written for another line of project.pad
+error FLET1732: frog.lock does not match the packages of other languages that project.pad asks for; run 'frog install'.
+== no hash
+  frog.lock is unreadable: 'rust:regex 1.13.2' has no hash.
+== a hash that is none
+  frog.lock is unreadable: 'rust:regex 1.13.2' has no hash.
+== a name that is none
+  frog.lock is unreadable: invalid package 'rust:regex; touch pwned 1.13.2': a crate's name is letters, digits, '-' and '_', starting with a letter.
+== a path for a version
+  frog.lock is unreadable: invalid package 'rust:regex ../../../etc': it has no version.
+== a file with a folder
+  frog.lock is unreadable: 'python:numpy 2.5.5' has a file without a hash.
+== a language that frog does not install
+  frog.lock is unreadable: invalid package 'cobol:regex 1.13.2': it names no language that frog knows.
+== a package that needs one that is not pinned
+  frog.lock is unreadable: 'rust:regex 1.13.2' needs 'memchr 2.8.4', which is not pinned.
+== a list where names are expected
+  frog.lock is unreadable: 'foreign' must hold two objects, 'requires' and 'packages'.
+== right, and the crate is not on this machine
+OK main.flet
+== the same with a file that uses it
+error FLET1733: rust:regex 1.13.2 is in frog.lock and not on this machine: `frog install` puts it there.
+== nothing but frog.lock was written: 
