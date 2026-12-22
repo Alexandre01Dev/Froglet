@@ -2074,6 +2074,28 @@ static void wrote(int b, u32 kinds) {
     for (int k = 0; kinds; k++, kinds >>= 1)
         if (kinds & 1) m[k] = ++memN;
 }
+/* The same for a store: each number then says which store made it, and what the number was before. */
+TLS struct Back {
+    i32 store; /* 0: not a store's */
+    i32 was;
+} *back;
+TLS int cBack;
+TLS u32 memNmax; /* how far back[] was used by the last function */
+static void wroteBy(int b, u32 kinds, int store) {
+    u32 *m = &memNow[b * NM], was[NM];
+    memcpy(was, m, sizeof was);
+    wrote(b, kinds);
+    if (memN >= (u32)cBack) {
+        int old = cBack;
+        ROOM(back, memN + 1, cBack);
+        memset(back + old, 0, (size_t)(cBack - old) * sizeof *back);
+    }
+    for (int k = 0; k < NM; k++)
+        if (m[k] != was[k]) {
+            back[m[k]].store = store;
+            back[m[k]].was = (i32)was[k];
+        }
+}
 static u32 writesOf(Node *i) {
     if (i->op == N_ST) return i->x == M_ANY || loose ? ALL_MEM : 1u << i->x;
     if (i->op == N_ZERO) return loose || N[i->a].op != N_FRAME ? ALL_MEM : 1u << M_FRAME;
@@ -2158,6 +2180,27 @@ static bool notNegative(int a) {
     i64 lo, hi;
     return signedRange(a, here, &lo, &hi, 3) && lo >= 0;
 }
+/* Whether the low bits `mask` of a are known to be 0 here. */
+static bool lowClear(int a, i64 mask) {
+    int m = newN(N_AND, T_I64);
+    N[m].a = a;
+    N[m].b = cst(mask);
+    int r = recall(m, here);
+    return r >= 0 && (isC(r) ? !N[r].k : decided(4, r, cst(0), here) == 1);
+}
+/* The x of x % 2^s, as quotient() and simpler() write it: x - ((x + (x >> 63 >>> 64 - s)) >> s << s); -1: not that. */
+static int remainderOf(int n, i64 *mask) {
+    if (N[n].op != N_SUB || N[n].t != T_I64) return -1;
+    int x = N[n].a, m = N[n].b;
+    if (N[m].op != N_SHL || !isC(N[m].b)) return -1;
+    int s = N[m].b, q = N[m].a;
+    if (N[q].op != N_SAR || N[q].b != s || N[N[q].a].op != N_ADD) return -1;
+    int j = N[q].a, up = N[j].a == x ? N[j].b : N[j].a;
+    if ((N[j].a != x && N[j].b != x) || N[up].op != N_SHR || !isC(N[up].b) || N[N[up].b].k != 64 - N[s].k) return -1;
+    if (N[N[up].a].op != N_SAR || N[N[up].a].a != x) return -1;
+    *mask = (1ll << N[s].k) - 1;
+    return x;
+}
 /* The signed quotient by a constant other than 0, 1 and -1: by shifts, or by the high half of a product and shifts
  * (Hacker's Delight, 10-1). */
 static int quotient(int a, i64 d) {
@@ -2165,7 +2208,7 @@ static int quotient(int a, i64 d) {
     if (!(ad & (ad - 1))) {
         int s = 0, q = a;
         while (ad >> s != 1) s++;
-        if (!notNegative(a)) {
+        if (!notNegative(a) && !lowClear(a, (i64)ad - 1)) {
             int sign = build(N_SAR, T_I64, a, cst(63));
             q = build(N_ADD, T_I64, a, build(N_SHR, T_I64, sign, cst(64 - s)));
         }
@@ -2349,6 +2392,15 @@ static int simpler(int n) {
         if (a == b) return cst((outcomes(cc) & 2) != 0);
         if (cb && (kb == 0 || kb == 1) && (cc == 4 || cc == 5) && N[a].t == T_I1)
             return (cc == 5) == (kb == 0) ? a : build(N_NOT, T_I1, a, -1);
+        if (w == T_I64 && cb && !kb && (cc == 4 || cc == 5)) {
+            i64 mask;
+            int x = remainderOf(a, &mask);
+            if (x >= 0) {
+                int m = build(N_AND, T_I64, x, cst(mask));
+                N[n].a = m;
+                return simpler(n);
+            }
+        }
         if (w == T_I64 || (w == T_I32 && (cc == 4 || cc == 5) && clean(a, w) && clean(b, w))) {
             int d = decided(cc, a, b, here);
             if (d >= 0) return cst(d);
@@ -2429,6 +2481,11 @@ static int simpler(int n) {
         }
         if (cb && !kb) return op == N_OMUL ? b : a;
         if (cb && kb == 1 && op == N_OMUL) return a;
+        if (cb && kb == 2 && op == N_OMUL) {
+            N[n].op = N_OADD;
+            N[n].b = a;
+            return simpler(n);
+        }
         i64 al, ah, bl, bh;
         bool x = signedRange(a, here, &al, &ah, 2), y = signedRange(b, here, &bl, &bh, 2);
         if (!x && !y) break;
@@ -2499,6 +2556,23 @@ static bool readable(int base, int kind, i64 k, int blk) {
     return false;
 }
 TLS bool doubles; /* the function has doubles */
+/* The load n, by what was known before the last writes, when they were elsewhere in the same cell. */
+static int earlier(int n) {
+    i32 v = N[n].c;
+    int r = -1;
+    for (int k = 0; k < 8 && r < 0; k++) {
+        if (N[n].c >= cBack || !back[N[n].c].store) break;
+        struct Back *w = &back[N[n].c];
+        Node *s = &N[w->store];
+        bool apart = s->a == N[n].a ? s->k + sizeOf(s->t) <= N[n].k || N[n].k + sizeOf(N[n].t) <= s->k
+                                    : N[s->a].op == N_FRAME && N[N[n].a].op == N_FRAME && N[s->a].x != N[N[n].a].x;
+        if (!apart) break;
+        N[n].c = w->was;
+        r = recall(n, here);
+    }
+    N[n].c = v;
+    return r;
+}
 static int loaded(int n) {
     Node *i = &N[n];
     if (OFF(2)) {
@@ -2509,6 +2583,7 @@ static int loaded(int n) {
     int kind = i->x, t = i->t, a = i->a;
     i->c = kind == M_FIXED ? 0 : (i32)memNow[here * NM + kind];
     int r = recall(n, here);
+    if (r < 0 && kind != M_FIXED) r = earlier(n);
     if (r >= 0) return r;
     if (doubles && (t == T_I64 || t == T_DBL)) { /* there as the other sort of register? */
         i->t = t == T_I64 ? T_DBL : T_I64;
@@ -2608,7 +2683,7 @@ static void walkBlock(int b) {
             }
             int x = i->x, t = i->t, c = i->c, a = i->a;
             i64 at = i->k;
-            wrote(b, writesOf(i));
+            wroteBy(b, writesOf(i), n);
             if (x != M_FIXED && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
                 int l = newN(N_LD, t);
                 N[l].a = a;
@@ -2653,6 +2728,7 @@ static void walk(void) {
     memset(done, 0, (size_t)nB);
     ROOM(memNow, (i64)nB * NM, cMemNow);
     nDefs = nMade = nFa = nPA = nLate = nSeen = 0;
+    if (cBack) memset(back, 0, (size_t)(memNmax < (u32)cBack ? memNmax + 1 : (u32)cBack) * sizeof *back);
     memN = 1;
     int words = (nVar + 63) / 64;
     if (nL) {
@@ -2690,6 +2766,7 @@ static void walk(void) {
         for (int w = 0; w < words; w++) setBits[L[p].sets + w] |= setBits[L[l].sets + w];
     }
     for (int o = 0; o < nO; o++) walkBlock(order[o]);
+    memNmax = memN;
     /* The ends of the loops are known: what their phis take from there. */
     for (int k = 0; k < nLate; k++) {
         int n = late[k], b = N[n].blk, v = N[n].a, at = nPA;
@@ -3716,6 +3793,7 @@ static int piece(int w, int from, int to, int stage) {
     b->pieces = nP;
     return nP++;
 }
+static int blkOf(int pos) { return pos < 2 ? lay[0] : N[inst[pos >> 1]].blk; }
 /* The registers of a class (from `base`) that something holds while piece p lives. */
 static u32 conflicts(struct Piece *p, int base) {
     u64 acc[16] = {0};
@@ -3859,6 +3937,14 @@ static bool assign(int k) {
         if (r < base || r >= base + 16) continue;
         score[r - base] += H[h].f;
         any = true;
+    }
+    if (w->pieces != k || P[k].next >= 0) { /* the other pieces of the web: no move from one to the other */
+        float f = freq[blkOf(p->from)];
+        for (int q = w->pieces; q >= 0; q = P[q].next)
+            if (P[q].reg >= 0) {
+                score[P[q].reg - base] += f;
+                any = true;
+            }
     }
     const u8 *o = w->fp ? orderX : orderG;
     int best = -1, m = w->fp ? (int)sizeof orderX : (int)sizeof orderG;
@@ -4105,7 +4191,6 @@ static int placeUsed(int n, int pos) {
     return p;
 }
 static bool isHome(int w) { return N[W[w].node].op == N_PARAM && N[W[w].node].x >= 4; }
-static int blkOf(int pos) { return pos < 2 ? lay[0] : N[inst[pos >> 1]].blk; }
 static struct Use *defAt1(int w, int pos) { /* what is written into web w at a position */
     int lo = W[w].u0, hi = lo + W[w].nu, end = hi;
     while (lo < hi) {
@@ -4864,8 +4949,7 @@ static void branch(int b, int next) {
             } else { /* the other way when equal: a jump over the jump */
                 int over = nB + 2 * nB + b;
                 jumpTo(5, over);
-                jumpTo(10, over);
-                jumpTo(-1, other);
+                jumpTo(11, other);
                 setLabel(over);
             }
         } else jumpTo(first ? cc ^ 1 : cc, other);
@@ -4882,8 +4966,11 @@ static void branch(int b, int next) {
             y = z;
         }
         jumpTo(5, x);
-        jumpTo(10, x);
-        if (y != next) jumpTo(-1, y);
+        if (x == next) jumpTo(11, y);
+        else {
+            jumpTo(10, x);
+            if (y != next) jumpTo(-1, y);
+        }
         return;
     }
     if (x == next) jumpTo(cc ^ 1, y);

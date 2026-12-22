@@ -653,7 +653,15 @@ class FullWriter {
     var localTag: List<Bool> = [];
     var localReal: List<Bool> = [];
     var localCounted: List<Int> = [];
-    var countedLocals: Int = 0;
+    // The locals a way out gives back: cells and stored parameters first, then the others as the code first stores
+    // them. `chainOf`: each local's rank there, from 1, or 0; `filled`: by offset, the highest rank that may hold
+    // something before the instruction; `filledNow`: the same where the writer is. A way out enters the releases there
+    // (exitLabel): what comes after holds nothing yet.
+    var chain: List<Int> = [];
+    var chainOf: List<Int> = [];
+    var filled: List<Int> = [];
+    var filledNow: Int = 0;
+    var exitsUsed: List<Bool> = [];
     // The operand stack of the block being written.
     var vs: List<VEntry> = [];
     // The label of the block being written, for the phis of those after it.
@@ -1097,7 +1105,7 @@ class FullWriter {
     /// in turn, every count the operand stack holds given back, and the function left. Two failures that leave the
     /// same behind share it.
     fun failure(before: String, tmp: Bool): String {
-        List<String> state = [];
+        List<String> state = ["x${this.filledNow}"];
         for (e in this.held(0)) {
             state.add("${e.state}${e.bits}${e.tag}");
         }
@@ -1156,8 +1164,7 @@ class FullWriter {
             h -= 1;
         }
         this.releaseHeld(0);
-        this.usesExit = true;
-        this.line("br label %exit");
+        this.line("br label %${this.exitLabel(this.filledNow)}");
         this.out = hot;
         this.block = block;
         return name;
@@ -1322,7 +1329,6 @@ class FullWriter {
                 }
             }
         }
-        this.countedLocals = 0;
         for (k in 0..size) {
             if (real[k] && mixed[k]) {
                 real[k] = false;
@@ -1331,13 +1337,86 @@ class FullWriter {
             if (counted[k] > 0) {
                 bits[k] = true;
                 tag[k] = true;
-                this.countedLocals += 1;
             }
         }
         this.localBits = bits;
         this.localTag = tag;
         this.localReal = real;
         this.localCounted = counted;
+    }
+
+    /// The order of the releases, and how far each instruction has filled it (chain).
+    fun prepareExits(flow: RegionFlow, start: Int, end: Int, paramCount: Int) {
+        List<Int> order = [];
+        List<Int> rank = [];
+        for (k in 0..this.cellIndex.length) {
+            rank.add(0);
+            if (this.cellIndex[k] >= 0 || (this.localCounted[k] > 0 && k < paramCount)) {
+                order.add(k);
+                rank[k] = order.length;
+            }
+        }
+        Int always = order.length;
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        for (ip in start..end) {
+            if (ops[ip] == 4 && this.runs(ip)) {
+                Int k = operands[ip];
+                if (this.localCounted[k] > 0 && rank[k] == 0) {
+                    order.add(k);
+                    rank[k] = order.length;
+                }
+            }
+        }
+        List<Int> found = [];
+        for (ip in start..end) {
+            found.add(always);
+        }
+        var again = order.length > always;
+        while (again) {
+            again = false;
+            for (ip in start..end) {
+                Int rel = ip - start;
+                if (flow.depthAt[rel] < 0) {
+                    continue;
+                }
+                Int op = ops[ip];
+                Int own = if (op == 4) rank[operands[ip]] else 0;
+                Int after = if (own > found[rel]) own else found[rel];
+                for (h in flow.tryIps[rel]) {
+                    if (found[h - start] < after) {
+                        found[h - start] = after;
+                        again = again || h <= ip;
+                    }
+                }
+                if (op == 31 || op == 32 || op == 50) {
+                    Int target = operands[ip];
+                    if (target >= start && target < end && found[target - start] < after) {
+                        found[target - start] = after;
+                        again = again || target <= ip;
+                    }
+                }
+                if (op != 31 && op != 53 && op != 56 && op != 58 && ip + 1 < end && found[rel + 1] < after) {
+                    found[rel + 1] = after;
+                }
+            }
+        }
+        this.chain = order;
+        this.chainOf = rank;
+        this.filled = found;
+        this.filledNow = always;
+        List<Bool> none = [false];
+        for (k in order) {
+            none.add(false);
+        }
+        this.exitsUsed = none;
+    }
+
+    /// The label of the way out that gives back the first `rank` locals of the chain.
+    fun exitLabel(rank: Int): String {
+        this.usesExit = true;
+        this.exitsUsed[rank] = true;
+        return "exit${rank}";
     }
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
@@ -1390,6 +1469,7 @@ class FullWriter {
         }
         this.borrowedParam = borrowed;
         this.prepareLocals(start, end, cells.length, paramCount);
+        this.prepareExits(flow, start, end, paramCount);
         this.countEntries(start, end);
         Bool direct = funcId >= 0;
         this.env = if (typed) "null" else "%env";
@@ -1430,12 +1510,24 @@ class FullWriter {
         if (this.usesDead) {
             this.out.add("dead:");
             this.line("call void @fletllvm_unreached(ptr %status)");
-            this.usesExit = true;
-            this.line("br label %exit");
+            this.line("br label %${this.exitLabel(0)}");
         }
-        if (this.usesExit) {
-            this.label("exit");
-            this.releaseLocals(-1);
+        var entered = false;
+        var rank = this.chain.length;
+        while (rank >= 0) {
+            if (this.exitsUsed[rank]) {
+                if (entered) {
+                    this.line("br label %exit${rank}");
+                }
+                this.label("exit${rank}");
+                entered = true;
+            }
+            if (entered && rank > 0) {
+                this.releaseLocal(this.chain[rank - 1]);
+            }
+            rank -= 1;
+        }
+        if (entered) {
             this.leave("%zb", "%zt", "%zr");
         }
         this.out.add("}");
@@ -1607,17 +1699,25 @@ class FullWriter {
         }
     }
 
-    /// Gives back what the locals hold, but for plain local `moved`, whose value went elsewhere.
+    /// Gives back what the locals may hold here, but for plain local `moved`, whose value went elsewhere.
     fun releaseLocals(moved: Int) {
-        for (k in 0..this.cellIndex.length) {
-            if (this.cellIndex[k] >= 0) {
-                this.line("call void @fletllvm_val_release(ptr ${this.localPtr(k)})");
-            } else if (this.localCounted[k] > 0 && k != moved) {
-                String bits = this.op("load i64, ptr %l${k}");
-                String tag = this.op("load i64, ptr %m${k}");
-                this.release(this.localCounted[k], bits, tag);
+        var rank = this.filledNow;
+        while (rank > 0) {
+            rank -= 1;
+            if (this.chain[rank] != moved) {
+                this.releaseLocal(this.chain[rank]);
             }
         }
+    }
+
+    fun releaseLocal(k: Int) {
+        if (this.cellIndex[k] >= 0) {
+            this.line("call void @fletllvm_val_release(ptr ${this.localPtr(k)})");
+            return;
+        }
+        String bits = this.op("load i64, ptr %l${k}");
+        String tag = this.op("load i64, ptr %m${k}");
+        this.release(this.localCounted[k], bits, tag);
     }
 
     /// Leaves the function with the result kept in the allocas `bits`, `tag` and `real`.
@@ -1655,6 +1755,7 @@ class FullWriter {
                 continue;
             }
             this.current = ip;
+            this.filledNow = this.filled[rel];
             this.tryIps = flow.tryIps[rel];
             this.tryDepths = flow.tryDepths[rel];
             this.tryTypes = flow.tryTypes[rel];
@@ -1728,7 +1829,7 @@ class FullWriter {
         }
         this.forget(1);
         this.drop(this.vs.length);
-        if (this.countedLocals + this.cellCount - (if (moved >= 0) 1 else 0) <= 3) {
+        if (this.filledNow - (if (moved >= 0) 1 else 0) <= 3) {
             this.releaseLocals(moved);
             Int passed = if (this.resultFact == 32) 0 else passedAs(this.resultFact);
             if (passed == 0) {
@@ -1750,8 +1851,7 @@ class FullWriter {
         if (this.resultFact == 3) {
             this.line("store double ${this.numberOf(e)}, ptr %zr");
         }
-        this.usesExit = true;
-        this.line("br label %exit");
+        this.line("br label %${this.exitLabel(this.filledNow)}");
     }
 
     // ── Instructions ───────────────────────────────────────────────────────────────────────────────────────────
@@ -2006,6 +2106,9 @@ class FullWriter {
             this.setLocal(k, e);
             this.drop(1);
             return;
+        }
+        if (this.chainOf[k] > this.filledNow) {
+            this.filledNow = this.chainOf[k];
         }
         // What was borrowed from the local, or through it, no longer has it.
         this.ownCount(e);
@@ -3654,7 +3757,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = add i32 %n, 1");
+    out.add("  %n1 = add nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  ret void");
     out.add("}");
@@ -3666,7 +3769,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("inc:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = add i32 %n, 1");
+    out.add("  %n1 = add nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  br label %done");
     out.add("done:");
@@ -3682,7 +3785,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("inc:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = add i32 %n, 1");
+    out.add("  %n1 = add nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  br label %done");
     out.add("other:");
@@ -3699,7 +3802,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = sub i32 %n, 1");
+    out.add("  %n1 = sub nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  br i1 %d, label %slow, label %done");
@@ -3714,7 +3817,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("entry:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = sub i32 %n, 1");
+    out.add("  %n1 = sub nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  %y = and i64 %k, 32768");
@@ -3735,7 +3838,7 @@ fun emitValueHelpers(out: List<String>) {
     out.add("dec:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = sub i32 %n, 1");
+    out.add("  %n1 = sub nsw i32 %n, 1");
     out.add("  store i32 %n1, ptr %p");
     out.add("  %d = icmp slt i32 %n1, 1");
     out.add("  %y = and i64 %k, 32768");
