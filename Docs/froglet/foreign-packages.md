@@ -152,7 +152,9 @@ those of the project's folder.
 
 ## Limits
 
-- PyPI lets no program search it: `frog search python` looks up the very name, and its usual variants.
+- PyPI lets no program search it: `frog search python` looks up the very name, and its usual variants. The search of Maven Central may show an older
+  version than its repository has: `frog add java` takes the newest from the repository.
+- This was run on a Mac with an Apple processor, Rust 1.100, Python 3.14 and 3.15, Java 25 and 27, .NET 10. It was not run on Linux.
 - `frog add python` and `frog add csharp` do not run on Windows yet.
 - A program for the web or for Java's machine takes no crate, no Python and no NuGet package.
 - Froglet's own registry is not asked: a library written in Froglet is a folder, `physics { path = "../physics" }`.

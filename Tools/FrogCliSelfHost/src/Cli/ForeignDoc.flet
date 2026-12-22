@@ -198,7 +198,7 @@ fun pageOf(unit: ForeignUnit, title: PageTitle, wanted: List<String>, all: Bool)
     for (d in declarationsOf(SyntaxTree.parse(source).root)) {
         if (d.isExported) {
             count += 1;
-            if (isWanted(d.name, wanted)) {
+            if (isWanted(d.name, wanted) || membersWanted(d, wanted).length > 0) {
                 offered.add(d);
             }
             if (some.length < 2 && d.kind != DeclarationKind.Constant) {
@@ -224,7 +224,8 @@ fun pageOf(unit: ForeignUnit, title: PageTitle, wanted: List<String>, all: Bool)
         if (withComments) {
             lines.add("");
         }
-        addDeclaration(lines, d, source, withComments);
+        // A class whose own name was not asked for shows the members that were.
+        addDeclaration(lines, d, source, withComments, if (isWanted(d.name, wanted)) d.children else membersWanted(d, wanted));
     }
     List<String> left = [];
     for (skipped in unit.module.skipped) {
@@ -260,7 +261,13 @@ fun addComment(lines: List<String>, d: Declaration, source: SourceText, indent: 
     }
 }
 
-fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool) {
+/// The members of a class or of an enum that hold a word.
+fun membersWanted(d: Declaration, wanted: List<String>): List<Declaration> {
+    Bool hasMembers = d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Enum;
+    return if (hasMembers) d.children.filter(fun(child: Declaration): Bool => !child.isPrivate && isWanted(child.name, wanted)) else List<Declaration>();
+}
+
+fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, members: List<Declaration>) {
     if (withComments) {
         addComment(lines, d, source, "");
     }
@@ -269,7 +276,7 @@ fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, with
         return;
     }
     lines.add("${declarationText(d, d.detail)} {");
-    for (child in d.children) {
+    for (child in members) {
         if (child.kind == DeclarationKind.EnumMember) {
             addMember(lines, child, source, withComments, child.name + (child.detail ?? ""));
         } else if (child.kind == DeclarationKind.Constructor && child.parameters.length > 0) {

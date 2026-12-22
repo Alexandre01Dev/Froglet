@@ -754,6 +754,16 @@ class PackageTree {
             for (dependency in package.dependencies) {
                 children.add(dependency);
             }
+            // frog.lock does not say which package asks for a crate: its folder does.
+            String? path = FletProjectManifest.findIn(FletDependencyLock.packageRoot(this.root, package));
+            FletProjectManifest? manifest = if (path == null) null else FletProjectManifestLoader.read(path, false).manifest;
+            for (asked in if (manifest == null) List<FletForeignDependency>() else manifest.package.foreign) {
+                for (pinned in this.lock.foreign) {
+                    if (pinned.language == asked.language && isSameForeign(pinned.language, pinned.name, asked.name)) {
+                        children.add(pinned.key());
+                    }
+                }
+            }
         }
         return children;
     }
@@ -769,7 +779,8 @@ class PackageTree {
                 continue;
             }
             this.shown.add(ordered[i]);
-            this.show(children, prefix + (if (last) "    " else "│   "), false);
+            // What a package of Froglet asks for has its language before its name, as what the project asks for.
+            this.show(children, prefix + (if (last) "    " else "│   "), this.lock.find(ordered[i]) != null);
         }
     }
 }
