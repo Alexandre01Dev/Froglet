@@ -7,14 +7,15 @@
 # <destination> is the `runtime` folder beside the install's `bin` folder (~/.frog/runtime for ~/.frog/bin/frog): the
 # frog looks for it at <folder of frog>/../runtime when neither --runtime nor FROG_REPO_ROOT is given. It gets
 #   native/  froglet-rt.c and every .h of Froglet/Native
-#   llvm/    fletllvm-full-rt.c, fletllvm-lib.c (frog build --lib), fletobj.c (the code writer of frog build --dev on
-#            Windows) and every .h of Tools/FletLlvm/runtime
+#   llvm/    fletllvm-full-rt.c, fletllvm-lib.c (frog build --lib), fletobj.c (what writes and
+#            links the programs of frog build on Windows) and every .h of Tools/FletLlvm/runtime
 # (the files NativeToolchain.flet's runtimeSources keys the cached objects with, and fletobj.c). Files of an earlier
 # layout in those two folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
 #
 # With <frog>, on Windows, that frog builds one small program so that <destination> also gets
 #   prebuilt/  the two runtime objects and fletobj.exe, compiled by this machine's clang, each named after its sources:
-#              the first native build of an installed frog then compiles no C. Any other name there is ignored.
+#              an installed frog then needs no clang, but for --clang and frog build --lib. Any other name there is
+#              ignored.
 set -eu
 usage="usage: assemble.sh <checkout> <destination> [<frog>]"
 src=${1:?$usage}
