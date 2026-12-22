@@ -57,16 +57,16 @@ if grep -q "add 'capability fs \"<folder>\"' (or 'capability fs-read \"<folder>\
 else echo "FAIL message-names-the-line: $(head -1 "$work/nocap.out")"; fi
 
 # fs-read grants reading files: the same program compiles and reads its file.
-project readonly '    capability fs-read "."
+project reading '    capability fs-read "."
 '
-cp "$work/nocap/main.flet" "$work/readonly/main.flet"
-echo hello > "$work/readonly/x.txt"
-verdict readonly
-printf 'exit 0\n' > "$work/readonly.want"
-check fs-read-grants "$work/readonly.got" "$work/readonly.want"
-(cd "$work/readonly" && timeout 300 "$frog" run main.flet > "$work/readonly.run" 2>&1)
-printf 'hello\n\n' > "$work/readonly.run.want"
-check fs-read-runs "$work/readonly.run" "$work/readonly.run.want"
+cp "$work/nocap/main.flet" "$work/reading/main.flet"
+echo hello > "$work/reading/x.txt"
+verdict reading
+printf 'exit 0\n' > "$work/reading.want"
+check fs-read-grants "$work/reading.got" "$work/reading.want"
+(cd "$work/reading" && timeout 300 "$frog" run main.flet > "$work/reading.run" 2>&1)
+printf 'hello\n\n' > "$work/reading.run.want"
+check fs-read-runs "$work/reading.run" "$work/reading.run.want"
 
 # env needs its own line, at its include; std.http's escape and routes need no grant, so its include is not refused.
 project netenv '    capability fs "."

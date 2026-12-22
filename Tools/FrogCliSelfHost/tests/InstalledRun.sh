@@ -118,7 +118,7 @@ check "a second frog run reuses the runtime objects, compiles none (${second} s)
 
 out=$(fresh "$demo" frog test 2>&1)
 code=$?
-[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^Tests: 1 passed, 0 failed'
+[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^1 test passed'
 check "frog test runs demo_test.flet" $? "exit $code: $out"
 
 out=$(fresh "$demo" frog build 2>&1)

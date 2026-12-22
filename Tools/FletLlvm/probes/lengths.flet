@@ -1,0 +1,37 @@
+// A Length keeps its unit in a native program: as a constant, held as Any, tested, taken apart, shown, compared, computed.
+Any size = 1fr;
+print(size, size is Length, 30%, 12px);
+Length share = 30%;
+print(share, share.unit, str(share.unit) == "%", share.value);
+
+fun show(size: Any?): String {
+    if (size is Length) {
+        Length length = size;
+        return "length ${length} in ${length.unit}";
+    }
+    return "other ${size}";
+}
+print(show(1fr), show(20), show(null), show(2.5fr));
+print(1fr == 1fr, 1fr == 2fr, size == 1fr, 1fr < 2fr, 3px >= 4px);
+
+fun either(wide: Bool): Any {
+    if (wide) { return 1fr; }
+    return 20;
+}
+print(either(true), either(false), either(true) is Length, either(false) is Length);
+List<Any> sizes = [1fr, 20, 30%, "x"];
+for (one in sizes) { print(one, one is Length); }
+
+fun doubled(length: Length): Length { return length * 2; }
+print(doubled(30%), 1fr + 2fr, 10px - 4px, 9px / 2, -3em, 2 * 1.5rem);
+Any other = 2px;
+try { print(share + (other as Length)); } catch (error: Error) { print(error.code, error.message); }
+try { print(1.5rem - (other as Length)); } catch (error: Error) { print(error.code, error.message); }
+try { print(share < (other as Length)); } catch (error: Error) { print(error.code, error.message); }
+Any number = 3;
+try { Length cast = number as Length; print(cast); } catch (error: Error) { print(error.code, error.message); }
+try { Int cast = size as Int; print(cast); } catch (error: Error) { print(error.code, error.message); }
+Map<Any, String> named = {};
+named[1fr] = "a fraction";
+print(named.containsKey(1fr), named.containsKey(1px), named.length);
+print(typeOf(1fr), typeOf(share.unit));

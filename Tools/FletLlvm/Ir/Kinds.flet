@@ -293,11 +293,11 @@ export class Kinds {
         this.bindUpvalues();
     }
 
-    /// Follows the program from its top-level code and its entry function (-1: none).
-    fun follow(entry: Int) {
+    /// Follows the program from its top-level code and its entry functions.
+    fun follow(entries: List<Int>) {
         Int top = this.module.functions.length;
         this.enqueue(top);
-        if (entry >= 0) {
+        for (entry in entries) {
             this.reach(entry);
             this.open[entry] = true;
         }
@@ -675,14 +675,16 @@ export class Kinds {
                 return;
             }
             Int merged = this.join(old, fact);
-            Int now = this.find(cell);
-            if (merged == this.cellFact[now]) {
+            // Joining may have reached this very place (a list put in itself): again, from what it holds now. Written over,
+            // it would hold less than before, and the program would be followed for ever.
+            if (this.find(cell) != at || this.cellFact[at] != old) {
+                continue;
+            }
+            if (merged == old) {
                 return;
             }
-            if (now == at) {
-                this.cellFact[now] = merged;
-                this.changed(now);
-            }
+            this.cellFact[at] = merged;
+            this.changed(at);
         }
     }
 
@@ -3000,11 +3002,11 @@ export class Facts {
     var collectorThreshold: Int = 0;
 }
 
-/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
-/// top-level code only).
-export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
+/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then one
+/// of the functions `entries`.
+export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
     Kinds kinds = Kinds(module, ends);
-    kinds.follow(entry);
+    kinds.follow(entries);
     Facts facts = Facts();
     facts.kinds = kinds.kinds;
     facts.flags = kinds.flags;

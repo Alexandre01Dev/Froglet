@@ -235,6 +235,10 @@ export class FletFeatureManifest {
 export class FletHost {
     var buildTarget: FletBuildTarget;
     var platform: String = "";
+    /// Whether a module that does not exist on the platform is left out, so that its include is an error (FLET1725), rather
+    /// than known and absent, so that only a use of it is (FLET4123). C# does not register such a module in the host of a
+    /// web build; this host has one surface for every target. Set only by the self-hosted `frog`.
+    var leavesOutAbsentModules: Bool = false;
     /// NativeLibraries is not null: the host allows native libraries.
     var allowsNativeLibraries: Bool = false;
     var functionsByName: Map<String, NativeFunctionDescriptor> = {};

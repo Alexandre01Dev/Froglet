@@ -1,0 +1,653 @@
+// `frog install`, and the install `frog run`, `build`, `check` and `test` make first when a project needs it: port of
+// Froglet.Packages/FrogInstaller.cs, FrogSourceRouter.cs (PreparePaths) and the paths' side of FrogResolver.cs, for a
+// project whose dependencies are all folders (`mylib { path = "../mylib" }`), its own and those of the folders it
+// reaches. It writes the frog.lock the C# frog writes, byte for byte, and grants a package a capability only when
+// frog.lock granted it already or --allow-capability names it.
+//
+// A dependency from a registry or a Git repository, or a tool, is refused before anything is written: this frog
+// downloads nothing. Such a project is installed by a frog that does; this one then compiles it from its frog.lock and
+// its .frog/packages (ProjectSystem/FletInstalledPackages.flet).
+//
+// Two things differ from the C# frog, which is stuck in both cases until its lock is deleted or the folder is edited:
+// - a folder whose manifest changed (its version, its dependencies) is resolved again, where C# keeps the lock's entry
+//   and the compiler then refuses the folder (FLET1733);
+// - a folder package with an optional capability (`capabilities "env?"`) installs, the capability being asked about like
+//   any other; C# compares two readings of the folder's manifest, one without the `?`, and refuses the package.
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectForbids, FletForbid, FletForbidKind};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletVersions.{FletSemanticVersion};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
+import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import Host.FileSystem.{combine, getFullPath, getFileName, fileExists, isDirectory, separator};
+import Host.Ordinal.{orderByOrdinal};
+import Cli.CliArgs.{CliArguments};
+include std.cli as cli;
+include std.process as process;
+
+/// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
+export class InstallOutcome {
+    var title: String = "Failed";
+    var error: String? = null;
+    var hint: String? = null;
+    var lock: FletDependencyLock;
+    /// `+ name version`, `- name version`, `~ name from → to`, one per package that changed.
+    var changes: List<String> = [];
+    /// `name version may use fs (…)`, one per package that holds a capability it did not hold.
+    var granted: List<String> = [];
+    var notices: List<String> = [];
+    var warnings: List<String> = [];
+
+    init() {
+        this.lock = FletDependencyLock();
+    }
+
+    fun refuse(error: String, hint: String? = null, title: String = "Failed"): InstallOutcome {
+        this.title = title;
+        this.error = error;
+        this.hint = hint;
+        return this;
+    }
+}
+
+/// A package read in place from its folder.
+class FolderPackage {
+    var name: String;
+    /// The folder relative to the project, '/' separators: what the lock records.
+    var folder: String;
+    var requiredBy: String;
+    var metadata: FletPackageMetadata;
+
+    init(name: String, folder: String, requiredBy: String, metadata: FletPackageMetadata) {
+        this.name = name;
+        this.folder = folder;
+        this.requiredBy = requiredBy;
+        this.metadata = metadata;
+    }
+
+    fun version(): String {
+        return this.metadata.version ?? FletPathDependencies.implicitVersion;
+    }
+}
+
+fun plural(count: Int, one: String, many: String): String {
+    return if (count == 1) "1 ${one}" else "${count} ${many}";
+}
+
+/// The capabilities --allow-capability allows (repeatable, or comma-separated); `error` set for an unknown one.
+class AllowedCapabilities {
+    var names: List<String> = [];
+    var error: String? = null;
+
+    init(args: CliArguments) {
+        for (value in args.getValues("allow-capability")) {
+            for (name in commaSeparated(value)) {
+                if (!FletCapabilities.isKnown(name)) {
+                    this.error = "unknown capability '${name}' for --allow-capability; expected one of ${FletCapabilities.all().join(", ")}.";
+                    return;
+                }
+                this.names.add(name);
+            }
+        }
+    }
+}
+
+fun commaSeparated(text: String): List<String> {
+    List<String> parts = [];
+    var rest = text + ",";
+    var at = rest.indexOf(",");
+    while (at >= 0) {
+        String part = rest.substring(0, at).trim();
+        if (part.length > 0) {
+            parts.add(part);
+        }
+        rest = rest.substring(at + 1);
+        at = rest.indexOf(",");
+    }
+    return parts;
+}
+
+/// Where a dependency comes from when it is not a folder, for the refusal; null for a folder.
+fun remoteOrigin(dependency: FletProjectDependency): String? {
+    if (dependency.path != null) {
+        return null;
+    }
+    if (dependency.git != null) {
+        return "the repository ${dependency.git}";
+    }
+    return if (dependency.registry != null) "the registry '${dependency.registry}'" else "a registry";
+}
+
+class Installer {
+    var projectDirectory: String;
+    var manifest: FletProjectManifest;
+    var allowed: List<String>;
+    var frozen: Bool;
+    /// The folder packages by name, and the names in the order they were met.
+    var packages: Map<String, FolderPackage> = {};
+    var order: List<String> = [];
+    /// Whether the refusal is that a dependency or a tool comes from elsewhere than a folder.
+    var remote: Bool = false;
+    var outcome: InstallOutcome;
+
+    init(manifest: FletProjectManifest, projectDirectory: String, allowed: List<String>, frozen: Bool) {
+        this.manifest = manifest;
+        this.projectDirectory = projectDirectory;
+        this.allowed = allowed;
+        this.frozen = frozen;
+        this.outcome = InstallOutcome();
+    }
+
+    fun refused(): Bool {
+        return this.outcome.error != null;
+    }
+
+    /// Whether the lock on disk is already the one an install would write.
+    fun isCurrent(): Bool {
+        this.readFolders();
+        FletDependencyLock? current = this.currentLock();
+        if (this.refused() || current == null) {
+            return false;
+        }
+        FletDependencyLock target = this.resolve(current);
+        this.grant(current, target);
+        return !this.refused() && target.toText() == current.toText();
+    }
+
+    fun run(): InstallOutcome {
+        FletPackageMetadata own = this.manifest.package;
+        // Everything this frog cannot do is found before anything is written.
+        this.readFolders();
+        FletDependencyLock? current = this.currentLock();
+        if (this.refused()) {
+            return this.outcome;
+        }
+        if (this.frozen && current == null) {
+            return this.outcome.refuse("There is no ${FletDependencyLock.fileName}, and --frozen requires one.",
+                "Run 'frog install' without --frozen, then commit the new lock.");
+        }
+        FletDependencyLock target = this.resolve(current);
+        this.grant(current, target);
+        if (this.refused()) {
+            return this.outcome;
+        }
+        String text = target.toText();
+        // Compared with the lock as it would be written, as in C#: a lock written by hand in another layout is current.
+        Bool changes = current == null || text != current.toText();
+        if (this.frozen && changes) {
+            return this.outcome.refuse("${FletDependencyLock.fileName} is out of date with ${FletProjectManifest.defaultFileName} or with what the packages declare, " +
+                "and --frozen forbids changing it.", "Run 'frog install' without --frozen to review the change, then commit the new lock.");
+        }
+        this.outcome.lock = target;
+        this.outcome.changes = Installer.differences(current, target);
+        if (own.ownLibraries.length > 0) {
+            this.outcome.warnings.add("this project ships or builds native code (${own.ownLibraries.join(", ")}), which this frog does not put in place.");
+        }
+        this.write(text, changes);
+        return this.outcome;
+    }
+
+    /// The lock on disk, or null without one; an unreadable one is a refusal.
+    fun currentLock(): FletDependencyLock? {
+        String path = FletDependencyLock.lockPath(this.projectDirectory);
+        if (this.refused() || !fileExists(path)) {
+            return null;
+        }
+        FileText? file = readAllText(path);
+        FletDependencyLockResult read = if (file == null) FletDependencyLockResult() else FletDependencyLock.read(file.text);
+        if (read.lock == null) {
+            String why = if (file == null) "it cannot be read as text" else read.error;
+            this.outcome.refuse("${FletDependencyLock.fileName} is unreadable: ${why}.", if (why.contains("newer frog")) "Update frog: frog update --self"
+                else "Delete ${FletDependencyLock.fileName}, then run: frog install");
+        }
+        return read.lock;
+    }
+
+    /// Reads every folder package, transitively (PreparePaths). Each folder must hold a manifest whose package name is the
+    /// dependency's name: a folder is never taken for another package.
+    fun readFolders() {
+        List<FletProjectDependency> tools = this.manifest.package.tools;
+        if (tools.length > 0) {
+            this.remote = true;
+            this.outcome.refuse("The project declares the tool '${tools[0].name}', which comes from a registry: this frog installs folder dependencies only.",
+                "Nothing was changed. Install this project with a frog that downloads packages, then use this one.");
+            return;
+        }
+        List<FletProjectDependency> pending = [];
+        List<String> bases = [];
+        List<String> requirers = [];
+        for (dependency in this.manifest.package.dependencies) {
+            pending.add(dependency);
+            bases.add(this.projectDirectory);
+            requirers.add("your project");
+        }
+        var next = 0;
+        while (next < pending.length && !this.refused()) {
+            FletProjectDependency dependency = pending[next];
+            String base = bases[next];
+            String requiredBy = requirers[next];
+            next += 1;
+            String? remote = remoteOrigin(dependency);
+            if (remote != null) {
+                this.remote = true;
+                this.outcome.refuse("'${dependency.name}' (required by ${requiredBy}) comes from ${remote}: this frog installs folder dependencies only.",
+                    "Nothing was changed. Install this project with a frog that downloads packages, then use this one, or point '${dependency.name}' at a folder: " +
+                    "${dependency.name} { path = \"../folder\" }.");
+                return;
+            }
+            String folder = FletPathDependencies.relative(this.projectDirectory, base, dependency.path as String);
+            FolderPackage? known = this.packages.get(dependency.name);
+            if (known != null) {
+                if (known.folder != folder) {
+                    this.outcome.refuse("'${dependency.name}' is asked for from more than one source, and frog takes a name from one source only, so that " +
+                        "a package elsewhere with the same name never stands in for it:\n  • ${dependency.name} from the folder ${known.folder}   ← required by ${known.requiredBy}\n" +
+                        "  • ${dependency.name} from the folder ${folder}   ← required by ${requiredBy}",
+                        "Make every requirement on '${dependency.name}' name the same folder, in ${FletProjectManifest.defaultFileName} and in the packages that require it.");
+                }
+                continue;
+            }
+            FolderPackage? package = this.readFolder(dependency.name, folder, requiredBy);
+            if (package == null) {
+                return;
+            }
+            this.packages[dependency.name] = package;
+            this.order.add(dependency.name);
+            for (inner in package.metadata.dependencies) {
+                pending.add(inner);
+                bases.add(getFullPath(combine(this.projectDirectory, folder)));
+                requirers.add("${dependency.name} (${folder})");
+            }
+        }
+    }
+
+    fun readFolder(name: String, folder: String, requiredBy: String): FolderPackage? {
+        String directory = getFullPath(combine(this.projectDirectory, folder));
+        if (folder == ".") {
+            this.outcome.refuse("'${name}' (required by ${requiredBy}) is the folder ${folder}, which is the project itself.");
+            return null;
+        }
+        String? path = FletProjectManifest.findIn(directory);
+        if (path == null) {
+            this.outcome.refuse("'${name}' (required by ${requiredBy}) is read from the folder ${folder}, which has no ${FletProjectManifest.defaultFileName}.",
+                "Check the path: it is relative to the manifest that names it.");
+            return null;
+        }
+        FletProjectManifestResult result = FletProjectManifestLoader.read(path, true);
+        FletProjectManifest? manifest = result.manifest;
+        if (manifest == null) {
+            List<String> messages = [];
+            for (diagnostic in result.diagnostics) {
+                messages.add(diagnostic.message);
+            }
+            this.outcome.refuse("The manifest of '${name}' in ${folder} is invalid: ${messages.join("; ")}");
+            return null;
+        }
+        FletPackageMetadata metadata = manifest.package;
+        if (metadata.name != name) {
+            this.outcome.refuse("${requiredBy} asks for '${name}' from the folder ${folder}, which holds the package '${metadata.name ?? "(no name)"}'.",
+                "Point '${name}' at the folder of the package named '${name}'.");
+            return null;
+        }
+        FletSemanticVersion? version = FletSemanticVersion.tryParse(metadata.version ?? "");
+        if (version != null && version.prerelease != null) {
+            // `*`, what a folder dependency asks for, takes no pre-release.
+            this.outcome.refuse("No version of '${name}' satisfies this requirement:\n  • ${name} path:${folder}   ← required by ${requiredBy}\n" +
+                "The folder holds ${metadata.version}, a pre-release, which only a requirement that names one takes.",
+                "Give it a full version in ${folder}/${getFileName(path)}, or none: a folder package need not have one.", "Cannot resolve the dependencies");
+            return null;
+        }
+        if (metadata.isPack) {
+            this.outcome.refuse("'${name}' (required by ${requiredBy}) is a pack, in the folder ${folder}: a pack is installed from a registry, not from a folder.",
+                "Depend on the packages it brings, each by its own folder.");
+            return null;
+        }
+        if (metadata.ownLibraries.length > 0) {
+            this.outcome.refuse("${name} is a path dependency (${folder}) with native code, which frog does not build in place.",
+                "Publish it to a folder registry (frog publish --registry <folder>) and depend on that version.");
+            return null;
+        }
+        return FolderPackage(name, folder, requiredBy, metadata);
+    }
+
+    /// The lock of the folders read, granting nothing yet. The accepted AI skills of a package the lock already holds are
+    /// kept: their export compares the bytes again.
+    fun resolve(current: FletDependencyLock?): FletDependencyLock {
+        FletDependencyLock target = FletDependencyLock();
+        for (dependency in this.manifest.package.dependencies) {
+            target.requires[dependency.name] = dependency.requirement();
+        }
+        List<FletLockedLibrary> locked = [];
+        for (name in this.order) {
+            FolderPackage package = this.packages[name];
+            FletLockedLibrary entry = FletLockedLibrary(name, package.version());
+            entry.path = package.folder;
+            entry.froglet = package.metadata.frogletVersion;
+            for (dependency in package.metadata.dependencies) {
+                entry.dependencies[dependency.name] = this.packages[dependency.name].version();
+            }
+            FletLockedLibrary? before = if (current == null) null else current.find(name);
+            if (before != null && before.path == entry.path) {
+                entry.written = before.written;
+            }
+            locked.add(entry);
+        }
+        target.packages = orderByOrdinal(locked, fun(entry: FletLockedLibrary): String => entry.name);
+        return target;
+    }
+
+    /// Grants each package exactly what its manifest declares, after checking that whatever frog.lock did not grant is
+    /// allowed (GrantCapabilities). A grant shrinks with a package that declares less.
+    fun grant(current: FletDependencyLock?, target: FletDependencyLock) {
+        List<String> asks = [];
+        List<String> asked = [];
+        FletProjectForbids forbids = this.manifest.forbids;
+        for (entry in target.packages) {
+            FletPackageMetadata metadata = this.packages[entry.name].metadata;
+            FletForbid? forbid = forbids.refuses(entry.name, metadata.requiredCapabilities());
+            if (forbid != null) {
+                String what = if (forbid.kind == FletForbidKind.Package) "Package '${entry.name}' is forbidden by this project (${forbid.origin()})."
+                    else "Package '${entry.name}' needs the '${forbid.name}' capability (${FletCapabilities.describe(forbid.name)}), which this project forbids (${forbid.origin()}).";
+                this.outcome.refuse("${what}\n  How it comes in: ${this.chainTo(entry.name)}", "Only editing line ${forbid.line} of ${forbid.fileName} lifts the ban; no option does.");
+                return;
+            }
+            List<String> declared = [];
+            for (capability in metadata.capabilities) {
+                FletForbid? left = forbids.capability(capability);
+                if (left == null) {
+                    declared.add(capability);
+                } else {
+                    this.outcome.notices.add("${entry.name} ${entry.version} works without its optional '${capability}', which this project " +
+                        "forbids (${left.origin()}): the code of it that needs '${capability}' will not compile.");
+                }
+            }
+            entry.capabilities = declared;
+            FletLockedLibrary? before = if (current == null) null else current.find(entry.name);
+            List<String> held = [];
+            if (before != null) {
+                held = before.capabilities;
+            }
+            List<String> added = FletCapabilities.missing(declared, held);
+            if (added.length == 0) {
+                continue;
+            }
+            List<String> described = [];
+            for (capability in added) {
+                described.add("${capability} (${FletCapabilities.describe(capability)})");
+            }
+            this.outcome.granted.add("${entry.name} ${entry.version} may use ${described.join(", ")}");
+            if (FletCapabilities.missing(added, this.allowed).length == 0) {
+                continue;
+            }
+            String how = if (before == null) "${entry.name} ${entry.version} (not granted anything in frog.lock yet) wants "
+                else if (before.version == entry.version) "${entry.name} ${entry.version} wants " else "${entry.name} ${before.version} → ${entry.version} now wants ";
+            asks.add("  • ${how}${described.join(", ")}");
+            for (capability in added) {
+                asked.add(capability);
+            }
+        }
+        if (asks.length == 0) {
+            return;
+        }
+        List<String> options = [];
+        for (capability in FletCapabilities.normalize(asked)) {
+            options.add("--allow-capability ${capability}");
+        }
+        Bool one = asks.length == 1;
+        this.outcome.refuse((if (one) "A package would reach more than frog.lock grants it:\n" else "Packages would reach more than frog.lock grants them:\n") +
+            asks.join("\n") + "\nfrog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n" +
+            "starts. Only 'frog add' grants without asking, and it prints what it grants.",
+            "If you trust ${if (one) "it" else "them"}, run the same command again with ${options.join(" ")}.", "New capabilities need your approval");
+    }
+
+    /// How a package comes in: `your project → a 1.0.0 → b 1.0.0`, by the first requirement that met it.
+    fun chainTo(name: String): String {
+        List<String> chain = [];
+        var step = name;
+        while (this.packages.containsKey(step) && chain.length < 64) {
+            FolderPackage package = this.packages[step];
+            chain.add("${package.name} ${package.version()}");
+            Int end = package.requiredBy.indexOf(" (");
+            step = if (end < 0) "" else package.requiredBy.substring(0, end);
+        }
+        var text = "your project";
+        var at = chain.length - 1;
+        while (at >= 0) {
+            text = "${text} → ${chain[at]}";
+            at -= 1;
+        }
+        return text;
+    }
+
+    static fun differences(before: FletDependencyLock?, after: FletDependencyLock): List<String> {
+        Map<String, String> old = {};
+        List<String> names = [];
+        if (before != null) {
+            for (package in before.packages) {
+                old[package.name] = package.version;
+                names.add(package.name);
+            }
+        }
+        for (package in after.packages) {
+            if (!names.contains(package.name)) {
+                names.add(package.name);
+            }
+        }
+        List<String> lines = [];
+        for (name in orderByOrdinal(names, fun(name: String): String => name)) {
+            String? from = old.get(name);
+            FletLockedLibrary? now = after.find(name);
+            if (now == null) {
+                lines.add("- ${name} ${from}");
+            } else if (from == null) {
+                lines.add("+ ${name} ${now.version}");
+            } else if (from != now.version) {
+                lines.add("~ ${name} ${from} → ${now.version}");
+            }
+        }
+        return lines;
+    }
+
+    /// The state folder, then the lock last, through a file renamed into place: an install that stops midway leaves the
+    /// old lock. What an earlier frog unpacked in .frog/packages stays: a lock of folders reads nothing from there.
+    fun write(text: String, changes: Bool) {
+        String state = combine(this.projectDirectory, ".frog");
+        createFolder(combine(state, "packages"));
+        String statePath = combine(state, "state.json");
+        if (!fileExists(statePath)) {
+            writeAllText(statePath, "{}");
+        }
+        if (!changes) {
+            return;
+        }
+        String path = FletDependencyLock.lockPath(this.projectDirectory);
+        if (separator() == "/" && writeAllText(path + ".tmp", text)) {
+            try {
+                if (process.run("mv", ["-f", path + ".tmp", path]) == 0) {
+                    return;
+                }
+            } catch (error: Error) {
+                // Written in place below.
+            }
+        }
+        if (!writeAllText(path, text)) {
+            this.outcome.refuse("Cannot write ${path}.");
+        }
+    }
+}
+
+/// The manifest of the project in `directory` as the installer reads it; `error` says why it cannot.
+class InstallProject {
+    var directory: String;
+    var manifest: FletProjectManifest? = null;
+    var error: String = "";
+
+    init(directory: String) {
+        this.directory = getFullPath(directory);
+        String? path = FletProjectManifest.findIn(this.directory);
+        if (path == null) {
+            this.error = "No Froglet project here: no ${FletProjectManifest.defaultFileName} in '${this.directory}'.";
+            return;
+        }
+        FletProjectManifestResult result = FletProjectManifestLoader.read(path, true);
+        this.manifest = result.manifest;
+        if (result.manifest == null) {
+            List<String> lines = ["The ${getFileName(path)} manifest is invalid:"];
+            for (diagnostic in result.diagnostics) {
+                lines.add("  ${getFileName(diagnostic.filePath)}:${diagnostic.position.line} ${diagnostic.message}");
+            }
+            this.error = lines.join("\n");
+        }
+    }
+}
+
+/// Prints a refusal as the C# frog does without a terminal: the title, the reason indented, what to do.
+fun printRefusal(title: String, error: String, hint: String?) {
+    cli.eprint("error: ${title}\n  ${error.replace("\n", "\n  ")}");
+    if (hint != null) {
+        cli.eprint("  → ${hint}");
+    }
+}
+
+/// `frog install [--allow-capability <c>]… [--frozen] [--allow-new]` in the project whose root is `root`.
+export fun runInstall(args: CliArguments, root: String): Int {
+    AllowedCapabilities allowed = AllowedCapabilities(args);
+    if (allowed.error != null) {
+        cli.eprint("frog: ${allowed.error}");
+        return 2;
+    }
+    InstallProject project = InstallProject(root);
+    FletProjectManifest? manifest = project.manifest;
+    if (manifest == null) {
+        printRefusal("Failed", project.error, null);
+        return 1;
+    }
+    InstallOutcome outcome = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen")).run();
+    if (outcome.error != null) {
+        printRefusal(outcome.title, outcome.error as String, outcome.hint);
+        return 1;
+    }
+    Int total = outcome.lock.packages.length;
+    print(if (outcome.changes.length == 0) "Already up to date" else "Installed");
+    for (change in outcome.changes) {
+        print("  ${change}");
+    }
+    String count = plural(total, "package", "packages");
+    print("  " + (if (outcome.changes.length > 0) count else if (total == 0) "No dependencies" else "${count}, all up to date"));
+    for (grant in outcome.granted) {
+        print("  granted: ${grant}");
+    }
+    for (notice in outcome.notices) {
+        print("  warning: ${notice}");
+    }
+    for (warning in outcome.warnings) {
+        print("  warning: ${warning}");
+    }
+    return 0;
+}
+
+/// Installs the project of `root` before its files are compiled, when it needs it and only folders are involved: no lock
+/// or one that no longer says what the manifests do. The same rules as `frog install`: a capability nobody granted is
+/// refused. True when the compile may go on; what this frog cannot install is left for the compiler to say (FLET1730 to
+/// FLET1733).
+export fun installIfNeeded(args: CliArguments, root: String): Bool {
+    FletProjectManifest? manifest = InstallProject(root).manifest;
+    // A manifest that is not right is the compiler's to report, at its place.
+    if (manifest == null || (manifest.package.dependencies.length == 0 && !fileExists(FletDependencyLock.lockPath(root)))) {
+        return true;
+    }
+    AllowedCapabilities allowed = AllowedCapabilities(args);
+    if (allowed.error != null) {
+        cli.eprint("frog: ${allowed.error}");
+        return false;
+    }
+    Installer probe = Installer(manifest, getFullPath(root), allowed.names, false);
+    if (probe.isCurrent() || probe.remote) {
+        return true;
+    }
+    InstallOutcome outcome = Installer(manifest, getFullPath(root), allowed.names, false).run();
+    if (outcome.error != null) {
+        printRefusal(outcome.title, outcome.error as String, outcome.hint);
+        return false;
+    }
+    cli.eprint("  ${plural(outcome.lock.packages.length, "dependency", "dependencies")} installed");
+    for (grant in outcome.granted) {
+        cli.eprint("  granted: ${grant}");
+    }
+    for (notice in outcome.notices) {
+        cli.eprint("  warning: ${notice}");
+    }
+    return true;
+}
+
+/// Whether what `locked` pins is where the compiler reads it from.
+fun isInPlace(root: String, locked: FletLockedLibrary): Bool {
+    return FletProjectManifest.findIn(FletDependencyLock.packageRoot(root, locked)) != null;
+}
+
+/// `frog list`: the dependency tree frog.lock pins, with the capabilities granted to each package in brackets.
+export fun runList(root: String): Int {
+    InstallProject project = InstallProject(root);
+    FletProjectManifest? manifest = project.manifest;
+    if (manifest == null) {
+        printRefusal("Failed", project.error, null);
+        return 1;
+    }
+    FletPackageMetadata own = manifest.package;
+    print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
+    if (own.dependencies.length == 0) {
+        print("  (no dependencies)");
+        return 0;
+    }
+    FileText? file = readAllText(FletDependencyLock.lockPath(project.directory));
+    FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
+    if (lock == null || !lock.matchesManifest(own)) {
+        for (dependency in own.dependencies) {
+            print("  ${dependency.name} ${dependency.requirement()}");
+        }
+        print("  warning: ${FletDependencyLock.fileName} is missing or out of date: run frog install.");
+        return 0;
+    }
+    List<String> names = [];
+    for (dependency in own.dependencies) {
+        names.add(lock.canonical(dependency.name));
+    }
+    printTree(lock, project.directory, names, "", Set<String>());
+    Int indirect = lock.packages.length - names.length;
+    print(plural(names.length, "direct dependency", "direct dependencies") + (if (indirect > 0) ", ${indirect} indirect" else ""));
+    return 0;
+}
+
+fun printTree(lock: FletDependencyLock, root: String, names: List<String>, prefix: String, shown: Set<String>) {
+    List<String> ordered = orderByOrdinal(names, fun(name: String): String => name);
+    for (i in 0..ordered.length) {
+        FletLockedLibrary? found = lock.find(ordered[i]);
+        if (found == null) {
+            continue;
+        }
+        FletLockedLibrary package = found;
+        Bool last = i == ordered.length - 1;
+        var label = "${package.name} ${package.version}";
+        if (package.isPack) {
+            label = label + " (pack)";
+        }
+        if (package.capabilities.length > 0) {
+            label = label + " [${package.capabilities.join(" ")}]";
+        }
+        if (!isInPlace(root, package)) {
+            label = label + " (not installed)";
+        }
+        Bool repeated = shown.contains(package.name);
+        print(prefix + (if (last) "└── " else "├── ") + label + (if (repeated) " (listed above)" else ""));
+        if (repeated) {
+            continue;
+        }
+        shown.add(package.name);
+        List<String> children = [];
+        for (dependency in package.dependencies) {
+            children.add(dependency);
+        }
+        printTree(lock, root, children, prefix + (if (last) "    " else "│   "), shown);
+    }
+}

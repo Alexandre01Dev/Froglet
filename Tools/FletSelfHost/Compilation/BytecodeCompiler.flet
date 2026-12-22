@@ -15419,8 +15419,6 @@ export class BytecodeCompiler {
         // A package names the libraries its own externs bind, in its own manifest; the project consents by granting
         // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
         // authorized by the project's manifest.
-        // TODO(ProjectSystem owner): FletInstalledPackage.manifest, FletProjectSettings.manifest, and
-        // FletProjectManifest's nativeLibraries (List<String>) and filePath.
         FletInstalledPackage? package = this.currentModule.source.package;
         FletProjectManifest? governing = null;
         if (package != null) {

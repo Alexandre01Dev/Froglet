@@ -1,0 +1,394 @@
+// `frog test [file_test.flet | folder]… [--filter text] [--max-seconds n]`: port of Froglet.Packages/FrogTestRunner.cs,
+// Froglet/ProjectSystem/FletTestConventions.cs and Tools/FrogCli/Cli.Test.cs, for native programs.
+//
+// A test file is named `*_test.flet`; in it, every top-level function named `test`, `testSomething` or `test_something`
+// that takes no parameter is a test. A file that declares none is itself one test: its top-level code. A test fails when
+// it raises an error, and it is reported by name, with the error and what it printed.
+//
+// Each file is compiled and built once, into a program that holds all its tests (FullEmitter's entries, `#1,2,3`), and
+// that program is started once per test, told which one to run (FROGLET_ENTRY): every test runs after the file's
+// top-level code, in a process of its own, so that no test sees another's state and a crash or an endless loop hides no
+// other test. A test has passed when its program says that it ran it to its end (fletllvm_failure_mark), not when that
+// program ends with 0. Where C# bounds a test by a number of instructions, a native test is bounded by a time (on
+// Windows, none). It runs in its project's folder, against which the C# machine resolves the paths of std.fs.
+//
+// A run in which no test ran is a failure (exit code 1): the C# frog ends with 0 when it finds no test file.
+import Host.Files.{listDir};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isDirectory, lastIndexOf};
+import Host.Numbers.{tryParseInt};
+import Hosting.FletHost.{FletHost};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Bytecode.Instruction.{Instruction};
+import Cli.CliArgs.{CliArguments};
+import Cli.Contracts.{runCaptured, CapturedRun};
+import Cli.Install.{installIfNeeded};
+import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
+import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
+import Diagnostics.FixTable.{splitOn};
+import ProjectSystem.FletDependencyLock.{FletPathDependencies};
+include std.cli as cli;
+include std.process as process;
+
+/// How long one test may last, in seconds, unless --max-seconds says otherwise: enough for real work, short enough that a
+/// loop that never ends fails instead of hanging the run.
+fun defaultMaxSeconds(): Int { return 120; }
+
+/// FletTestConventions.IsTestFile: `<name>_test.flet`.
+export fun isTestFile(path: String): Bool {
+    String name = getFileName(path).toLower();
+    return name.endsWith("_test.flet") && name.length > "_test.flet".length;
+}
+
+/// FletTestConventions.IsTestFunctionName: `test`, `testGreet`, `test_greet` and `test2` are test names; `testament` is
+/// not.
+export fun isTestFunctionName(name: String): Bool {
+    if (!name.startsWith("test")) {
+        return false;
+    }
+    return name.length == 4 || "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(name.substring(4, 1));
+}
+
+/// The symbolic links under `folder`, in the folders searched for tests: one to a folder is not followed, for it may lead
+/// back above itself. `folder` may be a link itself (-H). Empty on Windows, whose frog has no way to ask.
+fun linksUnder(folder: String): Set<String> {
+    Set<String> links = Set<String>();
+    if (isWindowsHost()) {
+        return links;
+    }
+    try {
+        // find ends with 1 for one folder it may not read, and has printed the others' links.
+        List<String> arguments = ["-c", "find -H \"\$@\" 2> /dev/null; true", "sh", folder, "-mindepth", "1"];
+        for (word in ["(", "-name", ".*", "-o", "-name", "bin", "-o", "-name", "obj", "-o", "-name", "node_modules", ")", "-prune"]) {
+            arguments.add(word);
+        }
+        for (word in ["-o", "-type", "l", "-print0"]) {
+            arguments.add(word);
+        }
+        List<UInt8> end = [0];
+        for (path in splitOn(process.output("sh", arguments), fromUtf8(end))) {
+            if (path.length > 0) {
+                links.add(getFullPath(path));
+            }
+        }
+    } catch (error: Error) {
+        // Without sh, every folder is searched.
+    }
+    return links;
+}
+
+/// Removes the folders of `workDir` that a frog which has ended left there (`run-<process id>`, stopped before it had
+/// removed its own).
+fun removeEndedRuns(workDir: String) {
+    if (!isWindowsHost()) {
+        process.run("sh", ["-c", "for run in \"\$1\"/run-*; do id=\${run##*/run-}; case \$id in *[!0-9]*) continue ;; esac; " +
+            "kill -0 \"\$id\" 2> /dev/null || rm -rf \"\$run\"; done", "sh", workDir]);
+    }
+}
+
+/// Every test file under `folder`, sorted by path (FrogTestRunner.Discover). Hidden folders (.frog, .git), build output
+/// and installed modules are not searched.
+fun testFilesUnder(folder: String): List<String> {
+    List<String> found = [];
+    collectTestFiles(folder, linksUnder(folder), found);
+    found.sort();
+    return found;
+}
+
+fun collectTestFiles(folder: String, links: Set<String>, out: List<String>) {
+    List<String> none = [];
+    for (entry in listDir(folder) ?? none) {
+        String full = combine(folder, entry);
+        if (isDirectory(full)) {
+            if (!entry.startsWith(".") && !["bin", "obj", "node_modules"].contains(entry.toLower()) && !links.contains(full)) {
+                collectTestFiles(full, links, out);
+            }
+        } else if (isTestFile(entry)) {
+            out.add(full);
+        }
+    }
+}
+
+/// A test: its function's name and index in the module.
+class TestFunction {
+    var name: String;
+    var index: Int;
+    var entryPoint: Int;
+
+    init(name: String, index: Int, entryPoint: Int) {
+        this.name = name;
+        this.index = index;
+        this.entryPoint = entryPoint;
+    }
+}
+
+/// FletTestConventions.TestFunctions: the tests the entry file itself declares, in declaration order (a function linked in
+/// from another module is not one). A test's name on a function with parameters goes to `skipped`.
+fun testFunctions(module: BytecodeModule, skipped: List<String>): List<TestFunction> {
+    List<TestFunction> tests = [];
+    Set<String> seen = Set<String>();
+    for (index in 0..module.functions.length) {
+        FletFunction function = module.functions[index];
+        Int entry = function.entryPoint;
+        if (!isTestFunctionName(function.name) || entry < 0 || entry >= module.instructions.length) {
+            continue;
+        }
+        Instruction first = module.instructions[entry];
+        if (first.sourceIndex != 0 || seen.contains(function.name)) {
+            continue;
+        }
+        seen.add(function.name);
+        if (function.parameters.length > 0) {
+            skipped.add(function.name);
+            continue;
+        }
+        var at = tests.length;
+        while (at > 0 && tests[at - 1].entryPoint > entry) {
+            at -= 1;
+        }
+        List<TestFunction> ordered = tests[:at];
+        ordered.add(TestFunction(function.name, index, entry));
+        for (i in at..tests.length) {
+            ordered.add(tests[i]);
+        }
+        tests = ordered;
+    }
+    return tests;
+}
+
+/// `12 ms`, `2.4 s`.
+fun shownTime(elapsed: Duration): String {
+    Any raw = elapsed;
+    Float seconds = raw;
+    Int millis = max(1, Int(seconds * 1000.0 + 0.5));
+    if (millis < 1000) {
+        return "${millis} ms";
+    }
+    Int tenths = (millis + 50) / 100;
+    return "${tenths / 10}.${tenths % 10} s";
+}
+
+fun counted(count: Int, one: String, many: String): String {
+    return if (count == 1) "1 ${one}" else "${count} ${many}";
+}
+
+/// The lines of a program's output, without its last empty ones.
+fun shownLines(text: String): List<String> {
+    List<String> lines = splitOn(text.replace("\r\n", "\n"), "\n");
+    while (lines.length > 0 && lines[lines.length - 1].trim().length == 0) {
+        lines.removeAt(lines.length - 1);
+    }
+    return lines;
+}
+
+/// Removes the folder of this frog's own program and outputs. On Windows it stays for the next run, which writes over it.
+fun removeOwn(folder: String) {
+    if (!isWindowsHost()) {
+        process.run("rm", ["-rf", folder]);
+    }
+}
+
+class TestRun {
+    var maxSeconds: Int;
+    var filter: String?;
+    var passed: Int = 0;
+    var failed: Int = 0;
+    var brokenFiles: Int = 0;
+    var filesRun: Int = 0;
+
+    init(maxSeconds: Int, filter: String?) {
+        this.maxSeconds = maxSeconds;
+        this.filter = filter;
+    }
+
+    fun fail(shown: String, why: String) {
+        this.failed += 1;
+        print("FAIL  ${shown}");
+        cli.eprint("      error ${why}");
+    }
+
+    /// Runs `program`'s test number `entry` (-1: its top-level code alone) and reports it as `shown`.
+    fun runTest(program: String, entry: Int, shown: String, workDir: String, folder: String) {
+        Duration start = now();
+        List<String> none = [];
+        CapturedRun run = runCaptured(program, none, ["FROGLET_ENTRY=${entry} ${this.maxSeconds}"], workDir, folder);
+        Duration elapsed = now() - start;
+        // The runtime writes a mark last on standard error, and after it the failure when there is one, with an exit code of
+        // its own (fletllvm_failure_mark); what comes before is the test's own.
+        List<UInt8> separator = [30];
+        Int mark = lastIndexOf(run.errors, fromUtf8(separator));
+        if (run.error == null && run.status == 0 && mark >= 0) {
+            this.passed += 1;
+            print("ok    ${shown} (${shownTime(elapsed)})");
+            return;
+        }
+        List<String> printed = shownLines(run.output);
+        for (line in shownLines(if (mark < 0) run.errors else run.errors.substring(0, mark))) {
+            printed.add(line);
+        }
+        var why = "";
+        if (run.error != null) {
+            why = "the test program could not be started: ${run.error}";
+        } else if (mark >= 0 && run.errors.substring(mark + 1).trim().length > 0) {
+            why = shownLines(run.errors.substring(mark + 1)).join("\n      ");
+        } else {
+            why = if (run.status > 128) "the test crashed (signal ${run.status - 128})"
+                else "the program ended with exit code ${run.status} before the test did";
+        }
+        this.fail(shown, why);
+        if (printed.length > 0) {
+            cli.eprint("      printed:");
+            for (line in printed) {
+                cli.eprint("        ${line}");
+            }
+        }
+    }
+
+    /// The tests of `file` that the filter keeps: all of them when it is in the file's path, else those whose name has it.
+    fun kept(shownFile: String, tests: List<TestFunction>): List<TestFunction> {
+        String? filter = this.filter;
+        if (filter == null || shownFile.contains(filter)) {
+            return tests;
+        }
+        List<TestFunction> kept = [];
+        for (test in tests) {
+            if (test.name.contains(filter)) {
+                kept.add(test);
+            }
+        }
+        return kept;
+    }
+}
+
+/// `frog test`. `compile` gives a file's module, or null once its diagnostics are printed.
+export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): BytecodeModule?): Int {
+    String current = currentDirectory();
+    List<String> files = [];
+    if (args.positionals.length == 0) {
+        files = testFilesUnder(findProjectRoot(current) ?? current);
+    }
+    for (given in args.positionals) {
+        String path = getFullPath(given);
+        List<String> found = [];
+        if (isDirectory(path)) {
+            found = testFilesUnder(path);
+        } else if (fileExists(path) && path.toLower().endsWith(".flet")) {
+            found.add(path);
+        } else {
+            cli.eprint(if (fileExists(path)) "error: '${given}' is not a Froglet file (.flet)." else "error: test path not found: '${given}'.");
+            return 1;
+        }
+        for (file in found) {
+            if (!files.contains(file)) {
+                files.add(file);
+            }
+        }
+    }
+    Int? seconds = tryParseInt(args.getValue("max-seconds") ?? "${defaultMaxSeconds()}");
+    if (seconds == null || seconds < 0) {
+        cli.eprint("frog: --max-seconds needs a number of seconds (0: no limit).");
+        return 2;
+    }
+    if (files.length == 0) {
+        print("No tests found.");
+        cli.eprint("error: no test ran. A test file ends in _test.flet; in it, each function named test… is a test.");
+        return 1;
+    }
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+    Set<String> installed = Set<String>();
+    for (file in files) {
+        String? root = findProjectRoot(getDirectoryName(file) ?? ".");
+        if (root != null && !installed.contains(root)) {
+            installed.add(root);
+            warnOldManifest(root);
+            if (!installIfNeeded(args, root)) {
+                return 1;
+            }
+        }
+    }
+
+    if (args.getValue("max-instructions") != null) {
+        cli.eprint("note: --max-instructions bounds a virtual machine; a native test is bounded by --max-seconds.");
+    }
+    Duration start = now();
+    TestRun run = TestRun(seconds as Int, args.getValue("filter"));
+    // The program, and what its tests print, are in a folder of this frog alone: another one may be testing the same file,
+    // or another text of it.
+    String ownFolder = "run-" + ownProcessId();
+    for (file in files) {
+        String shownFile = FletPathDependencies.relative(current, current, file);
+        BytecodeModule? compiled = compile(file);
+        if (compiled == null) {
+            run.brokenFiles += 1;
+            run.failed += 1;
+            print("FAIL  ${shownFile} does not compile");
+            continue;
+        }
+        List<String> skipped = [];
+        List<TestFunction> declared = testFunctions(compiled, skipped);
+        List<TestFunction> tests = run.kept(shownFile, declared);
+        for (name in skipped) {
+            print("  warning: ${name} takes parameters: a test takes none, so it was not run.");
+        }
+        Bool topLevel = declared.length == 0 && (run.filter == null || shownFile.contains(run.filter as String));
+        if (tests.length == 0 && !topLevel) {
+            continue;
+        }
+        String name = getFileNameWithoutExtension(file);
+        String workDir = workFolder(tc, "test", name, file);
+        removeEndedRuns(workDir);
+        String own = combine(workDir, ownFolder);
+        String program = combine(own, name + (if (isWindowsHost()) ".exe" else ""));
+        // Every test of the file, whatever the filter keeps, so that the program stays the same.
+        List<String> entries = [];
+        for (test in declared) {
+            entries.add("${test.index}");
+        }
+        var built = false;
+        try {
+            built = buildNativeFromModule(tc, nativeModuleOf(compiled, host), null, program, "#" + entries.join(","), true, 128, workDir, args.hasFlag("verbose"));
+        } catch (error: Error) {
+            // What no native program can hold yet stops this file, not the others.
+            cli.eprint("error: ${error.message}");
+        }
+        if (!built) {
+            run.brokenFiles += 1;
+            run.failed += 1;
+            print("FAIL  ${shownFile} does not build");
+            removeOwn(own);
+            continue;
+        }
+        run.filesRun += 1;
+        String folder = findProjectRoot(getDirectoryName(file) ?? ".") ?? current;
+        if (topLevel) {
+            run.runTest(program, -1, "${shownFile} › (top-level code)", own, folder);
+        }
+        for (test in tests) {
+            for (entry in 0..declared.length) {
+                if (declared[entry].index == test.index) {
+                    run.runTest(program, entry, "${shownFile} › ${test.name}", own, folder);
+                }
+            }
+        }
+        removeOwn(own);
+    }
+
+    Int total = run.passed + run.failed;
+    if (total == 0) {
+        cli.eprint("error: no test ran: none of ${counted(files.length, "file", "files")} has a test that --filter '${run.filter ?? ""}' keeps.");
+        return 1;
+    }
+    if (run.failed > 0) {
+        cli.eprint("error: " + (if (run.brokenFiles == total) "${counted(run.brokenFiles, "test file does", "test files do")} not compile or build"
+            else "${run.failed} of ${counted(total, "test", "tests")} failed"));
+        return 1;
+    }
+    print("${counted(run.passed, "test", "tests")} passed");
+    print("  ${counted(run.filesRun, "file", "files")} · ${shownTime(now() - start)}");
+    return 0;
+}

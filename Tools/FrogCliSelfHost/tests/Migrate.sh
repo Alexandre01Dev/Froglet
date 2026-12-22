@@ -221,6 +221,15 @@ check "line format: migrated" exits lines 0
 check "line format: edition line added" grep -qx "edition test-next" "$c/lines/project.pad"
 check "line format: CRLF kept" grep -q $'^for (i in range(0, 3)) { n += i; }\r$' "$c/lines/main.flet"
 
+# The same in the manifest's old name, read until its end of support.
+mkdir -p "$c/oldname"
+printf 'name oldname\ninclude std\n' > "$c/oldname/froglet.fletproj"
+printf 'for (i in 0..3) { print(i); }\n' > "$c/oldname/main.flet"
+trun oldname "$c/oldname" migrate
+check "old name: migrated, with a warning" has oldname "warning FLET1523: froglet.fletproj is the old manifest"
+check "old name: edition line added to it" grep -qx "edition test-next" "$c/oldname/froglet.fletproj"
+check "old name: the file rewritten" grep -qx "for (i in range(0, 3)) { print(i); }" "$c/oldname/main.flet"
+
 # --to goes forward only; an unknown target is a usage error.
 trun back "$c/current" migrate --to 2026
 check "--to backwards: refused" has back "frog migrate moves a project forward only."

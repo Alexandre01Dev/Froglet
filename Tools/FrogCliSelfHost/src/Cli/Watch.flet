@@ -8,10 +8,10 @@
 // so the compiler checks only the bodies that can have changed, and their diagnostics replace those files' old ones.
 // The other files' diagnostics cannot have changed: they import none of the changed files. A body is kept when its
 // function has no return type and returns a value (its type is read from the body), and the compilation is the one
-// `frog check` runs (CompileDriver.compileSource). Checked whole: the first time, after a change to project.pad, a
-// style, page or interface file, a file added or removed, and after a check that stopped before the bodies (a parse
-// or import error). Not seen by an incremental check: what the whole-program analyses (moves, reference aliases,
-// workers) would find through a body read empty; the next whole check finds it.
+// `frog check` runs (CompileDriver.compileSource). Checked whole: the first time, after a change to project.pad,
+// frog.lock, a style, page or interface file or a file of a folder dependency, a file added or removed, and after a check
+// that stopped before the bodies (a parse or import error). Not seen by an incremental check: what the whole-program
+// analyses (moves, reference aliases, workers) would find through a body read empty; the next whole check finds it.
 //
 // Files are polled (every 100 ms, longer for a large project): read and compared, so an editor's save is seen
 // whatever the file system. Output on standard error, as `frog check`'s diagnostics: `--format agent` gives one line
@@ -35,6 +35,8 @@ import Hosting.FletHost.{FletHost};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Cli.CliArgs.{CliArguments};
 import Cli.Diagnostics.{agentDiagnostics};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary};
 import Cli.ProjectManifest.{findProjectRoot};
 include std.cli as cli;
 
@@ -92,7 +94,7 @@ fun isSource(path: String): Bool {
 
 fun isWatched(name: String): Bool {
     return isSource(name) || name.endsWith(".fleti") || name.endsWith(".moss") || name.endsWith(".css") ||
-        name.endsWith(".html") || name == "project.pad";
+        name.endsWith(".html") || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
 }
 
 /// The files under `dir` the watch reads: sources, interface files, styles, pages, manifests; no hidden folder or
@@ -229,6 +231,8 @@ export class WatchState {
     var showWarnings: Bool;
     /// Each watched file's text when last read (relative path to text).
     var texts: Map<String, String> = {};
+    /// The folders of the packages among them, written as these files are, each with a `/` at its end.
+    var packageFolders: List<String> = [];
     var facts: Map<String, SourceFacts> = {};
     /// The diagnostics of the last check, merged: every file's.
     var current: List<Diagnostic> = [];
@@ -249,10 +253,32 @@ export class WatchState {
         this.showWarnings = args.hasFlag("warnings");
     }
 
-    /// The watched files now, relative path to text (a file that cannot be read is left out).
+    /// The folders of the project's folder dependencies, theirs included, as frog.lock pins them.
+    fun dependencyFolders(): List<String> {
+        List<String> folders = [];
+        FileText? file = readAllText(FletDependencyLock.lockPath(this.root));
+        FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
+        if (lock != null) {
+            for (package in lock.packages) {
+                if (package.path != null) {
+                    folders.add(FletDependencyLock.packageRoot(this.root, package));
+                }
+            }
+        }
+        return folders;
+    }
+
+    /// The watched files now, relative path (the full one outside the project's folder) to text; a file that cannot be
+    /// read is left out.
     fun readAll(): Map<String, String> {
         List<String> paths = [];
         collectWatched(this.root, paths);
+        List<String> folders = [];
+        for (folder in this.dependencyFolders()) {
+            collectWatched(folder, paths);
+            folders.add(relativeTo(this.root, folder) + "/");
+        }
+        this.packageFolders = folders;
         Map<String, String> found = {};
         for (path in paths) {
             FileText? read = readAllText(path);
@@ -261,6 +287,15 @@ export class WatchState {
             }
         }
         return found;
+    }
+
+    fun isOfPackage(relative: String): Bool {
+        for (folder in this.packageFolders) {
+            if (relative.startsWith(folder)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     fun factsOf(relative: String, text: String): SourceFacts {
@@ -394,7 +429,8 @@ export class WatchState {
                 whole = true;
             } else if (before != latest[relative]) {
                 changed.add(relative);
-                if (!isSource(relative)) {
+                // Who imports a package's module is not told from its path (names): the whole program is checked.
+                if (!isSource(relative) || this.isOfPackage(relative)) {
                     whole = true;
                 }
             }

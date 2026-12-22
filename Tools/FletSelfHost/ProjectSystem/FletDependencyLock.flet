@@ -1,0 +1,1036 @@
+// Port of Froglet/ProjectSystem/FletDependencyLock.cs and FletPathDependencies.cs: frog.lock, read as untrusted data,
+// checked against the manifest, and written with the same bytes.
+//
+// - The JSON is read by a strict reader of its own (LockJsonReader): the native runtimes bind no std.json, and what
+//   System.Text.Json refuses (comments, trailing commas, text after the value) must be refused here too, for a lock says
+//   what each package may reach.
+// - A lock is written from what this frog resolves, folder packages only (Cli/Install.flet), or from what it read:
+//   every field is kept, an entry this frog never makes (a registry package's integrity, signer, natives) included.
+// - The nested locks of `tools` are kept as they are written (their text, re-indented by the writer), and checked for
+//   their shape only: nothing here runs a tool.
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import Host.Chars.{codeUnitsOf, stringFromUtf8};
+import Host.JsonEscapes.{jsonQuoted};
+import Host.Ordinal.{orderByOrdinal};
+import Host.FileSystem.{combine, getFullPath, fileExists};
+
+/// A JSON value of a lock: `kind` is object, array, string, number, true, false or null; an object keeps its keys in
+/// `keys` and its values, in the same order, in `items`.
+export class LockJson {
+    var kind: String;
+    var text: String = "";
+    var keys: List<String> = [];
+    var items: List<LockJson> = [];
+
+    init(kind: String) {
+        this.kind = kind;
+    }
+
+    fun get(key: String): LockJson? {
+        // The last of two equal keys, as JsonElement.TryGetProperty answers.
+        var index = this.keys.length - 1;
+        while (index >= 0) {
+            if (this.keys[index] == key) {
+                return this.items[index];
+            }
+            index -= 1;
+        }
+        return null;
+    }
+}
+
+/// Reads JSON as System.Text.Json reads it by default (RFC 8259, 64 levels deep). `error` says what is wrong, at a line.
+class LockJsonReader {
+    var codes: List<Int>;
+    var text: String;
+    var at: Int = 0;
+    var error: String? = null;
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    fun fail(what: String) {
+        if (this.error == null) {
+            var line = 1;
+            for (i in 0..min(this.at, this.codes.length)) {
+                if (this.codes[i] == 10) {
+                    line += 1;
+                }
+            }
+            this.error = "${what}, at line ${line}";
+        }
+    }
+
+    fun current(): Int {
+        return if (this.at < this.codes.length) this.codes[this.at] else -1;
+    }
+
+    fun skipBlanks() {
+        while (this.current() == 32 || this.current() == 9 || this.current() == 10 || this.current() == 13) {
+            this.at += 1;
+        }
+    }
+
+    fun document(): LockJson? {
+        LockJson value = this.value(1);
+        this.skipBlanks();
+        if (this.at < this.codes.length) {
+            this.fail("unexpected text after the JSON value");
+        }
+        return if (this.error == null) value else null;
+    }
+
+    fun value(depth: Int): LockJson {
+        this.skipBlanks();
+        Int code = this.current();
+        if (depth > 64) {
+            this.fail("the JSON is nested too deep");
+            return LockJson("null");
+        }
+        if (code == 123 || code == 91) {
+            return this.container(code == 123, depth);
+        }
+        if (code == 34) {
+            LockJson text = LockJson("string");
+            text.text = this.stringValue();
+            return text;
+        }
+        for (word in ["true", "false", "null"]) {
+            if (this.wordAt(word)) {
+                this.at += word.length;
+                return LockJson(word);
+            }
+        }
+        LockJson number = LockJson("number");
+        number.text = this.numberText();
+        return number;
+    }
+
+    fun wordAt(word: String): Bool {
+        List<Int> wanted = codeUnitsOf(word);
+        if (this.at + wanted.length > this.codes.length) {
+            return false;
+        }
+        for (i in 0..wanted.length) {
+            if (this.codes[this.at + i] != wanted[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun container(isObject: Bool, depth: Int): LockJson {
+        LockJson result = LockJson(if (isObject) "object" else "array");
+        Int close = if (isObject) 125 else 93;
+        this.at += 1;
+        this.skipBlanks();
+        if (this.current() == close) {
+            this.at += 1;
+            return result;
+        }
+        while (this.error == null) {
+            this.skipBlanks();
+            if (isObject) {
+                if (this.current() != 34) {
+                    this.fail("expected a property name in double quotes");
+                    return result;
+                }
+                result.keys.add(this.stringValue());
+                this.skipBlanks();
+                if (this.current() != 58) {
+                    this.fail("expected ':' after a property name");
+                    return result;
+                }
+                this.at += 1;
+            }
+            result.items.add(this.value(depth + 1));
+            this.skipBlanks();
+            Int code = this.current();
+            this.at += 1;
+            if (code == close) {
+                return result;
+            }
+            if (code != 44) {
+                this.at -= 1;
+                this.fail(if (isObject) "expected ',' or '}' in an object" else "expected ',' or ']' in an array");
+            }
+        }
+        return result;
+    }
+
+    fun digits(): Int {
+        Int start = this.at;
+        while (this.current() >= 48 && this.current() <= 57) {
+            this.at += 1;
+        }
+        return this.at - start;
+    }
+
+    fun numberText(): String {
+        Int start = this.at;
+        if (this.current() == 45) {
+            this.at += 1;
+        }
+        Int first = this.current();
+        Int whole = this.digits();
+        var valid = whole > 0 && !(whole > 1 && first == 48);
+        if (valid && this.current() == 46) {
+            this.at += 1;
+            valid = this.digits() > 0;
+        }
+        if (valid && (this.current() == 101 || this.current() == 69)) {
+            this.at += 1;
+            if (this.current() == 43 || this.current() == 45) {
+                this.at += 1;
+            }
+            valid = this.digits() > 0;
+        }
+        if (!valid) {
+            this.fail(if (this.at >= this.codes.length) "the JSON ends before its value does" else "a JSON value is expected");
+            return "0";
+        }
+        return this.slice(start, this.at);
+    }
+
+    /// The text of the code units from `start` to `end`: ASCII for a number, kept whole for a string without escapes.
+    fun slice(start: Int, end: Int): String {
+        List<UInt8> bytes = [];
+        for (i in start..end) {
+            LockJsonReader.addUtf8(bytes, this.codes, i, end);
+        }
+        return stringFromUtf8(bytes, 0, bytes.length);
+    }
+
+    /// The UTF-8 bytes of the character whose code unit is at `i`; nothing for the second half of a surrogate pair.
+    static fun addUtf8(bytes: List<UInt8>, codes: List<Int>, i: Int, end: Int) {
+        var code = codes[i];
+        if (code >= 56320 && code < 57344 && i > 0 && codes[i - 1] >= 55296 && codes[i - 1] < 56320) {
+            return;
+        }
+        if (code >= 55296 && code < 56320 && i + 1 < end && codes[i + 1] >= 56320 && codes[i + 1] < 57344) {
+            code = 65536 + (code - 55296) * 1024 + (codes[i + 1] - 56320);
+        }
+        LockJsonReader.addPoint(bytes, code);
+    }
+
+    static fun addPoint(bytes: List<UInt8>, code: Int) {
+        if (code < 128) {
+            LockJsonReader.addByte(bytes, code);
+            return;
+        }
+        if (code < 2048) {
+            LockJsonReader.addByte(bytes, 192 + code / 64);
+        } else {
+            if (code < 65536) {
+                LockJsonReader.addByte(bytes, 224 + code / 4096);
+            } else {
+                LockJsonReader.addByte(bytes, 240 + code / 262144);
+                LockJsonReader.addByte(bytes, 128 + (code / 4096) % 64);
+            }
+            LockJsonReader.addByte(bytes, 128 + (code / 64) % 64);
+        }
+        LockJsonReader.addByte(bytes, 128 + code % 64);
+    }
+
+    static fun addByte(bytes: List<UInt8>, value: UInt8) {
+        bytes.add(value);
+    }
+
+    /// At the opening quote: the string's value.
+    fun stringValue(): String {
+        this.at += 1;
+        List<Int> units = [];
+        while (this.error == null) {
+            Int code = this.current();
+            if (code < 0) {
+                this.fail("a JSON string is not closed");
+                break;
+            }
+            this.at += 1;
+            if (code == 34) {
+                break;
+            }
+            if (code < 32) {
+                this.at -= 1;
+                this.fail("a JSON string holds a control character");
+                break;
+            }
+            if (code != 92) {
+                units.add(code);
+                continue;
+            }
+            Int escape = this.current();
+            this.at += 1;
+            Int plain = match (escape) {
+                34 => 34,
+                92 => 92,
+                47 => 47,
+                98 => 8,
+                102 => 12,
+                110 => 10,
+                114 => 13,
+                116 => 9,
+                _ => -1
+            };
+            if (plain >= 0) {
+                units.add(plain);
+            } else if (escape == 117) {
+                units.add(this.hexUnit());
+            } else {
+                this.at -= 1;
+                this.fail("a JSON string has an unknown escape");
+            }
+        }
+        // A lone surrogate is no text: System.Text.Json refuses it when the string is read.
+        for (i in 0..units.length) {
+            Bool high = units[i] >= 55296 && units[i] < 56320;
+            Bool low = units[i] >= 56320 && units[i] < 57344;
+            if ((high && !(i + 1 < units.length && units[i + 1] >= 56320 && units[i + 1] < 57344)) ||
+                (low && !(i > 0 && units[i - 1] >= 55296 && units[i - 1] < 56320))) {
+                this.fail("a JSON string holds half a character");
+                break;
+            }
+        }
+        List<UInt8> bytes = [];
+        for (i in 0..units.length) {
+            LockJsonReader.addUtf8(bytes, units, i, units.length);
+        }
+        return stringFromUtf8(bytes, 0, bytes.length);
+    }
+
+    fun hexUnit(): Int {
+        var value = 0;
+        for (i in 0..4) {
+            Int code = this.current();
+            Int digit = if (code >= 48 && code <= 57) code - 48 else if (code >= 97 && code <= 102) code - 87 else if (code >= 65 && code <= 70) code - 55 else -1;
+            if (digit < 0) {
+                this.fail("a JSON string has a \\u escape without four hexadecimal digits");
+                return 0;
+            }
+            value = value * 16 + digit;
+            this.at += 1;
+        }
+        return value;
+    }
+}
+
+/// One package pinned by frog.lock (FletLockedLibrary).
+export class FletLockedLibrary {
+    var name: String;
+    var version: String;
+    /// `sha256:` and the archive's digest; empty for a folder package.
+    var integrity: String = "";
+    var froglet: String? = null;
+    /// Each dependency's name and the exact version it resolved to.
+    var dependencies: Map<String, String> = {};
+    /// What the project granted this package's code, in documented order.
+    var capabilities: List<String> = [];
+    /// The folder the package is read from in place, relative to the project, '/' separators; null for another origin.
+    var path: String? = null;
+    var registry: String? = null;
+    var isPack: Bool = false;
+    /// The entry as read, for the fields this frog never writes itself (natives, cargoAllowed, source, commit, signer,
+    /// aiSkills); null for an entry it made.
+    var written: LockJson? = null;
+
+    init(name: String, version: String) {
+        this.name = name;
+        this.version = version;
+    }
+}
+
+/// What reading a lock gave: the lock, or null and why.
+export class FletDependencyLockResult {
+    var lock: FletDependencyLock? = null;
+    var error: String = "";
+}
+
+export class FletDependencyLock {
+    static var fileName: String = "frog.lock";
+
+    /// The project's direct requirements by name, as the manifest writes them.
+    var requires: Map<String, String> = {};
+    /// Every package of the graph, ordered by name.
+    var packages: List<FletLockedLibrary> = [];
+    /// The old names this resolution met and the canonical package each stands for.
+    var aliases: Map<String, String> = {};
+    var registries: Map<String, String> = {};
+    /// The `tools` object as read, or null.
+    var tools: LockJson? = null;
+
+    static fun lockPath(projectDirectory: String): String {
+        return combine(projectDirectory, FletDependencyLock.fileName);
+    }
+
+    /// Where an archive package is unpacked.
+    static fun packageDirectory(projectDirectory: String, name: String): String {
+        return combine(combine(combine(projectDirectory, ".frog"), "packages"), name);
+    }
+
+    /// The folder a locked package is read from: its own folder for a folder package, else where it is unpacked.
+    static fun packageRoot(projectDirectory: String, package: FletLockedLibrary): String {
+        String? folder = package.path;
+        return if (folder != null) getFullPath(combine(projectDirectory, folder)) else FletDependencyLock.packageDirectory(projectDirectory, package.name);
+    }
+
+    fun canonical(name: String): String {
+        return this.aliases.get(name) ?? name;
+    }
+
+    fun find(name: String): FletLockedLibrary? {
+        String wanted = this.canonical(name);
+        for (package in this.packages) {
+            if (package.name == wanted) {
+                return package;
+            }
+        }
+        return null;
+    }
+
+    /// Whether the lock was computed for exactly this manifest: its dependencies, and every registry the lock names still
+    /// at the address the manifest gives that name.
+    fun matchesManifest(package: FletPackageMetadata): Bool {
+        if (package.dependencies.length != this.requires.length) {
+            return false;
+        }
+        for (dependency in package.dependencies) {
+            if (this.requires.get(dependency.name) != dependency.requirement()) {
+                return false;
+            }
+        }
+        for (name in this.registries) {
+            String? address = package.registries.get(name);
+            if (address == null || FletDependencyLock.registryAddress(address) != this.registries[name]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// How the lock records a registry address: a folder as written with '/'; an HTTP URL with its scheme and host in
+    /// lowercase and no last '/' (FletRegistryAddress.Normalize, for the addresses it accepts as they are).
+    static fun registryAddress(address: String): String {
+        Int scheme = address.indexOf("://");
+        String lower = address.toLower();
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return address.replace("\\", "/");
+        }
+        String rest = address.substring(scheme + 3);
+        Int slash = rest.indexOf("/");
+        String host = if (slash < 0) rest else rest.substring(0, slash);
+        String path = if (slash < 0) "" else FletProjectManifestLoader.withoutLastSlashes(rest.substring(slash));
+        var shown = host.toLower();
+        for (port in [":80", ":443"]) {
+            if (shown.endsWith(port) && lower.startsWith("https://") == (port == ":443")) {
+                shown = shown.substring(0, shown.length - port.length);
+            }
+        }
+        return lower.substring(0, scheme + 3) + shown + path;
+    }
+
+    // ───────────────────────────── reading ─────────────────────────────
+
+    /// Reads untrusted lock text; `error` says why it is refused.
+    static fun read(text: String): FletDependencyLockResult {
+        FletDependencyLockResult result = FletDependencyLockResult();
+        LockJsonReader reader = LockJsonReader(text);
+        LockJson? root = reader.document();
+        if (root == null) {
+            result.error = reader.error ?? "it is not JSON";
+            return result;
+        }
+        FletDependencyLock lock = FletDependencyLock();
+        String? error = lock.fill(root);
+        if (error != null) {
+            result.error = error as String;
+            return result;
+        }
+        result.lock = lock;
+        return result;
+    }
+
+    /// The names of an object's properties given twice, which a dictionary cannot hold, or null.
+    static fun repeatedKey(value: LockJson): String? {
+        Set<String> seen = Set<String>();
+        for (key in value.keys) {
+            if (seen.contains(key)) {
+                return key;
+            }
+            seen.add(key);
+        }
+        return null;
+    }
+
+    static fun isInteger(value: LockJson): Bool {
+        return value.kind == "number" && value.text.length < 18 && madeOf(value.text, asciiDigits() + "-");
+    }
+
+    fun fill(root: LockJson): String? {
+        if (root.kind != "object") {
+            return "the lock must be a JSON object";
+        }
+        LockJson? format = root.get("formatVersion");
+        if (format == null || format.kind != "number") {
+            return "'formatVersion' is missing";
+        }
+        if (!FletDependencyLock.isInteger(format)) {
+            return "'formatVersion' must be an integer";
+        }
+        if (format.text != "1" && format.text != "2") {
+            if (format.text.startsWith("-") || format.text == "0") {
+                return "unsupported format version ${format.text}";
+            }
+            return "it is in format ${format.text}, written by a newer frog (this one reads up to format 2); update frog";
+        }
+        Bool sources = format.text == "2";
+        String? registryError = this.fillRegistries(root.get("registries"), sources);
+        if (registryError != null) {
+            return registryError;
+        }
+        LockJson? requires = root.get("requires");
+        if (requires != null) {
+            if (requires.kind != "object") {
+                return "'requires' must be an object";
+            }
+            for (i in 0..requires.keys.length) {
+                String name = requires.keys[i];
+                if (!FletPackageNaming.isValid(name)) {
+                    return "invalid package name '${name}'";
+                }
+                String range = requires.items[i].text;
+                if (requires.items[i].kind != "string" || !this.isRequirement(range, sources)) {
+                    return "invalid range '${range}' for '${name}'";
+                }
+                if (this.requires.containsKey(name)) {
+                    return "'${name}' is required twice";
+                }
+                this.requires[name] = range;
+            }
+        }
+        LockJson? packages = root.get("packages");
+        if (packages == null || packages.kind != "object") {
+            return "'packages' must be an object";
+        }
+        String? twice = FletDependencyLock.repeatedKey(packages);
+        if (twice != null) {
+            return "'${twice}' is pinned twice";
+        }
+        List<FletLockedLibrary> read = [];
+        for (i in 0..packages.keys.length) {
+            String name = packages.keys[i];
+            if (!FletPackageNaming.isValid(name)) {
+                return "invalid package name '${name}'";
+            }
+            if (packages.items[i].kind != "object") {
+                return "'${name}' must be an object";
+            }
+            FletLockedLibrary package = FletLockedLibrary(name, "");
+            String? packageError = this.fillPackage(package, packages.items[i], sources);
+            if (packageError != null) {
+                return packageError;
+            }
+            read.add(package);
+        }
+        this.packages = orderByOrdinal(read, fun(package: FletLockedLibrary): String => package.name);
+        String? aliasError = this.fillAliases(root.get("aliases"), packages);
+        if (aliasError != null) {
+            return aliasError;
+        }
+        for (package in this.packages) {
+            for (dependency in package.dependencies) {
+                FletLockedLibrary? pinned = this.find(dependency);
+                if (pinned == null || pinned.version != package.dependencies[dependency]) {
+                    return "'${package.name}' depends on ${dependency} ${package.dependencies[dependency]}, which the lock does not pin";
+                }
+            }
+        }
+        for (required in this.requires) {
+            if (this.find(required) == null) {
+                return "required package '${required}' is not pinned";
+            }
+        }
+        return this.fillTools(root.get("tools"), sources);
+    }
+
+    fun fillRegistries(value: LockJson?, sources: Bool): String? {
+        if (value == null) {
+            return null;
+        }
+        if (!sources) {
+            return "'registries' needs format version 2";
+        }
+        if (value.kind != "object") {
+            return "'registries' must be an object";
+        }
+        for (i in 0..value.keys.length) {
+            String name = value.keys[i];
+            String address = value.items[i].text;
+            if (!FletProjectManifestLoader.isRegistryName(name)) {
+                return "invalid registry name '${name}'";
+            }
+            if (value.items[i].kind != "string" || address.length == 0 || address.length > 1024 || hasControlCharacter(address) ||
+                FletDependencyLock.registryAddress(address) != address) {
+                return "invalid address for the registry '${name}'";
+            }
+            if (this.registries.containsKey(name)) {
+                return "the registry '${name}' is named twice";
+            }
+            this.registries[name] = address;
+        }
+        return null;
+    }
+
+    /// A `requires` value: a range, a Git source, `path:<folder>` or `<registry>:<range>` (format 2).
+    fun isRequirement(text: String, sources: Bool): Bool {
+        if (FletProjectManifestLoader.looksLikeGit(text)) {
+            return text.contains("@") && !text.contains(" ") && !hasControlCharacter(text);
+        }
+        if (sources && text.startsWith("path:")) {
+            return FletProjectManifestLoader.pathRefusal(text.substring(5)) == null && !text.contains("\\");
+        }
+        Int colon = text.indexOf(":");
+        if (colon >= 0) {
+            return sources && this.registries.containsKey(text.substring(0, colon)) && FletVersionRange.error(text.substring(colon + 1)) == null;
+        }
+        return FletVersionRange.error(text) == null;
+    }
+
+    fun fillPackage(package: FletLockedLibrary, entry: LockJson, sources: Bool): String? {
+        String name = package.name;
+        package.written = entry;
+        LockJson? version = entry.get("version");
+        if (version == null || version.kind != "string") {
+            return "'${name}' has no 'version'";
+        }
+        if (FletSemanticVersion.full(version.text) == null) {
+            return "invalid version '${version.text}' for '${name}'";
+        }
+        package.version = version.text;
+        LockJson? path = entry.get("path");
+        if (path != null) {
+            if (!sources) {
+                return "'${name}' has a path, which needs format version 2";
+            }
+            if (path.kind != "string" || path.text.contains("\\") || FletProjectManifestLoader.pathRefusal(path.text) != null) {
+                return "invalid path for '${name}'";
+            }
+            package.path = path.text;
+        }
+        LockJson? registry = entry.get("registry");
+        if (registry != null) {
+            if (!sources) {
+                return "'${name}' names a registry, which needs format version 2";
+            }
+            if (registry.kind != "string" || !this.registries.containsKey(registry.text)) {
+                return "'${name}' comes from the registry '${registry.text}', which the lock does not record";
+            }
+            package.registry = registry.text;
+        }
+        if (path != null && registry != null) {
+            return "'${name}' cannot come from both a folder and a registry";
+        }
+        LockJson? integrity = entry.get("integrity");
+        if (path != null) {
+            if (integrity != null) {
+                return "'${name}' is read from a folder and has no integrity";
+            }
+        } else if (integrity == null || integrity.kind != "string") {
+            return "'${name}' has no 'integrity'";
+        } else if (!FletDependencyLock.isIntegrity(integrity.text)) {
+            return "invalid integrity for '${name}'";
+        } else {
+            package.integrity = integrity.text;
+        }
+        LockJson? froglet = entry.get("froglet");
+        if (froglet != null) {
+            if (froglet.kind != "string") {
+                return "'froglet' of '${name}' must be a string";
+            }
+            package.froglet = froglet.text;
+        }
+        LockJson? capabilities = entry.get("capabilities");
+        if (capabilities != null) {
+            if (capabilities.kind != "array") {
+                return "capabilities of '${name}' must be an array";
+            }
+            List<String> granted = [];
+            for (capability in capabilities.items) {
+                if (capability.kind != "string" || !FletCapabilities.isKnown(capability.text)) {
+                    return "unknown capability '${if (capability.kind == "string" || capability.kind == "number") capability.text else capability.kind}' for '${name}'";
+                }
+                if (granted.contains(capability.text)) {
+                    return "'${name}' is granted '${capability.text}' twice";
+                }
+                granted.add(capability.text);
+            }
+            package.capabilities = FletCapabilities.normalize(granted);
+        }
+        LockJson? dependencies = entry.get("dependencies");
+        if (dependencies != null) {
+            if (dependencies.kind != "object") {
+                return "dependencies of '${name}' must be an object";
+            }
+            for (i in 0..dependencies.keys.length) {
+                String dependency = dependencies.keys[i];
+                String pinned = dependencies.items[i].text;
+                if (dependencies.items[i].kind != "string" || FletSemanticVersion.full(pinned) == null) {
+                    return "invalid version '${pinned}' for dependency '${dependency}' of '${name}'";
+                }
+                if (package.dependencies.containsKey(dependency)) {
+                    return "'${name}' depends twice on '${dependency}'";
+                }
+                package.dependencies[dependency] = pinned;
+            }
+        }
+        LockJson? kind = entry.get("kind");
+        if (kind != null) {
+            if (kind.kind != "string" || kind.text != "pack") {
+                return "invalid kind for '${name}'";
+            }
+            package.isPack = true;
+        }
+        return FletDependencyLock.otherFieldsError(entry, name, path != null, sources);
+    }
+
+    /// The fields only a registry or Git package has, which this frog keeps and never makes.
+    static fun otherFieldsError(entry: LockJson, name: String, fromFolder: Bool, sources: Bool): String? {
+        LockJson? cargo = entry.get("cargoAllowed");
+        if (cargo != null && cargo.kind != "true" && cargo.kind != "false") {
+            return "'cargoAllowed' of '${name}' must be true or false";
+        }
+        LockJson? natives = entry.get("natives");
+        if (natives != null) {
+            if (natives.kind != "array") {
+                return "natives of '${name}' must be an array";
+            }
+            for (native in natives.items) {
+                if (native.kind != "object") {
+                    return "each native file of '${name}' must be an object";
+                }
+                for (field in ["library", "platform", "url", "sha256"]) {
+                    LockJson? value = native.get(field);
+                    if (value == null || value.kind != "string") {
+                        return "'${name}' has no '${field}'";
+                    }
+                }
+            }
+        }
+        LockJson? source = entry.get("source");
+        LockJson? commit = entry.get("commit");
+        if (source != null) {
+            if (source.kind != "string" || !FletProjectManifestLoader.looksLikeGit(source.text)) {
+                return "invalid Git source for '${name}'";
+            }
+            if (commit == null || commit.kind != "string" || commit.text.length != 40 || !madeOf(commit.text, "0123456789abcdef")) {
+                return "invalid commit for '${name}'";
+            }
+        }
+        LockJson? signer = entry.get("signer");
+        if (signer != null && (signer.kind != "string" || signer.text.length != 48 || !signer.text.startsWith("ed25519:") ||
+            !madeOf(signer.text.substring(8), "0123456789abcdef"))) {
+            return "invalid signer for '${name}'";
+        }
+        LockJson? skills = entry.get("aiSkills");
+        if (skills != null) {
+            if (!sources) {
+                return "aiSkills of '${name}' needs lock format 2";
+            }
+            if (skills.kind != "object" || skills.keys.length == 0) {
+                return "aiSkills of '${name}' must be an object, not empty";
+            }
+            for (i in 0..skills.keys.length) {
+                if (skills.items[i].kind != "string" || !FletDependencyLock.isIntegrity(skills.items[i].text)) {
+                    return "invalid hash of the AI skill '${skills.keys[i]}' of '${name}'";
+                }
+            }
+        }
+        Bool builds = (natives != null && natives.items.length > 0) || (cargo != null && cargo.kind == "true");
+        if (fromFolder && (source != null || signer != null || builds)) {
+            return "'${name}' is read from a folder: it has no source, signer or native files";
+        }
+        return null;
+    }
+
+    static fun isIntegrity(text: String): Bool {
+        return text.length == 71 && text.startsWith("sha256:") && madeOf(text.substring(7), "0123456789abcdef");
+    }
+
+    fun fillAliases(value: LockJson?, packages: LockJson): String? {
+        if (value == null) {
+            return null;
+        }
+        if (value.kind != "object") {
+            return "'aliases' must be an object";
+        }
+        for (i in 0..value.keys.length) {
+            String alias = value.keys[i];
+            String target = value.items[i].text;
+            if (!FletPackageNaming.isValid(alias)) {
+                return "invalid alias '${alias}'";
+            }
+            // An alias points one step, at a canonical owner.name the lock pins; never at another alias.
+            if (value.items[i].kind != "string" || !FletPackageNaming.isQualified(target) || target == alias || packages.get(target) == null) {
+                return "the alias '${alias}' must point at an owner.name package the lock pins";
+            }
+            if (packages.get(alias) != null) {
+                return "'${alias}' is both pinned and an alias";
+            }
+            if (this.aliases.containsKey(alias)) {
+                return "the alias '${alias}' is given twice";
+            }
+            this.aliases[alias] = target;
+        }
+        return null;
+    }
+
+    fun fillTools(value: LockJson?, sources: Bool): String? {
+        if (value == null) {
+            return null;
+        }
+        if (!sources) {
+            return "'tools' needs format version 2";
+        }
+        if (value.kind != "object") {
+            return "'tools' must be an object";
+        }
+        String? twice = FletDependencyLock.repeatedKey(value);
+        if (twice != null) {
+            return "the tool '${twice}' is locked twice";
+        }
+        for (i in 0..value.keys.length) {
+            String name = value.keys[i];
+            LockJson nested = value.items[i];
+            if (!FletPackageNaming.isValid(name)) {
+                return "invalid tool name '${name}'";
+            }
+            if (nested.kind != "object" || nested.get("tools") != null) {
+                return "the tool '${name}' must be a lock of its own, without tools";
+            }
+            FletDependencyLock tool = FletDependencyLock();
+            String? error = tool.fill(nested);
+            if (error != null) {
+                return "the tool '${name}': ${error}";
+            }
+            if (tool.requires.length != 1 || !tool.requires.containsKey(name)) {
+                return "the tool '${name}' must require itself and nothing else";
+            }
+        }
+        this.tools = value;
+        return null;
+    }
+
+    // ───────────────────────────── writing ─────────────────────────────
+
+    /// The lock's text, ToBytes on the C# side: keys in ordinal order, two-space indentation, LF, a final newline.
+    fun toText(): String {
+        LockJson root = LockJson("object");
+        var format = if (this.registries.length > 0 || (this.tools != null && (this.tools as LockJson).keys.length > 0)) "2" else "1";
+        for (package in this.packages) {
+            LockJson? written = package.written;
+            if (package.registry != null || package.path != null || (written != null && written.get("aiSkills") != null)) {
+                format = "2";
+            }
+        }
+        FletDependencyLock.put(root, "formatVersion", FletDependencyLock.literal("number", format));
+        if (this.registries.length > 0) {
+            FletDependencyLock.put(root, "registries", FletDependencyLock.sortedTexts(this.registries));
+        }
+        FletDependencyLock.put(root, "requires", FletDependencyLock.sortedTexts(this.requires));
+        LockJson packages = LockJson("object");
+        for (package in this.packages) {
+            FletDependencyLock.put(packages, package.name, FletDependencyLock.packageJson(package));
+        }
+        FletDependencyLock.put(root, "packages", packages);
+        if (this.aliases.length > 0) {
+            FletDependencyLock.put(root, "aliases", FletDependencyLock.sortedTexts(this.aliases));
+        }
+        if (this.tools != null && (this.tools as LockJson).keys.length > 0) {
+            FletDependencyLock.put(root, "tools", this.tools as LockJson);
+        }
+        List<String> parts = [];
+        FletDependencyLock.write(root, "", parts);
+        parts.add("\n");
+        return parts.join("");
+    }
+
+    static fun packageJson(package: FletLockedLibrary): LockJson {
+        LockJson entry = LockJson("object");
+        FletDependencyLock.put(entry, "version", FletDependencyLock.literal("string", package.version));
+        if (package.path == null) {
+            FletDependencyLock.put(entry, "integrity", FletDependencyLock.literal("string", package.integrity));
+        }
+        if (package.froglet != null) {
+            FletDependencyLock.put(entry, "froglet", FletDependencyLock.literal("string", package.froglet as String));
+        }
+        if (package.capabilities.length > 0) {
+            LockJson granted = LockJson("array");
+            for (capability in package.capabilities) {
+                granted.items.add(FletDependencyLock.literal("string", capability));
+            }
+            FletDependencyLock.put(entry, "capabilities", granted);
+        }
+        FletDependencyLock.put(entry, "dependencies", FletDependencyLock.sortedTexts(package.dependencies));
+        LockJson? written = package.written;
+        if (written != null) {
+            for (field in ["natives", "cargoAllowed", "source", "commit", "signer"]) {
+                LockJson? value = written.get(field);
+                if (value != null && value.kind != "false") {
+                    FletDependencyLock.put(entry, field, value);
+                }
+            }
+        }
+        if (package.registry != null) {
+            FletDependencyLock.put(entry, "registry", FletDependencyLock.literal("string", package.registry as String));
+        }
+        if (package.path != null) {
+            FletDependencyLock.put(entry, "path", FletDependencyLock.literal("string", package.path as String));
+        }
+        LockJson? skills = if (written == null) null else written.get("aiSkills");
+        if (skills != null) {
+            FletDependencyLock.put(entry, "aiSkills", skills);
+        }
+        if (package.isPack) {
+            FletDependencyLock.put(entry, "kind", FletDependencyLock.literal("string", "pack"));
+        }
+        return entry;
+    }
+
+    static fun literal(kind: String, text: String): LockJson {
+        LockJson value = LockJson(kind);
+        value.text = text;
+        return value;
+    }
+
+    static fun put(object: LockJson, key: String, value: LockJson) {
+        object.keys.add(key);
+        object.items.add(value);
+    }
+
+    static fun sortedTexts(values: Map<String, String>): LockJson {
+        List<String> names = [];
+        for (name in values) {
+            names.add(name);
+        }
+        LockJson object = LockJson("object");
+        for (name in orderByOrdinal(names, fun(name: String): String => name)) {
+            FletDependencyLock.put(object, name, FletDependencyLock.literal("string", values[name]));
+        }
+        return object;
+    }
+
+    /// Utf8JsonWriter's indented form.
+    static fun write(value: LockJson, indent: String, parts: List<String>) {
+        if (value.kind == "string") {
+            parts.add(jsonQuoted(value.text));
+            return;
+        }
+        if (value.kind != "object" && value.kind != "array") {
+            parts.add(if (value.kind == "number") value.text else value.kind);
+            return;
+        }
+        Bool isObject = value.kind == "object";
+        if (value.items.length == 0) {
+            parts.add(if (isObject) "{}" else "[]");
+            return;
+        }
+        parts.add(if (isObject) "{" else "[");
+        for (i in 0..value.items.length) {
+            parts.add(if (i == 0) "\n" else ",\n");
+            parts.add(indent + "  ");
+            if (isObject) {
+                parts.add(jsonQuoted(value.keys[i]) + ": ");
+            }
+            FletDependencyLock.write(value.items[i], indent + "  ", parts);
+        }
+        parts.add("\n" + indent + (if (isObject) "}" else "]"));
+    }
+}
+
+/// FletPathDependencies: the folders a project reaches through its manifests, its own `name { path = "…" }` dependencies,
+/// then theirs. A lock may record a package as a folder only when it is one of these, under the same name: a folder entry
+/// has no integrity, so an entry the manifests do not lead to must not be taken.
+export class FletPathDependencies {
+    /// The version of a folder package whose manifest declares none.
+    static var implicitVersion: String = "0.0.0-path";
+
+    /// Folder (relative to the project, '/' separators) to package name, for every folder the manifests reach. A folder
+    /// whose manifest is missing or invalid ends the walk there; the caller reports the folder itself.
+    static fun reachable(projectDirectory: String, roots: List<FletProjectDependency>): Map<String, String> {
+        String project = getFullPath(projectDirectory);
+        Map<String, String> reached = {};
+        List<String> names = [];
+        List<String> folders = [];
+        for (root in roots) {
+            if (root.path != null) {
+                names.add(root.name);
+                folders.add(FletPathDependencies.relative(project, project, root.path as String));
+            }
+        }
+        var next = 0;
+        while (next < folders.length && reached.length < 1000) {
+            String name = names[next];
+            String folder = folders[next];
+            next += 1;
+            if (reached.containsKey(folder)) {
+                continue;
+            }
+            reached[folder] = name;
+            String directory = getFullPath(combine(project, folder));
+            String? path = FletProjectManifest.findIn(directory);
+            if (path == null) {
+                continue;
+            }
+            FletProjectManifest? manifest = FletProjectManifestLoader.read(path, true).manifest;
+            if (manifest == null) {
+                continue;
+            }
+            for (dependency in manifest.package.dependencies) {
+                if (dependency.path != null) {
+                    names.add(dependency.name);
+                    folders.add(FletPathDependencies.relative(project, directory, dependency.path as String));
+                }
+            }
+        }
+        return reached;
+    }
+
+    /// The first folder entry of `lock` that the manifests do not lead to under its name, or null.
+    static fun unreached(lock: FletDependencyLock, reachable: Map<String, String>): FletLockedLibrary? {
+        for (package in lock.packages) {
+            if (package.path != null && reachable.get(package.path as String) != package.name) {
+                return package;
+            }
+        }
+        return null;
+    }
+
+    /// Path.GetRelativePath(projectDirectory, <the folder>), '/' separators, from a path written relative to
+    /// `baseDirectory`; the folder's own full path when it is on another drive.
+    static fun relative(projectDirectory: String, baseDirectory: String, written: String): String {
+        String full = FletProjectManifestLoader.withoutLastSlashes(getFullPath(combine(baseDirectory, written)).replace("\\", "/"));
+        String from = FletProjectManifestLoader.withoutLastSlashes(getFullPath(projectDirectory).replace("\\", "/"));
+        List<String> target = splitText(full, "/");
+        List<String> start = splitText(from, "/");
+        var shared = 0;
+        while (shared < target.length && shared < start.length && target[shared] == start[shared]) {
+            shared += 1;
+        }
+        if (shared == 0) {
+            return full;
+        }
+        List<String> parts = [];
+        for (i in shared..start.length) {
+            parts.add("..");
+        }
+        for (i in shared..target.length) {
+            parts.add(target[i]);
+        }
+        return if (parts.length == 0) "." else parts.join("/");
+    }
+}
