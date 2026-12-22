@@ -151,7 +151,8 @@ Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as
 checked before the program runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
 with a String's methods.
 
-That is how the objects of most packages are used, those of numpy for one, once it is installed in the project's environment:
+That is how the objects of most packages are used, those of numpy for one. `frog add python numpy` puts it in the project's
+environment and pins it ([packages of other languages](foreign-packages.md)):
 
 ```froglet
 import python "numpy" as np

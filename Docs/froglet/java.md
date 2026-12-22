@@ -175,20 +175,21 @@ pass.
 
 ### Java libraries
 
-A library is named as Maven names it, with one version, in project.pad:
-
-```
-dependency maven:com.google.code.gson:gson 2.11.0
+```text
+$ frog add java com.google.guava:guava
 ```
 
-or, in the block form, `dependencies { "maven:com.google.code.gson:gson" = "2.11.0" }`. Then:
+adds a library of Maven Central to the project, named as Maven names it, with the libraries it needs. A program then imports its classes by
+their names, and a `.java` file of the project uses them too:
 
-1. `frog install` downloads the jar from Maven Central into `~/.frog/maven`, and writes its SHA-256 in `frog.lock`. It is the only command that uses
-   the network. `FROG_MAVEN_REPOSITORY` names another repository, a mirror or a `file:` folder.
-2. `frog build` and `frog run` put the jar in the program, and refuse one whose content is not what `frog.lock` says (`FLET1396`).
+```froglet
+import java "com.google.common.base.Splitter"
 
-A library that needs others is refused until project.pad names them too: the message is the lines to add. Commit `frog.lock`, so that every machine builds the
-same program.
+print(Splitter.on_(",").trimResults().splitToList("a fly, a pond , a frog"));      // [a fly, a pond, a frog]
+```
+
+`frog doc java:com.google.guava:guava` lists the classes of a library. Each jar is pinned by its SHA-256 in `frog.lock`, goes inside the program, and
+one whose content is another is refused (`FLET1396`). See [packages of other languages](foreign-packages.md).
 
 ### Where it runs
 

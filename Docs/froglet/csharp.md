@@ -183,14 +183,15 @@ A C# file may use the others of its folder. Those it uses, and only those, are c
 
 A file is found by its path too, `import csharp "Shapes.cs" as shapes`.
 
-A package of NuGet is named on the first lines of the file, as `dotnet run Tools.cs` reads them:
+`frog add csharp Humanizer.Core` adds a package of NuGet to the project: its C# files then use it, and so does a program, by the names of its types
+([packages of other languages](foreign-packages.md)). A file that names its packages itself, as `dotnet run Tools.cs` reads them, keeps them:
 
 ```csharp
 #:package YamlDotNet@18.1.1
 ```
 
-It must be on the machine already, in NuGet's folder: frog downloads nothing. `dotnet restore Tools.cs` puts it there. The
-package goes inside the program.
+Such a one must be on the machine already, in NuGet's folder: a build downloads nothing. `dotnet restore Tools.cs` puts it there. The
+packages go inside the program.
 
 A method, of a C# file or of a type of .NET, may take or give a type of .NET. It is there once that type is imported too, in the
 same Froglet file:
