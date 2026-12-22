@@ -1,18 +1,26 @@
-import { scene } from './marche.js?v=14'
-import { tadpole } from './tadpole.js?v=14'
-import { ressort } from './ressort.js?v=14'
-import { ligneDeau } from './ligne.js?v=14'
+import { scene } from './marche.js?v=35'
+import { tadpole, ENUMS } from './tadpole.js?v=35'
+import { danse } from './danse.js?v=35'
+import { coffre } from './coffre.js?v=35'
+import { cirque } from './cirque.js?v=35'
+import { lien, mot as mot_ } from './lien.js?v=35'
+import { filet } from './filet.js?v=35'
+import { REFLEXES } from './reflexes.js?v=35'
+import { menu } from './menu.js?v=35'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=35'
+import { ressort } from './ressort.js?v=35'
+import { ligneDeau } from './ligne.js?v=35'
 const $ = i => document.getElementById(i)
 const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
 const L = {
-  froglet: ['state derived effect fun var const return for in if else while match import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any'],
-  rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 str Count Result Self'],
+  froglet: ['state derived effect fun var const return for in if else while match import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
+  rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 f64 str Count Result Self'],
   python: ['def return import from for in if else try except raise class as with None True False', 'str int float list dict'],
   c: ['return struct typedef const if else for while', 'Vec2 double int void char float'],
-  java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int'],
-  cs: ['public static record class return new var', 'List Count int string'],
-  loot: ['drop at level chance', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep', 'Table Drop ID NUMBER PERCENT EOF Int Bool module'],
+  java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int Wheel'],
+  cs: ['public static record class return new var', 'List Count int string double Wheel'],
+  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['avec on gagne sinon', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep', 'Table Drop ID NUMBER PERCENT EOF Int Bool module'],
 }
 const ens = {}; for (const k in L) ens[k] = L[k].map(s => new Set(s.split(' ')))
 function teinte(txt, l) {
@@ -85,19 +93,41 @@ let c0 = cadre()
 const mare = ligneDeau(tete, () => { const { f, t, ligne } = mesures(); return { ligne, falaise: f.right - t.left } })
 const quand = (nom, x, force) => { const px = mesures().f.left - tete.getBoundingClientRect().left + x * c0.s; if (nom === 'image') return; else if (nom === 'plouf') mare.tape(px, force); else mare.bulles(px) }
 const sc = scene($('route'), { fondDecor: $('decor'), quand, ...c0 })
-const mot = n => n === 3 ? 'Il n’y arrive pas du tout.' : n === 4 ? 'Il force, elle retombe.' : n < 7 ? 'Une face après l’autre.' : n < 12 ? 'Elle avance en cognant.' : n < 30 ? 'Elle roule presque.' : n <= 60 ? 'Elle roule.' : 'Trop ronde, il la perd.'
-const ok = $('hero').querySelector('.ok')
-function lis(t, bouge = true) {
-  const m = t.match(/state\s+sides\s*=\s*(\d+)/), n = m ? +m[1] : 0, bon = n >= 3 && n <= 9999
-  ok.className = bon ? 'ok' : 'ok non'; ok.textContent = bon ? 'Aucun problème' : m ? 'De 3 à 9999 côtés' : 'sides attend un nombre entier'
-  if (!bon) return; $('verdict').textContent = mot(n); clearTimeout(lis.t); if (!bouge) sc.cotes(n, true); else lis.t = setTimeout(() => { sc.cotes(n); sc.va(n < 5 ? 5.6 : n < 30 ? 9 : 11.5) }, lis.vite ? 0 : 430); lis.vite = false
-  if (typeof tuto === 'function' && $('ecran').querySelector('.tuto')) tuto(n)
+const mot = n => n < 3.6 ? 'Il n’y arrive pas du tout.' : n < 4.5 ? 'Il force, elle retombe.' : n < 7 ? 'Une face après l’autre.' : n < 12 ? 'Elle avance en cognant.' : n < 30 ? 'Elle roule presque.' : n <= 60.5 ? 'Elle roule.' : 'Trop ronde, il la perd.'
+const verdict = () => sc.basse ? 'Trop basse pour ses mains, il abandonne.' : mot(sc.n)
+const ok = $('hero').querySelector('.ok'), dureeRoue = n => n < 4.5 ? 5.6 : n < 30 ? 9 : 11.5
+const dit = f => { ok.className = f ? 'ok non' : 'ok'; ok.textContent = f || 'Aucun problème' }
+// la page lit le nombre tout de suite, puis le vrai compilateur dessine la roue du programme, quelle qu'elle soit
+const lisNombre = t => { const m = t.match(/state\s+sides\s*=\s*(\d+)\s*;/); return m ? +m[1] : 0 }
+function roule(faire, bouge = true) { if (!faire()) return; $('verdict').textContent = verdict(); if (bouge) sc.va(dureeRoue(sc.n)) }
+const atelier = document.createElement('div'); atelier.className = 'atelier'; atelier.setAttribute('aria-hidden', 'true'); document.body.append(atelier)
+function coins() {                                                             // la premiere forme que le programme dessine, en points
+  const s = atelier.querySelector('svg'), f = s?.querySelector('polygon,polyline,path,rect,circle,ellipse'); if (!f) return null; const M = s.getScreenCTM().inverse().multiply(f.getScreenCTM()), pt = q => { const r = s.createSVGPoint(); r.x = q.x; r.y = q.y; const v = r.matrixTransform(M); return [v.x, v.y] }
+  if (f.points) return [...f.points].map(pt); const L = f.getTotalLength(), N = 120; return L ? Array.from({ length: N }, (_, i) => pt(f.getPointAtLength(L * i / N))) : null
 }
-const depart = +q.get('n') || 4
-const ed = volet($('ecran'), (etroit ? ECRAN.replace(';\n\nexport', ';\n\n\nexport') : ECRAN).replace('= 4', '= ' + depart), { change: lis, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
-volet($('roueflet'), ROUE); const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
+let essaiRoue = 0
+async function vraieRoue() {
+  const moi = ++essaiRoue; let r; try { r = await compile({ 'main.fletx': ed.texte, 'roue.flet': er.texte }, 'main.fletx') } catch { return } if (r.cancelled || moi !== essaiRoue) return
+  const faute = r.problems.find(q => q.severity !== 'warning'); if (!r.ok) { dit(dis(faute, true)); $('verdict').textContent = ''; return }
+  const x = lance_(r.module, atelier, { onProblem: q => dit(dis(q, true)) }); if (!x.ok) { dit(dis(x.problems[0], true)); return } dit(null)
+  const c = coins(), s = atelier.querySelector('svg'), v = s?.viewBox.baseVal; if (!c || !v?.width) { $('verdict').textContent = 'Rien à pousser pour l’instant.'; return }
+  const k = 270 / 50 * 120 / v.width; if (!sc.forme(c.map(q => [q[0] * k, q[1] * k]))) { $('verdict').textContent = 'Cette forme ne peut pas rouler.'; return } $('verdict').textContent = verdict(); sc.va(dureeRoue(sc.n))
+}
+function lis(t, bouge = true) {
+  const n = lisNombre(t), simple = n >= 3 && n <= 9999 && t.replace(/sides\s*=\s*\d+/, 'sides = 4') === GABARIT && er.texte === ROUE; clearTimeout(lis.t)
+  if (!bouge) { sc.cotes(n, true); $('verdict').textContent = mot(sc.n) } else if (simple && !la()) { dit(null); lis.t = setTimeout(() => roule(() => (sc.cotes(n), true)), lis.vite ? 0 : 430) } else lis.t = setTimeout(vraieRoue, lis.vite ? 0 : 160)
+  lis.vite = false; if (n && bulle.isConnected) tuto(n)
+}
+const depart = +q.get('n') || 4, GABARIT = etroit ? ECRAN.replace(';\n\nexport', ';\n\n\nexport') : ECRAN
+const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte) }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
+const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
+const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
+const ide = () => import('../ribbit/ribbit-ide.js')
+$('ribbit').addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
+$('ribbit').onclick = async () => { const m = await ide(); m.ouvre({ files: { 'main.fletx': ed.texte, 'roue.flet': er.texte }, actif: 'main.fletx', depuis: $('hero'), compile, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, 'roue.flet']]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
+for (const z of document.querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 // ---------- le petit tuto, accroche au nombre
-const bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status'); $('ecran').append(bulle)
+$('ecran').append(bulle)
 const pose = () => {
   const s = $('ecran').querySelector('.mut'); if (!s) { bulle.hidden = true; return }
   bulle.hidden = false; const a = s.getBoundingClientRect(), b = $('ecran').getBoundingClientRect(), l = bulle.offsetWidth, sous = a.right - b.left + 30 + l > b.width - 8, x = sous ? Math.max(8, Math.min(a.left - b.left - 24, b.width - l - 8)) : a.right - b.left + 30
@@ -119,140 +149,117 @@ addEventListener('resize', () => { recadre(); pose() }); document.fonts.ready.th
 tuto(depart)
 await document.fonts.ready; recadre(); pose()
 if (q.get('t')) { mare.simule(.5); sc.fige(+q.get('t')); mare.simule(+q.get('eau') || .25) } else { sc.demarre(); setTimeout(() => sc.va(2.7), 1400) }
-// ---------- Tadpole : la grenouille joue le programme, en code ou en noeuds
-const pd = $('piste'), larg = () => Math.round(pd.clientWidth / Math.max(.15, Math.min(.2, pd.clientWidth / 2100)))
-const cadre2 = () => { const l = larg(); pd.setAttribute('viewBox', `0 0 ${l} 800`); return { largeur: l, x: Math.round(l * .4) + 499 } }
-const parole = $('parole'); let tp
-const dit = t => { const r = pd.getBoundingClientRect(), s = r.width / larg(); parole.textContent = t; parole.style.left = Math.round((larg() * .4 + 210) * s) + 'px'; parole.hidden = false; clearTimeout(dit.t); dit.t = setTimeout(() => { parole.hidden = true }, 1700) }
-const danseuse = scene(pd, { ...cadre2(), seule: true, quand: (n, a) => { if (n === 'parole' && a) dit(a) } }); danseuse.cadre(cadre2()); danseuse.demarre()
+// ---------- Tadpole : la grenouille danse le programme, en code ou en noeuds
+const SCENE = `export enum Music { Disco, Slow }
+export enum Move { Jump, Spin, Split, Wave, Moonwalk, Robot }
+export enum Drink { HotChocolate, Tea, Lemonade }
+export fun dance(move: Move) { print("dance \${move}"); }
+export fun drink(what: Drink) { print("drink \${what}"); }
+`
+const pd = $('piste'), largeurPiste = () => Math.round(pd.clientWidth / Math.min(.31, pd.clientHeight / 900 || .31))
+const piste = danse(pd, { largeur: largeurPiste() }); piste.demarre()
 const lecture = document.createElement('div'); lecture.className = 'lecture'
-const td = tadpole($('toile'), { change: t => { dd?.mets(t); etatDanse(null) }, joue: (f, a) => f ? danseuse.fait(f, a) : danseuse.stop(), ligne: n => { lecture.style.opacity = n ? 1 : 0; if (n) lecture.style.transform = `translateY(${(n - 1) * 100}%)` } })
-const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f ? `Ligne ${f[0]} : ${f[1]}` : 'Aucun problème' }
-const dd = volet($('danse'), td.code(), { change: t => etatDanse(td.recoit(t)) }); $('danse').querySelector('pre').parentNode.prepend(lecture)
-$('lance').onclick = () => td.lance(); for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
-addEventListener('resize', () => { danseuse.cadre(cadre2()); td.range() }); td.range()
-// ---------- le defilement tire un peu sur l'eau et sur les personnages
-const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); danseuse.tire(s / 8, d) }
-ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }
-// ---------- les autres langages : les programmes de Examples/Interop
+const td = tadpole($('toile'), { change: t => { dd?.mets(t); etatDanse(null) }, musique: n => piste.musique(n), joue: (f, a) => f ? piste.fait(f, a) : piste.stop(), ligne: n => { lecture.style.opacity = n ? 1 : 0; if (n) lecture.style.transform = `translateY(${(n - 1) * 100}%)` } })
+const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f || 'Aucun problème' }
+let libre = 0
+async function libreDanse(t) {                                                  // un programme que les noeuds de cette page ne savent pas dessiner : on l'execute pour de vrai
+  const moi = ++libre; td.arrete(); const r = await execute({ 'main.flet': t, 'stage.flet': SCENE }, 'main.flet'); if (r.annule || moi !== libre) return
+  if (r.fautes) { etatDanse(dis(r.fautes[0])); return } etatDanse(null); const mus = t.match(/show\([^)]*Music\.(\w+)/); piste.musique(mus ? mus[1] : 'Disco')
+  for (const l of r.lignes.slice(0, 60)) { const m = l.match(/^(dance|drink) (?:\w+\.)?(\w+)$/); if (moi !== libre) return; if (m) await piste.fait(m[1], m[2]) }
+}
+const dd = volet($('danse'), td.code(), { change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(`Ligne ${x.faute[0]} : ${x.faute[1]}`); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
+$('danse').querySelector('pre').parentNode.prepend(lecture)
+dd.zone.addEventListener('click', () => {                                       // un clic sur une valeur d'enum ouvre la liste
+  const v = dd.zone.value, i = dd.zone.selectionStart; if (i !== dd.zone.selectionEnd) return; const re = /\b(Music|Move|Drink)\.(\w+)/g; let m; while ((m = re.exec(v)) && !(i >= m.index && i <= m.index + m[0].length)); if (!m || v.slice(0, m.index).split('\n').pop().startsWith('import')) return
+  const code = $('danse').querySelector('code'), w = document.createTreeWalker(code, 4), deb = m.index + m[1].length + 1; let n, k = 0; while ((n = w.nextNode()) && k + n.data.length <= deb) k += n.data.length; if (!n) return; const r = document.createRange(); r.selectNodeContents(n)
+  menu(r.getBoundingClientRect(), ENUMS[m[1]], m[2], { titre: m[1], choisir: o => { const z = dd.zone; z.value = v.slice(0, deb) + o + v.slice(deb + m[2].length); z.selectionStart = z.selectionEnd = deb + o.length; z.dispatchEvent(new Event('input')) }, survole: m[1] === 'Music' ? null : o => { td.arrete(); piste.fait(m[1] === 'Move' ? 'dance' : 'drink', o) } })
+})
+$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }; for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
+addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
+// ---------- les autres langages : la meme fonction, appelee par le meme programme
 const A = [
-  ['Rust', 'words.rs', 'rust', `/// The words written most, the most frequent first.
-pub fn most_used(text: &str, how_many: usize) -> Vec<Count> {
-    let mut times: HashMap<String, usize> = HashMap::new();
-    for word in text.split_whitespace() {
-        *times.entry(word.to_lowercase()).or_insert(0) += 1;
+  ['Rust', 'wheel.rs', 'rust', `use std::f64::consts::PI;
+
+/// How far a wheel goes in one turn.
+pub fn turn(radius: f64) -> f64 {
+    2.0 * PI * radius
+}`, 'wheel', 'turn'],
+  ['Python', 'wheel.py', 'python', `from math import pi
+
+
+def turn(radius: float) -> float:
+    """How far a wheel goes in one turn."""
+    return 2 * pi * radius`, 'wheel', 'turn'],
+  ['C', 'wheel.c', 'c', `#include <math.h>
+
+/** How far a wheel goes in one turn. */
+double turn(double radius) {
+    return 2 * M_PI * radius;
+}`, 'wheel', 'turn'],
+  ['Java', 'Wheel.java', 'java', `public class Wheel {
+    /** How far a wheel goes in one turn. */
+    public static double turn(double radius) {
+        return 2 * Math.PI * radius;
     }
-    …`, `import words.{most_used}
-
-for (count in most_used("the frog saw the fly and the fly saw the frog", 3)) {
-    print("\${count.word}: \${count.times}");
-}`, 'the: 4\nfly: 2\nfrog: 2'],
-  ['Python', 'tools.py', 'python', `def greet(name: str, times: int = 1) -> str:
-    """Says hello, several times when asked."""
-    return ", ".join(["hello " + name] * times)
-
-
-def mean(values: list[float]) -> float:
-    return sum(values) / len(values)`, `import tools.{greet, mean}
-
-print(greet("Ada", times: 3));
-print(mean([1.0, 2.0, 6.0]));`, 'hello Ada, hello Ada, hello Ada\n3'],
-  ['C', 'physics.c', 'c', `#include "physics.h"
-
-Vec2 step(Vec2 at, Vec2 *speed, double dt) {
-    speed->y -= GRAVITY * dt;
-    return (Vec2){ at.x + speed->x * dt, at.y + speed->y * dt };
-}`, `import physics.{step, Vec2}
-
-Vec2 at = Vec2(x: 0.0, y: 100.0);
-Vec2 speed = Vec2(x: 3.0, y: 0.0);
-at = step(at, ref speed, 1.0);
-print("after 1 s: \${at}");`, 'after 1 s: Vec2(3, 90.19)'],
-  ['Java', 'Geometry.java', 'java', `/** A path, drawn from one point to the next. */
-public static class Path {
-    /** The points that \`wanted\` accepts. */
-    public List<Point> those(Predicate<Point> wanted) {
-        return points.stream().filter(wanted).toList();
-    }
-    …`, `import Geometry.{Point, Path}
-
-Path path = Path().to(Point(x: 0.0, y: 0.0)).to(Point(x: 3.0, y: 4.0));
-print("\${path.length()} m long");
-print(path.those(fun(point) => point.y > 1.0));`, '5 m long\n[Point(3, 4)]'],
-  ['C#', 'Tools.cs', 'cs', `public static List<Count> MostUsed(string text, int howMany) =>
-    text.Split(' ')
-        .GroupBy(word => word)
-        .Select(group => new Count(group.Key, group.Count()))
-        .OrderByDescending(count => count.Times)
-        .Take(howMany)
-        .ToList();`, `import Tools.{MostUsed}
-
-for (count in MostUsed("the frog saw the fly and the fly saw the frog", 3)) {
-    print("\${count.Word}: \${count.Times}");
-}`, 'the: 4\nfly: 2\nfrog: 2'],
+}`, 'Wheel', 'turn'],
+  ['C#', 'Wheel.cs', 'cs', `public static class Wheel
+{
+    /// <summary>How far a wheel goes in one turn.</summary>
+    public static double Turn(double radius) => 2 * Math.PI * radius;
+}`, 'Wheel', 'Turn'],
 ]
-const li = $('langages')
-function montre(i) { const [, f, l, e, g, s] = A[i]; $('nomEtranger').textContent = f; volet($('etranger'), e, { langue: l }); volet($('importe'), g); $('sortie').textContent = s; [...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)) }
-A.forEach(([n, f], i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.innerHTML = `<span>${n}</span><span>${f}</span>`; b.onclick = () => montre(i); li.append(b) }); montre(+q.get('langage') || 0)
-// ---------- la syntaxe d'un jeu
-const LOOT = 'drop ruby at level 5 chance 20%\ndrop crown at level 10 chance 3%\n'
-const GRAM = `language drops {
+const li = $('langages'), piste2 = cirque($('cirque')); piste2.demarre(); let lg = 0, trompe = false; const fil = lien($('fenetres'))
+const relie = anime => { const f = A[lg][5], a = mot_($('etranger').querySelector('code'), f + '('), b = mot_($('importe').querySelector('code'), f); if (a) a.width -= 7; fil.trace(a, b, anime) }
+function montre(i, anime = true) {
+  lg = i; const [n, fichier, l, code, m, f] = A[i]; $('nomEtranger').textContent = fichier; volet($('etranger'), code, { langue: l, apres: h => h.replace(`<span class="fn">${f}</span>`, `<span class="fn relie">${f}</span>`) }); volet($('importe'), `import ${m}.{${f}}\n\nprint(${f}(${trompe ? '"0.3"' : '0.3'}));`, { apres: h => (trompe ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${f}<`, `{</span><span class="relie">${f}</span><`) })
+  $('fiche').innerHTML = `<b>${teinte(`${f}(radius: Float): Float`, 'froglet')}</b><span>How far a wheel goes in one turn.</span>`; $('sortie').textContent = trompe ? `Ligne 3 : ${f} attend un Float, pas un String.` : '1.884955592153876'; $('sortie').classList.toggle('rouge', trompe); $('trompe').textContent = trompe ? 'Remettre un nombre' : 'Se tromper exprès'
+  ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(n); relie(anime)
+}
+A.forEach(([n], i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = n; b.onclick = () => montre(i); li.append(b) }); montre(+q.get('langage') || 0, false)
+$('trompe').onclick = () => { trompe = !trompe; montre(lg, false) }; addEventListener('resize', () => relie(false)); document.fonts.ready.then(() => relie(false))
+new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); relie(true) } }, { threshold: .5 }).observe($('fenetres'))
+// ---------- votre propre syntaxe : une phrase par face du de
+const REGLES_DE = `avec 6 on gagne une couronne
+avec 5 on gagne un rubis
+avec 4 on gagne un chapeau
+sinon une mouche
+`
+const PROG_DE = n => `include "coffre.regles" as coffre;
+
+const de = ${n};
+print(coffre.gain(de));`
+const GRAM_DE = `language regles {
     forms = module
-    start = Table
-}
-tokens {
-    skip ws = /[ \\t\\r\\n]+/
-    keywords "drop" "at" "level" "chance" as keyword
-    token ID = /[a-zA-Z]+/ as variable
-    token NUMBER = /[0-9]+/ as number
-    token PERCENT = "%" as operator
-}
-rules {
-    Table = entries:Drop+ EOF
-    Drop = "drop" name:ID "at" "level" minimum:NUMBER "chance" probability:NUMBER PERCENT
-           @define(item, name, unique)
-           @node(outline: name, symbol: function)
-}
-lower {
-    Table = """{each entries sep "\\n"}"""
-    Drop = """
-        export fun {name}(level: Int, roll: Int): Bool {
-            return level >= {minimum} && roll >= 0 && roll < 100 && roll < {probability};
-        }
-    """
+    start = Regles
 }`
-const COFFRE = n => `include "rewards.loot" as rewards;
-
-fun openChest(level: Int, roll: Int): String {
-    if (rewards.crown(level, roll)) { return "crown"; }
-    if (rewards.ruby(level, roll)) { return "ruby"; }
-    return "nothing";
+let regles = { faces: {}, sinon: '' }, faceDe = 5
+const litRegles = t => {
+  const r = { faces: {}, sinon: '' }; let faute = ''
+  t.split('\n').forEach((l, i) => { const s = l.trim(); if (!s || faute) return; const m = s.match(/^avec (\d+) on gagne (.+)$/), d = s.match(/^sinon (.+)$/); if (m) { if (+m[1] < 1 || +m[1] > 6) faute = `coffre.regles, ligne ${i + 1} : un dé n’a pas de ${m[1]}`; else r.faces[m[1]] = m[2] } else if (d) r.sinon = d[1]; else faute = `coffre.regles, ligne ${i + 1} : cette phrase ne suit pas la grammaire` })
+  if (!faute && !r.sinon) faute = 'coffre.regles : il manque la phrase qui commence par sinon'
+  $('regleEtat').className = faute ? 'ok non' : 'ok'; $('regleEtat').textContent = faute || 'Aucun problème'; if (!faute) regles = r; return !faute
 }
-
-print(openChest(level: 12, roll: ${n}));`
-let butin = {}, de = 60
-const litLoot = t => {
-  butin = {}; let faute = ''
-  t.split('\n').forEach((l, i) => { if (!l.trim()) return; const m = l.match(/^\s*drop\s+([a-zA-Z]+)\s+at\s+level\s+(\d+)\s+chance\s+(\d+)\s*%\s*$/); if (m) butin[m[1]] = [+m[2], +m[3]]; else faute ||= `rewards.loot, ligne ${i + 1} : elle ne suit pas la grammaire` })
-  faute ||= !butin.crown ? 'main.flet, ligne 4 : il n’y a plus de crown dans rewards' : !butin.ruby ? 'main.flet, ligne 5 : il n’y a plus de ruby dans rewards' : ''
-  $('lootEtat').className = faute ? 'ok non' : 'ok'; $('lootEtat').textContent = faute || 'Aucun problème'; return !faute
+const vg = volet($('regles'), REGLES_DE, { langue: 'regles', change: litRegles }); volet($('gram'), GRAM_DE); litRegles(REGLES_DE)
+const vd = volet($('progDe'), PROG_DE(faceDe), { apres: h => h.replace(/(de <span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
+const caisse = coffre($('coffre'), { quand: (n, face) => { if (n !== 'face') return; faceDe = face; vd.mets(PROG_DE(face)); const mot = regles.faces[face] || regles.sinon; $('tirage').textContent = mot; caisse.ouvre(mot).then(() => { $('lancer').disabled = false }) } }); caisse.demarre()
+$('lancer').onclick = () => { if (!litRegles(vg.texte)) return; if (caisse.lance(1 + Math.floor(Math.random() * 6))) { $('lancer').disabled = true; $('tirage').textContent = '…' } }
+// ---------- les vieux reflexes : on ecrit comme avant, frog met ses mots a la place
+const VIEUX = REFLEXES
+const lr = $('origines'), chasseur = filet($('filet')); chasseur.demarre(); let or = 0, ronde = 0
+const vr = volet($('reflexe'), VIEUX[0].avant, { langue: 'vieux', change: () => { ronde++; chasseur.vide(); auRepos() } })
+const etatReflexe = (t, bien) => { $('corrigeEtat').className = bien ? 'ok' : 'ok non'; $('corrigeEtat').textContent = t }
+const auRepos = () => { $('corrige').textContent = 'frog check'; $('corrige').disabled = false; etatReflexe('Du ' + VIEUX[or].nom + ', pas encore du Froglet', false) }
+function origine(i) { or = i; ronde++; chasseur.vide(); vr.mets(VIEUX[i].avant); [...lr.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); auRepos() }
+VIEUX.forEach((v, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = v.nom; b.onclick = () => origine(i); lr.append(b) }); origine(0)
+$('corrige').onclick = async () => {
+  const moi = ++ronde, avant = vr.texte, v = VIEUX[or]; if (avant === v.apres || $('corrige').textContent === 'Recommencer') { origine(or); return } $('corrige').disabled = true
+  let apres, mots, reste = []; if (avant === v.avant) { apres = v.apres; mots = v.mots } else { const r = await repare(avant).catch(() => null); if (!r || r.annule || moi !== ronde) { $('corrige').disabled = false; return } apres = r.texte; reste = r.restent; const vus = new Set(); mots = []; for (const f of r.faits) { const a = f.avant.trim().split(/(\s+|[()\[\]{},;])/), b = f.apres, m = a.find(x => x.trim() && !b.includes(x.trim())); if (m && !vus.has(m)) { vus.add(m); mots.push([f.ligne, m.trim().slice(0, 18)]) } } }
+  const A = avant.split('\n'), B = apres.split('\n'), code = $('reflexe').querySelector('code'), H = parseFloat(getComputedStyle(code).lineHeight) || 23; const peins = faites => { code.innerHTML = A.map((l, i) => l === (B[i] ?? l) ? teinte(l, 'froglet') : faites.has(i) ? `<span class="neuve">${teinte(B[i], 'froglet')}</span>` : `<span class="vieille">${ech(l)}</span>`).join('\n') }
+  const faites = new Set(); peins(faites); etatReflexe('frog relit…', false); const r = code.getBoundingClientRect(), base = new Map(); for (const [l, m] of mots) base.set(l, (base.get(l) || 0) + 1)
+  const col = (l, m) => { const i = A[l - 1].indexOf(m.replace(/ … /g, ' ').split(' ')[0]); return r.left + Math.max(0, i) * 8.1 + 20 }
+  await chasseur.chasse(mots.slice(0, 7).map(([l, m]) => ({ mot: m, x: Math.min(col(l, m), r.left + 420), y: r.top + (l - .5) * H, la: () => { const k = base.get(l) - 1; base.set(l, k); if (!k) { faites.add(l - 1); if (moi === ronde) peins(faites) } } }))); if (moi !== ronde) return
+  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = 'Recommencer'; const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe(`${n ? n + (n > 1 ? ' lignes réparées. ' : ' ligne réparée. ') : ''}Ligne ${reste[0].line} : ${reste[0].message}`, false) : etatReflexe(n ? `${n} ${n > 1 ? 'lignes réparées' : 'ligne réparée'}, c’est du Froglet` : 'Rien à réparer', true)
 }
-volet($('loot'), LOOT, { change: litLoot }); volet($('gram'), GRAM); const cf = volet($('coffre'), COFFRE(de), { apres: h => h.replace(/(<span class="nu2">)(\d+)(<\/span><span class="pu">\)<\/span><span class="pu">\)<\/span><span class="pu">;)/, '<span class="nu2 mut">$2$3') }); litLoot(LOOT)
-const NOM = { ruby: 'Un rubis !', crown: 'La couronne !', nothing: 'Rien cette fois.' }, IMG = { ruby: 'rubis.svg', crown: 'couronne.svg', nothing: 'debout.svg' }
-$('ouvre').onclick = () => {
-  if (!litLoot($('loot').querySelector('textarea').value)) return
-  de = Math.floor(Math.random() * 100); cf.mets(COFFRE(de)); const o = k => 12 >= butin[k][0] && de < butin[k][1], g = o('crown') ? 'crown' : o('ruby') ? 'ruby' : 'nothing'
-  $('tirage').textContent = g; const im = $('tresor').firstElementChild; im.src = IMG[g]; $('annonce').textContent = NOM[g]
-  im.animate([{ transform: 'none' }, { transform: g !== 'nothing' ? 'translateY(-14px)' : 'translateY(-4px)' }, { transform: 'none' }], { duration: g !== 'nothing' ? 340 : 200, easing: 'cubic-bezier(.3,0,.2,1)' })
-}
-// ---------- les vieux reflexes
-const REGLES = [[/\blet\b/g, 'var'], [/\bconsole\.log\(/g, 'print('], [/\.push\(/g, '.add(']]
-const repare = l => REGLES.reduce((s, [a, b]) => s.replace(a, b), l)
-const etat = t => { const n = t.split('\n').filter(l => repare(l) !== l).length; $('corrigeEtat').textContent = n ? `${n} ${n > 1 ? 'lignes' : 'ligne'} à corriger` : 'Aucun problème'; $('corrigeEtat').className = n ? 'ok non' : 'ok'; return n }
-const VIEUX = 'let pond = ["Kero", "Lily"];\npond.push("Moss");\nconsole.log(pond);\n'
-const vr = volet($('reflexe'), VIEUX, { change: etat }); etat(VIEUX)
-$('corrige').onclick = () => {
-  const l = vr.texte.split('\n'), n = etat(vr.texte); if (!n) { vr.mets(VIEUX); etat(VIEUX); return }
-  const code = $('reflexe').querySelector('code'); code.innerHTML = l.map(x => repare(x) === x ? teinte(x, 'froglet') : `<span class="barree">${ech(x)}</span>  ${teinte(repare(x), 'froglet')}`).join('\n')
-  setTimeout(() => { vr.mets(l.map(repare).join('\n')); $('corrigeEtat').className = 'ok'; $('corrigeEtat').textContent = `${n} ${n > 1 ? 'lignes corrigées' : 'ligne corrigée'}` }, 1300)
-}
+// ---------- le defilement tire un peu sur l'eau et sur les personnages
+const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); piste2.tire(s / 8, d); chasseur.tire(s / 8, d) }
+ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }

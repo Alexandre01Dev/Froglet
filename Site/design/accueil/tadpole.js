@@ -1,50 +1,52 @@
 // Tadpole en petit : le meme programme en code et en noeuds. Chaque geste sur un noeud reecrit le code, chaque ligne de code redessine les noeuds.
-import { lisse } from './marche.js?v=14'
+import { lisse } from './marche.js?v=35'
+import { menu } from './menu.js?v=35'
 const NS = 'http://www.w3.org/2000/svg', { sin, cos, max, min, hypot, atan2, PI } = Math
 const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }
 const div = (c, p, h = '') => { const e = document.createElement('div'); e.className = c; e.innerHTML = h; p?.append(e); return e }
-const PAS = { jump: { pin: 'times', type: 'Int', a: 3 }, turn: { pin: null, a: null }, croak: { pin: 'what', type: 'String', a: 'Coâ !' }, drink: { pin: 'what', type: 'String', a: 'hot chocolate' } }
+export const ENUMS = { Music: ['Disco', 'Slow'], Move: ['Jump', 'Spin', 'Split', 'Wave', 'Moonwalk', 'Robot'], Drink: ['HotChocolate', 'Tea', 'Lemonade'] }
+const PAS = { dance: { pin: 'move', type: 'Move', a: 'Robot' }, drink: { pin: 'what', type: 'Drink', a: 'HotChocolate' } }
 const dors = ms => new Promise(r => setTimeout(r, ms)), calme = matchMedia('(prefers-reduced-motion: reduce)').matches
 let cle = 0; const pas = (f, a = PAS[f].a) => ({ id: ++cle, f, a })
 export const ecris = m => {
-  const l = b => m[b].map(p => `        ${p.f}(${p.a === null ? '' : PAS[p.f].type === 'Int' ? p.a : JSON.stringify(p.a)});`).join('\n')
-  return `import pond.{jump, turn, croak, drink}\n\nfun morning(cold: Bool) {\n    if (cold) {\n${l('alors')}\n    } else {\n${l('sinon')}\n    }\n}\n\nmorning(cold: ${m.froid});`
+  const l = b => m[b].map(p => `        ${p.f}(${PAS[p.f].type}.${p.a});`).join('\n')
+  return `import stage.{Music, Move, Drink, dance, drink}\n\nfun show(music: Music) {\n    if (music == Music.${m.test}) {\n${l('alors')}\n    } else {\n${l('sinon')}\n    }\n}\n\nshow(Music.${m.musique});`
 }
-export function lis(t, avant) {                                                  // le code vers les noeuds ; une faute rend { faute: [ligne, message] }
-  const m = { froid: null, alors: [], sinon: [] }; let bloc = null; const vieux = [...avant.alors, ...avant.sinon], L = t.split('\n')
+const proche = (x, L) => L.find(o => o.toLowerCase() === x.toLowerCase()) || L.find(o => o[0].toLowerCase() === x[0]?.toLowerCase())
+export function lis(t, avant) {                                                  // le code vers les noeuds. Une faute rend { faute: [ligne, message] } ; un programme plus riche rend { libre: true }
+  const m = { musique: null, test: null, alors: [], sinon: [] }; let bloc = null, fait = 0; const vieux = [...avant.alors, ...avant.sinon], L = t.split('\n'), E = (type, x, i) => ENUMS[type].includes(x) ? null : { faute: [i + 1, `${type} n’a pas de ${x}` + (proche(x, ENUMS[type]) ? `. Vouliez-vous dire ${proche(x, ENUMS[type])} ?` : '')] }
   for (let i = 0; i < L.length; i++) {
-    const s = L[i].trim(); let x; if (!s || /^(import|\/\/)/.test(s) || /^fun morning\(cold: Bool\) \{$/.test(s) || s === '}') { if (s === '}' && bloc) bloc = null; continue }
-    if (/^if \(cold\) \{$/.test(s)) bloc = 'alors'; else if (/^\} else \{$/.test(s)) bloc = 'sinon'; else if ((x = s.match(/^morning\((?:cold: )?(true|false)\);$/))) m.froid = x[1] === 'true'
-    else if ((x = s.match(/^(\w+)\((.*)\);$/))) {
-      const [, f, a] = x, d = PAS[f]; if (!d) return { faute: [i + 1, `${f} n’existe pas`] }; if (!bloc) return { faute: [i + 1, 'à placer dans le if ou dans le else'] }
-      let v = null; if (d.type === 'Int') { if (!/^\d+$/.test(a.replace(/^times: /, ''))) return { faute: [i + 1, `${f} attend un nombre entier`] }; v = +a.replace(/^times: /, '') } else if (d.type) { const q = a.replace(/^what: /, '').match(/^"([^"]*)"$/); if (!q) return { faute: [i + 1, `${f} attend un texte entre guillemets`] }; v = q[1] } else if (a) return { faute: [i + 1, `${f} n’attend rien`] }
-      const k = vieux.findIndex(p => p.f === f); m[bloc].push(k < 0 ? pas(f, v) : { ...vieux.splice(k, 1)[0], a: v })
-    } else return { faute: [i + 1, /;$/.test(s) || /[{}]$/.test(s) ? 'je ne comprends pas cette ligne' : 'il manque un point-virgule'] }
+    const s = L[i].trim(); let x, f; if (!s || /^(import|\/\/)/.test(s) || /^fun show\(music: Music\) \{$/.test(s) || s === '}') { if (s === '}' && bloc) { bloc = null; fait = 1 } continue }
+    if ((x = s.match(/^if \(music == Music\.(\w+)\) \{$/)) && !fait) { if ((f = E('Music', x[1], i))) return f; bloc = 'alors'; m.test = x[1] } else if (/^\} else \{$/.test(s) && bloc) bloc = 'sinon'
+    else if ((x = s.match(/^show\((?:music: )?Music\.(\w+)\);$/)) && m.musique === null) { if ((f = E('Music', x[1], i))) return f; m.musique = x[1] }
+    else if ((x = s.match(/^(dance|drink)\((?:\w+: )?(\w+)\.(\w+)\);$/)) && bloc) { const d = PAS[x[1]]; if (x[2] !== d.type) return { faute: [i + 1, `${x[1]} attend un ${d.type}, pas un ${x[2]}`] }; if ((f = E(d.type, x[3], i))) return f; const k = vieux.findIndex(p => p.f === x[1]); m[bloc].push(k < 0 ? pas(x[1], x[3]) : { ...vieux.splice(k, 1)[0], a: x[3] }) }
+    else return { libre: true }
   }
-  return m.froid === null ? { faute: [L.length, 'il faut appeler morning'] } : m
+  return m.musique === null || m.test === null ? { libre: true } : m
 }
-export function tadpole(toile, { change, joue, ligne }) {
+export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
   const plan = div('plan', toile); let Z = 1
   const fils = el('svg', plan, { class: 'fils', 'aria-hidden': 'true' }), gFils = el('g', fils), provisoire = el('path', fils, { class: 'fil provisoire' }), gTetards = el('g', fils)
-  let m = { froid: true, alors: [pas('drink'), pas('croak')], sinon: [pas('jump'), pas('turn')] }, noeuds = new Map(), place = {}, W = 0, H = 0, bas = false, course = 0, chemins = {}
+  let m = { musique: 'Disco', test: 'Disco', alors: [pas('dance', 'Spin'), pas('dance', 'Split')], sinon: [pas('dance', 'Wave'), pas('drink')] }, noeuds = new Map(), place = {}, W = 0, H = 0, bas = false, course = 0, chemins = {}
   const pose = (id, x, y) => { place[id] = [x, y]; noeuds.get(id).style.transform = `translate(${x}px,${y}px)` }
   // ---------- les noeuds
   function monte() {
     const vus = new Set(['entree', 'si', ...m.alors.map(p => p.id), ...m.sinon.map(p => p.id)]); for (const [id, n] of noeuds) if (!vus.has(id)) { n.remove(); noeuds.delete(id); delete place[id] }
     const fais = (id, c, h) => { let n = noeuds.get(id); if (!n) { n = div('noeud ' + c, plan, h); n.dataset.id = id; noeuds.set(id, n) } return n }
-    const e = fais('entree', 'n-entree', '<b>morning</b><label><span>cold</span><button type="button" class="bascule" aria-label="cold"></button></label><i class="broche-s" data-de="entree"></i>'); const bt = e.querySelector('.bascule'); bt.textContent = m.froid; bt.classList.toggle('oui', m.froid); bt.onclick = () => { m.froid = !m.froid; maj() }
-    fais('si', 'n-si', '<i class="broche-e"></i><b>if</b><label><span>cold</span></label><p>true<i class="broche-s" data-de="alors"></i></p><p>false<i class="broche-s" data-de="sinon"></i></p>')
+    const choix = (n, sel, type, lis_, ecrit) => { const b = n.querySelector(sel); b.textContent = lis_(); b.onclick = () => menu(b.getBoundingClientRect(), ENUMS[type], lis_(), { titre: type, choisir: v => { ecrit(v); maj() }, survole: type === 'Music' ? null : v => { arrete(); joue(type === 'Move' ? 'dance' : 'drink', v) } }) }
+    const e = fais('entree', 'n-entree', '<b>show</b><label><span>music</span><button type="button" class="choix"></button></label><i class="broche-s" data-de="entree"></i>'); choix(e, '.choix', 'Music', () => m.musique, v => { m.musique = v })
+    const c = fais('si', 'n-si', '<i class="broche-e"></i><b>if</b><label><span>music ==</span><button type="button" class="choix"></button></label><p>true<i class="broche-s" data-de="alors"></i></p><p>false<i class="broche-s" data-de="sinon"></i></p>'); choix(c, '.choix', 'Music', () => m.test, v => { m.test = v })
     for (const b of ['alors', 'sinon']) for (const p of m[b]) {
-      const d = PAS[p.f], n = fais(p.id, 'n-pas', `<i class="broche-e"></i><b>${p.f}</b>${d.pin ? `<label><span>${d.pin}</span>${d.type === 'Int' ? '<span class="nombre"><button type="button" aria-label="moins">−</button><input inputmode="numeric" size="2"><button type="button" aria-label="plus">+</button></span>' : '<input class="mots" spellcheck="false">'}</label>` : ''}<button type="button" class="ote" aria-label="Enlever ${p.f}">×</button><i class="broche-s" data-de="${p.id}"></i>`)
-      const vif = () => [...m.alors, ...m.sinon].find(q => q.id === p.id), i = n.querySelector('input'); if (i) { if (document.activeElement !== i) i.value = p.a; i.oninput = () => { const v = vif(); if (d.type === 'Int') { const k = +i.value.replace(/\D/g, ''); v.a = min(40, k) } else v.a = i.value.replace(/["\\]/g, ''); maj(700) }; const [mo, pl] = n.querySelectorAll('.nombre button'); if (mo) { mo.onclick = () => { const v = vif(); v.a = max(0, v.a - 1); i.value = v.a; maj() }; pl.onclick = () => { const v = vif(); v.a = min(40, v.a + 1); i.value = v.a; maj() } } }
-      n.querySelector('.ote').onclick = () => { for (const q of ['alors', 'sinon']) m[q] = m[q].filter(x => x.id !== p.id); maj() }
+      const d = PAS[p.f], n = fais(p.id, 'n-pas', `<i class="broche-e"></i><b>${p.f}</b><label><span>${d.pin}</span><button type="button" class="choix"></button></label><button type="button" class="ote" aria-label="Enlever ${p.f}">×</button><i class="broche-s" data-de="${p.id}"></i>`), vif = () => [...m.alors, ...m.sinon].find(q => q.id === p.id) || p
+      choix(n, '.choix', d.type, () => vif().a, v => { vif().a = v }); n.querySelector('.ote').onclick = () => { for (const q of ['alors', 'sinon']) m[q] = m[q].filter(x => x.id !== p.id); maj() }
     }
   }
+  const actif = () => m.musique === m.test ? 'alors' : 'sinon'
   // ---------- ou ils se posent : de gauche a droite, ou de haut en bas sur un telephone
   function range() {
     const R = toile.clientWidth; bas = R < 560; toile.classList.toggle('bas', bas); const k = max(1, m.alors.length, m.sinon.length)
     if (bas) { Z = 1; W = R; const c = (W - 14) / 2; pose('entree', 0, 0); pose('si', W - noeuds.get('si').offsetWidth, 26); for (const [b, X] of [['alors', 0], ['sinon', c + 14]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = c + 'px'; pose(p.id, X, 178 + i * 104) }); H = 178 + k * 104 + 54 }
-    else { const l = 118, lp = 172, g = 30, tout = l * 2 + k * lp + (k + 1) * g; Z = min(1, R / tout); W = R / Z; H = 372; const g1 = min(60, (W - l * 2 - k * lp) / (k + 1)); for (const [b, Y] of [['alors', 14], ['sinon', 196]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = lp + 'px'; pose(p.id, l * 2 + g1 * 2 + i * (lp + g1), Y) }); pose('entree', 0, 104); pose('si', l + g1, 84) }
+    else { const l = 142, lp = 156, g = 28, tout = l * 2 + k * lp + (k + 1) * g; Z = min(1, R / tout); W = R / Z; H = 372; const g1 = min(60, (W - l * 2 - k * lp) / (k + 1)); for (const [b, Y] of [['alors', 14], ['sinon', 196]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = lp + 'px'; pose(p.id, l * 2 + g1 * 2 + i * (lp + g1), Y) }); pose('entree', 0, 104); pose('si', l + g1, 84) }
     plan.style.cssText = `width:${W}px;height:${H}px;transform:scale(${Z})`
     toile.style.height = H * Z + 'px'; fils.setAttribute('viewBox', `0 0 ${W} ${H}`); trace()
   }
@@ -52,11 +54,12 @@ export function tadpole(toile, { change, joue, ligne }) {
   const courbe = ([a, b], [c, d]) => { if (bas) { const k = max(26, Math.abs(d - b) * .5); return `M${a},${b}C${a},${b + k} ${c},${d - k} ${c},${d}` } const k = max(30, Math.abs(c - a) * .5); return `M${a},${b}C${a + k},${b} ${c - k},${d} ${c},${d}` }
   function trace() {
     gFils.replaceChildren(); chemins = {}; const lie = (de, q, a) => { const p = el('path', gFils, { class: 'fil', d: courbe(bout(de, q), bout(a)) }); chemins[q + '>' + a] = p; return p }
-    lie('entree', 'entree', 'si'); for (const b of ['alors', 'sinon']) { let de = 'si', q = b; for (const p of m[b]) { const f = lie(de, q, p.id); if ((b === 'alors') !== m.froid) f.classList.add('dort'); de = p.id; q = String(p.id) } }
-    for (const b of ['alors', 'sinon']) for (const p of m[b]) noeuds.get(p.id).classList.toggle('dort', (b === 'alors') !== m.froid)
+    lie('entree', 'entree', 'si'); for (const b of ['alors', 'sinon']) { let de = 'si', q = b; for (const p of m[b]) { const f = lie(de, q, p.id); if (b !== actif()) f.classList.add('dort'); de = p.id; q = String(p.id) } }
+    for (const b of ['alors', 'sinon']) for (const p of m[b]) noeuds.get(p.id).classList.toggle('dort', b !== actif())
   }
   // ---------- chaque geste reecrit le code
-  let minuteur; function maj(attente = 260) { monte(); range(); change(ecris(m)); clearTimeout(minuteur); minuteur = setTimeout(lance, attente) }
+  let minuteur; const arrete = () => { course++; clearTimeout(minuteur); joue(null); ligne(0); tet.but = null; for (const n of noeuds.values()) n.classList.remove('actif') }
+  function maj(attente = 260) { monte(); range(); change(ecris(m)); clearTimeout(minuteur); minuteur = setTimeout(lance, attente) }
   function apres(id, q) {                                                       // poser le noeud id juste apres la sortie q
     let p; for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => x.id === id); if (i >= 0) p = m[b].splice(i, 1)[0] } if (!p) return
     if (q === 'alors' || q === 'sinon') m[q].unshift(p); else for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => String(x.id) === q); if (i >= 0) { m[b].splice(i + 1, 0, p); break } }
@@ -76,7 +79,7 @@ export function tadpole(toile, { change, joue, ligne }) {
   }
   async function suis(ch, moi) { const p = chemins[ch]; if (!p) return; const L = p.getTotalLength(), d0 = p.getPointAtLength(0); tet.but = ch; const dep = [tet.x, tet.y], app = hypot(d0.x - dep[0], d0.y - dep[1]); for (const [n, f] of [[app, u => [dep[0] + (d0.x - dep[0]) * u, dep[1] + (d0.y - dep[1]) * u]], [L, u => { const q = p.getPointAtLength(L * u); return [q.x, q.y] }]]) { if (n < 2) continue; const T = n / 330 * 1000; let t0 = 0; await new Promise(r => { const f1 = t => { t0 ||= t; if (moi !== course) return r(); const u = min(1, (t - t0) / T); [tet.x, tet.y] = f(u); u < 1 ? requestAnimationFrame(f1) : r() }; requestAnimationFrame(f1) }) } }
   async function lance() {
-    const moi = ++course; joue(null); for (const n of noeuds.values()) n.classList.remove('actif'); const b = m.froid ? 'alors' : 'sinon', debut = m.froid ? 5 : 7 + m.alors.length, vif = async (id, n, f) => { const x = noeuds.get(id); x?.classList.add('actif'); ligne(n); await f; x?.classList.remove('actif') }
+    const moi = ++course; joue(null); for (const n of noeuds.values()) n.classList.remove('actif'); const b = actif(), debut = b === 'alors' ? 5 : 7 + m.alors.length; musique(m.musique); const vif = async (id, n, f) => { const x = noeuds.get(id); x?.classList.add('actif'); ligne(n); await f; x?.classList.remove('actif') }
     if (calme) { for (const [i, p] of m[b].entries()) await vif(p.id, debut + i, dors(300)); ligne(0); return }
     await vif('entree', 3, dors(240)); if (moi !== course) return; await suis('entree>si', moi); if (moi !== course) return; await vif('si', 4, dors(260)); let q = b
     for (const [i, p] of [...m[b]].entries()) { if (moi !== course) return; await suis(q + '>' + p.id, moi); if (moi !== course) return; await vif(p.id, debut + i, joue(p.f, p.a)); q = String(p.id) }
@@ -85,5 +88,5 @@ export function tadpole(toile, { change, joue, ligne }) {
   let avant = 0, vu = false, tourne = false, deja = false; const boucle = q => { if (!vu) { tourne = false; return } nage(min(.034, (q - avant) / 1000 || .016)); avant = q; requestAnimationFrame(boucle) }
   monte(); range(); nage(.016)
   new IntersectionObserver(e => { const x = e[e.length - 1]; vu = x.isIntersecting; if (vu && !tourne && !calme) { tourne = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } if (x.intersectionRatio > .6 && !deja) { deja = true; setTimeout(lance, 500) } }, { threshold: [0, .6] }).observe(toile)
-  return { code: () => ecris(m), range, lance, ajoute(f) { m[m.froid ? 'alors' : 'sinon'].push(pas(f)); maj() }, recoit(t) { const x = lis(t, m); if (x.faute) return x.faute; m = x; monte(); range(); clearTimeout(minuteur); minuteur = setTimeout(lance, 800); return null } }
+  return { code: () => ecris(m), range, lance, ajoute(f) { m[actif()].push(pas(f)); maj() }, arrete: () => arrete(), libre(v) { toile.classList.toggle('libre', v) }, recoit(t) { const x = lis(t, m); if (x.faute || x.libre) return x; m = x; monte(); range(); clearTimeout(minuteur); minuteur = setTimeout(lance, 800); return null } }
 }

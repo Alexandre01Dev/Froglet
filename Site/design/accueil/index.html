@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Froglet</title>
 <link rel="icon" href="f-petit.svg">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
 <a class="saut" href="#contenu">Aller au contenu</a>
@@ -26,10 +26,10 @@
     <div class="falaise">
       <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="La grenouille de Froglet pousse une roue dont vous choisissez le nombre de côtés"></svg></div>
       <div class="ribbit" id="hero">
-        <div class="deux-volets tetes"><div class="onglets"><span class="puce">main.fletx</span></div><div class="onglets"><span class="puce autre">roue.flet</span><a href="#">Ouvrir dans Ribbit</a></div></div>
+        <div class="deux-volets tetes"><div class="onglets"><span class="puce">main.fletx</span></div><div class="onglets"><span class="puce autre">roue.flet</span><button type="button" class="ouvre-ribbit" id="ribbit">Ouvrir dans Ribbit</button></div></div>
         <div class="deux-volets">
           <div class="volet" data-langue="froglet" data-modifiable id="ecran"></div>
-          <div class="volet" data-langue="froglet" id="roueflet"></div>
+          <div class="volet" data-langue="froglet" data-modifiable id="roueflet"></div>
         </div>
         <div class="etat"><span class="ok">Aucun problème</span><span id="verdict" aria-live="polite"></span></div>
       </div>
@@ -39,64 +39,73 @@
 </section>
 
 <section class="bloc" id="tadpole">
-  <h2>Faites-la danser, en code ou avec des nœuds.</h2>
-  <p>Reliez des nœuds, le code s’écrit à côté. Changez le code, les nœuds suivent. C’est le même programme, et l’outil s’appelle Tadpole.</p>
+  <div class="danse-tete">
+    <div>
+      <h2>Faites-la danser, en code ou avec des nœuds.</h2>
+      <p>Choisissez les pas dans les nœuds, ou tirez un fil pour changer l’ordre : le code s’écrit à côté. Changez le code, les nœuds suivent. C’est le même programme, et l’outil s’appelle Tadpole.</p>
+      <p class="gestes"><button class="plein" type="button" id="lance">Lancer</button></p>
+    </div>
+    <svg id="piste" role="img" aria-label="La grenouille, un casque sur les oreilles, danse sur un disque"></svg>
+  </div>
   <div class="danse">
-    <div class="scene">
-      <p id="parole" class="parole" hidden></p>
-      <svg id="piste" aria-hidden="true"></svg>
-      <div class="ribbit">
-        <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="lance">Lancer</button></div>
-        <div class="volet" data-langue="froglet" data-modifiable id="danse"></div>
-        <div class="etat"><span class="ok" id="danseEtat">Aucun problème</span></div>
-      </div>
+    <div class="ribbit">
+      <div class="onglets"><span class="puce">main.flet</span></div>
+      <div class="volet" data-langue="froglet" data-modifiable id="danse"></div>
+      <div class="etat"><span class="ok" id="danseEtat" aria-live="polite">Aucun problème</span></div>
     </div>
     <div>
       <div class="toile" id="toile"></div>
-      <p class="ajoute"><span>Ajouter</span><button type="button" data-ajoute="jump">jump</button><button type="button" data-ajoute="turn">turn</button><button type="button" data-ajoute="croak">croak</button><button type="button" data-ajoute="drink">drink</button></p>
+      <p class="ajoute"><span>Ajouter</span><button type="button" data-ajoute="dance">dance</button><button type="button" data-ajoute="drink">drink</button></p>
     </div>
   </div>
 </section>
 
-<section class="bloc cote">
-  <div>
-    <h2>Gardez votre Rust, votre Python et votre C.</h2>
-    <p>Posez le fichier à côté de votre programme et importez-le. Ses types, sa documentation et ses erreurs suivent. C’est pareil avec Java et C#.</p>
-    <div class="liste" id="langages" role="tablist" aria-orientation="vertical"></div>
+<section class="bloc" id="autres">
+  <div class="danse-tete envers2">
+    <svg id="cirque" role="img" aria-label="La grenouille en équilibre sur une roue qui avance d’un tour"></svg>
+    <div>
+      <h2>Gardez votre Rust, votre Python et votre C.</h2>
+      <p>Vous avez déjà la fonction qu’il vous faut dans un autre langage ? Posez son fichier à côté du programme et importez-la. Froglet reprend ses types et sa documentation, et vous arrête si vous vous trompez.</p>
+      <div class="pastilles" id="langages" role="tablist" aria-label="Langage du fichier"></div>
+    </div>
   </div>
-  <div class="ribbit">
-    <div class="onglets"><span class="puce autre" id="nomEtranger"></span></div>
-    <div class="volet" id="etranger"></div>
-    <div class="onglets milieu"><span class="puce">main.flet</span></div>
-    <div class="volet" data-langue="froglet" id="importe"></div>
-    <pre class="sortie" id="sortie"></pre>
+  <div class="fenetres" id="fenetres">
+    <div class="ribbit">
+      <div class="onglets"><span class="puce" id="nomEtranger"></span><small>votre fichier, tel quel</small></div>
+      <div class="volet" id="etranger"></div>
+    </div>
+    <div class="ribbit">
+      <div class="onglets"><span class="puce">main.flet</span><button class="geste doux" type="button" id="trompe">Se tromper exprès</button></div>
+      <div class="volet" data-langue="froglet" id="importe"></div>
+      <p class="fiche" id="fiche"></p>
+      <pre class="sortie" id="sortie" aria-live="polite"></pre>
+    </div>
   </div>
 </section>
 
-<section class="bloc">
-  <div class="jeu">
+<section class="bloc" id="syntaxe">
+  <div class="danse-tete">
     <div>
       <h2>Inventez votre propre syntaxe.</h2>
-      <p>Voici la liste des trésors d’un jeu. C’est vous qui choisissez comment elle s’écrit. Froglet la lit, la vérifie et la compile avec le reste.</p>
+      <p>Une phrase par face du dé, et c’est vous qui décidez comment elle s’écrit. Froglet lit ce fichier, le vérifie et le compile avec le reste du programme.</p>
+      <p>Changez une phrase, puis relancez le dé.</p>
+      <p class="gestes"><button class="plein" type="button" id="lancer">Lancer le dé</button></p>
     </div>
-    <div class="coffre">
-      <div class="tresor" id="tresor"><img src="debout.svg" alt=""></div>
-      <div><p id="annonce" aria-live="polite">Le joueur est au niveau 12.</p><button class="plein" type="button" id="ouvre">Ouvrir un coffre</button></div>
-    </div>
+    <svg id="coffre" role="img" aria-label="La grenouille attend, assise sur un coffre, un dé à la main"></svg>
   </div>
   <div class="ribbit syntaxe">
     <div class="colonne">
-      <div class="onglets"><span class="puce">rewards.loot</span><small>votre syntaxe</small></div>
-      <div class="volet" data-langue="loot" data-modifiable id="loot"></div>
+      <div class="onglets"><span class="puce">coffre.regles</span><small>votre syntaxe</small></div>
+      <div class="volet" data-modifiable id="regles"></div>
       <div class="onglets milieu"><span class="puce">main.flet</span><small>le programme qui s’en sert</small></div>
-      <div class="volet" data-langue="froglet" id="coffre"></div>
-      <pre class="sortie" id="tirage">nothing</pre>
+      <div class="volet" data-langue="froglet" id="progDe"></div>
+      <pre class="sortie" id="tirage">un rubis</pre>
     </div>
     <div class="colonne">
-      <div class="onglets"><span class="puce">drops.fgram</span><small>les règles de cette syntaxe, une fois pour toutes</small></div>
+      <div class="onglets"><span class="puce">regles.fgram</span><small>les règles de cette syntaxe, une fois pour toutes</small></div>
       <div class="volet" data-langue="fgram" id="gram"></div>
     </div>
-    <div class="etat"><span class="ok" id="lootEtat">Aucun problème</span></div>
+    <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">Aucun problème</span></div>
   </div>
 </section>
 
@@ -124,16 +133,17 @@ Created Froglet project 'boutique'
   </div>
 </section>
 
-<section class="bloc cote">
-  <div>
-    <h2>Vos vieux réflexes, frog s’en occupe.</h2>
-    <p>Vous écrivez <code>let</code>, <code>console.log</code> ou <code>push</code> par habitude. frog met le mot de Froglet et vous montre la ligne.</p>
-    <img class="mini" src="loupe.svg" alt="">
-  </div>
-  <div class="ribbit">
-    <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="corrige">frog check</button></div>
-    <div class="volet" data-langue="froglet" data-modifiable id="reflexe"></div>
-    <div class="etat"><span id="corrigeEtat">2 lignes à corriger</span><span></span></div>
+<section class="bloc" id="reflexes">
+  <h2>Vos vieux réflexes, frog s’en occupe.</h2>
+  <p>Vous venez d’un autre langage ? Écrivez comme vous en avez l’habitude. <code>frog check</code> met les mots de Froglet à la place et vous montre chaque ligne changée.</p>
+  <div class="pastilles" id="origines" role="tablist" aria-label="Le langage d’où vous venez"></div>
+  <div class="reflexe">
+    <div class="ribbit">
+      <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="corrige">frog check</button></div>
+      <div class="volet" data-modifiable id="reflexe"></div>
+      <div class="etat"><span id="corrigeEtat" aria-live="polite"></span></div>
+    </div>
+    <svg id="filet" role="img" aria-label="La grenouille attrape les vieux mots avec un filet et les range dans un bocal"></svg>
   </div>
 </section>
 
@@ -180,6 +190,6 @@ Created Froglet project 'boutique'
   <nav aria-label="Tout le site"><a href="#">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Paquets</a><a href="#">Comparer</a><a href="#">Benchmarks</a><a href="#">Entreprises</a></nav>
   <p>Froglet sortira sur GitHub. La documentation est déjà là.</p>
 </div></footer>
-<script type="module" src="page.js?v=14"></script>
+<script type="module" src="page.js?v=35"></script>
 </body>
 </html>

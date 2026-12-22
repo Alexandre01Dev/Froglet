@@ -106,9 +106,8 @@ footer nav{display:flex;gap:20px;flex-wrap:wrap}footer nav a{color:var(--texte);
 main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 
 /* Tadpole */
-.danse{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:44px;margin-top:22px;align-items:end}
-.scene{position:relative}#piste{display:block;width:100%;height:auto;overflow:visible;margin-top:70px;position:relative;z-index:2;pointer-events:none}
-.parole{position:absolute;top:0;background:var(--creux);color:var(--encre);font-weight:800;font-size:16px;line-height:1.25;padding:9px 14px;border-radius:15px 15px 15px 4px;z-index:3;animation:surgit .18s ease-out}@keyframes surgit{from{transform:scale(.7);opacity:0}}
+.danse-tete{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,470px);gap:40px;align-items:end}#piste{display:block;width:100%;height:290px;overflow:visible}
+.danse{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:40px;margin-top:34px;align-items:center}
 .lecture{position:absolute;left:0;right:0;top:14px;height:1.7em;background:#24402F;opacity:0;transition:transform .16s,opacity .16s;pointer-events:none}
 #danse pre,#danse textarea{position:relative}#danse textarea{position:absolute}
 .toile{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}.fils{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
@@ -129,4 +128,23 @@ main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 .jeu{grid-template-columns:minmax(0,1fr) auto;align-items:end}.coffre{display:flex;align-items:end;gap:20px}.coffre p{font-weight:700;margin-bottom:8px}.tresor,.tresor img{height:136px}
 /* le defilement les tire un peu */
 .mini,.tresor img,.dormeur{transform-origin:50% 100%;translate:0 min(0px,calc(var(--tire,0px)*2.6));scale:calc(1 + var(--pli,0)*.05) calc(1 - var(--pli,0)*.12)}
-@media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{margin-top:56px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}
+@media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{height:250px}.danse-tete{grid-template-columns:minmax(0,1fr);gap:26px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}
+
+/* choisir une valeur */
+.choix{background:#fff;color:var(--encre);border-radius:8px;padding:5px 24px 5px 9px;font-weight:700;position:relative;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.choix::after{content:"";position:absolute;right:9px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid #138A7A;border-width:0 2px 2px 0;transform:rotate(45deg)}.choix:hover{background:#DCEBCF}
+.menu{position:absolute;z-index:20;display:grid;min-width:132px;background:#fff;border-radius:12px;padding:5px;box-shadow:0 10px 34px rgba(16,39,31,.20);font-size:15px;animation:surgit .12s ease-out}.menu button{text-align:left;padding:7px 12px;border-radius:8px;font-weight:700;color:var(--encre)}.menu button:hover,.menu button:focus-visible{background:#E4F0D8;outline:0}.menu button[aria-selected=true]{color:#0F7669}@keyframes surgit{from{transform:translateY(-4px);opacity:0}}
+.choisir{border-bottom:1px dotted #E7A8CB;cursor:pointer}
+.noeud{width:142px}.toile.libre .noeud,.toile.libre .fils{opacity:.35}
+.n-pas label>span:first-child{display:none}.n-pas .choix{width:100%;text-align:left}.n-si label{padding-inline:9px 8px;font-size:13.5px;white-space:nowrap;gap:5px}.n-si .choix{padding:5px 19px 5px 8px}.n-si .choix::after{right:7px}
+.atelier{position:absolute;left:0;top:0;width:120px;height:120px;visibility:hidden;pointer-events:none;overflow:hidden}
+#coffre{display:block;width:100%;height:310px;overflow:visible}.danse-tete p+p{margin-top:8px}.plein:disabled{opacity:.45;cursor:default;transform:none}@media (max-width:900px){#coffre{height:260px}}
+.envers2{grid-template-columns:minmax(0,430px) minmax(0,1fr)}#cirque{display:block;width:100%;height:330px;overflow:visible}
+.pastilles{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.pastilles button{font-weight:800;font-size:16px;padding:10px 17px;border-radius:12px;background:var(--creux);color:var(--encre)}.pastilles button:hover{background:#DCEBCF}.pastilles button[aria-selected=true]{background:#138A7A;color:#fff}
+.fenetres{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:112px;margin-top:30px;align-items:start}
+.lien{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}.lien path{fill:none;stroke:#2FB59F;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}.lien .trait{stroke-dasharray:1}.lien.va .trait{animation:trace .95s cubic-bezier(.5,.1,.3,1) both}.lien.va .fleche{animation:paraitre .2s .85s both}@keyframes trace{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes paraitre{from{opacity:0}}
+.fiche{margin:7px 0 0;padding:10px 16px;background:#1F1F23;border-radius:10px;display:grid;gap:2px;font-size:13.5px;color:#C8C8C6}.fiche b{font:400 13px/1.6 "JB Mono",monospace}.geste.doux{background:var(--puce);color:var(--clair);font-family:inherit;font-size:13px}.geste.doux:hover{background:#34343A}.sortie.rouge{color:#F5A49C}.fautif{text-decoration:underline wavy #F07A70;text-underline-offset:4px}
+@media (max-width:900px){.envers2{grid-template-columns:minmax(0,1fr)}.envers2>svg{order:2}#cirque{height:270px}.fenetres{grid-template-columns:minmax(0,1fr);gap:76px}}
+.relie{background:#1D4B41;border-radius:4px;box-shadow:0 0 0 3px #1D4B41;color:#8FE3CF!important}
+.reflexe{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:34px;align-items:end;margin-top:24px}#filet{display:block;width:100%;height:330px;overflow:visible;position:relative;z-index:3;pointer-events:none}.vieille{color:#F5A49C;text-decoration:underline wavy #F07A7088;text-underline-offset:4px}.neuve{background:#1D3B2C;border-radius:4px;animation:arrive .35s ease-out}@keyframes arrive{from{background:#4E9A5B}}
+.ouvre-ribbit{margin-left:auto;color:var(--acc);font-size:13px;font-weight:700;padding:6px 10px;border-radius:7px}.ouvre-ribbit:hover{background:var(--puce)}.geste:disabled{opacity:.5;cursor:default}
+@media (max-width:900px){.reflexe{grid-template-columns:minmax(0,1fr)}#filet{height:280px}}

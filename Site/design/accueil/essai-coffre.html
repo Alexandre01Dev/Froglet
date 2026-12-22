@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#FBFCF9;font:600 12.5px system-ui;color:#173D2B"><div id="g" style="display:grid;grid-template-columns:repeat(8,1fr);gap:1px;background:#dfe6d8"></div>
+<script type="module">
+import { coffre } from './coffre.js?v=35'
+const vue = (titre, fais) => { const d = document.createElement('div'); d.style.cssText = 'background:#FBFCF9;height:172px;position:relative;overflow:hidden'; d.innerHTML = `<span style="position:absolute;left:7px;top:5px;z-index:2">${titre}</span><svg width="100%" height="172"></svg>`; g.append(d); const s = d.querySelector('svg'); try { fais(s) } catch (e) { d.append(e.message + e.stack) } if (/NaN|undefined/.test(s.innerHTML)) d.style.background = '#FBB' }
+const joue = (s, mot, n, t) => { let c; c = coffre(s, { quand: () => c.ouvre(mot) }); c.fige(1.2); c.lance(n); c.fige(t) }
+for (const t of [.3, .8, 1.3]) vue(`il attend ${t}`, s => coffre(s).fige(t))
+for (const t of [.35, .5, .75, 1.05, 1.5, 1.9, 2.3, 2.7, 3.1, 3.3, 3.5, 3.7, 3.9, 4.2, 4.6, 5.2, 6.4, 7.3, 7.7, 8.1, 8.5]) vue(`couronne, 6 : ${t}`, s => joue(s, 'une couronne', 6, t))
+for (const t of [3.7, 4.4, 5.4]) vue(`rubis, 5 : ${t}`, s => joue(s, 'un rubis', 5, t))
+for (const t of [3.3, 3.9, 4.6, 5.4]) vue(`mouche, 2 : ${t}`, s => joue(s, 'une mouche', 2, t))
+for (const m of ['un chapeau', 'un chocolat', 'une fleur', 'une pizza', 'un chapeau']) vue(m, s => joue(s, m, 3, 5.4))
+</script>
