@@ -17,12 +17,14 @@
 #   arguments   arguments with accents and another script reach the program
 #   once        a loop that runs once: a remainder whose two sides are known only once the loop is gone
 #   far         an index so large that no instruction can hold it: no unit refused
+#   large       a sum of two constants too large for an instruction, which overflows, fails as it must
+#   remainders  what a loop sets to remainders only, of sums and products: negative ones, and overflows, are seen
 #   zeros       a program run a hundred times at once does what it does alone (the start-up code, the threads' data)
 #   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
 #               the good one beside them written
-#   linux       -target linux-x64: an ELF object of x86-64, which ld.lld, when it is beside clang (FROGLET_CC), links into
-#               a position-independent program without a relocation in its code. That programs run is FletobjProbes.sh's,
-#               on Linux
+#   linux       -target linux-x64 and linux-arm64: an ELF object of that machine, which ld.lld, when it is beside clang
+#               (FROGLET_CC), links into a position-independent program without a relocation in its code. That programs
+#               run is FletobjProbes.sh's, on Linux
 #
 #   bash Tools/FrogCliSelfHost/tests/Fletobj.sh <native frog> [work folder]
 #
@@ -187,6 +189,44 @@ build far "$work/p/far.flet"
 line far "fletobj wrote" | grep -q 'fletobj wrote \([0-9]*\) of \1 objects' && prints far -1
 case_is far $? "$(tail -3 "$work/far.log")"
 
+cat > "$work/p/large.flet" <<'END'
+fun twice(): Int { return 9223372036854775807 + 9223372036854775807; }
+fun lists(): Int { List<Int> xs = [9223372036854775807 + 9223372036854775807]; return xs.length; }
+try { print(twice()); } catch (e: Error) { print(e.code); }
+try { print(lists()); } catch (e: Error) { print(e.code); }
+END
+build large "$work/p/large.flet"
+prints large $'FLET2003\nFLET2003'
+case_is large $? "$("$work/out/large.exe" 2>&1 | head -3)"
+
+cat > "$work/p/remainders.flet" <<'END'
+fun walk(seed: Int, by: Int, n: Int): Int {
+    var x = seed; var sum = 0;
+    for (i in 0..n) { x = (x * 48271) % 2147483647; sum = (sum + x * by) % 1000003; }
+    return sum;
+}
+fun fast(n: Int): Int {
+    var x = 1; var sum = 0;
+    for (i in 0..n) { x = (x * 48271 + i) % 2147483647; sum = (sum + x % 1000) % 97; }
+    return sum;
+}
+fun back(n: Int): Int {
+    var x = 5;
+    for (i in 0..n) { x = (x * 7 - 100) % 1009; }
+    return x;
+}
+fun wide(n: Int): Int {
+    var x = 3;
+    for (i in 0..n) { x = (x * 6700417) % 9000000000000000007; }
+    return x;
+}
+print(walk(1, 1, 1000), walk(-7, 1, 1000), walk(7, -3, 1000), fast(1000), back(1000), back(1001))
+try { print(wide(100)); } catch (e: Error) { print(e.code); }
+END
+build remainders "$work/p/remainders.flet"
+prints remainders $'764120 -987371 -962107 78 -247 -820\nFLET2003'
+case_is remainders $? "$("$work/out/remainders.exe" 2>&1 | head -3)"
+
 write_program "$work/p/p.flet" "x * x + 1"
 build changed "$work/p/p.flet"
 build scratch "$work/p/p.flet"
@@ -273,17 +313,20 @@ code=$?
 [ $code = 0 ] && grep -q '^unlinked not an object of x86-64 Windows' "$work/report.txt" && [ ! -e "$work/none.exe" ]
 case_is unlinked $? "exit $code: $(cut -c1-120 "$work/report.txt")"
 
-"$work/fletobj.exe" -target linux-x64 "$place/good.ll" "$place/good.elf" 2> "$work/linux.log"
-code=$?
-kind=$(od -An -tx1 -N20 "$work/good.elf" | tr -d ' \n')
 lld=$(dirname "${FROGLET_CC:-none/clang}")/ld.lld
-[ $code = 0 ] && [ "$kind" = 7f454c4602010100000000000000000001003e00 ]
-right=$?
-if [ $right = 0 ] && [ -x "$lld" ]; then
-    "$lld" -pie -z text -e 0 --unresolved-symbols=ignore-all "$place/good.elf" -o "$place/good.pie" > "$work/linux.log" 2>&1
-    right=$?
-fi
-case_is linux $right "exit $code, $kind: $(head -3 "$work/linux.log")"
+right=0
+for machine in x64:3e00 arm64:b700; do
+    "$work/fletobj.exe" -target linux-${machine%:*} "$place/good.ll" "$place/good.elf" 2> "$work/linux.log"
+    code=$?
+    kind=$(od -An -tx1 -N20 "$work/good.elf" | tr -d ' \n')
+    [ $code = 0 ] && [ "$kind" = 7f454c460201010000000000000000000100${machine#*:} ] || right=1
+    if [ $right = 0 ] && [ -x "$lld" ]; then
+        "$lld" -pie -z text -e 0 --unresolved-symbols=ignore-all "$place/good.elf" -o "$place/good.pie" > "$work/linux.log" 2>&1 \
+            || right=1
+    fi
+    [ $right = 0 ] || break
+done
+case_is linux $right "$machine: exit $code, $kind: $(head -3 "$work/linux.log")"
 
 echo "Fletobj.sh: $passed of $total cases"
 [ "$passed" = "$total" ]
