@@ -227,14 +227,14 @@ class PythonWriter {
         for (case in one.cases) {
             List<String> names = [];
             for (field in case.fields) { names.add(field.name); }
-            shown.add("`${one.name}.${case.name}${if (names.length == 0) "" else "(${names.join(", ")})"}`");
+            shown.add("`${one.name}.${pythonName(case.name)}${if (names.length == 0) "" else "(${names.join(", ")})"}`");
         }
         this.out.add("class ${one.name}:");
         this.comment(one.doc, "    ", if (one.doc == "") ["One of ${shown.join(", ")}."] else ["", "One of ${shown.join(", ")}."]);
         this.out.add("");
         this.out.add("    __slots__ = ()");
         for (case in one.cases) {
-            this.out.add("    ${case.name}: ClassVar[${if (case.fields.length == 0) one.name else "type[_${one.name}${case.name}]"}]");
+            this.out.add("    ${pythonName(case.name)}: ClassVar[${if (case.fields.length == 0) one.name else "type[_${one.name}${case.name}]"}]");
         }
         this.out.add("");
         this.out.add("");
@@ -246,11 +246,11 @@ class PythonWriter {
             for (field in case.fields) { this.out.add("    ${snakeCase(field.name)}: ${this.annotation(field.type, false)}"); }
             if (case.fields.length == 0) {
                 this.out.add("    def __repr__(self) -> str:");
-                this.out.add("        return \"${one.name}.${case.name}\"");
+                this.out.add("        return \"${one.name}.${pythonName(case.name)}\"");
             }
             this.out.add("");
             this.out.add("");
-            this.out.add("${one.name}.${case.name} = _l.case(_${one.name}${case.name}, \"${one.name}.${case.name}\")${if (case.fields.length == 0) "()" else ""}");
+            this.out.add("${one.name}.${pythonName(case.name)} = _l.case(_${one.name}${case.name}, \"${one.name}.${pythonName(case.name)}\")${if (case.fields.length == 0) "()" else ""}");
             this.out.add("");
             this.out.add("");
         }
