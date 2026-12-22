@@ -13,6 +13,7 @@ import Host.FileSystem.{fileExists, getFileName, getFullPath, lastIndexOf};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed};
 import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
+import Foreign.ForeignNames.{bareName};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Html.HtmlModule.{HtmlPageMember};
 import Cli.LspForeign.{wordIn};
@@ -113,7 +114,7 @@ fun memberOfExpression(file: ParsedFile, nameStart: Int, name: String, workspace
             if (access.nameToken.span().start == nameStart) {
                 String? type = typeOfExpression(access.receiver, file, nameStart, workspace);
                 if (type != null) {
-                    for (item in membersOfType(file, type, workspace, false)) {
+                    for (item in membersOfType(file, type, workspace, false, file)) {
                         if (item.name == name) {
                             return item;
                         }
@@ -153,7 +154,7 @@ fun parameterItem(file: ParsedFile, argument: NamedArgumentSyntax, workspace: Ls
         }
     }
     if (copied != null) {
-        for (item in membersOfType(file, copied, workspace, false)) {
+        for (item in membersOfType(file, copied, workspace, false, file)) {
             if (item.name == name) {
                 return item;
             }
@@ -286,7 +287,7 @@ fun writtenAt(place: ForeignPlace): String {
             break;
         }
     }
-    var whole = shown.join("\n");
+    var whole = shown.join("\n").trim();
     // What it declares, not what its body does.
     if (whole.endsWith("{")) {
         whole = whole.substring(0, whole.length - 1).trim();
@@ -342,11 +343,6 @@ fun placeOfItem(item: MemberItem): ForeignPlace? {
         }
     }
     return null;
-}
-
-/// `name` without what a language changes in it when it is written in another: `sqlite3_stmt` and `Sqlite3Stmt` are one.
-export fun bareName(name: String): String {
-    return name.replace("_", "").toLower();
 }
 
 /// Where in `source` the name shown as `name` is written: at the place its reader gave, else the word of that line that is

@@ -38,6 +38,7 @@ import Compilation.DewFiles.{DewFiles};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
 import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
@@ -137,6 +138,8 @@ export class SourceModule {
     var cssAliasOrder: List<String> = [];
     /// The file of another language this module stands for (Foreign/ForeignUnit.flet), or null.
     var foreign: ForeignUnit? = null;
+    /// The files of other languages it names: by their alias, or by their path when their names come without one.
+    var foreignNamed: Map<String, ForeignUnit> = {};
     /// ValidationSyntaxTree: the module as its file reads, before any synthesized glue, which the project's validation
     /// profiles check (Extensions/FletValidationPolicy.flet). Null for a module no profile applies to (a library
     /// package's, a generated one, a style or page file's) and when the project enables none.
@@ -1549,6 +1552,10 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
+        ForeignUnit? foreign = target.foreign;
+        if (foreign != null) {
+            module.foreignNamed["/" + foreign.module.path] = foreign;
+        }
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         List<String> symbols = [];
         if (importValue.isWildcard()) {
@@ -1586,9 +1593,8 @@ export class SourceModuleGraphBuilder {
                 if (selection != null && selection.wasRemoved(symbolName, target.syntaxTree.text.filePath)) {
                     continue;
                 }
-                String? leftOut = this.leftOutReason(target, symbolName);
-                if (leftOut != null) {
-                    this.report("FLET1391", leftOut, module, importValue.span());
+                if (foreign != null) {
+                    this.reportForeignName(foreign, module, moduleName, symbolName, importValue);
                     continue;
                 }
                 this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
@@ -1688,6 +1694,10 @@ export class SourceModuleGraphBuilder {
     }
 
     fun addModuleExports(module: SourceModule, span: TextSpan, alias: String?, target: SourceModule, importedNames: Set<String>) {
+        ForeignUnit? foreign = target.foreign;
+        if (foreign != null) {
+            module.foreignNamed[alias ?? "/" + foreign.module.path] = foreign;
+        }
         // An include from another package selects its public declarations: an internal one stays in its package.
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
@@ -3620,20 +3630,23 @@ export class SourceModuleGraphBuilder {
         this.diagnostics.report(problem.code, problem.message, source, TextSpan.fromBounds(start, end));
     }
 
-    /// Why `name` is not in the module of a foreign file that declares it, or null.
-    fun leftOutReason(target: SourceModule, name: String): String? {
-        ForeignUnit? unit = target.foreign;
-        if (unit == null) {
-            return null;
-        }
-        for (skipped in unit.module.skipped) {
-            if (skipped.name == name) {
-                ForeignPlace? at = skipped.place;
-                String line = if (at == null) getFileName(unit.module.path) else "${getFileName(at.file)}:${at.line}";
-                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+    /// A name asked of a foreign file that its module does not offer: why it was left out, or how the module writes it.
+    fun reportForeignName(unit: ForeignUnit, module: SourceModule, moduleName: String, name: String, importValue: ImportDeclarationSyntax) {
+        TextSpan place = importValue.span();
+        for (asked in importValue.importedNames) {
+            if (asked.text == name) {
+                place = asked.span();
             }
         }
-        return null;
+        String? leftOut = leftOutReason(unit.module, name);
+        this.report(if (leftOut == null) "FLET1306" else "FLET1391", leftOut ?? "Module '${moduleName}' does not export '${name}'.", module, place);
+        Hint? hint = if (leftOut == null) foreignNameHint(unit.module, name, module.syntaxTree.text, place.start) else null;
+        if (hint != null) {
+            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+            last.help = hint.help;
+            last.write = hint.write;
+            last.writeIsCertain = hint.certain;
+        }
     }
 
     /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else

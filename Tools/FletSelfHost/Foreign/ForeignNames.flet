@@ -1,0 +1,70 @@
+// The names of a file of another language as a program may write them: as the module offers them, as the file spells them
+// (`sqlite3_stmt`, which the module calls `Sqlite3Stmt`), in another case, or a name that was left out. For the compiler's
+// errors and for the editor.
+import Foreign.ForeignModel.{ForeignModule, ForeignPlace, ForeignSkipped, ForeignClass, ForeignRecord, ForeignEnum, ForeignFunction, ForeignConstant};
+import Diagnostics.Hints.{Hint, rewriteLine};
+import Host.FileSystem.{getFileName, lastIndexOf};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same.
+export fun bareName(name: String): String {
+    return name.replace("_", "").toLower();
+}
+
+/// The names a module offers.
+fun offeredNames(module: ForeignModule): List<String> {
+    List<String> names = [];
+    for (held in module.classes) {
+        names.add(held.name);
+    }
+    for (record in module.records) {
+        names.add(record.name);
+    }
+    for (enumeration in module.enums) {
+        names.add(enumeration.name);
+    }
+    for (function in module.functions) {
+        names.add(function.name);
+    }
+    for (constant in module.constants) {
+        names.add(constant.name);
+    }
+    return names;
+}
+
+/// Why `name`, which the file declares, is not in its module, or null when it does not declare it.
+export fun leftOutReason(module: ForeignModule, name: String): String? {
+    for (skipped in module.skipped) {
+        if (skipped.name == name) {
+            ForeignPlace? at = skipped.place;
+            String line = if (at == null) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
+            return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+        }
+    }
+    return null;
+}
+
+/// The hint of an error about the name that ends `written` (`sqlite.sqlite3_stmt`), written at `start`: the module offers it
+/// in another case, or with other underscores. Null when it does not.
+export fun foreignNameHint(module: ForeignModule, written: String, source: SourceText, start: Int): Hint? {
+    Int dot = lastIndexOf(written, ".");
+    String name = written.substring(dot + 1);
+    String? offered = null;
+    for (one in offeredNames(module)) {
+        if (bareName(one) == bareName(name) && one != name) {
+            if (offered != null) {
+                return Hint("${getFileName(module.path)} gives it as `${offered}` or `${one}`.", null);
+            }
+            offered = one;
+        }
+    }
+    if (offered == null) {
+        return null;
+    }
+    Int at = start + dot + 1;
+    Bool isThere = at + name.length <= source.length() && source.getText(TextSpan(at, name.length)) == name;
+    Hint hint = Hint("${getFileName(module.path)} gives it as `${offered}`.", if (isThere) rewriteLine(source, at, at + name.length, offered) else null);
+    hint.certain = isThere;
+    return hint;
+}

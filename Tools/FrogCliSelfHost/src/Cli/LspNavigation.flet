@@ -6,7 +6,7 @@
 import Host.Files.{readAllText, readTextAlone, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName, getFileNameWithoutExtension};
 import Host.Chars.{codeUnitsOf};
-import Host.InputLog.{Observation, collectObservations};
+import Host.InputLog.{Observation, observeInto};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
@@ -155,12 +155,7 @@ export class LspWorkspace {
         }
         List<Observation> observed = [];
         KeptModule made = KeptModule(null, observed);
-        try {
-            collectObservations(observed);
-            made.module = this.generatedModule(path);
-        } finally {
-            collectObservations(null);
-        }
+        observeInto(observed, fun() { made.module = this.generatedModule(path); });
         this.generatedModules[path] = made;
         return made.module;
     }

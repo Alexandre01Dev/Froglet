@@ -2,7 +2,9 @@
 // (a zero-based line and UTF-16 code units in it, the protocol's default and the only encoding the compiler's spans
 // use), and the file URIs editors name them by.
 import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{separator};
+import Host.FileSystem.{separator, getDirectoryName, getFileName, getFullPath};
+import Host.InputLog.{Observation};
+import Host.Files.{observesTheSame};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
@@ -16,10 +18,10 @@ export class LspDocument {
     var text: String = "";
     var codes: List<Int> = [];
     var source: SourceText;
-    /// The text of its last check and the server's generation then (LspServer.generation): equal to the current ones,
+    /// What its last check observed: the files it read, looked for or listed. While all of that is the same, and its text,
     /// a check would publish the same diagnostics, and is skipped.
-    var checkedText: String? = null;
-    var checkedGeneration = 0;
+    var observed: List<Observation> = [];
+    var isStale = true;
 
     init(uri: String, path: String, languageId: String, version: Int, text: String) {
         this.uri = uri;
@@ -35,6 +37,33 @@ export class LspDocument {
         this.text = text;
         this.codes = codeUnitsOf(text);
         this.source = SourceText.fromCodes(text, this.codes, this.path);
+    }
+
+    /// Whether its last check looked at the file at `path`, or at the folder it is in.
+    fun looksAt(path: String): Bool {
+        return this.observationsOf(path).length > 0;
+    }
+
+    /// Whether what its last check saw of the file at `path` is not so any more.
+    fun sawOtherwise(path: String): Bool {
+        for (one in this.observationsOf(path)) {
+            if (!observesTheSame(one)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun observationsOf(path: String): List<Observation> {
+        List<Observation> found = [];
+        String name = getFileName(path);
+        String folder = getDirectoryName(path) ?? "";
+        for (one in this.observed) {
+            if (one.path == path || (one.kind == "list" && one.path == folder) || (one.path.endsWith(name) && getFullPath(one.path) == path)) {
+                found.add(one);
+            }
+        }
+        return found;
     }
 
     /// The offset of a protocol position: a line past the end is the end of the text, a character past the end of

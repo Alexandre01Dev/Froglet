@@ -18,7 +18,7 @@ import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, array
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, flatten, inScopeAt, pathTo, identifierAt};
 import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
-import Cli.LspModules.{NamedModule, moduleNamed, modulesNamedBy, modulesSeenBy, moduleFile, pathFile};
+import Cli.LspModules.{NamedModule, moduleNamed, modulesNamedBy, modulesSeenBy};
 import Cli.LspTypes.{Receiver, MemberItem, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
 import Cli.LspNames.{NameTarget, calleeOf, itemSignature};
 
@@ -184,7 +184,7 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
         }
         Receiver? receiver = receiverBeforeDot(file, dot, workspace);
         for (item in if (receiver == null) membersBefore(file, start, workspace) else membersOfReceiver(file, receiver, workspace)) {
-            found.item(item, workspace, null);
+            found.item(item, workspace, "0");
         }
         return found.json();
     }
@@ -205,7 +205,7 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
 fun membersBefore(file: ParsedFile, start: Int, workspace: LspWorkspace): List<MemberItem> {
     MemberAccessExpressionSyntax? access = accessEndingAt(file.tree.root, start);
     String? type = if (access == null) null else typeOfExpression(access.receiver, file, start, workspace);
-    return if (type == null) List<MemberItem>() else membersOfType(file, type, workspace, false);
+    return if (type == null) List<MemberItem>() else membersOfType(file, type, workspace, false, file);
 }
 
 // ---- in an import or an include ----
@@ -614,13 +614,32 @@ fun isTopLevel(file: ParsedFile, d: Declaration): Bool {
     return false;
 }
 
+/// Whether another of `files` is the module that `path` would be: `physics.h` before `physics.c`, `physics.flet` before both.
+fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool {
+    String stem = path.substring(0, lastIndexOf(path, "."));
+    if (files.contains(stem + ".flet")) {
+        return true;
+    }
+    for (extension in language.extensions) {
+        if (path.endsWith(extension)) {
+            return false;
+        }
+        if (files.contains(stem + extension)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:
 /// what is written of the name.
 fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
     String root = projectRootOf(file.path);
     String folder = getDirectoryName(file.path) ?? root;
-    for (path in workspace.moduleFilesOf(file.path)) {
-        if (path == file.path) {
+    List<String> files = workspace.moduleFilesOf(file.path);
+    for (path in files) {
+        ForeignLanguage? language = foreignLanguageOf(path);
+        if (path == file.path || (language != null && isSecond(path, language, files))) {
             continue;
         }
         // Named from the file's own folder, else from the root of the project.
@@ -628,7 +647,6 @@ fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, t
             if (path.startsWith(start + separator())) {
                 String relative = path.substring(start.length + 1);
                 String name = relative.substring(0, lastIndexOf(relative, ".")).replace(separator(), ".");
-                ForeignLanguage? language = foreignLanguageOf(path);
                 if (!name.contains("-") && !name.contains(" ")) {
                     found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
                 }
@@ -637,7 +655,8 @@ fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, t
         }
     }
     for (name in workspace.functionsByModule) {
-        if (name != "std") {
+        // What the library's own Froglet is written on, `nativemath`, is not a program's to name.
+        if (name != "std" && !name.startsWith("native")) {
             found.moduleName(name, typed, null, "*library*", "2");
         }
     }

@@ -120,7 +120,8 @@ export fun shownMessage(d: Diagnostic): String {
 
 /// One diagnostic as the protocol writes it, its range in `source`. The line `frog fix` would write, when a hint knows
 /// it, travels in `data` for the code actions (Cli/LspEditing.flet).
-export fun diagnosticJson(d: Diagnostic, source: SourceText): String {
+/// `related`: other places it speaks of (relatedInformation), each written.
+export fun diagnosticJson(d: Diagnostic, source: SourceText, related: List<String>): String {
     TextSpan span = visibleSpan(source, d.span);
     List<String> fields = [
         jsonField("range", rangeJson(source, span)),
@@ -129,6 +130,9 @@ export fun diagnosticJson(d: Diagnostic, source: SourceText): String {
         stringField("source", "froglet"),
         stringField("message", shownMessage(d))
     ];
+    if (related.length > 0) {
+        fields.add(jsonField("relatedInformation", jsonArray(related)));
+    }
     String? write = d.write;
     if (write != null) {
         List<String> data = [stringField("write", write as String), jsonField("certain", if (d.writeIsCertain) "true" else "false")];

@@ -71,27 +71,17 @@ export fun openTextOf(path: String): FileText? {
 
 export fun readAllText(path: String): FileText? {
     FileText? open = openTextOf(path);
-    if (open != null) {
-        noteInput("read", path, if (inputTextWanted()) "T" + (open as FileText).text else "");
-        return open;
-    }
-    String? text = textOnDisk(path);
-    return if (text == null) null else FileText(text, codeUnitsOf(text));
+    String? text = readTextAlone(path);
+    return if (text == null) null else open ?? FileText(text, codeUnitsOf(text));
 }
 
 /// The text readAllText gives, without its code units: they take longer to make than the file to read.
 export fun readTextAlone(path: String): String? {
     FileText? open = openTextOf(path);
-    return if (open == null) textOnDisk(path) else (open as FileText).text;
-}
-
-/// Whether an editor holds `path` with a text that is not the disk's.
-export fun isUnsaved(path: String): Bool {
-    FileText? open = openTextOf(path);
-    return open != null && (textOnDisk(path) ?? "") != (open as FileText).text;
-}
-
-fun textOnDisk(path: String): String? {
+    if (open != null) {
+        noteInput("read", path, if (inputTextWanted()) "T" + open.text else "");
+        return open.text;
+    }
     String? instead = readInstead.get(path);
     if (instead != null) {
         return instead;
@@ -108,6 +98,20 @@ fun textOnDisk(path: String): String? {
     } catch (error: Error) {
         noteInput("read", path, "U");
         return null;
+    }
+}
+
+/// Whether an editor holds `path` with a text that is not the disk's. Nothing is noted: a reading depends on the text it
+/// was given, not on where that text is.
+export fun isUnsaved(path: String): Bool {
+    FileText? open = openTextOf(path);
+    if (open == null) {
+        return false;
+    }
+    try {
+        return !fs.exists(path) || fs.readText(path) != open.text;
+    } catch (error: Error) {
+        return true;
     }
 }
 

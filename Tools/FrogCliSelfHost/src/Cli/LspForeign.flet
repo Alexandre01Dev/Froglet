@@ -6,7 +6,7 @@ import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignRecord, Fore
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
 import Foreign.CPreprocessor.{CPlatform};
-import Host.InputLog.{Observation, collectObservations};
+import Host.InputLog.{Observation, observeInto};
 import Host.Files.{observesTheSame, isUnsaved, readTextAlone};
 import Host.FileSystem.{lastIndexOf};
 
@@ -50,12 +50,7 @@ export class KeptForeignUnits extends ForeignUnitSource {
         }
         List<Observation> observed = [];
         KeptUnit now = KeptUnit(null, observed);
-        try {
-            collectObservations(observed);
-            now.unit = read();
-        } finally {
-            collectObservations(null);
-        }
+        observeInto(observed, fun() { now.unit = read(); });
         ForeignUnit? earlier = before?.unit;
         ForeignUnit? fresh = now.unit;
         if (earlier != null && fresh != null && anyUnsaved(fresh) && isUnfinished(earlier.module, fresh.module, readTextAlone(path) ?? "")) {
@@ -67,9 +62,15 @@ export class KeptForeignUnits extends ForeignUnitSource {
         return now.unit;
     }
 
-    /// Whether the module of the file at `path` is the one of before the edit under way.
-    fun isEarlier(language: String, path: String): Bool {
-        return this.kept.get("${language} ${path}")?.isEarlier ?? false;
+    /// Whether a unit that depends on the file at `path` is the one of before the edit under way.
+    fun keepsEarlier(path: String): Bool {
+        for (key in this.kept) {
+            KeptUnit one = this.kept[key];
+            if (one.isEarlier && (one.unit?.module?.files?.contains(path) ?? false)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 
@@ -85,8 +86,8 @@ fun anyUnsaved(unit: ForeignUnit?): Bool {
     return false;
 }
 
-/// Whether a name that `before` offered is gone from `after` while the text still writes it: its declaration is being
-/// written, `Vec2 step(Vec2 at,`. A name that is gone from the text too was taken out.
+/// Whether a name that `before` offered is gone from `after` while the text still writes it, not in a comment: its
+/// declaration is being written, `Vec2 step(Vec2 at,`. A name that is gone from the text too was taken out.
 fun isUnfinished(before: ForeignModule, after: ForeignModule, text: String): Bool {
     Map<String, String> offered = offeredNames(after);
     Map<String, String> earlier = offeredNames(before);
@@ -153,5 +154,14 @@ export fun wordIn(text: String, word: String, from: Int = 0): Int {
 }
 
 fun writesWord(text: String, word: String): Bool {
-    return wordIn(text, word) >= 0;
+    var at = wordIn(text, word);
+    while (at >= 0) {
+        Int start = lastIndexOf(text.substring(0, at), "\n") + 1;
+        String line = text.substring(start, at - start).trim();
+        if (!line.startsWith("//") && !line.startsWith("/*") && !line.startsWith("*") && !line.startsWith("# ") && line != "#") {
+            return true;
+        }
+        at = wordIn(text, word, at + word.length);
+    }
+    return false;
 }

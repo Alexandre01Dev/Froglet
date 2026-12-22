@@ -26,18 +26,23 @@ export class Observation {
     }
 }
 
-// For `frog lsp`, beside the record: every path a check looked at, and what one reading of a foreign file observed.
-Set<String>? pathsSeen = null;
+// For `frog lsp`, beside the record: where what is observed is being kept.
 List<Observation>? observations = null;
 
-/// Has every path observed from now on added to `paths`; null: no more.
-export fun collectPaths(paths: Set<String>?): Void {
-    pathsSeen = paths;
-}
-
-/// Has every observation from now on added to `list`; null: no more.
-export fun collectObservations(list: List<Observation>?): Void {
+/// Runs `reading` and adds to `list` everything it observes; a reading around it observes it too.
+export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
+    List<Observation>? around = observations;
     observations = list;
+    try {
+        reading();
+    } finally {
+        observations = around;
+        if (around != null) {
+            for (one in list) {
+                around.add(one);
+            }
+        }
+    }
 }
 
 /// Whether what a file holds is wanted, and not only that it was read: a copy of its text is made only then.
@@ -82,10 +87,6 @@ export fun inputLogIndex(): String {
 
 /// Notes one observation: what `kind` (read, exists, dir, list, env) gave for `path`.
 export fun noteInput(kind: String, path: String, value: String): Void {
-    Set<String>? paths = pathsSeen;
-    if (paths != null) {
-        paths.add(path);
-    }
     List<Observation>? list = observations;
     if (list != null) {
         list.add(Observation(kind, path, value));

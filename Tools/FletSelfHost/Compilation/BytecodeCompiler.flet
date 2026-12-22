@@ -8,6 +8,8 @@ import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequenc
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
@@ -22,6 +24,7 @@ import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImpor
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, rewriteLine};
+import Host.FileSystem.{getFileName, lastIndexOf};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -5081,7 +5084,12 @@ export class BytecodeCompiler {
             return;
         }
 
+        if (this.reportLeftOut(name.identifierToken.text, name.span())) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), name.span());
+            return;
+        }
         this.report("FLET1202", "Undefined name '${name.identifierToken.text}'.", name.span());
+        this.hintForeignName("FLET1202", name.identifierToken.text, name.span());
         this.tryHintUndefinedName(name.identifierToken.text, name.span());
         this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), name.span());
     }
@@ -7475,7 +7483,7 @@ export class BytecodeCompiler {
 
         NativeFunctionDescriptor? resolvedFunction = this.tryResolveNativeFunction(functionName);
         if (resolvedFunction == null) {
-            this.report("FLET1204", "Undefined function '${functionName}'.", name.span());
+            this.reportUndefinedFunction(functionName, name.span());
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
             return;
         }
@@ -7548,7 +7556,7 @@ export class BytecodeCompiler {
 
         NativeFunctionDescriptor? resolvedFunction = this.tryResolveNativeFunction(functionName);
         if (resolvedFunction == null) {
-            this.report("FLET1204", "Undefined function '${functionName}'.", nameSpan);
+            this.reportUndefinedFunction(functionName, nameSpan);
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
             return;
         }
@@ -7763,6 +7771,10 @@ export class BytecodeCompiler {
             return;
         }
         if (this.tryCompileConstantMemberAccess(memberAccess)) {
+            return;
+        }
+        if (qualifiedName != null && this.reportForeignMember(qualifiedName, memberAccess)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
             return;
         }
         if (memberAccess.isSafe()) {
@@ -8971,6 +8983,59 @@ export class BytecodeCompiler {
         last.writeIsCertain = hint.certain;
     }
 
+    /// The files of other languages where `written` may be declared: the one behind its alias (`sqlite.sqlite3_stmt`), else
+    /// each one this module names.
+    fun foreignModulesOf(written: String): List<ForeignModule> {
+        List<ForeignModule> modules = [];
+        Map<String, ForeignUnit> named = this.currentModule.source.foreignNamed;
+        Int dot = lastIndexOf(written, ".");
+        for (alias in named) {
+            if (if (dot < 0) alias.startsWith("/") else alias == written.substring(0, dot)) {
+                modules.add(named[alias].module);
+            }
+        }
+        return modules;
+    }
+
+    /// A name that such a file declares and that Froglet cannot use: the error gives the reason, FLET1391. False for another.
+    fun reportLeftOut(written: String, span: TextSpan): Bool {
+        for (module in this.foreignModulesOf(written)) {
+            String? reason = leftOutReason(module, written.substring(lastIndexOf(written, ".") + 1));
+            if (reason != null) {
+                this.report("FLET1391", reason, span);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// After an error about `written`: how such a file's module writes it, `Sqlite3Stmt` for `sqlite3_stmt`.
+    fun hintForeignName(code: String, written: String, span: TextSpan) {
+        for (module in this.foreignModulesOf(written)) {
+            this.attachHint(code, span, foreignNameHint(module, written, this.currentModule.source.syntaxTree.text, span.start));
+        }
+    }
+
+    fun reportUndefinedFunction(name: String, span: TextSpan) {
+        if (!this.reportLeftOut(name, span)) {
+            this.report("FLET1204", "Undefined function '${name}'.", span);
+            this.hintForeignName("FLET1204", name, span);
+        }
+    }
+
+    /// `sqlite.SQLITE_NOTHING`, where the module behind the alias is such a file and has no such name.
+    fun reportForeignMember(written: String, memberAccess: MemberAccessExpressionSyntax): Bool {
+        List<ForeignModule> modules = this.foreignModulesOf(written);
+        if (modules.length == 0) {
+            return false;
+        }
+        if (!this.reportLeftOut(written, memberAccess.nameToken.span())) {
+            this.report("FLET1306", "${getFileName(modules[0].path)} has no '${memberAccess.nameToken.text}'.", memberAccess.nameToken.span());
+            this.attachHint("FLET1306", memberAccess.nameToken.span(), foreignNameHint(modules[0], memberAccess.nameToken.text, this.currentModule.source.syntaxTree.text, memberAccess.nameToken.span().start));
+        }
+        return true;
+    }
+
     static fun formatExpectedArguments(candidates: List<NativeMemberDescriptor>): String {
         // Min and Max over a non-empty list (C#'s Min throws on an empty one; callers never pass one).
         Int minimum = candidates[0].minimumArguments;
@@ -9012,7 +9077,11 @@ export class BytecodeCompiler {
 
         String baseName = typeReference.baseName();
         if (baseName.length > 0 && !this.host.isKnownType(baseName) && !this.currentModule.classes.containsKey(baseName) && !this.currentModule.records.containsKey(baseName) && !this.currentModule.newtypes.containsKey(baseName) && this.tryResolveEnum(baseName) == null) {
+            if (this.reportLeftOut(baseName, typeReference.nameToken.span())) {
+                return;
+            }
             this.report("FLET1214", "Unknown type '${baseName}'.", typeReference.nameToken.span());
+            this.hintForeignName("FLET1214", baseName, typeReference.nameToken.span());
             this.tryHintUnknownType(baseName, typeReference.nameToken.span());
         }
 

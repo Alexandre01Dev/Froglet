@@ -477,7 +477,8 @@ export fun documentationOf(item: MemberItem): String? {
 
 /// The members of the type `typeName`: those its declaration in the project lists (with its base class's), then the
 /// library's. `staticOnly` (a type named, not a value): an enum's variants and every member.
-export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool): List<MemberItem> {
+/// library's; `asker`: the file that asks, which sees the private members of its own types only.
+export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile): List<MemberItem> {
     List<MemberItem> items = [];
     List<String> seen = [];
     var current: String? = typeName;
@@ -496,7 +497,7 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
             Declaration d = found.declaration as Declaration;
             ParsedFile holder = found.file as ParsedFile;
             for (child in d.children) {
-                if (child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != file)) {
+                if (child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != asker)) {
                     items.add(declarationItem(child, holder));
                 }
             }
@@ -555,7 +556,7 @@ export fun membersOfReceiver(file: ParsedFile, r: Receiver, workspace: LspWorksp
         return items;
     }
     String? type = r.typeName;
-    return if (type == null) items else membersOfType(r.holder ?? file, type, workspace, r.isTypeName);
+    return if (type == null) items else membersOfType(r.holder ?? file, type, workspace, r.isTypeName, file);
 }
 
 /// The member named `name` of a receiver, for the next step of a chain and for hover and definition.
