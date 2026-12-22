@@ -1,3 +1,6 @@
+import sys
+
+
 class Grid:
     def __init__(self, rows):
         self.rows = rows
@@ -12,6 +15,9 @@ class Grid:
 
     def __iter__(self):
         return (Grid([row]) for row in self.rows)
+
+    def caller(self):
+        return sys._getframe(1).f_code.co_name
 
     def __str__(self):
         return " / ".join(" ".join(map(str, row)) for row in self.rows)
@@ -31,6 +37,11 @@ def span(*places, start=0, stop=None, step=1, kind="int"):
     elif places:
         start, stop, step = (*places, step)[:3]
     return list(range(start, stop, step))
+
+
+def caller():
+    """The function that called: pandas' query looks for its caller's variables."""
+    return sys._getframe(1).f_code.co_name
 
 
 def total(of, by=None):

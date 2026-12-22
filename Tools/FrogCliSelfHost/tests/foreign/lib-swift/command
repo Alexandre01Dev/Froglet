@@ -1,0 +1,5 @@
+build --lib --for swift "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for swift "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-go/words.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cd app && swift_here run
+build --lib --for swift "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/swift" swift && cd swift && swift_here run

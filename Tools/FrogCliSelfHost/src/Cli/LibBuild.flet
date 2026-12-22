@@ -276,7 +276,10 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String includes = "-I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -I${quoted(srcDir)}";
     // No debug information, which zig's clang writes unless it is told not to: it holds the paths of this machine, and two
     // builds in two folders would differ.
-    String pic = (if (windows) "" else " -fPIC") + " -g0";
+    // The oldest macOS it runs on, too: without it that is this machine's, and whoever links the static library for an older
+    // one, as Swift's packages do, is warned each time.
+    String oldest = if (!mac) "" else " -mmacosx-version-min=${if (foreignMachine().processor == "aarch64") "11.0" else "10.13"}";
+    String pic = (if (windows) "" else " -fPIC") + " -g0" + oldest;
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
@@ -312,7 +315,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String linkInputs = if (windows) quotedObjects.join(" ") else quoted(allObj);
     if (!windows) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
-        cmds.add("${quoted(tc.clang)} -r -nostdlib ${quotedObjects.join(" ")} -o ${quoted(allObj)}");
+        cmds.add("${quoted(tc.clang)}${oldest} -r -nostdlib ${quotedObjects.join(" ")} -o ${quoted(allObj)}");
         if (!keepSymbolsInside(tc, mod, writer.publicSymbols(), mac, combine(workDir, "${name}.symbols"), allObj, cmds)) {
             cli.eprint("error: failed writing the library's files in ${outDir}");
             return false;
@@ -325,7 +328,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         if (windows) {
             cmds.add("${quoted(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${quoted(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            cmds.add("${quoted(tc.clang)} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${quoted(combine(outDir, "lib${name}.dylib"))}");
+            cmds.add("${quoted(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${quoted(combine(outDir, "lib${name}.dylib"))}");
         } else {
             cmds.add("${quoted(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${quoted(combine(outDir, "lib${name}.so"))}");
         }

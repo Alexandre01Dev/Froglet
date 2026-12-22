@@ -18,7 +18,9 @@ export fun App(): Node {
             <li><strong>C#:</strong> a project to reference or to pack for NuGet, with no unsafe code in yours.</li>
             <li><strong>Rust:</strong> a crate without dependencies, whose calls give a <code>Result</code>.</li>
             <li><strong>C++:</strong> a header and a static library, with RAII objects and exceptions.</li>
-            <li><strong>Java and Kotlin:</strong> a jar of plain classes, <code>frog build --lib --target jvm scoring.flet</code>, that runs on every system without native code, from Java 8 on when you ask for it.</li>
+            <li><strong>JavaScript and TypeScript:</strong> an npm package with its types, for Node.</li>
+            <li><strong>Go:</strong> a module, with error values and <code>Close</code>.</li>
+            <li><strong>Java and Kotlin:</strong> a jar, two ways: <code>--for java</code> keeps the library compiled for the machine, and <code>frog build --lib --target jvm scoring.flet</code> makes plain classes that run on every system. Both know Java 8.</li>
             <li><strong>Any other language</strong> that calls C: the library and its header, which <Xref page="ffi/c-library">a C library from Froglet</Xref> describes.</li>
         </ul>
         <p>Names follow the habit of each language, comments become its documentation, an <code>Error</code> becomes its exception with the code kept, and an object is let go when that language drops it.</p>

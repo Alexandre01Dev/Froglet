@@ -9,6 +9,7 @@ import Cli.Bindings.Java.{javaPackage};
 import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
+import Cli.Bindings.Swift.{swiftPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, writeAllBytes, createFolder};
@@ -40,7 +41,8 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
         BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
-        BindingLanguage("rust", "Rust", true, rustPackage)
+        BindingLanguage("rust", "Rust", true, rustPackage),
+        BindingLanguage("swift", "Swift", true, swiftPackage)
     ];
 }
 

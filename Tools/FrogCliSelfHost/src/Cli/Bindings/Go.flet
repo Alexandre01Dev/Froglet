@@ -68,6 +68,7 @@ class GoWriter {
     var out: List<String> = [];
     /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, the symbol of a function.
     var names: Map<String, String> = {};
+    /// The names of the package that are given already.
     var taken: List<String> = [];
     var errorName: String = "Error";
     /// The generic type of a map whose keys Go's maps cannot hold, and the function that gives the address of a value: "" when
@@ -79,13 +80,15 @@ class GoWriter {
         this.library = library;
         this.target = target;
         this.own = goPackageName(library.name);
+        // What Go's files call the library by.
+        this.taken.add("C");
         this.nameAll();
     }
 
     // ───────────────────────────── names ─────────────────────────────
 
     /// `wanted`, or the first name after it that `taken` has not.
-    fun freeName(wanted: String, taken: List<String>): String {
+    fun goUnique(wanted: String, taken: List<String>): String {
         var free = wanted;
         while (taken.contains(free)) { free = free + "_"; }
         taken.add(free);
@@ -94,31 +97,31 @@ class GoWriter {
 
     /// Everything in a package of Go shares its names: the types have theirs first, then what goes with them, then the functions.
     fun nameAll() {
-        for (name in this.library.typeNames()) { this.names[name] = this.freeName(goName(name), this.taken); }
-        this.errorName = this.freeName(if (this.taken.contains("Error")) goName(this.library.name) + "Error" else "Error", this.taken);
+        for (name in this.library.typeNames()) { this.names[name] = this.goUnique(goName(name), this.taken); }
+        this.errorName = this.goUnique(if (this.taken.contains("Error")) goName(this.library.name) + "Error" else "Error", this.taken);
         for (one in this.library.enums) {
-            for (case in one.cases) { this.names["${one.name}.${case.name}"] = this.freeName(this.named(one.name) + goName(case.name), this.taken); }
+            for (case in one.cases) { this.names["${one.name}.${case.name}"] = this.goUnique(this.goTypeName(one.name) + goName(case.name), this.taken); }
         }
         for (klass in this.library.classes) {
             List<String> inside = this.basesAbove(klass);
             for (member in klass.members) {
-                if (isGoText(member)) { this.names[member.link] = this.freeName("String", inside); }
+                if (isGoText(member)) { this.names[member.link] = this.goUnique("String", inside); }
             }
             for (member in klass.members) {
                 if (isGoText(member)) { continue; }
                 String ending = if (member.overload == "") "" else goName(member.overload);
                 String shown = goName(member.name) + ending;
                 if (member.role == "new") {
-                    this.names[member.link] = this.freeName("New" + this.named(klass.name) + (if (member.name == "new") ending else shown), this.taken);
+                    this.names[member.link] = this.goUnique("New" + this.goTypeName(klass.name) + (if (member.name == "new") ending else shown), this.taken);
                 } else if (member.isStatic) {
-                    this.names[member.link] = this.freeName((if (member.role == "set") "Set" else "") + this.named(klass.name) + shown, this.taken);
+                    this.names[member.link] = this.goUnique((if (member.role == "set") "Set" else "") + this.goTypeName(klass.name) + shown, this.taken);
                 } else {
-                    this.names[member.link] = this.freeName(if (member.role == "set") "Set" + shown else shown, inside);
+                    this.names[member.link] = this.goUnique(if (member.role == "set") "Set" + shown else shown, inside);
                 }
             }
         }
         for (function in this.library.functions) {
-            this.names[function.link] = this.freeName(goName(function.name) + (if (function.overload == "") "" else goName(function.overload)), this.taken);
+            this.names[function.link] = this.goUnique(goName(function.name) + (if (function.overload == "") "" else goName(function.overload)), this.taken);
         }
         for (function in this.library.everyFunction()) {
             for (p in function.params) { this.noteHelpers(p.type, true); }
@@ -130,26 +133,26 @@ class GoWriter {
     }
 
     fun noteHelpers(type: LibType, isGiven: Bool) {
-        if (type.name == "Map" && !this.isKey(type.parts[0]) && this.pairName == "") { this.pairName = this.freeName("KeyValue", this.taken); }
-        if (isGiven && this.isPointer(type) && this.pointerName == "") { this.pointerName = this.freeName("Ptr", this.taken); }
+        if (type.name == "Map" && !this.isKey(type.parts[0]) && this.pairName == "") { this.pairName = this.goUnique("KeyValue", this.taken); }
+        if (isGiven && this.isPointer(type) && this.pointerName == "") { this.pointerName = this.goUnique("Ptr", this.taken); }
         for (part in type.parts) { this.noteHelpers(part, isGiven || type.name == "fun"); }
     }
 
-    fun named(name: String): String {
+    fun goTypeName(name: String): String {
         return this.names[name];
     }
 
     /// The classes that `klass` extends, the nearest first, by their names in Go: each is a field of it.
     fun basesAbove(klass: BoundClass): List<String> {
-        BoundClass? above = this.baseOf(klass);
+        BoundClass? above = this.goAbove(klass);
         List<String> found = [];
         if (above == null) { return found; }
-        found.add(this.named(above.name));
+        found.add(this.goTypeName(above.name));
         for (name in this.basesAbove(above as BoundClass)) { found.add(name); }
         return found;
     }
 
-    fun baseOf(klass: BoundClass): BoundClass? {
+    fun goAbove(klass: BoundClass): BoundClass? {
         for (base in klass.bases) {
             BoundClass? above = this.library.boundClass(base);
             if (above != null && !above.isInterface && !klass.isInterface) { return above; }
@@ -160,16 +163,16 @@ class GoWriter {
     /// The fields of a record, or what a case holds, by their names in Go.
     fun fieldNames(fields: List<BoundValue>): List<String> {
         List<String> found = [];
-        for (field in fields) { this.freeName(goName(field.name), found); }
+        for (field in fields) { this.goUnique(goName(field.name), found); }
         return found;
     }
 
     /// The parameters of a function by their names in Go; `receiver`: the name of its object, or "".
-    fun parameterNames(function: BoundFunction, receiver: String): List<String> {
+    fun goParameters(function: BoundFunction, receiver: String): List<String> {
         List<String> taken = goWords()[:];
         if (receiver != "") { taken.add(receiver); }
         List<String> found = [];
-        for (p in function.params) { found.add(this.freeName(goLocalName(p.name), taken)); }
+        for (p in function.params) { found.add(this.goUnique(goLocalName(p.name), taken)); }
         return found;
     }
 
@@ -235,7 +238,7 @@ class GoWriter {
             return if (this.isKey(type.parts[0])) "map[${key}]${value}" else "[]${this.pairName}[${key}, ${value}]";
         }
         BoundClass? klass = this.library.boundClass(type.name);
-        return (if (klass == null || klass.isInterface) "" else "*") + this.named(type.name);
+        return (if (klass == null || klass.isInterface) "" else "*") + this.goTypeName(type.name);
     }
 
     /// What a function gives beside its error.
@@ -245,7 +248,7 @@ class GoWriter {
         if (type.name == "String") { return "\"\""; }
         BoundEnum? one = this.library.boundEnum(type.name);
         if (isWhole(type) || isReal(type) || (one != null && one.isPlain)) { return "0"; }
-        return if (this.library.boundRecord(type.name) == null) "nil" else this.named(type.name) + "{}";
+        return if (this.library.boundRecord(type.name) == null) "nil" else this.goTypeName(type.name) + "{}";
     }
 
     // ───────────────────────────── values as bytes ─────────────────────────────
@@ -261,7 +264,7 @@ class GoWriter {
     fun converterText(type: LibType, way: String): String {
         Bool writes = way == "Write";
         if (this.library.boundClass(type.name) != null) {
-            return if (writes) "fletWriteObject[${this.typeText(type)}]" else "fletReadObject(fletMake_${this.named(type.name)})";
+            return if (writes) "fletWriteObject[${this.typeText(type)}]" else "fletReadObject(fletMake_${this.goTypeName(type.name)})";
         }
         if (type.isNullable) {
             String inner = this.converterText(type.present(), way);
@@ -286,7 +289,7 @@ class GoWriter {
             if (!this.isKey(type.parts[0])) { return "flet${way}Many(flet${way}Pair(${parts}))"; }
             return "flet${way}Map${of}(${if (writes) this.orderText(type.parts[0]) + ", " else ""}${parts})";
         }
-        return "flet${way}_${this.named(type.name)}";
+        return "flet${way}_${this.goTypeName(type.name)}";
     }
 
     // ───────────────────────────── comments ─────────────────────────────
@@ -309,7 +312,7 @@ class GoWriter {
     fun functionComment(function: BoundFunction, indent: String) {
         this.comment(function.doc, indent);
         List<String> left = [];
-        List<String> names = this.parameterNames(function, "");
+        List<String> names = this.goParameters(function, "");
         for (k in 0..function.params.length) {
             BoundValue p = function.params[k];
             if (p.isOptional) { left.add("${names[k]} is ${if (p.given == null) "nil" else if (p.type.name == "String") goText(p.given ?? "") else p.given ?? ""}"); }
@@ -348,7 +351,7 @@ class GoWriter {
     }
 
     /// The calls that read the fields of a record or of a case.
-    fun readFields(fields: List<BoundValue>): String {
+    fun goFieldReads(fields: List<BoundValue>): String {
         List<String> reads = [];
         for (field in fields) { reads.add("${this.converterText(field.type, "Read")}(r)"); }
         return reads.join(", ");
@@ -360,7 +363,7 @@ class GoWriter {
     }
 
     fun recordLines(record: BoundRecord) {
-        String name = this.named(record.name);
+        String name = this.goTypeName(record.name);
         this.structLines(name, record.doc, record.fields);
         this.out.add("func fletWrite_${name}(w *fletWriter, value ${name}) {");
         if (record.fields.length == 0) { this.out.add("\tfletWriteTruth(w, false)"); }
@@ -369,7 +372,7 @@ class GoWriter {
         this.out.add("");
         this.out.add("func fletRead_${name}(r *fletReader) ${name} {");
         if (record.fields.length == 0) { this.out.add("\tfletReadTruth(r)"); }
-        this.out.add("\treturn ${name}{${this.readFields(record.fields)}}");
+        this.out.add("\treturn ${name}{${this.goFieldReads(record.fields)}}");
         this.out.add("}");
         this.out.add("");
     }
@@ -379,7 +382,7 @@ class GoWriter {
         List<String> checks = [];
         for (record in this.library.records) {
             if (!record.isStruct) { continue; }
-            String name = this.named(record.name);
+            String name = this.goTypeName(record.name);
             List<String> fields = this.fieldNames(record.fields);
             checks.add("\t_ = [1]bool{}[unsafe.Sizeof(${name}{})-${record.size}]");
             for (k in 1..fields.length) { checks.add("\t_ = [1]bool{}[unsafe.Offsetof(${name}{}.${fields[k]})-${record.offsets[k]}]"); }
@@ -393,7 +396,7 @@ class GoWriter {
     }
 
     fun plainEnumLines(one: BoundEnum) {
-        String name = this.named(one.name);
+        String name = this.goTypeName(one.name);
         this.comment(one.doc, "");
         this.out.add("type ${name} int32");
         this.out.add("");
@@ -406,7 +409,7 @@ class GoWriter {
                 rows = List<List<String>>();
                 this.comment(case.doc, "\t");
             }
-            rows.add([this.named("${one.name}.${case.name}"), name, "= ${case.value}"]);
+            rows.add([this.goTypeName("${one.name}.${case.name}"), name, "= ${case.value}"]);
             shown.add(goText(case.name));
         }
         for (line in goAligned(rows, "\t")) { this.out.add(line); }
@@ -423,9 +426,9 @@ class GoWriter {
             this.plainEnumLines(one);
             return;
         }
-        String name = this.named(one.name);
+        String name = this.goTypeName(one.name);
         List<String> cases = [];
-        for (case in one.cases) { cases.add(this.named("${one.name}.${case.name}")); }
+        for (case in one.cases) { cases.add(this.goTypeName("${one.name}.${case.name}")); }
         this.comment(one.doc, "");
         if (one.doc != "") { this.out.add("//"); }
         this.out.add("// ${name} is one of ${cases.join(", ")}: a type switch tells which.");
@@ -453,7 +456,7 @@ class GoWriter {
         this.out.add("\tswitch fletReadWhole(r) {");
         for (k in 0..cases.length) {
             this.out.add("\tcase ${one.cases[k].value}:");
-            this.out.add("\t\treturn ${cases[k]}{${this.readFields(one.cases[k].fields)}}");
+            this.out.add("\t\treturn ${cases[k]}{${this.goFieldReads(one.cases[k].fields)}}");
         }
         this.out.add("\tdefault:");
         this.out.add("\t\tpanic(${goText("${this.own}: a ${name} that is none")})");
@@ -505,7 +508,7 @@ class GoWriter {
                 given.add("fletTextAt(${name})");
                 given.add("C.size_t(len(${name}))");
             } else if (p.cross == "bytes") {
-                String bytes = this.freeName(name + "Bytes", names);
+                String bytes = this.goUnique(name + "Bytes", names);
                 lines.add("${bytes} := fletBytes(${this.converterText(p.type, "Write")}, ${name})");
                 given.add("fletBytesAt(${bytes})");
                 given.add("C.size_t(len(${bytes}))");
@@ -518,7 +521,7 @@ class GoWriter {
                 kept.add(name);
             } else if (p.cross == "function") {
                 this.missingLines(lines, name, refusal);
-                String function = this.freeName(name + "Given", names);
+                String function = this.goUnique(name + "Given", names);
                 this.givenLines(lines, p.type, name, function);
                 lent.add("${name} := ${function}.lend()");
                 given.add("&${name}");
@@ -536,7 +539,7 @@ class GoWriter {
         if (returns != null) {
             LibType type = returns.type;
             String made = if (returns.cross == "text") "fletText(&result), err" else if (returns.cross == "bytes") "fletTake(&result, err, ${this.converterText(type, "Read")})" else
-                if (returns.cross == "object") "fletMake_${this.named(type.name)}(result), err" else if (returns.cross == "struct") "result, err" else "${this.typeText(type)}(result), err";
+                if (returns.cross == "object") "fletMake_${this.goTypeName(type.name)}(result), err" else if (returns.cross == "struct") "result, err" else "${this.typeText(type)}(result), err";
             lines.add("return ${made}");
         } else if (!isLast) {
             lines.add("return err");
@@ -570,7 +573,7 @@ class GoWriter {
     }
 
     fun functionLines(function: BoundFunction, name: String, receiver: String, klass: String) {
-        List<String> names = this.parameterNames(function, receiver);
+        List<String> names = this.goParameters(function, receiver);
         this.functionComment(function, "");
         String of = if (receiver == "") "" else "(${receiver} *${klass}) ";
         this.out.add("func ${of}${name}${this.signatureText(function, names)} ${this.returnsText(function)} {");
@@ -581,7 +584,7 @@ class GoWriter {
 
     /// A property: it has no error to give, since only the use of a closed object is one.
     fun propertyLines(member: BoundFunction, name: String, receiver: String, klass: String) {
-        List<String> names = this.parameterNames(member, receiver);
+        List<String> names = this.goParameters(member, receiver);
         String of = if (receiver == "") "" else "(${receiver} *${klass}) ";
         Bool isRead = member.returns != null;
         this.comment(member.doc, "");
@@ -624,7 +627,7 @@ class GoWriter {
     // ───────────────────────────── classes ─────────────────────────────
 
     /// The members of `klass`, and of the interfaces it is when it is one.
-    fun membersOf(klass: BoundClass): List<BoundFunction> {
+    fun goMembers(klass: BoundClass): List<BoundFunction> {
         List<BoundFunction> found = [];
         List<String> seen = [];
         this.collectMembers(klass, found, seen);
@@ -647,7 +650,7 @@ class GoWriter {
 
     /// A member without its body, as an interface has it; a property gives no error.
     fun headText(member: BoundFunction): String {
-        List<String> names = this.parameterNames(member, "");
+        List<String> names = this.goParameters(member, "");
         String of = this.names[member.link] + this.signatureText(member, names);
         if (isGoText(member)) { return "String() string"; }
         return if (member.role == "set") of else if (member.role == "get") "${of} ${this.typeText((member.returns as BoundValue).type)}" else "${of} ${this.returnsText(member)}";
@@ -664,8 +667,8 @@ class GoWriter {
     }
 
     /// What lets go of an object: Close, or Release for a class that has a Close of its own.
-    fun closeName(klass: BoundClass): String {
-        for (member in this.membersOf(klass)) {
+    fun goCloser(klass: BoundClass): String {
+        for (member in this.goMembers(klass)) {
             if (this.names[member.link] == "Close") { return "Release"; }
         }
         return "Close";
@@ -676,7 +679,7 @@ class GoWriter {
     }
 
     fun closeLines(klass: BoundClass, type: String) {
-        String own = this.closeName(klass);
+        String own = this.goCloser(klass);
         this.out.add("// ${own} lets go of the object at once: any use of it is then an error, and of a property a panic. Without it, that happens");
         this.out.add("// some time after nothing uses the object any more. It gives no error.");
         this.out.add("func (${this.receiverOf(type)} *${type}) ${own}() error {");
@@ -698,8 +701,8 @@ class GoWriter {
     }
 
     fun interfaceLines(klass: BoundClass) {
-        String name = this.named(klass.name);
-        List<BoundFunction> members = this.membersOf(klass);
+        String name = this.goTypeName(klass.name);
+        List<BoundFunction> members = this.goMembers(klass);
         this.comment(klass.doc, "");
         if (klass.doc != "") { this.out.add("//"); }
         this.out.add("// Only objects of the library are a ${name}.");
@@ -708,8 +711,8 @@ class GoWriter {
             this.functionComment(member, "\t");
             this.out.add("\t" + this.headText(member));
         }
-        this.out.add("\t// ${this.closeName(klass)} lets go of the object at once.");
-        this.out.add("\t${this.closeName(klass)}() error");
+        this.out.add("\t// ${this.goCloser(klass)} lets go of the object at once.");
+        this.out.add("\t${this.goCloser(klass)}() error");
         this.out.add("\tfletHolder");
         this.out.add("}");
         this.out.add("");
@@ -725,7 +728,7 @@ class GoWriter {
         }
         while (this.out.length > start) { this.out.pop(); }
         for (line in kept) { this.out.add(line); }
-        this.out.add("func (o *${hidden}) ${this.closeName(klass)}() error {");
+        this.out.add("func (o *${hidden}) ${this.goCloser(klass)}() error {");
         this.out.add("\to.held.close()");
         this.out.add("\treturn nil");
         this.out.add("}");
@@ -741,7 +744,7 @@ class GoWriter {
         for (other in this.library.below(klass.name)) {
             if (other.isInterface) { continue; }
             this.out.add("\tcase ${other.number}:");
-            this.out.add("\t\treturn fletAs_${this.named(other.name)}(held)");
+            this.out.add("\t\treturn fletAs_${this.goTypeName(other.name)}(held)");
         }
         this.out.add("\t}");
         this.out.add("\treturn &${hidden}{held}");
@@ -751,9 +754,9 @@ class GoWriter {
 
     /// Whether a class that `klass` extends has the same member: a call of it goes to the object's own already.
     fun hasFromBase(klass: BoundClass, member: BoundFunction): Bool {
-        BoundClass? above = this.baseOf(klass);
+        BoundClass? above = this.goAbove(klass);
         if (above == null) { return false; }
-        for (other in this.membersOf(above as BoundClass)) {
+        for (other in this.goMembers(above as BoundClass)) {
             if (this.headText(other) == this.headText(member)) { return true; }
         }
         return this.hasFromBase(above as BoundClass, member);
@@ -764,11 +767,11 @@ class GoWriter {
             this.interfaceLines(klass);
             return;
         }
-        String name = this.named(klass.name);
+        String name = this.goTypeName(klass.name);
         String it = this.receiverOf(name);
-        BoundClass? above = this.baseOf(klass);
+        BoundClass? above = this.goAbove(klass);
         this.comment(klass.doc, "");
-        this.out.add("type ${name} struct${if (above == null) "{ held *fletObject }" else "{ ${this.named(above.name)} }"}");
+        this.out.add("type ${name} struct${if (above == null) "{ held *fletObject }" else "{ ${this.goTypeName(above.name)} }"}");
         this.out.add("");
         for (turn in ["new", "static", "own"]) {
             for (member in klass.members) {
@@ -785,7 +788,7 @@ class GoWriter {
         }
         this.inheritedLines(klass, name, it);
         for (other in this.library.below(klass.name)) {
-            String below = this.named(other.name);
+            String below = this.goTypeName(other.name);
             this.out.add("// As${below} gives the same object as the ${below} it is, when it is one.");
             this.out.add("func (${it} *${name}) As${below}() (*${below}, bool) {");
             this.out.add("\tswitch fletTypeOf(${it}.held) {");
@@ -798,7 +801,7 @@ class GoWriter {
         }
         if (above == null) { this.closeLines(klass, name); }
         this.heldLines(name);
-        this.out.add("func fletAs_${name}(held *fletObject) *${name} { return &${name}{${if (above == null) "held" else "*fletAs_${this.named(above.name)}(held)"}} }");
+        this.out.add("func fletAs_${name}(held *fletObject) *${name} { return &${name}{${if (above == null) "held" else "*fletAs_${this.goTypeName(above.name)}(held)"}} }");
         this.out.add("");
         this.out.add("func fletMake_${name}(number C.uintptr_t) *${name} {");
         this.out.add("\tif number == 0 {");
@@ -816,7 +819,7 @@ class GoWriter {
         for (base in klass.bases) {
             BoundClass? above = this.library.boundClass(base);
             if (above == null || !above.isInterface) { continue; }
-            for (member in this.membersOf(above as BoundClass)) {
+            for (member in this.goMembers(above as BoundClass)) {
                 if (has.contains(this.names[member.link]) || this.hasFromBase(klass, member)) { continue; }
                 has.add(this.names[member.link]);
                 this.memberLines(member, it, name);

@@ -45,7 +45,7 @@ pages of each: [Rust and C](interop.md), [Python](python.md), [Java](java.md), [
 | You type | It does |
 |---|---|
 | `frog search rust regex` | finds packages: the name, the newest version, how much it is used, what it is. Without a language, a few of each. |
-| `frog add rust regex` | adds the newest version. `regex@1.10` asks for another, `--features a,b` for parts of a crate that are not there by default. |
+| `frog add rust regex` | adds the newest version. `regex@=1.10.6` asks for another, `--features a,b` for parts of a crate that are not there by default. Several names add several packages. |
 | `frog doc rust:regex` | shows what a package offers to Froglet, and what it cannot with the reason. `frog doc rust:regex find`: the names that hold a word. |
 | `frog remove rust regex` | takes it out, with what only it needed |
 | `frog update` | moves to the newest versions that `project.pad` allows: all, those of a language (`frog update rust`), or one (`frog update rust regex`) |
@@ -133,12 +133,15 @@ are an error that names both.
 - **When the code of a package runs.** A package runs in your program, with your rights. Before that: a crate may have a build script or macros, which run when the program is built,
   and `frog add` says which do. A Python package is taken as a wheel, which only holds files; one that has none for your machine is
   refused until you accept to build it, `--allow-build <name>`. Nothing of a jar or of a NuGet package runs before the program.
+- **Nothing of the project's folder runs** when its packages are installed. The tools are started outside of it, so that a `.cargo/config.toml` or a `global.json` that came with a
+  folder just cloned has no effect; a `.venv` that came with it is filled by the Python of your machine, and its own never starts.
 - `forbid ffi` in `project.pad` refuses these packages, and `frog audit` lists them.
 - What leaves your machine is the words of a search and the names of the packages: nothing about you or your project.
 
 ## A mirror
 
-A company that has its own registry names it in the environment. cargo, pip and NuGet also read their own settings.
+A company that has its own registry names it in the environment. cargo, pip and NuGet also read their own settings, those of the user and not
+those of the project's folder.
 
 | Variable | Instead of |
 |---|---|

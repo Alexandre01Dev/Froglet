@@ -5,6 +5,7 @@ import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaArchives};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextSpan.{TextSpan};
 
 /// A library of the machine: the name the system finds it by, and its file when it is known.
 export class ForeignLibrary {
@@ -33,6 +34,21 @@ export class ForeignPart {
     init(name: String, text: String) {
         this.name = name;
         this.text = text;
+    }
+}
+
+/// A statement of a generated module, or a member of a class of it: the name it declares, "" for what is always there, and the
+/// words it writes. A class's are those before its members.
+export class ForeignPiece {
+    var name: String;
+    var span: TextSpan;
+    var words: Set<String>? = null;
+    var members: List<ForeignPiece> = [];
+    var holder: ForeignPiece? = null;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
     }
 }
 
@@ -82,9 +98,10 @@ export class ForeignUnit {
     var number: Int = 0;
     /// The text parsed, once: a program checked again with the same unit does not parse it again.
     var tree: SyntaxTree? = null;
-    /// Which of its statements declares each name, and those that each one needs (Compilation/ForeignUse.flet).
-    var statementOf: Map<String, Int> = {};
-    var needsOf: Map<Int, List<Int>> = {};
+    /// Its statements and the members of its classes, by the names they declare, for a check that compiles only those a program
+    /// uses (Compilation/ForeignUse.flet).
+    var pieces: List<ForeignPiece> = [];
+    var pieceNamed: Map<String, List<ForeignPiece>> = {};
 
     init(module: ForeignModule, prefix: String) {
         this.module = module;

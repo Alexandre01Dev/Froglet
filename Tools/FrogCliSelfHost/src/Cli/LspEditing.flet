@@ -19,7 +19,7 @@ import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
 import Cli.LspModules.{moduleNamed, modulesNamedBy, modulesSeenBy};
-import Cli.LspTypes.{Receiver, MemberItem, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
+import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
 import Cli.LspNames.{NameTarget, calleeOf};
 
 // ---- completion ----
@@ -577,7 +577,7 @@ fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) 
     for (named in file.uses) {
         String? alias = named.alias;
         if (alias != null) {
-            found.add(alias, 9, named.written, null, "1" + alias);
+            found.add(alias, if (named.single == "") 9 else 7, named.written, null, "1" + alias);
         }
     }
     for (name in workspace.typeNames) {
@@ -617,6 +617,11 @@ fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found:
         if (d.kind == DeclarationKind.Constructor) {
             continue;
         }
+        MemberItem? named = if (d.kind == DeclarationKind.Import) classBehind(file, d.name, workspace) else null;
+        if (named != null) {
+            found.add(d.name, named.kind, named.detail, documentationOf(named), "1" + d.name);
+            continue;
+        }
         Bool local = !isTopLevel(file, d);
         found.add(d.name, completionKindOf(d.kind), detailOf(d, file, workspace), documentationOf(declarationItem(d, file)), (if (local) "0" else "1") + d.name);
     }
@@ -628,7 +633,7 @@ fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found:
         if (library != null && one.named.alias == null && !libraries.contains(library)) {
             libraries.add(library);
         }
-        if (module == null || one.named.alias != null) {
+        if (module == null || (one.named.alias != null && one.named.single == "")) {
             continue;
         }
         List<MemberItem> brought = [];

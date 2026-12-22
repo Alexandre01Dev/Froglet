@@ -355,7 +355,8 @@ export class CPreprocessor {
                     }
                     end += 1;
                 }
-                var yes = false;
+                // CReader reads `_Nonnull`, which a header that Swift writes defines away for who says no.
+                var yes = word.text == "__has_feature" && asked.join("") == "nullability";
                 if (word.text.startsWith("__has_include")) {
                     String name = asked.join("").replace("\"", "").replace("<", "").replace(">", "");
                     yes = this.besideFile(path, name) != null || standardHeader(name, this.platform) != null || this.inFolders(name) != null;

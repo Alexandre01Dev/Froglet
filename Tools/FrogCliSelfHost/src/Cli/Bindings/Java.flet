@@ -21,10 +21,12 @@ import Jvm.FullBody.{rt, slotsOf, pushInt, pushText, ldcClass, box, unbox, loadA
 import Jvm.FullPlan.{capitalised, javaWord, javaName};
 import Jvm.FullTypes.{Rep};
 import Jvm.JavaTypes.{JavaType, JavaParameters, JavaSource, plainType, voidType, bytesType, ownType, nullableType, collectionType, functionType, javaMethodName,
-    carriedName, carriedGetter, libraryClassName, addJavaMethod, toProgram, toJava, javaSourceFiles};
+    carriedName, carriedGetter, libraryClassName, addJavaMethod, toProgram, toJava, javaEnumWriter, constantOf, javaEnumSource, javaSourceFiles};
 include Jvm.FullOps as op;
 
 const nativeAccess = 256;
+const interfaceAccess = 512;
+const abstractAccess = 1024;
 const libraryLetter = "Ldev/froglet/rt/Library;";
 const wireLetter = "Ldev/froglet/rt/Wire;";
 const heldLetter = "Ldev/froglet/rt/Held;";
@@ -102,6 +104,15 @@ fun numberCType(type: LibType): String {
 /// A text in C's quotes.
 fun cQuoted(text: String): String {
     return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"";
+}
+
+/// The number that a text writes, with its sign.
+fun wholeIn(text: String): Int {
+    return if (text.startsWith("-")) 0 - (tryParseInt(text.substring(1)) ?? 0) else tryParseInt(text) ?? 0;
+}
+
+fun realIn(text: String): Float {
+    return if (text.startsWith("-")) -(tryParseFloat(text.substring(1)) ?? 0.0) else tryParseFloat(text) ?? 0.0;
 }
 
 /// How a record holds a field of the type.
@@ -463,6 +474,10 @@ class JavaWriter {
     /// The constant of a variant that carries nothing, `Hit.Bullseye`, or the method that makes one, `Hit.Ring(3)`; `isRing()`, and
     /// what it carries.
     fun writeEnum(one: BoundEnum) {
+        if (one.isPlain) {
+            this.writeConstants(one);
+            return;
+        }
         ClassWriter w = this.newClass(one.name, rt("FEnum"), accPublic() + accFinal() + accSuper());
         w.interfaces.add(rt("Packed"));
         JavaType own = ownType(w.name, this.package);
@@ -497,6 +512,32 @@ class JavaWriter {
         }
         constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, one.name); });
         this.writeEnumPacking(w, own, one, made);
+    }
+
+    /// An enum whose variants carry nothing is one of Java's.
+    fun writeConstants(one: BoundEnum) {
+        String name = this.jvmName(one.name);
+        List<String> names = one.cases.map(fun(case: BoundCase): String => case.name);
+        ClassWriter w = javaEnumWriter(name, names);
+        w.sourceFile = "${javaWord(one.name)}.java";
+        w.interfaces.add(rt("Packed"));
+        Code to = Code(2);
+        to.op(43, 1);
+        to.op(42, 1);
+        invokeVirtual(to, w.pool, name, "ordinal", "()I");
+        to.op(op.i2l, 1);
+        invokeVirtual(to, w.pool, rt("Wire"), "whole", "(J)V");
+        to.op(op.vreturn, 0);
+        w.addMethod(accPublic(), "\$write", "(${wireLetter})V", to);
+        Code from = Code(1);
+        from.op(42, 1);
+        invokeVirtual(from, w.pool, rt("Wire"), "whole", "()J");
+        from.op(op.l2i, -1);
+        constantOf(w, from, name);
+        from.op(op.areturn, -1);
+        w.addMethod(accStatic(), "\$read", "(${wireLetter})L${name};", from);
+        this.classes.add(w);
+        this.sources[javaWord(one.name)] = javaEnumSource(javaWord(one.name), this.commented(one.doc), names, one.cases.map(fun(case: BoundCase): String? => this.commented(case.doc)));
     }
 
     fun newVariant(c: Code, w: ClassWriter, tag: Int, name: String) {
@@ -608,20 +649,22 @@ class JavaWriter {
     // ── Objects ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     fun writeObjectClass(klass: BoundClass) {
+        List<String> faces = [];
+        for (one in klass.bases) {
+            BoundClass? above = this.library.boundClass(one);
+            if (above != null && above.isInterface) { faces.add(one); }
+        }
+        if (klass.isInterface) {
+            this.writeInterface(klass, faces);
+            return;
+        }
         String base = this.classAbove(klass);
         ClassWriter w = this.newClass(klass.name, if (base == "") rt("Held") else this.jvmName(base), accPublic() + accSuper());
         var isAbstract = true;
         for (member in klass.members) { isAbstract = isAbstract && member.role != "new"; }
-        String name = javaWord(klass.name);
-        JavaSource source = this.newSource(klass.name, "public ${if (isAbstract) "abstract " else ""}class ${name}${if (base == "") "" else " extends ${javaWord(base)}"}", klass.doc);
-        // An instance that stands for nothing yet: its parameter, always null, tells it from the constructors of the class.
-        Code make = Code(2);
-        make.op(42, 1);
-        if (base != "") { make.op(op.aconstNull, 1); }
-        invokeSpecial(make, w.pool, w.superName, "<init>", if (base == "") "()V" else "(Ljava/lang/Void;)V");
-        make.op(op.vreturn, 0);
-        w.addMethod(accPublic() + accSynthetic(), "<init>", "(Ljava/lang/Void;)V", make);
-        constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, klass.name); });
+        for (face in faces) { w.interfaces.add(this.jvmName(face)); }
+        JavaSource source = this.newSource(klass.name, "public ${if (isAbstract) "abstract " else ""}class ${javaWord(klass.name)}${if (base == "") "" else " extends ${javaWord(base)}"}${this.facesText(" implements ", faces)}", klass.doc);
+        this.writeBlank(w, base != "", klass.name);
         for (member in klass.members) {
             // The runtime shows, compares and files an instance through its class's own toString, equals and hashCode.
             if (member.role == "" && !member.isStatic && ["toString", "equals", "hashCode"].contains(member.name)) {
@@ -630,6 +673,40 @@ class JavaWriter {
                 this.writeMembers(w, source, member, klass);
             }
         }
+    }
+
+    fun facesText(word: String, faces: List<String>): String {
+        return if (faces.length == 0) "" else word + faces.map(fun(face: String): String => javaWord(face)).join(", ");
+    }
+
+    /// The constructor of an instance that stands for nothing yet: its parameter, always null, tells it from the ones of the class.
+    fun writeBlank(w: ClassWriter, isBelow: Bool, name: String) {
+        Code make = Code(2);
+        make.op(42, 1);
+        if (isBelow) { make.op(op.aconstNull, 1); }
+        invokeSpecial(make, w.pool, w.superName, "<init>", if (isBelow) "(Ljava/lang/Void;)V" else "()V");
+        make.op(op.vreturn, 0);
+        w.addMethod(accPublic() + accSynthetic(), "<init>", "(Ljava/lang/Void;)V", make);
+        constantMethod(w, "\$typeName", textLetter, fun(c: Code): Void { pushText(c, w.pool, name); });
+    }
+
+    /// An interface, whose methods do what the object's own do, and the class of the objects of which nothing else is known.
+    fun writeInterface(klass: BoundClass, faces: List<String>) {
+        ClassWriter w = this.newClass(klass.name, objectName, accPublic() + interfaceAccess + abstractAccess);
+        for (face in faces) { w.interfaces.add(this.jvmName(face)); }
+        JavaSource source = this.newSource(klass.name, "public interface ${javaWord(klass.name)}${this.facesText(" extends ", faces)}", klass.doc);
+        for (member in klass.members) { this.writeMembers(w, source, member, klass); }
+        ClassWriter object = ClassWriter(this.objectName(klass));
+        object.superName = rt("Held");
+        object.access = accFinal() + accSuper() + accSynthetic();
+        object.interfaces.add(w.name);
+        this.writeBlank(object, false, klass.name);
+        this.classes.add(object);
+    }
+
+    /// The class of an object that is given as one of `klass`.
+    fun objectName(klass: BoundClass): String {
+        return if (klass.isInterface) "${this.package}${this.mainName}\$${javaWord(klass.name)}" else this.jvmName(klass.name);
     }
 
     /// The class that `klass` extends, or "".
@@ -760,7 +837,10 @@ class JavaWriter {
         }
         c.maxLocals = next;
         if (gives == "object" || gives == "bytes") { this.pushLibrary(c, w); }
-        if (hasSelf) { c.op(42, 1); }
+        if (hasSelf) {
+            c.op(42, 1);
+            if (w.superName == objectName) { invokeStatic(c, w.pool, rt("Library"), "held", "(${objectLetter})${heldLetter}"); }
+        }
         for (k in 0..function.params.length) {
             this.passArgument(w, c, function.params[k], all.types[k], all.names[k], if (k < at.length) at[k] else -1, wire);
         }
@@ -786,8 +866,7 @@ class JavaWriter {
             invokeVirtual(c, w.pool, rt("Library"), "read", "([B${textLetter})${objectLetter}");
             castTo(c, w, (this.javaOf(type) as JavaType).jvmClass());
         } else if (this.library.boundEnum(type.name) != null) {
-            getStatic(c, w.pool, rt("FEnum"), "NONE", "[${objectLetter}", 1);
-            invokeStatic(c, w.pool, own, "\$of", "(I[${objectLetter})L${own};");
+            constantOf(w, c, own);
         }
     }
 
@@ -824,12 +903,11 @@ class JavaWriter {
                 BoundClass klass = this.library.boundClass(p.type.name) as BoundClass;
                 if (klass.isInterface) { invokeStatic(c, w.pool, rt("Library"), "held", "(${objectLetter})${heldLetter}"); }
             } else if (this.library.boundEnum(p.type.name) != null) {
-                c.op(op.getfield, 0);
-                c.u2(w.pool.field(rt("FEnum"), "\$tag", "I"));
+                invokeVirtual(c, w.pool, this.jvmName(p.type.name), "ordinal", "()I");
             } else if (type.shape.startsWith("N")) {
                 List<String> range = rangeOf(p.type);
-                ldcLong(c, w.pool, tryParseInt(range[0]) ?? 0);
-                ldcLong(c, w.pool, tryParseInt(range[1]) ?? 0);
+                ldcLong(c, w.pool, wholeIn(range[0]));
+                ldcLong(c, w.pool, wholeIn(range[1]));
                 pushText(c, w.pool, p.type.name);
                 invokeStatic(c, w.pool, rt("Library"), "within", "(JJJ${textLetter})J");
             }
@@ -847,10 +925,10 @@ class JavaWriter {
         } else if (name == "Bool") {
             c.op(if (text == "true") 4 else op.iconst0, 1);
         } else if (isReal(p.type)) {
-            ldcDouble(c, w.pool, doubleHex(tryParseFloat(text) ?? 0.0));
+            ldcDouble(c, w.pool, doubleHex(realIn(text)));
             if (name == "Float32") { c.op(op.d2f, -1); }
         } else {
-            ldcLong(c, w.pool, tryParseInt(text) ?? 0);
+            ldcLong(c, w.pool, wholeIn(text));
             if (name == "Int32") { c.op(op.l2i, -1); }
         }
         if (p.given != null && p.type.isNullable) {
@@ -1029,7 +1107,7 @@ class JavaWriter {
         w.addMethod(accProtected(), "\$read", "(I${wireLetter})${objectLetter}", read);
         Code made = Code(2);
         for (klass in this.library.classes) {
-            String own = this.jvmName(klass.name);
+            String own = this.objectName(klass);
             whenNumber(made, w, 1, klass.number, [locals[0], 1], fun(): Void {
                 newObject(made, w.pool, own);
                 made.op(op.dup, 1);

@@ -80,6 +80,59 @@ go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its heade
     go_here build -buildmode=c-shared -o "lib$1.$ending" "$2"
 }
 
+swift_here() { # <build|run> <arguments>: SwiftPM in this folder, without the network, quiet but for warnings and errors
+    local verb=$1; shift
+    if [ -z "${without_apple:-}" ]; then
+        swift "$verb" --disable-automatic-resolution -q "$@"
+        return
+    fi
+    without_xcode
+    local ld; ld=$(ls /opt/homebrew/opt/lld*/bin/ld64.lld | tail -1)
+    # The engine that asks nothing of Xcode, and what SwiftPM would ask xcrun for.
+    SWIFTPM_PLATFORM_PATH_macosx="$SDKROOT" SWIFTPM_SDKROOT_macosx="$SDKROOT" LIBTOOL=$(ls /opt/homebrew/opt/llvm*/bin/llvm-libtool-darwin | tail -1) CC=$(command -v clang) \
+        never_xcrun swift "$verb" --build-system native --disable-sandbox --disable-automatic-resolution -q --cache-path "$SDKROOT/../cache" \
+        -Xswiftc -use-ld="$ld" -Xmanifest -target -Xmanifest arm64-apple-macosx14.0 -Xmanifest -use-ld="$ld" "$@" 2>&1 |
+        grep -v -E "^ld64.lld: warning|'-Xmanifest' option is deprecated|'--build-system native' has been deprecated"
+}
+
+swift_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its header, made by Swift
+    local ending=so linker=()
+    [ "$(uname -s)" != Darwin ] || ending=dylib
+    if [ -n "${without_apple:-}" ]; then
+        without_xcode
+        linker=(-use-ld="$(ls /opt/homebrew/opt/lld*/bin/ld64.lld | tail -1)")
+    fi
+    ${without_apple:+never_xcrun} swiftc -parse-as-library -emit-library -emit-clang-header-path "lib$1.h" "$2" -o "lib$1.$ending" ${linker[@]+"${linker[@]}"} 2>&1 | grep -v '^ld64.lld: warning'
+}
+
+never_xcrun() { # <command>: it opens a dialog that asks to install Apple's tools
+    sandbox-exec -p '(version 1) (allow default) (deny process-exec* (literal "/usr/bin/xcrun"))' "$@"
+}
+
+without_xcode() { # Swift from Homebrew on a Mac without Apple's tools: an SDK for Swift's own library and C, of zig's macOS headers
+    local zig sdk="$dir/../home/MacOSX.sdk" names
+    zig=$(zig env | sed -n 's/.*lib_dir[" ]*[:=][" ]*\([^"]*\)".*/\1/p')
+    export SDKROOT="$sdk"
+    PATH="$(ls -d /opt/homebrew/opt/swift/Swift-*.xctoolchain/usr/bin | tail -1):$PATH"
+    [ ! -f "$sdk/SDKSettings.json" ] || return 0
+    mkdir -p "$sdk/usr/lib/swift" "$sdk/Developer/usr/lib" "$sdk/Developer/Library/Frameworks"
+    cp -R "$zig/libc/include/any-darwin-any" "$sdk/usr/include"
+    # Machines that lld does not know yet.
+    sed -E 's/arm64e\.x1-[a-z]+,? ?//g' "$zig/libc/darwin/libSystem.tbd" > "$sdk/usr/lib/libSystem.tbd"
+    names='_objc_msgSend, _objc_retain, _objc_release, _objc_autorelease, _objc_opt_self, _objc_retainAutoreleasedReturnValue, _objc_autoreleaseReturnValue,
+        _objc_getClass, _objc_allocateClassPair, _objc_alloc, _objc_alloc_init, __objc_empty_cache, __objc_empty_vtable, _objc_opt_isKindOfClass, _objc_opt_class,
+        _object_getClass, _object_getClassName, _class_getName, _class_getSuperclass, _sel_registerName, _objc_storeStrong, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop'
+    stand_in objc.A "$names" ", objc-classes: [ NSObject ]" > "$sdk/usr/lib/libobjc.tbd"
+    names='__Znwm, __Znam, __ZdlPv, __ZdaPv, __ZdlPvm, ___cxa_guard_acquire, ___cxa_guard_release, ___cxa_guard_abort, ___cxa_atexit, ___cxa_pure_virtual, ___gxx_personality_v0,
+        ___cxa_begin_catch, ___cxa_end_catch, __ZSt9terminatev'
+    stand_in c++.1 "$names" "" > "$sdk/usr/lib/libc++.tbd"
+    echo '{ "DisplayName": "macOS", "Version": "26.1", "CanonicalName": "macosx26.1", "MaximumDeploymentTarget": "26.1.99", "VersionMap": { "macOS_iOSMac": { "26.0": "26.0" }, "iOSMac_macOS": { "26.0": "26.0" } } }' > "$sdk/SDKSettings.json"
+}
+
+stand_in() { # <library> <symbols> <more>: what a linker reads of a library of the system
+    printf -- "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, arm64e-macos, x86_64-macos ]\ninstall-name: '/usr/lib/lib%s.dylib'\ncurrent-version: 1\nexports:\n  - { targets: [ arm64-macos, arm64e-macos, x86_64-macos ], symbols: [ %s ]%s }\n...\n" "$1" "$(echo $2)" "$3"
+}
+
 npm_quiet() { # <arguments>: npm without the network, its files in the folder
     npm_config_cache="$dir/npm" npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm --offline --loglevel=error "$@"
 }

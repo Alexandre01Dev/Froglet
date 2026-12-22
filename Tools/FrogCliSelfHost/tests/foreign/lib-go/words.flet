@@ -89,3 +89,9 @@ export fun closeAll(closers: List<Closer>, then: fun(Closer): Closer?): Int {
     return sum;
 }
 export fun call(call: fun(Int): Int, given: fun(): String): String { return "${call(2)} ${given()}"; }
+export fun rows(cells: Set<Cell>, names: Map<Cell, String>): String {
+    var text = "";
+    for (cell in cells) { text = "${text}${cell.row}.${cell.column} "; }
+    for (cell in names) { text = text + names[cell]; }
+    return text;
+}
