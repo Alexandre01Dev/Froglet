@@ -366,6 +366,9 @@ fun textLiteral(text: String, quote: String): String? {
                 return null;
             }
             k += 1;
+        } else if (inside.substring(k, 1) == quote) {
+            // """a "b" c""": a raw text, which C# reads by other rules.
+            return null;
         }
         k += 1;
     }

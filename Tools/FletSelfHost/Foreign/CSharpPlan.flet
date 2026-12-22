@@ -995,6 +995,9 @@ class CSharpPlanner {
                 // The same to Froglet: an array for a sequence.
                 return;
             }
+            if (other.name == made.name) {
+                askForMore(other.parameters, made.parameters);
+            }
             clashes = clashes || (other.name == made.name && overlap(other.parameters, made.parameters));
         }
         if (clashes) {
@@ -1890,6 +1893,26 @@ fun overlap(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool
         }
     }
     return false;
+}
+
+/// Between `Show(int)` and `Show(int, params string[])`, `Show(1)` is the first, in C# too: the longer one then asks for what tells
+/// it from the other, when that is enough.
+fun askForMore(first: List<ForeignParameter>, second: List<ForeignParameter>) {
+    List<ForeignParameter> longer = if (first.length > second.length) first else second;
+    Int shared = if (first.length > second.length) second.length else first.length;
+    if (longer.length == shared || !overlap(first, second)) {
+        return;
+    }
+    List<String?> before = [];
+    for (k in 0..shared + 1) {
+        before.add(longer[k].given);
+        longer[k].given = null;
+    }
+    if (overlap(first, second)) {
+        for (k in 0..shared + 1) {
+            longer[k].given = before[k];
+        }
+    }
 }
 
 fun sameParameters(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool {
