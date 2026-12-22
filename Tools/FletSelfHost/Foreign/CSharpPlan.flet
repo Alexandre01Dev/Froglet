@@ -119,6 +119,8 @@ class CSharpPlanner {
     var symbols: List<String> = [];
     var aliases: Map<String, String> = {};
     var helpers: Int = 0;
+    /// The functions whose last parameter is a `params` one, which may be left out.
+    var open: List<ForeignFunction> = [];
     /// What a tuple's record is named after.
     var purpose: String = "";
     /// The members being planned are functions of the module, not of their class.
@@ -813,6 +815,7 @@ class CSharpPlanner {
                 made.doc += if (own == "") "" else "${if (made.doc == "") "" else "\n"}`${parameter.name}`: `${writtenValue(parameter)}` when it is left out.";
             } else if (parameter.way == "params") {
                 own = "(${item.name})[]";
+                this.open.add(made);
             }
             if (own != "") {
                 // Froglet writes no such value: none is given, and C# has its own.
@@ -986,9 +989,30 @@ class CSharpPlanner {
         this.out.add("        }");
     }
 
+    /// `Show(int)` beside `Show(int, params string[])`: C# takes the first for `Show(1)`, so the second is given its list. Both of
+    /// one name in `functions` are settled so.
+    fun settle(functions: List<ForeignFunction>, made: ForeignFunction) {
+        for (other in functions) {
+            if (other.name != made.name || !overlap(other.parameters, made.parameters)) {
+                continue;
+            }
+            for (function in [other, made]) {
+                if (!this.open.contains(function)) {
+                    continue;
+                }
+                ForeignParameter last = function.parameters[function.parameters.length - 1];
+                last.type = if (last.type.kind == ForeignKind.Option) last.type.parts[0] else last.type;
+                for (parameter in function.parameters) {
+                    parameter.given = null;
+                }
+            }
+        }
+    }
+
     /// Adds `made` to `functions`. C# overloads what Froglet does not tell apart: such a one is named after its types too,
     /// `Add_double_double`. `apart`: names that nothing here may have.
     fun placeCall(functions: List<ForeignFunction>, made: ForeignFunction, parameters: List<CSharpParameter>, apart: List<String>) {
+        this.settle(functions, made);
         var clashes = apart.contains(made.name);
         for (other in functions) {
             if (this.isDotnet() && other.name == made.name && sameParameters(other.parameters, made.parameters)) {
@@ -1490,6 +1514,7 @@ class CSharpPlanner {
             if (made == null) {
                 continue;
             }
+            this.settle(held.makers, made);
             for (other in held.makers) {
                 if (other.name == made.name && overlap(other.parameters, made.parameters)) {
                     made.name = "from";
