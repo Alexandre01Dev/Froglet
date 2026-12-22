@@ -4191,13 +4191,16 @@ fun noNumbers(): List<Int> {
 fun emitRuntimeDecls(out: List<String>) {
     out.add("%FrogletValue = type { i64, i8, i8, [6 x i8] }");
     out.add("");
+    // A Bool or a byte given to the C runtime is written `zeroext`, as clang writes the other side: on Apple's arm64 the
+    // caller widens it to 32 bits and the C function reads all of them (an object's kind arrived with its auxiliary
+    // byte above it, and its release corrupted the heap once the cycle collector ran).
     out.add("declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)");
     out.add("declare void @fletllvm_mod_set_collector(i64)");
     out.add("declare void @fletllvm_mod_init(ptr, i32, i32, i32, i32, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_global_name(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_native(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_const_null(ptr, i32)");
-    out.add("declare void @fletllvm_mod_set_const_bool(ptr, i32, i1)");
+    out.add("declare void @fletllvm_mod_set_const_bool(ptr, i32, i1 zeroext)");
     out.add("declare void @fletllvm_mod_set_const_i64(ptr, i32, i64)");
     out.add("declare void @fletllvm_mod_set_const_f64(ptr, i32, double)");
     out.add("declare void @fletllvm_mod_set_const_str(ptr, i32, ptr, i64, ptr)");
@@ -4205,9 +4208,9 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_mod_set_const_length_unit(ptr, i32, i32)");
     out.add("declare void @fletllvm_mod_set_func(ptr, i32, ptr, ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_direct(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_func_param(ptr, i32, i32, ptr, ptr, i1)");
-    out.add("declare void @fletllvm_mod_set_class(ptr, i32, i32, ptr, i32, i1, i1, i32, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_class_field(ptr, i32, i32, ptr, ptr, i1, i32, i64, double, ptr, i64, ptr)");
+    out.add("declare void @fletllvm_mod_set_func_param(ptr, i32, i32, ptr, ptr, i1 zeroext)");
+    out.add("declare void @fletllvm_mod_set_class(ptr, i32, i32, ptr, i32, i1 zeroext, i1 zeroext, i32, i32, i32)");
+    out.add("declare void @fletllvm_mod_set_class_field(ptr, i32, i32, ptr, ptr, i1 zeroext, i32, i64, double, ptr, i64, ptr)");
     out.add("declare void @fletllvm_mod_set_class_method(ptr, i32, i32, ptr, i32, i32)");
     out.add("declare void @fletllvm_mod_set_class_assignable(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_enum(ptr, i32, i32, ptr, i32)");
@@ -4294,7 +4297,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_new_variant(ptr, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_types(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_get_field(ptr, ptr, i32, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1, ptr)");
+    out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1 zeroext, ptr)");
     out.add("declare void @fletllvm_call_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
     out.add("@fletllvm_no_method = external constant { ptr, ptr, i32, i32, ptr }");
     out.add("declare ptr @fletllvm_method_miss(ptr, i64, i64, i32, i32, ptr)");
