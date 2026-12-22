@@ -35,7 +35,16 @@
  */
 #if defined(__GNUC__) || defined(__clang__)
 #define FROGLET_MAYBE_UNUSED __attribute__((unused))
+/* Libraries and split units can have tens of thousands of move/release sites. Let the
+ * optimiser share their reference-counting paths instead of forcing a copy into
+ * every caller. Keep the inline hints on the definitions and the stronger contract
+ * for whole programs unless they explicitly optimise for size. A split library
+ * links one external runtime, so it no longer defines FROGLET_RT_PRIVATE. */
+#if defined(FROGLET_RT_PRIVATE) || defined(FROGLET_SPLIT_UNIT) || defined(__OPTIMIZE_SIZE__)
+#define FROGLET_ALWAYS_INLINE
+#else
 #define FROGLET_ALWAYS_INLINE __attribute__((always_inline))
+#endif
 #define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
 #define FROGLET_UNLIKELY(CONDITION) __builtin_expect(!!(CONDITION), 0)
 #else
