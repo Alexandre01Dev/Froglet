@@ -159,12 +159,13 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 }
 
 /// What a function body's compile reads of the project's settings: the manifest's text and where it is, the checks
-/// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
+/// of contracts, the validation rules and syntax, and whether the forms FletVm lacks are refused (BodyRecords.flet:
+/// part of every module's key; a body kept by a plain `frog check` says nothing of those forms).
 fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy): String {
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
-        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}";
+        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks} ${bytecodeBackend}";
 }
 
 fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {

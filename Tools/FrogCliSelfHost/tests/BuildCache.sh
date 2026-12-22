@@ -68,10 +68,11 @@ build() { # <log> [frog] [more arguments]: a native build of the project into ou
     shift 2 2>/dev/null || shift $#
     "$f" build --native --verbose --entry main -o "$work/out/prog" "$p/main.flet" "$@" > "$work/$log" 2>&1
 }
-cold() { # <name>: a cold build (no cache, an empty home) of the project as it is, native and bytecode
+cold() { # <name>: a cold build (no cache, an empty home) of the project as it is, native and bytecode. The program is
+    # named as the other builds name it: a Mac's linker signs it with that name.
     rm -rf "$work/cold"
-    mkdir -p "$work/cold/home"
-    USERPROFILE="$work/cold/home" FROG_NO_CACHE=1 "$frog" build --native --entry main -o "$work/cold/$1" "$p/main.flet" > "$work/cold-$1.log" 2>&1
+    mkdir -p "$work/cold/home" "$work/cold/$1"
+    USERPROFILE="$work/cold/home" FROG_NO_CACHE=1 "$frog" build --native --entry main -o "$work/cold/$1/prog" "$p/main.flet" > "$work/cold-$1.log" 2>&1
     USERPROFILE="$work/cold/home" FROG_NO_CACHE=1 "$frog" build --bytecode --entry main -o "$work/cold/$1.fletbc" "$p/main.flet" >> "$work/cold-$1.log" 2>&1
 }
 
@@ -92,7 +93,7 @@ cp "$work/out/prog" "$work/out/prog-second"
 cold second
 check "the new message is printed" bash -c "'$work/out/prog' | grep -qx 'second: hello frog'"
 check "the program is byte for byte a cold build's, and so is the bytecode" \
-    bash -c "cmp -s '$work/out/prog-second' '$work/cold/second' && cmp -s '$work/out/second.fletbc' '$work/cold/second.fletbc'"
+    bash -c "cmp -s '$work/out/prog-second' '$work/cold/second/prog' && cmp -s '$work/out/second.fletbc' '$work/cold/second.fletbc'"
 
 write_greeting named
 build b4.log; code4=$?
