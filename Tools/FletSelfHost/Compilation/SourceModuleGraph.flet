@@ -46,7 +46,7 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -1139,6 +1139,9 @@ export class SourceModuleGraphBuilder {
 
         builder.checkCapabilities();
         builder.checkForbidden();
+        if (builder.diagnostics.count() == 0) {
+            builder.checkRequested();
+        }
         if (builder.diagnostics.count() > 0) {
             return SourceModuleGraphResult(null, builder.diagnostics.toArray(), builder.providerModules);
         }
@@ -2472,7 +2475,8 @@ export class SourceModuleGraphBuilder {
     /// (FLET4202 in the C# frog). An include or import of such a module, written in a file under the manifest's
     /// folder, is FLET4202 naming the line to add. std.http needs `net` only to listen, so the compiler refuses the
     /// call to listen, not the include (BytecodeCompiler.checkListenGrant). A file of no project is not checked, nor a
-    /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches.
+    /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches (a package is held to its
+    /// own declaration here, and the device capabilities of the whole program are checkRequested's).
     /// A manifest with a `capabilities` line holds the project's code to it instead, as the C# frog does: a module of
     /// a capability it does not declare is FLET1736 (FROGLET_SPEC.md §15.1.2).
     fun checkOwnCapabilities(module: SourceModule) {
@@ -2530,6 +2534,65 @@ export class SourceModuleGraphBuilder {
                 effect = "the project must request it";
             }
             this.report("FLET4202", "'${nativeModule}' needs the '${needed}' capability (${FletCapabilities.describe(needed)}), which ${fileName} does not grant, so ${effect}: add ${line} to ${fileName}.", module, importValue.span);
+        }
+    }
+
+    /// Holds every module of the program, a package's as the project's, to the device capabilities the project's
+    /// `capability` lines request: `process` for the system's programs, `system` for the machine's processes, the
+    /// camera… (FLET4202). What frog.lock grants a package says that its code may reach the module, not that the
+    /// application asks for it. A module that ships with Froglet counts, with what it reaches, where it is included.
+    /// Port of FletPlatformPassResults.RecordUses and FletCapabilityChecks.CheckUses, which C# runs on a program that has
+    /// no other mistake. A file of no project is not checked.
+    fun checkRequested() {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null) {
+            return;
+        }
+        Set<String> requested = Set<String>();
+        for (request in manifest.capabilityRequests) {
+            requested.add(request.name);
+            if (request.name == "location-background") {
+                requested.add("location");
+            }
+        }
+        List<String> devices = FletCapabilities.deviceNames();
+        Map<Int, Set<String>> footprints = {};
+        for (module in this.dependencyOrder) {
+            if (this.generatedModules.contains(module.sourceIndex)) {
+                continue;
+            }
+            Set<String> reported = Set<String>();
+            for (importValue in module.imports) {
+                if (importValue.isAutomatic) {
+                    continue;
+                }
+                List<String> reached = [];
+                var name = "";
+                String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+                SourceModule? target = importValue.sourceModule;
+                if (nativeModule != null) {
+                    name = nativeModule;
+                    String? capability = this.capabilityOf(name);
+                    if (capability != null) {
+                        reached.add(capability);
+                    }
+                } else if (target != null && this.generatedModules.contains(target.sourceIndex)) {
+                    name = this.displayName(target);
+                    for (capability in this.footprint(target, footprints, Set<Int>())) {
+                        reached.add(capability);
+                    }
+                }
+                for (capability in FletCapabilities.normalize(reached)) {
+                    if (!devices.contains(capability) || requested.contains(capability) || !SourceModuleGraphBuilder.setAdd(reported, name + "|" + capability)) {
+                        continue;
+                    }
+                    // At the module's name inside the include or import.
+                    Int at = module.syntaxTree.text.getText(importValue.span).indexOf(name);
+                    TextSpan span = if (at < 0) importValue.span else TextSpan(importValue.span.start + at, name.length);
+                    this.report("FLET4202", "'${name}' uses ${FletCapabilities.deviceSummary(capability)}: add 'capability ${capability} \"<why your app uses it>\"' " +
+                        "to ${FletProjectManifest.defaultFileName}.", module, span);
+                }
+            }
         }
     }
 
@@ -2628,6 +2691,11 @@ export class SourceModuleGraphBuilder {
             for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
                 String libraryName = extern_.externLibraryName() ?? "";
                 this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", extern_.externHeaderSpan());
+            }
+            // C# leaves these out: reportCapability says nothing of a forbidden capability, so they are said here.
+            for (handle in SourceModuleGraphBuilder.topLevelHandles(module)) {
+                String handleLibrary = handle.libraryName() ?? "";
+                this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${handleLibrary}\" handle ${handle.identifier.text})", handle.span());
             }
         }
     }
@@ -2835,7 +2903,18 @@ export class SourceModuleGraphBuilder {
 
     fun reportCapability(module: SourceModule, capability: String, what: String, span: TextSpan) {
         String need = "the '${capability}' capability (${FletCapabilities.describe(capability)})";
+        // A forbidden capability is the forbid line's to report (FLET1739), with the line that lifts it.
+        FletProjectManifest? project = this.projectSettings.manifest;
+        if (project != null && project.forbids.capability(capability) != null) {
+            return;
+        }
         FletInstalledPackage? owner = module.package;
+        if (owner != null && owner.manifest.package.optionalCapabilities.contains(capability)) {
+            this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}: the package declares " +
+                "it optional ('${capability}?') and this project has not granted it, so only the parts of '${owner.name}' that do without it " +
+                "can be used. Import those parts only, or grant it: 'frog install --allow-capability ${capability}'.", module, span);
+            return;
+        }
         if (owner != null) {
             this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}, but the package does " + "not declare it, so it cannot be compiled into this project. Its ${FletProjectManifest.defaultFileName} must list it " + "('capabilities ${capability}'); if you did not write '${owner.name}', remove it or report it to its author.", module, span);
             return;

@@ -6,7 +6,8 @@
 // which settings it reads.
 //
 // Not ported: the black box setting, the directives of manifest directive providers, the manifest format, and
-// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`).
+// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`) and its `capability`
+// lines (`capabilityRequests`).
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import ProjectSystem.FletEdition.{FletEdition};
@@ -82,6 +83,21 @@ export class FletProjectStartup {
         this.filePath = filePath;
         this.kind = kind;
         this.target = target;
+    }
+}
+
+/// A `capability <name> …` line of a manifest: what the application asks of the system it runs on, its words after the
+/// name as written (a reason, options, or the folders, endpoints and variables of `fs`, `net` and `env`).
+export class FletCapabilityRequest {
+    var name: String;
+    var words: List<String>;
+    /// The 1-based line of the manifest.
+    var line: Int;
+
+    init(name: String, words: List<String>, line: Int) {
+        this.name = name;
+        this.words = words;
+        this.line = line;
     }
 }
 
@@ -183,6 +199,9 @@ export class FletProjectManifest {
     /// The project's `forbid` lines: capabilities, host modules and packages that neither its code nor any dependency
     /// may use. FletProjectForbids.none() without a line; C# sets it as the manifest is read (`internal init`).
     var forbids: FletProjectForbids;
+    /// The capabilities requested (FletProjectPlatforms.Capabilities), in manifest order; a line withdrawn by
+    /// `capability <name> off` is not here.
+    var capabilityRequests: List<FletCapabilityRequest> = [];
     /// ApiModules: the modules of this package its dependents may import, each relative to the package's name ("" for
     /// its root module). Empty without an `api` block: every module may be imported.
     var apiModules: List<String> = [];

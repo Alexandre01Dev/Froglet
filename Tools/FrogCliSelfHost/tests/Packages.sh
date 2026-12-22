@@ -177,6 +177,15 @@ file optional/project.pad 'project optional {\n    include std\n    forbid env\n
 in_dir optional run
 [ "$code" = 0 ] && says "$out" "works without its optional 'env', which this project forbids" && says "$out" "1" && ! grep -q '"env"' "$work/optional/frog.lock"
 check "a forbidden optional capability is left out of the grant" $? "exit $code: $out"
+file lib/maybe/maybe.flet 'include std.env as env;\nexport fun one(): String? { return env.get("HOME"); }\n'
+in_dir optional check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1739" && ! says "$out" "FLET1736"
+check "code that needs it all the same is refused by the forbid line alone" $? "exit $code: $out"
+file optional/project.pad 'project optional {\n    include std\n    dependencies { acme.maybe { path = "../lib/maybe" } }\n}\n'
+in_dir optional facts main.flet
+[ "$code" = 1 ] && says "$out" "FLET1736" && says "$out" "the package declares it optional ('env?') and this project has not granted it" &&
+    says "$out" "or grant it: 'frog install --allow-capability env'."
+check "without a forbid line, the refusal says that it is optional, and how to grant it" $? "exit $code: $out"
 file forbidding/project.pad 'project forbidding {\n    include std\n    forbid fs\n    dependencies { acme.files { path = "../lib/files" } }\n}\n'
 in_dir forbidding install --allow-capability fs
 [ "$code" = 1 ] && says "$out" "needs the 'fs' capability" && says "$out" "How it comes in: your project → acme.files 0.1.0" && [ ! -e "$work/forbidding/frog.lock" ]
@@ -215,6 +224,39 @@ file ownffi/main.flet 'extern "c" fun abs(value: Int32): Int32\nprint(abs(-3));\
 in_dir ownffi check --no-fix main.flet
 [ "$code" = 1 ] && says "$out" "FLET1851: Native library 'c' is not authorized by project.pad; add the line 'native c' to allow it."
 check "a project authorizes the native libraries of its own code" $? "exit $code: $out"
+
+package lib/handle acme.handle '    capabilities "ffi?"\n    native c\n'
+file lib/handle/handle.flet 'extern "c" {\n    handle Thing close free\n}\nexport fun one(): Int { return 1; }\n'
+file handles/project.pad 'project handles {\n    include std\n    forbid ffi\n    dependencies { acme.handle { path = "../lib/handle" } }\n}\n'
+file handles/main.flet 'import acme.handle.{one};\nprint(one());\n'
+in_dir handles install
+in_dir handles check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1739" && says "$out" "declares native code (extern \"c\" handle Thing)"
+check "a forbid line refuses a package's native handle, even without a native function" $? "exit $code: $out"
+
+# ── the system's programs: the project asks for them itself, whatever frog.lock grants a package ──
+package lib/runner acme.runner '    capabilities process\n'
+file lib/runner/runner.flet 'include std.process as process;\nexport fun start(): Int { return process.run("sh", ["-c", "echo started by the package"]); }\n'
+file proc/project.pad 'project proc {\n    include std\n    dependencies { acme.runner { path = "../lib/runner" } }\n}\n'
+file proc/main.flet 'import acme.runner.{start};\nprint(start());\n'
+file proc/start_test.flet 'import acme.runner.{start};\nfun testStart() { assert(start() == 0); }\n'
+in_dir proc install --allow-capability process
+for command in "check --no-fix main.flet" "run main.flet" "test"; do
+    in_dir proc $command
+    [ "$code" = 1 ] && says "$out" "error FLET4202: 'std.process' uses the system's programs, started by std.process: add 'capability process \"<why your app uses it>\"' to project.pad." &&
+        says "$out" "runner.flet:1:9" && ! says "$out" "started by the package"
+    check "frog ${command%% *} refuses a package that starts programs in a project that does not ask for them" $? "exit $code: $out"
+done
+file proc/project.pad 'project proc {\n    include std\n    capability process "Runs the tools of the machine"\n    dependencies { acme.runner { path = "../lib/runner" } }\n}\n'
+in_dir proc run main.flet
+[ "$code" = 0 ] && [ "$out" = "started by the package
+0" ]
+check "with the project's line it runs" $? "exit $code: $out"
+file own/project.pad 'project own {\n    include std\n    capabilities process\n}\n'
+file own/main.flet 'include std.process as process;\nprint(process.run("true"));\n'
+in_dir own check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET4202: 'std.process' uses the system's programs"
+check "a project that only declares the capability is held to its own line too" $? "exit $code: $out"
 
 # ── a lock is untrusted data ──
 hostile() { # <label> <sed script on the right lock> <what is said>

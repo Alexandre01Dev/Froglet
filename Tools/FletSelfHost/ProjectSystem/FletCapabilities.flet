@@ -59,12 +59,13 @@ export class FletCapabilities {
         if (capability == FletCapabilities.system) {
             return "reading the processes running on the machine and what memory each holds";
         }
-        // FletDeviceCapabilities.Find(capability)?.Summary ?? capability
+        return FletCapabilities.deviceSummary(capability);
+    }
+
+    /// FletDeviceCapabilities.Find(capability)?.Summary ?? capability.
+    static fun deviceSummary(capability: String): String {
         Int index = FletCapabilities.deviceNames().indexOf(capability);
-        if (index >= 0) {
-            return FletCapabilities.deviceSummaries()[index];
-        }
-        return capability;
+        return if (index >= 0) FletCapabilities.deviceSummaries()[index] else capability;
     }
 
     /// Sorts capability names in documented order, dropping duplicates; unknown names follow, ordinal order.

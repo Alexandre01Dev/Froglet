@@ -13,4 +13,7 @@ project contracts.z3 {
     // installs in its own folder of frog's home (tools/contracts.z3). env: HOME, FROG_HOME, PATH, and on Windows OS
     // and PROCESSOR_ARCHITECTURE.
     capabilities process, fs, env
+
+    // Read when its own command is built (cli.flet), not when a project depends on it.
+    capability process "Starts the solver, and what installs it"
 }
