@@ -17,8 +17,12 @@
 //
 // A fact is an Int: its base (below), 32 when the value may also be null, and 64 times one more than an index that
 // depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
-// of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
-// not known. The bases 1 to 9 are the runtime's kinds.
+// of a collection's elements or of its keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction, the
+// place a pointer leads to, the group of a function value; 0: not known. The bases 1 to 9 are the runtime's kinds, 16 to
+// 23 those from 32 on.
+//
+// Where the code keeps a value follows from the facts (Facts, typed): what a list holds, a record or an enum value by its
+// parts, a function value whose functions are all known, a reference that is an address.
 import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, Parameter};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
@@ -39,6 +43,30 @@ fun SCALAR(): Int { return 11; }
 fun PLAIN(): Int { return 12; }
 /// A reference (CreateLocalReference and the like), never a value of the language.
 fun REFERENCE(): Int { return 13; }
+/// The collections beside List and Map: their runtime's kind less 16.
+fun SET(): Int { return 16; }
+fun DEQUE(): Int { return 17; }
+fun PRIORITY_QUEUE(): Int { return 18; }
+fun PERSISTENT_LIST(): Int { return 19; }
+fun PERSISTENT_MAP(): Int { return 20; }
+fun SORTED_SET(): Int { return 21; }
+fun SORTED_MAP(): Int { return 22; }
+fun SLOT_MAP(): Int { return 23; }
+/// A function value, its index the group of the functions it can be (Kinds.groups).
+fun CLOSURE(): Int { return 24; }
+/// A reference to a place that stays where it is while the reference is used (a local's, a captured variable's), its index
+/// that place: an address, in a function every caller of which gives one.
+fun POINTER(): Int { return 25; }
+
+/// Whether a base is a collection's, whose elements have a place.
+fun holds(base: Int): Bool {
+    return base == 5 || base == 7 || (base >= 16 && base <= 23);
+}
+
+/// Whether it has another place for the values its keys lead to.
+fun keyed(base: Int): Bool {
+    return base == 7 || base == 20 || base == 22;
+}
 /// Any value but null.
 fun SOME(): Int { return 15; }
 fun NULL(): Int { return 32; }
@@ -77,7 +105,7 @@ export fun afterDot(name: String): String {
 }
 
 /// One function's code, looked at once.
-class CodeRegion {
+export class CodeRegion {
     var start: Int = 0;
     var end: Int = 0;
     /// Its first block's number, and how many it has.
@@ -107,10 +135,41 @@ export class Kinds {
     var stacks: Map<Int, List<Int>> = {};
     /// The one function a CallObjectMethod with a flag calls, by instruction.
     var targets: Map<Int, Int> = {};
+    /// For each instruction that pushes or stores a value, the fact of it, with its index (Facts.types).
+    var wholes: List<Int> = [];
+    /// What `stacks` holds, with the indices.
+    var stackFacts: Map<Int, List<Int>> = {};
     /// For an instruction on a list whose elements' place is known: that place; else -1.
     var lists: List<Int> = [];
     /// Whether a place is that of the elements of a list of bytes (std.fs.readBytes), or was merged with one.
     var cellBytes: List<Bool> = [];
+    /// Whether a reference to a place goes where it is not followed: every reference to it is then a value of the runtime.
+    var cellReferred: List<Bool> = [];
+    /// The groups of the functions a function value can be, by function: the group a function's was merged into (itself
+    /// when none), and of each group its functions and whether one is called from where it is not followed.
+    var groupUp: List<Int> = [];
+    var groups: List<List<Int>> = [];
+    var groupOpen: List<Bool> = [];
+    /// Whether a function is made a value.
+    var valued: List<Bool> = [];
+    /// What each CallValue calls, by instruction.
+    var calleeAt: Map<Int, Int> = {};
+    /// What each CallMethod is called on.
+    var receiverAt: Map<Int, Int> = {};
+    /// What settle finds.
+    var choices: Map<Int, List<Int>> = {};
+    var entered: List<Bool> = [];
+    var structParts: List<List<Int>?> = [];
+    var structResults: List<Int> = [];
+    var origins: List<List<Int>> = [];
+    var freshGlobals: Map<Int, Bool> = {};
+    /// Of each record, then of each enum: 0 not looked at, 1 being looked at, 2 its values are cells, else 3 more than the
+    /// words its parts take (flatten).
+    var flats: List<Int> = [];
+    /// Of each, whether its values are only numbers and Bools.
+    var plainFlats: List<Bool> = [];
+    /// boundResult, -2 before it is asked.
+    var resultEnum: Int;
     /// Whether each function can run.
     var reached: List<Bool> = [];
     /// Whether each function is entered otherwise than by a CallFlet or a known target.
@@ -227,11 +286,13 @@ export class Kinds {
         Int size = module.ops.length;
         for (ip in 0..size) {
             this.kinds.add(0);
+            this.wholes.add(0);
             this.flags.add(0);
             this.lists.add(-1);
             this.blockAt.add(-1);
         }
         this.making = -1;
+        this.resultEnum = -2;
         this.numberClasses();
         this.findStructs();
         this.orders = this.typeOrders();
@@ -243,6 +304,11 @@ export class Kinds {
             this.resultCells.add(this.newCell(0));
             this.reached.add(false);
             this.open.add(false);
+            this.groupUp.add(this.groups.length);
+            List<Int> alone = [this.groups.length];
+            this.groups.add(alone);
+            this.groupOpen.add(false);
+            this.valued.add(false);
             this.pending.add(false);
             this.regions.add(null);
             List<Int> none = [];
@@ -284,7 +350,13 @@ export class Kinds {
         for (n in module.nativeNames) {
             this.nativeFacts.add(-1);
         }
+        for (t in 0..module.records.length + module.enums.length) {
+            this.flats.add(0);
+            this.plainFlats.add(false);
+        }
         this.nameTypes();
+        this.freshGlobals = freshGlobalsOf(module);
+        this.origins = originsOf(module, this.freshGlobals);
         this.bindUpvalues();
     }
 
@@ -608,12 +680,156 @@ export class Kinds {
         this.joinCell(this.resultCells[id], ANY());
     }
 
+    // ── What the emitter is told ───────────────────────────────────────────────────────────────────────────────
+
+    /// `fact` as the emitter takes it (Facts): its base and 32 when it may be null, and 64 times
+    ///   - of a record, an enum or an object: one more than the number of its type;
+    ///   - of a List: how it holds its elements (heldAs); of a Map, a PersistentMap or a SortedMap, its keys' plus 8 times
+    ///     its values'; of any other collection, its elements'. 0: as values of any kind;
+    ///   - of a function value: one more than the function that stands for those it can be, all called in the same way;
+    ///   - of an address: one more than the fact of what is there.
+    fun typed(fact: Int): Int {
+        Int base = fact % 32;
+        Int kind = told(fact);
+        Int extra = fact / 64;
+        if (base == 13) {
+            return 47;
+        }
+        if (base == 25) {
+            Int place = this.find(extra - 1);
+            return if (this.cellReferred[place]) 47 else 25 + 64 * (1 + inCell(this.typedPlace(place)));
+        }
+        if (base == 24) {
+            Int group = if (extra > 0) this.groupOf(extra - 1) else -1;
+            return if (group < 0 || this.groupOpen[group]) kind - 24 + 15 else kind + 64 * (group + 1);
+        }
+        if (extra == 0) {
+            return kind;
+        }
+        if (base == 4 || base == 8) {
+            return kind + 64 * extra;
+        }
+        if (base == 5) {
+            return kind + 64 * this.heldAs(extra - 1, true);
+        }
+        if (keyed(base)) {
+            Int values = this.cellValues[this.find(extra - 1)];
+            return kind + 64 * (this.keysHeldAs(extra - 1) + 8 * (if (values < 0) 0 else this.heldAs(values, false)));
+        }
+        if (holds(base)) {
+            return kind + 64 * (if (base == 16 || base == 21) this.keysHeldAs(extra - 1) else this.heldAs(extra - 1, false));
+        }
+        return kind;
+    }
+
+    fun typedPlace(cell: Int): Int {
+        Int fact = this.cellFact[this.find(cell)];
+        return if (fact == 0) 47 else this.typed(fact);
+    }
+
+    /// How a collection holds the elements of place `cell`: 1 each an Int, 2 a Float, 3 a Bool in one byte (a List only),
+    /// 8 more than the number of a record whose parts are only numbers and Bools, one after the other (a List only), 0 a
+    /// value of any kind.
+    fun heldAs(cell: Int, list: Bool): Int {
+        Int at = this.find(cell);
+        Int fact = this.cellFact[at];
+        if (this.cellBytes[at] || fact % 64 >= 32) {
+            return 0;
+        }
+        Int base = fact % 32;
+        if (base == 2 || base == 3) {
+            return base - 1;
+        }
+        if (list && base == 1) {
+            return 3;
+        }
+        if (list && base == 4 && fact >= 64 && this.flatten(fact / 64 - 1) > 2 && this.plainFlats[fact / 64 - 1]) {
+            return 7 + fact / 64;
+        }
+        return 0;
+    }
+
+    /// The same of keys: 1 an Int, 2 a Float, 3 a String.
+    fun keysHeldAs(cell: Int): Int {
+        Int fact = this.cellFact[this.find(cell)];
+        return if (fact % 64 == 2) 1 else if (fact % 64 == 3) 2 else if (fact % 64 == 6) 3 else 0;
+    }
+
+    /// Whether the values of record `t`, or of enum `t` less the number of records, are held by their parts (2: no; else 3
+    /// more than the words these take): what is small, holds little that is counted, and does not hold itself.
+    fun flatten(t: Int): Int {
+        if (this.flats[t] == 0) {
+            this.flats[t] = 1;
+            Int records = this.module.records.length;
+            var words = if (t < records) 0 else 1;
+            var counted = 0;
+            var plain = true;
+            var flat = true;
+            for (part in this.partsOf(t)) {
+                Int size = this.wordsOf(part);
+                Int base = part % 32;
+                if (size < 0) {
+                    flat = false;
+                } else {
+                    words += size;
+                }
+                Int inner = if ((base == 4 || base == 8) && part >= 64) part / 64 - 1 + (if (base == 8) records else 0) else -1;
+                if (inner >= 0 && size > 0 && this.flats[inner] > 2) {
+                    plain = plain && this.plainFlats[inner] && part % 64 < 32 && base == 4;
+                    counted += if (this.plainFlats[inner]) 0 else 1;
+                } else {
+                    plain = plain && base >= 1 && base <= 3 && part % 64 < 32;
+                    counted += if (base >= 1 && base <= 3 || base == 10 || base == 11) 0 else 1;
+                }
+            }
+            this.plainFlats[t] = plain;
+            this.flats[t] = if (flat && words <= (if (plain) 8 else 6) && counted <= 2) 3 + words else 2;
+        }
+        return this.flats[t];
+    }
+
+    /// The facts of the parts of record `t`, or of enum `t` less the number of records: its fields, or what each place of
+    /// its variants can hold.
+    fun partsOf(t: Int): List<Int> {
+        Int records = this.module.records.length;
+        Int cells = if (t < records) this.recordCells[t] else this.enumCells[t - records];
+        Int count = if (t < records) this.module.records[t].fields.length else this.enumWidth[t - records];
+        List<Int> parts = [];
+        for (i in 0..count) {
+            Int fact = this.cellFact[this.find(cells + i)];
+            // A list's form can depend on this very type: it is asked for afterwards (factsOf).
+            parts.add(if (fact == 0) 47 else if (holds(fact % 32) || fact % 32 == 24) told(fact) else this.typed(fact));
+        }
+        return parts;
+    }
+
+    /// The words a value of typed fact `fact` takes in registers, -1 when it holds itself.
+    fun wordsOf(fact: Int): Int {
+        Int kind = fact % 64;
+        if (kind == 1 || kind == 2 || kind == 3 || kind == 6) {
+            return 1;
+        }
+        Int base = kind % 32;
+        if ((base == 4 || base == 8) && fact >= 64) {
+            Int t = fact / 64 - 1 + (if (base == 8) this.module.records.length else 0);
+            if (this.flats[t] == 1) {
+                return -1;
+            }
+            Int flat = this.flatten(t);
+            if (flat > 2) {
+                return flat - 3 + (if (kind >= 32 && base == 4) 1 else 0);
+            }
+        }
+        return 2;
+    }
+
     // ── Places ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     fun newCell(fact: Int): Int {
         Int id = this.cellFact.length;
         this.cellFact.add(fact);
         this.cellBytes.add(false);
+        this.cellReferred.add(false);
         this.cellUp.add(id);
         this.cellValues.add(-1);
         List<Int> none = [];
@@ -706,8 +922,11 @@ export class Kinds {
             if (ex == ey) {
                 return bx + none + 64 * ex;
             }
-            if (bx == 5 || bx == 7) {
+            if (holds(bx) || bx == 25) {
                 return bx + none + 64 * this.unify(ex, ey);
+            }
+            if (bx == 24) {
+                return 24 + none + 64 * this.sameGroup(ex, ey);
             }
             if (bx == 9) {
                 return bx + none + 64 * this.commonClass(ex, ey);
@@ -730,7 +949,61 @@ export class Kinds {
         }
         this.escape(x);
         this.escape(y);
-        return 15 + none;
+        return if (bx == 25 || by == 25) 47 else 15 + none;
+    }
+
+    /// The group of function `id`'s values.
+    fun groupOf(id: Int): Int {
+        var at = id;
+        while (this.groupUp[at] != at) {
+            at = this.groupUp[at];
+        }
+        return at;
+    }
+
+    /// The functions of the two groups (each one more than its number) can be the same value: each is given the arguments
+    /// of all, and gives the results of all, which then share their places.
+    fun sameGroup(ex: Int, ey: Int): Int {
+        if (ex == 0 || ey == 0) {
+            if (ex + ey > 0) {
+                this.openGroup(ex + ey - 1);
+            }
+            return 0;
+        }
+        Int a = this.groupOf(ex - 1);
+        Int b = this.groupOf(ey - 1);
+        if (a == b) {
+            return a + 1;
+        }
+        Int count = this.module.functions[a].parameters.length;
+        Bool alike = this.module.functions[b].parameters.length == count;
+        Bool opens = !alike || this.groupOpen[a] || this.groupOpen[b];
+        this.groupUp[b] = a;
+        for (id in this.groups[b]) {
+            this.groups[a].add(id);
+        }
+        if (opens) {
+            this.groupOpen[a] = false;
+            this.openGroup(a);
+            return a + 1;
+        }
+        for (p in 0..count) {
+            this.unify(this.parameterCells[a] + p + 1, this.parameterCells[b] + p + 1);
+        }
+        this.unify(this.resultCells[a] + 1, this.resultCells[b] + 1);
+        return a + 1;
+    }
+
+    /// The functions of group `id` are called from where their arguments and their results are not followed.
+    fun openGroup(id: Int) {
+        Int group = this.groupOf(id);
+        if (this.groupOpen[group]) {
+            return;
+        }
+        this.groupOpen[group] = true;
+        for (f in copyOf(this.groups[group])) {
+            this.openFunction(f);
+        }
     }
 
     /// The nearest class both extend (each one more than its number, 0 when none).
@@ -781,6 +1054,9 @@ export class Kinds {
         if (this.cellBytes[b]) {
             this.cellBytes[a] = true;
         }
+        if (this.cellReferred[b]) {
+            this.cellReferred[a] = true;
+        }
         if (va < 0) {
             this.cellValues[a] = vb;
         }
@@ -817,13 +1093,20 @@ export class Kinds {
     /// The value goes where its uses are not followed.
     fun escape(fact: Int) {
         Int base = fact % 32;
-        if (base == 5 || base == 7) {
+        if (holds(base)) {
             Int extra = fact / 64;
             if (extra > 0) {
                 this.pollute(extra - 1);
             }
         } else if (base == 13) {
             this.escapeReference(fact / 64 - 1);
+        } else if (base == 24 && fact >= 64) {
+            this.openGroup(fact / 64 - 1);
+        } else if (base == 25) {
+            // Anything may be stored there, through a reference of the runtime's.
+            Int place = this.find(fact / 64 - 1);
+            this.cellReferred[place] = true;
+            this.joinCell(place, ANY());
         }
     }
 
@@ -893,6 +1176,26 @@ export class Kinds {
         this.cellValues[keys] = this.newCell(0);
         this.siteCells[ip] = keys;
         return keys;
+    }
+
+    /// The empty collection of base `base` instruction `ip` makes.
+    fun newCollection(ip: Int, base: Int): Int {
+        Int cell = if (keyed(base)) this.siteMap(ip) else this.siteCell(ip, 1);
+        return base + 64 * (this.find(cell) + 1);
+    }
+
+    /// The collection of fact `made` starts with the elements of `source`.
+    fun fillCollection(made: Int, source: Int) {
+        Int base = source % 32;
+        Int into = made % 32;
+        if (into == 19 && (base == 5 || base == 19) && source >= 64) {
+            this.storeCell(made / 64 - 1, this.readCell(source / 64 - 1));
+            return;
+        }
+        this.escape(source);
+        if (into == 19 || into == 20) {
+            this.pollute(made / 64 - 1);
+        }
     }
 
     // ── Classes, fields, types ─────────────────────────────────────────────────────────────────────────────────
@@ -1027,8 +1330,21 @@ export class Kinds {
                     Int keys = this.newCell(0);
                     this.cellValues[keys] = this.newCell(0);
                     fact = MAP() + 64 * (keys + 1);
-                } else if (field.defaultKind == 3) {
-                    fact = SOME();
+                } else if (field.defaultKind >= 3 && field.defaultKind <= 8) {
+                    // EmptySet, EmptyDeque, EmptyPriorityQueue, EmptySortedSet, EmptySortedMap, EmptySlotMap
+                    Int base = match (field.defaultKind) {
+                        3 => 16,
+                        4 => 17,
+                        5 => 18,
+                        6 => 21,
+                        7 => 22,
+                        _ => 23
+                    };
+                    Int elements = this.newCell(0);
+                    if (keyed(base)) {
+                        this.cellValues[elements] = this.newCell(0);
+                    }
+                    fact = base + 64 * (elements + 1);
                 }
                 if (this.cellFact[cell] != 47) {
                     this.joinCell(cell, fact);
@@ -1117,7 +1433,7 @@ export class Kinds {
         if (bare == "Float" || bare == "Float64" || bare == "Float32") {
             return 3;
         }
-        if (bare == "Number" || bare == "Duration") {
+        if (bare == "Number" || bare == "Duration" || bare == "Angle") {
             return 10;
         }
         if (bare == "String") {
@@ -1130,7 +1446,7 @@ export class Kinds {
             return 7;
         }
         if (runtimeType(bare)) {
-            return 15;
+            return collectionBase(bare);
         }
         String display = displayName(bare);
         if (bare == "Error" || display.startsWith("Result") || display.startsWith("Worker") || display.startsWith("Step") ||
@@ -1306,10 +1622,77 @@ export class Kinds {
         if (known != null) {
             return known as Int;
         }
-        // Boxed on entry, or null until it is stored.
-        Int cell = this.newCell(NULL());
+        // Null until it is stored, when something may see that (seenUnset).
+        Int cell = this.newCell(0);
         this.localCells[key] = cell;
         return cell;
+    }
+
+    /// Whether the code of `region` can read, refer to or capture its local `k`, a cell, while nothing is stored in it:
+    /// what each of the `blocks` blocks from `base` does to it, first and last, then where the first reaches back to
+    /// through the blocks that lead there, `before`.
+    fun seenUnset(region: CodeRegion, k: Int, before: List<List<Int>>): Bool {
+        if (region.whole) {
+            return true;
+        }
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        Int base = region.block;
+        // 1 it is used, 2 stored, 3 emptied (FreshLocalCell), 0 nothing.
+        List<Int> lasts = [];
+        List<Int> todo = [];
+        List<Bool> seen = [];
+        for (b in 0..region.blocks) {
+            Int stop = if (b + 1 < region.blocks) this.blockStart[base + b + 1] else region.end;
+            var first = 0;
+            var last = 0;
+            for (ip in this.blockStart[base + b]..stop) {
+                Int op = ops[ip];
+                var now = 0;
+                if (op >= 3 && op <= 5 && operands[ip] == k) {
+                    now = if (op == 4) 2 else 1;
+                } else if (op == 65 && operands[ip] == k) {
+                    now = 3;
+                } else if (op == 60 && operands[ip] >= 0 && operands[ip] < this.module.functions.length) {
+                    for (c in this.module.functions[operands[ip]].captures) {
+                        if (c.source == 0 && c.index == k) {
+                            now = 1;
+                        }
+                    }
+                }
+                if (now == 0) {
+                    continue;
+                }
+                if (now == 1 && last == 3) {
+                    return true;
+                }
+                first = if (first == 0) now else first;
+                last = now;
+            }
+            lasts.add(last);
+            seen.add(first == 1);
+            if (first == 1) {
+                todo.add(b);
+            }
+        }
+        var next = 0;
+        while (next < todo.length) {
+            Int b = todo[next];
+            next += 1;
+            if (b == 0 && k >= region.parameters) {
+                return true;
+            }
+            for (p in before[b]) {
+                if (p < 0 || lasts[p] == 3) {
+                    return true;
+                }
+                if (lasts[p] == 0 && !seen[p]) {
+                    seen[p] = true;
+                    todo.add(p);
+                }
+            }
+        }
+        return false;
     }
 
     fun regionOf(id: Int): CodeRegion {
@@ -1489,6 +1872,11 @@ export class Kinds {
             this.blockInline[base + b] = before[b].length == 1 && before[b][0] == b - 1 &&
                 (ops[this.blockStart[base + b] - 1] != 31);
         }
+        for (k in 0..size) {
+            if (region.cells[k] >= 0 && this.seenUnset(region, k, before)) {
+                this.joinCell(region.cells[k], NULL());
+            }
+        }
         if (region.whole) {
             for (b in 0..blocks) {
                 List<Int> live = this.blockLive[base + b];
@@ -1639,11 +2027,7 @@ export class Kinds {
     fun noteStack(ip: Int) {
         List<Int> stack = this.stack;
         if (stack.length > 0) {
-            List<Int> found = [];
-            for (fact in stack) {
-                found.add(told(fact));
-            }
-            this.stacks[ip] = found;
+            this.stackFacts[ip] = copyOf(stack);
         }
     }
 
@@ -1779,6 +2163,7 @@ export class Kinds {
 
     fun set(ip: Int, fact: Int) {
         this.kinds[ip] = 64 + told(fact);
+        this.wholes[ip] = fact;
     }
 
     /// Runs one instruction; false when the code after it is not reached from it.
@@ -1793,13 +2178,15 @@ export class Kinds {
                 Int fact = this.readCell(cell);
                 this.set(ip, fact);
                 this.push(fact);
+                return fact != 0;
             } else {
+                // Nothing yet: a parameter of a function that is a value, which nothing called so far.
                 Int fact = this.locals[a];
                 this.set(ip, fact);
                 stack.add(fact);
                 this.from.add(a);
+                return fact != 0;
             }
-            return true;
         }
         if (op == 0) {
             Int fact = this.constantFact(module.constants[a], a);
@@ -1810,7 +2197,7 @@ export class Kinds {
         if (op == 4) {
             // StoreLocal
             var fact = this.drop();
-            if (fact % 32 == 13) {
+            if (refers(fact)) {
                 this.escape(fact);
                 fact = ANY();
             }
@@ -1895,7 +2282,7 @@ export class Kinds {
             }
             Int fact = this.drop();
             this.set(ip, fact);
-            if (fact % 32 == 13) {
+            if (refers(fact)) {
                 this.escape(fact);
                 this.joinCell(this.resultCells[this.current], ANY());
             } else {
@@ -2037,19 +2424,29 @@ export class Kinds {
         }
         if (op == 60) {
             // MakeClosure
+            var fact = SOME();
             if (a >= 0 && a < module.functions.length) {
-                this.openFunction(a);
+                this.reach(a);
+                this.valued[a] = true;
+                Int group = this.groupOf(a);
+                if (this.groupOpen[group] && !this.open[a]) {
+                    this.openFunction(a);
+                }
+                fact = 24 + 64 * (group + 1);
             }
-            this.set(ip, SOME());
-            this.push(SOME());
+            this.set(ip, fact);
+            this.push(fact);
             return true;
+        }
+        if (op == 64) {
+            return this.callValue(ip, b);
         }
         if (op == 61) {
             // LoadUpvalue
             Int fact = this.readUpvalue(a);
             this.set(ip, fact);
             this.push(fact);
-            return true;
+            return fact != 0;
         }
         if (op == 62) {
             // StoreUpvalue
@@ -2069,7 +2466,10 @@ export class Kinds {
             if (cell >= 0) {
                 this.siteCells[ip] = cell;
             }
-            Int fact = if (cell >= 0) 13 + 64 * (ip + 1) else ANY();
+            Int fact = if (cell >= 0) 25 + 64 * (cell + 1) else ANY();
+            if (cell >= 0 && this.origins[this.current][a] != -1) {
+                this.escape(fact);
+            }
             this.set(ip, fact);
             this.push(fact);
             return true;
@@ -2077,7 +2477,6 @@ export class Kinds {
         if (op == 65) {
             // FreshLocalCell
             this.set(ip, 0);
-            this.joinCell(this.region.cells[a], NULL());
             return true;
         }
         if (op == 66) {
@@ -2107,8 +2506,11 @@ export class Kinds {
             // TypeIs: a Bool, with what it says of a local.
             Int local = this.from[depth - 1];
             Int fact = this.drop();
-            this.escape(fact);
-            if (local >= 0 && fact % 32 != 13) {
+            this.flags[ip] = this.verdict(fact, a);
+            if (this.flags[ip] == 0) {
+                this.escape(fact);
+            }
+            if (local >= 0 && !refers(fact)) {
                 this.conditionAt = ip;
                 this.conditionLocal = local;
                 this.whenTrue = this.refine(fact, a, false);
@@ -2202,6 +2604,20 @@ export class Kinds {
             this.push(kept);
             return true;
         }
+        if (op == 75 && a >= 17 && a <= 24) {
+            // CreateCollection: a Set (17) to a SlotMap (24), empty or made from what is on the stack.
+            var fact = this.newCollection(ip, a - 1);
+            if (b == 1) {
+                this.fillCollection(fact, this.drop());
+            } else {
+                for (k in 0..b) {
+                    this.escape(this.drop());
+                }
+            }
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
+        }
         // Everything else takes its operands where they are not followed.
         Int pops = popsOf(op, a, b);
         for (k in 0..pops) {
@@ -2218,7 +2634,7 @@ export class Kinds {
     }
 
     fun storeCell(cell: Int, fact: Int) {
-        if (fact % 32 == 13) {
+        if (refers(fact)) {
             this.escape(fact);
             this.joinCell(cell, ANY());
         } else {
@@ -2393,7 +2809,7 @@ export class Kinds {
     fun checkType(ip: Int, op: Int, type: Int): Bool {
         Int top = this.stack.length - 1;
         Int fact = this.stack[top];
-        if (fact % 32 == 13) {
+        if (refers(fact)) {
             this.escape(fact);
             this.stack[top] = ANY();
             this.from[top] = -1;
@@ -2409,8 +2825,10 @@ export class Kinds {
         if (passes && base == 9) {
             passes = wanted / 64 > 0 && before / 64 > 0 && this.extendsClass(before / 64 - 1, wanted / 64 - 1) &&
                 this.onlyClass(type);
-        } else if (passes && (base == 2 || base == 4 || base == 8)) {
-            passes = base == 2 && this.wholeInt(type);
+        } else if (base == 4 || base == 8) {
+            passes = this.verdict(before, type) == 1 && (before % 64 < 32 || wanted % 64 >= 32);
+        } else if (passes && base == 2) {
+            passes = this.wholeInt(type);
         }
         this.flags[ip] = if (passes) 1 else 0;
         Int local = this.from[top];
@@ -2423,6 +2841,74 @@ export class Kinds {
             }
         }
         return true;
+    }
+
+    /// Whether a value of fact `fact`, when it is a record or an enum value of a known type and not null, passes a test for
+    /// type constant `type`, as fletllvm_matches_type_name has it: 1 yes, 2 no, 0 not known.
+    fun verdict(fact: Int, type: Int): Int {
+        Int base = fact % 32;
+        if ((base != 4 && base != 8) || fact < 64 || type < 0 || type >= this.typeFacts.length ||
+                this.module.constants[type].kind != 5) {
+            return 0;
+        }
+        return if (this.namedBy(base == 4, fact / 64 - 1, this.module.constants[type].text)) 1 else 2;
+    }
+
+    /// Whether the type named `text` accepts the values of record, or enum, number `index`.
+    fun namedBy(record: Bool, index: Int, text: String): Bool {
+        if (text == "") {
+            return true;
+        }
+        if (text.startsWith("Optional<") && text.endsWith(">")) {
+            return this.namedBy(record, index, text.substring(9, text.length - 10));
+        }
+        String bare = if (text.endsWith("?")) text.substring(0, text.length - 1) else text;
+        if (bare == "Any") {
+            return true;
+        }
+        Bool result = bare == "Result" || bare.startsWith("Result<");
+        if (!record && result && this.boundResult() >= 0) {
+            return index == this.boundResult();
+        }
+        if (runtimeName(bare)) {
+            return false;
+        }
+        String display = displayName(bare);
+        if (record) {
+            String name = this.module.records[index].name;
+            String own = displayName(name);
+            return name == bare || own == display || (display.contains(".") && afterDot(display) == afterDot(own));
+        }
+        if (display.startsWith("Result")) {
+            return true;
+        }
+        for (e in 0..this.module.enums.length) {
+            String name = this.module.enums[e].name;
+            if (name == bare || displayName(name) == display) {
+                return e == index;
+            }
+        }
+        return false;
+    }
+
+    /// The enum whose values the runtime makes for its futures (fletllvm_bind_results), or -1.
+    fun boundResult(): Int {
+        if (this.resultEnum == -2) {
+            this.resultEnum = -1;
+            for (e in 0..this.module.enums.length) {
+                EnumDef definition = this.module.enums[e];
+                var ok = false;
+                var err = false;
+                for (variant in definition.variants) {
+                    ok = ok || variant.name == "Ok";
+                    err = err || variant.name == "Err";
+                }
+                if (this.resultEnum == -1 && ok && err && afterDot(displayName(definition.name)) == "Result") {
+                    this.resultEnum = e;
+                }
+            }
+        }
+        return this.resultEnum;
     }
 
     /// Whether type constant `type` accepts every Int.
@@ -2446,6 +2932,10 @@ export class Kinds {
         if (op == 5) {
             Int cell = this.region.cells[a];
             this.siteCells[ip] = cell;
+            Int fact = 25 + 64 * (cell + 1);
+            this.set(ip, fact);
+            this.push(fact);
+            return true;
         } else if (op == 7) {
             if (this.making >= 0) {
                 this.noteThis(ip, depth - 1);
@@ -2488,7 +2978,9 @@ export class Kinds {
             // LoadReference
             Int reference = this.drop();
             var fact = ANY();
-            if (reference % 32 == 13) {
+            if (reference % 32 == 25) {
+                fact = this.readCell(reference / 64 - 1);
+            } else if (reference % 32 == 13) {
                 Int site = reference / 64 - 1;
                 Int place = this.referencePlace(site);
                 if (place >= 0) {
@@ -2505,7 +2997,9 @@ export class Kinds {
             // StoreReference, StoreReferenceDiscard
             Int value = this.drop();
             Int reference = this.drop();
-            if (reference % 32 == 13) {
+            if (reference % 32 == 25) {
+                this.storeCell(reference / 64 - 1, value);
+            } else if (reference % 32 == 13) {
                 Int site = reference / 64 - 1;
                 Int place = this.referencePlace(site);
                 if (place >= 0) {
@@ -2536,10 +3030,10 @@ export class Kinds {
         if (base == 6) {
             return 6;
         }
-        if (base == 5 && extra > 0) {
+        if ((base == 5 || base == 17 || base == 19 || base == 23) && extra > 0) {
             return this.readCell(extra - 1);
         }
-        if (base == 7 && extra > 0) {
+        if (keyed(base) && extra > 0) {
             Int values = this.cellValues[this.find(extra - 1)];
             return if (values >= 0) this.readCell(values) else ANY();
         }
@@ -2549,11 +3043,11 @@ export class Kinds {
     fun storeElement(container: Int, key: Int, value: Int) {
         Int base = container % 32;
         Int extra = container / 64;
-        if (base == 5 && extra > 0) {
+        if ((base == 5 || base == 17 || base == 23) && extra > 0) {
             this.storeCell(extra - 1, value);
             return;
         }
-        if (base == 7 && extra > 0) {
+        if (keyed(base) && extra > 0) {
             this.storeCell(extra - 1, key);
             Int values = this.cellValues[this.find(extra - 1)];
             if (values >= 0) {
@@ -2567,7 +3061,7 @@ export class Kinds {
 
     /// Instruction `ip` works on `container`: whether it is a list of whole values is known at the end (factsOf).
     fun noteList(ip: Int, container: Int) {
-        this.lists[ip] = if (container % 64 == 5) container / 64 - 1 else -1;
+        this.lists[ip] = if (container % 32 == 5) container / 64 - 1 else -1;
     }
 
     fun collection(ip: Int, op: Int, a: Int, b: Int): Bool {
@@ -2659,9 +3153,9 @@ export class Kinds {
         var fact = ANY();
         if (op == 48 && base == 6) {
             fact = 6;
-        } else if (op == 48 && (base == 5 || base == 7) && extra > 0) {
+        } else if (op == 48 && holds(base) && extra > 0) {
             fact = this.readCell(extra - 1);
-        } else if (op == 81 && base == 7) {
+        } else if (op == 81 && keyed(base)) {
             fact = this.elementOf(container);
         }
         this.noteList(ip, container);
@@ -2671,6 +3165,32 @@ export class Kinds {
     }
 
     // ── Calls ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Calls the value below the `count` arguments on top of the stack.
+    fun callValue(ip: Int, count: Int): Bool {
+        Int depth = this.stack.length;
+        Int callee = this.stack[depth - count - 1];
+        this.calleeAt[ip] = callee;
+        Int group = if (callee % 32 == 24 && callee >= 64) this.groupOf(callee / 64 - 1) else -1;
+        if (group >= 0 && this.module.functions[group].parameters.length != count) {
+            this.openGroup(group);
+        }
+        var fact = ANY();
+        if (group >= 0 && !this.groupOpen[group]) {
+            this.giveArguments(group, count);
+            fact = this.readCell(this.resultCells[group]);
+        } else {
+            for (p in 0..count + 1) {
+                this.escape(this.stack[depth - 1 - p]);
+            }
+        }
+        for (p in 0..count + 1) {
+            this.drop();
+        }
+        this.set(ip, fact);
+        this.push(fact);
+        return fact != 0;
+    }
 
     /// Gives function `id` the `count` arguments on top of the stack.
     fun giveArguments(id: Int, count: Int) {
@@ -2682,7 +3202,10 @@ export class Kinds {
         Int base = this.stack.length - count;
         for (p in 0..count) {
             Int fact = this.stack[base + p];
-            if (p < wanted) {
+            if (p < wanted && fact % 32 == 25) {
+                // An address, which only a parameter can hold.
+                this.joinCell(this.parameterCells[id] + p, fact);
+            } else if (p < wanted) {
                 this.storeCell(this.parameterCells[id] + p, fact);
             } else {
                 this.escape(fact);
@@ -2704,6 +3227,7 @@ export class Kinds {
     fun callMethod(ip: Int, name: Int, count: Int): Bool {
         Int depth = this.stack.length;
         Int receiver = this.stack[depth - count - 1];
+        this.receiverAt[ip] = receiver;
         Constant c = this.module.constants[name];
         List<Int>? named = this.methodsByName.get(c.text);
         var result = 0;
@@ -2761,6 +3285,125 @@ export class Kinds {
         this.set(ip, result);
         this.push(result);
         return result != 0;
+    }
+
+    /// What the functions are entered by, once everything is followed: the method calls that reach a few functions (choices),
+    /// the functions the runtime or an unknown call enters, which take any values (entered), and the structs a result is
+    /// given field by field (structResults).
+    fun settle() {
+        Module module = this.module;
+        Map<String, Bool> named = {};
+        for (ip in 0..module.ops.length) {
+            if (module.ops[ip] == 34 && this.kinds[ip] > 0 && this.flags[ip] == 0) {
+                List<Int> found = this.choicesOf(ip);
+                if (found.length > 0) {
+                    this.choices[ip] = found;
+                } else {
+                    named[module.constants[module.operands[ip]].text] = true;
+                }
+            }
+        }
+        for (f in 0..module.functions.length) {
+            this.entered.add(this.open[f]);
+        }
+        for (name in named) {
+            // Called by its name on a receiver whose method is not known: every method of that name.
+            List<Int>? methods = this.methodsByName.get(name);
+            if (methods != null) {
+                List<Int> known = methods as List<Int>;
+                var m = 1;
+                while (m < known.length) {
+                    this.entered[known[m]] = true;
+                    m += 2;
+                }
+            }
+        }
+        for (k in 0..module.classes.length) {
+            this.structParts.add(this.fieldsOfStruct(k));
+        }
+        for (f in 0..module.functions.length) {
+            Int fact = this.cellFact[this.find(this.resultCells[f])];
+            Int k = if (fact % 64 == 9) fact / 64 - 1 else -1;
+            Bool fields = k >= 0 && this.reached[f] && !this.entered[f] && this.structParts[k] != null && !this.returnsFirst(f);
+            this.structResults.add(if (fields) k else -1);
+        }
+    }
+
+    /// Whether function `f` always gives its first argument, an object, back (givesFirst).
+    fun returnsFirst(f: Int): Bool {
+        if (this.valued[f] || this.module.functions[f].parameters.length == 0) {
+            return false;
+        }
+        return this.cellFact[this.find(this.parameterCells[f])] % 32 == 9 && givesFirst(this.module, f, this.ends[f], this.kinds);
+    }
+
+    /// The facts of the fields of class `k` when it is a struct of a few numbers and Bools, else null.
+    fun fieldsOfStruct(k: Int): List<Int>? {
+        ClassDef c = this.module.classes[k];
+        if (!c.isStruct || c.isError || c.id != k || this.first[k] < 0 || this.last[k] != this.first[k] || c.fields.length == 0) {
+            return null;
+        }
+        List<Int> parts = [];
+        var words = 0;
+        for (i in 0..c.fields.length) {
+            Int fact = this.typedPlace(this.fieldCells[k][i]);
+            Int base = fact % 32;
+            if (c.fields[i].defaultKind != 0 || (base > 3 && base != 10 && base != 11)) {
+                return null;
+            }
+            words += if (fact <= 3) 1 else 2;
+            parts.add(fact);
+        }
+        return if (words > 8) null else parts;
+    }
+
+    /// The struct the value copied at `ip` (CopyValue) is for sure, when its fields are few numbers and Bools; or -1.
+    fun structCopied(ip: Int): Int {
+        Int fact = this.copied.get(ip) ?? 0;
+        Int k = if (fact % 64 == 9) fact / 64 - 1 else -1;
+        return if (k >= 0 && this.structParts[k] != null) k else -1;
+    }
+
+    /// The classes of the program that have the method CallMethod at `ip` calls, of those its receiver can be, each with the
+    /// function it runs; nothing when there are many, or one takes another number of arguments.
+    fun choicesOf(ip: Int): List<Int> {
+        Module module = this.module;
+        List<Int> none = [];
+        List<Int>? named = this.methodsByName.get(module.constants[module.operands[ip]].text);
+        if (named == null) {
+            return none;
+        }
+        List<Int> methods = named as List<Int>;
+        Int receiver = this.receiverAt.get(ip) ?? 0;
+        Int wanted = if (receiver % 32 == 9) receiver / 64 - 1 else -1;
+        List<Int> found = [];
+        List<Int> functions = [];
+        for (k in 0..module.classes.length) {
+            if (module.classes[k].isInterface || module.classes[k].isAbstract || (wanted >= 0 && !this.extendsClass(k, wanted))) {
+                continue;
+            }
+            var nearest = -1;
+            var m = 0;
+            while (m < methods.length) {
+                if (this.extendsClass(k, methods[m]) && (nearest < 0 || this.extendsClass(methods[m], methods[nearest]))) {
+                    nearest = m;
+                }
+                m += 2;
+            }
+            if (nearest < 0) {
+                continue;
+            }
+            Int id = methods[nearest + 1];
+            if (found.length >= 16 || module.functions[id].parameters.length != module.operands2[ip] + 1) {
+                return none;
+            }
+            found.add(k);
+            found.add(id);
+            if (!functions.contains(id)) {
+                functions.add(id);
+            }
+        }
+        return if (functions.length > 4) none else found;
     }
 
     fun numberOf(fact: Int): Int {
@@ -2829,12 +3472,16 @@ export class Kinds {
         Int base = receiver % 32;
         this.noteList(ip, receiver);
         var fact = ANY();
-        if (text == "length" || text == "utf8Length") {
+        if (text == "length" || text == "utf8Length" || (text == "count" && base >= 16 && base <= 23)) {
             fact = 2;
         } else if (text == "isEmpty") {
             fact = 1;
         } else if ((text == "first" || text == "last") && base == 5) {
             fact = this.elementOf(receiver);
+        } else if (receiver >= 64 && ((base == 17 && (text == "front" || text == "back")) || (base == 19 && text == "last") ||
+                ((base == 21 || base == 22) && (text == "first" || text == "last")))) {
+            // An end of a Deque, a PersistentList's last element, the least and the greatest key.
+            fact = this.readCell(receiver / 64 - 1);
         } else if (base == 9 || base == 15 || base == 4) {
             // A field, by its name: of an object or a record, what it holds goes where it is not followed.
             List<Int>? cells = this.fieldsByName.get(text);
@@ -2852,7 +3499,7 @@ export class Kinds {
                 }
             }
         }
-        this.escape(if (base == 5 && fact != 47) 0 else receiver);
+        this.escape(if (holds(base) && fact != 47) 0 else receiver);
         this.set(ip, fact);
         this.push(fact);
         return fact != 0;
@@ -2873,6 +3520,8 @@ export class Kinds {
             fact = this.listMethod(text, extra - 1, count, argument);
         } else if (base == 7 && extra > 0) {
             fact = this.mapMethod(text, extra - 1, count, argument);
+        } else if (base >= 16 && base <= 23 && extra > 0) {
+            fact = this.collectionMethod(text, receiver, count, argument);
         } else if (base == 6) {
             fact = stringMethod(text);
             if (fact == 5) {
@@ -2949,6 +3598,99 @@ export class Kinds {
         return -1;
     }
 
+    /// The same of the collections beside List and Map: what the runtime gives for each method it has.
+    fun collectionMethod(name: String, receiver: Int, count: Int, argument: Int): Int {
+        Int base = receiver % 32;
+        Int cell = receiver / 64 - 1;
+        Int last = if (count > 0) this.stack[this.stack.length - 1] else 0;
+        if (name == "clear" && count == 0 && base != 19 && base != 20) {
+            return 32;
+        }
+        if (base == 16 && count == 1) {
+            if (name == "add") {
+                this.storeCell(cell, argument);
+                return 1;
+            }
+            return if (name == "contains" || name == "remove") 1 else -1;
+        }
+        if (base == 17) {
+            if ((name == "pushBack" || name == "pushFront") && count == 1) {
+                this.storeCell(cell, argument);
+                return 32;
+            }
+            return if ((name == "popBack" || name == "popFront") && count == 0) this.readCell(cell) else -1;
+        }
+        if (base == 18) {
+            if (name == "push" && count == 2) {
+                this.storeCell(cell, argument);
+                return 32;
+            }
+            return if ((name == "pop" || name == "peek") && count == 0) this.readCell(cell) else -1;
+        }
+        if (base == 19) {
+            if ((name == "add" && count == 1) || (name == "set" && count == 2)) {
+                this.storeCell(cell, last);
+                return withoutNull(receiver);
+            }
+            if (name == "contains" && count == 1) {
+                return 1;
+            }
+            return if (name == "removeLast" && count == 0) withoutNull(receiver) else -1;
+        }
+        if (base == 21 && count == 1) {
+            if (name == "add") {
+                this.storeCell(cell, argument);
+                return 1;
+            }
+            if (name == "contains" || name == "remove") {
+                return 1;
+            }
+            return if (name == "floor" || name == "ceiling") this.join(this.readCell(cell), 32) else -1;
+        }
+        if (base == 20 || base == 22) {
+            Int values = this.cellValues[this.find(cell)];
+            if (values < 0) {
+                return -1;
+            }
+            if (name == "set" && count == 2) {
+                this.storeCell(cell, argument);
+                this.storeCell(values, last);
+                return if (base == 20) withoutNull(receiver) else last;
+            }
+            if (name == "get" && (count == 1 || count == 2)) {
+                return this.join(this.readCell(values), if (count == 2) last else 32);
+            }
+            if (count != 1) {
+                return -1;
+            }
+            if (name == "containsKey") {
+                return 1;
+            }
+            if (name == "remove") {
+                return if (base == 20) withoutNull(receiver) else 1;
+            }
+            return if (base == 22 && (name == "floor" || name == "ceiling")) this.join(this.readCell(cell), 32) else -1;
+        }
+        if (base == 23 && count == 1) {
+            if (name == "insert") {
+                this.storeCell(cell, argument);
+                return 2;
+            }
+            if (name == "get") {
+                return this.join(this.readCell(cell), 32);
+            }
+            if (name == "handleAt") {
+                return 2;
+            }
+            return if (name == "contains" || name == "remove") 1 else -1;
+        }
+        if (base == 23 && count == 2 && name == "set") {
+            this.storeCell(cell, last);
+            return 1;
+        }
+        return -1;
+    }
+
     fun mapMethod(name: String, keys: Int, count: Int, argument: Int): Int {
         Int values = this.cellValues[this.find(keys)];
         if (values < 0) {
@@ -2985,13 +3727,39 @@ export class Facts {
     /// For each instruction: 0 when it never runs, else 64 plus the fact, without its index, of what it pushes or
     /// stores (Kinds.kinds).
     var kinds: List<Int> = [];
+    /// The index of that fact, as Kinds.typed gives it: 0 for none.
+    var types: List<Int> = [];
     /// Kinds.flags.
     var flags: List<Int> = [];
-    /// For an instruction that stores into a field, a global or an element: the fact, without its index, of everything
-    /// that place ever holds; 0 when it is not known.
+    /// For an instruction that stores into a field, a global, an element, a cell or through an address: the fact
+    /// (Kinds.typed) of everything that place ever holds; 0 when it is not known.
     var places: List<Int> = [];
+    /// What the operand stack holds where each block starts, by its first instruction (Kinds.typed).
     var stacks: Map<Int, List<Int>> = {};
+    /// For each record: the facts of its fields when its values are held by their parts, in registers and in what holds
+    /// them, else null. For each enum the same of its variants' parts, place by place.
+    var recordParts: List<List<Int>?> = [];
+    var enumParts: List<List<Int>?> = [];
+    /// Whether each function is called as a value (its shape then has a place for the closure it runs for).
+    var valued: List<Bool> = [];
+    /// For each function, the fact of each variable it captures (Kinds.typed).
+    var upvalues: List<List<Int>> = [];
+    /// The fact of a local that is a cell or whose address is taken, by function (the top-level code: their number) and
+    /// local: "function.local" (Kinds.localCells).
+    var cells: Map<String, Int> = {};
+    /// Those of them whose cell stays in the function's frame (Frames).
+    var frameCells: Map<String, Bool> = {};
+    /// Kinds.originsOf and freshGlobalsOf.
+    var origins: List<List<Int>> = [];
+    var freshGlobals: Map<Int, Bool> = {};
+    /// The facts of each class's fields.
+    var fields: List<List<Int>> = [];
     var targets: Map<Int, Int> = {};
+    /// For each class, the facts of its fields when it is a struct a function gives by its fields (a result of fact 26).
+    var structParts: List<List<Int>?> = [];
+    /// For a method call whose receiver can be of a few classes: each of those and the function it runs, two by two. For a
+    /// CopyValue of a struct of structParts, its class.
+    var choices: Map<Int, List<Int>> = {};
     /// For each function: empty when it takes its arguments and gives its result as any values (it is entered from
     /// elsewhere than a known call); else a fact for each parameter, then its result's, or 60 when that is always its
     /// first argument (givesFirst), which the caller then goes on with.
@@ -3007,25 +3775,93 @@ export class Facts {
     var collectorThreshold: Int = 0;
 }
 
-/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
+/// What a whole program does: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
 /// top-level code only).
-export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
+export fun analysed(module: Module, ends: List<Int>, entry: Int): Kinds {
     Kinds kinds = Kinds(module, ends);
     kinds.follow(entry);
+    return kinds;
+}
+
+/// What the emitter takes from it, but for what stays in the frame (Frames.factsOf).
+export fun factsFrom(kinds: Kinds): Facts {
+    Module module = kinds.module;
+    List<Int> ends = kinds.ends;
     Facts facts = Facts();
     facts.kinds = kinds.kinds;
     facts.flags = kinds.flags;
-    facts.stacks = kinds.stacks;
     facts.targets = kinds.targets;
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
-    // A method called by its name on a receiver whose method is not known: every method of that name.
-    Map<String, Bool> named = {};
+    Int records = module.records.length;
+    for (t in 0..records + module.enums.length) {
+        kinds.flatten(t);
+    }
+    for (t in 0..records + module.enums.length) {
+        List<Int>? parts = null;
+        if (kinds.flats[t] > 2) {
+            List<Int> found = [];
+            Int cells = if (t < records) kinds.recordCells[t] else kinds.enumCells[t - records];
+            Int count = if (t < records) module.records[t].fields.length else kinds.enumWidth[t - records];
+            for (i in 0..count) {
+                var part = kinds.typedPlace(cells + i);
+                if (t >= records) {
+                    // A part some variant lacks is null in it when it is counted, 0 when it is not.
+                    var always = true;
+                    for (variant in module.enums[t - records].variants) {
+                        always = always && variant.payloadTypes.length > i;
+                    }
+                    Int base = part % 32;
+                    if (!always && part % 64 < 32 && base > 3 && base != 10 && base != 11) {
+                        part += 32;
+                    }
+                }
+                found.add(part);
+            }
+            parts = found;
+        }
+        if (t < records) {
+            facts.recordParts.add(parts);
+        } else {
+            facts.enumParts.add(parts);
+        }
+    }
+    for (ip in kinds.stackFacts) {
+        List<Int> found = [];
+        for (fact in kinds.stackFacts[ip]) {
+            found.add(if (fact == 0) 47 else kinds.typed(fact));
+        }
+        facts.stacks[ip] = found;
+    }
+    for (f in 0..module.functions.length) {
+        facts.valued.add(kinds.valued[f]);
+        List<Int> captured = [];
+        for (cell in kinds.upvalueCells[f]) {
+            captured.add(inCell(kinds.typedPlace(cell)));
+        }
+        facts.upvalues.add(captured);
+    }
+    for (name in kinds.localCells) {
+        facts.cells[name] = inCell(kinds.typedPlace(kinds.localCells[name]));
+    }
+    facts.structParts = kinds.structParts;
+    facts.choices = kinds.choices;
+    facts.origins = kinds.origins;
+    facts.freshGlobals = kinds.freshGlobals;
+    for (cells in kinds.fieldCells) {
+        List<Int> found = [];
+        for (cell in cells) {
+            found.add(kinds.typedPlace(cell));
+        }
+        facts.fields.add(found);
+    }
     List<Int> ops = module.ops;
     for (ip in 0..ops.length) {
         Int op = ops[ip];
         var place = 0;
+        facts.types.add(if (kinds.kinds[ip] > 0) kinds.typed(kinds.wholes[ip]) / 64 else 0);
         if (kinds.kinds[ip] > 0) {
+            facts.kinds[ip] = 64 + kinds.typed(kinds.wholes[ip]) % 64;
             Int list = kinds.lists[ip];
             if (list >= 0 && !kinds.cellBytes[kinds.find(list)]) {
                 facts.flags[ip] = 1;
@@ -3039,8 +3875,16 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
                 if (kinds.flags[ip] == 1) {
                     cell = list;
                 }
-            } else if (op == 34 && kinds.flags[ip] == 0) {
-                named[module.constants[module.operands[ip]].text] = true;
+            } else if (op == 15 && kinds.structCopied(ip) >= 0) {
+                facts.choices[ip] = [kinds.structCopied(ip)];
+            } else if (op == 64) {
+                // CallValue: 1 the one function it can call, 2 one of those that share the shape of this one.
+                Int callee = kinds.typed(kinds.calleeAt.get(ip) ?? 0);
+                if (callee % 32 == 24 && callee >= 64) {
+                    Int group = callee / 64 - 1;
+                    facts.flags[ip] = if (kinds.groups[group].length == 1) 1 else 2;
+                    facts.targets[ip] = kinds.groups[group][0];
+                }
             } else if (op == 13 || op == 14 || op == 80) {
                 Int test = kinds.typeTest(module.operands[ip]);
                 if (test > 0) {
@@ -3048,36 +3892,23 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
                 }
             }
             if (cell >= 0) {
-                place = told(kinds.cellFact[kinds.find(cell)]);
+                place = kinds.typedPlace(cell);
             }
         }
         facts.places.add(place);
     }
-    List<Bool> whole = [];
-    for (f in 0..module.functions.length) {
-        whole.add(kinds.open[f]);
-    }
-    for (name in named) {
-        List<Int>? methods = kinds.methodsByName.get(name);
-        if (methods != null) {
-            List<Int> known = methods as List<Int>;
-            var m = 1;
-            while (m < known.length) {
-                whole[known[m]] = true;
-                m += 2;
-            }
-        }
-    }
     for (f in 0..module.functions.length) {
         List<Int> shape = [];
-        if (kinds.reached[f] && !whole[f]) {
+        if (kinds.reached[f] && !kinds.entered[f]) {
             for (p in 0..module.functions[f].parameters.length) {
-                shape.add(told(kinds.cellFact[kinds.find(kinds.parameterCells[f] + p)]));
+                shape.add(kinds.typedPlace(kinds.parameterCells[f] + p));
             }
-            if (shape.length > 0 && shape[0] % 32 == 9 && givesFirst(module, f, ends[f], kinds.kinds)) {
+            if (kinds.returnsFirst(f)) {
                 shape.add(60);
+            } else if (kinds.structResults[f] >= 0) {
+                shape.add(26 + 64 * (kinds.structResults[f] + 1));
             } else {
-                shape.add(told(kinds.cellFact[kinds.find(kinds.resultCells[f])]));
+                shape.add(kinds.typedPlace(kinds.resultCells[f]));
             }
         }
         facts.shapes.add(shape);
@@ -3152,6 +3983,52 @@ fun runtimeType(bare: String): Bool {
     };
 }
 
+/// Whether a type name is one that no record and no enum answers to, whatever theirs (fletllvm_matches_type_name).
+fun runtimeName(bare: String): Bool {
+    return match (bare) {
+        "Null" => true,
+        "Bool" => true,
+        "Int" => true,
+        "Int8" => true,
+        "Int16" => true,
+        "Int32" => true,
+        "Int64" => true,
+        "UInt8" => true,
+        "Byte" => true,
+        "UInt16" => true,
+        "UInt32" => true,
+        "UInt64" => true,
+        "Duration" => true,
+        "Angle" => true,
+        "Float" => true,
+        "Float32" => true,
+        "Float64" => true,
+        "Number" => true,
+        "String" => true,
+        "Error" => true,
+        "List" => true,
+        "Map" => true,
+        "Future" => true,
+        _ => runtimeType(bare) || bare.startsWith("List<") || bare.startsWith("Map<") || bare.startsWith("Future<")
+    };
+}
+
+/// The base of the collection a type is named after, 15 for a function's.
+fun collectionBase(bare: String): Int {
+    Int generic = bare.indexOf("<");
+    return match (if (generic < 0) bare else bare.substring(0, generic)) {
+        "Set" => 16,
+        "Deque" => 17,
+        "PriorityQueue" => 18,
+        "PersistentList" => 19,
+        "PersistentMap" => 20,
+        "SortedSet" => 21,
+        "SortedMap" => 22,
+        "SlotMap" => 23,
+        _ => 15
+    };
+}
+
 /// What a method of a String gives, by its name; 5 for a list of Strings, -1 for one that is not known.
 fun stringMethod(name: String): Int {
     return match (name) {
@@ -3221,6 +4098,136 @@ fun nativeResult(name: String): Int {
         "std.fs.readBytes" => 202,
         "std.platform.name" => 6,
         _ => 0
+    };
+}
+
+fun copyOf(numbers: List<Int>): List<Int> {
+    List<Int> copy = [];
+    for (n in numbers) {
+        copy.add(n);
+    }
+    return copy;
+}
+
+/// The typed fact of a place that holds a record or an enum value of fact `fact` in a cell.
+fun inCell(fact: Int): Int {
+    Int base = fact % 32;
+    return if (base == 4 || base == 8) fact % 64 else fact;
+}
+
+/// Whether a fact is a reference's.
+fun refers(fact: Int): Bool {
+    return fact % 32 == 13 || fact % 32 == 25;
+}
+
+/// How much of the typed forms the emitter writes yet (work in progress).
+export fun freshGlobalsOf(module: Module): Map<Int, Bool> {
+    Map<Int, Bool> found = {};
+    for (ip in 0..module.ops.length) {
+        if (module.ops[ip] == 66) {
+            found[module.operands[ip]] = true;
+        }
+    }
+    return found;
+}
+
+/// Where each captured variable of each function lives: -1 in a cell the closure shares with whoever has the variable,
+/// else twice the number of the global it is, one more for one of `fresh`, whose cell box the closure's cell then holds.
+export fun originsOf(module: Module, fresh: Map<Int, Bool>): List<List<Int>> {
+    List<List<Int>> origins = [];
+    for (f in module.functions) {
+        List<Int> mine = [];
+        for (c in f.captures) {
+            mine.add(if (c.source != 2) -1 else 2 * c.index + (if (fresh.containsKey(c.index)) 1 else 0));
+        }
+        origins.add(mine);
+    }
+    // What a function captures of the one that makes it, which was looked at before it: its number is smaller.
+    List<Int> owner = [];
+    for (f in module.functions) {
+        owner.add(-1);
+    }
+    Map<Int, Int> at = {};
+    for (f in 0..module.functions.length) {
+        at[module.functions[f].entryPoint] = f;
+    }
+    var maker = -1;
+    for (ip in 0..module.ops.length) {
+        Int? begins = at.get(ip);
+        if (begins != null) {
+            maker = begins as Int;
+        }
+        if (module.ops[ip] == 60 && module.operands[ip] >= 0 && module.operands[ip] < owner.length) {
+            owner[module.operands[ip]] = maker;
+        }
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (f in 0..module.functions.length) {
+            List<Capture> captures = module.functions[f].captures;
+            for (i in 0..captures.length) {
+                if (captures[i].source == 1 && owner[f] >= 0 && captures[i].index < origins[owner[f]].length) {
+                    Int origin = origins[owner[f]][captures[i].index];
+                    if (origins[f][i] != origin) {
+                        origins[f][i] = origin;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    return origins;
+}
+
+/// How many parts variant `variantIdx` of enum `enumId` holds.
+export fun enumVariantArity(module: Module, enumId: Int, variantIdx: Int): Int {
+    if (enumId >= 0 && enumId < module.enums.length) {
+        EnumDef en = module.enums[enumId];
+        if (variantIdx >= 0 && variantIdx < en.variants.length) {
+            EnumVariantDef v = en.variants[variantIdx];
+            return v.payloadTypes.length;
+        }
+    }
+    return 0;
+}
+
+/// How many operands an instruction takes, and how many values it leaves.
+export fun opPops(module: Module, op: Int, operand: Int, operand2: Int): Int {
+    return match (op) {
+        0 => 0, 1 => 0, 2 => 1, 3 => 0, 4 => 1,
+        5 => 0, 6 => 0, 7 => 1, 8 => 1, 9 => 2,
+        10 => 1, 11 => 2, 12 => 2,
+        13 => 1, 14 => 1, 15 => 1, 16 => 1,
+        17 => 2, 18 => 2, 19 => 2, 20 => 2, 21 => 2, 22 => 1, 23 => 1,
+        24 => 2, 25 => 2, 26 => 2, 27 => 2, 28 => 2, 29 => 2, 30 => 1,
+        31 => 0, 32 => 1,
+        33 => operand2, 34 => operand2 + 1, 35 => operand2,
+        36 => 0, 37 => operand, 38 => 1, 39 => 2, 40 => 2,
+        41 => operand, 42 => operand * 2,
+        43 => 2, 44 => 3, 45 => 4,
+        46 => 1, 47 => 2, 48 => 3, 49 => 1,
+        50 => 0, 51 => 0, 52 => 0, 53 => if (operand == 0) 1 else 0,
+        54 => 1, 55 => operand2 + 1, 56 => 1, 57 => 1, 58 => 0, 59 => 2,
+        60 => 0, 61 => 0, 62 => 1, 63 => 0, 64 => operand2 + 1,
+        65 => 0, 66 => 0,
+        67 => enumVariantArity(module, operand, operand2),
+        68 => 1, 69 => 1,
+        70 => operand2, 71 => 1, 72 => 1, 73 => 2,
+        74 => operand2, 75 => operand2,
+        76 => 0, 77 => 2, 78 => 1, 79 => 2,
+        80 => 1, 81 => 3,
+        _ => 0
+    };
+}
+
+export fun opPushes(op: Int): Int {
+    return match (op) {
+        2 => 0, 4 => 0, 12 => 0, 31 => 0, 32 => 0,
+        50 => 0, 51 => 0, 52 => 0, 53 => 0, 56 => 0, 57 => 0, 58 => 0, 59 => 0,
+        62 => 0, 65 => 0, 66 => 0, 77 => 0, 79 => 0,
+        16 => 2,
+        _ => 1
     };
 }
 

@@ -897,6 +897,12 @@ static Val call(const char **p, int scope) {
         const char *s = ident(p, &n);
         if (n > 5 && !memcmp(s, "llvm.", 5)) {
             need(p, "(");
+            if (!memcmp(s, "llvm.assume", 11)) { /* what is so, for another compiler */
+                need(p, "i1 ");
+                operand(T_I1, p, scope);
+                need(p, ")");
+                return r;
+            }
             if (!memcmp(s, "llvm.memset", 11)) {
                 need(p, "ptr ");
                 int a = frameOf(p, scope);

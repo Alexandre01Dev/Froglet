@@ -1,0 +1,820 @@
+// What never leaves the function that makes it: an object, a function value, the cell of a captured variable. The emitter
+// keeps these in the function's frame instead of the heap (FullWriter.create, makeClosure), where the code generator
+// sees all that is done with them and holds their fields in registers.
+//
+// A thing leaves when it is stored in a field, an element, a global or a captured variable, returned, thrown, or given to
+// a function that lets its parameter leave; worked out from what each instruction does with its operands, over the
+// functions such things are given to. A place of the frame serves again when the instruction that fills it runs again:
+// nothing may then still hold what it made before (stillHeld). Whatever is not sure is in the heap.
+import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassMethod, Parameter, Constant};
+import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, opPops, opPushes};
+
+/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
+/// top-level code only).
+export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
+    Kinds kinds = analysed(module, ends, entry);
+    kinds.settle();
+    Frames frames = Frames(module, kinds, ends);
+    frames.find();
+    Facts facts = factsFrom(kinds);
+    for (ip in frames.stays) {
+        // 4 more for the struct a call gives, or a copy.
+        Int op = module.ops[ip];
+        facts.flags[ip] = if (op == 36 || op == 60) 1 else facts.flags[ip] % 4 + 4;
+    }
+    for (ip in frames.uncounted) {
+        facts.flags[ip] = 1;
+    }
+    facts.frameCells = frames.cells;
+    return facts;
+}
+
+/// What a function does with its parameters: whether each can leave it, and whether it can be its result.
+class Letting {
+    var leaves: List<Bool> = [];
+    var gives: List<Bool> = [];
+    /// Whether its result can be something else than a parameter or null.
+    var other: Bool = false;
+    /// The functions that were looked at with what this one did then.
+    var callers: List<Int> = [];
+}
+
+class Frames {
+    var module: Module;
+    var kinds: Kinds;
+    var ends: List<Int>;
+    /// The CreateObject and MakeClosure instructions whose value stays in the frame, the copies of a struct (CopyValue) and
+    /// the calls that give one field by field (Kinds.structResults).
+    var stays: Map<Int, Bool> = {};
+    /// The captured locals whose cells do: "function.local".
+    var cells: Map<String, Bool> = {};
+    /// The StoreLocal instructions of the locals that only ever hold what stays, or what the caller holds (a parameter's
+    /// value): these have no count to keep.
+    var uncounted: Map<Int, Bool> = {};
+
+    var known: List<Letting?> = [];
+    var queue: List<Int> = [];
+    var waiting: List<Bool> = [];
+    var comparesByMethod: Bool = false;
+
+    // The function being looked at. A source is a parameter, by its number, or one more than all of them for the first
+    // instruction that makes something, and so on (made); -1 anything else but null.
+    var current: Int = 0;
+    var start: Int = 0;
+    var end: Int = 0;
+    var parameters: Int = 0;
+    var made: List<Int> = [];
+    var madeAt: Map<Int, Int> = {};
+    var plain: List<Bool> = [];
+    var held: List<List<Int>> = [];
+    var left: List<Bool> = [];
+    var given: List<Bool> = [];
+    var givesOther: Bool = false;
+    var stacks: Map<Int, List<List<Int>>> = {};
+    var stack: List<List<Int>> = [];
+    var again: Bool = false;
+    // The instruction being run; one to look at the operand stack before (onStackAt), for a source, and whether it is there.
+    var at: Int = 0;
+    var watched: Int;
+    var watchedSource: Int = 0;
+    var seen: Bool = false;
+
+    init(module: Module, kinds: Kinds, ends: List<Int>) {
+        this.module = module;
+        this.kinds = kinds;
+        this.ends = ends;
+        this.watched = -1;
+        for (f in module.functions) {
+            this.known.add(null);
+            this.waiting.add(false);
+        }
+        for (c in module.classes) {
+            for (method in c.methods) {
+                if (method.name == "equals") {
+                    this.comparesByMethod = true;
+                }
+            }
+        }
+    }
+
+    /// Finds what stays, in every function that makes something that could.
+    fun find() {
+        List<Int> makers = [];
+        for (f in 0..this.module.functions.length) {
+            if (this.kinds.reached[f] && this.makes(f)) {
+                makers.add(f);
+                this.ask(f);
+            }
+        }
+        var next = 0;
+        while (next < this.queue.length) {
+            Int f = this.queue[next];
+            next += 1;
+            this.waiting[f] = false;
+            this.look(f);
+        }
+        for (f in makers) {
+            this.look(f);
+            this.settle(f);
+        }
+    }
+
+    /// Whether the code of function `f` makes an object or a function value that could stay.
+    fun makes(f: Int): Bool {
+        for (ip in this.module.functions[f].entryPoint..this.ends[f]) {
+            if (this.couldStay(ip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether instruction `ip` makes something the frame can hold: an object whose fields never hold anything counted, a
+    /// function value every call of which is known.
+    fun couldStay(ip: Int): Bool {
+        Int op = this.module.ops[ip];
+        if (this.kinds.kinds[ip] == 0) {
+            return false;
+        }
+        if (op == 15) {
+            return this.kinds.structCopied(ip) >= 0;
+        }
+        if (op == 33 || op == 34 || op == 64) {
+            return this.givesStruct(ip, op);
+        }
+        if (op != 36 && op != 60) {
+            return false;
+        }
+        Int a = this.module.operands[ip];
+        if (op == 60) {
+            return a >= 0 && a < this.module.functions.length && this.kinds.wholes[ip] % 32 == 24 && !this.kinds.groupOpen[this.kinds.groupOf(a)];
+        }
+        if (a < 0 || a >= this.module.classes.length || this.module.classes[a].id != a || this.module.classes[a].isError ||
+                this.module.classes[a].fields.length > 32) {
+            return false;
+        }
+        for (cell in this.kinds.fieldCells[a]) {
+            Int base = this.kinds.cellFact[this.kinds.find(cell)] % 32;
+            if (base > 3 && base != 10 && base != 11) {
+                return false;
+            }
+        }
+        for (field in this.module.classes[a].fields) {
+            if (field.defaultKind != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Whether the call at `ip` gives a struct by its fields, whatever function it reaches.
+    fun givesStruct(ip: Int, op: Int): Bool {
+        List<Int> targets = if (op == 33) [this.module.operands[ip]] else if (op == 34) this.targetsOf(ip, this.module.operands[ip], 0) else this.calleesOf(ip);
+        for (f in targets) {
+            if (this.kinds.structResults[f] < 0) {
+                return false;
+            }
+        }
+        return targets.length > 0;
+    }
+
+    /// The functions the CallValue at `ip` can reach, none when one is not known.
+    fun calleesOf(ip: Int): List<Int> {
+        Int fact = this.kinds.calleeAt.get(ip) ?? 0;
+        List<Int> none = [];
+        if (fact % 32 != 24 || fact < 64) {
+            return none;
+        }
+        Int group = this.kinds.groupOf(fact / 64 - 1);
+        return if (this.kinds.groupOpen[group]) none else this.kinds.groups[group];
+    }
+
+    /// What is known of function `f` so far; it is looked at when nothing is.
+    fun ask(f: Int): Letting {
+        Letting? found = this.known[f];
+        if (found != null) {
+            return found as Letting;
+        }
+        Letting letting = Letting();
+        for (p in this.module.functions[f].parameters) {
+            letting.leaves.add(false);
+            letting.gives.add(false);
+        }
+        this.known[f] = letting;
+        this.wait(f);
+        return letting;
+    }
+
+    fun wait(f: Int) {
+        if (!this.waiting[f]) {
+            this.waiting[f] = true;
+            this.queue.add(f);
+        }
+    }
+
+    /// Follows the parameters of function `f`, and what it makes, through its code.
+    fun look(f: Int) {
+        Module module = this.module;
+        this.current = f;
+        this.start = module.functions[f].entryPoint;
+        this.end = this.ends[f];
+        this.parameters = module.functions[f].parameters.length;
+        List<Int> noMade = [];
+        this.made = noMade;
+        Map<Int, Int> nowhere = {};
+        this.madeAt = nowhere;
+        List<List<Int>> noHeld = [];
+        this.held = noHeld;
+        List<Bool> noPlain = [];
+        this.plain = noPlain;
+        List<Bool> noLeft = [];
+        this.left = noLeft;
+        List<Bool> noGiven = [];
+        this.given = noGiven;
+        this.givesOther = false;
+        Map<Int, List<List<Int>>> noStacks = {};
+        this.stacks = noStacks;
+        for (ip in this.start..this.end) {
+            if (this.couldStay(ip)) {
+                this.madeAt[ip] = this.made.length;
+                this.made.add(ip);
+            }
+        }
+        for (s in 0..this.parameters + this.made.length) {
+            this.left.add(false);
+            this.given.add(false);
+        }
+        List<Int> cells = this.kinds.regionOf(f).cells;
+        for (k in 0..cells.length) {
+            List<Int> sources = [];
+            this.plain.add(cells[k] < 0);
+            if (k < this.parameters) {
+                if (cells[k] < 0) {
+                    sources.add(k);
+                } else {
+                    this.left[k] = true;
+                }
+            }
+            this.held.add(sources);
+        }
+        this.again = true;
+        while (this.again) {
+            this.again = false;
+            this.pass();
+        }
+        Letting letting = this.ask(f);
+        var changed = false;
+        for (p in 0..this.parameters) {
+            if (this.left[p] && !letting.leaves[p]) {
+                letting.leaves[p] = true;
+                changed = true;
+            }
+            if (this.given[p] && !letting.gives[p]) {
+                letting.gives[p] = true;
+                changed = true;
+            }
+        }
+        if (this.givesOther && !letting.other) {
+            letting.other = true;
+            changed = true;
+        }
+        if (changed) {
+            for (caller in letting.callers) {
+                this.wait(caller);
+            }
+        }
+    }
+
+    /// Runs the code once over the sources each value can be.
+    fun pass() {
+        Module module = this.module;
+        List<Bool> leaders = [];
+        for (ip in this.start..this.end) {
+            leaders.add(ip == this.start);
+        }
+        for (ip in this.start..this.end) {
+            Int op = module.ops[ip];
+            if (op == 31 || op == 32 || op == 50) {
+                Int target = module.operands[ip];
+                if (target >= this.start && target < this.end) {
+                    leaders[target - this.start] = true;
+                }
+            }
+            if (op == 32 && ip + 1 < this.end) {
+                leaders[ip + 1 - this.start] = true;
+            }
+        }
+        List<List<Int>> none = [];
+        this.stack = none;
+        var open = true;
+        for (ip in this.start..this.end) {
+            if (this.kinds.kinds[ip] == 0) {
+                open = false;
+                continue;
+            }
+            if (leaders[ip - this.start]) {
+                if (open && ip > this.start) {
+                    this.flow(ip);
+                }
+                List<List<Int>>? known = this.stacks.get(ip);
+                List<List<Int>> begin = [];
+                if (known != null) {
+                    for (sources in known as List<List<Int>>) {
+                        begin.add(sources);
+                    }
+                }
+                this.stack = begin;
+                // A block only a later one leads to waits for the next pass.
+                open = known != null || ip == this.start;
+            }
+            if (!open) {
+                continue;
+            }
+            this.at = ip;
+            if (ip == this.watched) {
+                for (sources in this.stack) {
+                    this.seen = this.seen || sources.contains(this.watchedSource);
+                }
+            }
+            open = this.step(ip, module.ops[ip], module.operands[ip], module.operands2[ip]);
+        }
+    }
+
+    /// The operand stack goes to the block at `target`.
+    fun flow(target: Int) {
+        List<List<Int>>? known = this.stacks.get(target);
+        if (known == null) {
+            List<List<Int>> copy = [];
+            for (sources in this.stack) {
+                copy.add(sources);
+            }
+            this.stacks[target] = copy;
+            this.again = true;
+            return;
+        }
+        List<List<Int>> into = known as List<List<Int>>;
+        for (d in 0..this.stack.length) {
+            if (d < into.length) {
+                List<Int> all = this.either(into[d], this.stack[d]);
+                if (all.length > into[d].length) {
+                    into[d] = all;
+                    this.again = true;
+                }
+            }
+        }
+    }
+
+    fun either(a: List<Int>, b: List<Int>): List<Int> {
+        if (b.length == 0) {
+            return a;
+        }
+        if (a.length == 0) {
+            return b;
+        }
+        List<Int> all = [];
+        for (s in a) {
+            all.add(s);
+        }
+        for (s in b) {
+            if (!all.contains(s)) {
+                all.add(s);
+            }
+        }
+        return all;
+    }
+
+    fun pop(): List<Int> {
+        return this.stack.pop();
+    }
+
+    fun push(sources: List<Int>) {
+        this.stack.add(sources);
+    }
+
+    /// What can be one of `sources` leaves the function.
+    fun leave(sources: List<Int>) {
+        for (s in sources) {
+            if (s >= 0 && !this.left[s]) {
+                this.left[s] = true;
+                this.again = true;
+            }
+        }
+    }
+
+    /// Runs one instruction; false when the code after it is not reached from it.
+    fun step(ip: Int, op: Int, a: Int, b: Int): Bool {
+        List<Int> none = [-1];
+        if (op == 3) {
+            this.push(if (this.plain[a]) this.held[a] else none);
+            return true;
+        }
+        if (op == 0 && this.kinds.wholes[ip] == 32) {
+            List<Int> nothing = [];
+            this.push(nothing);
+            return true;
+        }
+        if (op == 4) {
+            List<Int> sources = this.pop();
+            if (!this.plain[a]) {
+                this.leave(sources);
+            } else {
+                List<Int> all = this.either(this.held[a], sources);
+                if (all.length > this.held[a].length) {
+                    this.held[a] = all;
+                    this.again = true;
+                }
+            }
+            return true;
+        }
+        if (op == 31) {
+            this.flow(a);
+            return false;
+        }
+        if (op == 32) {
+            this.pop();
+            this.flow(a);
+            this.flow(ip + 1);
+            return true;
+        }
+        if (op == 16) {
+            this.push(this.stack[this.stack.length - 1]);
+            return true;
+        }
+        if (op == 15) {
+            // The struct is only read, and its copy is another; what may be one or not is either.
+            Int? made = this.madeAt.get(ip);
+            if (made != null) {
+                this.pop();
+                this.push([this.parameters + (made as Int)]);
+            } else if (this.kinds.staysAsIs(this.kinds.copied.get(ip) ?? 47) == 0) {
+                this.push(this.either(this.pop(), none));
+            }
+            return true;
+        }
+        if (op == 13 || op == 80 || op == 71 || op == 49 || op == 51 || op == 52 || op == 65 || op == 66) {
+            // A type's test, a copy, the end of a try: what is on the stack stays.
+            return true;
+        }
+        if (op == 0 || op == 1 || op == 5 || op == 6 || op == 61 || op == 63 || op == 76) {
+            this.push(none);
+            return true;
+        }
+        if (op == 36 || op == 60) {
+            Int? made = this.madeAt.get(ip);
+            this.push(if (made == null) none else [this.parameters + (made as Int)]);
+            return true;
+        }
+        if (op == 38 || op == 72 || op == 69 || op == 14 || op == 68 || op == 22 || op == 23 || op == 30 || op == 54 || op == 10) {
+            // Reads of it, and tests.
+            this.pop();
+            this.push(none);
+            return true;
+        }
+        if (op == 57) {
+            this.pop();
+            return true;
+        }
+        if (op == 39 || op == 40) {
+            List<Int> value = this.pop();
+            this.leave(value);
+            this.pop();
+            this.push(value);
+            return true;
+        }
+        if (op == 7) {
+            // A reference to a field, which the code that made it uses up (virtualReferences), or not.
+            return true;
+        }
+        if (op == 11 || op == 12) {
+            List<Int> value = this.pop();
+            this.leave(value);
+            this.pop();
+            if (op == 11) {
+                this.push(value);
+            }
+            return true;
+        }
+        if (op == 24 || op == 25) {
+            List<Int> y = this.pop();
+            List<Int> x = this.pop();
+            if (this.comparesByMethod) {
+                this.leave(x);
+                this.leave(y);
+            }
+            this.push(none);
+            return true;
+        }
+        if (op == 33 || op == 34 || op == 64) {
+            if (op == 33) {
+                this.call([a], b);
+            } else if (op == 34) {
+                this.call(this.targetsOf(ip, a, b), b + 1);
+            } else {
+                this.callValue(b);
+            }
+            Int? made = this.madeAt.get(ip);
+            if (made != null) {
+                // A struct given by its fields, which the caller makes a cell for.
+                this.pop();
+                this.push([this.parameters + (made as Int)]);
+            }
+            return true;
+        }
+        if (op == 56) {
+            List<Int> sources = this.pop();
+            if (this.kinds.structResults[this.current] >= 0) {
+                // Its fields are what is given.
+                this.givesOther = true;
+                return false;
+            }
+            for (s in sources) {
+                if (s >= 0 && s < this.parameters) {
+                    if (!this.given[s]) {
+                        this.given[s] = true;
+                        this.again = true;
+                    }
+                } else {
+                    this.givesOther = true;
+                    this.leave([s]);
+                }
+            }
+            return false;
+        }
+        if (op == 50) {
+            this.push(none);
+            this.flow(a);
+            this.pop();
+            return true;
+        }
+        if (op == 53 || op == 58) {
+            if (op == 53 && a == 0) {
+                this.leave(this.pop());
+            }
+            return false;
+        }
+        // Anything else keeps what it is given.
+        for (k in 0..opPops(this.module, op, a, b)) {
+            this.leave(this.pop());
+        }
+        for (k in 0..opPushes(op)) {
+            this.push(none);
+        }
+        return true;
+    }
+
+    /// The functions a method call can reach, none when one is not known.
+    fun targetsOf(ip: Int, name: Int, count: Int): List<Int> {
+        List<Int> found = [];
+        Int? target = this.kinds.targets.get(ip);
+        if (this.kinds.flags[ip] > 0 && target != null) {
+            found.add(target as Int);
+            return found;
+        }
+        List<Int>? named = this.kinds.methodsByName.get(this.module.constants[name].text);
+        if (named != null) {
+            List<Int> methods = named as List<Int>;
+            var m = 1;
+            while (m < methods.length) {
+                if (this.kinds.reached[methods[m]] && !found.contains(methods[m])) {
+                    found.add(methods[m]);
+                }
+                m += 2;
+            }
+        }
+        return found;
+    }
+
+    /// Gives the `count` values on top to one of the functions `targets`.
+    fun call(targets: List<Int>, count: Int) {
+        List<List<Int>> arguments = [];
+        for (k in 0..count) {
+            arguments.add(this.pop());
+        }
+        List<Int> result = [];
+        List<Int> other = [-1];
+        for (f in targets) {
+            if (this.module.functions[f].parameters.length != count) {
+                for (sources in arguments) {
+                    this.leave(sources);
+                }
+                result = this.either(result, other);
+                continue;
+            }
+            var any = false;
+            for (sources in arguments) {
+                for (s in sources) {
+                    any = any || s >= 0;
+                }
+            }
+            if (!any) {
+                result = this.either(result, other);
+                continue;
+            }
+            Letting letting = this.ask(f);
+            if (letting.other) {
+                result = this.either(result, other);
+            }
+            if (!letting.callers.contains(this.current)) {
+                letting.callers.add(this.current);
+            }
+            for (p in 0..count) {
+                List<Int> sources = arguments[count - 1 - p];
+                if (letting.leaves[p]) {
+                    this.leave(sources);
+                }
+                if (letting.gives[p]) {
+                    result = this.either(result, sources);
+                }
+            }
+        }
+        if (targets.length == 0) {
+            for (sources in arguments) {
+                this.leave(sources);
+            }
+            result = other;
+        }
+        this.push(result);
+    }
+
+    fun callValue(count: Int) {
+        List<Int> callee = this.stack[this.stack.length - 1 - count];
+        List<Int> targets = this.calleesOf(this.at);
+        if (targets.length == 0) {
+            this.leave(callee);
+        }
+        this.call(targets, count);
+        List<Int> result = this.pop();
+        this.pop();
+        this.push(result);
+    }
+
+    /// Which of the things function `f`, just looked at, makes stay in its frame.
+    fun settle(f: Int) {
+        List<Int> closures = [];
+        for (i in 0..this.made.length) {
+            Int ip = this.made[i];
+            Int source = this.parameters + i;
+            if (this.left[source] || this.stillHeld(source, ip)) {
+                continue;
+            }
+            if (this.module.ops[ip] == 60) {
+                closures.add(i);
+            } else {
+                this.stays[ip] = true;
+            }
+        }
+        // A function value stays with the variables it captures of this function, whose cells stay when every one that has
+        // them does.
+        var changed = true;
+        Map<Int, Bool> staying = {};
+        for (i in closures) {
+            staying[this.made[i]] = true;
+        }
+        while (changed) {
+            changed = false;
+            for (i in closures) {
+                Int ip = this.made[i];
+                if (!staying.containsKey(ip)) {
+                    continue;
+                }
+                for (c in this.module.functions[this.module.operands[ip]].captures) {
+                    if (c.source == 0 && staying.containsKey(ip) && !this.cellStays(c.index, staying)) {
+                        staying.remove(ip);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        for (ip in staying) {
+            this.stays[ip] = true;
+            for (c in this.module.functions[this.module.operands[ip]].captures) {
+                if (c.source == 0) {
+                    this.cells["${f}.${c.index}"] = true;
+                }
+            }
+        }
+        List<Bool> free = [];
+        for (k in 0..this.held.length) {
+            var all = this.plain[k] && k >= this.parameters && this.held[k].length > 0;
+            for (s in this.held[k]) {
+                all = all && s >= 0 && (s < this.parameters || this.stays.containsKey(this.made[s - this.parameters]));
+            }
+            free.add(all);
+        }
+        for (ip in this.start..this.end) {
+            if (this.module.ops[ip] == 4 && free[this.module.operands[ip]]) {
+                this.uncounted[ip] = true;
+            }
+        }
+    }
+
+    /// Whether the cell of local `k` can stay while the function values `staying` do.
+    fun cellStays(k: Int, staying: Map<Int, Bool>): Bool {
+        Module module = this.module;
+        List<Int> fresh = [];
+        for (ip in this.start..this.end) {
+            if (module.ops[ip] == 65 && module.operands[ip] == k) {
+                fresh.add(ip);
+            }
+        }
+        for (ip in this.start..this.end) {
+            if (module.ops[ip] != 60 || this.kinds.kinds[ip] == 0) {
+                continue;
+            }
+            Int g = module.operands[ip];
+            List<Capture> captures = module.functions[g].captures;
+            for (i in 0..captures.length) {
+                if (captures[i].source != 0 || captures[i].index != k) {
+                    continue;
+                }
+                if (!staying.containsKey(ip) || this.handsOn(g, i)) {
+                    return false;
+                }
+                // A cell that serves again must not be one a function value made before still reads.
+                for (at in fresh) {
+                    if (this.stillHeld(this.parameters + (this.madeAt[ip]), at)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Whether function `g` gives the variable it captures as number `i` to a function value it makes itself.
+    fun handsOn(g: Int, i: Int): Bool {
+        for (ip in this.module.functions[g].entryPoint..this.ends[g]) {
+            if (this.module.ops[ip] == 60 && this.kinds.kinds[ip] > 0) {
+                for (c in this.module.functions[this.module.operands[ip]].captures) {
+                    if (c.source == 1 && c.index == i) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Whether, where instruction `at` is about to run, something can still read what the source `s` was before: a local
+    /// that is read again before it is stored, or the operand stack.
+    fun stillHeld(s: Int, at: Int): Bool {
+        List<Int> locals = [];
+        for (k in 0..this.held.length) {
+            if (this.held[k].contains(s)) {
+                locals.add(k);
+            }
+        }
+        for (k in locals) {
+            if (this.readFrom(at, k)) {
+                return true;
+            }
+        }
+        return this.onStackAt(at, s);
+    }
+
+    /// Whether some way from instruction `from` loads local `k` before storing it.
+    fun readFrom(from: Int, k: Int): Bool {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        List<Bool> seen = [];
+        for (ip in this.start..this.end) {
+            seen.add(false);
+        }
+        List<Int> todo = [from];
+        while (todo.length > 0) {
+            var ip = todo.pop();
+            while (ip >= this.start && ip < this.end && !seen[ip - this.start]) {
+                seen[ip - this.start] = true;
+                Int op = ops[ip];
+                if (op == 3 && operands[ip] == k) {
+                    return true;
+                }
+                if (op == 4 && operands[ip] == k) {
+                    break;
+                }
+                if (op == 31) {
+                    ip = operands[ip];
+                    continue;
+                }
+                if (op == 32 || op == 50) {
+                    todo.add(operands[ip]);
+                }
+                if (op == 53 || op == 56 || op == 58) {
+                    break;
+                }
+                ip += 1;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the operand stack can hold source `s` when instruction `at` runs.
+    fun onStackAt(at: Int, s: Int): Bool {
+        this.watched = at;
+        this.watchedSource = s;
+        this.seen = false;
+        this.pass();
+        this.watched = -1;
+        return this.seen;
+    }
+}

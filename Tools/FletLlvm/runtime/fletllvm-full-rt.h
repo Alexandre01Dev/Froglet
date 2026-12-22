@@ -181,6 +181,7 @@ void fletllvm_update_record_field(FletLlvmModule *mod, const FrogletValue *rec, 
 void fletllvm_create_list(const FrogletValue *items, int32_t count, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_typed(int32_t kind_tag, int32_t form, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_collection_from(int32_t kind_tag, const FrogletValue *source, FrogletValue *out, FrogletStatus *status);
 void fletllvm_list_get(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status);
 void fletllvm_list_set(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status);
