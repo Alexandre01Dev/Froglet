@@ -17,7 +17,6 @@ frog says ribbit 1 true
 2 1 9 1
 Ok(4) Err(Error(EMPTY): nothing) 100000
 nothing null true
-own error: TooDeep at 3
 thrown again: TWO: after ONE
 round 0
 round 2
@@ -25,8 +24,11 @@ the code has ended
 fast is up
 slow is up
 fast then slow
-native.txt jvm.txt differ: char 720, line 20
+-- a native program prints the same
 -- the same jar twice
+frog
+TooDeep at 3: TooDeep
+TooDeep: TooDeep
 before [one, two words, 🐸]
 ODD: 3 is odd
 status 2
