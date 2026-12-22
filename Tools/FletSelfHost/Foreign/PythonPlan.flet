@@ -1,7 +1,160 @@
-// How what a Python file offers crosses into Froglet, and the shim that makes it cross.
+// How what a Python file offers crosses into Froglet, and the C that makes it cross: the shim. It holds tables only, of what
+// each function takes and gives, which Tools/FletLlvm/runtime/fletllvm-python.h reads to call Python.
+import Foreign.PythonReader.{readPython, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField};
+import Foreign.PythonHome.{findPython, PythonHome};
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignPython};
+import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, getFileName};
 
-/// The unit of the Python file at `path`, the module `name`; null when this frog does not call Python yet.
+/// How a type of Python crosses: the type in Froglet, and its row in the shim's tables.
+class PythonCrossing {
+    var type: ForeignType;
+    var row: String;
+
+    init(type: ForeignType, row: String) {
+        this.type = type;
+        this.row = row;
+    }
+}
+
+class PythonPlanner {
+    var file: PythonFile;
+    var module: ForeignModule;
+    /// The first characters of every name of the shim.
+    var prefix: String;
+    /// The module's name in Python.
+    var name: String;
+    var rows: List<String> = [];
+    var rowNames: Map<String, String> = {};
+    var functions: List<String> = [];
+
+    init(file: PythonFile, prefix: String, name: String) {
+        this.file = file;
+        this.module = ForeignModule(foreignPython, file.path);
+        this.prefix = prefix;
+        this.name = name;
+    }
+
+    // ── Types ──
+
+    /// The name of the row `kind` of the types' table; written once for each different one.
+    fun rowOf(kind: String, written: String, first: String = "NULL", second: String = "NULL", made: String = "NULL"): String {
+        String text = "{ ${kind}, ${cLiteral(written)}, ${first}, ${second}, ${made} }";
+        String? known = this.rowNames.get(text);
+        if (known != null) {
+            return known;
+        }
+        String name = "&t${this.rows.length}";
+        this.rows.add("static const FletPythonType t${this.rows.length} = ${text};");
+        this.rowNames[text] = name;
+        return name;
+    }
+
+    fun crossingOf(type: PythonType): PythonCrossing? {
+        if (type.name == "int") {
+            return PythonCrossing(ForeignType(ForeignKind.Int, "Int", type.written), this.rowOf("FLET_PY_INT", type.written));
+        }
+        if (type.name == "float") {
+            return PythonCrossing(ForeignType(ForeignKind.Float, "Float", type.written), this.rowOf("FLET_PY_FLOAT", type.written));
+        }
+        if (type.name == "bool") {
+            return PythonCrossing(ForeignType(ForeignKind.Bool, "", type.written), this.rowOf("FLET_PY_BOOL", type.written));
+        }
+        if (type.name == "str") {
+            return PythonCrossing(ForeignType(ForeignKind.Text, "", type.written), this.rowOf("FLET_PY_TEXT", type.written));
+        }
+        if (type.name == "None") {
+            return PythonCrossing(ForeignType(ForeignKind.Void, "", type.written), this.rowOf("FLET_PY_NONE", type.written));
+        }
+        if (type.name == "list" && type.parts.length == 1) {
+            PythonCrossing? element = this.crossingOf(type.parts[0]);
+            return if (element == null) null else PythonCrossing(foreignList(element.type, type.written), this.rowOf("FLET_PY_LIST", type.written, element.row));
+        }
+        return null;
+    }
+
+    fun planFunction(function: PythonFunction): ForeignFunction? {
+        PythonType? given = function.result;
+        PythonCrossing? result = if (given == null) null else this.crossingOf(given);
+        if (result == null) {
+            return null;
+        }
+        ForeignFunction made = ForeignFunction(frogletName(function.name), function.name, result.type, function.place);
+        made.doc = function.doc;
+        made.glue = "${this.prefix}_${symbolText(function.name)}";
+        List<String> rows = [];
+        for (k in 0..function.parameters.length) {
+            PythonParameter parameter = function.parameters[k];
+            PythonType? type = parameter.type;
+            PythonCrossing? crossing = if (type == null) null else this.crossingOf(type);
+            if (crossing == null) {
+                return null;
+            }
+            ForeignParameter kept = ForeignParameter(frogletName(parameter.name, k), crossing.type);
+            kept.given = parameter.given;
+            made.parameters.add(kept);
+            rows.add("{ ${cLiteral(parameter.name)}, ${crossing.row}, ${k}, FLET_PY_PLACED, false, false }");
+        }
+        Int number = this.functions.length;
+        String parameters = if (rows.length == 0) "NULL" else "p${number}";
+        this.functions.add((if (rows.length == 0) "" else "static const FletPythonParameter p${number}[] = { ${rows.join(", ")} };\n") +
+            "static FletPythonFunction f${number} = { &${this.prefix}_module, NULL, ${cLiteral(function.name)}, FLET_PY_CALL, ${rows.length}, ${parameters}, ${result.row}, NULL, NULL, NULL };\n" +
+            "void ${made.glue}(void *module, const FletValue *args, FletValue *result, void *status) { flet_python_run(&f${number}, module, args, result, status); }");
+        return made;
+    }
+
+    fun makePlan() {
+        this.module.doc = this.file.doc;
+        for (function in this.file.functions) {
+            ForeignFunction? made = this.planFunction(function);
+            if (made != null) {
+                this.module.functions.add(made);
+            }
+        }
+    }
+
+    fun shimText(source: String): String {
+        List<String> out = ["/* Written by frog: what ${getFileName(this.file.path)} takes from Froglet and gives it. */",
+            "FletPythonModule ${this.prefix}_module;"];
+        for (row in this.rows) {
+            out.add(row);
+        }
+        out.add("static const char s0[] = ${cLines(source)};");
+        out.add("static const FletPythonFile files[] = { { ${cLiteral(this.name)}, ${cLiteral(this.file.path)}, s0, sizeof s0 - 1, false } };");
+        out.add("static const char *const folders[] = { ${cLiteral(getDirectoryName(this.file.path) ?? "")}, NULL };");
+        out.add("FletPythonModule ${this.prefix}_module = { ${cLiteral(this.name)}, files, 1, folders, NULL, NULL, NULL, NULL };");
+        for (function in this.functions) {
+            out.add(function);
+        }
+        return out.join("\n") + "\n";
+    }
+}
+
+/// `text` as a C string.
+export fun cLiteral(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "\\r").replace("\n", "\\n") + "\"";
+}
+
+/// The same for a whole file, a line of it on each line.
+fun cLines(text: String): String {
+    return cLiteral(text).replace("\\n", "\\n\"\n\"");
+}
+
+/// The unit of the Python file at `path`, the module `name`.
 export fun loadPythonUnit(path: String, name: String): ForeignUnit? {
-    return null;
+    FileText? text = readAllText(path);
+    String source = if (text == null) "" else text.text;
+    String prefix = "fletp_${symbolText(name.replace(".", "__"))}";
+    PythonPlanner planner = PythonPlanner(readPython(source, path), prefix, name);
+    planner.makePlan();
+    ForeignUnit unit = ForeignUnit(planner.module, prefix);
+    unit.text = foreignModuleText(planner.module);
+    unit.shim = planner.shimText(source);
+    PythonHome? home = findPython(getDirectoryName(path) ?? "");
+    if (home != null) {
+        unit.needs = [home.library, home.executable, str(home.minor)];
+    }
+    return unit;
 }
