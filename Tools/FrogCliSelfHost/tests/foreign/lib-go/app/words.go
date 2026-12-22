@@ -28,7 +28,13 @@ func awkward() {
 	for k := 0; k < 100; k++ {
 		same = same && first == must(words.Order(map[string]int64{"c": 1, "a": 2, "b": 3, "é": 4, "d": 5}, map[int64]bool{10: true, -2: true, 3: true, 4: false}))
 	}
-	fmt.Println(first, same)
+	rows := func() string {
+		return must(words.Rows(map[words.Cell]bool{{Row: 3}: true, {Row: 1}: true, {Row: 2, Column: 5}: true, {Row: 2}: true}, map[words.Cell]string{{Row: 9}: "z", {Row: 4}: "x", {Row: 7}: "y"}))
+	}
+	for k := 0; k < 100; k++ {
+		same = same && rows() == rows()
+	}
+	fmt.Println(first, rows(), same)
 	for _, text := range []words.String{{String: "x", Int: 1}, {Bytes: []byte{}, Lines: []string{}}, {Bytes: []byte("ab"), Lines: []string{"", "l"}}} {
 		text = must(words.Strings(text))
 		fmt.Printf("%q %d %v %v %q; ", text.String, text.Int, text.Bytes, text.Lines == nil, text.Lines)

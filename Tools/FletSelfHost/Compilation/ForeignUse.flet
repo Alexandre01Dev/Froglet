@@ -81,9 +81,14 @@ fun modulesReaching(graph: SourceModuleGraph): List<SourceModule> {
 class ForeignUse {
     var units: List<ForeignUnit> = [];
     var texts: List<SourceText> = [];
-    var kept: Set<ForeignPiece> = Set<ForeignPiece>();
-    var wanted: Set<String> = Set<String>();
+    var kept: Set<ForeignPiece>;
+    var wanted: Set<String>;
     var pending: List<String> = [];
+
+    init() {
+        this.kept = Set<ForeignPiece>();
+        this.wanted = Set<String>();
+    }
 
     fun add(unit: ForeignUnit, tree: SyntaxTree) {
         if (unit.pieces.length == 0) {

@@ -50,6 +50,10 @@ program of ten lines there that calls `readDescription` and the writer runs with
   have. `tests/foreign/lib-names` is full of such names.
 - **Give it functions**, when `library.takesFunctions()`: below.
 - **Say what is missing**: `library.skipped`, in a comment.
+- **Notice a new build of the library**, when the tools of the language do not: `go build` keeps the program it linked with the old
+  file. `target.buildNumber()`, written in a source, is another number when the static library is.
+- **Give a map's entries in one order**, when the language has none: the library keeps the order it is given, and two runs of one
+  program would answer differently.
 
 ## How a value crosses
 

@@ -323,7 +323,7 @@ export fun readDescription(json: String): BoundLibrary? {
 
 // ───────────────────────────── names ─────────────────────────────
 
-fun isUpper(character: String): Bool {
+export fun isUpper(character: String): Bool {
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(character);
 }
 
