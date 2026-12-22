@@ -31,8 +31,13 @@ import c "sqlite3.h" as sqlite
 import c "physics.h" as raw             // the same form settles which of two files named physics is meant
 ```
 
-A dependency is one line of `project.pad`, under the name its registry knows it by; `frog.lock` pins its version and its
-SHA-256: `dependency maven:com.google.code.gson:gson 2.11.0` (then `pypi:`, `nuget:`, `crates:`).
+A Java or a C# class is named by its whole name and becomes that class here; a Python module, a crate or a header is a module, and
+takes an alias.
+
+A package of another language is one line of `project.pad`, under the language and the name its registry gives it, `"rust:regex" = "1.13"`,
+which `frog add rust regex` writes. `frog.lock` pins every package that comes with it, each with its hash, in one form for all languages.
+The language's own tool (cargo, pip, coursier, NuGet) chooses and downloads; `frog search`, `add`, `update` and `install` are the only
+commands that reach the network. A library compiled elsewhere, by Go or Zig, needs no more than its header beside it.
 
 ## 2. What frog works out alone
 
@@ -99,11 +104,14 @@ come last in the list, with their reason.
 
 ## 5. The other direction
 
-`frog build --lib` already makes a C library and its header. It will also write the description of what it offers, in the
-same model as step 2, as one JSON file. A small writer per language turns it into the library that language expects: types, objects
-that let go by themselves, errors as that language raises them, documentation, and the layout its package manager reads. C, C++, C#,
-Python, Rust, Java and Kotlin first, then JavaScript and TypeScript, Go, Swift, Zig, Nim, Dart, Ruby, PHP and Lua. Any other language
-that calls C uses the header.
+`frog build --lib` makes a C library and its header, and the description of what it offers, `<name>.api.json`. A small writer per
+language (`Tools/FrogCliSelfHost/src/Cli/Bindings/`) turns that description, and nothing else, into the library that language expects: types,
+objects that let go by themselves, errors as that language raises them, documentation, and the layout its package manager reads. C++, C#,
+Python and Rust first, then JavaScript and TypeScript, Go, Swift, Java, Kotlin, Zig, Nim, Dart, Ruby, PHP and Lua. Any other language that
+calls C uses the header. A call takes three roads only: a number as it is, a text or a struct by a pointer, everything else as bytes in one simple
+form, which each writer reads in thirty lines.
+
+A file that exports nothing is a program, and `frog build --for python` packages the program itself, for `pip install`.
 
 Java works in two modes, on Java 8 and later: from a native program through JNI, and compiled to classes in a jar
 (`--target jvm`), where a call is a plain `invokestatic`.
@@ -133,14 +141,17 @@ form chosen here, with the file's own name as the other way.
 
 ## 7. For the author to decide
 
-1. **Consent.** Today `interop python` is needed in `project.pad` and at the top of each file. Proposed: a file *of the project*
-   needs no line, since its author put it there; `forbid` and `capabilities` still refuse it; an installed package still
-   declares `capabilities ffi`, which the project grants. The old lines stay accepted.
-2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`. No other syntax is proposed.
-3. **Maven.** Its rules differ between Maven 3.9, Maven 4 and coursier. Proposed: run a real resolver inside the JVM frog needs
-   anyway, once, and write the result in `frog.lock`, rather than rewrite Maven in Froglet.
-4. **ABI 3 of `--lib`.** Letting go of an object from another thread, which .NET, Java, Go and Ruby do, is a data race today. The
-   repair changes the library, not its header.
+Built as proposed here, on a branch; each can still be decided otherwise.
+
+1. **Consent.** `interop python` was needed in `project.pad` and at the top of each file. Now a file *of the project* needs no line, since
+   its author put it there; `forbid` and `capabilities` still refuse it; an installed package still declares `capabilities ffi`, which the
+   project grants. The old lines stay accepted.
+2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`; and `include "physics.h" as p;`, as for a page.
+   No other syntax.
+3. **C frees nothing by itself.** Safer, and as C is; the cost is a leak when a program forgets `using` or `dispose()`.
+4. **Packages.** One command for five registries, each language's own tool underneath, and coursier for Maven, whose rules differ from one
+   version to the next, rather than Maven rewritten in Froglet.
+5. **The library's runtime.** Any thread may call and let go of an object; the library does one thing at a time. The C header only gained.
 
 ## 8. Limits
 

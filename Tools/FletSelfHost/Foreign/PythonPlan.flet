@@ -9,13 +9,13 @@
 //   a class                              a class, which holds the object
 //   Callable[[A], B]                     a function of the program
 //   anything else, no annotation         Any: a value when it is one of the above, else the object
-import Foreign.PythonReader.{readPythonType, insideQuotes, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
+import Foreign.PythonReader.{readPythonType, insideQuotes, isName, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
 import Foreign.PythonFiles.{pythonSources, installedSources, sourcesOfText, PythonSources, PythonSource};
 import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
 import Foreign.PythonModules.{findPythonModule, PythonFound};
 import Foreign.PythonContract.{readContract, PythonContract};
 import Foreign.PythonBridge.{pythonBridgeName, pythonBridgeText};
-import Foreign.ForeignModel.{ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
+import Foreign.ForeignModel.{nullableAny, ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
 import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Foreign.RustPlan.{rustInteger};
@@ -260,6 +260,11 @@ fun isUsedOpenly(source: PythonSource, declared: PythonClass): Bool {
     }
     return declared.hasBase(["dict", "list", "tuple", "set", "frozenset", "str", "int", "float", "bytes", "Mapping", "MutableMapping", "Sequence", "MutableSequence",
         "Iterable", "Iterator", "Generator", "Collection", "UserDict", "UserList", "UserString", "OrderedDict", "defaultdict"]);
+}
+
+/// A member's name in Froglet, where every class of a file has these already.
+fun memberName(name: String): String {
+    return if (["dispose", "held", "toString", "equals", "hashCode"].contains(name)) name + "_" else name;
 }
 
 /// `_name`: by custom, the file's own.
@@ -515,7 +520,7 @@ class PythonPlanner {
 
     fun optionOf(inner: PythonCrossing, written: String): PythonCrossing {
         return if (inner.type.kind == ForeignKind.Option || inner.type.kind == ForeignKind.Void) inner
-            else PythonCrossing(foreignOption(inner.type), this.rowOf("FLET_PY_OPTION", written, inner.row));
+            else PythonCrossing(if (inner.type.kind == ForeignKind.Any) nullableAny(inner.type.written) else foreignOption(inner.type), this.rowOf("FLET_PY_OPTION", written, inner.row));
     }
 
     fun scalarOf(kind: ForeignKind, name: String, row: String, written: String): PythonCrossing {
@@ -991,6 +996,10 @@ class PythonPlanner {
     /// first parameter is `self`, or `cls`, which Python gives.
     fun planFunction(function: PythonFunction, name: String, owner: PythonMade?, act: String, isBound: Bool): ForeignFunction? {
         String shown = if (owner == null) name else "${owner.symbol}.${name}";
+        if (function.isBroken) {
+            this.leaveOut(shown, "its first line is not Python: run the file with python, which says the mistake", function.place);
+            return null;
+        }
         if (function.isAsync) {
             this.leaveOut(shown, "it is async: write a function that runs it, with asyncio.run", function.place);
             return null;
@@ -1123,7 +1132,7 @@ class PythonPlanner {
     fun planOpen(name: String, doc: String, place: ForeignPlace?): ForeignFunction {
         ForeignFunction made = ForeignFunction(frogletName(name), name, ForeignType(ForeignKind.Any), place);
         made.doc = doc;
-        ForeignType any = foreignOption(ForeignType(ForeignKind.Any));
+        ForeignType any = nullableAny();
         for (k in 1..7) {
             made.parameters.add(ForeignParameter("arg${k}", any));
         }
@@ -1152,7 +1161,7 @@ class PythonPlanner {
         ForeignFunction called = ForeignFunction("pyCall", "pyCall", type, nowhere);
         called.doc = "Calls the function `name` of the module: `arguments` by their places, a List, then `named` by their names.";
         called.parameters.add(ForeignParameter("name", ForeignType(ForeignKind.Text)));
-        called.parameters.add(ForeignParameter("arguments", foreignOption(ForeignType(ForeignKind.Any))));
+        called.parameters.add(ForeignParameter("arguments", nullableAny()));
         called.parameters.add(ForeignParameter("named", foreignOption(foreignPair(ForeignKind.Map, ForeignType(ForeignKind.Text), ForeignType(ForeignKind.Any)))));
         called.parameters[1].given = "null";
         called.parameters[2].given = "null";
@@ -1289,7 +1298,7 @@ class PythonPlanner {
         this.tables.add("FletPythonClass ${made.table} = { &${this.prefix}_module, ${cLiteral(made.symbol)}, &${this.prefix}_classes[${number}], ${if (this.isBridge()) "true" else "false"}, NULL };");
         this.within = made;
         this.planMakers(made, held);
-        List<String> taken = ["dispose", "held"];
+        List<String> taken = [];
         if (base != null) {
             for (one in this.lineOf(base)) {
                 this.memberNames(one, taken);
@@ -1313,9 +1322,6 @@ class PythonPlanner {
         PythonClass declared = from.declared;
         for (function in declared.functions) {
             if (isOwn(function.name) || function.name.endsWith(".setter") || taken.contains(function.name)) {
-                if (function.name == "dispose") {
-                    this.leaveOut("${made.symbol}.dispose", "in Froglet, dispose lets go of the object", function.place);
-                }
                 continue;
             }
             taken.add(function.name);
@@ -1326,6 +1332,7 @@ class PythonPlanner {
             Bool alone = function.isDecorated("staticmethod") || function.isDecorated("classmethod");
             ForeignFunction? kept = this.planFunction(function, function.name, made, if (alone) "FLET_PY_CALL" else "FLET_PY_METHOD", !function.isDecorated("staticmethod"));
             if (kept != null) {
+                kept.name = memberName(kept.name);
                 (if (alone) held.statics else held.methods).add(kept);
             }
         }
@@ -1334,7 +1341,9 @@ class PythonPlanner {
                 continue;
             }
             taken.add(field.name);
-            held.readers.add(this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", this.attributeType(field.type)));
+            ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", this.attributeType(field.type));
+            reader.name = memberName(reader.name);
+            held.readers.add(reader);
             if (!declared.options.contains("frozen = True") && !taken.contains("set_${field.name}")) {
                 held.writers.add(this.planWriter(field, made, field.type));
             }
@@ -1347,7 +1356,9 @@ class PythonPlanner {
                 // A name in capitals is a constant by custom: it keeps the type of its value.
                 Bool isFixed = type == null && value != null && value.type != "Null" && field.name == field.name.toUpper();
                 PythonType? shown = if (isFixed) readPythonType(match ((value as PythonLiteral).type) { "Int" => "int", "Float" => "float", "Bool" => "bool", _ => "str" }) else type;
-                held.statics.add(this.planAttribute(field, field.name, made, "FLET_PY_READ", this.attributeType(shown)));
+                ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ", this.attributeType(shown));
+                reader.name = memberName(reader.name);
+                held.statics.add(reader);
             }
         }
     }
@@ -1371,7 +1382,9 @@ class PythonPlanner {
         PythonField field = PythonField(function.name, function.result, function.place);
         field.doc = function.doc;
         PythonCrossing result = this.resultOf(function, function.name, made.name);
-        held.readers.add(this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", if (result.type.kind == ForeignKind.Void) this.anyCrossing("Any") else result));
+        ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", if (result.type.kind == ForeignKind.Void) this.anyCrossing("Any") else result);
+        reader.name = memberName(reader.name);
+        held.readers.add(reader);
         PythonFunction? setter = from.declared.functionNamed(function.name + ".setter");
         if (setter != null) {
             PythonType? type = if (setter.parameters.length > 1) setter.parameters[1].type ?? function.result else function.result;
@@ -1388,9 +1401,18 @@ class PythonPlanner {
                 this.readAs(one.source);
                 return own;
             }
-            if (one.declared.isDataclass()) {
+            if (one.declared.isDataclass() || this.isModel(one)) {
                 this.readAs(one.source);
-                return this.dataclassMaker(one);
+                return this.fieldsMaker(one);
+            }
+            // `__new__ = _make`: a function of the file.
+            for (field in one.declared.fields) {
+                for (function in one.source.file.functions) {
+                    if ((field.name == "__init__" || field.name == "__new__") && field.given == function.name) {
+                        this.readAs(one.source);
+                        return function;
+                    }
+                }
             }
         }
         PythonFunction maker = PythonFunction("__init__", made.declared.place);
@@ -1405,20 +1427,28 @@ class PythonPlanner {
         return maker;
     }
 
-    fun dataclassMaker(made: PythonMade): PythonFunction {
+    /// Whether a class extends one of the packages that make `__init__` of the fields: pydantic, SQLModel, msgspec.
+    fun isModel(made: PythonMade): Bool {
+        for (one in this.lineOf(made)) {
+            if (one.declared.hasBase(["BaseModel", "BaseSettings", "SQLModel", "Struct"])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun fieldsMaker(made: PythonMade): PythonFunction {
         PythonFunction maker = PythonFunction("__init__", made.declared.place);
         maker.parameters.add(PythonParameter("self", null));
-        if (made.declared.isDataclass()) {
-            for (field in this.fieldsOf(made.source, made.declared)) {
-                if ((field.given ?? "").contains("init = False")) {
-                    continue;
-                }
-                PythonParameter parameter = PythonParameter(field.name, field.type);
-                parameter.given = field.given;
-                // By its name: dataclass(kw_only=True) asks for it, and the others accept it.
-                parameter.isKeywordOnly = true;
-                maker.parameters.add(parameter);
+        for (field in this.fieldsOf(made.source, made.declared)) {
+            if ((field.given ?? "").contains("init = False")) {
+                continue;
             }
+            PythonParameter parameter = PythonParameter(field.name, field.type);
+            parameter.given = field.given;
+            // By its name: dataclass(kw_only=True) and the models ask for it, and the others accept it.
+            parameter.isKeywordOnly = true;
+            maker.parameters.add(parameter);
         }
         return maker;
     }
@@ -1526,7 +1556,7 @@ class PythonPlanner {
         }
         List<String> seen = [];
         for (name in names) {
-            if (seen.contains(name)) {
+            if (seen.contains(name) || !isName(name)) {
                 continue;
             }
             seen.add(name);
@@ -1794,6 +1824,10 @@ fun unitOf(planner: PythonPlanner, home: PythonHome?): ForeignUnit {
     if (home != null) {
         unit.needs = [home.library, home.executable, str(home.minor)];
     }
+    // fletllvm-python.h is written for the systems that have dlopen.
+    if (pythonSystem() == "win32") {
+        unit.module.problems.add(ForeignProblem("FLET1395", "'${planner.home.name}' is Python, which a program does not call on Windows yet."));
+    }
     return unit;
 }
 
@@ -1813,7 +1847,7 @@ export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
     PythonContract? contract = readContract(combine(folder, "python/${name}.fleti"), name);
     PythonSources sources = installedSources(name, found, home, pythonSystem());
     ForeignUnit unit = unitOf(PythonPlanner(sources, "fletn_${symbolText(name.replace(".", "__"))}", contract), home);
-    if (contract == null && home == null) {
+    if (contract == null && home == null && unit.module.problems.length == 0) {
         String asked = environmentVariable("FROG_PYTHON") ?? "";
         String reason = if (asked != "") "FROG_PYTHON names ${asked}, where there is no Python 3.9 or later with its library." else
             "no Python 3.9 or later was found: not in the project's .venv or VIRTUAL_ENV, nor in the folders of Homebrew, python.org, uv, pyenv, /usr and /usr/local. " +
@@ -1827,7 +1861,7 @@ export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
             }
         }
         unit.module.problems.add(ForeignProblem("FLET1302", "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
-            "${if (packages.length == 0) "its packages" else packages.join(" or ")}. Install it there, or name the Python that has it in FROG_PYTHON."));
+            "${if (packages.length == 0) "its packages" else packages.join(" or ")}. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."));
     }
     return unit;
 }

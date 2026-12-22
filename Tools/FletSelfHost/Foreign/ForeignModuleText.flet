@@ -218,7 +218,7 @@ class ForeignTextWriter {
                 String name = "${hidden}${number}";
                 number += 1;
                 names[function.glue] = name;
-                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
+                Bool instance = function.glue != "" && (held.fills || !held.makers.contains(function)) && !held.statics.contains(function);
                 this.putExtern(function, name, false, if (instance) held.name else "");
             }
         }

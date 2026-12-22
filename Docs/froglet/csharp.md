@@ -116,7 +116,7 @@ Int value = 0;
 if (TryParse("42", ref value)) { print(value); }
 ```
 
-A parameter with a default may be left out. A `CancellationToken` is not asked for.
+A parameter with a default may be left out, and so may a `params` one, which is a list. A `CancellationToken` is not asked for.
 
 **Records.** The methods of a C# record are functions of the module that take it first: `point.Distance(other)` is
 `Point_Distance(point, other)`. A record that has an interface or a base class from the files is a class instead, since it is
@@ -192,7 +192,8 @@ A package of NuGet is named on the first lines of the file, as `dotnet run Tools
 It must be on the machine already, in NuGet's folder: frog downloads nothing. `dotnet restore Tools.cs` puts it there. The
 package goes inside the program.
 
-A method of a type of .NET may take or give another type of .NET. It is there once that one is imported too, in the same file:
+A method, of a C# file or of a type of .NET, may take or give a type of .NET. It is there once that type is imported too, in the
+same Froglet file:
 
 ```froglet
 import csharp "System.Text.RegularExpressions.Regex"
@@ -228,6 +229,7 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - Not carried: generic methods and classes, `Span<T>`, pointers, arrays of several dimensions, methods that give a function,
   operators. `import` of such a name says why.
 - An `IEnumerable<T>` is read to its end: one that has none never comes back.
+- All the C# files of a program are one assembly: two classes of one name need two namespaces.
 - A `.csproj` is not read. A file whose code starts at its top, without a class, is not a module.
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.
 - A type of a package stays in the C# file: a method that gives one is left out. Native libraries inside a package are not

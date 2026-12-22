@@ -1,4 +1,4 @@
-"""A small registry on this machine, for the folders packages-*: what crates.io, PyPI, NuGet and Homebrew's site answer, about packages
+"""A small registry on this machine, for the folders packages-*: what crates.io, PyPI, Maven Central, NuGet and Homebrew's site answer, about packages
 made on the spot. The first part of an address says how it behaves, so that one server is honest and hostile at once:
 
     /good/...       everything is right
@@ -18,13 +18,13 @@ ESCAPE = "\x1b[2J\x1b[31m"
 hex256 = lambda data: hashlib.sha256(data).hexdigest()
 
 
-def crate(name, version, needs, source, build="", inside=None):
+def crate(name, version, needs, source, build="", inside=None, more={}):
     """A .crate: a tar.gz of <name>-<version>/, with the Cargo.toml that a registry has."""
     lines = ["[package]", 'edition = "2021"', f'name = "{inside or name}"', f'version = "{version}"', "build = " + ('"build.rs"' if build else "false"),
              "autobins = false", "", "[lib]", f'name = "{name.replace("-", "_")}"', 'path = "src/lib.rs"', "", "[features]", 'default = []', 'loud = []', ""]
     for need, wanted in needs.items():
         lines += [f"[dependencies.{need}]", f'version = "{wanted}"', ""]
-    files = {"Cargo.toml": "\n".join(lines), "src/lib.rs": source}
+    files = {"Cargo.toml": "\n".join(lines), "src/lib.rs": source, **more}
     if build:
         files["build.rs"] = build
     out = io.BytesIO()
@@ -98,7 +98,7 @@ impl Bag {
 def crates(changed, other):
     """name: [(version, needs, archive)]"""
     mark = "\n// changed\n" if changed else ""
-    tiny = lambda version: crate("tiny-words", version, {"small-numbers": "0.3"}, TINY.replace("mod words;", "mod words {" + WORDS + "}") + mark, inside="other-crate" if other else None)
+    tiny = lambda version: crate("tiny-words", version, {"small-numbers": "0.3"}, TINY + mark, inside="other-crate" if other else None, more={"src/words.rs": WORDS})
     return {
         "small-numbers": [(v, {}, crate("small-numbers", v, {}, SMALL + mark)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, {"small-numbers": "^0.3"}, tiny(v)) for v in ("1.0.0", "1.1.0", "1.2.0")],
@@ -128,7 +128,7 @@ def wheels(changed, other):
     tiny = {"__init__.py": '"""Words."""\nfrom small_numbers import twice\n\n\ndef shout(text: str) -> str:\n    """`text`, louder."""\n    return text.upper() + "!"\n' + mark, "py.typed": ""}
     small = {"__init__.py": "def twice(n: int) -> int:\n    return n * 2\n" + mark, "py.typed": ""}
     return {
-        "small-numbers": [("0.3.1", wheel("small-numbers", "0.3.1", [], small))],
+        "small-numbers": [(v, wheel("small-numbers", v, [], small)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, wheel("tiny-words", v, ["small-numbers>=0.3", 'nothing-here; extra == "more"'], tiny, "other-package" if other else None)) for v in ("1.0.0", "1.1.0", "1.2.0")],
     }
 
@@ -147,6 +147,22 @@ def nupkg(name, version, needs, folder, inside=None, about="Words"):
         for path, data in held:
             archive.writestr(zipfile.ZipInfo(path, (2026, 1, 1, 0, 0, 0)), data)
     return out.getvalue(), nuspec.encode()
+
+
+def library(name, version, needs, folder, mark):
+    """A library of Maven, its POM and its jar; the classes are those of the folder <folder>/jars/<name>, when a test made one."""
+    needed = "".join(f"<dependency><groupId>org.example</groupId><artifactId>{need}</artifactId><version>{wanted}</version></dependency>" for need, wanted in needs.items())
+    pom = f'<?xml version="1.0"?><project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId><artifactId>{name}</artifactId>' \
+          f"<version>{version}</version><dependencies>{needed}</dependencies></project>"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (2026, 1, 1, 0, 0, 0)), f"Manifest-Version: 1.0\r\nMade-By: registry{mark}\r\n\r\n")
+        made = os.path.join(folder, "jars", name)
+        for place, _, files in sorted(os.walk(made)):
+            for file in sorted(files):
+                path = os.path.join(place, file)
+                archive.writestr(zipfile.ZipInfo(os.path.relpath(path, made).replace(os.sep, "/"), (2026, 1, 1, 0, 0, 0)), open(path, "rb").read())
+    return {"pom": pom.encode(), "jar": out.getvalue()}
 
 
 class Registry(http.server.BaseHTTPRequestHandler):
@@ -248,6 +264,32 @@ class Registry(http.server.BaseHTTPRequestHandler):
             data, nuspec = nupkg(name, rest[2], {"Small.Numbers": "0.3.1"} if name == "Tiny.Words" else {}, self.folder, "Other.Package" if way == "other" else None, "Changed" if way == "changed" else "Words")
             return self.answer(nuspec, "application/xml") if rest[3].endswith(".nuspec") else self.answer(data, "application/octet-stream")
 
+        # Maven Central: the search, and the repository.
+        libraries = {"tiny-words": ("1.0.0", "1.2.0"), "small-numbers": ("0.3.1",)}
+        if rest == ["solrsearch", "select"]:
+            word = query.split("q=")[-1].lower()
+            return self.answer({"response": {"docs": [{"id": f"org.example:{name}", "g": "org.example", "a": name, "latestVersion": versions[-1], "versionCount": len(versions)}
+                                                      for name, versions in libraries.items() if word in name]}})
+        if rest[:3] == ["maven", "org", "example"] and rest[3] in libraries:
+            name, versions = rest[3], libraries[rest[3]]
+            if rest[4].startswith("maven-metadata.xml"):
+                data = (f"<metadata><groupId>org.example</groupId><artifactId>{name}</artifactId><versioning><latest>{versions[-1]}</latest><release>{versions[-1]}</release>"
+                        f"<versions>{''.join(f'<version>{v}</version>' for v in versions)}</versions></versioning></metadata>").encode()
+                file = rest[4]
+            elif rest[4] in versions:
+                made = library(name, rest[4], {"small-numbers": "0.3.1"} if name == "tiny-words" else {}, self.folder, " again" if way == "changed" else "")
+                file = rest[5]
+                kind = file.removeprefix(f"{name}-{rest[4]}.").split(".")[0]
+                if kind not in made:
+                    return self.answer("", status=404)
+                data = made[kind]
+            else:
+                return self.answer("", status=404)
+            for sum_, digest in ((".sha1", hashlib.sha1), (".md5", hashlib.md5), (".sha256", hashlib.sha256)):
+                if file.endswith(sum_):
+                    return self.answer(digest(data).hexdigest(), "text/plain")
+            return self.answer(corrupt(data) if file.endswith(".jar") else data, "application/octet-stream")
+
         # Homebrew's site: what a formula is.
         if rest[:2] == ["api", "formula"]:
             return self.answer({"name": rest[2][:-5], "desc": "Words, and what is in them.", "versions": {"stable": "1.2.0"}}) if "nothing" not in rest[2] else self.answer("", status=404)
@@ -255,14 +297,14 @@ class Registry(http.server.BaseHTTPRequestHandler):
 
 
 def main():
-    Registry.folder = sys.argv[1]
+    Registry.folder = os.path.abspath(sys.argv[1])
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_address[1]}"
     good = address + "/good"
     environment = dict(os.environ, REGISTRY=address, FROG_CRATES_URL=good, FROG_CRATES_INDEX=good + "/index", FROG_PYPI_URL=good, FROG_NUGET_SEARCH=good,
-                       FROG_NUGET_URL=good + "/v3/index.json", FROG_MAVEN_SEARCH=good, FROG_BREW_URL=good)
+                       FROG_NUGET_URL=good + "/v3/index.json", FROG_MAVEN_SEARCH=good, FROG_MAVEN_URL=good + "/maven", FROG_BREW_URL=good)
     done = subprocess.run(sys.argv[2:], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     sys.stdout.buffer.write(done.stdout.replace(address.encode(), b"<registry>"))
     sys.exit(done.returncode)

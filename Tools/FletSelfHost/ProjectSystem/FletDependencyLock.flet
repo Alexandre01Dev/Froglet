@@ -11,7 +11,7 @@
 // - The nested locks of `tools` are kept as they are written (their text, re-indented by the writer), and checked for
 //   their shape only: nothing here runs a tool.
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignLanguageIn, foreignNameRefusal, isForeignVersion, foreignInOrder};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignLanguageIn, foreignNameRefusal, isForeignVersion, foreignInOrder, foreignKey, plainForeignName};
 import Host.Files.{readAllText, FileText};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
@@ -604,12 +604,38 @@ export class FletDependencyLock {
             }
             this.foreign.add(package);
         }
+        return this.unpinnedForeign();
+    }
+
+    /// What this lock asks for, or one of its packages needs, without pinning it; null when it is whole.
+    fun unpinnedForeign(): String? {
+        Set<String> names = Set<String>();
+        Set<String> versions = Set<String>();
+        for (package in this.foreign) {
+            names.add(foreignKey(package.language, plainForeignName(package.language, package.name)));
+            versions.add("${package.language}:${package.name} ${package.version}");
+        }
+        for (key in this.foreignRequires) {
+            String language = foreignLanguageIn(key);
+            if (!names.contains(foreignKey(language, plainForeignName(language, key.substring(key.indexOf(":") + 1))))) {
+                return "it asks for '${key}' and pins no version of it";
+            }
+        }
+        for (package in this.foreign) {
+            for (need in package.needs) {
+                if (!versions.contains("${package.language}:${need}")) {
+                    return "'${package.key()}' needs '${need}', which is not pinned";
+                }
+            }
+        }
         return null;
     }
 
     static fun foreignError(key: String): String? {
         String language = foreignLanguageIn(key);
-        return if (language == "") "it names no language that frog knows" else foreignNameRefusal(language, key.substring(key.indexOf(":") + 1));
+        String? refusal = if (language == "") null else foreignNameRefusal(language, key.substring(key.indexOf(":") + 1));
+        // The sentence it is put in has its own period.
+        return if (language == "") "it names no language that frog knows" else if (refusal == null) null else refusal.substring(0, refusal.length - 1);
     }
 
     static fun fillForeignPackage(package: FletLockedForeign, entry: LockJson): String? {

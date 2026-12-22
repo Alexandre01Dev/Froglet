@@ -10,13 +10,14 @@ Put the file beside your program and import it.
 | Folder | What is beside `main.flet` | Type | It needs |
 |---|---|---|---|
 | [c](c) | `physics.h` and `physics.c` | `frog run main.flet` | nothing |
+| [cpp](cpp) | `words.cpp`, and `words.h` in C | `frog run main.flet` | nothing |
 | [rust](rust) | `words.rs` | `frog run main.flet` | [Rust](https://rustup.rs) |
 | [python](python) | `tools.py` | `frog run main.flet` | Python 3.9 or later |
 | [java](java) | `Geometry.java` | `frog run main.flet` | a JDK, 8 or later |
 | [csharp](csharp) | `Tools.cs` | `frog run main.flet` | the .NET SDK, 10 or later |
 | [go](go) | `libgreet.h` and its library, which Go makes of `greet.go` | the two commands at the top of `main.flet` | Go |
 
-C++ is called through a header in C, and any language that makes a C library is called as Go is:
+Any language that makes a C library is called as Go is:
 [Docs/froglet/interop.md](../../Docs/froglet/interop.md).
 
 ## Froglet, called from another language
@@ -24,6 +25,7 @@ C++ is called through a header in C, and any language that makes a C library is 
 | Folder | What you get | Type |
 |---|---|---|
 | [library](library) | `scoring.flet` as a package of Python, C#, C++ and Rust, and a program in each that uses it | `frog build --lib --for all scoring.flet` |
+| [../Froglet/c_library](../Froglet/c_library) | the C library itself, with its header, and programs in C, Python and Rust that call it as it is | `frog build --lib scoring.flet` |
 | [java-jar](java-jar) | `scoring.flet` as a jar for a Java program, and a Froglet program as a jar | `frog build --lib --target jvm scoring.flet`, `frog run --target jvm main.flet` |
 
 [Docs/froglet/libraries.md](../../Docs/froglet/libraries.md) says what each language gets, and how a whole program is made into a

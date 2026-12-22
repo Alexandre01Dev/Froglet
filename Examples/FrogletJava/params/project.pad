@@ -2,4 +2,5 @@ project {
     include std
     startup = "main.flet"
     targets vm native jvm
+    capability env HOME, USERPROFILE
 }

@@ -1,0 +1,64 @@
+/// Names that other languages, or the code frog writes in them, have a use for, and comments that */ """ <b> & \"end\" with \
+/// ```
+/// print("a backslash");
+/// ```
+
+export record Path { type: String, self: Int, class_: Int }
+export record Text { value: List<Int>, from: Path }
+export record Value { out: Int, own: Bool }
+export record Option { some: Int?, box: List<Option> }
+export enum Kind { None, Some, Default }
+export enum Action { None, Stop, Go(Kind), Then(Action) }
+
+export class Object {
+    var handle: Int = 0;
+    static fun make(result: Int): Int {
+        return result;
+    }
+    fun object(): Int {
+        return this.handle;
+    }
+}
+export class Box {
+    var held: Object;
+    init(held: Object) {
+        this.held = held;
+    }
+    fun toString(): String {
+        return "a box of ${this.held.handle}";
+    }
+}
+export class Reader {
+    fun read(writer: String): String {
+        return writer;
+    }
+}
+export class Given {}
+export class Native {}
+
+export fun call(result: Int, runtime: Int, status: Int): Int {
+    return result * 100 + runtime * 10 + status;
+}
+export fun bytes(value: List<Int>, values: Map<String, Int>, writer: Path?, out: List<UInt8>): Int {
+    return value.length + values.length + (if (writer == null) 0 else writer.self) + out.length;
+}
+export fun each(function: fun(Int, String): Int, from: Text, own: Value): Int {
+    return function(from.value.length, from.from.type) + own.out;
+}
+export fun keep(reader: fun(): Object?, answer: Object): Object {
+    Object? found = reader();
+    return if (found == null) answer else found;
+}
+export fun go(action: Action): Action {
+    return Action.Then(action);
+}
+export fun options(option: Option): List<Option> {
+    return [option, Option(some: null, box: [option])];
+}
+/// Ends with a backslash too \
+export fun name(name: String, kind: Kind, times: Int = 1): String {
+    return "${name} ${kind}";
+}
+export fun self(this_: Reader, new: Bool, default: Float): String {
+    return "${this_.read("read")} ${new} ${default}";
+}

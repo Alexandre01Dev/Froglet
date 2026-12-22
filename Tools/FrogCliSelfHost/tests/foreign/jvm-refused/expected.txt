@@ -1,4 +1,8 @@
-error FLETJVM1001: 'cbrt' is a function of the native library 'm', which the jvm target cannot call yet, in function cbrt
+error FLETJVM1001: 'cbrt' is a function of the native library 'm', which the classes of a jar cannot call, in function root
+  --> <dir>/native.flet:5
+status 1
+error FLETJVM1001: 'fall' is a function of a file in another language than Java, which the classes of a jar cannot call, in function shown
+  --> <dir>/drops.flet:3
 status 1
 nothing calls it
 error FLET4110: 'headed.flet' is headed 'target jvm', and this build is for native: nothing of it is compiled.

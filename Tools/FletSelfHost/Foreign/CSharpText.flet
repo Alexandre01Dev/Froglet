@@ -407,12 +407,16 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
     if (type.kind != ForeignKind.Int && type.kind != ForeignKind.Float) {
         return null;
     }
+    if (type.kind == ForeignKind.Float && tokens.length > 2) {
+        // Whether `1 / Two` is a division of whole numbers is for C# to say.
+        return null;
+    }
     Int? whole = if (plain) 0 else csharpWhole(tokens, fun(name: String): Int? {
         List<CSharpToken>? value = named(name);
         return if (value == null) null else csharpWhole(value, fun(other: String): Int? => null);
     });
     if (type.kind == ForeignKind.Int || whole != null) {
-        return if (whole == null) null else if (type.kind == ForeignKind.Int) str(whole) else "${whole}.0";
+        return if (whole == null || (whole < 0 && type.name.startsWith("U"))) null else if (type.kind == ForeignKind.Int) str(whole) else "${whole}.0";
     }
     String sign = if (first.text == "-") "-" else "";
     Int at = if (sign == "") 0 else 1;

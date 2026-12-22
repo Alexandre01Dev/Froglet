@@ -78,6 +78,11 @@ fun useOf(language: String, name: String): String {
         else "`using` a namespace of it in a .cs file of the project, or import csharp \"<a type of it, with its namespace>\".";
 }
 
+/// What `frog doc` is given to show what a package offers: null when its name does not say what it holds.
+fun pageNameOf(language: String, name: String): String? {
+    return if (language == foreignRust) "rust:${name}" else if (language == foreignPython) "python:${name.toLower().replace("-", "_")}" else null;
+}
+
 /// The project a command changes: its folder, its manifest and the manifest's text.
 class EditedProject {
     var root: String;
@@ -282,6 +287,7 @@ export fun runAdd(args: CliArguments): Int {
         cli.eprint("error: ${refusal}");
         return 1;
     }
+    String written = project.edit.text;
     ForeignInstall foreign = ForeignInstall(args);
     List<String> features = [];
     for (given in args.getValues("features")) {
@@ -311,6 +317,7 @@ export fun runAdd(args: CliArguments): Int {
         project.edit.setDependency(key, range, kept);
         keys.add(key);
     }
+    String asked = project.edit.text;
     PackageChange change = PackageChange(project, foreign);
     if (!change.install(args)) {
         return 1;
@@ -329,6 +336,11 @@ export fun runAdd(args: CliArguments): Int {
         added.add("${foreignKey(language, found.name)} ${found.version}");
         direct.add(found.name);
         lines.add("\"${dependency.written}\" = \"${dependency.range}\"");
+    }
+    if (written == asked && foreign.open.length == 0 && outcome.changes.length == 0) {
+        print("Already there: ${added.join(", ")}");
+        print("  To use it: ${useOf(language, direct[0])}");
+        return 0;
     }
     if (!change.save()) {
         return 1;
@@ -352,6 +364,10 @@ export fun runAdd(args: CliArguments): Int {
         print("  ${note}");
     }
     print("  To use it: ${useOf(language, direct[0])}");
+    String? page = pageNameOf(language, direct[0]);
+    if (page != null) {
+        print("  What it offers: frog doc ${page}");
+    }
     return 0;
 }
 

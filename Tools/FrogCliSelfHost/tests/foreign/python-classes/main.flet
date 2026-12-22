@@ -27,6 +27,7 @@ print("${open.pop("a")} ${open["c"]} ${config.names()}");
 
 Outer outer = Outer();
 print("${outer.left()} ${outer.right()} ${outer.top()} ${outer.bottom()}");
+print("${outer.dispose_()} ${outer.equals_(4)} ${outer.toString_()} ${outer == outer}");
 Any whole = outer;
 print("${whole(1)} ${whole[2]} ${outer.inner().hi()}");
 outer.dispose();
@@ -35,6 +36,9 @@ try {
 } catch (error: Error) {
     print(error.code);
 }
+
+Settings settings = Settings(host: "here");
+print("${settings.host()} ${settings.port()} ${Settings(host: "there", port: 81).port()}");
 
 Base base = More(a: 7);
 print("${base.a()} ${base.b()} ${base} ${(base as More).c()} ${More()}");

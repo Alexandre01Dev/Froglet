@@ -263,6 +263,12 @@ fun explainContractDiagnostic(c: String): String? {
 
 /// The codes of files of other languages used as modules (Docs/froglet/interop.md): `import physics.{step}` beside physics.h.
 fun explainForeignDiagnostic(c: String): String? {
+    if (c == "FLET1730" || c == "FLET1732" || c == "FLET1733") {
+        String what = if (c == "FLET1730") "The project asks for packages, and has no frog.lock." else if (c == "FLET1732") "frog.lock was written for another project.pad: a line was added, taken out or changed since."
+            else "A package that frog.lock pins is not on this machine, as in a project just cloned.";
+        return "${c}: ${what}\nfrog.lock says the exact version of every package and the hash of what it holds, so that every machine builds the same program. `frog install` " +
+            "${if (c == "FLET1733") "downloads what is pinned, and refuses a file whose hash is another" else "writes it, and downloads what it pins"}. `frog check`, `build`, `run`, `test` and the editor never download. Keep frog.lock in version control.";
+    }
     if (c == "FLET1390") {
         return "FLET1390: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
     }
@@ -273,7 +279,7 @@ fun explainForeignDiagnostic(c: String): String? {
         return "FLET1392: A program needed to build a file of another language is missing.\n`frog check` and the editor only read the file; `frog build`, `frog run` and `frog test` compile it with its own language's compiler, rustc for a Rust file. The message names what is missing and how to install it.";
     }
     if (c == "FLET1393") {
-        return "FLET1393: A header that the C compiler refuses, or that is C++.\nThe header stops with `#error`, most often because a macro has to be defined before it is included: write a header of your own that defines it and includes the other one, and import yours.\n\n    /* regex.h */\n    #define PCRE2_CODE_UNIT_WIDTH 8\n    #include <pcre2.h>\n\nFor C++, write a header in C that declares the functions you need, and define them in a .cpp file beside it with `extern \"C\"`: frog compiles that file with the header.";
+        return "FLET1393: A header that the C compiler refuses, or that is C++, or a Cargo.toml that cargo refuses, for the reason it gives.\nThe header stops with `#error`, most often because a macro has to be defined before it is included: write a header of your own that defines it and includes the other one, and import yours.\n\n    /* regex.h */\n    #define PCRE2_CODE_UNIT_WIDTH 8\n    #include <pcre2.h>\n\nFor C++, write a header in C that declares the functions you need, and define them in a .cpp file beside it with `extern \"C\"`: frog compiles that file with the header.";
     }
     if (c == "FLET1394") {
         return "FLET1394: Two files could be this module.\n`import physics.{step}` finds physics.flet, else the file of another language with that name; here there are two, in two languages. Name the one you mean by its file:\n\n    import c \"physics.h\" as physics\n    import rust \"physics.rs\" as physics\n\nphysics.h and physics.c are one module, not two.";
@@ -356,7 +362,10 @@ export fun explainDiagnostic(code: String): String? {
         return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
     }
     if (c == "FLET1396") {
-        return "FLET1396: A Java library is not the file frog.lock pins.\nA line `dependency maven:group:artifact 1.2.3` of project.pad has its jar's SHA-256 in frog.lock, written by `frog install`. The jar that frog's cache holds now (~/.frog/maven) has another content, and is not put in the program. Delete it and run `frog install`: a published version never changes, so if the hash still differs, do not use the library before you know why.";
+        return "FLET1396: A Java library is not the file frog.lock pins.\nA library that `frog add java <group>:<artifact>` added has its jar's SHA-256 in frog.lock. The jar that frog's cache holds now (~/.frog/maven) has another content, and is not put in the program. Delete it and run `frog install`: a published version never changes, so if the hash still differs, do not use the library before you know why.";
+    }
+    if (c == "FLET1875") {
+        return "FLET1875: A line of python/<module>.fleti that frog does not understand.\nThis file gives types to a Python module that says none: `module math;`, then `native fun sqrt(x: Float): Float;` for a function and `native let pi: Float;` for a variable. Its types are Int, Float, Bool, String, Any, PyObject, and a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result. Docs/froglet/python.md.";
     }
     if (c == "FLET3110") {
         return "FLET3110: The runtime of another language was not found, or does not start.\nWhen running: a program that calls Python, Java or C# looks for its runtime at the first call. The message says where it looked. Python: the libpython its build found, else the one that FROG_PYTHON names, a .venv beside the program, VIRTUAL_ENV, or the newest that Homebrew, python.org, uv or pyenv installed; 3.9 or later, with its library (libpython3.13 on Debian); when FROG_PYTHON is set, no other is taken. .NET: the folder DOTNET_ROOT names, else where its installers put it. Install what is missing, or set the variable. Docs/froglet/python.md, java.md, csharp.md.";
@@ -423,7 +432,10 @@ export fun explainDiagnostic(code: String): String? {
 /// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
 fun explainJavaDiagnostic(c: String): String? {
     if (c == "FLETJVM1001") {
-        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. What no code of the program reaches is not refused.";
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. `std.json`, `std.http` and `std.trace` are not in the Java runtime yet. What no code of the program reaches is not refused.";
+    }
+    if (c == "FLETJVM1003") {
+        return "FLETJVM1003: A function is too large for Java's machine.\nA method of a class file holds 65535 bytes: some thousands of lines, or of items of a list written in the code. The message names the function, or the top-level code. Split it, or read a large table from a file.";
     }
     if (c.startsWith("FLETJVM9")) {
         return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";

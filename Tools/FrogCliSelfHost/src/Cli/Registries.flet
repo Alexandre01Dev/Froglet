@@ -3,7 +3,7 @@
 //
 //   FROG_CRATES_URL    https://crates.io                         searched; packages come from FROG_CRATES_INDEX, else cargo's own
 //   FROG_PYPI_URL      https://pypi.org                          its /pypi/<name>/json, and its /simple/ for pip
-//   FROG_MAVEN_SEARCH  https://search.maven.org                  searched; packages come from FROG_MAVEN_URL
+//   FROG_MAVEN_SEARCH  https://search.maven.org                  searched; packages come from FROG_MAVEN_URL, https://repo1.maven.org/maven2
 //   FROG_NUGET_SEARCH  https://azuresearch-usnc.nuget.org        searched; packages come from FROG_NUGET_URL
 //   FROG_BREW_URL      https://formulae.brew.sh                  what a C library is called
 import Host.Files.{environmentVariable};

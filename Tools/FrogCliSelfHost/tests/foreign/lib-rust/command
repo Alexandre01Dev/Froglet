@@ -1,0 +1,2 @@
+build --lib --for rust "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path app/Cargo.toml

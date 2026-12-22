@@ -131,8 +131,9 @@ export class ForeignType {
 }
 
 fun optional(inner: String): String {
-    // `fun(Int): Int?` is a function that may give nothing.
-    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?")) inner else inner + "?";
+    // `fun(Int): Int?` is a function that may give nothing. An Any that the other side gives is looked at when the program runs, null
+    // too: one that had to be tested for null first could not even be printed.
+    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
 }
 
 fun functionText(parts: List<ForeignType>): String {
@@ -143,14 +144,19 @@ fun functionText(parts: List<ForeignType>): String {
     return "fun(${given.join(", ")}): ${parts[parts.length - 1].wide()}";
 }
 
-/// `T?`: an Any holds no null in Froglet, an `Any?` may.
+/// `T?`. An Any stays one: what the other side gives may be null and is looked at when the program runs. Where a program gives it, one
+/// that takes null too is nullableAny().
 export fun foreignOption(inner: ForeignType): ForeignType {
-    if (inner.kind == ForeignKind.Option) {
+    if (inner.kind == ForeignKind.Option || (inner.kind == ForeignKind.Any && (inner.name == "" || inner.name == "Any?"))) {
         return inner;
     }
     ForeignType option = ForeignType(ForeignKind.Option, "", inner.written);
     option.parts.add(inner);
     return option;
+}
+
+export fun nullableAny(written: String = ""): ForeignType {
+    return ForeignType(ForeignKind.Any, "Any?", written);
 }
 
 export fun foreignList(element: ForeignType, written: String = ""): ForeignType {

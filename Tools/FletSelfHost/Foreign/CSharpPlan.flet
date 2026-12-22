@@ -12,12 +12,12 @@
 //   (A, B)                               a record named after what uses it
 //   Task<T>                              T, once it is there
 //   an exception                         an Error whose code is the name of its type
-import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpParameter, CSharpType, CSharpKind, CSharpToken, CSharpValue};
+import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpParameter, CSharpType, CSharpKind, CSharpToken, CSharpTokenKind, CSharpValue};
 import Foreign.CSharpProject.{CSharpProject, pathTag};
 import Foreign.CSharpMetadata.{DotnetTypes, withoutCount};
 import Foreign.CSharpGlue.{csharpSupport};
 import Foreign.CSharpText.{csharpDocumentation, parameterDocumentation, csharpLiteral};
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
+import Foreign.ForeignModel.{nullableAny, ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
 import Foreign.ForeignModuleText.{foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Host.FileSystem.{getFileNameWithoutExtension};
@@ -806,16 +806,19 @@ class CSharpPlanner {
             String place = "&args[${made.parameters.length + shift}]";
             ForeignParameter shown = ForeignParameter(frogletName(parameter.name, k), givenType(parameter.type, item.type), isRef);
             String read = "${item.take}(here, ${place})";
+            var own = "";
             if (parameter.isOptional && !isRef) {
                 shown.given = csharpLiteral(parameter.value, item.type, fun(name: String): List<CSharpToken>? => this.project.constantIn(home, name));
-                String own = if (shown.given == null) this.ownDefault(parameter, item) else "";
-                if (own != "") {
-                    // Froglet writes no such value: none is given, and C# has its own.
-                    shown.type = foreignOption(item.type);
-                    shown.given = "null";
-                    made.doc += "${if (made.doc == "") "" else "\n"}`${parameter.name}`: `${writtenValue(parameter)}` when it is left out.";
-                    read = "Glue.F.IsNull(${place}) != 0 ? ${own} : ${read}";
-                }
+                own = if (shown.given == null) this.ownDefault(parameter, item, home) else "";
+                made.doc += if (own == "") "" else "${if (made.doc == "") "" else "\n"}`${parameter.name}`: `${writtenValue(parameter)}` when it is left out.";
+            } else if (parameter.way == "params") {
+                own = "(${item.name})[]";
+            }
+            if (own != "") {
+                // Froglet writes no such value: none is given, and C# has its own.
+                shown.type = foreignOption(item.type);
+                shown.given = "null";
+                read = "Glue.F.IsNull(${place}) != 0 ? ${own} : ${read}";
             }
             before.add(if (isOut) "${item.name} a${k};" else if (isRef) "${item.name} a${k} = Take.Ref<${item.name}>(here, ${place}, &${item.take});" else "${item.name} a${k} = ${read};");
             if (isRef) {
@@ -894,16 +897,75 @@ class CSharpPlanner {
     }
 
     /// The value C# gives a parameter that is left out, in C#, when Froglet cannot write it; "": it cannot be known here.
-    fun ownDefault(parameter: CSharpParameter, item: CSharpCrossing): String {
+    fun ownDefault(parameter: CSharpParameter, item: CSharpCrossing, home: String): String {
         List<CSharpToken> value = parameter.value;
-        String last = if (value.length == 0) "" else value[value.length - 1].text;
-        if (value.length == 1 && (last == "default" || (last == "null" && item.isReference))) {
+        if (value.length == 1 && (value[0].text == "default" || (value[0].text == "null" && item.isReference))) {
             return "default(${item.name})";
         }
-        if (item.type.kind == ForeignKind.Enum && value.length >= 3) {
-            return "${item.name}.${csharpName(last)}";
+        String text = this.valueText(value, home, 0);
+        return if (text == "") "" else "(${item.name})(${text})";
+    }
+
+    /// The constant expression `tokens`, of a member of `home`, as the glue can write it: it has no name of the file, whose
+    /// constants are given by their values. "" when one is not known.
+    fun valueText(tokens: List<CSharpToken>, home: String, depth: Int): String {
+        var text = "";
+        var k = 0;
+        while (k < tokens.length) {
+            CSharpToken token = tokens[k];
+            k += 1;
+            if (token.kind != CSharpTokenKind.Name) {
+                if (token.text.startsWith("\$")) {
+                    return "";
+                }
+                text += "${if (text.endsWith(token.text) && (token.text == "-" || token.text == "+")) " " else ""}${token.text}";
+                continue;
+            }
+            if (token.text == "nameof") {
+                while (k < tokens.length && tokens[k].text != ")") {
+                    k += 1;
+                }
+                text += "\"${tokens[k - 1].text}\"";
+                k += 1;
+                continue;
+            }
+            List<String> path = [token.text];
+            while (k + 1 < tokens.length && tokens[k].text == "." && tokens[k + 1].kind == CSharpTokenKind.Name) {
+                path.add(tokens[k + 1].text);
+                k += 2;
+            }
+            String value = this.constantText(path, home, depth);
+            if (value == "") {
+                return "";
+            }
+            text += value;
         }
-        return if (value.length == 3 && item.type.kind == ForeignKind.Float && ["NaN", "PositiveInfinity", "NegativeInfinity", "MaxValue", "MinValue", "Epsilon"].contains(last)) "${item.name}.${last}" else "";
+        return text;
+    }
+
+    /// `int.MaxValue`, `Mode.Fast`, `Sizes.Small`: the name `path` in a constant expression of `home`.
+    fun constantText(path: List<String>, home: String, depth: Int): String {
+        String name = path[path.length - 1];
+        String owner = path.join(".").substring(0, path.join(".").length - name.length);
+        List<String> simple = ["sbyte", "short", "int", "long", "byte", "ushort", "uint", "ulong", "float", "double", "decimal", "char", "string", "bool"];
+        if (simple.contains(path[0]) || ["true", "false", "null"].contains(path[0])) {
+            return path.join(".");
+        }
+        CSharpDeclaration? holder = if (owner == "") this.project.named(home) else this.project.find(owner.substring(0, owner.length - 1), home, this.file);
+        if (holder == null) {
+            return if (owner == "Math." && ["PI", "E", "Tau"].contains(name)) "global::System.Math.${name}" else "";
+        }
+        if (holder.form == CSharpForm.Enum) {
+            return "${csharpPath(holder.fullName())}.${csharpName(name)}";
+        }
+        for (member in this.project.membersOf(holder)) {
+            if (member.kind == CSharpMemberKind.Constant && member.name == name && member.value.length > 0 && depth < 8) {
+                String value = this.valueText(member.value, holder.fullName(), depth + 1);
+                // `const double Two = 2`: its type is not that of what is written.
+                return if (value == "") "" else "(${if (simple.contains(member.type.written)) "(${member.type.written})" else ""}(${value}))";
+            }
+        }
+        return "";
     }
 
     fun openEntry(symbol: String, label: String) {
@@ -1694,7 +1756,7 @@ fun numberIn(names: List<String>, name: String): Int {
 /// The type of what the program gives: `object?` is an `Any?` there, since Froglet takes no `null` written for an `Any`.
 fun givenType(type: CSharpType, crossing: ForeignType): ForeignType {
     Bool mayBeNull = type.kind == CSharpKind.Nullable || type.isOblivious;
-    return if (crossing.kind == ForeignKind.Any && mayBeNull) ForeignType(ForeignKind.Any, "Any?", crossing.written) else crossing;
+    return if (crossing.kind == ForeignKind.Any && mayBeNull) nullableAny(crossing.written) else crossing;
 }
 
 /// The number of a class in the program, as the glue has it.
@@ -1765,11 +1827,37 @@ fun typeWords(written: String): String {
     return words.join("_");
 }
 
+/// The namespaces of the types of .NET that C# files give and take most, which these name by their last word.
+fun usualTypes(): Map<String, String> {
+    return {
+        "System": "Random Version Type",
+        "System.Diagnostics": "Process Stopwatch",
+        "System.Globalization": "CultureInfo",
+        "System.IO": "Stream MemoryStream FileStream StreamReader StreamWriter TextReader TextWriter StringReader StringWriter FileInfo DirectoryInfo",
+        "System.Net": "IPAddress",
+        "System.Net.Http": "HttpClient HttpResponseMessage",
+        "System.Numerics": "BigInteger Complex Vector2 Vector3 Vector4 Matrix4x4 Quaternion",
+        "System.Text": "StringBuilder Encoding",
+        "System.Text.Json": "JsonDocument JsonElement",
+        "System.Text.RegularExpressions": "Regex Match",
+        "System.Xml.Linq": "XDocument XElement"
+    };
+}
+
 /// How the program has a type of .NET that it lacks; "" for another type.
 fun howToHave(type: CSharpType): String {
     CSharpType inner = if (type.kind == CSharpKind.Nullable && type.parts.length > 0) type.parts[0] else type;
-    Bool plain = inner.kind == CSharpKind.Named && inner.parts.length == 0 && inner.name.startsWith("System.") && !inner.name.contains("`");
-    return if (plain) ": write import csharp \"${inner.name}\" beside this import to have it" else "";
+    if (inner.kind != CSharpKind.Named || inner.parts.length > 0) {
+        return "";
+    }
+    var name = if (inner.name.startsWith("System.") && !inner.name.contains("`")) inner.name else "";
+    Map<String, String> usual = usualTypes();
+    for (space in usual) {
+        if (name == "" && splitOn(usual[space], " ").contains(inner.name)) {
+            name = "${space}.${inner.name}";
+        }
+    }
+    return if (name == "") "" else ": write import csharp \"${name}\" beside this import to have it";
 }
 
 fun writtenValue(parameter: CSharpParameter): String {

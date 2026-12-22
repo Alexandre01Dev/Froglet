@@ -70,7 +70,7 @@ error FLET1306: Module 'Empty' does not export 'nothing'.
 3 | import Empty.{nothing};
   | ^^^^^^^^^^^^^^^^^^^^^^
 
-error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs its line in project.pad, `dependency maven:group:artifact 1.2.3`.
+error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
   --> <dir>/names.flet:1:13
   |
 1 | import java "java.lang.Maths" as math;

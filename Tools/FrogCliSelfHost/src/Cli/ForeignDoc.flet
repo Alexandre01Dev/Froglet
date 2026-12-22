@@ -1,15 +1,22 @@
 // `frog doc physics.h`: what a file of another language offers to Froglet, as a program sees it, and what was left out with
-// the reason. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
+// the reason. `frog doc rust:regex`: the same of what a language finds by its name, a crate, a module of Python, a class of Java or
+// a type of .NET. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
+import Cli.AnalysisSession.{defaultHost};
 import Cli.ForeignTools.{foreignMachine};
 import Cli.Install.{plural};
 import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
+import CompileDriver.{projectSettingsOf};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, SourceModule, ResolvedModuleImport};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.FixTable.{splitOn};
+import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Host.FileSystem.{fileExists, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -32,6 +39,11 @@ export class ForeignPage {
 /// `all`: with the comments, however long.
 export fun foreignPage(query: String, all: Bool): ForeignPage? {
     List<String> words = splitOn(query.trim(), " ");
+    Int colon = words[0].indexOf(":");
+    ForeignLanguage? named = if (colon > 0) foreignLanguageNamed(words[0].substring(0, colon)) else null;
+    if (named != null && named.name != foreignC) {
+        return namedPage(named, words[0].substring(colon + 1), words[1:], all);
+    }
     ForeignLanguage? language = foreignLanguageOf(words[0]);
     if (language == null) {
         return null;
@@ -47,8 +59,57 @@ export fun foreignPage(query: String, all: Bool): ForeignPage? {
     if (unit == null) {
         return ForeignPage("${getFileName(path)} is a ${language.shown} file, which this frog does not call yet.", 1);
     }
-    List<String> wanted = words[1:];
-    return ForeignPage(pageOf(unit, language, module, path == getFullPath(words[0]), wanted, all), 0);
+    String file = getFileName(unit.module.path);
+    PageTitle title = PageTitle("${file}, a ${language.shown} file", if (path == getFullPath(words[0])) "In a program beside it: import ${module}.{%}" else "In a program: import ${language.name} \"${file}\" as ${module};", file);
+    return ForeignPage(pageOf(unit, title, words[1:], all), 0);
+}
+
+/// What a page says of the module before its names.
+class PageTitle {
+    var shown: String;
+    /// How a program imports it; `%`: two of its names.
+    var importing: String;
+    /// What `frog doc` is given for it.
+    var query: String;
+
+    init(shown: String, importing: String, query: String) {
+        this.shown = shown;
+        this.importing = importing;
+        this.query = query;
+    }
+}
+
+/// The page of what `language` finds by `name`, read as a program of the folder you are in would import it.
+fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all: Bool): ForeignPage {
+    for (sign in ["\"", "\\", "\$", " ", "\n"]) {
+        if (name == "" || name.contains(sign)) {
+            return ForeignPage("usage: frog doc ${language.name}:<name> [word]   (what `import ${language.name} \"<name>\" as x` offers)", 2);
+        }
+    }
+    SourceText source = SourceText.from("import ${language.name} \"${name}\" as it;\n", combine(currentDirectory(), "frog-doc.flet"));
+    DiagnosticBag problems = DiagnosticBag();
+    FletProjectSettings? settings = projectSettingsOf(source, problems);
+    List<Diagnostic> found = problems.toArray();
+    if (settings != null && found.length == 0) {
+        SourceModuleGraphResult built = SourceModuleGraphBuilder.build(SyntaxTree.parse(source), defaultHost(), settings);
+        SourceModuleGraph? graph = built.graph;
+        found = built.diagnostics;
+        List<ResolvedModuleImport> none = [];
+        for (bound in if (graph == null) none else graph.entry.imports) {
+            ForeignUnit? unit = bound.sourceModule?.foreign;
+            if (unit != null) {
+                String kind = if (language.name == foreignRust) "crate" else if (language.name == foreignPython) "module" else "type";
+                String alias = symbolText(name.substring(lastIndexOf(name, if (language.name == foreignRust) ":" else ".") + 1));
+                String importing = if (unit.module.single != "") "In a program: import ${language.name} \"${name}\";" else "In a program: import ${language.name} \"${name}\" as ${alias};";
+                return ForeignPage(pageOf(unit, PageTitle("${name}, a ${language.shown} ${kind}", importing, "${language.name}:${name}"), wanted, all), 0);
+            }
+        }
+    }
+    List<String> lines = [];
+    for (problem in found) {
+        lines.add("${problem.code}: ${problem.message}");
+    }
+    return ForeignPage(if (lines.length == 0) "'${name}' offers nothing to Froglet." else lines.join("\n"), 1);
 }
 
 fun isWanted(name: String, wanted: List<String>): Bool {
@@ -60,9 +121,8 @@ fun isWanted(name: String, wanted: List<String>): Bool {
     return wanted.length == 0;
 }
 
-fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBeside: Bool, wanted: List<String>, all: Bool): String {
-    String file = getFileName(unit.module.path);
-    SourceText source = SourceText.from(unit.text.text, "<${file}>");
+fun pageOf(unit: ForeignUnit, title: PageTitle, wanted: List<String>, all: Bool): String {
+    SourceText source = SourceText.from(unit.text.text, "<${title.query}>");
     List<Declaration> offered = [];
     // Two names and a word, for the examples the page gives.
     List<String> some = [];
@@ -83,9 +143,9 @@ fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBesid
         }
     }
     Bool withComments = all || wanted.length > 0 || count <= shortPage;
-    List<String> lines = ["// ${file}, a ${language.shown} file: ${plural(count, "name", "names")} for Froglet."];
+    List<String> lines = ["// ${title.shown}: ${plural(count, "name", "names")} for Froglet."];
     if (count > 0) {
-        lines.add(if (isBeside) "// In a program beside it: import ${module}.{${some.join(", ")}}" else "// In a program: import ${language.name} \"${file}\" as ${module};");
+        lines.add("// ${title.importing.replace("%", some.join(", "))}");
     }
     if (withComments && unit.module.doc != "") {
         lines.add("//");
@@ -120,7 +180,7 @@ fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBesid
     }
     if (!withComments) {
         lines.add("");
-        lines.add("// With their comments: frog doc ${file} --all, or those that hold a word: frog doc ${file} ${if (word == "") "open" else word}");
+        lines.add("// With their comments: frog doc ${title.query} --all, or those that hold a word: frog doc ${title.query} ${if (word == "") "open" else word}");
     }
     return lines.join("\n");
 }

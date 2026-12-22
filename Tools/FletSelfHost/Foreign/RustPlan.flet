@@ -198,6 +198,7 @@ class RustPlanner {
         ForeignRecord made = ForeignRecord(name, struct_.name, struct_.place);
         made.doc = struct_.doc;
         List<String> gives = [];
+        List<RustFunction> others = [];
         this.building.add(struct_.name);
         for (field in struct_.fields) {
             ForeignType? type = if (field.isPublic && !struct_.isTuple) this.typeOf(field.type) else null;
@@ -209,12 +210,17 @@ class RustPlanner {
             }
         }
         for (function in struct_.functions) {
-            var isTaken = function.parameters.length > 0 || function.receiver != "&" || function.isGeneric || function.isAsync || function.isUnsafe;
+            var isField = false;
             for (field in made.fields) {
-                isTaken = isTaken || field.name == frogletName(function.name);
+                isField = isField || field.name == frogletName(function.name);
             }
-            ForeignType? type = if (isTaken) null else this.resultOf(function.result);
+            if (isField) {
+                continue;
+            }
+            Bool isRead = function.parameters.length == 0 && function.receiver == "&" && !function.isGeneric && !function.isAsync && !function.isUnsafe;
+            ForeignType? type = if (isRead) this.resultOf(function.result) else null;
             if (type == null || type.kind == ForeignKind.Void) {
+                others.add(function);
                 continue;
             }
             ForeignField kept = ForeignField(frogletName(function.name), type, function.place);
@@ -228,6 +234,9 @@ class RustPlanner {
         }
         this.views[struct_.name] = made;
         this.module.records.add(made);
+        for (function in others) {
+            this.leaveOut("${name}.${frogletName(function.name)}", "a ${struct_.name} borrows from the call that gives it, so it is read at once, into a record: ${this.writing("a function that calls `${function.name}`")}", function.place);
+        }
         List<String> lifetimes = [];
         for (k in 0..struct_.lifetimes) {
             lifetimes.add("'a${k}");
