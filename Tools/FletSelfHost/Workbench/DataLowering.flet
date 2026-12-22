@@ -1,0 +1,7 @@
+import Workbench.LoweredDocument.{LoweredDocument};
+export fun outputCapFor(sourceLength: Int): Int {
+    Int wanted = sourceLength * 16;
+    return if (wanted > 1048576) wanted else 1048576;
+}
+export fun lowerData(document: LoweredDocument, format: String) {
+}

@@ -2,6 +2,7 @@
 // Froglet has no partial classes and no import cycles (GAPS.md §13). Each C# file is a section marked
 // `// ==== Froglet/<path> ====`; the types C# nests in BytecodeCompiler follow the class.
 // Written one part per C# file and assembled once; this file is now the one to edit (COMPARISON.md, Porting rule).
+import Compilation.FletReflectionSynthesis.{typeInfoEntry};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
@@ -16882,6 +16883,9 @@ export class BytecodeCompiler {
             this.compileFletFunctionCall(call, foundFunction, type.baseName(), BytecodeCompiler.createExplicitTypeArguments(parameters, type.typeArguments));
             return true;
         }
+        if (type.baseName() == "typeOf") {
+            return this.compileTypeDescriptor(construction, call);
+        }
         if (this.tryCompileJsonDecode(construction)) {
             return true;
         }
@@ -16889,6 +16893,36 @@ export class BytecodeCompiler {
             return true;
         }
         return this.tryCompileReifiedNativeConstruction(construction);
+    }
+
+    /// `typeOf<T>()`: a call of the descriptor the compiler wrote for T (Compilation/FletReflectionSynthesis.flet).
+    fun compileTypeDescriptor(construction: GenericConstructionExpressionSyntax, call: CallExpressionSyntax): Bool {
+        TypeReferenceSyntax type = construction.type;
+        if (type.typeArguments.length != 1 || construction.arguments.length != 0) {
+            this.report("FLET3310", "Use typeOf<T>() for a descriptor or typeOf(value) for a runtime name.", construction.span());
+        } else {
+            TypeReferenceSyntax target = type.typeArguments[0];
+            this.validateTypeReference(target);
+            var erased = false;
+            for (node in target.descendantsAndSelf()) {
+                if (node is TypeReferenceSyntax part) {
+                    if (this.isTypeParameterInScope(part.baseName())) { erased = true; }
+                }
+            }
+            String entry = typeInfoEntry(target.name());
+            FunctionBuilder? factory = if (erased) null else this.tryResolveFunction(entry);
+            if (erased) {
+                this.report("FLET3310", "An erased type parameter has no runtime descriptor. Pass typeOf<Concrete>() from the caller.", target.span());
+            } else if (factory != null) {
+                Map<String, String> noTypes = {};
+                this.compileFletFunctionCall(call, factory as FunctionBuilder, entry, noTypes);
+                return true;
+            } else {
+                this.report("FLET3310", "Cannot generate the descriptor for '${target.name()}'.", target.span());
+            }
+        }
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
+        return true;
     }
 
     fun validateExplicitFunctionTypeArguments(type: TypeReferenceSyntax, parameters: List<String>) {
@@ -16919,6 +16953,9 @@ export class BytecodeCompiler {
                 return FletTypeFacts.any;
             }
             return GenericTypeNames.substitute(this.resolveVisibleTypeName(foundFunction.module, (returnType as TypeReferenceSyntax).name()), BytecodeCompiler.createExplicitTypeArguments(this.functionTypeParameters[foundFunction.id] as List<String>, type.typeArguments));
+        }
+        if (type.baseName() == "typeOf") {
+            return "TypeInfo";
         }
         return this.tryInferReifiedNativeConstructionType(construction);
     }

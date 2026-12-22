@@ -8,17 +8,26 @@
 // - The C# builds a new tree where something changed; this one writes the new children into the nodes it is given.
 // - A handler is one of the two the C# frog registers (`froglet.lowering.lazyInstance`, `froglet.lowering.generateEquality`):
 //   no plugin registers another here.
+// - A `grammar` lowering is a .fgram file of the package, run by Workbench/Engine.flet.
 // - A `froglet` lowering (a package's own code, run while compiling) needs a machine this compiler does not hold: it is
-//   FLET1747, as in a C# host that runs none.
+//   FLET1750, as in a C# host that runs none.
 // - The metadata records, which only a .NET host reads, are not kept.
 import Compilation.AsyncLowerer.{AsyncLowerer};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveAnnotation};
 import Extensions.FletPackageLimits.{FletPackageLimits, FletPackageCodes};
-import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTemplate, FletSyntaxContexts, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletDeclarationTemplate, FletFieldTemplate, FletAnnotationTargets, FletAnnotationExtension, FletAnnotationParameter};
+import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTemplate, FletSyntaxContexts, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletDeclarationTemplate, FletFieldTemplate, FletAnnotationTargets, FletAnnotationExtension, FletAnnotationParameter, FletPatternElementKind};
+import Extensions.FletFreshNames.{FletFreshNames};
+import Host.FileSystem.{combine};
+import Parsing.AnchoredParser.{parseAnchored};
+import Workbench.Catalog.{GrammarFile, localGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, EventDeclarationSyntax, VariableDeclarationSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, DeferStatementSyntax, ThrowStatementSyntax, ReturnStatementSyntax, EmitStatementSyntax, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MapEntrySyntax, CatchClauseSyntax, FinallyClauseSyntax, ExpressionStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, ExtensionClassBodyCapture, FletSyntaxCapture, EnumDeclarationSyntax, EnumVariantSyntax, TypeReferenceSyntax, ParameterSyntax, LiteralExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, BinaryExpressionSyntax, MemberAccessExpressionSyntax, IsExpressionSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, ResultPropagationExpressionSyntax, AwaitExpressionSyntax, UnaryExpressionSyntax, IfExpressionSyntax, ParenthesizedExpressionSyntax, RecordWithExpressionSyntax, IndexExpressionSyntax, ChildBlockSyntax, NamedArgumentSyntax, GenericConstructionExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, ThrowExpressionSyntax, CastExpressionSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, EventDeclarationSyntax, VariableDeclarationSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, DeferStatementSyntax, ThrowStatementSyntax, ReturnStatementSyntax, EmitStatementSyntax, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MapEntrySyntax, CatchClauseSyntax, FinallyClauseSyntax, ExpressionStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, ExtensionClassBodyCapture, FletSyntaxCapture, IncludeDeclarationSyntax, EnumDeclarationSyntax, EnumVariantSyntax, TypeReferenceSyntax, ParameterSyntax, LiteralExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, BinaryExpressionSyntax, MemberAccessExpressionSyntax, IsExpressionSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, ResultPropagationExpressionSyntax, AwaitExpressionSyntax, UnaryExpressionSyntax, IfExpressionSyntax, ParenthesizedExpressionSyntax, RecordWithExpressionSyntax, IndexExpressionSyntax, ChildBlockSyntax, NamedArgumentSyntax, GenericConstructionExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, ThrowExpressionSyntax, CastExpressionSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -105,19 +114,24 @@ export class FletExtensionLowerer {
     var budget: Int = 0;
     var spent: Int = 0;
     var budgetReported: Bool = false;
-    var freshCount: Int = 0;
-    /// The construct whose template asked for a local name last, and the names it was given.
-    var freshScope: Int = 0;
-    var freshNames: Map<String, String> = {};
+    var fresh: FletFreshNames;
+    /// The folder of each feature's package, against which its grammars are named, and those read, by path.
+    var folders: Map<String, String>;
+    var grammars: Map<String, GrammarFile> = {};
+    /// The includes a grammar's text has, moved to module scope once each.
+    var hoisted: List<StatementSyntax> = [];
+    var hoistedTexts: Set<String>;
 
-    init(source: SourceText, activeSet: FletActiveSyntaxSet, granted: Map<String, Int>, diagnostics: DiagnosticBag) {
+    init(source: SourceText, activeSet: FletActiveSyntaxSet, granted: Map<String, Int>, folders: Map<String, String>, diagnostics: DiagnosticBag) {
         this.source = source;
         this.activeSet = activeSet;
         this.granted = granted;
         this.diagnostics = diagnostics;
         this.declaredNames = Set<String>();
         this.budget = FletPackageLimits.expansionBudgetFor(source.length());
-        this.freshScope = -1;
+        this.folders = folders;
+        this.fresh = FletFreshNames(source);
+        this.hoistedTexts = Set<String>();
     }
 
     /// Lowers the whole module: its statements hold no extension node afterwards.
@@ -134,7 +148,11 @@ export class FletExtensionLowerer {
                 this.declaredNames.add(variable.identifier.text);
             }
         }
-        replaceAll(unit.statements, this.lowerStatements(unit.statements, FletSyntaxContexts.TopLevel, 0));
+        List<StatementSyntax> lowered = this.lowerStatements(unit.statements, FletSyntaxContexts.TopLevel, 0);
+        List<StatementSyntax> all = [];
+        for (include_ in this.hoisted) { all.add(include_); }
+        for (statement in lowered) { all.add(statement); }
+        replaceAll(unit.statements, all);
     }
 
     fun report(code: String, message: String, span: TextSpan) {
@@ -239,20 +257,78 @@ export class FletExtensionLowerer {
 
     /// A lowering that is code of the package.
     fun expandByPackage(node: ExtensionDeclarationSyntax, template: FletDeclarationTemplate, context: Int, depth: Int): List<StatementSyntax> {
-        this.refusePackageCode(node.definition.id, node.featureName, node.keywordToken.span());
         List<StatementSyntax> none = [];
-        return none;
+        if (template.kind != "grammar") {
+            this.refusePackageCode(node.definition.id, node.featureName, node.keywordToken.span());
+            return none;
+        }
+        List<StatementSyntax>? written = this.runGrammar(node, template);
+        return if (written == null) none else this.lowerStatements(written as List<StatementSyntax>, context, depth + 1);
+    }
+
+    /// RunGrammar: the construct's text, or that of its `passthroughCapture` between braces, read by a grammar of the
+    /// package and lowered to statements of this module.
+    fun runGrammar(node: ExtensionDeclarationSyntax, template: FletDeclarationTemplate): List<StatementSyntax>? {
+        String origin = "The Froglet that syntax '${node.definition.id}' of feature '${node.featureName}' lowers to";
+        TextSpan keyword = node.keywordToken.span();
+        String path = combine(this.folders.get(node.featureName) ?? "", template.module ?? "");
+        if (!this.grammars.containsKey(path)) {
+            this.grammars[path] = localGrammar(this.folders.get(node.featureName) ?? "", template.module ?? "", [".embedded"]);
+        }
+        GrammarFile file = this.grammars[path];
+        LanguageDeclaration? found = file.language;
+        if (found == null) {
+            this.report(WorkbenchCodes.declaration, "${origin}: ${file.problem}", keyword);
+            return null;
+        }
+        LanguageDeclaration grammar = found as LanguageDeclaration;
+        if (!grammar.embedded) {
+            this.report(WorkbenchCodes.declaration, "${origin}: Declare forms = embedded to use this grammar inline.", keyword);
+            return null;
+        }
+        var span = node.span();
+        String? key = template.passthroughCapture;
+        if (key != null) {
+            FletSyntaxCapture? capture = node.findCapture(key as String);
+            if (capture == null || (capture as FletSyntaxCapture).kind != FletPatternElementKind.Tokens || (capture as FletSyntaxCapture).span.length < 2) {
+                this.report(WorkbenchCodes.declaration, "${origin}: Expected a tokens capture '${key as String}'.", keyword);
+                return null;
+            }
+            TextSpan body = (capture as FletSyntaxCapture).span;
+            span = TextSpan.fromBounds(body.start + 1, body.end() - 1);
+        }
+        LoweredDocument result = lowerDocument(grammar, SourceText.from(this.source.getText(span), this.source.filePath), this.fresh);
+        for (problem in result.diagnostics) { this.report(problem.code, problem.message, TextSpan(span.start + problem.span.start, problem.span.length)); }
+        if (!result.isClean()) { return null; }
+        String text = result.froglet ?? "";
+        if (!this.spend(1 + text.length / 64, span)) { return null; }
+        List<StatementSyntax>? parsed = parseAnchored(this.source, text, span.start, this.diagnostics, origin, null, this.activeSet, span.length, result.map);
+        if (parsed == null) { return null; }
+        List<StatementSyntax> kept = [];
+        for (statement in parsed as List<StatementSyntax>) {
+            if (statement is IncludeDeclarationSyntax include_) {
+                SyntaxToken? alias = include_.alias;
+                String shown = "${include_.moduleQualifiedName()} as ${if (alias == null) "" else (alias as SyntaxToken).text} ${include_.filePath() ?? ""} ${include_.readerName() ?? ""}";
+                if (!this.hoistedTexts.contains(shown)) {
+                    this.hoistedTexts.add(shown);
+                    this.hoisted.add(include_);
+                }
+                continue;
+            }
+            kept.add(statement);
+        }
+        return kept;
     }
 
     fun refusePackageCode(id: String, featureName: String, keyword: TextSpan) {
         Int permissions = this.granted.get(featureName) ?? 0;
         if ((permissions / 16) % 2 == 0) {
-            this.report("FLET1747", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet " +
+            this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet " +
                 "(froglet), which runs only where the project allows it: write " +
                 "'features { ${featureName} = [lowering-code] }' in its manifest, or generate the code instead.", keyword);
             return;
         }
-        this.report("FLET1747", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet (froglet), which this host does not run.", keyword);
+        this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet (froglet), which this host does not run.", keyword);
     }
 
     fun expandDeclaration(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, depth: Int, after: List<StatementSyntax>): StatementSyntax? {
@@ -591,22 +667,7 @@ export class FletExtensionLowerer {
 
     /// FletFreshNames.Template: a template's `__local_x` is a name of this expansion alone.
     fun localName(node: ExtensionDeclarationSyntax, name: String): String {
-        if (!name.startsWith("__local_")) { return name; }
-        if (this.freshScope != node.span().start) {
-            this.freshScope = node.span().start;
-            Map<String, String> none = {};
-            this.freshNames = none;
-        }
-        String? known = this.freshNames.get(name);
-        if (known != null) { return known as String; }
-        var made = "__fl${this.freshCount}";
-        while (this.source.toString().contains(made)) {
-            this.freshCount += 1;
-            made = "__fl${this.freshCount}";
-        }
-        this.freshCount += 1;
-        this.freshNames[name] = made;
-        return made;
+        return this.fresh.templateName(node.keywordToken, name);
     }
 
     fun resolveName(value: FletTemplateValue?, node: ExtensionDeclarationSyntax, factory: SyntaxFactory): SyntaxToken? {
@@ -883,12 +944,32 @@ export class FletExtensionLowerer {
         return expression;
     }
 
+    /// A grammar in an expression's place answers one expression statement, whose expression replaces the construct.
+    fun expandGrammarExpression(extension: ExtensionExpressionSyntax, template: FletDeclarationTemplate, depth: Int): ExpressionSyntax {
+        TextSpan keyword = extension.keywordToken.span();
+        ExpressionSyntax nothing = nullLiteral(extension.span().start);
+        if (!this.spend(1, keyword)) { return nothing; }
+        ExtensionDeclarationSyntax adapter = ExtensionDeclarationSyntax(extension.definition, extension.featureName, extension.keywordToken,
+            extension.captures, extension.span());
+        List<StatementSyntax>? written = this.runGrammar(adapter, template);
+        if (written == null) { return nothing; }
+        List<StatementSyntax> statements = written as List<StatementSyntax>;
+        if (statements.length == 1) {
+            StatementSyntax only = statements[0];
+            if (only is ExpressionStatementSyntax plain) { return this.rewriteExpression(plain.expression, depth + 1); }
+        }
+        this.report("FLET1751", "Syntax '${extension.definition.id}' of feature '${extension.featureName}' is an expression: its Froglet " +
+            "lowering must answer one expression.", keyword);
+        return nothing;
+    }
+
     fun expandExpression(extension: ExtensionExpressionSyntax, depth: Int): ExpressionSyntax {
         for (candidate in extension.definition.lowering.declarations) {
-            if (candidate.kind == "froglet" || candidate.kind == "grammar") {
+            if (candidate.kind == "froglet") {
                 this.refusePackageCode(extension.definition.id, extension.featureName, extension.keywordToken.span());
                 return nullLiteral(extension.span().start);
             }
+            if (candidate.kind == "grammar") { return this.expandGrammarExpression(extension, candidate, depth); }
         }
         FletExpressionTemplate? template = null;
         for (candidate in extension.definition.lowering.declarations) {

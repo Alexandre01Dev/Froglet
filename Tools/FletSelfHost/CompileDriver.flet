@@ -5,17 +5,23 @@ import Extensions.FletBundledLowering.{FletBundledLowering};
 import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletValidationPolicy.{FletValidationPolicy};
+import Extensions.FletModulePolicy.{FletModulePolicy};
+import Extensions.FletEffects.{refusedEffects};
+import Compilation.PlatformChecks.{PlatformChecks};
+import Hosting.FletPlatforms.{slotSet, slotsIn, slotsOf, slotCount, joinedSlots, commonSlots, platformNames};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
-import Host.Files.{writeAllText};
+import Host.Files.{writeAllText, readAllText, FileText};
+import Host.FileSystem.{fileExists};
 import Text.SourceText.{SourceText};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Dump.ModuleDump.{writeModuleDump};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectFeatureAuthorization};
+import Extensions.FletPackageModel.{FletResolvedFeature, FletPackageFeature};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
@@ -146,8 +152,21 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     if (manifestDiagnostics.count() > 0) {
         return CompiledSource(null, withWarnings(manifestDiagnostics.toArray(), manifestWarnings));
     }
-    CompiledSource compiled = compileUnderPolicy(entrySource, host, policy, validation);
-    compiled.diagnostics = withWarnings(compiled.diagnostics, manifestWarnings);
+    // The spellings, providers and restrictions of the project's own files (Extensions/FletModulePolicy.flet): each is
+    // compiled as plain Froglet, and what is said of it is moved back to what its author wrote.
+    FletModulePolicy modules = FletModulePolicy(policy);
+    DiagnosticBag preparation = DiagnosticBag();
+    SourceText prepared = modules.prepare(entrySource, preparation);
+    if (preparation.count() > 0) {
+        return CompiledSource(null, withWarnings(preparation.toArray(), manifestWarnings));
+    }
+    CompiledSource compiled = compilePlatforms(prepared, host, policy, validation, modules);
+    BytecodeModule? bytecode = compiled.module;
+    if (bytecode != null) {
+        List<Diagnostic> refused = refusedEffects(modules, bytecode as BytecodeModule);
+        if (refused.length > 0) { compiled = CompiledSource(null, refused); }
+    }
+    compiled.diagnostics = withWarnings(modules.remap(compiled.diagnostics), manifestWarnings);
     return compiled;
 }
 
@@ -216,7 +235,76 @@ fun checkTargeted(manifest: FletProjectManifest?, platform: String, diagnostics:
         "or build for a listed platform.", manifest.source ?? SourceText.from("", manifest.filePath), manifest.platformsWord);
 }
 
-fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {
+/// CompilePlatforms (FROGLET_SPEC.md §15.4.3): the program of each platform the project targets is checked, the
+/// compilation platform's first, and code is made for that one only. A diagnostic found in several programs is said
+/// once; one found in some of them says on which (Compilation/PlatformChecks.flet).
+fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy, modules: FletModulePolicy): CompiledSource {
+    String platform = host.platform;
+    Int own = slotSet(platform);
+    FletProjectManifest? manifest = null;
+    if (own != 0 && entry.filePath.length > 0 && !entry.filePath.startsWith("<")) {
+        FletProjectManifestResult found = FletProjectManifestLoader.discover(entry.filePath);
+        if (found.diagnostics.length == 0) { manifest = found.manifest; }
+    }
+    List<String>? listed = if (manifest == null) null else (manifest as FletProjectManifest).platformsTargeted;
+    var targeted = own;
+    if (listed != null) {
+        targeted = 0;
+        for (name in listed as List<String>) { targeted = joinedSlots(targeted, slotSet(name)); }
+    }
+    if (own == 0 || commonSlots(targeted, own) == 0) {
+        // FLET4103, said by compileUnderPolicy, or a host without a platform.
+        return compileUnderPolicy(entry, host, policy, validation, modules, null);
+    }
+    PlatformChecks checks = PlatformChecks(targeted, listed != null);
+    CompiledSource primary = compileUnderPolicy(entry, host, policy, validation, modules, checks);
+    checks.addPass(platform, primary.diagnostics, fun(path: String): SourceText? => sourceNamed(path, entry));
+    BodyCache? bodies = frontendBodyCache;
+    // The other programs are checked, never kept: the records of the module bodies are those of the one being built.
+    frontendBodyCache = null;
+    for (other in slotsIn(targeted)) {
+        if (other == platform) { continue; }
+        host.platform = other;
+        CompiledSource pass = compileUnderPolicy(entryFor(entry, other), host, policy, validation, modules, checks);
+        checks.addPass(other, pass.diagnostics, fun(path: String): SourceText? => sourceNamed(path, entry));
+    }
+    host.platform = platform;
+    frontendBodyCache = bodies;
+    checks.checkCapabilities(manifest, host);
+    List<Diagnostic> diagnostics = checks.merged();
+    for (diagnostic in diagnostics) {
+        if (diagnostic.severity == FletDiagnosticSeverity.Error) { return CompiledSource(null, diagnostics); }
+    }
+    return CompiledSource(primary.module, diagnostics);
+}
+
+/// The text of a file a diagnostic points into, for reading the name it names.
+fun sourceNamed(path: String, entry: SourceText): SourceText? {
+    if (path == entry.filePath) { return entry; }
+    FileText? file = readAllText(path);
+    return if (file == null) null else SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path);
+}
+
+/// ResolveEntryFile: the entry's own file for the platform (`main.linux.flet`), else the entry.
+fun entryFor(entry: SourceText, platform: String): SourceText {
+    if (!entry.filePath.endsWith(".flet")) { return entry; }
+    var stem = entry.filePath.substring(0, entry.filePath.length - 5);
+    for (name in platformNames()) {
+        if (stem.endsWith("." + name)) {
+            stem = stem.substring(0, stem.length - name.length - 1);
+            break;
+        }
+    }
+    var best = "";
+    for (name in platformNames()) {
+        Int set = slotsOf(name, false);
+        if (commonSlots(set, slotSet(platform)) != 0 && fileExists("${stem}.${name}.flet") && (best.length == 0 || slotCount(set) < slotCount(slotsOf(best, false)))) { best = name; }
+    }
+    String path = if (best.length > 0) "${stem}.${best}.flet" else "${stem}.flet";
+    return if (path == entry.filePath || !fileExists(path)) entry else sourceNamed(path, entry) ?? entry;
+}
+
+fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy, modules: FletModulePolicy, checks: PlatformChecks?): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
@@ -240,9 +328,19 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     FletProjectSettings settings = project;
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
+        // The `features` lines, read with the syntax lists: a `use` in a module is held to them. A feature no descriptor
+        // declares is said already (FletValidationPolicy.load).
+        List<FletProjectFeatureAuthorization> authorized = [];
+        for (authorization in policy.settings.authorizedFeatures) {
+            for (installed in policy.syntaxFeatures) {
+                if (installed.feature.name == authorization.name) { authorized.add(authorization); }
+            }
+        }
+        settings.authorizedFeatures = authorized;
     }
     EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
     pipeline.syntaxPolicy = policy;
+    pipeline.modules = modules;
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
     SyntaxTree parsed = pipeline.parseWithSyntaxes(source);
     if (parsed.diagnostics.length > 0) {
@@ -255,6 +353,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     }
 
     DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
+    selection.checks = checks;
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
     SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
@@ -294,6 +393,12 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
         return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
     }
+    if (checks != null) {
+        for (included in (graph.graph as SourceModuleGraph).modules) {
+            // A module the compiler wrote is no text of the program's.
+            if (!included.syntaxTree.text.filePath.startsWith("<")) { (checks as PlatformChecks).recordPermissions(included.syntaxTree); }
+        }
+    }
     FletProjectManifest? manifest = settings.manifest;
     FletEdition edition = if (manifest == null) FletEdition.Gradual else manifest.edition;
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, edition);
@@ -304,12 +409,23 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;
     }
+    if (checks != null && (checks as PlatformChecks).probes.length > 0) {
+        // The arms of the value-form `when platform`: each program has one, and all must have one type.
+        Set<String> probes = Set<String>();
+        for (key in (checks as PlatformChecks).probes) { probes.add(key); }
+        compiler.typeProbes = probes;
+    }
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null) {
         compiler.bodyCache = bodies;
         compiler.bodySettings = bodySettingsOf(policy, validation, settings, host);
     }
     FletCompilationResult result = compiler.compile();
+    if (checks != null) {
+        for (key in compiler.probedTypes) {
+            if (!(checks as PlatformChecks).armTypes.containsKey(key)) { (checks as PlatformChecks).armTypes[key] = compiler.probedTypes[key]; }
+        }
+    }
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");
     for (step in compiler.phaseTimes) {
         phaseTimes.add("  " + step);

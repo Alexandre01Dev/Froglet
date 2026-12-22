@@ -1,0 +1,136 @@
+// Port of Froglet/Extensions/FletModulePolicy.Profiles.cs: what `profile = shader`, `syntax.deny = [allocation, recursion]`,
+// a `disable allocation;` header or a `with disable(recursion) { }` block refuses, read from the instructions a program
+// compiles to, after all sugar has gone (FLET1765, FLET1766). An indirect call has no target that can be proved here.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletModulePolicy.{FletModulePolicy};
+import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+class EffectsCheck {
+    var policy: FletModulePolicy;
+    var module: BytecodeModule;
+    var diagnostics: DiagnosticBag;
+    /// "<source index> <feature>": each is said once for a file.
+    var reported: Set<String>;
+
+    init(policy: FletModulePolicy, module: BytecodeModule) {
+        this.policy = policy;
+        this.module = module;
+        this.diagnostics = DiagnosticBag();
+        this.reported = Set<String>();
+    }
+
+    fun refuse(instruction: Instruction, feature: String, reason: String) {
+        SourceText source = this.module.sources[instruction.sourceIndex];
+        var denied = this.policy.modularity.shader;
+        for (entry in this.policy.denials(source.filePath)) {
+            if (entry.name == feature) { denied = true; }
+        }
+        if (!denied) {
+            denied = this.policy.disabledAt(source.filePath, this.policy.originalPosition(source, instruction.span.start)).contains(feature);
+        }
+        String key = "${instruction.sourceIndex} ${feature}";
+        if (!denied || this.reported.contains(key)) { return; }
+        this.reported.add(key);
+        this.diagnostics.report(if (feature == "allocation") "FLET1765" else "FLET1766", "The profile forbids ${feature}: ${reason}.", source, instruction.span);
+    }
+
+    fun check() {
+        Map<Int, Int> entries = {};
+        List<List<Instruction>> calls = [];
+        for (id in 0..this.module.functions.length) {
+            entries[this.module.functions[id].entryPoint] = id;
+            List<Instruction> none = [];
+            calls.add(none);
+        }
+        var caller = -1;
+        for (pc in 0..this.module.instructions.length) {
+            Int? starts = entries.get(pc);
+            if (starts != null) { caller = starts as Int; }
+            Instruction instruction = this.module.instructions[pc];
+            OpCode code = instruction.opCode;
+            if (code == OpCode.CallFlet) {
+                if (caller >= 0) { calls[caller].add(instruction); }
+            } else if (isUnproved(code)) {
+                this.refuse(instruction, "allocation", "cannot prove ${str(code)} allocation-free");
+                this.refuse(instruction, "recursion", "cannot prove ${str(code)} non-recursive");
+            } else if (allocates(code)) {
+                this.refuse(instruction, "allocation", "${str(code)} can allocate");
+            } else if (code == OpCode.LoadConstant && this.module.constants[instruction.operand].kind == FletValueKind.String) {
+                this.refuse(instruction, "allocation", "strings are outside the scalar profile");
+            }
+        }
+        this.checkCycles(calls);
+    }
+
+    /// A depth-first walk with a stack of its own: a long chain of calls stays off the compiler's.
+    fun checkCycles(calls: List<List<Instruction>>) {
+        List<Int> colour = [];
+        for (i in 0..calls.length) { colour.add(0); }
+        for (root in 0..calls.length) {
+            if (colour[root] != 0) { continue; }
+            List<Int> path = [root];
+            List<Int> edges = [0];
+            colour[root] = 1;
+            while (path.length > 0) {
+                Int top = path.length - 1;
+                Int id = path[top];
+                if (edges[top] == calls[id].length) {
+                    colour[id] = 2;
+                    path.pop();
+                    edges.pop();
+                    continue;
+                }
+                Int target = calls[id][edges[top]].operand;
+                edges[top] = edges[top] + 1;
+                if (colour[target] == 0) {
+                    colour[target] = 1;
+                    path.add(target);
+                    edges.add(0);
+                } else if (colour[target] == 1) {
+                    var at = top;
+                    while (at >= 0) {
+                        this.refuse(calls[path[at]][edges[at] - 1], "recursion", "call cycle through '${this.module.functions[target].name}'");
+                        if (path[at] == target) { break; }
+                        at -= 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The refused effects of `module`; none when the project and its files ask for no such limit.
+export fun refusedEffects(policy: FletModulePolicy, module: BytecodeModule): List<Diagnostic> {
+    var asked = policy.modularity.shader || policy.blocks.length > 0;
+    for (source in module.sources) {
+        for (entry in policy.denials(source.filePath)) {
+            if (entry.name == "allocation" || entry.name == "recursion") { asked = true; }
+        }
+    }
+    List<Diagnostic> none = [];
+    if (!asked) { return none; }
+    EffectsCheck checker = EffectsCheck(policy, module);
+    checker.check();
+    return checker.diagnostics.toArray();
+}
+
+fun isUnproved(code: OpCode): Bool {
+    return code == OpCode.CallObjectMethod || code == OpCode.CallValue || code == OpCode.CallNative || code == OpCode.CallNativeMethod || code == OpCode.CallExtern;
+}
+
+fun allocates(code: OpCode): Bool {
+    return [OpCode.CreateObject, OpCode.CreateError, OpCode.CreateList, OpCode.CreateMap, OpCode.CreateCollection, OpCode.SliceList,
+        OpCode.MakeClosure, OpCode.MakeRecord, OpCode.MakeEnum, OpCode.CopyRecord, OpCode.CopyValue, OpCode.UpdateRecordField,
+        OpCode.CreateFuture, OpCode.CompletedFuture, OpCode.FutureThen, OpCode.FreshLocalCell, OpCode.FreshGlobalCell,
+        OpCode.CreateLocalReference, OpCode.CreateGlobalReference, OpCode.CreateObjectFieldReference, OpCode.CreateIndexReference,
+        OpCode.CreateUpvalueReference, OpCode.CreateNativePropertyReference].contains(code);
+}

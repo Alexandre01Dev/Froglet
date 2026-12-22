@@ -91,13 +91,15 @@ export class FletProjectStartup {
 export class FletCapabilityRequest {
     var name: String;
     var words: List<String>;
-    /// The 1-based line of the manifest.
+    /// The 1-based line of the manifest, and where the name is in it.
     var line: Int;
+    var nameSpan: TextSpan;
 
-    init(name: String, words: List<String>, line: Int) {
+    init(name: String, words: List<String>, line: Int, nameSpan: TextSpan) {
         this.name = name;
         this.words = words;
         this.line = line;
+        this.nameSpan = nameSpan;
     }
 }
 

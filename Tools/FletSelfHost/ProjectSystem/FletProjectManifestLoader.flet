@@ -328,7 +328,7 @@ export class FletProjectManifestLoader {
                 return;
             }
         }
-        this.requests.add(FletCapabilityRequest(name, rest, entry.line));
+        this.requests.add(FletCapabilityRequest(name, rest, entry.line, words[1].span));
     }
 
     fun readInclude(entry: FletManifestEntry) {

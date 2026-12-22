@@ -1,0 +1,254 @@
+// Port of what loads a grammar in Froglet.Workbench/WorkbenchCatalog.cs, with FletPackageResolver.EnsureNoLinks and
+// DataFormats.IsLanguage.
+//
+// - C# throws a FgramException or an IOException; a GrammarFile holds the exception's text (`problem`), and the
+//   problems of a refused declaration one by one.
+// - The cache is asked with the file's text, not its size and time (Host/Files gives neither).
+// - `findLanguages` is given the folders of a folder: Host/FileSystem lists none (the frog's std.fs does). It is C#'s
+//   Find; FoldersFor, which reads the environment, is the caller's.
+// - Host/FileSystem cannot tell a symbolic link, so EnsureNoLinks only refuses a path outside its folder or missing.
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramReader.{readFgram, FgramReading, FgramProblem, FgramLimits};
+import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
+import Workbench.TextTools.{relativeInclude, splitAt, isNameCode};
+import Host.Chars.{codeUnitsOf, utf8Bytes};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, fileExists};
+
+/// A registry entry with `"analyzer": "workbench"`: where its declaration is and what files it claims.
+export class WorkbenchLanguageEntry {
+    var id: String = "";
+    var folder: String = "";
+    var grammarPath: String = "";
+    var extensions: List<String> = [];
+
+    init(id: String, folder: String, grammarPath: String, extensions: List<String>) {
+        this.id = id;
+        this.folder = folder;
+        this.grammarPath = grammarPath;
+        this.extensions = extensions;
+    }
+}
+
+/// A grammar loaded from its file: the language, or why it is refused.
+export class GrammarFile {
+    var language: LanguageDeclaration? = null;
+    /// The Message of the C# exception when the grammar is refused, "" otherwise.
+    var problem: String = "";
+    /// The problems of a refused declaration, one by one; none when the file could not be reached.
+    var problems: List<FgramProblem> = [];
+
+    init(language: LanguageDeclaration?, problem: String) {
+        this.language = language;
+        this.problem = problem;
+    }
+
+    static fun ofReading(reading: FgramReading): GrammarFile {
+        GrammarFile made = GrammarFile(reading.declaration, if (reading.declaration == null) reading.message() else "");
+        made.problems = reading.problems;
+        return made;
+    }
+}
+
+/// A declaration already read, and the text it was read from.
+class CachedGrammar {
+    var text: String = "";
+    var grammar: GrammarFile;
+
+    init(text: String, grammar: GrammarFile) {
+        this.text = text;
+        this.grammar = grammar;
+    }
+}
+
+// Keyed by the grammar and the extensions the manifest gives it: the declaration holds both.
+Map<String, CachedGrammar> grammarCache = {};
+
+/// DataFormats.Languages: the data languages, which need no grammar.
+export fun dataLanguages(): List<String> {
+    return ["interop.csv", "interop.dataset", "interop.env", "interop.ini", "interop.json", "interop.kdl", "interop.toml", "interop.xml", "interop.yaml"];
+}
+
+/// The grammar `module`, a path written in the manifest of the folder `root`, or a data language (`interop.csv`...).
+export fun localGrammar(root: String, module: String, extensions: List<String>): GrammarFile {
+    String path = if (dataLanguages().contains(module)) combine(root, module) else getFullPath(combine(root, module));
+    if (!dataLanguages().contains(module)) {
+        String? refused = pathProblem(getFullPath(root), path);
+        if (refused != null) {
+            return GrammarFile(null, refused);
+        }
+    }
+    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions));
+}
+
+/// EnsureNoLinks: why `path` may not be read as a file of the folder `root`, null when it may.
+fun pathProblem(root: String, path: String): String? {
+    List<String> segments = splitAt(relativeInclude(root, path), 47);
+    if (segments[0] == "..") {
+        return "Package path escapes the project directory.";
+    }
+    var current = root;
+    for (segment in segments) {
+        current = combine(current, segment);
+        if (!fileExists(current)) {
+            return "Could not find file '" + current + "'.";
+        }
+    }
+    return null;
+}
+
+/// The declaration of an entry, read again only when its file changed.
+export fun loadGrammar(entry: WorkbenchLanguageEntry): GrammarFile {
+    String id = getFileName(entry.grammarPath);
+    if (dataLanguages().contains(id)) {
+        LanguageDeclaration language = LanguageDeclaration(id, entry.folder, entry.extensions);
+        language.dataFormat = id.substring(8, id.length - 8);
+        language.start = "Data";
+        return GrammarFile(language, "");
+    }
+    FileText? file = readAllText(entry.grammarPath);
+    if (file == null) {
+        return GrammarFile.ofReading(FgramReading(entry.grammarPath, null, [FgramProblem(1, 1, "the declaration file does not exist")]));
+    }
+    String key = entry.grammarPath + "|" + entry.extensions.join("|");
+    CachedGrammar? known = grammarCache.get(key);
+    if (known != null && known.text == file.text) {
+        return known.grammar;
+    }
+    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, entry.extensions));
+    grammarCache[key] = CachedGrammar(file.text, grammar);
+    return grammar;
+}
+
+/// The workbench languages in `folders`, a malformed manifest being skipped. `foldersIn` answers the full paths of the
+/// folders in a folder, none for one that does not exist.
+export fun findLanguages(folders: List<String>, foldersIn: fun(String): List<String>): List<WorkbenchLanguageEntry> {
+    List<WorkbenchLanguageEntry> entries = [];
+    Set<String> ids = Set<String>();
+    for (folder in folders) {
+        List<String> languageFolders = foldersIn(folder)[:];
+        languageFolders.sort();
+        for (languageFolder in languageFolders[0:256]) {
+            WorkbenchLanguageEntry? entry = readLanguageEntry(combine(languageFolder, "language.json"));
+            if (entry != null && !ids.contains(entry.id)) {
+                ids.add(entry.id);
+                entries.add(entry);
+            }
+        }
+    }
+    return entries;
+}
+
+/// A manifest is read only up to this size, as the language server's registry reads it.
+export fun maximumManifestBytes(): Int {
+    return 262144;
+}
+
+/// The entry a manifest describes, or null when it is not a workbench language.
+export fun readLanguageEntry(manifestPath: String): WorkbenchLanguageEntry? {
+    FileText? file = readAllText(manifestPath);
+    if (file == null || utf8Bytes(file.text).length > maximumManifestBytes()) {
+        return null;
+    }
+    JsonReader reader = JsonReader(file.text);
+    reader.lenient = true;
+    reader.maximumDepth = 16;
+    JsonItem? document = null;
+    try {
+        document = reader.readDocument();
+    } catch (error) {
+        if (reader.problem == null) {
+            throw error;
+        }
+        return null;
+    }
+    JsonItem root = document as JsonItem;
+    String? analyzer = textProperty(root, "analyzer");
+    JsonItem? workbench = root.propertyOf("workbench");
+    if (analyzer != "workbench" || workbench == null) {
+        return null;
+    }
+    String? grammar = textProperty(workbench, "grammar");
+    String? id = textProperty(root, "id");
+    if (grammar == null || grammar.length > 128 || !isGrammarName(grammar) || id == null || id.length > 64 || !isLanguageId(id)) {
+        return null;
+    }
+    List<String> extensions = [];
+    JsonItem? match = root.propertyOf("match");
+    if (match != null) {
+        // C# throws, and answers null, for a `match` that is no object or a list that holds something else than texts.
+        if (match.kind != JsonKind.Object) {
+            return null;
+        }
+        JsonItem? list = match.propertyOf("extensions");
+        if (list != null) {
+            if (list.kind != JsonKind.Array) {
+                return null;
+            }
+            for (extension in list.items[0:64]) {
+                if (extension.kind == JsonKind.Null) {
+                    continue;
+                }
+                if (extension.kind != JsonKind.String) {
+                    return null;
+                }
+                if (extension.text.length <= 32 && isExtension(extension.text)) {
+                    extensions.add(extension.text);
+                }
+            }
+        }
+    }
+    String folder = getDirectoryName(getFullPath(manifestPath)) ?? "";
+    return WorkbenchLanguageEntry(id, folder, combine(folder, grammar), extensions);
+}
+
+fun textProperty(item: JsonItem, name: String): String? {
+    JsonItem? value = item.propertyOf(name);
+    return if (value == null || value.kind != JsonKind.String) null else value.text;
+}
+
+/// `^[A-Za-z0-9._-]+\.fgram\z`: a plain file name in the language's folder, nothing a path or an alternate data stream
+/// could hide behind ("C:x.fgram", "a.txt:b.fgram").
+fun isGrammarName(name: String): Bool {
+    if (!name.endsWith(".fgram") || name.length < 7) {
+        return false;
+    }
+    for (code in codeUnitsOf(name)) {
+        if (!isNameCode(code) && code != 46 && code != 45) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `^[a-z][a-z0-9]*(-[a-z0-9]+)*\z`.
+fun isLanguageId(id: String): Bool {
+    var first = true;
+    for (part in splitAt(id, 45)) {
+        List<Int> codes = codeUnitsOf(part);
+        if (codes.length == 0 || (first && codes[0] < 97)) {
+            return false;
+        }
+        for (code in codes) {
+            if (!(code >= 97 && code <= 122) && !(code >= 48 && code <= 57)) {
+                return false;
+            }
+        }
+        first = false;
+    }
+    return true;
+}
+
+/// `^\.[A-Za-z0-9][A-Za-z0-9_-]*\z`.
+fun isExtension(extension: String): Bool {
+    List<Int> codes = codeUnitsOf(extension);
+    if (codes.length < 2 || codes[0] != 46 || codes[1] == 95 || codes[1] == 45) {
+        return false;
+    }
+    for (code in codes[1:]) {
+        if (!isNameCode(code) && code != 45) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -24,11 +24,10 @@ import Extensions.FletPackageModel.{FletSlotFeature, FletResolvedFeature};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax};
 import Text.TextPosition.{TextPosition};
-import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletModularity.{FletModularity};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -89,6 +88,19 @@ export class FletSyntaxPolicy {
         return name == FletSyntaxPolicy.contractsName || name == FletSyntaxPolicy.contractsPackage ||
             name == FletSyntaxPolicy.contractsFeature || name == "requires" || name == "ensures" || name == "contract" ||
             name == "invariant";
+    }
+
+    /// Whether `module` is std.contracts or a slot library, whose `without syntax` Extensions/LibrarySlotsPass.flet reads.
+    fun namesContracts(module: String): Bool {
+        if (module == FletSyntaxPolicy.contractsPackage || module.startsWith(FletSyntaxPolicy.contractsPackage + ".")) {
+            return true;
+        }
+        for (feature in this.slotFeatures) {
+            if (module == feature.packageId || module.startsWith(feature.packageId + ".")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static fun matchesShortcuts(name: String): Bool {
@@ -215,16 +227,6 @@ export class FletSyntaxPolicy {
         return message.contains(") is not part of edition ");
     }
 
-    /// The `syntax.deny` entry that turns the core keyword `word` off (`async` turns `await` off too), or null.
-    fun deniedKeyword(word: String): FletSyntaxSetting? {
-        for (entry in this.settings.entries) {
-            if (entry.deny && (entry.name == word || (word == "await" && entry.name == "async"))) {
-                return entry;
-            }
-        }
-        return null;
-    }
-
     /// FLET1759 on `pool` when std.parallel's syntax is denied.
     static fun deniedPoolMessage(deny: FletSyntaxSetting): String {
         return "Syntax 'pool' of '${FletSyntaxPolicy.poolPackage}' is denied by ${deny.origin()}. " +
@@ -269,7 +271,7 @@ export class FletSyntaxPolicy {
                     "feature or keyword name (installed: ${FletSyntaxPolicy.poolPackage}, ${FletSyntaxPolicy.contractsName} " +
                     "(${FletSyntaxPolicy.contractsPackage}), ${FletSyntaxPolicy.shortcutsFamily}${this.installedNames()}).",
                     manifest, entry.span);
-            } else if (entry.deny && !known && !FletCoreKeywords.isKeyword(entry.name) &&
+            } else if (entry.deny && !known && !FletCoreKeywords.isKeyword(entry.name) && !this.settings.modularity.declaresSyntax(entry.name) &&
                 entry.name != "allocation" && entry.name != "recursion") {
                 warnings.add(FletSyntaxPolicy.warning(FletSyntaxPolicy.unknownDenyCode,
                     "'${entry.name}' in ${FletSyntaxSettings.denyKey} names no installed syntax yet; it will refuse one " +
@@ -407,40 +409,6 @@ export class FletSyntaxPolicy {
     /// Whether the word before `syntax` asks for it (`with`), not declines it (`without`).
     static fun asksForSyntax(word: SyntaxToken?): Bool {
         return word == null || (word as SyntaxToken).text != "without";
-    }
-
-    /// FLET1759 on each core keyword of `source` that the project denies, when `source` is one of the project's files
-    /// (FletModulePolicy.Prepare's project-wide check).
-    fun checkKeywords(source: SourceText, diagnostics: DiagnosticBag) {
-        if (this.settings.isEmpty() || !this.settings.ownsFile(source.filePath)) {
-            return;
-        }
-        var anyKeyword = false;
-        for (entry in this.settings.entries) {
-            if (entry.deny && FletCoreKeywords.isKeyword(entry.name)) {
-                anyKeyword = true;
-                break;
-            }
-        }
-        if (!anyKeyword) {
-            return;
-        }
-        List<SyntaxToken> tokens = Lexer(source).lexAll();
-        for (i in 0..tokens.length) {
-            SyntaxToken token = tokens[i];
-            if (token.kind == SyntaxKind.NewLineToken || token.kind == SyntaxKind.StringToken || token.text.length == 0 ||
-                !FletCoreKeywords.isKeyword(token.text)) {
-                continue;
-            }
-            if (i > 0 && tokens[i - 1].kind == SyntaxKind.DotToken) {
-                continue;
-            }
-            FletSyntaxSetting? deny = this.deniedKeyword(token.text);
-            if (deny != null) {
-                diagnostics.report(FletSyntaxPolicy.deniedKeywordCode,
-                    "'${token.text}' is disabled by ${(deny as FletSyntaxSetting).origin()}.", source, token.span());
-            }
-        }
     }
 
     static fun warning(code: String, message: String, source: SourceText, span: TextSpan): Diagnostic {

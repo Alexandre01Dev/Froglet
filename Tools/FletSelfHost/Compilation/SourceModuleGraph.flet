@@ -53,10 +53,11 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetada
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import ProjectSystem.FletModularity.{FletModularity};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
-import Compilation.ModuleGrammar.{ModuleGrammar};
+import Workbench.LoweredDocument.{LoweredDocument};
 import Host.Files.{readAllText, FileText};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
@@ -67,6 +68,10 @@ import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
 import Extensions.FletSyntaxActivation.{activeSyntaxSet};
 import Extensions.FletExtensionLowerer.{FletExtensionLowerer};
+import Extensions.FletModulePolicy.{FletModulePolicy};
+import Extensions.FletValidationPolicy.{FletValidationPackages};
+import Compilation.ModuleContracts.{ModuleSurface, surfaceOf};
+import Compilation.PlatformChecks.{PlatformChecks};
 import Extensions.FletPackageModel.{FletPackageFeature, FletResolvedFeature};
 import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 
@@ -245,6 +250,8 @@ export class EmptyExtensionPipeline {
     private var invalid: DiagnosticBag;
     /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet); nothing denied by default.
     var syntaxPolicy: FletSyntaxPolicy;
+    /// The project's spellings, providers and restrictions (Extensions/FletModulePolicy.flet), when it is a compilation's.
+    var modules: FletModulePolicy? = null;
 
     init() {
         this.invalid = DiagnosticBag();
@@ -282,8 +289,6 @@ export class EmptyExtensionPipeline {
     /// `parsed`: a tree already parsed from `source` (the platform selection's, SourceModuleGraphBuilder.parseModuleTree),
     /// used instead of parsing it again when nothing lowers the text.
     fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag, parsed: SyntaxTree? = null): SyntaxTree {
-        // A core keyword the project denies is FLET1759 in its own files, before anything is lowered.
-        this.syntaxPolicy.checkKeywords(source, loweringDiagnostics);
         SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics, this.syntaxPolicy.deniedPool());
         // The library-syntax slots (std.contracts, ...), gated and lowered (Extensions/LibrarySlotsPass.flet); idempotent on the entry's text.
         lowered = LibrarySlotsPass.apply(lowered, this.syntaxPolicy, loweringDiagnostics);
@@ -292,8 +297,11 @@ export class EmptyExtensionPipeline {
             SyntaxTree extended = SyntaxTree.parse(lowered, active);
             this.syntaxPolicy.checkDirectives(extended, source, loweringDiagnostics);
             this.collectAllows(extended, source);
+            this.checkRestrictedBlocks(extended, loweringDiagnostics);
             if (extended.diagnostics.length == 0) {
-                FletExtensionLowerer(lowered, active, this.grantedPermissions(), loweringDiagnostics).lowerUnit(extended.root);
+                Map<String, String> folders = {};
+                for (installed in this.syntaxPolicy.syntaxFeatures) { folders[installed.feature.name] = installed.folder; }
+                FletExtensionLowerer(lowered, active, this.grantedPermissions(), folders, loweringDiagnostics).lowerUnit(extended.root);
             }
             return extended;
         }
@@ -301,6 +309,7 @@ export class EmptyExtensionPipeline {
         // `with syntax` and `use` asking for a syntax: the only one this pipeline has is std.parallel's (FLET1760 when
         // denied); on any other module FLET1761. A plain import still resolves through the graph.
         this.syntaxPolicy.checkDirectives(tree, source, loweringDiagnostics);
+        this.checkRestrictedBlocks(tree, loweringDiagnostics);
         var lower = false;
         for (statement in tree.root.statements) {
             if (EmptyExtensionPipeline.containsExtensionNodes(statement)) { lower = true; }
@@ -322,6 +331,11 @@ export class EmptyExtensionPipeline {
             }
         }
         return tree;
+    }
+
+    fun checkRestrictedBlocks(tree: SyntaxTree, diagnostics: DiagnosticBag) {
+        FletModulePolicy? policy = this.modules;
+        if (policy != null) { (policy as FletModulePolicy).checkBlocks(tree, diagnostics); }
     }
 
     /// FletAllowAnnotationProcessor.Collect: every @allow of the module checked, before the lowerer takes them out.
@@ -611,6 +625,8 @@ export class DefaultPlatformSelection {
     /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
     var removed: Map<String, Set<String>> = {};
+    /// The checks across the platforms the project targets, which read each file this selection parses.
+    var checks: PlatformChecks? = null;
 
     fun wasRemoved(name: String, path: String): Bool {
         return this.removed.containsKey(path) && this.removed[path].contains(name);
@@ -724,6 +740,8 @@ export class DefaultPlatformSelection {
         if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
         if (tree.diagnostics.length > 0) { return text; }
+        PlatformChecks? across = this.checks;
+        if (across != null) { (across as PlatformChecks).analyze(tree); }
         List<TextSpan> blanks = [];
         for (header in tree.root.selectionHeaders) {
             Int mask = DefaultPlatformSelection.expand(header.names, header.isTarget());
@@ -982,6 +1000,8 @@ export class DefaultPlatformSelection {
     fun resolveModuleFile(basePath: String, parse: fun(SourceText): SyntaxTree, ambiguous: List<String>): String? {
         if (!endsWithIgnoreCase(basePath, ".flet")) { return basePath; }
         String stem = basePath.substring(0, basePath.length - ".flet".length);
+        PlatformChecks? across = this.checks;
+        if (across != null) { (across as PlatformChecks).checkModuleFiles(stem, parse); }
         Bool variants = false;
         List<String> names = [];
         for (name in DefaultPlatformSelection.variantNames()) {
@@ -1125,6 +1145,8 @@ export class LocateModuleResult {
 enum VisitState { Visiting, Visited }
 
 export class SourceModuleGraphBuilder {
+    /// The signatures of the modules compared for a provider, by path (checkSubstitution).
+    var surfaces: Map<String, ModuleSurface> = {};
     var host: FletHost;
     var projectSettings: FletProjectSettings;
     var sourceRoot: String? = null;
@@ -1525,6 +1547,16 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
+        List<String>? requested = null;
+        if (!importValue.isWildcard()) {
+            List<String> names = [];
+            for (name in importValue.importedNames) { names.add(name.text); }
+            if (!importValue.isGrouped()) { names.add(importValue.pathSegments[importValue.pathSegments.length - 1].text); }
+            requested = names;
+        }
+        if (!this.checkSubstitution(module, importValue.pathSegments, importValue.moduleQualifiedName(), importValue.span(), requested)) {
+            return;
+        }
         if (this.tryResolveNativeImport(module, importValue, importedNames)) {
             return;
         }
@@ -1618,6 +1650,73 @@ export class SourceModuleGraphBuilder {
         this.report("FLET1311", "'${symbolName}' of module '${moduleName}' is internal to " + owner + ": only that package's own modules can import it. Use the package's exported API.", module, span);
     }
 
+    fun modulePolicy(): FletModulePolicy? {
+        EmptyExtensionPipeline? extensions = this.extensions;
+        return if (extensions == null) null else (extensions as EmptyExtensionPipeline).modules;
+    }
+
+    /// CheckSubstitution: a module that stands for another has the same public signatures, or FLET1764. `requested`: the
+    /// names an import asks for, null for all of them. The module it stands for is read, never put in the program.
+    fun checkSubstitution(caller: SourceModule, path: List<SyntaxToken>, provider: String, span: TextSpan, requested: List<String>?): Bool {
+        FletModulePolicy? policy = this.modulePolicy();
+        if (policy == null || path.length == 0) { return true; }
+        String? replaced = (policy as FletModulePolicy).contractAt(caller.syntaxTree.text, path[0].position);
+        if (replaced == null) { return true; }
+        String role = replaced as String;
+        String refusal = "'${provider}' cannot replace '${role}': ";
+        LocateModuleResult? wanted = if (this.sourceRoot == null) null else this.tryLocateModule(caller, FletValidationPackages.segments(role, "."), span);
+        LocateModuleResult? given = if (wanted == null) null else this.tryLocateModule(caller, FletValidationPackages.segments(provider, "."), span);
+        if (wanted == null || given == null) {
+            this.report("FLET1764", "${refusal}both sides must resolve to source modules.", caller, span);
+            return false;
+        }
+        ModuleSurface required = this.surfaceAt((wanted as LocateModuleResult).path);
+        ModuleSurface actual = this.surfaceAt((given as LocateModuleResult).path);
+        String? problem = required.problem ?? actual.problem;
+        if (problem != null) {
+            this.report("FLET1764", "${refusal}${problem as String}.", caller, span);
+            return false;
+        }
+        List<String> all = [];
+        for (name in required.signatures) { all.add(name); }
+        for (name in requested ?? all) {
+            List<String>? signatures = required.signatures.get(name);
+            if (signatures == null) {
+                this.report("FLET1764", "${refusal}'${role}' declares no public '${name}'.", caller, span);
+                return false;
+            }
+            if (!actual.offers(name, signatures as List<String>)) {
+                this.report("FLET1764", "${refusal}'${name}' must have the signature ${(signatures as List<String>).join(" or ")}.", caller, span);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun surfaceAt(path: String): ModuleSurface {
+        ModuleSurface? known = this.surfaces.get(path);
+        if (known != null) { return known as ModuleSurface; }
+        ModuleSurface surface = ModuleSurface();
+        FileText? file = readAllText(path);
+        if (file == null) {
+            surface.problem = "Could not find file '${path}'";
+        } else {
+            DiagnosticBag own = DiagnosticBag();
+            // A pass of its own: a signature check installs neither the provider's imports nor its source map.
+            EmptyExtensionPipeline pipeline = this.extensions as EmptyExtensionPipeline;
+            SourceText text = FletModulePolicy(pipeline.syntaxPolicy).prepare(SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path), own);
+            if (own.count() > 0) {
+                this.diagnostics.addRange(own.items);
+                surface.problem = "invalid language module '${path}'";
+            } else {
+                SyntaxTree tree = this.parseForPlatforms(text);
+                if (tree.diagnostics.length > 0) { surface.problem = "cannot read the public contract of '${path}'"; } else { surface = surfaceOf(tree); }
+            }
+        }
+        this.surfaces[path] = surface;
+        return surface;
+    }
+
     fun resolveInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, importedNames: Set<String>) {
         String moduleName = includeValue.moduleQualifiedName();
         String? alias = null;
@@ -1633,6 +1732,9 @@ export class SourceModuleGraphBuilder {
 
         if (includeValue.isPathInclude()) {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
+            return;
+        }
+        if (!this.checkSubstitution(module, includeValue.pathSegments, moduleName, includeValue.span(), null)) {
             return;
         }
         if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
@@ -1830,8 +1932,11 @@ export class SourceModuleGraphBuilder {
         }
         String extension = getExtension(fullPath);
         String? grammar = null;
-        if (owner == null) {
-            grammar = ModuleGrammar.find(fullPath, includingPath);
+        FletModulePolicy? policy = this.modulePolicy();
+        if (owner == null && policy != null) {
+            // The data language the include names (`include "items.csv" using interop.csv as items;`), else the language
+            // the project gives the extension.
+            grammar = includeValue.readerName() ?? (policy as FletModulePolicy).modularity.languageOf(fullPath);
         }
         if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
@@ -3311,7 +3416,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
 
-        SyntaxTree tree = this.parseModuleTree(source, modulePath);
+        SyntaxTree tree = this.parseModuleTree(source, modulePath, package == null);
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
             return null;
@@ -3429,10 +3534,15 @@ export class SourceModuleGraphBuilder {
         return code;
     }
 
-    fun parseModuleTree(source: FileText, modulePath: String): SyntaxTree {
+    /// `own`: whether it is a file of the project itself, which its module policy prepares.
+    fun parseModuleTree(source: FileText, modulePath: String, own: Bool = false): SyntaxTree {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
         SourceText text = SourceText.fromCodes(source.text, source.codes, modulePath);
+        FletModulePolicy? policy = this.modulePolicy();
+        if (own && policy != null) {
+            text = (policy as FletModulePolicy).prepare(text, this.diagnostics);
+        }
         // The tree the platform selection parsed (it parses a file that may hold a selection: most of a compiler's
         // files name a platform or a target somewhere). When the selection keeps the text as it was, the same text is
         // not parsed a second time below: that tree is the one a second parse would give.
@@ -3484,6 +3594,16 @@ export class SourceModuleGraphBuilder {
             }
             return existing;
         }
+        FletModulePolicy? policy = this.modulePolicy();
+        if (grammar != null && policy != null) {
+            String suffix = getExtension(modulePath);
+            for (deny in (policy as FletModulePolicy).denials(includingModule.syntaxTree.text.filePath)) {
+                if (deny.name == (grammar as String) || "." + deny.name == suffix) {
+                    this.report("FLET1759", "Language '${grammar as String}' is disabled for this include.", includingModule, includeValue.span());
+                    return null;
+                }
+            }
+        }
         if (grammar == null && modulePath.toLower().endsWith(dewExtension)) {
             return this.loadDewModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
         }
@@ -3495,14 +3615,17 @@ export class SourceModuleGraphBuilder {
             return null;
         }
 
-        if (grammar != null) {
-            source = ModuleGrammar.lower(grammar, source as FileText);
-            if (source == null) {
-                this.report("FLETSH04", "The mapped module cannot be lowered by the standalone grammar interpreter.", includingModule, includeValue.span());
+        LoweredDocument? lowered = null;
+        if (grammar != null && policy != null) {
+            SourceText written = SourceText.fromCodes((source as FileText).text, (source as FileText).codes, modulePath);
+            lowered = (policy as FletModulePolicy).lowerFile(written, includeValue.readerName(), this.diagnostics);
+            if (lowered == null) {
                 return null;
             }
+            String text = (lowered as LoweredDocument).froglet ?? "";
+            source = FileText(text, codeUnitsOf(text));
         }
-        SyntaxTree tree = this.parseModuleTree(source as FileText, modulePath);
+        SyntaxTree tree = this.parseModuleTree(source as FileText, modulePath, package == null && grammar == null);
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
             return null;
@@ -3510,6 +3633,10 @@ export class SourceModuleGraphBuilder {
 
         SourceModule module = this.createModule(tree, false, package);
         module.validationTree = this.ownValidationTree(package);
+        if (lowered != null) {
+            // The objects of a data file, reached by their names (`items.sword.price`).
+            for (item in (lowered as LoweredDocument).dataObjects) { module.constantExports[item.name] = item; }
+        }
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;

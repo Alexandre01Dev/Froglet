@@ -2,6 +2,7 @@
 // Keep the handle glue last. Its offset is used to report the original handle declaration.
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
+import Compilation.FletReflectionSynthesis.{reflectionSource};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Hosting.FletHost.{FletBuildTarget};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -13,7 +14,10 @@ export class FletSourceSynthesis {
     static fun generate(tree: SyntaxTree, target: FletBuildTarget): String? {
         var tail = FletFutureSynthesis.appendBeforeGlue(tree, FletExternGlueSynthesis.generate(tree));
         var dom = FletSourceSynthesis.domSource(tree);
-        return FletSourceSynthesisDetection.appendBeforeGlue(tree, target, dom, tail);
+        String? rest = FletSourceSynthesisDetection.appendBeforeGlue(tree, target, dom, tail);
+        String? reflection = reflectionSource(tree);
+        if (reflection == null) { return rest; }
+        return if (rest == null) reflection else (reflection as String) + "\n" + (rest as String);
     }
 
     static fun domSource(tree: SyntaxTree): String? {

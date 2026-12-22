@@ -1,0 +1,50 @@
+// Port of WorkbenchEngine (Froglet.Workbench/LoweredDocument.cs): `WorkbenchEngine.Lower` is `lowerDocument`.
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
+import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchBinding};
+import Workbench.WorkbenchLowerer.{WorkbenchLowerer, LoweredText};
+import Workbench.LoweredDocument.{LoweredDocument, withoutBrackets};
+import Workbench.DataLowering.{lowerData, outputCapFor};
+import Workbench.TextTools.{relativeInclude};
+import Extensions.FletFreshNames.{FletFreshNames};
+import Text.SourceText.{SourceText};
+import Text.FletSourceMap.{FletSourceMap};
+import Host.FileSystem.{getFileNameWithoutExtension};
+
+/// Lowers a source file of a declared language: lexing, parsing, binding, lowering. Pure: the same declaration and
+/// text give the same document. `names` is the module's allocator of fresh names, when it has one already.
+export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null): LoweredDocument {
+    LoweredDocument document = LoweredDocument(language, source);
+    String? format = language.dataFormat;
+    if (format != null) {
+        lowerData(document, format);
+        return document;
+    }
+    LexedDocument lexed = WorkbenchLexer.lexDocument(language, source, document.diagnostics);
+    document.tokens = lexed.tokens;
+    document.trivia = lexed.trivia;
+    CstNode? root = WorkbenchParser.parseDocument(language, lexed.tokens, document.diagnostics);
+    if (root == null) {
+        return document;
+    }
+    document.root = root;
+    WorkbenchBinding binding = WorkbenchBinder.bindDocument(language, source, root, lexed.tokens, document.diagnostics);
+    document.definitions = binding.definitions;
+    document.references = binding.references;
+
+    String? runtimePath = language.runtimePath;
+    String? runtimeInclude = null;
+    if (runtimePath != null) {
+        runtimeInclude = "../" + relativeInclude(language.folder, runtimePath);
+    }
+    String fileName = getFileNameWithoutExtension(withoutBrackets(source.filePath));
+    // The cap is spent as the lowering writes, so a runaway template stops early instead of filling memory.
+    WorkbenchLowerer lowerer = WorkbenchLowerer(language, lexed.tokens, document.diagnostics, fileName, runtimeInclude, outputCapFor(source.length()), names ?? FletFreshNames(source));
+    LoweredText? lowered = lowerer.lowerRoot(root);
+    if (lowered != null) {
+        document.froglet = lowered.text;
+        document.map = FletSourceMap(document.generatedPath, source, lowered.segments);
+    }
+    return document;
+}
