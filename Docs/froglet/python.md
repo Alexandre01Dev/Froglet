@@ -50,7 +50,8 @@ print(stats.mean([1, 2, 6]));                                             // 3
 print(pyjson.dumps({"name": "Ada", "list": [1, true]}, sort_keys: true)); // {"list": [1, true], "name": "Ada"}
 ```
 
-frog looks for the module where Python would, and for a Python in this order:
+frog looks for the module where Python would, packages installed from the folder where they are written included (`pip install -e`),
+and for a Python in this order:
 
 1. what `FROG_PYTHON` names: a `python`, a virtual environment's folder or an installation's. When it is set, no other is taken;
 2. the project's virtual environment: `.venv` or `venv`, beside the program, or above it up to the folder of `project.pad`;
@@ -87,8 +88,8 @@ is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 - `*args` is a List and `**kwargs` a Map: `total([1, 2, 3], named: {"a": 4})`.
 - A name in capitals with a plain value (`SIDES = 4`) is a constant. Any other variable of a module is read as it is now: `math.pi`,
   `sys.platform` under the module's alias, or by a call when it is imported by its name: `import tools.{made}`, then `made()`.
-- Overloads that take different things in one place, as `range(stop)` and `range(start, stop)`, show `arg1`, `arg2`... for what is
-  given by its place, then every name.
+- Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
+  is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
 
 ### Classes
@@ -117,8 +118,11 @@ print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
 
 An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
 attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
-constant of the class are called on the class. As everywhere in Froglet, a file imports the classes whose methods it uses:
-`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a `Shape` is asked for.
+constant of the class are called on the class. The fields of a dataclass, or of a pydantic model, are the parameters that make
+one: `User(name: "Ada", age: 36)`. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`,
+`dispose_`. As everywhere in Froglet, a file imports the classes whose methods it uses:
+`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
+`Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
 
@@ -213,7 +217,7 @@ What Python prints and what Froglet prints come out in the order of the calls, o
 - An object of Python is let go when the last use of its Froglet instance is gone, at that moment; `dispose()`, or `using`, does it
   sooner. Using it afterwards is `FLET3107`.
 - Python starts at the first call that needs it. It ends with the program: its `atexit` functions run, its files are closed, its
-  threads are waited for.
+  threads that are not daemons are waited for.
 - Python runs one thread at a time. Any worker of the program may call it; one that waits in Python (`time.sleep`, a read) lets the
   others in, and a program that waits in Froglet does not hold it.
 - Ctrl-C and the other signals are the program's: Python does not take them, and Ctrl-C ends the program at once, without a
@@ -357,5 +361,5 @@ fails keeps the old code (`reload` raises; `watch` writes it to stderr).
 `Tools/FrogPython/scripts/test.sh` builds the native library, both wheels and the sample (the Java sample's library),
 installs them in a fresh virtual environment with `uv` (offline) and compares `sample/main.py`'s output with
 `sample/expected.txt`. The generator's own tests are `Tests/Froglet.Tests/PythonExportTests.cs`.
-`Tools/FrogPython/scripts/test-import.sh` runs `Examples/FrogletPython` on the VM and natively against its
-`expected.txt`; the compiler's side is `Tests/Froglet.Tests/PythonImportTests.cs`.
+The tests of the first part of this page are the folders `python*` of `Tools/FrogCliSelfHost/tests/foreign/`, which
+`Tools/FrogCliSelfHost/tests/Foreign.sh` runs; one of them runs `Examples/FrogletPython` against its `expected.txt`.

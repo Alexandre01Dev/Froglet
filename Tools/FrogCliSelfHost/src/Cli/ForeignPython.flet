@@ -33,7 +33,8 @@ export fun pythonSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         return steps;
     }
     modules.add("NULL");
-    List<String> text = ["/* Written by frog: the Python of a Froglet program. */", "#define FLETLLVM_PYTHON_RUNTIME", "#include \"fletllvm-python.h\"",
+    // glibc declares RTLD_DEFAULT with it only.
+    List<String> text = ["/* Written by frog: the Python of a Froglet program. */", "#define _GNU_SOURCE", "#define FLETLLVM_PYTHON_RUNTIME", "#include \"fletllvm-python.h\"",
         cTexts("flet_python_places", pythonPlaces()), cTexts("flet_python_libraries", pythonLibraries()), declared.join("\n"),
         "static FletPythonModule *const flet_python_modules[] = { ${modules.join(", ")} };",
         "const FletPythonHome flet_python_home = { ${home.join(", ")}, flet_python_places, flet_python_libraries, flet_python_modules };"];
