@@ -670,14 +670,16 @@ export class Kinds {
                 return;
             }
             Int merged = this.join(old, fact);
-            Int now = this.find(cell);
-            if (merged == this.cellFact[now]) {
+            // Joining may have reached this very place (a list put in itself): again, from what it holds now. Written over,
+            // it would hold less than before, and the program would be followed for ever.
+            if (this.find(cell) != at || this.cellFact[at] != old) {
+                continue;
+            }
+            if (merged == old) {
                 return;
             }
-            if (now == at) {
-                this.cellFact[now] = merged;
-                this.changed(now);
-            }
+            this.cellFact[at] = merged;
+            this.changed(at);
         }
     }
 
