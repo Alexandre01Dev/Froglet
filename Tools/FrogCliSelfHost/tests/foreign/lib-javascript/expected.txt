@@ -134,6 +134,13 @@ true FLET2002 Division by zero.
 true FLET2002 Division by zero.
 true FLET2002 Division by zero.
 true FLET2002 Division by zero.
+333833500 [ 1, 2 ]
+PixelsError ODD 1 has no half.
+2 [ [ 1, 0 ], [ 4, 0 ], [ 9, 0 ] ]
+1
+14 30 30
+9000045000050000 the program went on meanwhile: true
+[ 858540, 858540, 858540, 858540 ]
 installed: 1 1
 -rw- package/index.cjs
 -rw- package/index.d.cts
