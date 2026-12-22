@@ -89,8 +89,9 @@ try {
 }
 ```
 
-TypeScript and the editors know its types, its overloads and its comments. It is for Node 18 or later (tried with 22 and 24), and
-Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun should, which was not tried.
+Its types, its overloads and the comments of the Froglet file are there for TypeScript, which was tried with 6.0, and for the
+editors. It is for Node 18 or later (tried with 22 and 24), and Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with
+2.9). Bun loads such packages as well, but this was not tried there.
 
 | Froglet | JavaScript |
 |---|---|
