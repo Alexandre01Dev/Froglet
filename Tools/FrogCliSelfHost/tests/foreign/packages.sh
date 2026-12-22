@@ -4,6 +4,8 @@ machine() { # <name>: another machine: empty caches
     export CARGO_HOME="$dir/$1/cargo" PIP_CACHE_DIR="$dir/$1/pip" NUGET_PACKAGES="$dir/$1/nuget" USERPROFILE="$dir/$1/home" DOTNET_CLI_HOME="$dir/$1/dotnet"
 }
 machine here
+# Else a program would use the Python it names, and not the project's environment.
+unset FROG_PYTHON FROGLET_PYTHON
 export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 PIP_CONFIG_FILE=/dev/null
 
 say() { # <arguments>: frog with them, shown as it is typed, and its exit code when it is not 0
