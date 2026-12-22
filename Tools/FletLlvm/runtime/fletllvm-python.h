@@ -274,6 +274,7 @@ static struct {
     PyObject *long_, *float_, *str, *bytes, *bytearray, *list, *tuple, *dict, *set, *frozenset;
     PyObject *runtime_error, *type_error;
     PyObject *froglet_error, *add_files, *enum_;
+    PyObject *call, *function, *method;
 } py_known;
 
 /* What a thread that calls Python keeps from one call to the next. */
@@ -1564,6 +1565,12 @@ static const char flet_py_prelude[] =
     "        if folder not in sys.path and os.path.isdir(folder):\n"
     "            sys.path.insert(0, folder)\n"
     "\n"
+    "def call(function, /, *args, **named):\n"
+    "    # The caller that a function of a package may look for: pandas' query reads its variables.\n"
+    "    return function(*args, **named)\n"
+    "\n"
+    "Function = type(call)\n"
+    "Method = type(_files.is_package)\n"
     "Enum = enum.Enum\n";
 
 /* ── Which Python ── */
@@ -1975,6 +1982,9 @@ static bool flet_py_run_prelude(FletPyText *problem) {
     py_known.froglet_error = flet_py_need(problem, py.PyObject_GetAttrString(module, "FrogletError"));
     py_known.add_files = flet_py_need(problem, py.PyObject_GetAttrString(module, "add_files"));
     py_known.enum_ = flet_py_need(problem, py.PyObject_GetAttrString(module, "Enum"));
+    py_known.call = flet_py_need(problem, py.PyObject_GetAttrString(module, "call"));
+    py_known.function = flet_py_need(problem, py.PyObject_GetAttrString(module, "Function"));
+    py_known.method = flet_py_need(problem, py.PyObject_GetAttrString(module, "Method"));
     PyObject *own = flet_py.is_ours ? flet_py_need(problem, py.PyObject_GetAttrString(module, "own_process")) : NULL;
     done = own == NULL ? NULL : flet_py_need(problem, py.PyObject_Vectorcall(own, NULL, 0, NULL));
     py.Py_DecRef(own);
@@ -2242,6 +2252,19 @@ static void flet_py_end_given(FletPyGiven *given) {
         py.Py_DecRef(given->names[k]);
 }
 
+/* Calls `target`, a thing of a package: one written in Python has a caller that is Python too, as it always has there. */
+static PyObject *flet_py_call_apart(FletCall *call, PyObject *target, FletPyGiven *given) {
+    PyObject *class_ = flet_py_class_of(target);
+    bool written = class_ == py_known.function || class_ == py_known.method;
+    PyObject *names = flet_py_names_of(call, given), *answer = NULL;
+    given->all[0] = target;
+    if (!flet_failed(call))
+        answer = flet_py_made(call, written ? py.PyObject_Vectorcall(py_known.call, given->all, (size_t)given->placed + 1, names)
+            : py.PyObject_Vectorcall(target, given->all + 1, (size_t)given->placed | PY_VECTORCALL_ARGUMENTS_OFFSET, names));
+    py.Py_DecRef(names);
+    return answer;
+}
+
 /* Calls `target`, or the method of that name of the first argument. */
 static PyObject *flet_py_call_given(FletCall *call, PyObject *target, FletPyGiven *given, bool is_method) {
     PyObject *names = flet_py_names_of(call, given), *answer = NULL;
@@ -2269,8 +2292,10 @@ static PyObject *flet_py_invoke(FletCall *call, FletPythonFunction *function, co
     } else {
         target = flet_py_find(call, function->module, owner, function->name, &function->target);
     }
-    if (target != NULL && flet_py_gather(call, function, args, &given))
-        answer = flet_py_call_given(call, target, &given, function->act == FLET_PY_METHOD);
+    if (target != NULL && flet_py_gather(call, function, args, &given)) {
+        bool is_apart = function->act == FLET_PY_CALL && function->module->file_count == 0;
+        answer = is_apart ? flet_py_call_apart(call, target, &given) : flet_py_call_given(call, target, &given, function->act == FLET_PY_METHOD);
+    }
     flet_py_end_given(&given);
     return answer;
 }
@@ -2321,7 +2346,7 @@ static PyObject *flet_py_call_loosely(FletCall *call, PyObject *target, const Fl
         flet_py_push(call, &given, flet_py_out(call, &flet_py_any, &values[k]), NULL);
     if (!flet_failed(call) && !flet_is_null(named))
         flet_py_push_others(call, &given, &any, named);
-    PyObject *answer = flet_failed(call) ? NULL : flet_py_call_given(call, target, &given, false);
+    PyObject *answer = flet_failed(call) ? NULL : flet_py_call_apart(call, target, &given);
     flet_py_end_given(&given);
     py.Py_DecRef(target);
     return answer;
@@ -2374,7 +2399,7 @@ static void flet_py_open_call(FletCall *call, void *object, const char *name, co
         PyObject *shown = k < count - named ? NULL : flet_py_made(call, py.PyUnicode_InternFromString(names[k - (count - named)]));
         flet_py_push(call, &given, flet_py_out(call, &flet_py_any, &args[k]), shown);
     }
-    PyObject *answer = target == NULL || flet_failed(call) ? NULL : flet_py_call_given(call, target, &given, false);
+    PyObject *answer = target == NULL || flet_failed(call) ? NULL : flet_py_call_apart(call, target, &given);
     flet_py_end_given(&given);
     flet_py_in(call, &flet_py_any, answer, to);
     py.Py_DecRef(answer);
