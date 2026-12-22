@@ -4615,8 +4615,9 @@ static void fletllvm_out_of_time(int signal_number) {
 }
 #endif
 
-/* What precedes the failure of a program whose entry was chosen, on standard error: a record separator, so that whoever
- * started it (frog test) tells the failure from what the program wrote there itself. */
+/* What a program whose entry was chosen writes last on standard error, a record separator, and its failure after it when
+ * it has one: whoever started it (frog test) tells the failure from what the program wrote there itself, and a program
+ * that ran its entry to the end from one that ended before, whatever its exit code. */
 static const char *fletllvm_failure_mark = "";
 
 /* Which of its `count` entries a program built with several of them runs (frog test: one per test): the first number of
@@ -4674,6 +4675,9 @@ int main(int argc, char **argv) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
         exit_code = 2;
+    } else if (fletllvm_failure_mark[0] != 0) {
+        fflush(stdout);
+        fputs(fletllvm_failure_mark, stderr);
     }
     /* What the program still holds goes with the process; a counted build gives it back first, to show what leaks. */
 #ifdef FROGLET_TRACK_ALLOCATIONS

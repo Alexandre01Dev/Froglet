@@ -467,12 +467,15 @@ export fun runCaptured(program: String, arguments: List<String>, environment: Li
             line = line + " > \"${outPath}\" 2> \"${errPath}\"";
             run.status = process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]);
         } else {
-            // The paths and arguments reach sh as its own arguments, never inside the script's text.
-            List<String> all = ["-c", "out=\$1; err=\$2; [ -z \"\$3\" ] || cd \"\$3\" || exit 126; shift 3; exec \"\$@\" > \"\$out\" 2> \"\$err\" < /dev/null",
-                "sh", outPath, errPath, folder, "env"];
+            // The paths, the settings (up to a `--`) and the arguments reach sh as its own arguments, never inside the
+            // script's text. sh sets the variables: `env` takes a program whose path holds a `=` for one more of them.
+            List<String> all = ["-c", "exec > \"\$1\" 2> \"\$2\" < /dev/null; [ -z \"\$3\" ] || cd \"\$3\" || exit 126; shift 3; " +
+                "while [ \"\$1\" != -- ]; do export \"\$1\"; shift; done; shift; exec \"\$@\"",
+                "sh", outPath, errPath, folder];
             for (setting in environment) {
                 all.add(setting);
             }
+            all.add("--");
             all.add(program);
             for (argument in arguments) {
                 all.add(argument);

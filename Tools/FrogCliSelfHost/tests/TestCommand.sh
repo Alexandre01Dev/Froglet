@@ -231,6 +231,45 @@ frog_test "$work/kinds" sub/broken_test.flet
 [ "$code" = 1 ] && says "$out" "FAIL  sub/broken_test.flet does not compile" && says "$err" "FLET1215" && says "$err" "error: 1 test file does not compile or build"
 check "a file that does not compile is a failure, with its diagnostics" $? "exit $code: $out $err"
 
+# ── the name of a file is only a name ──
+if [ "$windows" = 0 ]; then
+    # `env` took a program whose path holds a `=` for one more variable, and ended with 0; sh ran a `$(...)` of a path.
+    mkdir -p "$work/names" "$work/home=x"
+    named=0
+    for name in 'size=2' '$(touch RAN)a' '`touch RAN`b' 'c"d' "e'f" 'g\h' ' i j ' $'k\nl' 'é…' '-m'; do
+        named=$((named + 1))
+        printf 'fun testFails() { assert(1 == 2, "one is not two"); }\n' > "$work/names/${name}_test.flet"
+    done
+    frog_test "$work" names
+    [ "$code" = 1 ] && [ "$(grep -c 'error FLET2011: one is not two' "$work/err.txt")" = "$named" ] && says "$err" "error: $named of $named tests failed" &&
+        ! grep -q '^ok' "$work/out.txt" && [ -z "$(find "$work/names" "$work/home" -name RAN)" ]
+    check "a failing test fails whatever the name of its file holds, and nothing in the name is run" $? "exit $code: $out $err"
+    USERPROFILE="$work/home=x" frog_test "$work" "names/size=2_test.flet"
+    [ "$code" = 1 ] && says "$err" "one is not two"
+    check "so does one built under a folder whose name holds a =" $? "exit $code: $out $err"
+fi
+
+# Several frogs at once on one file: each runs the program of the text it read, to the end. The first one's slow test
+# gives the others, which read the tests in another order, the time to build theirs before it goes on.
+printf 'async fun testSlow() { await sleep(3s); }\n\nfun testTotal() { assert(1 == 2, "the total is wrong"); }\n\nfun testOther() { }\n' > "$work/kinds/race_test.flet"
+printf 'async fun testSlow() { await sleep(3s); }\n\nfun testOther() { }\n\nfun testTotal() { assert(1 == 2, "the total is wrong"); }\n' > "$work/swapped"
+for n in 1 2 3; do
+    (cd "$work/kinds" && "$frog" test race_test.flet > "$work/race$n.out" 2>&1; echo "exit $?" >> "$work/race$n.out") &
+    sleep 0.7
+    [ "$n" != 1 ] || cp "$work/swapped" "$work/kinds/race_test.flet"
+done
+wait
+raced=0
+for n in 1 2 3; do
+    grep -q '^FAIL  race_test.flet › testTotal' "$work/race$n.out" && grep -q '^ok    race_test.flet › testOther' "$work/race$n.out" &&
+        grep -q '^ok    race_test.flet › testSlow' "$work/race$n.out" && grep -q '^exit 1$' "$work/race$n.out" || raced=1
+done
+check "frog tests at once on one file, changed between them, each give the right answer" $raced "$(cat "$work"/race?.out)"
+if [ "$windows" = 0 ]; then
+    left=$(find "$work/home" -name 'run-*' | wc -l | tr -d ' ')
+    check "and leave no program behind" "$left" "$left folders"
+fi
+
 # ── discovery and the filter ──
 mkdir -p "$work/found/a/.frog" "$work/found/bin"
 [ "$windows" = 1 ] || ln -sfn .. "$work/found/a/loop"
@@ -240,6 +279,17 @@ done
 frog_test "$work" found
 [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 4 ] && says "$out" "ok    found/a/one_test.flet › testIn (T)" && says "$out" "4 tests passed"
 check "frog test <folder> finds the *_test.flet files, but in hidden folders and build output, and follows no link" $? "exit $code: $out $err"
+if [ "$windows" = 0 ]; then
+    # The folder may itself be a link, given or stood in: with a second link that leads back, the search did not end.
+    ln -sfn .. "$work/found/a/again"
+    ln -sfn found "$work/linked"
+    frog_test "$work" linked
+    [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 4 ] && says "$out" "4 tests passed"
+    check "a folder given through a link is searched the same" $? "exit $code: $out $err"
+    frog_test "$work/linked"
+    [ "$code" = 0 ] && says "$out" "4 tests passed"
+    check "so is the current one" $? "exit $code: $out $err"
+fi
 frog_test "$work" found --filter Other
 [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 2 ] && says "$out" "› testOther (T)" && says "$out" "2 tests passed"
 check "--filter keeps the tests whose name has it" $? "exit $code: $out $err"
