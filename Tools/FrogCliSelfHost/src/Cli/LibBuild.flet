@@ -362,8 +362,15 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
     CPlatform here = foreignMachine();
     BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"));
+    // What a language loads as a module of its own: the C of its package and the library's objects, in one file.
+    fun(String, String): Bool compile = fun(text: String, path: String): Bool {
+        String cPath = combine(workDir, "package.c");
+        String strip = if (compact || holdsRust(mod)) (if (mac) " -Wl,-dead_strip" else " -Wl,--gc-sections") else "";
+        String options = if (windows) "" else if (mac) " -Wl,-x${strip} -install_name @rpath/${getFileName(path)}" else " -Wl,-soname,${getFileName(path)} -s${strip} -lm -lpthread -ldl";
+        return writeAllText(cPath, text) && runBuildBatch(tc, ["${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -shared ${quoted(cPath)} ${linkInputs}${others}${options} -o ${quoted(path)}"], workDir) == 0;
+    };
     try {
-        return writeBindings(description, languages, target, outDir, quiet);
+        return writeBindings(description, languages, target, outDir, quiet, compile);
     } catch (e: Error) {
         cli.eprint("error ${e.code}: ${e.message}");
         return false;
