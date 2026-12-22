@@ -1,6 +1,7 @@
 // `frog doc physics.h`: what a file of another language offers to Froglet, as a program sees it, and what was left out with
 // the reason. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
 import Cli.ForeignTools.{foreignMachine};
+import Cli.Install.{plural};
 import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.CPreprocessor.{CPlatform};
@@ -82,8 +83,10 @@ fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBesid
         }
     }
     Bool withComments = all || wanted.length > 0 || count <= shortPage;
-    List<String> lines = ["// ${file}, a ${language.shown} file: ${count} names for Froglet."];
-    lines.add(if (isBeside) "// In a program beside it: import ${module}.{${some.join(", ")}}" else "// In a program: import ${language.name} \"${file}\" as ${module};");
+    List<String> lines = ["// ${file}, a ${language.shown} file: ${plural(count, "name", "names")} for Froglet."];
+    if (count > 0) {
+        lines.add(if (isBeside) "// In a program beside it: import ${module}.{${some.join(", ")}}" else "// In a program: import ${language.name} \"${file}\" as ${module};");
+    }
     if (withComments && unit.module.doc != "") {
         lines.add("//");
         for (row in splitOn(unit.module.doc, "\n")) {
@@ -105,7 +108,7 @@ fun pageOf(unit: ForeignUnit, language: ForeignLanguage, module: String, isBesid
     }
     if (left.length > 0) {
         lines.add("");
-        lines.add("// ${if (left.length == 1) "1 name" else "${left.length} names"} that Froglet cannot use:");
+        lines.add("// ${plural(left.length, "name", "names")} that Froglet cannot use:");
         for (one in left) {
             lines.add(one);
         }
