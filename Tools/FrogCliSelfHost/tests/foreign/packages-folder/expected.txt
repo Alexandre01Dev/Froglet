@@ -1,0 +1,30 @@
+$ frog install
+error: New capabilities need your approval
+  A package would reach more than frog.lock grants it:
+    • loud 0.1.0 (not granted anything in frog.lock yet) wants ffi (native code through extern, which can do anything the program can)
+$ frog install --allow-capability ffi
+Installed
+  + loud 0.1.0
+  + rust:small-numbers 0.3.1
+  + rust:tiny-words 1.2.0
+  3 packages
+  granted: loud 0.1.0 may use ffi (native code through extern, which can do anything the program can)
+$ frog run main.flet
+HELLO FROG!
+$ frog list
+app 0.1.0
+└── loud 0.1.0 [ffi]
+    └── rust:tiny-words 1.2.0
+        └── small-numbers 0.3.1
+1 direct dependency, 2 indirect
+== the project asks for the crate too, in other versions
+$ frog add rust tiny-words@=1.0.0
+error: Not installed
+  the project asks for rust:tiny-words =1.0.0, and loud for rust:tiny-words 1.2: one program has one of them. Write the same versions in both.
+  project.pad and frog.lock are as they were.
+exit 1
+== in the same ones
+$ frog add rust tiny-words@1.2
+Added rust:tiny-words 1.2.0
+$ frog run main.flet
+HELLO FROG!

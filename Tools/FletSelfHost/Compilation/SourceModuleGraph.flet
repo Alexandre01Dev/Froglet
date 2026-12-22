@@ -1125,8 +1125,8 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
-    /// The packages of other languages that are missing, each reported once.
-    var missingPackages: Set<String>;
+    /// Whether a package of each language is missing, once it was looked for and reported.
+    var lacking: Map<String, Bool> = {};
     var foreignSymbols: Set<String>;
     /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
     var foreignUnits: List<ForeignUnit> = [];
@@ -1170,7 +1170,6 @@ export class SourceModuleGraphBuilder {
         this.mossFailed = Set<String>();
         this.dewFailed = Set<String>();
         this.foreignFailed = Set<String>();
-        this.missingPackages = Set<String>();
         this.ambiguousFiles = Set<String>();
         this.foreignSymbols = Set<String>();
         this.htmlFailed = Set<String>();
@@ -3951,20 +3950,22 @@ export class SourceModuleGraphBuilder {
 
     /// Whether a package of `language` that frog.lock pins is not on this machine, which is reported once.
     fun lacksPackages(language: ForeignLanguage, importer: SourceModule, place: TextSpan): Bool {
+        Bool? known = this.lacking.get(language.name);
+        if (known != null) {
+            return known;
+        }
         FletInstalledPackageSet installed = this.projectSettings.installedPackages;
         String? project = this.projectSettings.projectDirectory;
         FletLockedForeign? missing = if (project == null || installed.foreign.length == 0) null
             else missingForeign(language.name, project, installed.foreignAsked.packages, installed.foreign, this.host.mavenFolder);
-        if (missing == null) {
-            return false;
-        }
-        if (SourceModuleGraphBuilder.setAdd(this.missingPackages, missing.key())) {
+        this.lacking[language.name] = missing != null;
+        if (missing != null) {
             String where = if (language.name == foreignPython) "in the Python that this program uses" else "on this machine";
             String how = if (language.name == foreignPython && project != null && projectEnvironment(project) != "" && (environmentVariable("FROG_PYTHON") ?? "") != "")
                 "FROG_PYTHON names another than the project's own, where `frog install` puts it: unset it." else "`frog install` puts it there.";
             this.report("FLET1733", "${missing.key()} is in frog.lock and not ${where}: ${how}", importer, place);
         }
-        return true;
+        return missing != null;
     }
 
     /// The packages of NuGet that frog.lock pins, as the build names them.
