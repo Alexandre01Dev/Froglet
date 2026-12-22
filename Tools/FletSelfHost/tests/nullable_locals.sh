@@ -3,7 +3,12 @@
 # `var parent: Thing? = null;` is a `Thing?`, as if it were written, in the entry and in a module it imports. Before,
 # a member of `up` was looked for among the host's own: FLET1213 for `up.kids`, and for a name an element of a page has
 # too (`up.children`) a read by name, which FletVm refuses when it runs. nullable_locals/main.flet prints its
-# expected.txt on every live backend; a member read without asking whether the value is there is refused (FLET1245).
+# expected.txt on every live backend.
+#
+# Such a const was not held to its type before 2026-12-22, and a program that tests it with an `assert` or a `panic` was
+# accepted. So where a Thing is needed it is a warning in this version (nullable_locals/lenient.flet, with the lines of
+# lenient.want), and a null given there is an error when the program runs (nullable_locals/places.flet: each place, and
+# places.web.txt what a page does). With the type written it is an error when compiling, as before.
 #
 #   Tools/FletSelfHost/tests/nullable_locals.sh <native frog> <work folder> [<FletVm binary>]
 #
@@ -49,10 +54,34 @@ printf 'include std.dom;\nimport things.{Thing};\nconst a = Thing("a");\na.leave
 echo 1 > "$work/by-name.want"
 check by-name "$work/by-name.got" "$work/by-name.want"
 
-printf 'import things.{Thing};\nconst a = Thing("a");\nconst up = a.parent;\nprint("${up.name}");\n' > "$work/unasked/main.flet"
-(cd "$work/unasked" && timeout 300 "$frog" check --no-fix main.flet 2>&1 | grep -o '^error FLET[0-9]*\|main.flet:[0-9]*:[0-9]*' > "$work/unasked.got")
-printf 'error FLET1245\nmain.flet:4:12\n' > "$work/unasked.want"
+said() { # said <file of $work/unasked>: the errors and warnings of frog check, each with its place
+    (cd "$work/unasked" && timeout 300 "$frog" check --no-fix --warnings "$1" 2>&1 | grep -o "^error FLET[0-9]*\|^warning FLET[0-9]*\|${1%.*}.flet:[0-9]*:[0-9]*" | paste -d ' ' - -)
+}
+printf 'import things.{Thing};\nconst a = Thing("a");\nconst up: Thing? = a.parent;\nprint("${up.name}");\nconst b: Thing = up;\n' > "$work/unasked/main.flet"
+said main.flet > "$work/unasked.got"
+printf 'error FLET1245 main.flet:4:12\nerror FLET1215 main.flet:5:18\n' > "$work/unasked.want"
 check unasked "$work/unasked.got" "$work/unasked.want"
+
+cp "$here/nullable_locals"/*.flet "$work/unasked/"
+said lenient.flet > "$work/lenient.got"
+check lenient-warnings "$work/lenient.got" "$here/nullable_locals/lenient.want"
+# (The second time from the bodies kept.)
+said lenient.flet > "$work/lenient-again.got"
+check lenient-again "$work/lenient-again.got" "$here/nullable_locals/lenient.want"
+for name in lenient places; do
+    want=$here/nullable_locals/$name.txt
+    (cd "$work/program" && timeout 300 "$frog" run $name.flet > "$work/$name-llvm.out" 2> "$work/$name-llvm.log")
+    check $name-llvm "$work/$name-llvm.out" "$want"
+    (cd "$work/program" && timeout 300 "$frog" build --target web $name.flet -o "$work/$name-web" > "$work/$name-web.log" 2>&1)
+    timeout 30 node "$here/shortcuts_web.mjs" "$work/$name-web/$name.js" > "$work/$name-web.out" 2>&1
+    page=$here/nullable_locals/$name.web.txt
+    [ -f "$page" ] || page=$want
+    check $name-web "$work/$name-web.out" "$page"
+    [ -n "$fletvm" ] || continue
+    (cd "$work/program" && timeout 300 "$frog" build --bytecode $name.flet -o "$work/$name.fletbc" > "$work/$name-bytecode.log" 2>&1)
+    FLETVM_FILE=$work/$name.fletbc timeout 30 "$fletvm" > "$work/$name-fletvm.out" 2>&1 < /dev/null
+    check $name-fletvm "$work/$name-fletvm.out" "$want"
+done
 
 echo "$passed of $total checks passed"
 [ "$passed" -eq "$total" ]
