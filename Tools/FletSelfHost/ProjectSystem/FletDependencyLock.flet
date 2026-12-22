@@ -14,6 +14,7 @@ import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitT
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import Host.Chars.{codeUnitsOf, stringFromUtf8};
+import Host.JsonEscapes.{jsonQuoted};
 import Host.Ordinal.{orderByOrdinal};
 import Host.FileSystem.{combine, getFullPath, fileExists};
 
@@ -926,7 +927,7 @@ export class FletDependencyLock {
     /// Utf8JsonWriter's indented form.
     static fun write(value: LockJson, indent: String, parts: List<String>) {
         if (value.kind == "string") {
-            parts.add(FletDependencyLock.quoted(value.text));
+            parts.add(jsonQuoted(value.text));
             return;
         }
         if (value.kind != "object" && value.kind != "array") {
@@ -943,17 +944,11 @@ export class FletDependencyLock {
             parts.add(if (i == 0) "\n" else ",\n");
             parts.add(indent + "  ");
             if (isObject) {
-                parts.add(FletDependencyLock.quoted(value.keys[i]) + ": ");
+                parts.add(jsonQuoted(value.keys[i]) + ": ");
             }
             FletDependencyLock.write(value.items[i], indent + "  ", parts);
         }
         parts.add("\n" + indent + (if (isObject) "}" else "]"));
-    }
-
-    /// JavaScriptEncoder.UnsafeRelaxedJsonEscaping: the quote, the backslash and the control characters.
-    static fun quoted(text: String): String {
-        var s = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
-        return "\"" + s + "\"";
     }
 }
 

@@ -10,6 +10,7 @@ import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import CompileDriver.{compileSource, CompiledSource};
 import Cli.AnalysisSession.{defaultHost};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 import Cli.Diagnostics.{explainDiagnostic};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
@@ -50,7 +51,7 @@ fun sourcesOf(target: String): List<String> {
         files.add(target);
         return files;
     }
-    if (fileExists(combine(target, "project.pad"))) {
+    if (FletProjectManifest.findIn(target) != null) {
         ProjectManifest? proj = loadProjectManifest(target);
         String entry = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
         files.add(combine(target, entry));

@@ -15,7 +15,8 @@ import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
-import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest};
+import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
@@ -167,6 +168,9 @@ fun projectInstalled(args: CliArguments): Bool {
         start = if (isDirectory(full)) full else getDirectoryName(full) ?? start;
     }
     String? root = findProjectRoot(start);
+    if (root != null) {
+        warnOldManifest(root);
+    }
     return root == null || installIfNeeded(args, root as String);
 }
 
@@ -359,7 +363,7 @@ fun checkSite(args: CliArguments, site: SiteProject): Int {
 
 /// A folder of screens, or a site: no project.pad, at least one .fletx file, or a page naming a Froglet script.
 fun isScreenFolder(dir: String): Bool {
-    if (!isDirectory(dir) || fileExists(combine(dir, "project.pad"))) {
+    if (!isDirectory(dir) || FletProjectManifest.findIn(dir) != null) {
         return false;
     }
     List<String>? entries = listDir(dir);
@@ -1307,6 +1311,7 @@ fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
         cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
         return 1;
     }
+    warnOldManifest(root);
     return if (isInstall) runInstall(args, root as String) else runList(root as String);
 }
 

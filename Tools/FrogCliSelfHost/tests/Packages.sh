@@ -281,6 +281,45 @@ in_dir twice install
 [ "$code" = 1 ] && says "$out" "'acme.text' is asked for from more than one source" && [ ! -e "$work/twice/frog.lock" ]
 check "one name from two folders is refused" $? "exit $code: $out"
 
+package lib/early acme.early ''
+file lib/early/project.pad 'project acme.early {\n    version = "1.2.3-beta.1"\n    include std\n}\n'
+file early/project.pad 'project early {\n    include std\n    dependencies { acme.early { path = "../lib/early" } }\n}\n'
+in_dir early install --allow-new
+[ "$code" = 1 ] && says "$out" "No version of 'acme.early' satisfies this requirement" && says "$out" "1.2.3-beta.1, a pre-release" && [ ! -e "$work/early/frog.lock" ]
+check "a folder whose version is a pre-release is refused, as by the C# frog" $? "exit $code: $out"
+file lib/bundle/project.pad 'pack acme.bundle {\n    version = "1.0.0"\n    packages { acme.text { path = "../text" } }\n}\n'
+file bundled/project.pad 'project bundled {\n    include std\n    dependencies { acme.bundle { path = "../lib/bundle" } }\n}\n'
+in_dir bundled install --allow-new
+[ "$code" = 1 ] && says "$out" "'acme.bundle' (required by your project) is a pack" && [ ! -e "$work/bundled/frog.lock" ]
+check "so is a pack in a folder" $? "exit $code: $out"
+file odd/project.pad 'project odd {\n    include std\n    dependencies { acme.text { path = "../é😀\302\240\356\200\200\357\273\277ア&/../lib/text" } }\n}\n'
+in_dir odd install
+[ "$code" = 0 ] && grep -qF '"acme.text": "path:../é\uD83D\uDE00\u00A0\uE000\uFEFFア&/../lib/text"' "$work/odd/frog.lock"
+check "the characters of a folder's name are escaped in frog.lock as the C# frog escapes them" $? "exit $code: $out $(cat "$work/odd/frog.lock" 2>&1)"
+cp "$work/odd/frog.lock" "$work/odd.lock"
+in_dir odd install
+[ "$code" = 0 ] && says "$out" "Already up to date" && cmp -s "$work/odd.lock" "$work/odd/frog.lock"
+check "and read back" $? "exit $code: $out"
+file repeated/project.pad 'project repeated {\n    keywords = ["a", "b"]\n    include std\n    keywords = ["a", "b"]\n}\n'
+file repeated/main.flet 'print("here");\n'
+in_dir repeated check --no-fix main.flet
+[ "$code" = 1 ] && says "$out" "FLET1517: The manifest already declares 'keywords'."
+check "keywords given twice are refused" $? "exit $code: $out"
+
+# ── the manifest's old name, read until its end of support ──
+file old/froglet.fletproj 'name acme.old\nversion 0.1.0\ninclude std\ndependency acme.text path ../lib/text\n'
+file old/main.flet 'import acme.text.{shout};\nprint(shout("old"));\n'
+file old/old_test.flet 'import acme.text.{shout};\nfun testShout() { assert(shout("a") == "A!"); }\n'
+in_dir old install
+[ "$code" = 0 ] && says "$out" "+ acme.text 0.2.0" && says "$out" "warning FLET1523: froglet.fletproj is the old manifest" && [ -s "$work/old/frog.lock" ]
+check "a project whose manifest has the old name is installed, with a warning" $? "exit $code: $out"
+in_dir old run main.flet
+[ "$code" = 0 ] && says "$out" "OLD!"
+check "and run" $? "exit $code: $out"
+in_dir old test
+[ "$code" = 0 ] && says "$out" "1 test passed" && in_dir old list && says "$out" "acme.text 0.2.0"
+check "and tested, and listed" $? "exit $code: $out"
+
 # ── what a program starts from ──
 file start/project.pad 'project start {\n    include std\n    startup { file = "main.flet", function = second }\n}\n'
 file start/main.flet 'include std.cli as cli;\nprint("top level");\nfun second() { print("second"); }\nfun reads() { print("read " + (cli.readLine() ?? "nothing")); }\nfun takes(x: Int) { print(x); }\nfun fails() { throw "refused"; }\n'

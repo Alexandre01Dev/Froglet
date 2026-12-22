@@ -20,7 +20,7 @@
 //     frog audit --update             # audit.lock: what the reviewer accepted
 //     frog audit --strict             # in CI: fails on anything new since audit.lock
 import Host.Files.{readAllText, writeAllText, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, currentDirectory};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, combine, currentDirectory};
 import Text.SourceText.{SourceText};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -30,6 +30,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FunctionDeclarationSyntax, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, ForeignImportDeclarationSyntax, InteropDirectiveSyntax, AnnotationStatementSyntax, IncludeDeclarationSyntax, ImportDeclarationSyntax};
 import Hosting.FletHost.{FletHost, FletModuleInfo};
 import Cli.CliArgs.{CliArguments};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.Json.{JsonValue, parseJson};
 import Diagnostics.FixTable.{splitOn};
@@ -123,7 +124,7 @@ fun collectSources(dir: String, out: List<String>) {
         }
         String full = combine(dir, entry);
         if (isDirectory(full)) {
-            if (!fileExists(combine(full, "project.pad"))) {
+            if (FletProjectManifest.findIn(full) == null) {
                 collectSources(full, out);
             }
         } else if (entry.endsWith(".flet") || entry.endsWith(".fletx") || entry.endsWith(".fleti")) {
@@ -146,7 +147,7 @@ fun collectLibraries(dir: String, out: List<String>) {
         }
         String full = combine(dir, entry);
         if (isDirectory(full)) {
-            if (fileExists(combine(full, "project.pad"))) {
+            if (FletProjectManifest.findIn(full) != null) {
                 out.add(full);
             } else {
                 collectLibraries(full, out);
@@ -450,13 +451,14 @@ fun unquoted(word: String): String {
 
 /// What project.pad says that the audit lists (the entries of the file's header, in both formats).
 fun scanManifest(root: String, host: FletHost, items: List<AuditItem>) {
-    FileText? read = readAllText(combine(root, "project.pad"));
+    String manifestPath = FletProjectManifest.pathIn(root);
+    FileText? read = readAllText(manifestPath);
     if (read == null) {
         return;
     }
     PadReader reader = PadReader(padTokens(read.text));
     reader.readBlock("");
-    String pad = "project.pad";
+    String pad = getFileName(manifestPath);
     for (e in reader.entries) {
         String all = e.words.join(" ");
         if (e.path.length == 0) {

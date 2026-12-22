@@ -24,7 +24,7 @@ import Cli.Contracts.{runCaptured, CapturedRun};
 import Cli.Install.{installIfNeeded};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
-import Cli.ProjectManifest.{findProjectRoot};
+import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletDependencyLock.{FletPathDependencies};
 include std.cli as cli;
@@ -286,6 +286,7 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         String? root = findProjectRoot(getDirectoryName(file) ?? ".");
         if (root != null && !installed.contains(root)) {
             installed.add(root);
+            warnOldManifest(root);
             if (!installIfNeeded(args, root)) {
                 return 1;
             }
