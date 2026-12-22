@@ -6,8 +6,9 @@
 # function left by an error), a parameter, what a function returns, a field, an element of a list, a value of a map, a
 # variable a function value shares, one written through a reference, one of the whole program, what an enum value or a
 # record holds, a value of a generic function. Each prints <place>.txt natively, natively with every kind the code
-# generator takes for granted checked (FROG_CHECK_KINDS=1), and on a page. mixed_locals/wrong.flet reads a field of a
-# number: a native program ends with an error that says so.
+# generator takes for granted checked (FROG_CHECK_KINDS=1), and on a page. tested asks such a variable for its type: a
+# page answered that null was of any class, and that anything was of any record. mixed_locals/wrong.flet reads a field
+# of a number: a native program ends with an error that says so.
 #
 # Where the frogs made between ed5d117c and the fix stopped (exit 139), and at which address:
 #   turns.flet      numberLast, lines 32 and 33: `held = 3; return held;`         3
@@ -39,7 +40,7 @@ check() { # check <name> <got file> <expected file>
 }
 [ -n "$fletvm" ] || echo "skip fletvm: no FletVm binary given"
 
-for place in turns failure parameter returned field element map captured reference global payload generic; do
+for place in turns failure parameter returned field element map captured reference global payload generic tested; do
     { cat "$here/mixed_locals/$place.txt"; echo "exit 0"; } > "$work/$place.want"
     timeout 300 "$frog" run $place.flet > "$work/$place.out" 2>&1; echo "exit $?" >> "$work/$place.out"
     check $place "$work/$place.out" "$work/$place.want"
