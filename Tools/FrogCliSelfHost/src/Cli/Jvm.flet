@@ -1,0 +1,99 @@
+// `--target jvm`: a program as a jar that `java -jar` runs (Docs/froglet/java.md). The module the front end compiled goes to
+// the JVM back end in memory (Tools/FletJvm/Jvm/FullEmitter.flet), and the jar is written here: no JDK is needed to build, a
+// Java 17 or later (8 or later with --java-release 8) to run.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Hosting.FletHost.{FletHost};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Llvm.Bytecode.Module.{Module, Function, Parameter};
+import Cli.NativeModule.{nativeModuleOf};
+import Cli.Jar.{JarWriter, addClasses};
+import Cli.ForeignTools.{programIn};
+import Jvm.ClassFile.{ClassWriter, setJavaRelease};
+import Jvm.FullPlan.{JvmTarget, capitalised, javaWord};
+import Jvm.FullEmitter.{compileProgram};
+import Host.Files.{writeAllBytes, createFolder, environmentVariable, listDir};
+import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
+include std.cli as cli;
+include std.platform as platform;
+
+/// The files of the module and where each instruction is in them.
+fun placesOf(module: BytecodeModule, target: JvmTarget) {
+    for (source in module.sources) {
+        target.files.add(source.filePath);
+    }
+    for (instruction in module.instructions) {
+        Int file = instruction.sourceIndex;
+        target.fileOf.add(file);
+        target.lineOf.add(if (instruction.span.length > 0) module.sources[file].getPosition(instruction.span.start).line else 0);
+    }
+}
+
+/// `--java-release`: 17, the default, or 8; 0 for anything else.
+export fun javaRelease(asked: String?): Int {
+    return match (asked ?? "17") {
+        "17" => 17,
+        "8" => 8,
+        _ => 0
+    };
+}
+
+/// Writes the program as the jar `path`; false, with the reason printed, when it cannot be.
+export fun writeProgramJar(module: BytecodeModule, host: FletHost, entry: String?, release: Int, path: String): Bool {
+    JvmTarget target = JvmTarget();
+    placesOf(module, target);
+    target.mainName = capitalised(javaWord(getFileNameWithoutExtension(target.files[0])));
+    try {
+        Module native = nativeModuleOf(module, host);
+        var start = -1;
+        for (id in 0..native.functions.length) {
+            if (entry != null && native.functions[id].name == entry && native.functions[id].parameters.length == 0) {
+                start = id;
+                target.entries.add(id);
+            }
+        }
+        setJavaRelease(release);
+        List<ClassWriter> classes = compileProgram(native, target, start);
+        JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Main-Class: ${classes[0].name}", "Created-By: frog"]);
+        addClasses(jar, classes);
+        String? folder = getDirectoryName(path);
+        if (folder != null) {
+            createFolder(folder);
+        }
+        if (!writeAllBytes(path, jar.toBytes())) {
+            cli.eprint("error: cannot write '${path}'.");
+            return false;
+        }
+        return true;
+    } catch (error: Error) {
+        cli.eprint("error ${error.code}: ${error.message}");
+        return false;
+    }
+}
+
+/// The JDK's or JRE's program `name`: JAVA_HOME's, then PATH's (never the one of a Mac that only asks to install Java), then
+/// where installers put it.
+export fun javaProgram(name: String): String? {
+    String file = if (platform.name() == "windows") name + ".exe" else name;
+    String? home = environmentVariable("JAVA_HOME");
+    if (home != null && home != "" && fileExists(combine(combine(home, "bin"), file))) {
+        return combine(combine(home, "bin"), file);
+    }
+    List<String> folders = [];
+    List<String> none = [];
+    for (holder in ["/opt/homebrew/opt", "/usr/local/opt"]) {
+        for (one in ["openjdk", "openjdk@25", "openjdk@21", "openjdk@17"]) {
+            folders.add(combine(combine(holder, one), "bin"));
+        }
+    }
+    for (machine in listDir("/Library/Java/JavaVirtualMachines") ?? none) {
+        folders.add("/Library/Java/JavaVirtualMachines/${getFileName(machine)}/Contents/Home/bin");
+    }
+    for (machine in listDir("/usr/lib/jvm") ?? none) {
+        folders.add("/usr/lib/jvm/${getFileName(machine)}/bin");
+    }
+    String? found = programIn(name, folders);
+    return if (found == "/usr/bin/${name}" && platform.name() == "macos") null else found;
+}

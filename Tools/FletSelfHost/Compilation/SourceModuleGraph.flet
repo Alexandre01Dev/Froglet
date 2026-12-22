@@ -555,6 +555,8 @@ export class DefaultPlatformSelection {
     /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
     var removed: Map<String, Set<String>> = {};
+    /// The header of the last file `select` left out whole.
+    var leftOut: String? = null;
 
     fun wasRemoved(name: String, path: String): Bool {
         return this.removed.containsKey(path) && this.removed[path].contains(name);
@@ -598,6 +600,12 @@ export class DefaultPlatformSelection {
     static fun forPlatform(platform: String): DefaultPlatformSelection {
         Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
         return DefaultPlatformSelection(platform, if (index >= 0) DefaultPlatformSelection.bit(index) else 0);
+    }
+
+    /// The selection of a program for the JVM on `platform`: the jvm slots follow the platforms' own.
+    static fun forJvm(platform: String): DefaultPlatformSelection {
+        Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
+        return DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
     }
 
     /// FletPlatforms.Platforms.
@@ -674,6 +682,7 @@ export class DefaultPlatformSelection {
             if (mask != 0 && DefaultPlatformSelection.intersect(mask, this.targetedMask) == 0) {
                 List<TextSpan> whole = [TextSpan(0, text.length())];
                 this.rememberRemoved(tree, whole, true);
+                this.leftOut = text.getText(header.span()).trim();
                 return DefaultPlatformSelection.blank(text, whole);
             }
             blanks.add(header.span());

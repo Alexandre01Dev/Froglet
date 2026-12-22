@@ -44,6 +44,12 @@ foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode
     [System.IO.File]::WriteAllText($dstPath, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
+# 3b. Copy FletJvm's full back end under Jvm/ (assemble.sh says why)
+New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Jvm') | Out-Null
+foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'FullEmitter', 'FullFlow', 'FullNatives', 'FullOps', 'FullPlan', 'FullTypes', 'RuntimeClasses')) {
+    Copy-Item -Force (Join-Path $RepoRoot "Tools\FletJvm\Jvm\$name.flet") (Join-Path $buildSrc "Jvm\$name.flet")
+}
+
 # 4. Overlay Tools/FrogCliSelfHost/src (replaces Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/*)
 $cliSrc = Join-Path $PSScriptRoot 'src'
 Copy-Item -Recurse -Force (Join-Path $cliSrc '*') $buildSrc
