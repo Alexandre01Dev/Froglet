@@ -214,7 +214,7 @@ What Python prints and what Froglet prints come out in the order of the calls, o
 - An object of Python is let go when the last use of its Froglet instance is gone, at that moment; `dispose()`, or `using`, does it
   sooner. Using it afterwards is `FLET3107`.
 - Python starts at the first call that needs it. It ends with the program: its `atexit` functions run, its files are closed, its
-  threads are waited for.
+  threads that are not daemons are waited for.
 - Python runs one thread at a time. Any worker of the program may call it; one that waits in Python (`time.sleep`, a read) lets the
   others in, and a program that waits in Froglet does not hold it.
 - Ctrl-C and the other signals are the program's: Python does not take them, and Ctrl-C ends the program at once, without a
