@@ -276,6 +276,8 @@ ffi/strings-buffers	advanced	Strings, UTF-8 and buffers
 ffi/handles	advanced	Handles
 ffi/callbacks	advanced	Callbacks
 ffi/native-libraries	advanced	Linking native libraries
+ffi/files	advanced	Files of other languages
+ffi/packages-for	advanced	A library for other languages
 ffi/bind	advanced	Generating bindings with frog bind
 ffi/c-library	advanced	Building a C library from Froglet
 ffi/c-abi	advanced	The C ABI of a Froglet library
