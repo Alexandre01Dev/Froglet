@@ -2,7 +2,7 @@
 // built, so that nothing of a package runs. NuGet chooses the versions and keeps the packages in its own folder of this machine;
 // frog.lock pins each by its version and by the hash of its content, which NuGet writes beside it and which is read again before a package
 // is used.
-import Cli.PackageJob.{PackageJob};
+import Cli.PackageJob.{PackageJob, runApart};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import Cli.ForeignCSharp.{DotnetSdk, findSdk};
 import Cli.Json.{JsonValue, parseJson};
@@ -30,11 +30,11 @@ fun nugetProject(asked: Map<String, String>, major: Int): String {
 fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonValue? {
     String project = combine(job.folder, "packages.csproj");
     String lock = combine(job.folder, "packages.lock.json");
-    createFolder(job.folder);
     // Nothing of a folder above is taken into this project.
     for (name in ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]) {
         writeAllText(combine(job.folder, name), "<Project />\n");
     }
+    writeAllText(combine(job.folder, "Directory.Build.rsp"), "\n");
     writeAllText(project, nugetProject(asked, sdk.major));
     writeAllText(lock, "");
     List<String> words = [sdk.program(), "restore", project, "--force-evaluate", "--nologo", "--verbosity", "quiet"];
@@ -50,7 +50,7 @@ fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonVa
     for (word in words) {
         settings.add(word);
     }
-    if (process.run("env", settings) != 0) {
+    if (runApart(job.folder, "env", settings) != 0) {
         job.refuse("NuGet did not install ${job.asked[0].key()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
         return null;
     }
