@@ -37,7 +37,8 @@ A file headed `target jvm` needs no option: `frog run main.flet` sees the header
 another target refuses such a file (`FLET4110`) instead of compiling nothing.
 
 What a jar cannot hold is refused when it is built, with the function and the line, and no jar is written (`FLETJVM1001`): a
-call of a C library (`extern "m"`), or of a C or Rust file imported as a module. A function that no code of the program reaches
+call of a C library (`extern "m"`), or of a C or Rust file imported as a module, and `std.json`, `std.http` and `std.trace`, which
+the Java runtime does not have yet. A function that no code of the program reaches
 is not in the way.
 
 A module that the project grants no capability for is refused when compiling, as everywhere. What a grant narrows, the folder of

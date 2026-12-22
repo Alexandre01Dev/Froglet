@@ -375,7 +375,7 @@ export fun explainDiagnostic(code: String): String? {
 /// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
 fun explainJavaDiagnostic(c: String): String? {
     if (c == "FLETJVM1001") {
-        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. What no code of the program reaches is not refused.";
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. `std.json`, `std.http` and `std.trace` are not in the Java runtime yet. What no code of the program reaches is not refused.";
     }
     if (c.startsWith("FLETJVM9")) {
         return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
