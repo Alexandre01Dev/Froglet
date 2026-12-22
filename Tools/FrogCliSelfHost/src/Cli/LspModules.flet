@@ -1,0 +1,163 @@
+// The modules a file names, for `frog lsp`: which file each import and include stands for, by the compiler's rules
+// (Compilation/SourceModuleGraph.flet), and that file read as Froglet source whatever it is (LspWorkspace.includedModule).
+// It answers while the program does not compile. A name of the library that is written in Froglet (std.ui) is a module too;
+// one the host implements is a list of functions (LspWorkspace.moduleFunctions).
+import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind};
+import Cli.LspNavigation.{ParsedFile, LspWorkspace, projectRootOf};
+import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewLanguage.{dewExtension};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{foreignFilesFor, foreignHeader};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageOf, foreignC};
+import Foreign.ForeignUnit.{ForeignUnitSource};
+import Host.FileSystem.{fileExists, getDirectoryName, getFullPath, combine, isPathRooted, separator};
+import Hosting.FletHost.{FletHost};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// An import or an include, and what it names: a module read as Froglet source, or a module the host implements.
+export class NamedModule {
+    var named: ModuleUse;
+    var module: ParsedFile? = null;
+    var library: String? = null;
+
+    init(named: ModuleUse) {
+        this.named = named;
+    }
+}
+
+/// The file that is the module `stem`: `stem.flet` or the one of this machine's platform, else a component, a shader, a file
+/// of another language. Null when there is none.
+fun fileOfModule(stem: String, platform: String): String? {
+    List<String> ambiguous = [];
+    String? own = DefaultPlatformSelection.forPlatform(platform).resolveModuleFile(stem + ".flet", fun(text: SourceText): SyntaxTree => SyntaxTree.parse(text), ambiguous);
+    if (own != null && fileExists(own)) {
+        return own;
+    }
+    for (extension in [".fletx", dewExtension]) {
+        if (fileExists(stem + extension)) {
+            return stem + extension;
+        }
+    }
+    List<String> foreign = foreignFilesFor(stem);
+    return if (foreign.length == 0) null else foreign[0];
+}
+
+/// The packages the project of `file` has installed; none when its manifest or its lock does not read.
+fun packagesOf(file: ParsedFile): FletInstalledPackageSet {
+    FletProjectManifestResult read = FletProjectManifestLoader.discover(file.generatedFrom ?? file.path);
+    FletProjectManifest? manifest = read.manifest;
+    if (manifest == null || read.diagnostics.length > 0) {
+        return FletInstalledPackageSet.empty();
+    }
+    return FletInstalledPackageSet.load(manifest, DiagnosticBag()) ?? FletInstalledPackageSet.empty();
+}
+
+/// The file the module `name` is for `file`: beside it, from the root of its project, or in an installed package.
+export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): String? {
+    String folder = getDirectoryName(getFullPath(file.generatedFrom ?? file.path)) ?? ".";
+    String key = "${folder}\n${name}";
+    String? known = workspace.moduleFiles.get(key);
+    if (known != null) {
+        return if (known == "") null else known;
+    }
+    String platform = workspace.host?.platform ?? "";
+    String relative = name.replace(".", separator());
+    String? found = if (name == "") null else fileOfModule(getFullPath(combine(folder, relative)), platform) ??
+        fileOfModule(getFullPath(combine(projectRootOf(file.path), relative)), platform);
+    if (found == null && name != "") {
+        List<String> segments = splitOn(name, ".");
+        FletInstalledPackageSet installed = packagesOf(file);
+        Int consumed = installed.importedSegments(segments);
+        FletInstalledPackage? owner = if (consumed == 0) null else installed.tryGet(if (consumed == 2) segments[0] + "." + segments[1] else segments[0]);
+        if (owner != null && !owner.isPack()) {
+            found = fileOfModule(FletInstalledPackageSet.moduleBasePath(owner.sourceDirectory(), owner.name, segments, consumed), platform);
+        }
+    }
+    workspace.moduleFiles[key] = found ?? "";
+    return found;
+}
+
+/// The file `include "page.html"` or `import c "physics.h"` names, seen from `file`; null for a name of that language that
+/// is no file (`import python "math"`).
+export fun pathFile(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace): String? {
+    String written = named.written;
+    if (written == "") {
+        return null;
+    }
+    String folder = getDirectoryName(getFullPath(file.generatedFrom ?? file.path)) ?? ".";
+    if (named.language == "") {
+        return getFullPath(combine(folder, written));
+    }
+    ForeignLanguage? language = foreignLanguageOf(written);
+    if (language == null || language.name != named.language) {
+        return null;
+    }
+    for (start in [folder, projectRootOf(file.path)]) {
+        String candidate = getFullPath(combine(start, written));
+        if (fileExists(candidate)) {
+            return candidate;
+        }
+    }
+    return if (language.name == foreignC && !isPathRooted(written)) foreignHeader(written, workspace.machineOf()) else null;
+}
+
+/// What an import or an include of `file` names.
+export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace): NamedModule {
+    NamedModule found = NamedModule(named);
+    if (named.isPath) {
+        String? path = pathFile(file, named, workspace);
+        if (path != null) {
+            found.module = workspace.includedModule(path);
+        } else if (named.language != "") {
+            found.module = workspace.foreignThing(named.language, named.written, projectRootOf(file.path));
+        }
+        return found;
+    }
+    FletHost? host = workspace.host;
+    if (host != null) {
+        String name = host.canonicalModuleName(named.written);
+        String? source = host.generatedSources.get(name);
+        if (source != null) {
+            found.module = workspace.parseText("<${name}>", source);
+            return found;
+        }
+        if (host.modules.containsKey(name)) {
+            found.library = name;
+            return found;
+        }
+    }
+    String? path = moduleFile(file, named.written, workspace);
+    if (path != null) {
+        found.module = workspace.includedModule(path);
+    }
+    return found;
+}
+
+/// What every import and include of `file` names, in their order.
+export fun modulesNamedBy(file: ParsedFile, workspace: LspWorkspace): List<NamedModule> {
+    List<NamedModule> all = [];
+    for (named in file.uses) {
+        all.add(moduleNamed(file, named, workspace));
+    }
+    return all;
+}
+
+/// The modules whose names `file` can see, behind an alias or not, each once.
+export fun modulesSeenBy(file: ParsedFile, workspace: LspWorkspace): List<ParsedFile> {
+    List<ParsedFile> seen = [];
+    for (one in modulesNamedBy(file, workspace)) {
+        ParsedFile? module = one.module;
+        if (module != null && !seen.contains(module)) {
+            seen.add(module);
+        }
+    }
+    return seen;
+}

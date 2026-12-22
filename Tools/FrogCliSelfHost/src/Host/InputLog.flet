@@ -12,6 +12,39 @@ List<String> recordParts = [];
 List<String> indexLines = [];
 Set<String> seen = Set<String>();
 
+/// One thing that reading a file observed, kept to tell later whether reading it again would observe the same
+/// (Host/Files.observesTheSame).
+export class Observation {
+    var kind: String;
+    var path: String;
+    var value: String;
+
+    init(kind: String, path: String, value: String) {
+        this.kind = kind;
+        this.path = path;
+        this.value = value;
+    }
+}
+
+// For `frog lsp`, beside the record: every path a check looked at, and what one reading of a foreign file observed.
+Set<String>? pathsSeen = null;
+List<Observation>? observations = null;
+
+/// Has every path observed from now on added to `paths`; null: no more.
+export fun collectPaths(paths: Set<String>?): Void {
+    pathsSeen = paths;
+}
+
+/// Has every observation from now on added to `list`; null: no more.
+export fun collectObservations(list: List<Observation>?): Void {
+    observations = list;
+}
+
+/// Whether what a file holds is wanted, and not only that it was read: a copy of its text is made only then.
+export fun inputTextWanted(): Bool {
+    return recording || observations != null;
+}
+
 /// Starts a new record (the previous one is dropped).
 export fun startInputLog(): Void {
     recording = true;
@@ -49,6 +82,14 @@ export fun inputLogIndex(): String {
 
 /// Notes one observation: what `kind` (read, exists, dir, list, env) gave for `path`.
 export fun noteInput(kind: String, path: String, value: String): Void {
+    Set<String>? paths = pathsSeen;
+    if (paths != null) {
+        paths.add(path);
+    }
+    List<Observation>? list = observations;
+    if (list != null) {
+        list.add(Observation(kind, path, value));
+    }
     if (!recording) {
         return;
     }

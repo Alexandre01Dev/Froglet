@@ -2,6 +2,8 @@
 // (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
 import Foreign.ForeignModel.{ForeignModule};
 import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.CPreprocessor.{CPlatform};
+import Syntax.SyntaxTree.{SyntaxTree};
 
 /// A library of the machine: the name the system finds it by, and its file when it is known.
 export class ForeignLibrary {
@@ -39,6 +41,8 @@ export class ForeignUnit {
     var needs: List<String> = [];
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
+    /// The text parsed, once: a program checked again with the same unit does not parse it again.
+    var tree: SyntaxTree? = null;
 
     init(module: ForeignModule, prefix: String) {
         this.module = module;
@@ -50,4 +54,14 @@ export class ForeignUnit {
     fun language(): String {
         return this.module.language;
     }
+}
+
+/// Where a compile gets the units of the foreign files it reads. A host that names none reads them (ForeignFiles.flet);
+/// `frog lsp`, which checks a program at every edit, keeps them (Cli/LspForeign.flet).
+export abstract class ForeignUnitSource {
+    /// As ForeignFiles.loadForeignUnit.
+    abstract fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit?
+
+    /// As ForeignFiles.loadForeignNamed.
+    abstract fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit?
 }

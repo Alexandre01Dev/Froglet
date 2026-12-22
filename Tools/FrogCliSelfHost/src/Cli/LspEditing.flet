@@ -7,44 +7,34 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
-import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
-import Host.FileSystem.{getDirectoryName, getFullPath, combine, fileExists, endsWithIgnoreCase, separator, lastIndexOf};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
 import Host.Files.{listDir};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewLanguage.{dewExtension};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf, foreignLanguageNamed};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
-import Cli.LspSymbols.{Declaration, DeclarationKind, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt};
-import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf, builtInTypes, inferredDetail};
-import Cli.LspTypes.{Receiver, MemberItem, receiverBeforeDot, membersOfReceiver, includedModulesOf, importedFilesOf, includePathOf};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, flatten, inScopeAt, pathTo, identifierAt};
+import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
+import Cli.LspModules.{NamedModule, moduleNamed, modulesNamedBy, modulesSeenBy, moduleFile, pathFile};
+import Cli.LspTypes.{Receiver, MemberItem, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
+import Cli.LspNames.{NameTarget, calleeOf, itemSignature};
 
 // ---- completion ----
 
 /// The words of the language a completion offers (the C# server's FrogletKeywords, the same order).
 fun keywords(): List<String> {
-    return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
-}
-
-/// The protocol's CompletionItemKind of a declaration.
-fun completionKind(kind: DeclarationKind): Int {
-    if (kind == DeclarationKind.Constant) { return 21; }
-    if (kind == DeclarationKind.Function) { return 3; }
-    if (kind == DeclarationKind.Method || kind == DeclarationKind.Constructor) { return 2; }
-    if (kind == DeclarationKind.Class) { return 7; }
-    if (kind == DeclarationKind.Struct || kind == DeclarationKind.Record) { return 22; }
-    if (kind == DeclarationKind.Enum) { return 13; }
-    if (kind == DeclarationKind.EnumMember) { return 20; }
-    if (kind == DeclarationKind.Interface) { return 8; }
-    if (kind == DeclarationKind.Parameter) { return 6; }
-    if (kind == DeclarationKind.Field) { return 5; }
-    if (kind == DeclarationKind.Event) { return 23; }
-    if (kind == DeclarationKind.Import) { return 9; }
-    return 6;
+    return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "extern", "handle", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
 }
 
 /// The completion items built so far, one per kind and label.
 class Completions {
     var items: List<String> = [];
     var seen: Map<String, Bool> = {};
+    /// How the editor shows a name that cannot be used struck out: 1 a tag, 2 the older `deprecated`, 0 not at all.
+    var strikes: Int = 0;
 
     fun add(label: String, kind: Int, detail: String?, documentation: String?, sortText: String?) {
         if (label.length == 0) {
@@ -68,12 +58,22 @@ class Completions {
         this.items.add(jsonObject(fields));
     }
 
-    fun declaration(d: Declaration) {
-        this.add(d.name, completionKind(d.kind), d.detail, null, null);
-    }
-
-    fun library(entry: LibraryEntry, kind: Int) {
-        this.add(entry.name, kind, entry.signature, "*" + entry.owner + "*", null);
+    /// A name a module offers or a type's member, with its comment; `order` comes before its name in the sort. A name that
+    /// cannot be used comes last.
+    fun item(item: MemberItem, workspace: LspWorkspace, order: String?) {
+        Declaration? d = item.declaration;
+        ParsedFile? holder = item.file;
+        if (item.refused == null) {
+            String? detail = if (d == null || holder == null) item.detail else detailOf(d, holder, workspace);
+            this.add(item.name, item.kind, detail, documentationOf(item), if (order == null) null else order + item.name);
+            return;
+        }
+        Int count = this.items.length;
+        this.add(item.name, item.kind, item.detail, item.documentation, "9" + item.name);
+        if (this.items.length > count && this.strikes > 0) {
+            String struck = this.items[count];
+            this.items[count] = struck.substring(0, struck.length - 1) + (if (this.strikes == 1) ",\"tags\":[1]}" else ",\"deprecated\":true}");
+        }
     }
 
     /// A snippet: `body` is inserted with its placeholders ($1, ${1:name}, $0).
@@ -87,13 +87,13 @@ class Completions {
     }
 
     /// A module's name, after what is already typed of it: `std.` typed, std.cli is offered as `cli`.
-    fun moduleName(name: String, typed: String, documentation: String?) {
+    fun moduleName(name: String, typed: String, detail: String?, documentation: String?, order: String) {
         if (!name.startsWith(typed)) {
             return;
         }
         String rest = name.substring(typed.length);
         if (rest.length > 0) {
-            this.add(rest, 9, name, documentation, "1" + rest);
+            this.add(rest, 9, detail ?? name, documentation, order + rest);
         }
     }
 
@@ -128,54 +128,34 @@ fun previousCharacter(text: String, offset: Int): String {
     return "";
 }
 
-/// The modules a file can name: the prelude ("std"), and those it includes or imports.
-fun activeModules(file: ParsedFile): Map<String, String> {
-    Map<String, String> byAlias = {};
-    byAlias["std"] = "std";
-    for (statement in file.tree.root.statements) {
-        if (statement is IncludeDeclarationSyntax includeNode) {
-            if (!includeNode.isPathInclude()) {
-                String name = includeNode.moduleQualifiedName();
-                byAlias[name] = name;
-                SyntaxToken? alias = includeNode.alias;
-                if (alias != null && (alias as SyntaxToken).text.length > 0) {
-                    byAlias[(alias as SyntaxToken).text] = name;
-                }
-            }
-        }
-    }
-    return byAlias;
+/// What an editor asks a completion with: the character typed that asks it, or "", and how it shows a name struck out
+/// (Completions.strikes).
+export class CompletionAsked {
+    var trigger: String = "";
+    var strikes: Int = 0;
 }
 
-/// The module files a file imports, found next to it or from its project's root (`import a.b` is a/b.flet).
-export fun importedModuleFile(file: ParsedFile, moduleName: String): String? {
-    if (moduleName.length == 0) {
-        return null;
+/// Whether a completion asked by `trigger` is worth reading the file: a space and a `{` ask it only in an import.
+export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool {
+    if (trigger != " " && trigger != "{" && trigger != ",") {
+        return true;
     }
-    String relative = moduleName.replace(".", separator()) + ".flet";
-    String? folder = getDirectoryName(file.path);
-    if (folder != null) {
-        String near = combine(folder as String, relative);
-        if (fileExists(near)) {
-            return near;
-        }
-    }
-    String fromRoot = combine(projectRootOf(file.path), relative);
-    return if (fileExists(fromRoot)) fromRoot else null;
+    return importAt(text, if (offset > text.length) text.length else offset) != null;
 }
 
 /// The completion list at `offset` (Ctrl+Space as well as a trigger character). By what precedes the word under the
 /// caret:
-/// - in a comment, nothing; in a string, nothing, but the files of the folder in an `include "…"`;
-/// - after `include` or `import`, the modules: the library's, the project's files;
+/// - in a comment, nothing; in a string, nothing, but the files an `include "…"` or an `import c "…"` can name;
+/// - in an import or an include, the modules, the languages, or the names the module offers (importNames);
 /// - after a dot, the members of what the chain before it is (Cli/LspTypes.flet): an included page's elements, a
-///   module's functions, a type's fields and methods, a library type's members;
+///   module's names, a type's fields and methods, a library type's members;
 /// - where a type goes (`x: `, `-> `, `as `, `is `, `extends `, `List<`), the types;
 /// - after `<` in markup (.fletx), the tags and the components;
 /// - elsewhere, the names in scope (locals and parameters first), the file's and the imported names, the modules, the
 ///   library's functions, the types, the words of the language and, where a statement starts, snippets.
-export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String {
+export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
     Completions found = Completions();
+    found.strikes = asked.strikes;
     String text = file.text;
     Int at = if (offset > text.length) text.length else offset;
     Int start = wordStart(text, at);
@@ -186,15 +166,12 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
         return found.json();
     }
     if (context == 1) {
-        if (trimmedLine.startsWith("include \"")) {
-            includableFiles(file, found);
-        }
+        filesInString(file, workspace, found, trimmedLine);
         return found.json();
     }
-    if (isModuleNamePosition(trimmedLine)) {
-        Int keywordEnd = trimmedLine.indexOf(" ");
-        String typed = if (trimmedLine.startsWith("export ")) trimmedLine.substring(14).trim() else trimmedLine.substring(keywordEnd + 1).trim();
-        moduleNames(file, workspace, found, trimmedLine.contains("import "), typed);
+    ImportWritten? written = importAt(text, start);
+    if (written != null) {
+        importNames(file, workspace, found, written, text, at);
         return found.json();
     }
     String before = previousCharacter(text, start);
@@ -206,15 +183,9 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
             return found.json();
         }
         Receiver? receiver = receiverBeforeDot(file, dot, workspace);
-        if (receiver != null) {
-            for (item in membersOfReceiver(file, receiver as Receiver, workspace)) {
-                found.add(item.name, item.kind, item.detail, item.documentation, null);
-            }
-            if (found.items.length > 0) {
-                return found.json();
-            }
+        for (item in if (receiver == null) membersBefore(file, start, workspace) else membersOfReceiver(file, receiver, workspace)) {
+            found.item(item, workspace, null);
         }
-        completeMembers(file, start, workspace, found);
         return found.json();
     }
     if (before == "<" && isMarkupFile(file.path) && isTagStart(text, previousCharacterAt(text, start))) {
@@ -228,6 +199,171 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
     Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r" || trimmedLine.length == 0;
     valuesInScope(file, at, workspace, found, statementStart);
     return found.json();
+}
+
+/// The members of what is before the dot when it is not a chain of names: `(x as Point).`.
+fun membersBefore(file: ParsedFile, start: Int, workspace: LspWorkspace): List<MemberItem> {
+    MemberAccessExpressionSyntax? access = accessEndingAt(file.tree.root, start);
+    String? type = if (access == null) null else typeOfExpression(access.receiver, file, start, workspace);
+    return if (type == null) List<MemberItem>() else membersOfType(file, type, workspace, false);
+}
+
+// ---- in an import or an include ----
+
+/// The import or the include being written around an offset: what is written of its module, whether the names of the module
+/// are asked for, between braces, and whether the word is past the module's name (`as`).
+class ImportWritten {
+    var isImport: Bool = true;
+    var module: String = "";
+    var inBraces: Bool = false;
+    var isDone: Bool = false;
+}
+
+/// The keyword an import or an include starts with, or "".
+fun importKeyword(trimmed: String): String {
+    for (keyword in ["import ", "include ", "export import "]) {
+        if (trimmed.startsWith(keyword)) {
+            return keyword;
+        }
+    }
+    return "";
+}
+
+/// The import or include whose module or whose names are being written at `offset`, or null. A list between braces may be
+/// over several lines.
+fun importAt(text: String, offset: Int): ImportWritten? {
+    String line = lineBefore(text, offset);
+    String trimmed = trimStart(line);
+    ImportWritten written = ImportWritten();
+    if (importKeyword(trimmed) == "") {
+        String before = text.substring(0, offset);
+        Int open = lastIndexOf(before, "{");
+        if (open < 0 || lastIndexOf(before, "}") > open || lastIndexOf(before, ";") > open) {
+            return null;
+        }
+        trimmed = trimStart(lineBefore(text, open)) + "{";
+        if (importKeyword(trimmed) == "") {
+            return null;
+        }
+    }
+    written.isImport = !trimmed.startsWith("include ");
+    String rest = trimmed.substring(importKeyword(trimmed).length);
+    if (rest.contains(";") || rest.contains("}") || rest.contains("\"")) {
+        return null;
+    }
+    Int brace = rest.indexOf("{");
+    String name = if (brace < 0) rest else rest.substring(0, brace);
+    written.inBraces = brace >= 0;
+    written.isDone = brace < 0 && trimStart(name).contains(" ");
+    name = name.trim();
+    written.module = if (written.inBraces && name.endsWith(".")) name.substring(0, name.length - 1) else name;
+    return written;
+}
+
+fun trimStart(text: String): String {
+    var at = 0;
+    while (at < text.length && (text.substring(at, 1) == " " || text.substring(at, 1) == "\t")) {
+        at += 1;
+    }
+    return text.substring(at);
+}
+
+/// Inside `import m.{ }`, the names m offers but those already written; after `import m.`, those and the modules under m;
+/// after `import ` or `include `, the modules, and after `import ` the languages whose files a string can name.
+fun importNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, written: ImportWritten, text: String, offset: Int) {
+    if (written.isDone) {
+        return;
+    }
+    String after = lineAfter(text, offset);
+    if (written.isImport && !written.inBraces && written.module == "") {
+        Bool isString = trimStart(after).startsWith("\"");
+        for (language in foreignLanguages()) {
+            found.add(language.name, 14, "${language.shown}", "`import ${language.name} \"file${language.extensions[0]}\" as name;`: a ${language.shown} file, or what ${language.shown} calls by that name.", (if (isString) "0" else "6") + language.name);
+        }
+        if (isString) {
+            return;
+        }
+    }
+    String asked = if (written.module.endsWith(".")) written.module.substring(0, written.module.length - 1) else written.module;
+    if (written.isImport && asked != "") {
+        ModuleUse named = ModuleUse(TextSpan(0, 0), asked, TextSpan(0, 0));
+        NamedModule behind = moduleNamed(file, named, workspace);
+        ParsedFile? module = behind.module;
+        List<String> already = if (written.inBraces) namesInBraces(text, offset) else List<String>();
+        for (item in if (module == null) libraryNames(behind.library, workspace) else membersOfModule(module, workspace)) {
+            if (!already.contains(item.name)) {
+                found.item(item, workspace, "0");
+            }
+        }
+    }
+    if (!written.inBraces) {
+        moduleNames(file, workspace, found, written.module);
+    }
+}
+
+fun libraryNames(library: String?, workspace: LspWorkspace): List<MemberItem> {
+    if (library == null) {
+        return List<MemberItem>();
+    }
+    Receiver r = Receiver();
+    r.libraryModule = library;
+    return membersOfReceiver(workspace.emptyFile(), r, workspace);
+}
+
+/// The text of the line from `offset` to its end.
+fun lineAfter(text: String, offset: Int): String {
+    String rest = text.substring(offset);
+    Int end = rest.indexOf("\n");
+    return if (end < 0) rest else rest.substring(0, end);
+}
+
+/// The names written between the braces around `offset`, but the one under the caret.
+fun namesInBraces(text: String, offset: Int): List<String> {
+    Int open = lastIndexOf(text.substring(0, offset), "{") + 1;
+    Int start = wordStart(text, offset);
+    String rest = text.substring(offset);
+    Int close = rest.indexOf("}");
+    Int line = rest.indexOf("\n\n");
+    String after = if (close >= 0 && (line < 0 || close < line)) rest.substring(0, close) else "";
+    List<String> names = [];
+    for (part in splitOn(text.substring(open, start - open) + "," + after, ",")) {
+        names.add(part.trim());
+    }
+    return names;
+}
+
+/// In the string of an `include "…"` or an `import c "…"`: the files it can name.
+fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions, before: String) {
+    if (before.startsWith("include \"")) {
+        filesUnder(file, found, [".html", ".css", ".moss", ".fletx", ".flet", dewExtension], before.substring(9));
+        return;
+    }
+    for (language in foreignLanguages()) {
+        String start = "import ${language.name} \"";
+        if (before.startsWith(start)) {
+            filesUnder(file, found, language.extensions, before.substring(start.length));
+            for (name in if (before.length > start.length) List<String>() else workspace.installedFiles(language.name)) {
+                found.add(name, 17, "installed", null, "1" + name);
+            }
+            return;
+        }
+    }
+}
+
+/// The files of these extensions, and the folders, in the folder that `typed` names from the file's own.
+fun filesUnder(file: ParsedFile, found: Completions, extensions: List<String>, typed: String) {
+    String folder = getFullPath(combine(getDirectoryName(file.path) ?? ".", typed.substring(0, lastIndexOf(typed, "/") + 1)));
+    List<String> none = [];
+    for (name in listDir(folder) ?? none) {
+        for (extension in extensions) {
+            if (endsWithIgnoreCase(name, extension) && combine(folder, name) != file.path) {
+                found.add(name, 17, null, null, "0" + name);
+            }
+        }
+        if (!name.contains(".")) {
+            found.add(name + "/", 19, null, null, "2" + name);
+        }
+    }
 }
 
 /// 0 in code, 1 in a string, 2 in a comment, at `offset`: the line is read from its start (a string's `${…}` is
@@ -306,17 +442,6 @@ fun wordBefore(text: String, offset: Int): String {
     return text.substring(begin, end - begin);
 }
 
-/// `include std.` or `import game.` being written: a module's name, not a value.
-fun isModuleNamePosition(trimmedLine: String): Bool {
-    for (keyword in ["include ", "import ", "export import "]) {
-        if (trimmedLine.startsWith(keyword)) {
-            String rest = trimmedLine.substring(keyword.length);
-            return !rest.contains("{") && !rest.contains(" as ") && !rest.contains("\"") && !rest.contains(";");
-        }
-    }
-    return false;
-}
-
 fun isMarkupFile(path: String): Bool {
     return endsWithIgnoreCase(path, ".fletx");
 }
@@ -383,18 +508,20 @@ fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) 
     }
     for (d in flatten(file.declarations)) {
         if (isTypeKind(d.kind)) {
-            found.add(d.name, completionKind(d.kind), d.detail, null, "0" + d.name);
+            found.add(d.name, completionKindOf(d.kind), d.detail, null, "0" + d.name);
         }
     }
-    List<ParsedFile> sources = importedFilesOf(file, workspace);
-    for (m in includedModulesOf(file, workspace)) {
-        sources.add(m);
-    }
-    for (source in sources) {
-        for (d in flatten(source.declarations)) {
-            if (isTypeKind(d.kind) && (d.isExported || source.generatedFrom != null)) {
-                found.add(d.name, completionKind(d.kind), d.detail, null, "1" + d.name);
+    for (module in modulesSeenBy(file, workspace)) {
+        for (d in module.offered()) {
+            if (isTypeKind(d.kind)) {
+                found.item(declarationItem(d, module), workspace, "1");
             }
+        }
+    }
+    for (named in file.uses) {
+        String? alias = named.alias;
+        if (alias != null) {
+            found.add(alias, 9, named.written, null, "1" + alias);
         }
     }
     for (name in workspace.typeNames) {
@@ -435,37 +562,28 @@ fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found:
             continue;
         }
         Bool local = !isTopLevel(file, d);
-        found.add(d.name, completionKind(d.kind), d.detail ?? inferredDetail(d, file), null, (if (local) "0" else "1") + d.name);
+        found.add(d.name, completionKindOf(d.kind), detailOf(d, file, workspace), documentationOf(declarationItem(d, file)), (if (local) "0" else "1") + d.name);
     }
-    Map<String, String> modules = activeModules(file);
-    for (alias in modules) {
-        if (alias != "std") {
-            found.add(alias, 9, modules[alias], null, "1" + alias);
+    // The names that imports and includes bring; the library's functions of the prelude and of the modules brought.
+    List<String> libraries = ["std"];
+    for (one in modulesNamedBy(file, workspace)) {
+        ParsedFile? module = one.module;
+        String? library = one.library;
+        if (library != null && one.named.alias == null && !libraries.contains(library)) {
+            libraries.add(library);
         }
-    }
-    // Names the imports and the includes without alias bring in.
-    importedNames(file, workspace, found, false);
-    for (statement in file.tree.root.statements) {
-        if (statement is IncludeDeclarationSyntax includeNode) {
-            if (includeNode.isPathInclude() && includeNode.alias == null) {
-                String? path = includePathOf(file, includeNode);
-                ParsedFile? module = if (path == null) null else workspace.includedModule(path as String);
-                if (module != null) {
-                    for (d in (module as ParsedFile).declarations) {
-                        found.add(d.name, completionKind(d.kind), d.detail, null, "2" + d.name);
-                    }
-                }
+        if (module == null || one.named.alias != null) {
+            continue;
+        }
+        for (item in membersOfModule(module, workspace)) {
+            if (item.refused == null && one.named.brings(item.name)) {
+                found.item(item, workspace, "2");
             }
         }
     }
-    // The library's functions of the prelude and of the modules the file includes by name.
-    List<String> included = [];
-    for (alias in modules) {
-        included.add(modules[alias]);
-    }
     for (name in workspace.globals) {
         LibraryEntry entry = workspace.globals[name];
-        if (included.contains(entry.owner)) {
+        if (libraries.contains(entry.owner)) {
             found.add(entry.name, 3, entry.signature, "*" + entry.owner + "*", "3" + entry.name);
         }
     }
@@ -496,46 +614,35 @@ fun isTopLevel(file: ParsedFile, d: Declaration): Bool {
     return false;
 }
 
-/// After `include` or `import`: the library's modules, the project's modules.
-fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, projectOnly: Bool, typed: String) {
-    if (!projectOnly) {
-        for (name in workspace.functionsByModule) {
-            if (name != "std") {
-                found.moduleName(name, typed, "*library*");
-            }
-        }
-        for (name in ["std.ui", "std.dom", "std.workers", "std.parallel", "std.sync", "std.json", "std.fs", "std.cli", "std.http"]) {
-            found.moduleName(name, typed, "*library*");
-        }
-    }
+/// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:
+/// what is written of the name.
+fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
     String root = projectRootOf(file.path);
-    String prefix = root + separator();
-    List<String> none = [];
-    for (path in workspace.projectFilesOf(file.path, none)) {
-        if (!path.startsWith(prefix) || !endsWithIgnoreCase(path, ".flet") || path == file.path) {
+    String folder = getDirectoryName(file.path) ?? root;
+    for (path in workspace.moduleFilesOf(file.path)) {
+        if (path == file.path) {
             continue;
         }
-        String relative = path.substring(prefix.length, path.length - prefix.length - 5);
-        found.moduleName(relative.replace(separator(), "."), typed, null);
-    }
-}
-
-/// In an `include "…"`: the files of the folder an include can name.
-fun includableFiles(file: ParsedFile, found: Completions) {
-    String? folder = getDirectoryName(file.path);
-    if (folder == null) {
-        return;
-    }
-    List<String>? names = listDir(folder as String);
-    if (names == null) {
-        return;
-    }
-    for (name in names as List<String>) {
-        for (suffix in [".html", ".css", ".moss", ".fletx", ".flet"]) {
-            if (endsWithIgnoreCase(name, suffix) && combine(folder as String, name) != file.path) {
-                found.add(name, 17, null, null, "0" + name);
+        // Named from the file's own folder, else from the root of the project.
+        for (start in [folder, root]) {
+            if (path.startsWith(start + separator())) {
+                String relative = path.substring(start.length + 1);
+                String name = relative.substring(0, lastIndexOf(relative, ".")).replace(separator(), ".");
+                ForeignLanguage? language = foreignLanguageOf(path);
+                if (!name.contains("-") && !name.contains(" ")) {
+                    found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
+                }
+                break;
             }
         }
+    }
+    for (name in workspace.functionsByModule) {
+        if (name != "std") {
+            found.moduleName(name, typed, null, "*library*", "2");
+        }
+    }
+    for (name in ["std.ui", "std.dom", "std.workers", "std.parallel", "std.sync", "std.json", "std.fs", "std.cli", "std.http"]) {
+        found.moduleName(name, typed, null, "*library*", "2");
     }
 }
 
@@ -582,34 +689,6 @@ fun insideAngles(text: String, start: Int): Bool {
     return false;
 }
 
-/// The exported names of the project modules the file imports.
-fun importedNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typesOnly: Bool) {
-    for (statement in file.tree.root.statements) {
-        if (statement is ImportDeclarationSyntax importNode) {
-            String? path = importedModuleFile(file, importNode.moduleQualifiedName());
-            if (path == null) {
-                continue;
-            }
-            ParsedFile? imported = workspace.parseFile(path as String);
-            if (imported == null) {
-                continue;
-            }
-            List<String> names = [];
-            for (token in importNode.importedNames) {
-                names.add(token.text);
-            }
-            for (d in (imported as ParsedFile).declarations) {
-                if (!d.isExported || (typesOnly && !isTypeKind(d.kind))) {
-                    continue;
-                }
-                if (importNode.isWildcard() || names.contains(d.name) || importNode.importedName() == d.name) {
-                    found.declaration(d);
-                }
-            }
-        }
-    }
-}
-
 /// The access whose dot ends at `start`: the receiver of the member being written.
 fun accessEndingAt(root: SyntaxNode, start: Int): MemberAccessExpressionSyntax? {
     for (node in root.descendantsAndSelf()) {
@@ -620,59 +699,6 @@ fun accessEndingAt(root: SyntaxNode, start: Int): MemberAccessExpressionSyntax? 
         }
     }
     return null;
-}
-
-fun addMembersOf(d: Declaration, found: Completions) {
-    for (child in d.children) {
-        if (child.kind != DeclarationKind.Constructor) {
-            found.declaration(child);
-        }
-    }
-}
-
-fun completeMembers(file: ParsedFile, start: Int, workspace: LspWorkspace, found: Completions) {
-    MemberAccessExpressionSyntax? found0 = accessEndingAt(file.tree.root, start);
-    if (found0 == null) {
-        return;
-    }
-    MemberAccessExpressionSyntax access = found0 as MemberAccessExpressionSyntax;
-    if (access.receiver is NameExpressionSyntax receiverName) {
-        String receiver = receiverName.identifierToken.text;
-        Map<String, String> modules = activeModules(file);
-        if (modules.containsKey(receiver)) {
-            String moduleName = modules[receiver];
-            for (entry in workspace.moduleFunctions(moduleName)) {
-                found.library(entry, 3);
-            }
-            if (found.items.length > 0) {
-                return;
-            }
-        }
-        Declaration? declared = declarationFor(file.declarations, receiver, start);
-        if (declared != null) {
-            Declaration d = declared as Declaration;
-            if (isTypeKind(d.kind)) {
-                addMembersOf(d, found);
-                return;
-            }
-        }
-    }
-    String? receiverType = receiverTypeOf(access, file, start);
-    if (receiverType != null) {
-        String typeName = baseTypeName(receiverType as String);
-        if (workspace.membersByType.containsKey(typeName)) {
-            for (entry in workspace.membersByType[typeName]) {
-                found.library(entry, if (entry.isProperty) 10 else 2);
-            }
-            return;
-        }
-        for (d in flatten(file.declarations)) {
-            if (isTypeKind(d.kind) && d.name == typeName) {
-                addMembersOf(d, found);
-                return;
-            }
-        }
-    }
 }
 
 // ---- signature help ----
@@ -725,10 +751,16 @@ fun argumentIndex(text: String, from: Int, offset: Int): Int {
     return commas;
 }
 
+/// One signature; a parameter that a line of the documentation speaks of (`` `at`: where it is ``) carries that line.
 fun signatureJson(label: String, parameters: List<String>, documentation: String?): String {
     List<String> items = [];
     for (p in parameters) {
-        items.add(jsonObject([stringField("label", p)]));
+        List<String> fields = [stringField("label", p)];
+        String about = parameterAbout(p, documentation ?? "");
+        if (about != "") {
+            fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", about)])));
+        }
+        items.add(jsonObject(fields));
     }
     List<String> fields = [stringField("label", label), jsonField("parameters", jsonArray(items))];
     if (documentation != null) {
@@ -737,89 +769,90 @@ fun signatureJson(label: String, parameters: List<String>, documentation: String
     return jsonObject(fields);
 }
 
-fun declaredParameters(d: Declaration): List<String> {
-    List<String> parameters = [];
-    for (p in d.scoped) {
-        if (p.kind == DeclarationKind.Parameter) {
-            parameters.add(if (p.detail == null) p.name else p.name + ": " + (p.detail as String));
+/// `ref speed: Vec2` is `speed`.
+fun parameterName(shown: String): String {
+    String name = if (shown.startsWith("ref ")) shown.substring(4) else shown;
+    Int end = name.indexOf(":");
+    return (if (end < 0) name else name.substring(0, end)).replace("?", "").trim();
+}
+
+fun parameterAbout(shown: String, documentation: String): String {
+    String start = "`${parameterName(shown)}`: ";
+    for (line in splitOn(documentation, "\n")) {
+        if (line.startsWith(start)) {
+            return line.substring(start.length);
         }
     }
-    return parameters;
+    return "";
+}
+
+/// What a name can be called with: a function's signature, those of a class's `init`s, a record's fields, an enum's variant.
+fun signaturesOf(target: NameTarget, file: ParsedFile, workspace: LspWorkspace, parameters: List<List<String>>): List<String> {
+    List<String> signatures = [];
+    MemberItem? item = target.item;
+    LibraryEntry? entry = item?.library;
+    if (entry != null) {
+        parameters.add(entry.parameters);
+        signatures.add(signatureJson(entry.signature, entry.parameters, "*" + entry.owner + "*"));
+        return signatures;
+    }
+    Declaration? d = target.declared();
+    if (d == null) {
+        return signatures;
+    }
+    ParsedFile holder = item?.file ?? file;
+    List<Declaration> called = [];
+    if (d.kind == DeclarationKind.Record || (d.detail ?? "").startsWith("(")) {
+        called.add(d);
+    }
+    if (isTypeKind(d.kind)) {
+        for (child in d.children) {
+            if (child.kind == DeclarationKind.Constructor) {
+                called.add(child);
+            }
+        }
+    }
+    for (one in called) {
+        String detail = one.detail ?? "()";
+        List<String> given = one.parameters;
+        if (one.kind == DeclarationKind.EnumMember) {
+            given = splitOn(detail.substring(1, detail.length - 2), ", ");
+        }
+        parameters.add(given);
+        String? about = documentationOf(declarationItem(one, holder)) ?? documentationOf(declarationItem(d, holder));
+        signatures.add(signatureJson((if (one.kind == DeclarationKind.Constructor && one.name != "init") d.name + "." + one.name else d.name) + detail, given, about));
+    }
+    return signatures;
 }
 
 /// textDocument/signatureHelp: the signatures of the function a call names, and the argument the caret is in.
 export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
-    CallExpressionSyntax? around = callAround(file.tree.root, offset);
-    if (around == null) {
+    CallExpressionSyntax? call = callAround(file.tree.root, offset);
+    NameTarget? target = if (call == null) null else calleeOf(file, call, workspace);
+    if (call == null || target == null) {
         return null;
     }
-    CallExpressionSyntax call = around as CallExpressionSyntax;
-    List<String> signatures = [];
-    if (call.target is NameExpressionSyntax callee) {
-        String name = callee.identifierToken.text;
-        for (d in flatten(file.declarations)) {
-            if (d.name != name) {
-                continue;
-            }
-            if (d.kind == DeclarationKind.Function || d.kind == DeclarationKind.Method) {
-                signatures.add(signatureJson(name + (d.detail ?? "()"), declaredParameters(d), null));
-            } else if (isTypeKind(d.kind)) {
-                for (child in d.children) {
-                    if (child.kind == DeclarationKind.Constructor) {
-                        signatures.add(signatureJson(name + (child.detail ?? "()"), declaredParameters(child), null));
-                    }
-                }
-                if (d.kind == DeclarationKind.Record && d.detail != null) {
-                    List<String> fields = [];
-                    for (field in d.children) {
-                        fields.add(field.name + ": " + (field.detail ?? "?"));
-                    }
-                    signatures.add(signatureJson(name + (d.detail as String), fields, null));
-                }
-            }
-        }
-        if (signatures.length == 0) {
-            LibraryEntry? entry = workspace.globals.get(name);
-            if (entry != null) {
-                signatures.add(signatureJson((entry as LibraryEntry).signature, (entry as LibraryEntry).parameters, "*" + (entry as LibraryEntry).owner + "*"));
-            }
-        }
-    } else if (call.target is MemberAccessExpressionSyntax access) {
-        String name = access.nameToken.text;
-        LibraryEntry? entry = null;
-        if (access.receiver is NameExpressionSyntax receiverName) {
-            Map<String, String> modules = activeModules(file);
-            String receiver = receiverName.identifierToken.text;
-            if (modules.containsKey(receiver)) {
-                entry = workspace.qualifiedFunctions.get(modules[receiver] + "." + name);
-            }
-        }
-        if (entry == null) {
-            String? receiverType = receiverTypeOf(access, file, offset);
-            if (receiverType != null) {
-                String typeName = baseTypeName(receiverType as String);
-                for (d in flatten(file.declarations)) {
-                    if (isTypeKind(d.kind) && d.name == typeName) {
-                        for (child in d.children) {
-                            if (child.name == name && (child.kind == DeclarationKind.Method || child.kind == DeclarationKind.Function)) {
-                                signatures.add(signatureJson(name + (child.detail ?? "()"), declaredParameters(child), null));
-                            }
-                        }
-                    }
-                }
-                if (signatures.length == 0) {
-                    entry = workspace.member(typeName, name);
-                }
-            }
-        }
-        if (entry != null) {
-            signatures.add(signatureJson((entry as LibraryEntry).signature, (entry as LibraryEntry).parameters, "*" + (entry as LibraryEntry).owner + "*"));
-        }
-    }
+    List<List<String>> parameters = [];
+    List<String> signatures = signaturesOf(target, file, workspace, parameters);
     if (signatures.length == 0) {
         return null;
     }
-    Int active = argumentIndex(file.text, call.openParenthesisToken.span().end(), offset);
+    Int from = call.openParenthesisToken.span().end();
+    Int active = argumentIndex(file.text, from, offset);
+    // An argument given by its name is that parameter, wherever it is written.
+    for (argument in call.arguments) {
+        if (argument is NamedArgumentSyntax named) {
+            if (named.nameToken.span().start <= offset && argumentIndex(file.text, from, named.nameToken.span().start) == active) {
+                for (k in 0..parameters[0].length) {
+                    if (parameterName(parameters[0][k]) == named.nameToken.text) {
+                        active = k;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+    }
     return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", 0), intField("activeParameter", active)]);
 }
 

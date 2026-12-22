@@ -1,0 +1,157 @@
+// The files of other languages `frog lsp` has read (Tools/FletSelfHost/Foreign), kept from one check to the next and shared
+// by the checks and by what the editor asks: reading a long header takes longer than checking the program that uses it. A
+// file is read again when something that reading it observed is not the same any more: its text, in the editor or on the
+// disk, a header it includes, a header that was missing. Nothing is written and no process starts.
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignRecord, ForeignEnum, ForeignClass, ForeignConstant};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
+import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
+import Foreign.CPreprocessor.{CPlatform};
+import Host.InputLog.{Observation, collectObservations};
+import Host.Files.{observesTheSame, isUnsaved, readTextAlone};
+import Host.FileSystem.{lastIndexOf};
+
+class KeptUnit {
+    var unit: ForeignUnit?;
+    var observed: List<Observation>;
+    /// The unit is an earlier one: the file is being edited, and what it says for the moment does not read.
+    var isEarlier: Bool = false;
+
+    init(unit: ForeignUnit?, observed: List<Observation>) {
+        this.unit = unit;
+        this.observed = observed;
+    }
+}
+
+/// Whether nothing that was observed changed.
+export fun stillObserved(observed: List<Observation>): Bool {
+    for (one in observed) {
+        if (!observesTheSame(one)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export class KeptForeignUnits extends ForeignUnitSource {
+    var kept: Map<String, KeptUnit> = {};
+
+    override fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit? {
+        return this.unitUnder("${language} ${path}", path, fun(): ForeignUnit? => loadForeignUnit(language, path, name, platform, library));
+    }
+
+    override fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit? {
+        return this.unitUnder("${language} ${name} ${folder}", "", fun(): ForeignUnit? => loadForeignNamed(language, name, folder));
+    }
+
+    fun unitUnder(key: String, path: String, read: fun(): ForeignUnit?): ForeignUnit? {
+        KeptUnit? before = this.kept.get(key);
+        if (before != null && stillObserved(before.observed) && !(before.isEarlier && !anyUnsaved(before.unit))) {
+            return before.unit;
+        }
+        List<Observation> observed = [];
+        KeptUnit now = KeptUnit(null, observed);
+        try {
+            collectObservations(observed);
+            now.unit = read();
+        } finally {
+            collectObservations(null);
+        }
+        ForeignUnit? earlier = before?.unit;
+        ForeignUnit? fresh = now.unit;
+        if (earlier != null && fresh != null && anyUnsaved(fresh) && isUnfinished(earlier.module, fresh.module, readTextAlone(path) ?? "")) {
+            earlier.module.problems = fresh.module.problems;
+            now.unit = earlier;
+            now.isEarlier = true;
+        }
+        this.kept[key] = now;
+        return now.unit;
+    }
+
+    /// Whether the module of the file at `path` is the one of before the edit under way.
+    fun isEarlier(language: String, path: String): Bool {
+        return this.kept.get("${language} ${path}")?.isEarlier ?? false;
+    }
+}
+
+fun anyUnsaved(unit: ForeignUnit?): Bool {
+    if (unit == null) {
+        return false;
+    }
+    for (file in unit.module.files) {
+        if (isUnsaved(file)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a name that `before` offered is gone from `after` while the text still writes it: its declaration is being
+/// written, `Vec2 step(Vec2 at,`. A name that is gone from the text too was taken out.
+fun isUnfinished(before: ForeignModule, after: ForeignModule, text: String): Bool {
+    Map<String, String> offered = offeredNames(after);
+    Map<String, String> earlier = offeredNames(before);
+    for (name in earlier) {
+        if (!offered.containsKey(name) && writesWord(text, earlier[name])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The names a module offers, each with the word its file writes for it.
+fun offeredNames(module: ForeignModule): Map<String, String> {
+    Map<String, String> names = {};
+    for (function in module.functions) {
+        names[function.name] = function.symbol;
+    }
+    for (constant in module.constants) {
+        names[constant.name] = constant.name;
+    }
+    for (record in module.records) {
+        names[record.name] = lastWord(record.written);
+    }
+    for (enumeration in module.enums) {
+        names[enumeration.name] = lastWord(enumeration.written);
+    }
+    for (held in module.classes) {
+        names[held.name] = lastWord(held.written);
+    }
+    return names;
+}
+
+/// `struct World` is `World`.
+fun lastWord(written: String): String {
+    return written.substring(lastIndexOf(written, " ") + 1);
+}
+
+fun isWordAt(text: String, at: Int): Bool {
+    if (at < 0 || at >= text.length) {
+        return false;
+    }
+    String c = text.substring(at, 1);
+    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper();
+}
+
+/// Where `text` writes `word` as a whole word, from `from` on, or -1.
+export fun wordIn(text: String, word: String, from: Int = 0): Int {
+    if (word == "") {
+        return -1;
+    }
+    var at = from;
+    while (at < text.length) {
+        Int found = text.substring(at).indexOf(word);
+        if (found < 0) {
+            return -1;
+        }
+        Int start = at + found;
+        if (!isWordAt(text, start - 1) && !isWordAt(text, start + word.length)) {
+            return start;
+        }
+        at = start + word.length;
+    }
+    return -1;
+}
+
+fun writesWord(text: String, word: String): Bool {
+    return wordIn(text, word) >= 0;
+}

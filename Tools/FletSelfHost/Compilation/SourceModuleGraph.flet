@@ -37,8 +37,8 @@ import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
 import Foreign.ForeignModuleText.{ForeignText};
-import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
-import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
+import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
@@ -1498,7 +1498,8 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
-        ForeignUnit? unit = loadForeignNamed(language.name, name, folder);
+        ForeignUnitSource? kept = this.host.foreignUnits;
+        ForeignUnit? unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
         if (unit == null) {
             this.report("FLET1874", "This frog does not call ${language.shown}'s '${name}' yet.", module, place);
             this.foreignFailed.add(key);
@@ -3564,7 +3565,9 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
+        ForeignUnitSource? kept = this.host.foreignUnits;
+        ForeignUnit? loaded = if (kept == null) loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library)
+            else kept.foreignUnitAt(language.name, modulePath, moduleName, this.foreignPlatform(), library);
         if (loaded != null && language.name == foreignC) {
             loaded.needs = this.nativeNames(package);
         }
@@ -3586,12 +3589,13 @@ export class SourceModuleGraphBuilder {
             this.providerModules.add(FletProviderModuleInfo(moduleName, file, false, null));
         }
         String generated = unit.text.text;
-        SyntaxTree tree = this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), shown);
+        SyntaxTree tree = unit.tree ?? this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), shown);
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
             this.foreignFailed.add(key);
             return null;
         }
+        unit.tree = tree;
         SourceModule module = this.createModule(tree, false, package);
         module.foreign = unit;
         unit.sourceIndex = module.sourceIndex;
@@ -3638,15 +3642,7 @@ export class SourceModuleGraphBuilder {
         if (!this.host.foreignProvider) {
             return null;
         }
-        List<String> found = [];
-        for (language in foreignLanguages()) {
-            for (extension in language.extensions) {
-                if (fileExists(stem + extension)) {
-                    found.add(stem + extension);
-                    break;
-                }
-            }
-        }
+        List<String> found = foreignFilesFor(stem);
         if (found.length > 1) {
             ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;
             this.report("FLET1394", "Two files stand for this module: ${getFileName(found[0])} and ${getFileName(found[1])}. Say which one: " +

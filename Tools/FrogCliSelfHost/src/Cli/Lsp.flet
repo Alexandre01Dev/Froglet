@@ -13,14 +13,14 @@ import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
-import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, hoverAt, definitionsAt, typeDefinitionsAt, referencesAt, isLibraryName, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, projectFiles, locationJson};
-import Cli.LspEditing.{completionJson, signatureHelpJson, codeActionsJson};
-import Cli.LspTypes.{memberHoverJson, memberDefinitions, aliasDefinitions, includePathOf};
+import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
+import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf};
+import Cli.LspRename.{RenameEdit, renameEdits, renameTargetRefusal};
+import Cli.LspSymbols.{ModuleUse};
+import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
+import Cli.LspModules.{pathFile};
 import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompletion, sheetDiagnostics};
-import Cli.LspSymbols.{Declaration, flatten, identifierAt, renameRefusal};
-import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, IncludeDeclarationSyntax};
+import Cli.LspSymbols.{Declaration, flatten, renameRefusal};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
@@ -49,6 +49,8 @@ export class LspServer {
     var showWarnings = true;
     var checkOnChange = true;
     var supportsConfiguration = false;
+    /// How the editor shows a completion that cannot be used struck out (LspEditing.CompletionAsked).
+    var strikes = 0;
     /// For each document, the URIs other than its own it published diagnostics to (an imported file's).
     var publishedFor: Map<String, List<String>> = {};
     /// The documents to check before the next message is read.
@@ -289,25 +291,35 @@ export class LspServer {
             return this.emptyAnswer(method);
         }
         LspDocument doc = found as LspDocument;
-        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
         JsonValue? position = member(params, "position");
         Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/completion" && !isCompletionWanted(doc.text, offset, this.completionAsked(params).trigger)) {
+            return "null";
+        }
+        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
         if (method == "textDocument/hover") {
-            return memberHoverJson(file, offset, this.workspace) ?? hoverAt(file, offset, this.workspace) ?? "null";
+            return hoverAnswer(file, offset, this.workspace) ?? "null";
         }
         if (method == "textDocument/definition") {
-            List<ProjectHit>? member = memberDefinitions(file, offset, this.workspace) ?? aliasDefinitions(file, offset);
-            if (member != null && (member as List<ProjectHit>).length > 0) {
-                return this.locations(member as List<ProjectHit>);
-            }
             return this.locations(definitionsAt(file, offset, this.filesFor(doc), this.workspace));
         }
         if (method == "textDocument/typeDefinition") {
-            return this.locations(typeDefinitionsAt(file, offset, this.filesFor(doc), this.workspace));
+            return this.locations(typeDefinitionsAt(file, offset, this.workspace));
         }
         if (method == "textDocument/references") {
             Bool withDeclaration = boolMember(member(params, "context"), "includeDeclaration") ?? true;
-            return this.locations(this.withoutDeclarations(referencesAt(file, offset, this.filesFor(doc), this.workspace), withDeclaration));
+            NameTarget? named = targetAt(file, offset, this.workspace);
+            return if (named == null) "[]" else this.locations(this.withoutDeclarations(usesOf(file, named, this.filesFor(doc), this.workspace), withDeclaration));
+        }
+        if (method == "textDocument/documentHighlight") {
+            NameTarget? named = targetAt(file, offset, this.workspace);
+            List<String> items = [];
+            for (hit in if (named == null) List<ProjectHit>() else usesOf(file, named, [file.path], this.workspace)) {
+                if (hit.path == file.path) {
+                    items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+                }
+            }
+            return jsonArray(items);
         }
         if (method == "textDocument/documentSymbol") {
             return documentSymbolsJson(file);
@@ -319,7 +331,7 @@ export class LspServer {
             return semanticTokensJson(file);
         }
         if (method == "textDocument/completion") {
-            return completionJson(file, offset, this.workspace);
+            return completionJson(file, offset, this.workspace, this.completionAsked(params));
         }
         if (method == "textDocument/signatureHelp") {
             return signatureHelpJson(file, offset, this.workspace) ?? "null";
@@ -334,6 +346,13 @@ export class LspServer {
             return codeActionsJson(file, doc.uri, params, this.filesFor(doc), this.workspace);
         }
         return null;
+    }
+
+    fun completionAsked(params: JsonValue?): CompletionAsked {
+        CompletionAsked asked = CompletionAsked();
+        asked.trigger = stringMember(member(params, "context"), "triggerCharacter") ?? "";
+        asked.strikes = this.strikes;
+        return asked;
     }
 
     /// A request on a file a program includes (a page, a style sheet, a MOSS sheet): Cli/LspPages.flet. Its colours
@@ -375,13 +394,11 @@ export class LspServer {
                 continue;
             }
             ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
-            for (statement in file.tree.root.statements) {
-                if (statement is IncludeDeclarationSyntax includeNode) {
-                    String? included = includePathOf(file, includeNode);
-                    if (included != null && (included as String).toLower() == wanted) {
-                        found.add(doc);
-                        break;
-                    }
+            for (named in file.uses) {
+                String? included = if (named.isPath) pathFile(file, named, this.workspace) else null;
+                if (included != null && included.toLower() == wanted) {
+                    found.add(doc);
+                    break;
                 }
             }
         }
@@ -424,7 +441,7 @@ export class LspServer {
         if (method == "textDocument/semanticTokens/full") {
             return "{\"data\":[]}";
         }
-        List<String> listed = ["textDocument/definition", "textDocument/typeDefinition", "textDocument/references", "textDocument/documentSymbol", "textDocument/foldingRange", "textDocument/codeAction"];
+        List<String> listed = ["textDocument/definition", "textDocument/typeDefinition", "textDocument/references", "textDocument/documentHighlight", "textDocument/documentSymbol", "textDocument/foldingRange", "textDocument/codeAction"];
         if (listed.contains(method)) {
             return "[]";
         }
@@ -475,41 +492,42 @@ export class LspServer {
     }
 
     fun prepareRename(file: ParsedFile, offset: Int, doc: LspDocument): String {
-        SyntaxToken? found = identifierAt(file.tree.root, offset);
-        if (found == null) {
+        NameTarget? target = targetAt(file, offset, this.workspace);
+        if (target == null) {
             return "null";
         }
-        SyntaxToken identifier = found as SyntaxToken;
-        if (isLibraryName(file, offset, this.filesFor(doc), this.workspace)) {
-            return this.fail(-32803, "'" + identifier.text + "' is the library's: it cannot be renamed here.");
+        String? refused = renameTargetRefusal(file, target);
+        if (refused != null) {
+            return this.fail(-32803, refused);
         }
-        return jsonObject([jsonField("range", rangeJson(file.source, identifier.span())), stringField("placeholder", identifier.text)]);
+        return jsonObject([jsonField("range", rangeJson(file.source, target.span)), stringField("placeholder", target.name)]);
     }
 
-    /// textDocument/rename: every place the project names the name, renamed (ReferenceFinder in the C# server).
+    /// textDocument/rename: every place the project names the same thing, renamed (Cli/LspRename.flet).
     fun rename(file: ParsedFile, offset: Int, doc: LspDocument, newName: String): String {
-        SyntaxToken? found = identifierAt(file.tree.root, offset);
-        if (found == null) {
+        NameTarget? target = targetAt(file, offset, this.workspace);
+        if (target == null) {
             return "null";
         }
         String? refused = renameRefusal(newName);
         if (refused != null) {
             return this.fail(-32602, refused as String);
         }
-        List<String> files = this.filesFor(doc);
-        if (isLibraryName(file, offset, files, this.workspace)) {
-            return this.fail(-32803, "'" + (found as SyntaxToken).text + "' is the library's: it cannot be renamed here.");
+        refused = renameTargetRefusal(file, target);
+        if (refused != null) {
+            return this.fail(-32803, refused as String);
         }
         Map<String, List<String>> byUri = {};
         List<String> order = [];
-        for (hit in referencesAt(file, offset, files, this.workspace)) {
+        for (edit in renameEdits(file, target, newName, this.filesFor(doc), this.workspace)) {
+            ProjectHit hit = edit.place;
             String uri = this.uriOfPath(hit.path);
             if (!byUri.containsKey(uri)) {
                 List<String> none = [];
                 byUri[uri] = none;
                 order.add(uri);
             }
-            byUri[uri].add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span)), stringField("newText", newName)]));
+            byUri[uri].add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span)), stringField("newText", edit.text)]));
         }
         List<String> changes = [];
         for (uri in order) {
@@ -633,6 +651,8 @@ export class LspServer {
     fun initialize(params: JsonValue?): String {
         this.initialized = true;
         this.supportsConfiguration = boolMember(memberAt(params, ["capabilities", "workspace"]), "configuration") ?? false;
+        JsonValue? completionItem = memberAt(params, ["capabilities", "textDocument", "completion", "completionItem"]);
+        this.strikes = if (arrayMember(member(completionItem, "tagSupport"), "valueSet").length > 0) 1 else if (boolMember(completionItem, "deprecatedSupport") ?? false) 2 else 0;
         JsonValue? options = member(params, "initializationOptions");
         if (options != null) {
             this.applySettings(memberAt(options, ["froglet", "lsp"]) ?? options);
@@ -647,10 +667,11 @@ export class LspServer {
             boolField("definitionProvider", true),
             boolField("typeDefinitionProvider", true),
             boolField("referencesProvider", true),
+            boolField("documentHighlightProvider", true),
             boolField("documentSymbolProvider", true),
             boolField("foldingRangeProvider", true),
             jsonField("semanticTokensProvider", jsonObject([jsonField("legend", semanticTokensLegendJson()), boolField("full", true), boolField("range", false)])),
-            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\"]"), boolField("resolveProvider", false)])),
+            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\",\"{\",\" \"]"), boolField("resolveProvider", false)])),
             jsonField("signatureHelpProvider", jsonObject([jsonField("triggerCharacters", "[\"(\",\",\"]")])),
             jsonField("renameProvider", jsonObject([boolField("prepareProvider", true)])),
             jsonField("codeActionProvider", jsonObject([jsonField("codeActionKinds", "[\"quickfix\"]"), boolField("resolveProvider", false)])),

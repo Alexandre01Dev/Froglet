@@ -1,0 +1,63 @@
+// textDocument/rename in `frog lsp` (Cli/Lsp.flet): the places that name the same thing (Cli/LspNames.usesOf), rewritten.
+// What the project does not declare in Froglet keeps its name: the library's, a header's, a page's.
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Host.FileSystem.{getFileName};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageNamed};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Cli.LspSymbols.{Declaration, ModuleUse};
+import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace};
+import Cli.LspModules.{NamedModule};
+import Cli.LspNames.{NameTarget, usesOf, targetOf};
+import Cli.LspTypes.{MemberItem};
+
+/// A place, and what is written there instead.
+export class RenameEdit {
+    var place: ProjectHit;
+    var text: String;
+
+    init(place: ProjectHit, text: String) {
+        this.place = place;
+        this.text = text;
+    }
+}
+
+/// Why the name cannot be renamed from here, or null when it can.
+export fun renameTargetRefusal(file: ParsedFile, target: NameTarget): String? {
+    NamedModule? module = target.module;
+    if (module != null) {
+        return if (module.named.alias == target.name && module.named.isAliasWritten) null
+            else "'${target.name}' names a module: rename its file, and what imports it.";
+    }
+    MemberItem? item = target.item;
+    if (item == null) {
+        return if (target.local != null || target.isUnknownMember) null else "Nothing in the project declares '${target.name}'.";
+    }
+    ParsedFile? holder = item.file;
+    if (item.library != null || (holder == null && item.page == null) || (holder != null && holder.generatedFrom == null && holder.path.startsWith("<"))) {
+        return "'${target.name}' is the library's: it cannot be renamed here.";
+    }
+    String? origin = item.pagePath ?? holder?.generatedFrom;
+    if (origin == null) {
+        return null;
+    }
+    ForeignUnit? unit = holder?.foreign;
+    ForeignLanguage? language = if (unit == null) null else foreignLanguageNamed(unit.module.language);
+    return "'${target.name}' is declared in ${getFileName(origin)}${if (language == null) "" else ", a ${language.shown} file"}: rename it there.";
+}
+
+/// The edits that rename `target`, a name of `file`, to `newName` in `files`.
+export fun renameEdits(file: ParsedFile, target: NameTarget, newName: String, files: List<String>, workspace: LspWorkspace): List<RenameEdit> {
+    List<RenameEdit> edits = [];
+    // An alias is known in its own file only.
+    for (hit in usesOf(file, target, if (target.module == null) files else [file.path], workspace)) {
+        edits.add(RenameEdit(hit, newName));
+    }
+    Declaration? d = target.declared();
+    ParsedFile holder = target.item?.file ?? file;
+    if (d != null && d.symbolSlot >= 0) {
+        // An extern without `as` is bound to the symbol of its own name, which does not change with it.
+        edits.add(RenameEdit(ProjectHit(holder.path, holder.source, TextSpan(d.symbolSlot, 0)), " as \"${target.name}\""));
+    }
+    return edits;
+}
