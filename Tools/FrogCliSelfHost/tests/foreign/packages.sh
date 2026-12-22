@@ -21,8 +21,8 @@ at() { # <way>: the registry behaves so (registry.py)
 hashes() { # a hash as <hash>
     sed -E 's/sha256:[0-9a-f]{64}/sha256:<hash>/g; s/sha512:[A-Za-z0-9+\/=]{88}/sha512:<hash>/g; s/[0-9a-f]{64}/<hash>/g'
 }
-steady() { # without what depends on the Python of the machine
-    sed -E 's/Python 3\.[0-9]+/Python 3.x/g; /pyexpat/d'
+steady() { # without what depends on the Python and the JDK of the machine
+    sed -E 's/Python 3\.[0-9]+/Python 3.x/g; /pyexpat/d; s|library of /[^ ,]*|library of <its python>|; s|nor in /[^ ]*-packages\.|nor in <its packages>.|; s|the JDK \(/[^)]*\)|the JDK (<jdk>)|'
 }
 said() { # what frog itself says of a refusal, without what the language's tool says before it, in words that change with its version
     hashes | awk 'NR == 1 { print; next } { lines[NR] = $0 } $0 == "error: Not installed" { start = NR } END { for (k = start ? start : 2; k <= NR; k++) print lines[k] }'

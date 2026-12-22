@@ -113,30 +113,30 @@ dependencies {
 }
 ```
 
-| | `"1.13"` means | Also |
+| | A version alone means | Also |
 |---|---|---|
-| `rust` | 1.13 or later, before 2, as in a Cargo.toml | `=1.13.2`, `>=1.2, <1.5` |
-| `python` | 2.5 or later, before 3 (pip's `~=2.5`) | `==2.5.5`, `>=2.1, <3` |
+| `rust` | `1.13`: 1.13 or later, before 2, as in a Cargo.toml | `=1.13.2`, `>=1.2, <1.5` |
+| `python` | `2.5`: 2.5 or later, before 3 | `==2.5.5`, `>=2.1, <3` |
 | `java` | that version | |
-| `csharp` | the lowest version that is that one or a later one | `[3.0.10]`, `[3.0, 4.0)` |
+| `csharp` | that version, or the next one there is | `[3.0.10]`, `[3.0, 4.0)` |
 
 `*` is any version in all of them. `frog.lock` holds the exact version of every package, those that a package needs too, and the hash of what each one holds: keep it in
-version control with `project.pad`. The packages of a Froglet library that is a folder of the project are pinned with yours; two that cannot be met together
-are an error that names both.
+version control with `project.pad`. The packages of a Froglet library that is a folder of the project are pinned with yours. When both ask for one package, they write the same
+versions, else the error names them.
 
 ## What is trusted, and when
 
 - **Only `frog search`, `add`, `update`, `remove` and `install` use the network** or start a language's package tool. A check, the editor, `frog build`, `run` and `test` never do: a package that
   is missing is an error, `FLET1733`, and says `frog install`.
-- **What `frog.lock` pins is what is used.** An archive with another hash is refused, whoever gives it. A version that its author withdrew is not chosen, and stays
-  installed for a project that pinned it.
+- **What `frog.lock` pins is what is used.** An archive with another hash is refused, whoever gives it. A version that its author withdrew from crates.io or PyPI
+  is not chosen any more.
 - **When the code of a package runs.** A package runs in your program, with your rights. Before that: a crate may have a build script or macros, which run when the program is built,
   and `frog add` says which do. A Python package is taken as a wheel, which only holds files; one that has none for your machine is
   refused until you accept to build it, `--allow-build <name>`. Nothing of a jar or of a NuGet package runs before the program.
 - **Nothing of the project's folder runs** when its packages are installed. The tools are started outside of it, so that a `.cargo/config.toml` or a `global.json` that came with a
   folder just cloned has no effect; a `.venv` that came with it is filled by the Python of your machine, and its own never starts.
 - `forbid ffi` in `project.pad` refuses these packages, and `frog audit` lists them.
-- What leaves your machine is the words of a search and the names of the packages: nothing about you or your project.
+- frog itself sends the words of a search, the names of packages and `User-Agent: frog`, nothing about you or your project. cargo, pip, coursier and NuGet send what they always do.
 
 ## A mirror
 

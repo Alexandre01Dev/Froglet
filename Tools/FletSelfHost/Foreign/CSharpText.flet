@@ -355,7 +355,9 @@ export fun csharpWhole(tokens: List<CSharpToken>, named: fun(String): Int?): Int
 
 /// `text`, a literal of C#, as one of Froglet; null when Froglet writes no such text.
 fun textLiteral(text: String, quote: String): String? {
-    if (!text.startsWith(quote) || !text.endsWith(quote) || text.length < 2) {
+    // `"""a "b" c"""` is another form of C#, not a text that starts with a quote.
+    Bool isRaw = text.startsWith("\"\"") && text.length > 2;
+    if (!text.startsWith(quote) || !text.endsWith(quote) || text.length < 2 || isRaw) {
         return null;
     }
     String inside = text.substring(1, text.length - 2);
@@ -366,9 +368,6 @@ fun textLiteral(text: String, quote: String): String? {
                 return null;
             }
             k += 1;
-        } else if (inside.substring(k, 1) == quote) {
-            // """a "b" c""": a raw text, which C# reads by other rules.
-            return null;
         }
         k += 1;
     }
