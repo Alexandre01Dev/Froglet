@@ -1,7 +1,7 @@
 // Writes a piece used once where it is used, instead of as a function: a driver takes about a tenth longer to compile a
 // program cut into one function per piece, and what it makes of it is the same. A piece used twice stays a function.
 import Dew.DewLanguage.{DewType, DewTypeKind};
-import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrStage, IrUniform, IrTexture, IrVarying, IrWord, IrProgram};
+import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrStage, IrUniform, IrTexture, IrVarying, IrWord, IrProgram, numberedName};
 
 /// `taken` are the names of the program itself, that nothing in a function may have once a piece moves there.
 export fun dewInPlace(program: IrProgram, taken: Set<String>) {
@@ -243,7 +243,7 @@ class Names {
         var name = wanted;
         var number = 2;
         while (this.held.contains(name)) {
-            name = "${wanted}_${number}";
+            name = numberedName(wanted, number);
             number += 1;
         }
         this.held.add(name);

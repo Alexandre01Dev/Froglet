@@ -374,7 +374,10 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("for(let n=0;n<16;n++)o[n]=t[n]/q;return true},");
     out.add("\"std.webgl.matrixPlace\":(o,...v)=>{\$m4(o);const[x,y,z,a,b,c,u,v2,w]=v.map(\$fu),A=Math.cos(a),B=Math.sin(a),C=Math.cos(b),D=Math.sin(b),E=Math.cos(c),F=Math.sin(c);");
     out.add("o[0]=C*E*u;o[1]=C*F*u;o[2]=-D*u;o[3]=0;o[4]=(B*D*E-A*F)*v2;o[5]=(B*D*F+A*E)*v2;o[6]=B*C*v2;o[7]=0;");
-    out.add("o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null}};");
+    out.add("o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null},");
+    out.add("\"std.webgl.matrixReach\":(m,...v)=>{\$m4(m);const s=v.pop();if(!(s instanceof Float32Array)||s.length<27)throw \$E(\"FLET3002\",\"A sight is a Float32Array of 27 numbers: six sides of four, then the eye.\");");
+    out.add("const[x,y,z,r]=v.map(\$fu),X=m[0]*x+m[4]*y+m[8]*z+m[12],Y=m[1]*x+m[5]*y+m[9]*z+m[13],Z=m[2]*x+m[6]*y+m[10]*z+m[14],q=c=>m[c]*m[c]+m[c+1]*m[c+1]+m[c+2]*m[c+2],k=-r*Math.sqrt(Math.max(q(0),q(4),q(8)));");
+    out.add("for(let i=0;i<24;i+=4)if(s[i]*X+s[i+1]*Y+s[i+2]*Z+s[i+3]<k)return new \$F(-1);return new \$F((X-s[24])**2+(Y-s[25])**2+(Z-s[26])**2)}};");
     out.add("for(const t of[\"Document\",\"Element\",\"Window\"]){NATIVE[D+\"\$\"+t+\".addEventListener\"]=(o,y,f)=>\$fl.on(\$nn(o),y,f);NATIVE[D+\"\$\"+t+\".removeEventListener\"]=(o,y,f)=>\$fl.off(\$nn(o),y,f)}");
     out.add("");
     out.add("const \$cmp=(a,b)=>typeof a==\"string\"&&typeof b==\"string\"?(a<b?-1:a>b?1:0):\$C(\"<\",a,b)?-1:\$C(\">\",a,b)?1:0;");
@@ -485,11 +488,11 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case 26:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)<0);break}");
     out.add("case 27:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)<=0);break}");
     out.add("case 28:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)>0);break}");
+}
+fun pageRuntimePart4(out: List<String>) {
     out.add("case 29:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)>=0);break}");
     out.add("case 30:S.push(\$t(S.pop()));break;");
     out.add("case 31:ip=a;break;");
-}
-fun pageRuntimePart4(out: List<String>) {
     out.add("case 32:if(!\$t(S.pop()))ip=a;break;");
     out.add("case 33:{const v=S.splice(S.length-b,b);S.push(exec(a,v,null));break}");
     out.add("case 34:{const v=S.splice(S.length-b,b),r=S.pop();S.push(\$mem(r,K[a],v,false));break}");

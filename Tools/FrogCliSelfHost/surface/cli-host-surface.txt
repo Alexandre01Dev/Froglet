@@ -52,6 +52,7 @@ function	@22	std.webgl	matrixPlace	std.webgl.matrixPlace	10	10	0	1	\N	0	None	1	V
 function	@23	std.webgl	onContent	std.webgl.onContent	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	changed	Any	0	0
 function	@24	std.webgl	loadBytes	std.webgl.loadBytes	3	3	0	1	\N	0	None	1	Void	0	0	3	address	String	0	0	most	Int	0	0	done	Any	0	0
 function	@25	std.webgl	imageOf	std.webgl.imageOf	3	3	0	1	\N	0	None	1	Void	0	0	3	bytes	Uint8Array	0	0	type	String	0	0	done	Any	0	0
+function	@26	std.webgl	matrixReach	std.webgl.matrixReach	6	6	0	1	\N	0	None	1	Float	0	0	6	matrix	Float32Array	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0	radius	Float	0	0	sight	Float32Array	0	0
 functionName	std.webgl.webgl2	@8
 functionName	std.webgl.Float32Array	@9
 functionName	std.webgl.Int32Array	@10
@@ -70,6 +71,7 @@ functionName	std.webgl.matrixPlace	@22
 functionName	std.webgl.onContent	@23
 functionName	std.webgl.loadBytes	@24
 functionName	std.webgl.imageOf	@25
+functionName	std.webgl.matrixReach	@26
 member	%3	WebGL2RenderingContext	canvas	std.webgl	WebGL2RenderingContext	canvas	Property	0	0	0	1	0	1	Element	0	0
 member	%4	WebGL2RenderingContext	drawingBufferWidth	std.webgl	WebGL2RenderingContext	drawingBufferWidth	Property	0	0	0	1	0	1	Int	0	0
 member	%5	WebGL2RenderingContext	drawingBufferHeight	std.webgl	WebGL2RenderingContext	drawingBufferHeight	Property	0	0	0	1	0	1	Int	0	0

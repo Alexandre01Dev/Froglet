@@ -79,6 +79,12 @@ if [ "$only" != parser ]; then
         check "nothing-unread-$name" "$work/unread-$name.got" "$work/unread.want"
     done
 
+    # WebGL refuses a name with two underscores side by side, which glslc lets pass.
+    for target in web vulkan; do timeout 60 "$frog" dew "$here/dew/functions.dew" Halves --target $target; done > "$work/underscores.log" 2>&1
+    { grep -c 'half_2' "$work/underscores.log"; cat "$work"/*-*/*.vert "$work"/*-*/*.frag "$work/underscores.log" | grep -c '[A-Za-z0-9]__[A-Za-z0-9]'; } > "$work/underscores.got"
+    printf '8\n0\n' > "$work/underscores.want"
+    check no-double-underscore "$work/underscores.got" "$work/underscores.want"
+
     # The same shaders as one module of Slang. Its compiler is not a tool of these tests: what they hold is that a
     # compiler of HLSL reads the text, which keeps to the forms the two have in common, and that what cannot cross is
     # an error. An exception (`on metal`) is Slang's own form: only its text is held.
@@ -121,7 +127,7 @@ fun show(program: Program) {
 show(Placed(1.0).program());
 FLET
     (cd "$work/engine" && timeout 300 "$frog" run main.flet) > "$work/engine.got" 2>&1
-    timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --target vulkan --engine rules.frog -o "$work/engine/out" >> "$work/engine.got" 2>&1
+    timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --target vulkan --engine rules.frog -o "$work/engine/out" > "$work/engine-out.log" 2>&1
     grep -o 'binding = [0-9]*\|location = [0-9]*) in vec[23] dewV.*\|dewColor = .*' "$work/engine/out/Placed.vert" "$work/engine/out/Placed.frag" | sed 's/.*://' >> "$work/engine.got"
     timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --engine rules.toad 2>&1 | grep -o "has no 'engine toad" >> "$work/engine.got"
     check engine-rules "$work/engine.got" "$here/dew/rules.want"

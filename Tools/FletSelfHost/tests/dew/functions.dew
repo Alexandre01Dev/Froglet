@@ -45,3 +45,19 @@ export shader Placed(picture: Texture, weights: Float[3], strength: Float, tint:
         color = texture(picture, uv) * tint * strength * weights[1]
     }
 }
+
+/// `half` is a word GLSL keeps for itself, and two pieces have one each: `half_`, then `half_2`.
+export shader Halves() {
+    pixel {
+        const half = uv.x * 0.5
+        color.r = half
+    }
+    Halved()
+}
+
+shader Halved() {
+    pixel {
+        const half = uv.y * 0.5
+        color.b = half + half * half
+    }
+}

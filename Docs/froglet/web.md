@@ -314,6 +314,7 @@ export fun start() {
 - `Float32Array`, `Int32Array`, `Uint32Array`, `Uint16Array` and `Uint8Array` are made from a length, a list or another
   array. `get` and `set` check the index (FLET2501). `part` is a view of the same numbers, `asInts` too.
 - `matrixProduct`, `matrixInverse` and `matrixPlace` compute 4 by 4 matrices in place, in a `Float32Array` of 16.
+  `matrixReach` says how far a ball is from the eye, squared, once a matrix has moved it, or -1 when it is out of sight.
 - `requestAnimationFrame`, `onScreen` (is the element seen?), `onPixels` (its size in pixels of the screen),
   `lessMotion` and `copyPicture` (from one canvas to another).
 - `onContent(element, changed)` calls `changed` when elements came into it or left it, at any depth.

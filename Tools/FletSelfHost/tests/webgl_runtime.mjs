@@ -11,6 +11,8 @@ const o=new Float32Array(16),i=new Float32Array(16),p=new Float32Array(16); N['s
 const want=mul([1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1],mul(rz(.6),mul(ry(.5),mul(rx(.4),[2,0,0,0,0,3,0,0,0,0,.5,0,0,0,0,1]))));
 console.log('place',near([...o],want)); console.log('inverse',N['std.webgl.matrixInverse'](i,o)); N['std.webgl.matrixProduct'](p,o,i); console.log('product with it',near([...p],[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));
 const persp=new Float32Array([1.2,0,0,0,0,1.5,0,0,0,0,-1.01,-1,0,0,-.2,0]); N['std.webgl.matrixInverse'](i,persp); N['std.webgl.matrixProduct'](i,persp,i); console.log('in place, a perspective',near([...i],[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));
+const sight=new Float32Array([1,0,0,9,-1,0,0,9,0,1,0,9,0,-1,0,9,0,0,1,9,0,0,-1,9,0,0,5]),reach=(at,r,m=o)=>N['std.webgl.matrixReach'](m,...[...at,r].map(f),sight).f;
+N['std.webgl.matrixPlace'](o,...[1,2,3,0,0,0,2,3,.5].map(f)); console.log('reach',reach([0,0,0],0),reach([1,1,2],0),reach([5,0,0],0),reach([5,0,0],1),reach([0,3,0],.5),reach([0,3,0],1));
 console.log('no inverse',N['std.webgl.matrixInverse'](i,new Float32Array(16)));
 const a=N['std.webgl.Float32Array'](4); $mem(a,'set',[1,f(2.5)]); $mem(a,'setAll',[[1,f(.5)],2]); console.log([...a],$mem(a,'get',[1]) instanceof $F,$mem(a,'length',[],true)); const n=$mem(a,'asInts',[]); $mem(n,'set',[0,7]); console.log(new Int32Array(a.buffer)[0],$mem($mem(a,'part',[1,3]),'length',[],true));
 for(const g of[()=>$mem(a,'get',[4]),()=>$mem(a,'set',[-1,0]),()=>$mem(a,'setAll',[[1,2],3]),()=>N['std.webgl.Float32Array'](-1),()=>N['std.webgl.matrixProduct'](a,a,a)])try{g();console.log('no error')}catch(e){console.log(e.message)}

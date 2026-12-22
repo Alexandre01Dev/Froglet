@@ -12,7 +12,7 @@ import Text.SourceText.{SourceText};
 import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewInPlace.{dewInPlace};
-import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke};
+import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke, numberedName};
 
 /// Names the shading languages keep: a DEW name that is one of them gets a `_` at its end in the program.
 const keptNames: Set<String> = keptWords();
@@ -325,7 +325,7 @@ class Merge {
         var name = freeName(wanted);
         var number = 2;
         while (this.taken.contains(name)) {
-            name = "${wanted}_${number}";
+            name = numberedName(wanted, number);
             number += 1;
         }
         this.taken.add(name);
@@ -1056,7 +1056,7 @@ class Frame {
         var name = base;
         var number = 2;
         while (this.names.contains(name)) {
-            name = "${wanted}_${number}";
+            name = numberedName(wanted, number);
             number += 1;
         }
         this.names.add(name);
@@ -1068,7 +1068,7 @@ class Frame {
         var name = freeName(wanted);
         var number = 2;
         while (this.names.contains(name) || this.merge.taken.contains(name)) {
-            name = "${wanted}_${number}";
+            name = numberedName(wanted, number);
             number += 1;
         }
         this.names.add(name);

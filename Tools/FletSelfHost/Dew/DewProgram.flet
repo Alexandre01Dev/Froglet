@@ -4,6 +4,12 @@ import Text.TextSpan.{TextSpan};
 import Dew.DewSyntax.{DewFile};
 import Dew.DewLanguage.{DewEngine, DewType, DewTypeKind, DewStage, dewFloat, dewInt, dewBool, dewColor, dewNone, dewVectorOf};
 
+/// `wanted` when it is taken already: `amount_2`. GLSL refuses two underscores side by side, and a word it keeps for
+/// itself has one at its end here (`half_`).
+export fun numberedName(wanted: String, number: Int): String {
+    return if (wanted.endsWith("_")) "${wanted}${number}" else "${wanted}_${number}";
+}
+
 export enum IrRole { Parameter, Local, Constant, Uniform, Texture, Attribute, Varying, Output }
 
 export class IrVariable {
