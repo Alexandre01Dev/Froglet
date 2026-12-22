@@ -39,7 +39,7 @@ import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, For
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
-import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
@@ -1079,6 +1079,17 @@ export class LocateModuleResult {
 
 enum VisitState { Visiting, Visited }
 
+/// A type of a foreign module that another one gives too: its module, and its name there.
+class OfferedAgain {
+    var module: SourceModule;
+    var name: String;
+
+    init(module: SourceModule, name: String) {
+        this.module = module;
+        this.name = name;
+    }
+}
+
 export class SourceModuleGraphBuilder {
     var host: FletHost;
     var projectSettings: FletProjectSettings;
@@ -1516,6 +1527,10 @@ export class SourceModuleGraphBuilder {
         if (this.foreignFailed.contains(key)) {
             return null;
         }
+        if (this.isForWeb(language, "'${name}'", module, place)) {
+            this.foreignFailed.add(key);
+            return null;
+        }
         if (language.name == foreignJava) {
             ForeignUnit? java = loadJavaClass(this.javaClasses(), name, this.javaNamesOf(module), this.unitsOf(foreignJava));
             if (java == null) {
@@ -1573,8 +1588,11 @@ export class SourceModuleGraphBuilder {
     }
 
     /// `include froglet.python;`: what a language offers to every program, beside its files.
-    fun isForeignBridge(module: SourceModule, name: String, span: TextSpan): Bool {
-        return false;
+    fun loadBridge(module: SourceModule, name: String, span: TextSpan): SourceModule? {
+        String key = "<${name}>";
+        SourceModule? existing = this.modulesByPath.get(key);
+        ForeignUnit? unit = if (existing == null) loadForeignBridge(name) else null;
+        return if (unit == null) existing else this.bindForeignUnit(unit, key, key, module, span, name, null);
     }
 
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
@@ -1593,9 +1611,10 @@ export class SourceModuleGraphBuilder {
             moduleSegments.add(importValue.pathSegments[i].text);
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
-        if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, importValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, importValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1649,9 +1668,9 @@ export class SourceModuleGraphBuilder {
                 this.addConstantImport(module, importValue.span(), constant, target, importedNames);
                 continue;
             }
-            SourceModule? home = this.homeOfferedAgain(target, symbolName);
+            OfferedAgain? home = this.offeredAgain(target, symbolName);
             if (home != null) {
-                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, home, symbolName, null, null, importedNames, false);
+                this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, home.module, home.name, null, null, importedNames, false);
                 continue;
             }
             if (!target.exports.containsKey(symbolName)) {
@@ -1706,8 +1725,6 @@ export class SourceModuleGraphBuilder {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
             return;
         }
-        if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
-
         FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
         if (nativeInfo != null) {
             // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
@@ -1730,7 +1747,9 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.mayBeGeneratedModule(moduleName)) {
+        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+            target = this.loadBridge(module, moduleName, includeValue.span());
+        } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, includeValue.span());
         } else {
             if (this.sourceRoot == null) {
@@ -1774,7 +1793,10 @@ export class SourceModuleGraphBuilder {
             this.addIncludedImport(module, span, alias, symbolName, target, selected, null, null, importedNames);
         }
         for (name in this.namesOfferedAgain(target)) {
-            this.addIncludedImport(module, span, alias, name, this.homeOfferedAgain(target, name) ?? target, name, null, null, importedNames);
+            OfferedAgain? home = this.offeredAgain(target, name);
+            if (home != null) {
+                this.addIncludedImport(module, span, alias, name, home.module, home.name, null, null, importedNames);
+            }
         }
 
         if (target.constantExports.length == 0) {
@@ -1798,8 +1820,8 @@ export class SourceModuleGraphBuilder {
         }
     }
 
-    /// The types of a foreign module that an earlier one of its language declares: the class `java.time.LocalTime`, asked for by its
-    /// name after `java.time.LocalDate`, whose module had it.
+    /// The types that a foreign module gives though another one of its language declares them: the class `java.time.LocalTime`, asked
+    /// for by its name after `java.time.LocalDate`, whose module had it; `app.User` of a package of Python, from `app/models.py`.
     fun namesOfferedAgain(target: SourceModule): List<String> {
         List<String> names = [];
         ForeignUnit? unit = target.foreign;
@@ -1807,19 +1829,32 @@ export class SourceModuleGraphBuilder {
             for (name in unit.offersAgain) {
                 names.add(name);
             }
+            for (name in unit.module.passedOn) {
+                names.add(name);
+            }
         }
         return names;
     }
 
-    fun homeOfferedAgain(target: SourceModule, name: String): SourceModule? {
+    /// Where `target` has such a type from, or null.
+    fun offeredAgain(target: SourceModule, name: String): OfferedAgain? {
         ForeignUnit? unit = target.foreign;
-        ForeignUnit? owner = if (unit == null) null else unit.offersAgain.get(name);
-        if (owner == null) {
+        if (unit == null) {
             return null;
         }
-        for (module in this.dependencyOrder) {
-            if (module.sourceIndex == owner.sourceIndex) {
-                return module;
+        ForeignUnit? owner = unit.offersAgain.get(name);
+        if (owner != null) {
+            for (module in this.dependencyOrder) {
+                if (module.sourceIndex == owner.sourceIndex) {
+                    return OfferedAgain(module, name);
+                }
+            }
+        }
+        String? own = unit.module.passedOn.get(name);
+        for (importValue in target.imports) {
+            SourceModule? home = importValue.sourceModule;
+            if (own != null && home != null && importValue.localName == own) {
+                return OfferedAgain(home, importValue.sourceSymbolName ?? own);
             }
         }
         return null;
@@ -3674,8 +3709,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         ForeignLanguage language = foreignLanguageOf(modulePath) as ForeignLanguage;
-        if (this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web) {
-            this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        if (this.isForWeb(language, "`${getFileName(modulePath)}`", importer, place)) {
             this.foreignFailed.add(key);
             return null;
         }
@@ -3701,6 +3735,15 @@ export class SourceModuleGraphBuilder {
         }
         this.foreignSymbols.add(symbol);
         return symbol;
+    }
+
+    /// Whether the program is for a web page, which runs nothing of another language: reported.
+    fun isForWeb(language: ForeignLanguage, shown: String, importer: SourceModule, place: TextSpan): Bool {
+        if (!this.host.isForPage && this.host.buildTarget != FletBuildTarget.Web) {
+            return false;
+        }
+        this.report("FLET1395", "${shown} is ${language.shown}: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        return true;
     }
 
     /// The module of what `unit` offers, which the graph then visits as any other.

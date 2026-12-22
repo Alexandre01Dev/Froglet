@@ -1,0 +1,2 @@
+run main.flet
+$ cat log.txt; echo; "$frog" build --native talking.flet -o talking > /dev/null; for who in python froglet; do (./talking $who 2> /dev/null; echo "ends with $?" > end.txt) | head -2; cat end.txt; done

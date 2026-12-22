@@ -1,0 +1,5 @@
+import tools.{known, fetch, Wrong, _own, absent}
+import python "no.such_module" as missing
+import python "statistics" as stats
+known("a");
+print(known(1, 2));

@@ -1,6 +1,6 @@
 // A file of another language in a program: what it offers (ForeignModel), the Froglet module that stands for it
 // (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
-import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignModel.{ForeignModule, foreignPython};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.CPreprocessor.{CPlatform};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -89,6 +89,11 @@ export class ForeignUnit {
     fun namesType(name: String, declared: String, source: Int): Bool {
         ForeignUnit? other = this.borrows.get(name);
         return if (other == null) name == declared && source == this.sourceIndex else name.endsWith("." + declared) && source == other.sourceIndex;
+    }
+
+    /// Whether an Any of it may be an object that answers by name (FletOpen, Tools/FletLlvm/runtime/fletllvm-foreign.h).
+    fun givesObjects(): Bool {
+        return this.module.language == foreignPython;
     }
 }
 

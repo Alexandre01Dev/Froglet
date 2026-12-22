@@ -116,7 +116,7 @@ class ForeignTextWriter {
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
         for (other in this.module.imports) {
-            this.put("import ${other.language} \"${other.name.replace("\\", "/")}\" as ${other.alias};\n");
+            this.put("${other.line()}\n");
         }
         for (constant in this.module.constants) {
             this.put("\n");

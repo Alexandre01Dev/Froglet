@@ -10,7 +10,7 @@ import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf};
-import Foreign.PythonPlan.{loadPythonUnit};
+import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
 import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists};
@@ -34,7 +34,16 @@ export fun loadForeignUnit(language: String, path: String, name: String, platfor
 /// The unit of what `language` calls `name`, for a program whose sources are in `folder`: a Python module, a Java class, a C#
 /// type, a crate; null when this frog does not call it yet.
 export fun loadForeignNamed(language: String, name: String, folder: String): ForeignUnit? {
-    return null;
+    return if (language == foreignPython) loadPythonModule(name, folder) else null;
+}
+
+/// Whether `name` is a module of what a language offers beside its files: `froglet.python`.
+export fun isForeignBridge(name: String): Bool {
+    return name == "froglet.python";
+}
+
+export fun loadForeignBridge(name: String): ForeignUnit? {
+    return loadPythonBridge();
 }
 
 /// The files of other languages that could stand for the module `stem`, one per language: `physics.h` before `physics.c`.
@@ -52,6 +61,11 @@ export fun foreignFilesFor(stem: String): List<String> {
     if (package != null && fileExists(package.root)) {
         // A folder with a Cargo.toml: its library.
         found.add(package.root);
+    }
+    String python = combine(stem, "__init__.py");
+    if (found.length == 0 && fileExists(python)) {
+        // A folder that is a package of Python.
+        found.add(python);
     }
     return found;
 }

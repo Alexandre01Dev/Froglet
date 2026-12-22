@@ -1,0 +1,6 @@
+[Petal(0.5, red), Petal(1, red)]
+red a-b red
+12 255 4
+5
+2
+2

@@ -1,0 +1,47 @@
+// Modules of the Python installation: written in Python, in C, inside Python itself.
+import python "statistics" as stats
+import python "json" as pyjson
+import python "math"
+import python "decimal"
+import python "random"
+import python "datetime" as calendar
+import python "collections"
+import python "textwrap"
+import python "time" as clock
+import python "os.path" as paths
+import python "itertools"
+import python "os" as os
+include froglet.python;
+
+print("${stats.mean([1, 2, 6])} ${stats.median([3.0, 1.0, 2.0])}");
+// What has operators, `[]` or `for` in Python is used through an Any.
+Any dist = stats.NormalDist(sigma: 2.0);
+print("${dist.stdev} ${dist.cdf(0)} ${dist + 1}");
+print(pyjson.dumps({"name": "Ada 🐸", "list": [1, 2.5, true]}, ensure_ascii: false, sort_keys: true));
+Any read = pyjson.loads("{\"a\": [1, null, {\"b\": false}]}");
+print("${read} ${read["a"][0]}");
+try { pyjson.loads("{"); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+print("${math.sqrt(16)} ${math.gcd([84, 36])} ${math.log(1.0)} ${math.log(8.0, base: 2.0)} ${math.factorial(20)}");
+Any price = decimal.Decimal("1.10");
+print("${price} ${price.quantize(decimal.Decimal("0.1"))} ${price * 3 - 1}");
+random.seed(4);
+Any drawn = random.randint(1, 6);
+print("${(drawn as Int) >= 1} ${random.uniform(2, 2)} ${random.choice(["only"])}");
+Any day = calendar.date(2026, 12, 22);
+Any later = day + calendar.timedelta(days: 10);
+print("${day} ${day.isoformat()} ${day.year} ${later} ${later > day} ${(later - day).days}");
+Any letters = collections.Counter("abca");
+letters["d"] = 7;
+print("${letters.most_common(2)} ${letters["a"]} ${letters.length} ${letters}");
+textwrap.TextWrapper wrapper = textwrap.TextWrapper(width: 20);
+wrapper.set_initial_indent("- ");
+for (line in wrapper.wrap("Froglet calls Python, and Python calls Froglet.")) { print(line); }
+print(clock.time() > 1700000000.0);
+print(paths.basename("/a/b.txt"));
+print("${os.listdir("/").length > 0} ${os.getcwd() == paths.abspath(".")} ${os.environ["HOME"] == os.getenv("HOME")} ${os.stat("/").st_mode > 0}");
+// A variable of a module is read as in Python, or by a call.
+print("${math.pi * 2.0} ${math.pi()} ${os.sep}");
+// What a module does not say is reached by its name.
+print(itertools.pyCall("chain", [[1, 2], [3]]).items().length);
+print(math.pyAttr("tau").toFloat() > 6.28);
+print(pyjson.pyCall("dumps", [[1, 2]], {"indent": 1}).toStr().length);

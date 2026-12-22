@@ -1,0 +1,3 @@
+check --no-fix main.flet
+$ FROG_PYTHON=/nowhere/python "$frog" run main.flet
+$ FROG_PYTHON=/nowhere/python "$frog" check --no-fix installed.flet

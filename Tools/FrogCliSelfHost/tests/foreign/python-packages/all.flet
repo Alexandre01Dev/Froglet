@@ -1,0 +1,3 @@
+include app as app;
+app.User ada = app.made("ada");
+print("${app.hello(ada)} ${ada.level() == app.Level.HIGH}");

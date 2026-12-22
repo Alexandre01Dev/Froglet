@@ -41,6 +41,8 @@ bool flet_failed(const FletCall *call);
 /* The program's Error: a code and a message, copied. */
 void flet_fail(FletCall *call, const char *code, const char *message);
 void flet_fail_count(FletCall *call, size_t count, const char *type);
+/* Where the failure of the call comes from on the other side: a line shown after the Error when nothing catches it. */
+void flet_say_where(FletCall *call, const char *where);
 /* Memory of the call: zeros, freed when it ends. */
 void *flet_room(FletCall *call, size_t size);
 
@@ -67,6 +69,8 @@ typedef enum FletKind {
 FletKind flet_kind(const FletValue *value);
 /* The number in the program of the record, the enum or the class a value is of; -1 for any other value. */
 int32_t flet_number(FletCall *call, const FletValue *value);
+/* Whether the class numbered `klass` is `base`, or extends it. */
+bool flet_extends(FletCall *call, int32_t klass, int32_t base);
 /* The name of a value's type, for a message. */
 const char *flet_type_name(FletCall *call, const FletValue *value);
 
@@ -119,6 +123,8 @@ void flet_give_variant(FletCall *call, FletValue *to, int32_t enumeration, int32
 
 /* An Error of the program, as a value: what a Result.Err holds. */
 void flet_give_error(FletCall *call, FletValue *to, const char *code, const char *message);
+/* The texts of an Error of the program, lent for the call. */
+void flet_error_texts(FletCall *call, const FletValue *error, const char **code, const char **message);
 /* ── Objects of the other side ──
  * The program holds one by an instance of the class frog wrote for it, whose first field keeps the address. `release`, or
  * NULL when nothing is to be done, is called once: by dispose(), or when the last use of the instance is gone. */
@@ -148,8 +154,24 @@ typedef struct FletOpen {
     void (*text)(FletCall *call, void *address, FletValue *to);
     bool (*equals)(FletCall *call, void *address, void *other);
     int64_t (*hash)(FletCall *call, void *address);
+    /* What answers when a program uses the object by the names of its members, through an Any: all of it, or `call` is NULL. */
+    /* Calls its method `name`, or itself when that is NULL. The last `named` arguments are given by the names of `names`. */
+    void (*call)(FletCall *call, void *address, const char *name, const FletValue *args, int32_t count, const char *const *names, int32_t named, FletValue *to);
+    void (*get)(FletCall *call, void *address, const char *name, FletValue *to);
+    void (*set)(FletCall *call, void *address, const char *name, const FletValue *value);
+    void (*item)(FletCall *call, void *address, const FletValue *key, FletValue *to);
+    void (*set_item)(FletCall *call, void *address, const FletValue *key, const FletValue *value);
+    /* What a `for` goes over, as a List. */
+    void (*items)(FletCall *call, void *address, FletValue *to);
+    /* address[start:end:step], each null when it is not given. */
+    void (*slice)(FletCall *call, void *address, const FletValue *start, const FletValue *end, const FletValue *step, FletValue *to);
+    /* An operator between two values, one of which is such an object: '+', '-', '*', '/', '%', '=' for ==, '<', '>', 'l' for <= and
+     * 'g' for >=; and '_', -left, without a right. */
+    void (*operate)(FletCall *call, char operation, const FletValue *left, const FletValue *right, FletValue *to);
 } FletOpen;
 void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen *open);
+/* Says that instances whose object `open->release` lets go are of this language: they answer by name too. */
+void flet_know_language(const FletOpen *open);
 /* The address `open`'s language holds in a value, an open object or an instance of a class frog wrote for it; NULL when the value
  * holds none of that language. */
 void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open);

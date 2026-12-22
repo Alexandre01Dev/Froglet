@@ -1,0 +1,33 @@
+2026-12-22 2026 2026-12-22 2027-12-22 1
+true
+2 [[a, 2]] 2
+8
+  a
+  b
+  c
+1.1 1/2 1
+deque([3, 0, 1, 2]) 4 false
+[3, 4] [[10, 20], [30, 40]] [[2, 4], [6, 8]]
+large [[3, 6], [9, 12]] 2
+again [[9], [9, 12]]
+3/2 3/2 1/4 1/6 -1/2 0
+true false true true true true false true
+3/2 10 days, 0:00:00 true 4
+[[1, 2]] [[3, 4]]
+hey!! 5 HEY!!
+  3
+  1
+  7
+no such method: AttributeError: 'datetime.date' object has no attribute 'nothing'
+no such attribute: AttributeError: 'datetime.date' object has no attribute 'nothing'
+not an index: TypeError: 'datetime.date' object is not subscriptable
+not a function: TypeError: 'datetime.date' object is not callable
+wrong arguments: TypeError: date.isoformat() takes no arguments (1 given)
+a String has no such method: FLET2005: A value of type 'String' has no method 'nothing'.
+its text fails: ValueError: no text
+a function that fails: STOP: with 1
+no such operator: TypeError: unsupported operand type(s) for +: 'Fraction' and 'datetime.date'
+no order: TypeError: '<' not supported between instances of 'Fraction' and 'datetime.date'
+no slice: TypeError: 'datetime.date' object is not subscriptable
+Froglet's own values: FLET2001: This operator requires numeric operands.
+too few parameters: FLET2005: Wrong number of arguments in function call.

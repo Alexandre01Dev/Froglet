@@ -607,7 +607,7 @@ export class LibWriter {
             List<String> seen = [];
             known.apart = this.unwritable(type, seen) ?? "";
             if (known.apart == "") {
-                known.bytes = this.shapeOf(type);
+                known.bytes = this.byteShapeOf(type);
             }
         }
         return known;
@@ -630,7 +630,7 @@ export class LibWriter {
             }
         }
         Mapping given = Mapping(5, type, "");
-        given.function = this.shapeOf(type);
+        given.function = this.byteShapeOf(type);
         this.takesFunctions = true;
         return given;
     }
@@ -716,7 +716,7 @@ export class LibWriter {
     }
 
     /// The number of the shape of `type`, whose values can be written.
-    fun shapeOf(type: LibType): Int {
+    fun byteShapeOf(type: LibType): Int {
         String key = type.text();
         Int? known = this.shapeNumbers.get(key);
         if (known != null) {
@@ -736,22 +736,22 @@ export class LibWriter {
         if (kind == "NUMBER") {
             shape.scalar = scalarKindOf(cType);
         } else if (kind == "LIST" || kind == "SET" || kind == "MAP") {
-            for (part in type.parts) { shape.parts.add(this.shapeOf(part)); }
+            for (part in type.parts) { shape.parts.add(this.byteShapeOf(part)); }
         } else if (kind == "FUNCTION") {
             for (part in type.parts) {
-                if (part.name != "Void") { shape.parts.add(this.shapeOf(part)); }
+                if (part.name != "Void") { shape.parts.add(this.byteShapeOf(part)); }
             }
             // Whether it gives something, its last part then.
             shape.index = if (type.parts[type.parts.length - 1].name == "Void") 0 else 1;
         } else if (kind == "RECORD") {
             shape.index = recordIndex;
-            for (field in this.mod.records[recordIndex].fields) { shape.parts.add(this.shapeOf(readLibType(field.typeName))); }
+            for (field in this.mod.records[recordIndex].fields) { shape.parts.add(this.byteShapeOf(readLibType(field.typeName))); }
         } else if (kind == "ENUM") {
             shape.index = enumIndex;
             if (!this.enumIsPlain(enumIndex)) {
                 for (variant in this.mod.enums[enumIndex].variants) {
                     TypeShape payloads = TypeShape("VARIANT", false);
-                    for (payload in variant.payloadTypes) { payloads.parts.add(this.shapeOf(readLibType(payload))); }
+                    for (payload in variant.payloadTypes) { payloads.parts.add(this.byteShapeOf(readLibType(payload))); }
                     shape.parts.add(this.addShape(payloads));
                 }
             }

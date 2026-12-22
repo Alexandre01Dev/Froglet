@@ -1,0 +1,6 @@
+run main.flet
+$ sed 's/first/second/' tools.py > tools.new && mv tools.new tools.py
+run main.flet
+$ sed 's/one/two/' helper.py > helper.new && mv helper.new helper.py
+run main.flet
+run main.flet

@@ -124,8 +124,9 @@ fun functionText(parts: List<ForeignType>): String {
     return "fun(${given.join(", ")}): ${parts[parts.length - 1].wide()}";
 }
 
+/// `T?`: an Any holds no null in Froglet, an `Any?` may.
 export fun foreignOption(inner: ForeignType): ForeignType {
-    if (inner.kind == ForeignKind.Option || inner.kind == ForeignKind.Any) {
+    if (inner.kind == ForeignKind.Option) {
         return inner;
     }
     ForeignType option = ForeignType(ForeignKind.Option, "", inner.written);
@@ -344,16 +345,23 @@ export class ForeignProblem {
     }
 }
 
-/// Another foreign module whose types this one's functions use: `import csharp "Shapes.cs" as Shapes`.
+/// Another foreign module whose types this one's functions use: `import csharp "Shapes.cs" as Shapes`; or, without a language, the
+/// `names` it uses of a module: `import app.models.{User}`.
 export class ForeignImport {
     var language: String;
     var name: String;
     var alias: String;
+    var names: List<String> = [];
 
     init(language: String, name: String, alias: String) {
         this.language = language;
         this.name = name;
         this.alias = alias;
+    }
+
+    /// Its line in the module's text.
+    fun line(): String {
+        return if (this.language == "") "import ${this.name}.{${this.names.join(", ")}}" else "import ${this.language} \"${this.name.replace("\\", "/")}\" as ${this.alias};";
     }
 }
 
@@ -362,7 +370,16 @@ export class ForeignModule {
     /// The file the import found, and every file whose text the module depends on.
     var path: String;
     var files: List<String> = [];
+    /// The types of a module of `imports` that a program finds in this one too, as a package of Python gives those of its files:
+    /// the name here, and the name that import gives it.
+    var passedOn: Map<String, String> = {};
+    /// The functions that read a variable of the module: under an alias, `math.pi` is read without a call, as in its language.
+    var readers: List<String> = [];
+    /// What is said of a name it does not have, `%` standing for the name: how a program reaches what the text does not say. "":
+    /// nothing.
+    var beyond: String = "";
     var doc: String = "";
+    /// The modules whose types it uses, other files' of its language.
     var imports: List<ForeignImport> = [];
     var functions: List<ForeignFunction> = [];
     var records: List<ForeignRecord> = [];
