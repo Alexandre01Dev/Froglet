@@ -3,13 +3,14 @@
 // give whole to each: a share holds, as a list of numbers and a list of texts that move to the thread, the code of its
 // units' functions and what that code names, which is what FullUnits.key says a unit's IR is written from:
 //   - of every function of the module: its symbol, its parameter count and how it is called (Facts.shapes);
+//   - of every extern: the name of its descriptor;
 //   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant and how a
 //     type is tested by it, a class's field count and what a new instance holds, an enum's variant arities, a closure's captures, a native function's name), and its
 //     functions' code, with what is known of its values (Facts).
 // The thread makes from it a module where everything else is missing, with the module's own indices, and writes each
 // unit with the same code as FullUnits.unitIr (functionUnitIr): the same text, byte for byte
 // (FROG_CHECK_NATIVE_MODULE=1 compares them).
-import Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ClassField, ClassDef, EnumDef, EnumVariantDef};
+import Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ClassField, ClassDef, EnumDef, EnumVariantDef, ExternDef};
 import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, packedFacts, newInstance, firstVariant};
 import Ir.Kinds.{Facts};
 
@@ -44,6 +45,10 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
     out.add(module.classes.length);
     out.add(module.enums.length);
     out.add(module.nativeNames.length);
+    out.add(module.externs.length);
+    for (definition in module.externs) {
+        texts.add(definition.handle);
+    }
     out.add(which.length);
     // Where the next function's code goes in the share's module.
     var at = 0;
@@ -191,6 +196,9 @@ export class ShareReader {
         }
         for (n in 0..this.next()) {
             module.nativeNames.add("");
+        }
+        for (x in 0..this.next()) {
+            module.externs.add(ExternDef(this.nextText(), "", "", "", "", ""));
         }
         this.units = this.next();
     }

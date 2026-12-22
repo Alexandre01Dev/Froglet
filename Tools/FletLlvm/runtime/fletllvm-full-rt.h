@@ -15,6 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "froglet-rt.h"
+#include "fletllvm-extern.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -200,6 +201,9 @@ void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status);
 /* ── Natives, properties, native methods, futures ────────────────────────────────────────────────────────── */
 
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
+    const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
+/* A function of a native library, by its descriptor in the program's extern file. */
+void fletllvm_call_extern(FletLlvmModule *mod, FletLlvmExtern *function,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *out, FrogletStatus *status);

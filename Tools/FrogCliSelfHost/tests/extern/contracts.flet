@@ -1,0 +1,123 @@
+// Arguments that are not of their parameter's type: refused as the virtual machine refuses them, before the library is
+// looked for, so that C is never given a number cut short, or the address of a value for a number. ../Extern.sh has
+// what this prints on the virtual machine of the C# frog.
+record Vector { x: Float, y: Float, z: Float }
+record One { n: Int }
+record Single { x: Float32, y: Float32 }
+
+class Room { var seats: Int = 4 }
+
+extern "shapes" {
+    fun add_i8(a: Int8, b: Int8): Int8
+    fun add_i32(a: Int32, b: Int32): Int32
+    fun add_u16(a: UInt16, b: UInt16): UInt16
+    fun add_u64(a: UInt64, b: UInt64): UInt64
+    fun half_f32(a: Float32): Float32
+    fun half_f64(a: Float): Float
+    fun negate(a: Bool): Bool
+    fun sum_i32(items: List<Int32>): Int
+    fun swap_i32(ref a: Int32, ref b: Int32): Void
+    fun text_size(text: String?): Int32
+    fun read_box(at: Pointer?): Int32
+    fun int_at(at: Pointer): Int32
+    fun scale(v: Vector, by: Float): Vector
+    fun swap_f32(s: Single): Single
+    fun two_out(ref a: Int32, ref at: Pointer): Void
+    fun none_out(ref a: Int32): String
+}
+extern "nolibrary" fun absent(x: Byte): Int32
+extern "c" fun strlen(text: String): UInt64
+
+fun failure(what: String, call: fun(): Any) {
+    try {
+        print("${what}:", call());
+    } catch (e: Error) {
+        print("${what}: ${e.code} ${e.message}");
+    }
+}
+
+fun power(base: Float, times: Int): Float {
+    var all = 1.0;
+    for (i in 0..times) { all = all * base; }
+    return all;
+}
+
+fun numbers() {
+    Int wide = Int(power(10.0, 10));
+    Int minus = 3 - 4;
+    Float huge = power(10.0, 200);
+    failure("Int8 200", fun(): Any => add_i8(100 + 100, 0));
+    failure("Int32 10000000000", fun(): Any => add_i32(0, wide));
+    failure("UInt16 -1", fun(): Any => add_u16(minus, 0));
+    failure("UInt64 -1", fun(): Any => add_u64(1, minus));
+    failure("Float32 1e200", fun(): Any => half_f32(huge));
+    failure("Float32 infinite", fun(): Any => half_f32(huge * huge));
+    failure("Float 1e200", fun(): Any => half_f64(huge * 2.0) == huge);
+    failure("before the library", fun(): Any => absent(wide));
+    failure("a library", fun(): Any => absent(7) > 0);
+}
+
+fun kinds() {
+    Map<String, Any> settings = {
+        "port": "8080", "size": 70000, "ratio": 1.5, "one": One(n: 1), "on": true, "names": ["a"], "room": Room(),
+        "more": {"a": 1}, "call": strlen, "vector": Vector(x: 1.0, y: 2.0, z: 3.0)
+    };
+    for (name in ["port", "size", "ratio", "one", "on", "names", "room", "more", "call"]) {
+        failure("${name} for a UInt16", fun(): Any => add_u16(settings[name], 0));
+    }
+    failure("a number for a Bool", fun(): Any => negate(settings["size"]));
+    failure("a number for a String", fun(): Any => strlen(settings["size"]));
+    failure("a number for a String?", fun(): Any => text_size(settings["size"]));
+    failure("a String for a Pointer?", fun(): Any => read_box(settings["port"]));
+    failure("a Map for a List", fun(): Any => sum_i32(settings["more"]));
+    failure("Strings in a List of numbers", fun(): Any => sum_i32(settings["names"]));
+    failure("a record of one field for three", fun(): Any => scale(settings["one"], 2.0));
+    failure("a record", fun(): Any => scale(settings["vector"], 2));
+    failure("an Int for a Float", fun(): Any => half_f64(settings["size"]));
+    Any swap = swap_i32;
+    failure("no ref", fun(): Any => swap(1, 2));
+}
+
+// A record's field is held to its type where the record is made, a Float32 to its range.
+fun singles() {
+    Float huge = power(10.0, 200);
+    failure("a Float32 field", fun(): Any => swap_f32(Single(x: 1.5, y: huge)));
+    failure("a Float32 field, with", fun(): Any { Single s = Single(x: 1.5, y: 2); return swap_f32(s with { x: huge }); });
+    failure("a Float32 field that fits", fun(): Any => swap_f32(Single(x: 3, y: 0.5)));
+    failure("a Float32", fun(): Any { Float32 s = huge; return s; });
+    failure("a Float32, infinite", fun(): Any { Float32 s = huge * huge; return s; });
+    Any large = huge;
+    Any small = 0.5;
+    failure("a Float32 by its test", fun(): Any => "${large is Float32} ${small is Float32} ${large is Float}");
+    failure("a Float32 by its cast", fun(): Any => large as Float32);
+}
+
+// A call that fails leaves what it was given by reference as it was.
+fun references() {
+    Any one = add_i32(1, 1);
+    Pointer at = one as Pointer;
+    failure("NULL left in a ref", fun(): Any {
+        Int32 own = 1;
+        Pointer to = at;
+        try {
+            two_out(ref own, ref to);
+        } finally {
+            print("own", own, to == at);
+        }
+        return 0;
+    });
+    failure("NULL returned", fun(): Any {
+        Int32 own = 1;
+        try {
+            none_out(ref own);
+        } finally {
+            print("own", own);
+        }
+        return 0;
+    });
+}
+
+numbers();
+kinds();
+singles();
+references();

@@ -2477,8 +2477,8 @@ export class SourceModuleGraphBuilder {
     /// call to listen, not the include (BytecodeCompiler.checkListenGrant). A file of no project is not checked, nor a
     /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches (a package is held to its
     /// own declaration here, and the device capabilities of the whole program are checkRequested's).
-    /// A manifest with a `capabilities` line holds the project's code to it instead, as the C# frog does: a module of
-    /// a capability it does not declare is FLET1736 (FROGLET_SPEC.md §15.1.2).
+    /// A manifest with a `capabilities` line holds the project's code to it instead, as a package's
+    /// (checkCapabilities).
     fun checkOwnCapabilities(module: SourceModule) {
         FletSyntaxSettings? found = this.projectSettings.ownManifest;
         if (found == null) {
@@ -2504,21 +2504,6 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
             String needed = capability as String;
-            if (manifest.declaresCapabilities) {
-                if (!FletCapabilities.isKnown(needed) || manifest.declaredCapabilities.contains(needed)) {
-                    continue;
-                }
-                if (!SourceModuleGraphBuilder.setAdd(reported, nativeModule as String)) {
-                    continue;
-                }
-                var who = "This project";
-                String? projectName = manifest.projectName;
-                if (projectName != null) {
-                    who = "Package '${projectName}'";
-                }
-                this.report("FLET1736", "${who} reaches module '${nativeModule}', which needs the '${needed}' capability (${FletCapabilities.describe(needed)}), but its ${fileName} does not declare it; add '${needed}' to its 'capabilities' line.", module, importValue.span);
-                continue;
-            }
             if (needed == FletCapabilities.net) {
                 continue;
             }

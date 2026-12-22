@@ -1,9 +1,9 @@
 // Port of Froglet/ProjectSystem/FletSyntaxSettings.cs (FROGLET_SPEC.md §15.1, "Library syntax"), with the part of
 // the C# manifest reader (FletProjectManifestLoader.Discover, FletManifestLowering) that finds a project's `syntax`
-// and `syntax.deny` entries. This compiler reads no other key of a manifest (ProjectSystem/FletProjectManifest.flet's
-// header), so the two keys are read from the manifest's tokens: in the block format, a property whose list may span
-// lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project` block; in the
-// line format, a line (`syntax.deny a b`).
+// and `syntax.deny` entries. The rest of a manifest is ProjectSystem/FletProjectManifestLoader.flet's, which leaves these
+// two keys and those below to this file. They are read from the manifest's tokens: in the block format, a property whose
+// list may span lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project`
+// block; in the line format, a line (`syntax.deny a b`).
 //
 // - The C# record FletSyntaxSetting becomes a class; Origin is a method.
 // - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), whose syntax this
@@ -121,11 +121,8 @@ export class FletSyntaxSettings {
     /// `capability <name> ...` lines, a later `capability <name> off` withdrawing one (FROGLET_SPEC.md §15.4.8).
     var capabilities: List<String> = [];
     /// Whether the manifest has a `capabilities` line, which holds the project's code to what it declares, as a
-    /// package is held (FROGLET_SPEC.md §15.1.2), and the names it declares.
+    /// package is held (FROGLET_SPEC.md §15.1.2).
     var declaresCapabilities: Bool = false;
-    var declaredCapabilities: List<String> = [];
-    /// The name after `project` in a block manifest, or null.
-    var projectName: String? = null;
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
@@ -332,9 +329,6 @@ export class FletSyntaxSettings {
             }
         }
         Int entryDepth = if (blockFormat) 1 else 0;
-        if (blockFormat && tokens.length > 1 && tokens[0].text == "project" && FletSyntaxSettings.isWordToken(tokens[1])) {
-            settings.projectName = FletSyntaxSettings.joined(tokens, 1, FletSyntaxSettings.nameEnd(tokens, 1));
-        }
         var depth = 0;
         var brackets = 0;
         var atEntry = true;
@@ -401,9 +395,6 @@ export class FletSyntaxSettings {
                 index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
                 if (key == "capabilities") {
                     settings.declaresCapabilities = true;
-                    for (word in granted) {
-                        settings.declaredCapabilities.add(word.text);
-                    }
                 } else if (granted.length > 0) {
                     String name = granted[0].text;
                     if (granted.length >= 2 && !granted[1].quoted && granted[1].text == "off") {

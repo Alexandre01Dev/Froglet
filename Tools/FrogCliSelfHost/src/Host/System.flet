@@ -1,0 +1,7 @@
+// Tools/FletSelfHost/Host/System.flet for frog, which runs on the system it compiles for.
+include std.platform as platform;
+
+/// OperatingSystem.IsWindows().
+export fun runsOnWindows(): Bool {
+    return platform.name() == "windows";
+}

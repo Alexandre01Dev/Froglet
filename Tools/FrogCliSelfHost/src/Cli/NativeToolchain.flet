@@ -6,6 +6,7 @@ import Llvm.Bytecode.Module.{Module, readModule};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
+import Llvm.Ir.ExternCalls.{externFile};
 include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
@@ -1071,6 +1072,34 @@ export class IrObjectCache {
         return this.note(tc, optFlag, llPath, objPath, size, cmds);
     }
 
+    /// The C file of the program's externs, compiled by clang whatever writes the units: reused when its text, the
+    /// command, the compiler and the runtime's sources (`tag`; it includes one of its headers) are those of the last build.
+    fun scheduleExterns(tc: ToolchainPaths, cPath: String, objPath: String, text: String, tag: String?, cmds: List<String>): Bool {
+        String stamp = objPath + ".key";
+        String cmd = "${shellWord(tc.clang)} -std=c11 -O2 -ffreestanding -I${shellWord(tc.llvmRtDir)} -c ${shellWord(cPath)} -o ${shellWord(objPath)}";
+        String key = this.compiler + "\n" + cmd + "\n" + (tag ?? "");
+        var comparable = false;
+        if (this.compiler != "" && !cachesDisabled() && tag != null && fileExists(objPath) && fileExists(stamp) && fileExists(cPath)) {
+            try {
+                comparable = fs.readText(stamp) == key;
+            } catch (e: Error) {
+                // An unreadable stamp: a miss.
+            }
+        }
+        Int size = putUnitIr(text, cPath, stamp, comparable);
+        if (size == unitUnwritten) {
+            cli.eprint("error: cannot prepare ${cPath}");
+            return false;
+        }
+        if (size != unitUnchanged) {
+            cmds.add(cmd);
+            this.sizes.add(size);
+            this.stamps.add(stamp);
+            this.keys.add(if (tag == null) "" else key);
+        }
+        return true;
+    }
+
     /// Whether `objPath` was compiled from the IR now in `llPath` by this build's compiler and command: it is then
     /// reused when the unit's IR has not changed.
     fun comparable(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): Bool {
@@ -1963,6 +1992,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     var emitStarted = now();
     List<String> objFiles = [];
+    // The externs' object, when the program has any.
+    List<String> externObjects = [];
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
@@ -2034,6 +2065,14 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
 
+    if (mod.externs.length > 0) {
+        String externObject = combine(workDir, "externs.o");
+        if (!cache.scheduleExterns(tc, combine(workDir, "externs.c"), externObject, externFile(mod.externs), rtTag, cmds)) {
+            return false;
+        }
+        externObjects.add(externObject);
+    }
+
     if (verbose) {
         print("  reused ${cache.runtimeReused} of 2 runtime objects");
         print("  reused ${cache.reused} of ${objFiles.length} LLVM objects (${cache.unwritten} on their key, their IR not written)");
@@ -2043,6 +2082,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
     List<String> rspLines = [];
     for (o in objFiles) {
+        rspLines.add(responseLine(o));
+    }
+    for (o in externObjects) {
         rspLines.add(responseLine(o));
     }
     for (o in rtObjs) {
@@ -2073,7 +2115,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     // Windows: /Brepro, a program whose header carries no link time: the same objects give the same bytes; an 8 MB
     // stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it compiling its own tree).
-    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread";
+    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread -ldl";
     // lld when it is installed beside clang (faster on a large program), else clang's default linker.
     String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
 
@@ -2086,7 +2128,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     var clangStarted = now();
     if (cmds.length > 0 && tc.clang == "") {
-        cli.eprint("error: this program needs clang: fletobj does not write one of its units, or the runtime folder does not ship its objects, and ${clangMissing()}.");
+        cli.eprint("error: this program needs clang: it calls extern functions, or fletobj does not write one of its units, or the runtime folder does not ship its objects, and ${clangMissing()}.");
         return false;
     }
     if (cmds.length > 0) {

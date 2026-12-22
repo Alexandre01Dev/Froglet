@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -388,8 +388,8 @@ fun scalarConstant(c: Constant): String {
 
 /// What a CheckType against the type constant `c` tests inline (FullWriter.checkType), as fletllvm_classify_type
 /// classifies its text: 0 any value but null (Any), a kind (1 Bool, 2 Int, 5 List, 6 String, 7 Map, 32 Set), 100 a
-/// Float (Float, Float32, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number); -1 for
-/// every other type, which the runtime tests by name.
+/// Float (Float, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number), 102 a Float within
+/// Float32's range (an Int is converted too); -1 for every other type, which the runtime tests by name.
 fun typeTestKind(c: Constant): Int {
     if (c.kind != 5) {
         return -1;
@@ -415,8 +415,11 @@ fun typeTestKind(c: Constant): Int {
     if (bare == "String") {
         return 6;
     }
-    if (bare == "Float" || bare == "Float64" || bare == "Float32") {
+    if (bare == "Float" || bare == "Float64") {
         return 100;
+    }
+    if (bare == "Float32") {
+        return 102;
     }
     if (bare == "Number") {
         return 101;
@@ -693,6 +696,8 @@ class FullWriter {
     var current: Int = 0;
     // Each function's LLVM symbol (FullUnits: from its name, not its index); null: flet_fn_<index>.
     var symbols: List<String>? = null;
+    // The externs the bodies written so far call, by the name of their descriptor (externCall).
+    var calledExterns: Map<String, Bool> = {};
     // The unit's table of module indices (FullUnits); null: the indices are written in the IR as they are.
     var refs: UnitRefs? = null;
     // Where each local of the body being written lives (cellLocalsOf): -1 for a plain local, its own allocas (its bits
@@ -3415,13 +3420,13 @@ class FullWriter {
             this.boundBy(e, meet(e.kind, kind));
             return;
         }
-        if (test == 100 && e.kind == 2) {
+        if ((test == 100 || test == 102) && e.kind == 2) {
             VEntry real = this.floatEntry(this.op("sitofp i64 ${e.bits} to double"));
             this.finish(1, real);
             return;
         }
         // Only an Int that a Float type takes changes.
-        Bool converts = test == 100 && this.can(e, 2);
+        Bool converts = (test == 100 || test == 102) && this.can(e, 2);
         String join = this.freshLabel("typed");
         String slow = this.freshLabel("slow");
         var cache = "";
@@ -3433,6 +3438,11 @@ class FullWriter {
                 pass = this.isKind(e, 3);
             } else if (test == 101) {
                 pass = this.op("or i1 ${this.isKind(e, 2)}, ${this.isKind(e, 3)}");
+            } else if (test == 102) {
+                // By its bits without the sign, no more than those of Float32's largest number; the runtime passes what
+                // is infinite or no number.
+                String size = this.op("and i64 ${e.bits}, 9223372036854775807");
+                pass = this.both(this.isKind(e, 3), this.op("icmp ult i64 ${size}, 5183643170566569985"));
             } else {
                 pass = this.isKind(e, test);
             }
@@ -3537,9 +3547,9 @@ class FullWriter {
         Constant c = this.module.constants[typeConst];
         Int test = typeTestKind(c);
         var bit = "";
-        if (test > 0) {
+        if (test > 0 && (test != 102 || e.kind == 2)) {
             if (test >= 100) {
-                // Float and Number: an Int passes both, as the runtime's test has it.
+                // Float, Float32 and Number: an Int passes each, as the runtime's test has it.
                 if (e.kind == 2 || e.kind == 3 || e.kind == 10) {
                     bit = "true";
                 } else {
@@ -3837,6 +3847,10 @@ class FullWriter {
             this.nativeCall(op1, op2, kind);
             return false;
         }
+        if (op == 74) {
+            this.externCall(op1, op2, kind);
+            return false;
+        }
         Int count = opPops(this.module, op, op1, op2);
         // Whatever may write a place or run the program's code: all but what only makes a new value of its operands.
         if (!(op == 36 || op == 37 || op == 41 || op == 45 || op == 67 || op == 70 || op == 71 || op == 73 || op == 80)) {
@@ -3904,7 +3918,6 @@ class FullWriter {
             70 => "@fletllvm_make_record(ptr %mod, i32 ${a1}, ptr ${first}, i32 ${op2}, ptr %tmp, ptr %status)",
             71 => "@fletllvm_copy_record(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             73 => "@fletllvm_update_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${a2}, ptr %s1, ptr %tmp, ptr %status)",
-            74 => "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             75 => if (op2 == 1) "@fletllvm_create_collection_from(i32 ${op1}, ptr %s0, ptr %tmp, ptr %status)" else "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             76 => "@fletllvm_future_create(ptr %tmp, ptr %status)",
             78 => "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
@@ -3912,7 +3925,7 @@ class FullWriter {
             81 => "@fletllvm_iter_value(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)",
             _ => ""
         };
-        if (text == "" || op == 74) {
+        if (text == "") {
             throw Error("FLET2005", "FletLlvm: ${this.fnName}: opcode ${op} is not one this emitter knows.");
         }
         this.finish(count, this.result("call void " + text, kind));
@@ -4098,6 +4111,24 @@ class FullWriter {
         this.lendTop(argc);
         String number = this.tableRef("n", native);
         this.finish(argc, this.result("call void @fletllvm_call_native(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+    }
+
+    /// CallExtern: through the extern's descriptor, which the program's extern file defines (Ir/ExternCalls.flet).
+    fun externCall(id: Int, argc: Int, kind: Int) {
+        if (id < 0 || id >= this.module.externs.length) {
+            throw Error("FLET9032", "FletLlvm: ${this.fnName}: unknown extern function id '${id}'.");
+        }
+        String handle = this.module.externs[id].handle;
+        if (this.calledExterns.length == 0) {
+            this.extraGlobals.add("declare void @fletllvm_call_extern(ptr, ptr, ptr, i32, ptr, ptr)");
+        }
+        if (!this.calledExterns.containsKey(handle)) {
+            this.calledExterns[handle] = true;
+            this.extraGlobals.add("@${handle} = external constant i8");
+        }
+        this.pin();
+        this.lendTop(argc);
+        this.finish(argc, this.result("call void @fletllvm_call_extern(ptr %mod, ptr @${handle}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
     }
 
     /// MakeClosure(funcId): the locals it captures by their places in %locals (cellLocalsOf counts them among the cells).
@@ -4954,8 +4985,9 @@ fun directSymbolOf(symbol: String): String {
     return "flcall_" + symbol;
 }
 
-/// A number from `text`'s bytes, the same on every machine and in every build: picks a function's unit.
-fun stableHash(text: String): Int {
+/// A number from `text`'s bytes, the same on every machine and in every build: picks a function's unit, names an
+/// extern's descriptor.
+export fun stableHash(text: String): Int {
     var h = 7;
     for (b in toUtf8(text)) {
         h = (h * 31 + b) % 1000000007;
@@ -4964,7 +4996,7 @@ fun stableHash(text: String): Int {
 }
 
 /// `value` (not negative) in eight lowercase hexadecimal digits.
-fun hexDigits(value: Int): String {
+export fun hexDigits(value: Int): String {
     var text = "";
     var rest = value;
     for (i in 0..8) {
@@ -5301,6 +5333,9 @@ export class FullUnits {
                 } else if (op == 7 || op == 38 || op == 39 || op == 40) {
                     // Field access: in place for a class of this many fields (readField, writeField).
                     code.add("${op} ${a} ${b} f${classFieldCount(this.module, op2, op1)}");
+                } else if (op == 74 && op1 >= 0 && op1 < this.module.externs.length) {
+                    // CallExtern: the descriptor by its name, which says all the call depends on.
+                    code.add("${op} ${this.module.externs[op1].handle} ${b}");
                 } else if (op == 35 && op1 >= 0 && op1 < this.module.nativeNames.length) {
                     // CallNative: a function that runs none of the program's code, by its name (nativeCall).
                     code.add("${op} ${a} ${b} ${this.module.nativeNames[op1]}");
