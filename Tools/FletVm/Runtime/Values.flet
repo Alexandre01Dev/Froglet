@@ -1290,6 +1290,34 @@ export class FletFuture {
     }
 }
 
+/// A value that is the host's (a page's graphics buffer, an array of numbers), which a module hands to the program and
+/// takes back: the machine carries it and knows its type by name. Two of them are equal when they name the same thing.
+export class FletHostValue {
+    var typeName: String;
+    /// What names it, as the module that made it numbers its things.
+    var kind: Int = 0;
+    var owner: Int = 0;
+    var era: Int = 0;
+    var id: Int = 0;
+    var more: Int = 0;
+    var link: Int = 0;
+    /// An array's numbers: the bytes that hold them, shared by the arrays made from this one, where its own start and
+    /// how many numbers it has.
+    var bytes: String = "";
+    var start: Int = 0;
+    var length: Int = 0;
+    /// What it holds that a program may read by name.
+    var fields: List<Any?>? = null;
+
+    init(typeName: String) {
+        this.typeName = typeName;
+    }
+
+    fun names(other: FletHostValue): Bool {
+        return this.id == other.id && this.kind == other.kind && this.owner == other.owner && this.era == other.era && this.more == other.more && this.link == other.link && this.typeName == other.typeName;
+    }
+}
+
 /// A queued continuation for the VM's microtask scheduler.
 export class FletScheduledTask {
     var callback: Any?;

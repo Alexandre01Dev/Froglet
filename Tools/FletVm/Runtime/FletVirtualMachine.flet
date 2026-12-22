@@ -12,7 +12,7 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.OpCode.{opCodeName};
-import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
 import Runtime.FastProgram.{FastProgram, compileFastProgram};
@@ -7363,6 +7363,12 @@ export class FletVirtualMachine {
         if (left is FletReference leftReference) {
             if (right is FletReference rightReference) {
                 return this.referencesEqual(leftReference, rightReference);
+            }
+            return false;
+        }
+        if (left is FletHostValue leftHost) {
+            if (right is FletHostValue rightHost) {
+                return leftHost.names(rightHost);
             }
             return false;
         }
