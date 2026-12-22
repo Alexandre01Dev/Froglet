@@ -866,6 +866,10 @@ class CSharpParser {
         }
         String doc = this.token().doc;
         List<String> attributes = this.readAttributes();
+        if (this.sees("namespace")) {
+            // Those before were of the assembly.
+            return;
+        }
         if (doc == "") {
             doc = this.token().doc;
         }

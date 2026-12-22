@@ -9874,10 +9874,28 @@ export class BytecodeCompiler {
         }
     }
 
-    /// Whether the module being compiled includes a style or a page, whose members read differently as callees.
+    /// Whether the module being compiled includes a style or a page, or names a foreign module with variables: their members read
+    /// differently as callees.
     fun readsStyles(): Bool {
         SourceModule source = this.currentModule.source;
-        return source.styleAliases.length > 0 || source.pageAliases.length > 0;
+        return source.styleAliases.length > 0 || source.pageAliases.length > 0 || this.readsVariables(source);
+    }
+
+    /// The modules that name a foreign one with variables (ForeignModule.readers), or not: asked at every call.
+    var variableReaders: Map<Int, Bool> = {};
+
+    fun readsVariables(source: SourceModule): Bool {
+        Bool? known = this.variableReaders.get(source.sourceIndex);
+        if (known != null) {
+            return known;
+        }
+        var reads = false;
+        for (importValue in source.imports) {
+            ForeignUnit? unit = importValue.sourceModule?.foreign;
+            reads = reads || (unit != null && unit.module.readers.length > 0);
+        }
+        this.variableReaders[source.sourceIndex] = reads;
+        return reads;
     }
 
     /// The types of the calls and member accesses inferred during the outermost inferExpressionType still running, by

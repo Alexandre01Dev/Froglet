@@ -1,0 +1,48 @@
+9 10 9.5
+hello you | hello hello Zoé 🐸! (ça va) | hello you (x)
+Table { From = Spot { Row = 2, Seat = 2 }, Open = True, Size = 3 }
+Beginner Master True 4 True
+KIM Master 1000 True [Zoé, Lou, the club] [[a, 2], [b, 3], [promoted, 1]]
+[[Kim, ], [KIM, 1000]] [Club] 2
+[a draw, Zoé won, 3 points, 0.5, 2 games: a draw; Kim won, a draw, then Club]
+2 games: a draw; x won, then nothing
+a draw
+score 3 0.5
+a/ 2 a
+[Game, Timed] 1.5 timed t1
+[timed t1: -, game blitz 5: fast]
+True g0
+4 50 2
+clock 2 timed clock timed clock
+a move back: ClubException: A move is not taken back.
+a 0
+Zoé 🐸 1
+7
+[t1]
+2
+5 -1
+it went well | InvalidOperationException: no | EMPTY: There is no number.
+[1, 2]
+gone with the bell: True
+100000
+[0, 2, 1] 0 12 4
+no number: ClubException: There is no number.
+a UInt64 above the greatest Int: ClubException: Parameter 'd' of 'widths' is above 9223372036854775807, the greatest number that Froglet holds.
+a null text: ArgumentNullException: Value cannot be null. (Parameter 'text')
+a null game: ArgumentNullException: Value cannot be null. (Parameter 'named')
+a null function: ArgumentNullException: Value cannot be null. (Parameter 'say')
+a function that fails: KeyNotFoundException: a
+a null list: ArgumentNullException: Value cannot be null. (Parameter 'members')
+a null in a list: ArgumentNullException: Value cannot be null. (Parameter 'value')
+half a letter: EncoderFallbackException: Unable to translate Unicode character \\uD800 at index 0 to specified code page.
+a level of 3: ClubException: Parameter 'level' of 'next' is not the bytes of a Level?: an enum has no such variant.
+a level of 3 in a member: ClubException: Parameter 'member' of 'promote' is not the bytes of a Member: an enum has no such variant.
+a game let go: ObjectDisposedException: Cannot access a disposed object.
+a game let go, in a list: ObjectDisposedException: Cannot access a disposed object.
+its code: EMPTY
+True 1000000
+many threads: 0 wrong answers
+ref/net10.0/Club.dll
+ref/net10.0/Club.xml
+runtimes/<this machine>/native/<the library>
+runtimes/any/lib/net10.0/Club.dll

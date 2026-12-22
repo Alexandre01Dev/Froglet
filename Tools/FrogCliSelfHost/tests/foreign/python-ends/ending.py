@@ -16,7 +16,8 @@ def start() -> None:
     def later():
         time.sleep(0.2)
         print("a thread ends its work")
-    threading.Thread(target=later).start()
+    # One that a worker's call starts is a daemon unless it says otherwise.
+    threading.Thread(target=later, daemon=False).start()
 
 
 def careful(f: Callable[[int], int]) -> str:

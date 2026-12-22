@@ -364,6 +364,9 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1396") {
         return "FLET1396: A Java library is not the file frog.lock pins.\nA library that `frog add java <group>:<artifact>` added has its jar's SHA-256 in frog.lock. The jar that frog's cache holds now (~/.frog/maven) has another content, and is not put in the program. Delete it and run `frog install`: a published version never changes, so if the hash still differs, do not use the library before you know why.";
     }
+    if (c == "FLET1875") {
+        return "FLET1875: A line of python/<module>.fleti that frog does not understand.\nThis file gives types to a Python module that says none: `module math;`, then `native fun sqrt(x: Float): Float;` for a function and `native let pi: Float;` for a variable. Its types are Int, Float, Bool, String, Any, PyObject, and a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result. Docs/froglet/python.md.";
+    }
     if (c == "FLET3110") {
         return "FLET3110: The runtime of another language was not found, or does not start.\nWhen running: a program that calls Python, Java or C# looks for its runtime at the first call. The message says where it looked. Python: the libpython its build found, else the one that FROG_PYTHON names, a .venv beside the program, VIRTUAL_ENV, or the newest that Homebrew, python.org, uv or pyenv installed; 3.9 or later, with its library (libpython3.13 on Debian); when FROG_PYTHON is set, no other is taken. .NET: the folder DOTNET_ROOT names, else where its installers put it. Install what is missing, or set the variable. Docs/froglet/python.md, java.md, csharp.md.";
     }
@@ -429,7 +432,10 @@ export fun explainDiagnostic(code: String): String? {
 /// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
 fun explainJavaDiagnostic(c: String): String? {
     if (c == "FLETJVM1001") {
-        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. What no code of the program reaches is not refused.";
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. `std.json`, `std.http` and `std.trace` are not in the Java runtime yet. What no code of the program reaches is not refused.";
+    }
+    if (c == "FLETJVM1003") {
+        return "FLETJVM1003: A function is too large for Java's machine.\nA method of a class file holds 65535 bytes: some thousands of lines, or of items of a list written in the code. The message names the function, or the top-level code. Split it, or read a large table from a file.";
     }
     if (c.startsWith("FLETJVM9")) {
         return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
