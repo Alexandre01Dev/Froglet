@@ -50,7 +50,8 @@ print(stats.mean([1, 2, 6]));                                             // 3
 print(pyjson.dumps({"name": "Ada", "list": [1, true]}, sort_keys: true)); // {"list": [1, true], "name": "Ada"}
 ```
 
-frog looks for the module where Python would, and for a Python in this order:
+frog looks for the module where Python would, packages installed from the folder where they are written included (`pip install -e`),
+and for a Python in this order:
 
 1. what `FROG_PYTHON` names: a `python`, a virtual environment's folder or an installation's. When it is set, no other is taken;
 2. the project's virtual environment: `.venv` or `venv`, beside the program, or above it up to the folder of `project.pad`;
@@ -117,7 +118,9 @@ print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
 
 An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
 attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
-constant of the class are called on the class. As everywhere in Froglet, a file imports the classes whose methods it uses:
+constant of the class are called on the class. The fields of a dataclass, or of a pydantic model, are the parameters that make
+one: `User(name: "Ada", age: 36)`. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`,
+`dispose_`. As everywhere in Froglet, a file imports the classes whose methods it uses:
 `import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
 `Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
