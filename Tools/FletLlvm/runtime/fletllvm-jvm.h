@@ -249,6 +249,13 @@ static const FletJavaProgram flet_java_program;
     extern const char NAME[], NAME##_end[];
 #endif
 
+/* What the program printed goes out before Java prints: the C library of Windows alone holds back whole lines. */
+static void flet_java_print_first(void) {
+#ifdef _WIN32
+    fflush(stdout);
+#endif
+}
+
 /* ── A text that grows ── */
 
 typedef struct FletJavaText {
@@ -1722,6 +1729,7 @@ static void *flet_java_called(FletJavaEnv env, void *host, int64_t kept, int64_t
         JNI(DeleteLocalRef, one);
     }
     flet_call_back(call, (FletCallback *)(intptr_t)kept, values, count, &back);
+    flet_java_print_first();
     const char *code = type->parts[type->count - 1].code;
     void *made = flet_failed(call) || *code == 'V' ? NULL : flet_java_take(call, env, type->unit, &code, &back);
     if (flet_failed(call)) {
@@ -1953,6 +1961,7 @@ static void flet_java_call(void *module, const FletValue *args, FletValue *resul
     FletCall state, *call = flet_begin(&state, module, status, function->name);
     flet_give_null(result);
     FletJavaEnv env = flet_java_enter(call);
+    flet_java_print_first();
     if (env != NULL) {
         if (flet_java_is_plain(function)) {
             flet_java_run(call, env, unit, function, args, result);
