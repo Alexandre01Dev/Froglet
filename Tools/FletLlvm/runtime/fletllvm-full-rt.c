@@ -63,7 +63,17 @@ enum {
     X(std_fs_writeText, "std.fs.writeText") X(std_fs_exists, "std.fs.exists") X(std_fs_list, "std.fs.list") \
     X(std_fs_readBytes, "std.fs.readBytes") X(std_fs_writeBytes, "std.fs.writeBytes") \
     X(std_fs_createFolder, "std.fs.createFolder") X(std_process_run, "std.process.run") \
-    X(std_process_output, "std.process.output") X(std_platform_name, "std.platform.name")
+    X(std_process_output, "std.process.output") X(std_platform_name, "std.platform.name") \
+    X(std_json_decode, "std.json.decode") X(std_json_encode, "std.json.encode") \
+    X(std_json_parse, "std.json.parse") X(std_json_tryParse, "std.json.tryParse") X(std_json_quote, "std.json.quote") \
+    X(std_json_Json_get, "std.json.$Json.get") X(std_json_Json_at, "std.json.$Json.at") \
+    X(std_json_Json_has, "std.json.$Json.has") X(std_json_Json_keys, "std.json.$Json.keys") \
+    X(std_json_Json_items, "std.json.$Json.items") X(std_json_Json_length, "std.json.$Json.length") \
+    X(std_json_Json_text, "std.json.$Json.text") X(std_json_Json_int, "std.json.$Json.int") \
+    X(std_json_Json_float, "std.json.$Json.float") X(std_json_Json_bool, "std.json.$Json.bool") \
+    X(std_json_Json_isNull, "std.json.$Json.isNull") X(std_json_Json_isString, "std.json.$Json.isString") \
+    X(std_json_Json_isNumber, "std.json.$Json.isNumber") X(std_json_Json_isArray, "std.json.$Json.isArray") \
+    X(std_json_Json_isObject, "std.json.$Json.isObject")
 
 enum {
     FLETLLVM_N_OTHER = 0,
@@ -224,6 +234,39 @@ static char *fletllvm_copied(const char *text) {
     return copy != NULL ? (char *)memcpy(copy, text, size) : NULL;
 }
 
+/* The first and the second unit of a surrogate pair. */
+static inline bool fletllvm_is_high(uint32_t unit) { return unit >= 0xD800u && unit <= 0xDBFFu; }
+static inline bool fletllvm_is_low(uint32_t unit) { return unit >= 0xDC00u && unit <= 0xDFFFu; }
+
+/* The UTF-8 bytes of the units [from, to), a surrogate alone counted as the three of U+FFFD; `alone`, when it is asked
+ * for, is set when there is one. */
+static int64_t fletllvm_utf8_length(const FrogletString *text, int64_t from, int64_t to, bool *alone) {
+    int64_t bytes = to - from;
+    if (!text->wide) {
+        const uint8_t *units = froglet_text_bytes(text);
+        for (int64_t at = from; at < to; at++)
+            bytes += units[at] >> 7;
+        return bytes;
+    }
+    const uint16_t *units = froglet_text_wide_units(text);
+    for (int64_t at = from; at < to; at++) {
+        uint32_t unit = units[at];
+        if (unit < 0x80u)
+            continue;
+        if (unit < 0x800u) {
+            bytes++;
+        } else if (fletllvm_is_high(unit) && at + 1 < to && fletllvm_is_low(units[at + 1])) {
+            bytes += 2;
+            at++;
+        } else {
+            bytes += 2;
+            if (alone != NULL && unit >= 0xD800u && unit <= 0xDFFFu)
+                *alone = true;
+        }
+    }
+    return bytes;
+}
+
 /* The virtual machine's failure for a missing key (FletVirtualMachine.TryGetIndex): FLET2502, "<kind> does not contain
  * key '<the key's display>'." */
 static void fletllvm_fail_missing_key(FrogletStatus *status, const char *kind, const FrogletValue *key) {
@@ -367,6 +410,9 @@ static const FrogletMapDef fletllvm_any_set_def = {
     true
 };
 
+/* std.json: Json is a class of the runtime's, its documents and members (needs the names and definitions above). */
+#include "fletllvm-json.h"
+
 /* Dynamic object cell: FrogletObject header followed by field_count FrogletValue fields. */
 typedef struct FletLlvmObjectCell {
     FrogletObject header;
@@ -449,7 +495,7 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
 
 /* Helper to find FletLlvmClassDesc from FrogletClassDef. */
 static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
-    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def)
+    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &fletllvm_json_class)
         return NULL;
 #ifdef FROGLET_RT_WORKERS
     /* The C runtime's own handles (a Worker, a WorkerChannel, a channel's step) belong to no program class. */
@@ -1472,6 +1518,8 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return val->kind == FROGLET_FUNCTION;
     if (strcmp(bare, "Function") == 0 && val->kind == FROGLET_FUNCTION)
         return true;
+    if (fletllvm_is_json(val))
+        return strcmp(bare, "Json") == 0;
     /* Future and Future<T>, not every class whose name starts with Future (FutureCompletionStatementSyntax). */
     if (strcmp(bare, "Future") == 0 || strncmp(bare, "Future<", 7) == 0)
         return val->kind == FROGLET_OBJECT;
@@ -3234,6 +3282,8 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     const char *name = mod->natives[native_idx];
     uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
+    if (id >= FLETLLVM_N_std_json_decode && fletllvm_json_call(id, false, args, argc, out, status))
+        return;
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
             if (i > 0) froglet_print_space();
@@ -3449,7 +3499,7 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if (id == FLETLLVM_N_std_toUtf8 && argc == 1 && args[0].kind == FROGLET_STRING) {
         char *utf8 = froglet_text_to_cstr(froglet_as_text(args[0]));
-        size_t len = utf8 ? strlen(utf8) : 0;
+        size_t len = utf8 ? (size_t)fletllvm_utf8_length(froglet_as_text(args[0]), 0, froglet_as_text(args[0])->length, NULL) : 0;
         FrogletValue v = froglet_list_new(&fletllvm_any_list_def, (int64_t)len, status);
         if (!froglet_failed(status)) {
             FrogletList *l = froglet_as_list(v);
@@ -3699,6 +3749,10 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         }
     }
 #endif
+    if (fletllvm_is_json(receiver)) {
+        fletllvm_json_member(*receiver, prop, NULL, -1, out, status);
+        return;
+    }
     if (fletllvm_is_sorted(receiver)) {
         if (!fletllvm_sorted_property(receiver, prop, out, status))
             froglet_fail(status, "FLET2005", "The sorted collection has no property of that name.");
@@ -3744,10 +3798,8 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         return;
     }
     if (receiver->kind == FROGLET_STRING && strcmp(prop, "utf8Length") == 0) {
-        char *utf8 = froglet_text_to_cstr(froglet_as_text(*receiver));
-        int64_t n = utf8 ? (int64_t)strlen(utf8) : 0;
-        free(utf8);
-        froglet_move(out, froglet_from_i64(n));
+        const FrogletString *text = froglet_as_text(*receiver);
+        froglet_move(out, froglet_from_i64(fletllvm_utf8_length(text, 0, text->length, NULL)));
         return;
     }
     if (receiver->kind == FROGLET_LIST && (strcmp(prop, "last") == 0 || strcmp(prop, "first") == 0)) {
@@ -3812,6 +3864,10 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         }
     }
 #endif
+    if (fletllvm_is_json(receiver)) {
+        fletllvm_json_member(*receiver, m, args, argc, out, status);
+        return;
+    }
     if (fletllvm_is_sorted(receiver)) {
         if (!fletllvm_sorted_method(receiver, m, args, argc, out, status)) {
             fprintf(stderr, "[fletllvm] unsupported sorted collection method: %s (argc=%d)\n", m, argc);

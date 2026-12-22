@@ -816,6 +816,10 @@ struct FrogletClassDef {
     uint16_t order;
 };
 
+/* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another
+ * worker. */
+#define FROGLET_CLASS_OF_HOST 0xFFFFu
+
 /*
  * native-objects: an instance of a class extending Error, thrown. The native Error is a code, a message and a
  * site, as C strings the status can carry, so the instance is kept beside them: counted here until the entry
