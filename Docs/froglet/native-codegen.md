@@ -1,0 +1,127 @@
+# Native code generation: typed paths in FletLlvm's full emitter
+
+`frog build --native` compiles a program's bytecode to LLVM IR with `Tools/FletLlvm/Ir/FullEmitter.flet` (the
+full emitter), then clang links it with the C runtime (`Froglet/Native`, `Tools/FletLlvm/runtime/fletllvm-full-rt.c`).
+Every value is a 16-byte `FrogletValue` (a 64-bit payload, a kind byte, an auxiliary byte). Until 2026-12-19 every
+local lived in a cell array, every operand in a stack slot, and every operation was a runtime call followed by a
+status test. The emitter now writes typed code where it can, and keeps the runtime's call as the path for every
+other case, so a program behaves exactly as before: the virtual machine's rules for overflow, division by zero,
+NaN, equality and truthiness are kept by construction, not by trusting declared types.
+
+## Locals (stage 1)
+
+- A local that is never captured, never referenced (`CreateLocalReference`) and never given a fresh cell is a
+  plain local: an `alloca` of its own (`%l<k>`), which LLVM promotes to SSA registers. The others keep their place
+  in `%locals`, numbered among themselves (`cellLocalsOf`).
+- A function of more than 1500 instructions (`largeFunction`) keeps every local in `%locals`: LLVM's register
+  allocator grows faster than linearly with the values live across a function's blocks, and the frog's largest
+  function, with 124 locals in registers, took its unit from 13 s to some 250 s of clang.
+- A parameter the body never assigns is borrowed: read once from the arguments (`%a<k>`), with no retain and no
+  release. The caller keeps its count for the whole call; the closure trampoline and the runtime's hooks retain
+  their arguments, so a C callback can hand values to such a function too.
+- Retain and release work on values, not addresses, so no local's address reaches the runtime. A retain is inline
+  (`@fl_retain`: the counted kinds, the count at the start of the cell). A release tests for a scalar inline and
+  calls `fletllvm_release_parts` for anything else (`@fl_release_v`): releases are many in a unit, and inlining
+  the whole of `froglet_release` at each one tripled the frog's compile time.
+
+## A virtual operand stack (stage 2)
+
+Inside a basic block the emitter keeps the operand stack in the code it writes (`VEntry`): an entry is owned in its
+slot, owned in its slot with its value known, borrowed from a plain local or a parameter (no count of its own), or a
+scalar known as an SSA value. At a block boundary (a jump or catch target, what follows a conditional jump) every
+entry is in its slot and owned, as the code before this had it.
+
+- Locals load as borrowed values and store as moves; a borrowed value is retained only when it must outlive its
+  local (it is stored, returned, or the local is assigned while the value is still on the stack).
+- Null, Bool, Int and Float constants are literals in the code; a unit's cache key carries their values.
+- `+ - * / %`: two Ints are computed inline with LLVM's overflow intrinsics; an overflow, a zero divisor or the
+  most negative value divided by -1 takes the slow path, which is the runtime's operation and reports the error.
+  Two Floats are computed inline, but for a zero divisor and the remainder. Any other pair goes to the runtime.
+- `< <= > >=` of two Ints or two Floats are a compare (ordered: NaN is none of them); `==` and `!=` are inline
+  when either side is null or both are a Bool or both an Int. Conditional jumps, `!` and truthiness test a Bool's
+  bit, an Int's or a Float's value inline, and ask the runtime for a String.
+- An operation that only reads an operand (calls, field and index reads, iteration) gets a borrowed operand lent:
+  copied into its slot without a count, and the slot cleared right after the call, before the status test.
+
+## Fields (stage 3)
+
+A field read or write of an object whose class is exactly the field's class (its class pointer is the one the module
+registered at that index) is a load or a store at the field's offset, with the retain and release it needs; a
+subclass, a value that is not an object, or a class registered elsewhere takes the runtime's path. The offsets the
+emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
+
+## Direct calls and returns (stage 4)
+
+- Every function has two entries. Its code is the direct entry, `@flcall_<symbol>(ptr %mod, ptr %env, ptr %status,
+  i64, i64, ...)`, which takes each argument as two words (the payload, then the kind and auxiliary byte) and returns
+  the result the same way, as `{ i64, i64 }`, in registers. The common entry `@<symbol>(ptr %mod, ptr %env, ptr
+  %args, i32 %argc, ptr %ret, ptr %status)`, which the module's tables, closures, methods and the runtime's hooks
+  call, reads the arguments where its caller put them and calls the direct entry.
+- A `CallFlet` whose argument count is the callee's parameter count calls the direct entry with the operands' values
+  as they are: a borrowed or scalar operand is never stored, an owned one stays in its slot for the call and is
+  released after it. The result is owned in the first operand's slot. A unit's cache key carries the callee's
+  parameter count, which decides this. Any other `CallFlet` goes through the common entry as before.
+- Arguments stay borrowed, as before: the caller holds them for the whole call. A failed call returns null.
+- A `Return` releases the entries below it on the operand stack and jumps to the exit, which releases the locals.
+  Only a failure, and falling off the end of the code, go through the epilogue that releases every stack slot and
+  temporary. This relies on an invariant of the whole emitter: at an instruction boundary, a stack slot above the
+  operand stack holds null or a scalar. A build of the emitter that traps at every `Return` where a slot or a
+  temporary holds a counted value ran every probe without a trap.
+
+## Reads in place (stage 4)
+
+The runtime functions the kernels call most are written inline for their common case, with the runtime's function as
+the slow path, so errors and every other case behave as before:
+
+- `GetIndex` of a List of values by an Int within its bounds, and `GetIterationItem` of such a List at a position
+  within its bounds with the version the loop started with: the element read in place and retained. A negative index,
+  a list of bytes, a map, a string, and every error take the runtime's path.
+- `GetRecordField` of a record whose definition has more fields than the index: the field read in place.
+- `CheckType` against a type that only tests a value's kind (`Int`, `Bool`, `String`, `List<...>`, `Map<...>`,
+  `Set<...>`, `Any`, `Number`, and the Float types): a value of that kind passes inline, and one known to pass costs
+  nothing. Null, an Int a Float type converts, every other type and every failure take the runtime's path. The
+  classification mirrors `fletllvm_classify_type`; a unit's key carries it for each `CheckType`.
+
+The offsets and kinds these paths read are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
+
+## References that are never values (stage 4)
+
+A compound assignment to an element or a field (`xs[i] += 1`, `this.n *= 2`) and a plain assignment to one compile to
+a reference: `CreateIndexReference` or `CreateObjectFieldReference`, then (for a compound assignment) `Duplicate` and
+`LoadReference`, the right-hand side, and `StoreReference` or `StoreReferenceDiscard`. The runtime makes a reference
+object for each, and frees it right after.
+
+- `virtualReferences` finds the references whose only use is that store: in the same basic block, outside any `try`,
+  with no jump, return or throw between, and no other instruction consuming the reference. A call in the right-hand
+  side is fine: the parts are held for it as the runtime's reference would hold them. Such a reference is not made.
+  Its parts (the container and the index, or the object) move to two allocas of the function, `%rt<site>` and
+  `%rk<site>`, and a reference entry (state 4) stands for it on the virtual stack.
+- `LoadReference` of that entry reads what `GetIndex` or `GetObjectField` of the parts would, in place for a List of
+  values by an Int within its bounds or an object of the field's own class, through `fletllvm_get_index` or
+  `fletllvm_get_field` otherwise.
+- `StoreReference` writes what `SetIndex` or `SetObjectField` would: in place for those same cases (moving a list's
+  version on, as `fletllvm_set_index` does, so a loop over it still fails with `FLET2504`), through the runtime's
+  function otherwise. The parts are released there; the epilogue releases them too, for a failure in between.
+- Making a reference has no check of its own, so not making it changes no error: an index out of bounds or a missing
+  key still fails at the load or the store, with the same code.
+
+## More inline paths (stage 4)
+
+- `Equal` and `NotEqual` of two Floats compare them inline as `froglet_eq_f64` does: NaN equals NaN, and the two
+  zeroes are equal.
+- `GetIterationCount` of a List with the version the loop started with reads its count in place.
+- `GetNativeProperty` `length` or `isEmpty` of a List reads its count in place; a unit's key carries whether the name
+  is one of them.
+- `CallNativeMethod` `add` (or `push`) with one argument on a List of values with room for it stores the argument at
+  its end in place and moves its count and version on, as `fletllvm_list_append_val` does; an owned argument's count
+  moves into the list. A full list (which must grow), a list of bytes, a Set and every other receiver take
+  `fletllvm_call_native_method`. A unit's key carries whether the name is one of them.
+- `CheckType` against any other type (a class, a record, an enum, an optional or generic type) remembers, in a
+  global of its site, the last class or definition that passed it: an object, a record or an enum value with that
+  class or definition passes again without a call. This is the answer `fletllvm_matches_type_const` caches too,
+  which depends only on the class or definition, and those never change once registered. Null, scalars and every
+  other value take `fletllvm_check_type`, which also fills the global when a cell passes.
+
+## Measures
+
+See `HANDOVER-typed-codegen.md` for the parity runs, the fixed point and the times measured on the author's PC.

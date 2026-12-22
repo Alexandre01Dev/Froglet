@@ -20,6 +20,12 @@
 #ifndef FROGLET_RT_H
 #define FROGLET_RT_H
 
+/* Definitions are tables written field by field, by this runtime and by generated units; a field added at the end of
+ * one is zero in those that do not write it. */
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
+
 /*
  * The runtime reads its variables with getenv, which the Windows SDK marks deprecated in favour of _dupenv_s: under
  * the MSVC headers and -Werror, every unit would stop there. Set before any standard header is included.
@@ -561,6 +567,8 @@ typedef struct FrogletValue {
     } payload;
     uint8_t kind;
     uint8_t auxiliary;
+    /* An enum value's variant, by its number in its enum, for a test in place (fletllvm); 0 otherwise. */
+    uint16_t variant;
 } FrogletValue;
 
 /* A contract a record field's value must satisfy, resolved by the compiler and rendered as a static table. */
@@ -651,6 +659,13 @@ struct FrogletRecordDef {
      */
     uint16_t cell_size;
     const FrogletFieldSlot *slots;
+    /* The record's or enum's number among its module's types, for a test in place (fletllvm_mod_types); 0: none. */
+    uint16_t order;
+    /* A variant's number in its enum, which its values carry (FrogletValue.variant). */
+    uint16_t variant;
+    /* Whether a value of it can be on a cycle: the runtime then marks the ones it makes (FROGLET_AUX_CYCLIC). The C
+     * backend, which marks them itself, leaves it false. */
+    bool cyclic;
 };
 
 /*
@@ -806,6 +821,8 @@ struct FrogletClassDef {
      */
     const struct FrogletRecordDef *value_layout;
     uint16_t value_offset;
+    /* The class's number among its module's types, those that extend it right after it; 0: none (fletllvm_mod_types). */
+    uint16_t order;
 };
 
 /*
@@ -821,6 +838,8 @@ typedef struct FrogletErrorObject {
     char *owned_code;
     char *owned_message;
     struct FrogletErrorObject *next;
+    /* How many hold it, once it is not in the thread's list (froglet_error_counted). */
+    int64_t references;
 } FrogletErrorObject;
 
 /*
@@ -1090,6 +1109,7 @@ static inline FrogletValue froglet_null(void) {
     value.payload.bits = 0;
     value.kind = FROGLET_NULL;
     value.auxiliary = 0;
+    value.variant = 0;
     return value;
 }
 
@@ -1190,6 +1210,9 @@ FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value)
 /* Ordinal string equality, for froglet_equals; froglet-rt-text.h. */
 static inline bool froglet_text_equal(FrogletValue left, FrogletValue right);
 
+/* Gives back an Error cell's hold on its texts. */
+FROGLET_MAYBE_UNUSED static void froglet_error_cell_end(FrogletRecord *record);
+
 /*
  * Releases what a slot holds and empties it. Emptying matters: the generated C releases every slot it
  * declared at one epilogue, whatever path reached it, and that is only safe if a release is idempotent.
@@ -1282,6 +1305,9 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                 else
                     froglet_release_dead(field);
             }
+            /* A size of its own and no slots: a boxed Error. */
+            if (definition->cell_size != 0)
+                froglet_error_cell_end(record);
         }
 
         /* native-objects: a cell the cycle collector still lists is left for it to free, coloured black —
@@ -1453,10 +1479,11 @@ static inline FrogletValue froglet_record_new_bare(
     record->header.definition = definition;
 
     /* native-objects: a record that can be on a cycle is marked by the code that builds it, which knows its
-     * type statically; froglet_record_copy and froglet_record_with pass the mark on. */
+     * type statically, or by its definition; froglet_record_copy and froglet_record_with pass the mark on. */
     FrogletValue value = froglet_null();
     value.payload.reference = record;
     value.kind = FROGLET_RECORD;
+    value.auxiliary = definition->cyclic && definition->field_count > 0 ? FROGLET_AUX_CYCLIC : 0u;
     return value;
 }
 
@@ -2843,7 +2870,8 @@ static inline void froglet_native_list_u64(const FrogletList *list, FrogletStatu
  * An Error value: what `Error(code, message)` makes and what a catch clause receives. It is the status's own
  * two fields, so catching a failure is a copy and throwing one is a copy back. Both strings have static
  * storage duration, as every status string does — a code and a message are literals in the emitted unit or
- * in this header — so the value owns nothing and needs no release.
+ * in this header — so the value owns nothing and needs no release; or `texts` holds them, for whoever counts on it
+ * (froglet_error_counted): a boxed Error, and the last one thrown.
  */
 typedef struct froglet_error_value {
     const char *code;
@@ -2861,7 +2889,19 @@ typedef struct froglet_error_value {
     bool exact;
     /* native-objects: the error-class instance thrown, or NULL for an Error(...) or a runtime failure. */
     FrogletErrorObject *object;
+    /* What holds the two texts (and the instance), counted; NULL when they last by themselves. */
+    FrogletErrorObject *texts;
 } froglet_error_value;
+
+/* Lets go of an Error's texts: with the last who held them they go, and the instance with them. */
+FROGLET_MAYBE_UNUSED static void froglet_error_texts_release(FrogletErrorObject *texts) {
+    if (texts == NULL || --texts->references > 0)
+        return;
+    free(texts->owned_code);
+    free(texts->owned_message);
+    froglet_release(&texts->value);
+    free(texts);
+}
 
 /*
  * Whether a handler may receive a failure. The interpreter turns every runtime error into a catchable Error,
@@ -2901,8 +2941,10 @@ static inline bool froglet_catchable(const FrogletStatus *status) {
  */
 static inline FrogletValue froglet_enum_new(const FrogletRecordDef *variant, FrogletStatus *status) {
     FrogletValue value = froglet_record_new_bare(variant, status);
-    if (value.kind == FROGLET_RECORD)
+    if (value.kind == FROGLET_RECORD) {
         value.kind = FROGLET_ENUM;
+        value.variant = variant->variant;
+    }
     return value;
 }
 
@@ -3000,8 +3042,14 @@ FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS bool froglet_thrown_pendi
 
 static inline void froglet_throw(FrogletStatus *status, froglet_error_value error) {
     froglet_fail(status, error.code, error.message);
+    /* The status names the error's texts: the last one thrown holds them until another is. */
+    FrogletErrorObject *before = froglet_thrown_error.texts;
+    if (error.texts != NULL)
+        error.texts->references++;
     froglet_thrown_error = error;
     froglet_thrown_pending = true;
+    if (before != NULL)
+        froglet_error_texts_release(before);
 }
 
 /*
@@ -3011,7 +3059,7 @@ static inline void froglet_throw(FrogletStatus *status, froglet_error_value erro
  * defined by each unit, choose between the two forms.
  */
 static inline froglet_error_value froglet_catch_plain(FrogletStatus *status) {
-    froglet_error_value caught = { status->code, status->message, -1, 0, 0, false, NULL };
+    froglet_error_value caught = { status->code, status->message, -1, 0, 0, false, NULL, NULL };
     status->code = NULL;
     status->message = NULL;
     return caught;
@@ -3031,6 +3079,7 @@ static inline froglet_error_value froglet_catch(FrogletStatus *status) {
         caught.site_source = 0;
         caught.exact = froglet_message_is_exact(status->code, status->message);
         caught.object = NULL;
+        caught.texts = NULL;
     }
     froglet_thrown_pending = false;
     status->code = NULL;
@@ -3076,7 +3125,7 @@ static inline void froglet_rethrow(FrogletStatus *status) {
 /*
  * A boxed Error, for one that reaches a dynamic slot — a global, an Any, a list of them. It is a cell laid out
  * as a record with no fields under a static definition of its own, so releasing it and pooling it are the
- * record's, and its kind keeps it from passing for one. Its strings are static, so it holds no reference.
+ * record's, and its kind keeps it from passing for one. Its strings are static, or its texts hold them.
  */
 typedef struct FrogletErrorCell {
     FrogletRecordHeader header;
@@ -3096,8 +3145,14 @@ static inline FrogletValue froglet_error_box(froglet_error_value error, FrogletS
     if (boxed.kind != FROGLET_RECORD)
         return boxed;
     boxed.kind = FROGLET_ERROR;
+    if (error.texts != NULL)
+        error.texts->references++;
     ((FrogletErrorCell *)(void *)froglet_as_record(boxed))->error = error;
     return boxed;
+}
+
+static void froglet_error_cell_end(FrogletRecord *record) {
+    froglet_error_texts_release(((FrogletErrorCell *)(void *)record)->error.texts);
 }
 
 /* A dynamic value read back as an Error. Reached only where the type says it is one; a mismatch is FLET9031. */
@@ -3114,7 +3169,7 @@ static inline froglet_error_value froglet_error_unbox(FrogletValue value, Frogle
     if (value.kind == FROGLET_OBJECT && froglet_is_error_value(value))
         return froglet_error_of_object(value, -1, 0, 0, status);
     if (value.kind != FROGLET_ERROR) {
-        froglet_error_value none = { NULL, NULL, -1, 0, 0, false, NULL };
+        froglet_error_value none = { NULL, NULL, -1, 0, 0, false, NULL, NULL };
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return none;
     }
@@ -3546,7 +3601,7 @@ static inline const char *froglet_error_object_text(FrogletValue value, bool cod
 static inline froglet_error_value froglet_error_of_object(
         FrogletValue value, int32_t site, int32_t site_length, int32_t site_source, FrogletStatus *status) {
     froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error instance could not be kept.", -1, 0, 0, false,
-        NULL };
+        NULL, NULL };
     FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
     if (entry == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An Error instance could not be kept.");
@@ -3582,7 +3637,7 @@ static inline froglet_error_value froglet_error_of_object(
 static inline froglet_error_value froglet_error_of_text(const char *code, FrogletValue message, int32_t site,
         int32_t site_length, int32_t site_source, FrogletStatus *status) {
     froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.", -1, 0, 0, false,
-        NULL };
+        NULL, NULL };
     FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
     char *text = entry != NULL ? froglet_text_to_cstr(froglet_as_text(message)) : NULL;
     if (text == NULL) {
@@ -3619,7 +3674,7 @@ static inline froglet_error_value froglet_error_of_text(const char *code, Frogle
 static inline froglet_error_value froglet_error_of_texts(FrogletValue code, FrogletValue message,
         const char *literal_message, int32_t site, int32_t site_length, int32_t site_source, FrogletStatus *status) {
     froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.", -1, 0, 0, false,
-        NULL };
+        NULL, NULL };
     FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
     char *code_text = entry != NULL ? froglet_text_to_cstr(froglet_as_text(code)) : NULL;
     char *text = code_text != NULL && literal_message == NULL ? froglet_text_to_cstr(froglet_as_text(message)) : NULL;
@@ -3654,6 +3709,21 @@ static inline froglet_error_value froglet_error_of_texts(FrogletValue code, Frog
     error.site_length = site_length;
     error.site_source = site_source;
     error.exact = true;
+    return error;
+}
+
+/*
+ * An Error the functions above just made, taken out of the thread's list, where what holds its texts stays until an
+ * entry point returns: the caller holds them, one count, and lets go of them (froglet_error_texts_release) once the
+ * Error is boxed or thrown. For a program that makes them by the million (fletllvm).
+ */
+static inline froglet_error_value froglet_error_counted(froglet_error_value error) {
+    if (froglet_error_objects != NULL && froglet_error_objects->message == error.message) {
+        error.texts = froglet_error_objects;
+        froglet_error_objects = error.texts->next;
+        error.texts->next = NULL;
+        error.texts->references = 1;
+    }
     return error;
 }
 

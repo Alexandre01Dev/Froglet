@@ -1,0 +1,79 @@
+// Edge cases of FletLlvm's in-place List add: each line prints what the base emitter's program prints.
+class Node {
+    Int id = 0
+    List<Node> children = []
+}
+
+fun addWhileIterating(xs: List<Int>): String {
+    try {
+        for (v in xs) {
+            xs.add(v)
+        }
+        return "no error"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun build(n: Int): List<Int> {
+    List<Int> xs = []
+    var i = 0
+    while (i < n) {
+        xs.add(i * i)
+        i += 1
+    }
+    return xs
+}
+
+fun main() {
+    List<Int> big = build(100)
+    print(big.length, big[0], big[99], big[50])
+    List<String> words = []
+    String w = "a"
+    words.add(w)
+    words.add(w + "b")
+    words.add("c")
+    words.add(words[1])
+    print(words, words.length)
+    Set<Int> s = Set()
+    s.add(1)
+    s.add(1)
+    s.add(2)
+    print(s.length)
+    print(addWhileIterating([1, 2]))
+    Node root = Node()
+    var k = 0
+    while (k < 20) {
+        Node child = Node()
+        child.id = k
+        root.children.add(child)
+        k += 1
+    }
+    var total = 0
+    for (c in root.children) {
+        total += c.id
+    }
+    print(root.children.length, total)
+    List<List<Int>> nested = []
+    List<Int> first = []
+    nested.add(first)
+    nested[0].add(5)
+    nested.add(nested[0])
+    nested[1].add(6)
+    print(nested)
+    List<Any> mixed = []
+    mixed.add(1)
+    mixed.add(2.5)
+    mixed.add(true)
+    mixed.add("s")
+    mixed.add(mixed.length)
+    print(mixed)
+    List<Int> self = [1]
+    var j = 0
+    while (j < 5) {
+        self.add(self.length)
+        j += 1
+    }
+    print(self)
+}
+main()

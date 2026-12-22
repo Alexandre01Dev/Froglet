@@ -1570,6 +1570,9 @@ typedef struct FrogletMapDef {
     uint16_t entry_size;
     uint16_t key_offset;
     uint16_t value_offset;
+    /* Whether a map of it can be on a cycle: the runtime then marks the ones it makes (FROGLET_AUX_CYCLIC). The C
+     * backend, which marks them itself, leaves it false. */
+    bool cyclic;
 } FrogletMapDef;
 
 typedef struct FrogletMap {
@@ -1595,6 +1598,9 @@ typedef struct FrogletMap {
     /* native-objects: the cycle collector's colour and buffered flag, as every cell that can be on a cycle
      * keeps; a map of values of any kind can hold an object that holds the map. */
     uint8_t collector;
+    /* 1 while nothing that can be on a cycle was ever stored in it, for who keeps that up to date (fletllvm): the
+     * collector then need not go through it. 0: not known. */
+    uint8_t quiet;
 } FrogletMap;
 
 #define FROGLET_MAP_EMPTY (-1)
@@ -1680,9 +1686,11 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
     map->index_filled = 0;
     map->definition = definition;
     map->collector = 0;
+    map->quiet = 0;
     FrogletValue value = froglet_null();
     value.payload.reference = map;
     value.kind = FROGLET_MAP;
+    value.auxiliary = definition->cyclic ? FROGLET_AUX_CYCLIC : 0u;
     return value;
 }
 

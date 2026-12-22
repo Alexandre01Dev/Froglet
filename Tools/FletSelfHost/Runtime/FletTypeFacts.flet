@@ -578,6 +578,10 @@ export class FletTypeFacts {
     static var genericArgumentsCache: Map<String, List<String>> = {};
 
     static fun tryGetGenericArguments(typeName: String, genericTypeName: String, expectedCount: Int): List<String>? {
+        // Most names asked about are not this generic type: no cache key is built for them.
+        if (!typeName.startsWith(genericTypeName)) {
+            return null;
+        }
         String key = "${expectedCount}\n${genericTypeName}\n${typeName}";
         List<String>? cached = FletTypeFacts.genericArgumentsCache.get(key);
         if (cached != null) {

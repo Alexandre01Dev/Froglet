@@ -8,8 +8,10 @@
 #   corrupted   a reused unit's object with a byte changed: compiled again
 #   truncated   an object cut short, and a key file cut short: both compiled again
 #   foreign     a key file written by another frog (another identity): compiled again
-#   together    two builds at once in the same cache: both right, no lock left behind (not on Windows: no lock)
-#   stale       a lock left by a build that ended: taken over, the units reused (not on Windows)
+#   together    two builds at once in the same cache: both right, no lock left behind
+#   namesakes   two programs of the same name, in two folders, built at once: each is its own
+#   stale       a lock left by a build that ended: taken over, the units reused (not on Windows, whose lock ends with
+#               its build)
 #
 #   bash Tools/FrogCliSelfHost/tests/UnitCache.sh <native frog> [work folder]
 #
@@ -29,7 +31,7 @@ export FROG_JOBS="${FROG_JOBS:-4}"
 home="$work/home"
 rm -rf "$home" "$work/scratch-home" "$work/p"
 mkdir -p "$home" "$work/scratch-home" "$work/p" "$work/out"
-units="$home/.frog/cache/selfhost-rt/work_p"
+cache="$home/.frog/cache/selfhost-rt"
 
 # Seven functions in units of about two (--chunks 2: four buckets, each function in the one of a hash of its name),
 # the top-level code and the initialization.
@@ -122,6 +124,7 @@ check() {
 
 write_program 0 "x * x"
 build first
+units=$(ls -d "$cache"/work_p-* | head -1)
 check first first "" 19
 # The objects of the units of functions (unit_<bucket>.o), which the cases below damage: three at least.
 fu=($(cd "$units" && ls | grep -E '^unit_[0-9]+\.o$' | sort))
@@ -150,17 +153,6 @@ sed -i '1s/^frog .*/frog foreign/' "$units/${fu[3]:-${fu[0]}}.from"
 build foreign
 check foreign foreign 1 19
 
-case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*)
-    # Windows takes no lock on the units folder (NativeToolchain's lockWorkDir: no process id to tell a live holder
-    # from a dead one), so two builds of one program at once can mix their files: a known gap, not tested here.
-    echo "skip together, stale: no lock on Windows"
-    echo "UnitCache.sh: $passed of $total cases"
-    [ "$passed" = "$total" ]
-    exit
-    ;;
-esac
-
 write_program 5 "x * x"
 build together1 &
 first_pid=$!
@@ -168,12 +160,45 @@ build together2
 wait "$first_pid"
 check together together1 "" 19
 total=$((total + 1))
-if cmp -s "$work/out/together2" "$work/out/scratch" && [ ! -e "$units.lock" ] && ! ls -d "$units"-* > /dev/null 2>&1; then
+if cmp -s "$work/out/together2" "$work/out/scratch" && [ ! -e "$units.lock" ] && { [ -n "${WINDIR:-}" ] || ! ls -d "$units"-* > /dev/null 2>&1; }; then
     passed=$((passed + 1))
     echo "ok   together (the second build): no lock nor private folder left"
 else
     echo "FAIL together (the second build): $(ls -d "$units"* | tr '\n' ' ')"
 fi
+
+# Two programs of one name: their folders differ, and one's functions are not the other's.
+mkdir -p "$work/other"
+write_program 6 "x * x"
+sed 's/hello /bye /; s/x \* x;/x * 100;/' "$work/p/p.flet" > "$work/other/p.flet"
+why=""
+for turn in 1 2 3; do
+    echo "// turn $turn" >> "$work/other/p.flet"
+    echo "// turn $turn" >> "$work/p/p.flet"
+    build mine &
+    first_pid=$!
+    HOME="$home" USERPROFILE="$home" "$frog" build --native --chunks 2 --entry main -o "$work/out/other" "$work/other/p.flet" > "$work/other.log" 2>&1
+    wait "$first_pid"
+    [ "$("$work/out/mine" | tr -d '\r')" = "$(printf 'hello units!\n19')" ] || why="$why turn $turn: $("$work/out/mine" | tr '\n' ' ')"
+    [ "$("$work/out/other" | tr -d '\r')" = "$(printf 'bye units!\n702')" ] || why="$why turn $turn, the other: $("$work/out/other" | tr '\n' ' ')"
+done
+total=$((total + 1))
+if [ -z "$why" ]; then
+    passed=$((passed + 1))
+    echo "ok   namesakes"
+else
+    echo "FAIL namesakes:$why"
+fi
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    # The lock is the kernel's there and ends with its holder: there is none to leave behind.
+    echo "skip stale: not on Windows"
+    echo "UnitCache.sh: $passed of $total cases"
+    [ "$passed" = "$total" ]
+    exit
+    ;;
+esac
 
 write_program 6 "x * x"
 sleep 0.1 &

@@ -104,9 +104,54 @@ export class FletBundledLowering {
         return SourceText.from(kept, source.filePath);
     }
 
+    /// Whether the source may hold a `pool` construct, looked for in its text without lexing it: false when no "pool"
+    /// in it is followed, after spaces, tabs and form feeds, by what can start the token after a construct's `pool`:
+    /// `(`, `for`, `together`, or a block comment before one of them. Sources that only name the package (a
+    /// "pool" in a string, a comment or a longer name) are not lexed a second time.
+    static fun mayHoldConstruct(source: SourceText): Bool {
+        String text = source.toString();
+        if (!text.contains("pool")) {
+            return false;
+        }
+        if (source.filePath.toLower().endsWith(".fletx")) {
+            return true;
+        }
+        List<Int> codes = source.codeUnits();
+        // String.indexOf has no start index: each search reads the text after the last "pool" found. Past a few dozen
+        // occurrences the source is lexed, as it always was.
+        var at = text.indexOf("pool");
+        var seen = 0;
+        while (at >= 0) {
+            seen += 1;
+            if (seen > 64) {
+                return true;
+            }
+            at += 4;
+            var next = at;
+            while (next < codes.length && (codes[next] == 32 || codes[next] == 9 || codes[next] == 12)) {  // ' ', '\t', '\f'
+                next += 1;
+            }
+            if (next < codes.length) {
+                var c = codes[next];
+                if (c == 40 || c == 47) {                                                       // '(', '/'
+                    return true;
+                }
+                if (c == 102 && next + 3 <= codes.length && text.substring(next, 3) == "for") {
+                    return true;
+                }
+                if (c == 116 && next + 8 <= codes.length && text.substring(next, 8) == "together") {
+                    return true;
+                }
+            }
+            var found = text.substring(at).indexOf("pool");
+            at = if (found < 0) -1 else at + found;
+        }
+        return false;
+    }
+
     /// The `pool` constructs of the source, outermost first, or null when it has none.
     static fun constructsOf(source: SourceText): List<PoolConstruct>? {
-        if (!source.toString().contains("pool")) {
+        if (!FletBundledLowering.mayHoldConstruct(source)) {
             return null;
         }
         List<SyntaxToken> tokens = [];

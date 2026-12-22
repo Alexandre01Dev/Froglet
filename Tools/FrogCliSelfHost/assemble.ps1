@@ -35,7 +35,7 @@ Copy-Item -Force (Join-Path $ccmelSrc 'Host\Numbers.flet') (Join-Path $buildSrc 
 # 3. Copy FletLlvm reader + full LLVM IR emitter under Llvm/ namespace (rewriting internal Bytecode.*/Ir.* imports)
 $llvmDir = Join-Path $RepoRoot 'Tools\FletLlvm'
 New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Llvm\Bytecode'), (Join-Path $buildSrc 'Llvm\Ir') | Out-Null
-foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode\OpCode.flet', 'Ir\FullEmitter.flet')) {
+foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode\OpCode.flet', 'Ir\FullEmitter.flet', 'Ir\UnitShares.flet')) {
     $srcPath = Join-Path $llvmDir $rel
     $dstPath = Join-Path $buildSrc ("Llvm\" + $rel)
     $text = [System.IO.File]::ReadAllText($srcPath, [System.Text.UTF8Encoding]::new($false))

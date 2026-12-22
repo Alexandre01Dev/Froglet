@@ -62,8 +62,9 @@ marker() { # <program>: how many marker symbols it links
     case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
         # A Windows program keeps no symbol table: the runtime object its link (of prog.flet) named instead.
-        obj=$(grep -o 'froglet-rt-[0-9a-f]*\.o' "$cache/work_prog/link.rsp" 2>/dev/null | head -1)
-        "$nmtool" "$cache/${obj:-none}" 2>/dev/null | grep -c froglet_stale_runtime_marker; true ;;
+        # Its symbols' names are text in the object; no nm comes with Windows.
+        obj=$(grep -oh 'froglet-rt-[0-9a-f]*\.o' "$cache"/work_prog-*/fletobj.link 2>/dev/null | head -1)
+        LC_ALL=C grep -ac froglet_stale_runtime_marker "$cache/${obj:-none}"; true ;;
     *) "$nmtool" "$work/$1" 2>/dev/null | grep -c froglet_stale_runtime_marker; true ;;
     esac
 }
