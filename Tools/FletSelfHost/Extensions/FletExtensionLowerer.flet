@@ -1,0 +1,985 @@
+// Port of Froglet/Extensions/FletExtensionLowerer.cs, FletSyntaxFactory.cs and the two handlers of
+// FletLoweringHandlers.cs: the pass between a tree parsed with the syntaxes of the project's packages
+// (Extensions/FletSyntaxActivation.flet) and the compiler. Every extension declaration, extension expression and
+// annotation becomes ordinary Froglet nodes or a diagnostic; none is left. Same codes, messages, order and limits
+// (FLET1707 to FLET1716, FLET1746): each node visited inside an expansion, each declaration made and each text made
+// spends the module's expansion budget.
+//
+// - The C# builds a new tree where something changed; this one writes the new children into the nodes it is given.
+// - A handler is one of the two the C# frog registers (`froglet.lowering.lazyInstance`, `froglet.lowering.generateEquality`):
+//   no plugin registers another here.
+// - A `froglet` lowering (a package's own code, run while compiling) needs a machine this compiler does not hold: it is
+//   FLET1747, as in a C# host that runs none.
+// - The metadata records, which only a .NET host reads, are not kept.
+import Compilation.AsyncLowerer.{AsyncLowerer};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveAnnotation};
+import Extensions.FletPackageLimits.{FletPackageLimits, FletPackageCodes};
+import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTemplate, FletSyntaxContexts, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletDeclarationTemplate, FletFieldTemplate, FletAnnotationTargets, FletAnnotationExtension, FletAnnotationParameter};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, EventDeclarationSyntax, VariableDeclarationSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, DeferStatementSyntax, ThrowStatementSyntax, ReturnStatementSyntax, EmitStatementSyntax, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MapEntrySyntax, CatchClauseSyntax, FinallyClauseSyntax, ExpressionStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, ExtensionClassBodyCapture, FletSyntaxCapture, EnumDeclarationSyntax, EnumVariantSyntax, TypeReferenceSyntax, ParameterSyntax, LiteralExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, BinaryExpressionSyntax, MemberAccessExpressionSyntax, IsExpressionSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, ResultPropagationExpressionSyntax, AwaitExpressionSyntax, UnaryExpressionSyntax, IfExpressionSyntax, ParenthesizedExpressionSyntax, RecordWithExpressionSyntax, IndexExpressionSyntax, ChildBlockSyntax, NamedArgumentSyntax, GenericConstructionExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, ThrowExpressionSyntax, CastExpressionSyntax};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// Builds ordinary nodes whose tokens all stand at one origin, so that what the compiler says about generated code
+/// points at the construct it came from.
+class SyntaxFactory {
+    var origin: Int;
+
+    init(origin: Int) {
+        this.origin = origin;
+    }
+
+    fun token(kind: SyntaxKind, text: String, value: Any? = null): SyntaxToken {
+        return SyntaxToken(kind, this.origin, text, value);
+    }
+
+    fun identifierToken(text: String): SyntaxToken {
+        return this.token(SyntaxKind.IdentifierToken, text);
+    }
+
+    fun typeOf(name: String, nullable: Bool = false): TypeReferenceSyntax {
+        SyntaxToken? question = if (nullable) this.token(SyntaxKind.QuestionToken, "?") else null;
+        return TypeReferenceSyntax(this.identifierToken(name), null, null, null, null, question);
+    }
+
+    fun nameOf(text: String): ExpressionSyntax {
+        return NameExpressionSyntax(this.identifierToken(text));
+    }
+
+    fun intLiteral(value: Int): ExpressionSyntax {
+        return LiteralExpressionSyntax(this.token(SyntaxKind.NumberToken, str(value), value));
+    }
+
+    fun stringLiteral(value: String): ExpressionSyntax {
+        return LiteralExpressionSyntax(this.token(SyntaxKind.StringToken, "\"${value}\"", value));
+    }
+
+    fun memberOf(receiver: ExpressionSyntax, name: String): MemberAccessExpressionSyntax {
+        return MemberAccessExpressionSyntax(receiver, this.token(SyntaxKind.DotToken, "."), this.identifierToken(name));
+    }
+
+    fun callTo(target: ExpressionSyntax, arguments: List<ExpressionSyntax>): ExpressionSyntax {
+        return CallExpressionSyntax(target, this.token(SyntaxKind.OpenParenthesisToken, "("), arguments, this.token(SyntaxKind.CloseParenthesisToken, ")"));
+    }
+
+    fun binaryOf(left: ExpressionSyntax, kind: SyntaxKind, text: String, right: ExpressionSyntax): ExpressionSyntax {
+        return BinaryExpressionSyntax(left, this.token(kind, text), right);
+    }
+
+    fun blockOf(statements: List<StatementSyntax>): BlockStatementSyntax {
+        return BlockStatementSyntax(this.token(SyntaxKind.OpenBraceToken, "{"), statements, this.token(SyntaxKind.CloseBraceToken, "}"));
+    }
+
+    fun returnOf(value: ExpressionSyntax): StatementSyntax {
+        return ReturnStatementSyntax(this.token(SyntaxKind.ReturnKeyword, "return"), value);
+    }
+
+    fun localOf(typeName: String, nullable: Bool, name: String, value: ExpressionSyntax): StatementSyntax {
+        return VariableDeclarationSyntax(null, this.identifierToken(name), null, this.typeOf(typeName, nullable), this.token(SyntaxKind.EqualsToken, "="), value);
+    }
+
+    fun assignTo(receiver: ExpressionSyntax, name: String, value: ExpressionSyntax): StatementSyntax {
+        return ExpressionStatementSyntax(MemberAssignmentExpressionSyntax(this.memberOf(receiver, name), this.token(SyntaxKind.EqualsToken, "="), value));
+    }
+
+    fun methodOf(name: String, parameters: List<ParameterSyntax>, returnType: String, body: BlockStatementSyntax, isStatic: Bool): StatementSyntax {
+        SyntaxToken? staticKeyword = if (isStatic) this.token(SyntaxKind.StaticKeyword, "static") else null;
+        return FunctionDeclarationSyntax(null, null, staticKeyword, this.token(SyntaxKind.FunKeyword, "fun"), this.identifierToken(name),
+            this.token(SyntaxKind.OpenParenthesisToken, "("), parameters, this.token(SyntaxKind.CloseParenthesisToken, ")"),
+            this.token(SyntaxKind.ColonToken, ":"), this.typeOf(returnType), body);
+    }
+}
+
+export class FletExtensionLowerer {
+    var source: SourceText;
+    var activeSet: FletActiveSyntaxSet;
+    /// The permissions each active feature has (FletSyntaxPolicy.Grant), by its name.
+    var granted: Map<String, Int>;
+    var diagnostics: DiagnosticBag;
+    var declaredNames: Set<String>;
+    var depthReported: Bool = false;
+    /// Whether the statements being lowered are in an async function.
+    var inAsyncFunction: Bool = false;
+    var budget: Int = 0;
+    var spent: Int = 0;
+    var budgetReported: Bool = false;
+    var freshCount: Int = 0;
+    /// The construct whose template asked for a local name last, and the names it was given.
+    var freshScope: Int = 0;
+    var freshNames: Map<String, String> = {};
+
+    init(source: SourceText, activeSet: FletActiveSyntaxSet, granted: Map<String, Int>, diagnostics: DiagnosticBag) {
+        this.source = source;
+        this.activeSet = activeSet;
+        this.granted = granted;
+        this.diagnostics = diagnostics;
+        this.declaredNames = Set<String>();
+        this.budget = FletPackageLimits.expansionBudgetFor(source.length());
+        this.freshScope = -1;
+    }
+
+    /// Lowers the whole module: its statements hold no extension node afterwards.
+    fun lowerUnit(unit: CompilationUnitSyntax) {
+        for (statement in unit.statements) {
+            StatementSyntax declaration = if (statement is ExportDeclarationSyntax exported) exported.declaration else statement;
+            if (declaration is ClassDeclarationSyntax owner) {
+                this.declaredNames.add(owner.identifier.text);
+            } else if (declaration is InterfaceDeclarationSyntax contract) {
+                this.declaredNames.add(contract.identifier.text);
+            } else if (declaration is FunctionDeclarationSyntax function) {
+                this.declaredNames.add(function.identifier.text);
+            } else if (declaration is VariableDeclarationSyntax variable) {
+                this.declaredNames.add(variable.identifier.text);
+            }
+        }
+        replaceAll(unit.statements, this.lowerStatements(unit.statements, FletSyntaxContexts.TopLevel, 0));
+    }
+
+    fun report(code: String, message: String, span: TextSpan) {
+        this.diagnostics.report(code, message, this.source, span);
+    }
+
+    /// Spends `units` of the budget; false, after reporting FLET1746 once, when it is gone.
+    fun spend(units: Int, span: TextSpan): Bool {
+        this.spent += units;
+        if (this.spent <= this.budget) { return true; }
+        if (!this.budgetReported) {
+            this.budgetReported = true;
+            this.report(FletPackageCodes.expansionBudget, "Extension lowering exceeded its expansion budget of ${this.budget} units for this module: an extension " +
+                "copies what it captures too many times.", span);
+        }
+        return false;
+    }
+
+    fun reportTooDeep(span: TextSpan) {
+        if (this.depthReported) { return; }
+        this.depthReported = true;
+        this.report("FLET1711", "Extension lowering exceeded the maximum expansion depth of ${FletPackageLimits.maxExpansionDepth}.", span);
+    }
+
+    fun reportTooLong(node: ExtensionDeclarationSyntax, what: String, limit: Int) {
+        this.report(FletPackageCodes.expansionBudget, "The lowering of syntax '${node.definition.id}' from feature '${node.featureName}' generates ${what} longer " +
+            "than ${limit} characters.", node.keywordToken.span());
+    }
+
+    fun reportInvalidTemplate(node: ExtensionDeclarationSyntax, expected: String) {
+        this.report("FLET1708", "The lowering of syntax '${node.definition.id}' from feature '${node.featureName}' is invalid: it requires ${expected}.",
+            node.keywordToken.span());
+    }
+
+    fun lowerStatements(statements: List<StatementSyntax>, context: Int, depth: Int): List<StatementSyntax> {
+        List<StatementSyntax> result = [];
+        List<AnnotationStatementSyntax> pending = [];
+        for (statement in statements) {
+            if (statement is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
+            List<StatementSyntax> produced = this.lowerStatement(statement, context, depth);
+            if (pending.length > 0) {
+                this.applyAnnotations(pending, produced);
+                pending.clear();
+            }
+            for (made in produced) { result.add(made); }
+        }
+        for (orphan in pending) {
+            if (isBuiltInAnnotation(orphan.qualifiedName())) { continue; }
+            this.report("FLET1713", "Annotation '@${orphan.qualifiedName()}' is not followed by a declaration it can target.", orphan.span());
+        }
+        return result;
+    }
+
+    fun lowerStatement(statement: StatementSyntax, context: Int, depth: Int): List<StatementSyntax> {
+        List<StatementSyntax> none = [];
+        if (depth > FletPackageLimits.maxExpansionDepth) {
+            this.reportTooDeep(statement.span());
+            return none;
+        }
+        if (depth > 0 && !this.spend(1, statement.span())) { return none; }
+        if (statement is ExtensionDeclarationSyntax extension) { return this.expandExtension(extension, context, depth); }
+        if (statement is ExportDeclarationSyntax exported) {
+            List<StatementSyntax> inner = this.lowerStatement(exported.declaration, context, depth);
+            if (inner.length > 0) { inner[0] = ExportDeclarationSyntax(exported.exportKeyword, inner[0]); }
+            return inner;
+        }
+        return [this.rewriteStatement(statement, depth)];
+    }
+
+    fun expandExtension(node: ExtensionDeclarationSyntax, context: Int, depth: Int): List<StatementSyntax> {
+        List<StatementSyntax> produced = [];
+        if (!sharesContext(node.definition.contexts, context)) {
+            this.report("FLET1710", "Syntax '${node.definition.id}' from feature '${node.featureName}' is not valid in this context.", node.keywordToken.span());
+            return produced;
+        }
+        for (template in node.definition.lowering.declarations) {
+            if (template.kind == "froglet" || template.kind == "grammar") {
+                if (this.spend(1, node.keywordToken.span())) {
+                    for (made in this.expandByPackage(node, template, context, depth)) { produced.add(made); }
+                }
+                continue;
+            }
+            for (scope in occurrences(node, template.forEach)) {
+                if (!this.spend(1, node.keywordToken.span())) { return produced; }
+                List<StatementSyntax> after = [];
+                StatementSyntax? declaration = this.expandDeclaration(template, scope, depth, after);
+                if (declaration != null) { produced.add(declaration as StatementSyntax); }
+                if (after.length > 0) {
+                    if (!FletSyntaxContexts.has(context, FletSyntaxContexts.TopLevel)) {
+                        this.reportInvalidTemplate(node, "a top-level declaration to initialize a static member with an expression");
+                        continue;
+                    }
+                    for (assignment in after) { produced.add(assignment); }
+                }
+            }
+        }
+        return produced;
+    }
+
+    /// A lowering that is code of the package.
+    fun expandByPackage(node: ExtensionDeclarationSyntax, template: FletDeclarationTemplate, context: Int, depth: Int): List<StatementSyntax> {
+        this.refusePackageCode(node.definition.id, node.featureName, node.keywordToken.span());
+        List<StatementSyntax> none = [];
+        return none;
+    }
+
+    fun refusePackageCode(id: String, featureName: String, keyword: TextSpan) {
+        Int permissions = this.granted.get(featureName) ?? 0;
+        if ((permissions / 16) % 2 == 0) {
+            this.report("FLET1747", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet " +
+                "(froglet), which runs only where the project allows it: write " +
+                "'features { ${featureName} = [lowering-code] }' in its manifest, or generate the code instead.", keyword);
+            return;
+        }
+        this.report("FLET1747", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet (froglet), which this host does not run.", keyword);
+    }
+
+    fun expandDeclaration(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, depth: Int, after: List<StatementSyntax>): StatementSyntax? {
+        SyntaxFactory factory = SyntaxFactory(node.span().start);
+        String kind = template.kind;
+        if (kind == "class" || kind == "struct") { return this.expandType(template, node, factory, depth, after); }
+        if (kind == "enum") { return this.expandEnum(template, node, factory); }
+        if (kind == "global") {
+            SyntaxToken? name = this.resolveName(template.name, node, factory);
+            if (name == null) {
+                this.reportInvalidTemplate(node, "a name");
+                return null;
+            }
+            TypeReferenceSyntax? type = this.resolveType(template.type, node, factory);
+            if (type == null) {
+                this.reportInvalidTemplate(node, "a type");
+                return null;
+            }
+            ExpressionSyntax? initializer = null;
+            FletExpressionTemplate? value = template.value;
+            if (value != null) {
+                initializer = this.buildExpression(value as FletExpressionTemplate, node, SyntaxFactory(node.span().end()), depth);
+                if (initializer == null) { return null; }
+            } else {
+                Any? captured = captureValue(node, template.initializer);
+                if (captured is ExpressionSyntax written) { initializer = this.rewriteExpression(written, depth + 1); }
+            }
+            SyntaxToken? equals = if (initializer == null) null else factory.token(SyntaxKind.EqualsToken, "=");
+            return VariableDeclarationSyntax(null, name as SyntaxToken, null, type, equals, initializer);
+        }
+        if (kind == "function") {
+            SyntaxToken? name = this.resolveName(template.name, node, factory);
+            if (name == null) {
+                this.reportInvalidTemplate(node, "a name");
+                return null;
+            }
+            List<ParameterSyntax> parameters = [];
+            Any? list = captureValue(node, template.parameters);
+            if (list is List<ParameterSyntax> written) { parameters = written; }
+            List<StatementSyntax> nothing = [];
+            BlockStatementSyntax body = factory.blockOf(nothing);
+            Any? held = captureValue(node, template.body);
+            if (held is BlockStatementSyntax block) { body = this.rewriteStatement(block, depth + 1) as BlockStatementSyntax; }
+            return FunctionDeclarationSyntax(null, null, null, factory.token(SyntaxKind.FunKeyword, "fun"), name as SyntaxToken,
+                factory.token(SyntaxKind.OpenParenthesisToken, "("), parameters, factory.token(SyntaxKind.CloseParenthesisToken, ")"), null, null, body);
+        }
+        if (kind == "expressionStatement") {
+            FletExpressionTemplate? expression = template.expression;
+            if (expression == null) {
+                this.reportInvalidTemplate(node, "an expression");
+                return null;
+            }
+            // Fabricated tokens stand at the construct's end, so that a span made of captured (earlier) and fabricated
+            // nodes stays ordered.
+            ExpressionSyntax? built = this.buildExpression(expression as FletExpressionTemplate, node, SyntaxFactory(node.span().end()), depth);
+            return if (built == null) null else ExpressionStatementSyntax(built as ExpressionSyntax);
+        }
+        if (kind == "passthrough") {
+            String? key = template.passthroughCapture;
+            FletSyntaxCapture? capture = if (key == null) null else node.findCapture(key as String);
+            Any? passed = if (capture == null) null else (capture as FletSyntaxCapture).value;
+            if (passed is StatementSyntax statement) { return this.rewriteStatement(statement, depth + 1); }
+            this.reportInvalidTemplate(node, "a passthrough capture");
+            return null;
+        }
+        this.reportInvalidTemplate(node, "a supported declaration kind (found '${kind}')");
+        return null;
+    }
+
+    /// An `enum` with one variant per occurrence of the `cases` capture (each an identifier).
+    fun expandEnum(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, factory: SyntaxFactory): StatementSyntax? {
+        SyntaxToken? name = this.resolveName(template.name, node, factory);
+        if (name == null) {
+            this.reportInvalidTemplate(node, "an enum name");
+            return null;
+        }
+        FletTemplateValue? cases = template.cases;
+        String? key = if (cases == null) null else (cases as FletTemplateValue).capture;
+        if (key == null) {
+            this.reportInvalidTemplate(node, "'cases' naming the capture of the enum's variants");
+            return null;
+        }
+        List<EnumVariantSyntax> variants = [];
+        Set<String> seen = Set<String>();
+        for (capture in node.captures) {
+            if (capture.name != (key as String)) { continue; }
+            Any? value = capture.value;
+            if (value is SyntaxToken variant) {
+                if (seen.contains(variant.text)) {
+                    this.report("FLET1716", "The enum '${(name as SyntaxToken).text}' generated by '${node.definition.id}' has the variant '${variant.text}' twice.", variant.span());
+                    continue;
+                }
+                seen.add(variant.text);
+                if (!this.spend(1, variant.span())) { break; }
+                List<TypeReferenceSyntax> payload = [];
+                variants.add(EnumVariantSyntax(variant, payload, variant.span()));
+            } else {
+                this.reportInvalidTemplate(node, "identifiers in the capture '${key as String}'");
+                return null;
+            }
+        }
+        if (variants.length == 0) {
+            this.reportInvalidTemplate(node, "at least one variant in the capture '${key as String}'");
+            return null;
+        }
+        return EnumDeclarationSyntax(factory.token(SyntaxKind.EnumKeyword, "enum"), name as SyntaxToken, factory.token(SyntaxKind.OpenBraceToken, "{"),
+            variants, factory.token(SyntaxKind.CloseBraceToken, "}"));
+    }
+
+    fun expandType(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, factory: SyntaxFactory, depth: Int, after: List<StatementSyntax>): StatementSyntax? {
+        SyntaxToken? resolved = this.resolveName(template.name, node, factory);
+        if (resolved == null) {
+            this.reportInvalidTemplate(node, "a type name");
+            return null;
+        }
+        SyntaxToken name = resolved as SyntaxToken;
+        List<StatementSyntax> members = [];
+        SyntaxToken openBrace = factory.token(SyntaxKind.OpenBraceToken, "{");
+        SyntaxToken closeBrace = factory.token(SyntaxKind.CloseBraceToken, "}");
+        Any? held = captureValue(node, template.body);
+        if (held is ExtensionClassBodyCapture body) {
+            members = this.lowerStatements(body.members, FletSyntaxContexts.ClassBody, depth + 1);
+            openBrace = body.openBraceToken;
+            closeBrace = body.closeBraceToken;
+        }
+        List<FletFieldTemplate> noFields = [];
+        for (field in template.fields ?? noFields) {
+            for (scope in occurrences(node, field.forEach)) {
+                StatementSyntax? made = this.expandField(field, scope, node, name.text, factory, depth, after);
+                if (made != null) { members.add(made as StatementSyntax); }
+            }
+        }
+        List<FletHandlerReference> noHandlers = [];
+        for (reference in template.handlers ?? noHandlers) {
+            for (made in this.runHandler(reference, node.featureName, name.text, members, node.keywordToken.span())) { members.add(made); }
+        }
+        SyntaxToken? colon = null;
+        List<TypeReferenceSyntax> interfaces = [];
+        List<SyntaxToken> commas = [];
+        List<String> noInterfaces = [];
+        for (interfaceName in template.interfaces ?? noInterfaces) {
+            if (colon == null) { colon = factory.token(SyntaxKind.ColonToken, ":"); }
+            if (interfaces.length > 0) { commas.add(factory.token(SyntaxKind.CommaToken, ",")); }
+            interfaces.add(factory.typeOf(interfaceName));
+        }
+        SyntaxToken keyword = if (template.kind == "struct") factory.token(SyntaxKind.StructKeyword, "struct") else factory.token(SyntaxKind.ClassKeyword, "class");
+        return ClassDeclarationSyntax(null, keyword, name, null, null, colon, interfaces, commas, openBrace, members, closeBrace);
+    }
+
+    fun expandField(field: FletFieldTemplate, scope: ExtensionDeclarationSyntax, node: ExtensionDeclarationSyntax, typeName: String, factory: SyntaxFactory, depth: Int, after: List<StatementSyntax>): StatementSyntax? {
+        SyntaxToken? fieldName = this.resolveName(field.name, scope, factory);
+        String? fieldType = this.resolveText(field.type, scope);
+        if (fieldName == null || fieldType == null) {
+            this.reportInvalidTemplate(node, "a field type and name");
+            return null;
+        }
+        String written = fieldType as String;
+        Bool nullable = written.endsWith("?");
+        FletExpressionTemplate? standard = field.defaultValue;
+        ExpressionSyntax? value = if (standard == null) null else this.buildExpression(standard as FletExpressionTemplate, scope, factory, depth);
+        if (field.isStatic && value != null && !(value is LiteralExpressionSyntax)) {
+            // A class field's default is a literal (FLET1405); a static one that is computed is declared bare and assigned
+            // when the module starts, after the type: `Type.field = value;`. Until then it holds a literal of its type
+            // where the type has no default of its own (a String).
+            after.add(factory.assignTo(factory.nameOf(typeName), (fieldName as SyntaxToken).text, value as ExpressionSyntax));
+            value = null;
+            if (written == "String") {
+                value = factory.stringLiteral("");
+            } else if (["Int", "Int64", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8"].contains(written)) {
+                value = factory.intLiteral(0);
+            }
+        }
+        SyntaxToken? equals = if (value == null) null else factory.token(SyntaxKind.EqualsToken, "=");
+        SyntaxToken? privateKeyword = if (field.isPrivate) factory.token(SyntaxKind.PrivateKeyword, "private") else null;
+        SyntaxToken? staticKeyword = if (field.isStatic) factory.token(SyntaxKind.StaticKeyword, "static") else null;
+        String bare = if (nullable) written.substring(0, written.length - 1) else written;
+        return VariableDeclarationSyntax(null, fieldName as SyntaxToken, null, factory.typeOf(bare, nullable), equals, value, null, privateKeyword, null, staticKeyword);
+    }
+
+    fun applyAnnotations(annotations: List<AnnotationStatementSyntax>, produced: List<StatementSyntax>) {
+        var at = -1;
+        for (i in 0..produced.length) {
+            StatementSyntax candidate = produced[i];
+            StatementSyntax declaration = if (candidate is ExportDeclarationSyntax exported) exported.declaration else candidate;
+            if (at < 0 && (declaration is ClassDeclarationSyntax || declaration is VariableDeclarationSyntax || declaration is FunctionDeclarationSyntax)) { at = i; }
+        }
+        Set<String> applied = Set<String>();
+        for (annotation in annotations) {
+            // @allow, @symbol, @platform and @compute are the compiler's own.
+            if (isBuiltInAnnotation(annotation.qualifiedName())) { continue; }
+            if (at < 0) {
+                this.report("FLET1713", "Annotation '@${annotation.qualifiedName()}' is not followed by a declaration it can target.", annotation.span());
+                continue;
+            }
+            this.applyAnnotation(annotation, produced[at], applied);
+        }
+    }
+
+    fun applyAnnotation(annotation: AnnotationStatementSyntax, produced: StatementSyntax, applied: Set<String>) {
+        String name = annotation.qualifiedName();
+        FletActiveAnnotation? found = this.activeSet.tryGetAnnotation(name);
+        if (found == null) {
+            this.report("FLET1712", "Annotation '@${name}' is not declared by any active feature manifest; " +
+                "check the spelling and the corresponding 'use' activation.", annotation.span());
+            return;
+        }
+        FletActiveAnnotation active = found as FletActiveAnnotation;
+        StatementSyntax target = if (produced is ExportDeclarationSyntax exported) exported.declaration else produced;
+        var kind = FletAnnotationTargets.Function;
+        if (target is ClassDeclarationSyntax owner) {
+            kind = if (owner.isStruct()) FletAnnotationTargets.Struct else FletAnnotationTargets.Class;
+        } else if (target is VariableDeclarationSyntax) {
+            kind = FletAnnotationTargets.Global;
+        }
+        if (!FletAnnotationTargets.has(active.definition.targets, kind)) {
+            this.report("FLET1713", "Annotation '@${name}' cannot target this declaration kind.", annotation.span());
+            return;
+        }
+        if (!active.definition.repeatable) {
+            if (applied.contains(name)) {
+                this.report("FLET1714", "Annotation '@${name}' is not repeatable on one declaration.", annotation.span());
+                return;
+            }
+            applied.add(name);
+        }
+        this.checkArguments(annotation, active.definition);
+        FletHandlerReference? reference = active.definition.handler;
+        if (reference == null) { return; }
+        if (target is ClassDeclarationSyntax owner) {
+            for (made in this.runHandler(reference as FletHandlerReference, active.featureName, owner.identifier.text, owner.members, annotation.span())) {
+                owner.members.add(made);
+            }
+        } else {
+            this.report("FLET1713", "Annotation '@${name}' requires a class or struct target for its handler.", annotation.span());
+        }
+    }
+
+    /// ValidateAnnotationArguments: its reports; what the arguments hold is read by no handler of this compiler.
+    fun checkArguments(annotation: AnnotationStatementSyntax, definition: FletAnnotationExtension) {
+        Set<String> given = Set<String>();
+        for (argument in annotation.arguments) {
+            String name = argument.nameToken.text;
+            FletAnnotationParameter? parameter = null;
+            for (candidate in definition.parameters) {
+                if (candidate.name == name) { parameter = candidate; }
+            }
+            if (parameter == null) {
+                this.report("FLET1714", "Annotation '@${definition.name}' has no parameter '${name}'.", argument.span());
+                continue;
+            }
+            if (given.contains(name)) {
+                this.report("FLET1714", "Annotation argument '${name}' is supplied more than once.", argument.span());
+                continue;
+            }
+            String typeName = (parameter as FletAnnotationParameter).typeName;
+            var fits = false;
+            ExpressionSyntax value = argument.value;
+            if (value is LiteralExpressionSyntax literal) {
+                Any? held = literal.value();
+                String kind = if (held == null) "" else typeOf(held);
+                fits = kind == typeName || (typeName == "Float" && kind == "Int");
+            }
+            if (!fits) {
+                this.report("FLET1714", "Annotation argument '${name}' must be a literal of type ${typeName}.", value.span());
+                continue;
+            }
+            given.add(name);
+        }
+        for (parameter in definition.parameters) {
+            if (!given.contains(parameter.name) && parameter.required) {
+                this.report("FLET1714", "Annotation '@${definition.name}' requires the argument '${parameter.name}'.", annotation.span());
+            }
+        }
+    }
+
+    /// The members a handler generates for the type `target`, which has `existing`; none once something was reported.
+    fun runHandler(reference: FletHandlerReference, featureName: String, target: String, existing: List<StatementSyntax>, origin: TextSpan): List<StatementSyntax> {
+        List<StatementSyntax> none = [];
+        if (reference.id != "froglet.lowering.lazyInstance" && reference.id != "froglet.lowering.generateEquality") {
+            this.report("FLET1715", "Feature '${featureName}' references the lowering handler '${reference.id}', which is not " +
+                "registered by any installed plugin.", origin);
+            return none;
+        }
+        Version version = Version(1, 0);
+        if (version.major != reference.version.major || version.compareTo(reference.version) < 0) {
+            this.report("FLET1715", "Lowering handler '${reference.id}' version ${version.toString()} is not compatible with the " +
+                "requested version ${reference.version.toString()}.", origin);
+            return none;
+        }
+        if (((this.granted.get(featureName) ?? 0) / 4) % 2 == 0) {
+            this.report("FLET1715", "Lowering handler '${reference.id}' requires the 'compiler' permission, which " +
+                "'project.pad' does not grant to feature '${featureName}'.", origin);
+            return none;
+        }
+        SyntaxFactory factory = SyntaxFactory(origin.start);
+        List<StatementSyntax> members = if (reference.id == "froglet.lowering.lazyInstance") lazyInstance(factory, target) else
+            this.generateEquality(factory, target, existing, origin);
+        return if (this.spend(members.length, origin)) members else none;
+    }
+
+    /// FletGenerateEqualityLoweringHandler: `equals` over every instance field, `hashCode` over the Int ones.
+    fun generateEquality(factory: SyntaxFactory, target: String, existing: List<StatementSyntax>, origin: TextSpan): List<StatementSyntax> {
+        List<StatementSyntax> members = [];
+        List<VariableDeclarationSyntax> fields = [];
+        for (member in existing) {
+            if (member is VariableDeclarationSyntax field) {
+                if (field.staticKeyword == null) { fields.add(field); }
+            } else if (member is FunctionDeclarationSyntax method) {
+                if (method.identifier.text == "equals" || method.identifier.text == "hashCode") {
+                    this.report("FLET1714", "'${target}' already declares equals or hashCode; remove the handwritten hooks or " +
+                        "the generating annotation.", origin);
+                    return members;
+                }
+            }
+        }
+        ExpressionSyntax? equality = null;
+        ExpressionSyntax? hash = null;
+        for (field in fields) {
+            String name = field.identifier.text;
+            ExpressionSyntax same = factory.binaryOf(factory.memberOf(factory.nameOf("this"), name), SyntaxKind.EqualsEqualsToken, "==",
+                factory.memberOf(factory.nameOf("other"), name));
+            equality = if (equality == null) same else factory.binaryOf(equality as ExpressionSyntax, SyntaxKind.AmpersandAmpersandToken, "&&", same);
+            TypeReferenceSyntax? type = field.type;
+            if (type == null || (type as TypeReferenceSyntax).name() != "Int") { continue; }
+            ExpressionSyntax own = factory.memberOf(factory.nameOf("this"), name);
+            hash = if (hash == null) own else factory.binaryOf(factory.binaryOf(hash as ExpressionSyntax, SyntaxKind.StarToken, "*", factory.intLiteral(31)),
+                SyntaxKind.PlusToken, "+", own);
+        }
+        ExpressionSyntax always = LiteralExpressionSyntax(factory.token(SyntaxKind.TrueKeyword, "true", true));
+        ParameterSyntax other = ParameterSyntax(factory.identifierToken("other"), factory.token(SyntaxKind.ColonToken, ":"), factory.typeOf(target));
+        List<ParameterSyntax> nothing = [];
+        members.add(factory.methodOf("equals", [other], "Bool", factory.blockOf([factory.returnOf(equality ?? always)]), false));
+        members.add(factory.methodOf("hashCode", nothing, "Int", factory.blockOf([factory.returnOf(hash ?? factory.intLiteral(0))]), false));
+        return members;
+    }
+
+    /// FletFreshNames.Template: a template's `__local_x` is a name of this expansion alone.
+    fun localName(node: ExtensionDeclarationSyntax, name: String): String {
+        if (!name.startsWith("__local_")) { return name; }
+        if (this.freshScope != node.span().start) {
+            this.freshScope = node.span().start;
+            Map<String, String> none = {};
+            this.freshNames = none;
+        }
+        String? known = this.freshNames.get(name);
+        if (known != null) { return known as String; }
+        var made = "__fl${this.freshCount}";
+        while (this.source.toString().contains(made)) {
+            this.freshCount += 1;
+            made = "__fl${this.freshCount}";
+        }
+        this.freshCount += 1;
+        this.freshNames[name] = made;
+        return made;
+    }
+
+    fun resolveName(value: FletTemplateValue?, node: ExtensionDeclarationSyntax, factory: SyntaxFactory): SyntaxToken? {
+        if (value == null) { return null; }
+        String? template = (value as FletTemplateValue).template;
+        if ((value as FletTemplateValue).capture != null) {
+            Any? captured = captureValue(node, value);
+            if (captured is SyntaxToken token) { return token; }
+            return null;
+        }
+        if (template == null) { return null; }
+        String? made = this.interpolate(template as String, node);
+        if (made == null || (made as String).length > FletPackageLimits.maxGeneratedNameLength) {
+            this.reportTooLong(node, "a name", FletPackageLimits.maxGeneratedNameLength);
+            return null;
+        }
+        String name = if ((template as String).startsWith("__local_")) this.localName(node, made as String) else made as String;
+        if (this.declaredNames.contains(name)) {
+            this.report("FLET1716", "Generated declaration name '${name}' collides with an existing declaration.", node.keywordToken.span());
+            return null;
+        }
+        this.declaredNames.add(name);
+        return factory.identifierToken(name);
+    }
+
+    fun resolveType(value: FletTemplateValue?, node: ExtensionDeclarationSyntax, factory: SyntaxFactory): TypeReferenceSyntax? {
+        if (value == null) { return null; }
+        if ((value as FletTemplateValue).capture != null) {
+            Any? captured = captureValue(node, value);
+            if (captured is TypeReferenceSyntax type) { return type; }
+            return null;
+        }
+        String? text = this.resolveText(value, node);
+        if (text == null) { return null; }
+        String written = text as String;
+        Bool nullable = written.endsWith("?");
+        return factory.typeOf(if (nullable) written.substring(0, written.length - 1) else written, nullable);
+    }
+
+    fun resolveText(value: FletTemplateValue?, node: ExtensionDeclarationSyntax): String? {
+        if (value == null) { return null; }
+        if ((value as FletTemplateValue).capture != null) {
+            Any? captured = captureValue(node, value);
+            if (captured is SyntaxToken token) { return token.text; }
+            if (captured is TypeReferenceSyntax type) { return type.name(); }
+            if (captured is String text) { return text; }
+            return null;
+        }
+        String? template = (value as FletTemplateValue).template;
+        if (template == null) { return null; }
+        String? made = this.interpolate(template as String, node);
+        if (made != null && (made as String).length <= FletPackageLimits.maxGeneratedNameLength) { return made; }
+        this.reportTooLong(node, "a type", FletPackageLimits.maxGeneratedNameLength);
+        return null;
+    }
+
+    /// `{feature}`, `{syntax}` and each `{capture}` of `template` replaced; null when the result would be longer than
+    /// FletPackageLimits.maxGeneratedStringLength.
+    fun interpolate(template: String, node: ExtensionDeclarationSyntax): String? {
+        var result = template.replace("{feature}", node.featureName.replace(".", "_")).replace("{syntax}", node.definition.id);
+        for (capture in node.captures) {
+            String placeholder = "{" + capture.name + "}";
+            if (!result.contains(placeholder)) { continue; }
+            var text = "";
+            Any? value = capture.value;
+            if (value is SyntaxToken token) { text = token.text; } else if (value is TypeReferenceSyntax type) { text = type.baseName(); } else if (value is String word) { text = word; }
+            Int count = (result.length - result.replace(placeholder, "").length) / placeholder.length;
+            if (result.length + count * (text.length - placeholder.length) > FletPackageLimits.maxGeneratedStringLength) { return null; }
+            result = result.replace(placeholder, text);
+        }
+        this.spend(1 + result.length / 64, node.keywordToken.span());
+        return result;
+    }
+
+    fun buildExpression(template: FletExpressionTemplate, node: ExtensionDeclarationSyntax, factory: SyntaxFactory, depth: Int): ExpressionSyntax? {
+        if (!this.spend(1, node.keywordToken.span())) { return null; }
+        String kind = template.kind;
+        if (kind == "capture") {
+            String key = template.capture ?? "";
+            FletSyntaxCapture? capture = node.findCapture(key);
+            Any? value = if (capture == null) null else (capture as FletSyntaxCapture).value;
+            if (value is ExpressionSyntax captured) { return this.rewriteExpression(captured, depth + 1); }
+            this.reportInvalidTemplate(node, "an expression capture '${key}'");
+            return null;
+        }
+        if (kind == "intLiteral") { return factory.intLiteral(template.integerValue); }
+        if (kind == "name") { return factory.nameOf(this.localName(node, template.name ?? "")); }
+        if (kind == "stringTemplate") {
+            String? text = this.interpolate(template.stringTemplate ?? "", node);
+            if (text == null) {
+                this.reportTooLong(node, "a string", FletPackageLimits.maxGeneratedStringLength);
+                return null;
+            }
+            return factory.stringLiteral(text as String);
+        }
+        if (kind == "call") {
+            List<ExpressionSyntax> arguments = [];
+            List<FletExpressionTemplate> none = [];
+            for (argument in template.arguments ?? none) {
+                ExpressionSyntax? built = this.buildExpression(argument, node, factory, depth);
+                if (built == null) { return null; }
+                arguments.add(built as ExpressionSyntax);
+            }
+            return factory.callTo(factory.nameOf(this.localName(node, template.name ?? "")), arguments);
+        }
+        if (kind == "binary") {
+            ExpressionSyntax? left = this.buildExpression(template.left as FletExpressionTemplate, node, factory, depth);
+            ExpressionSyntax? right = this.buildExpression(template.right as FletExpressionTemplate, node, factory, depth);
+            if (left == null || right == null) { return null; }
+            String symbol = template.operator ?? "";
+            SyntaxKind? operator = binaryOperator(symbol);
+            if (operator == null) {
+                this.reportInvalidTemplate(node, "a supported binary operator (found '${symbol}')");
+                return null;
+            }
+            return factory.binaryOf(left as ExpressionSyntax, operator as SyntaxKind, symbol, right as ExpressionSyntax);
+        }
+        this.reportInvalidTemplate(node, "a supported expression template (found '${kind}')");
+        return null;
+    }
+
+    fun rewriteBody(body: BlockStatementSyntax, isAsync: Bool, depth: Int) {
+        Bool outer = this.inAsyncFunction;
+        this.inAsyncFunction = isAsync;
+        this.rewriteBlock(body, depth);
+        this.inAsyncFunction = outer;
+    }
+
+    fun rewriteBlock(block: BlockStatementSyntax, depth: Int) {
+        replaceAll(block.statements, this.lowerStatements(block.statements, FletSyntaxContexts.Block, depth));
+    }
+
+    /// The statement with every construct inside it lowered: the same node, its children replaced.
+    fun rewriteStatement(statement: StatementSyntax, depth: Int): StatementSyntax {
+        if (statement is BlockStatementSyntax block) {
+            this.rewriteBlock(block, depth);
+        } else if (statement is ClassDeclarationSyntax owner) {
+            replaceAll(owner.members, this.lowerStatements(owner.members, FletSyntaxContexts.ClassBody, depth));
+        } else if (statement is FunctionDeclarationSyntax function) {
+            BlockStatementSyntax? body = function.body;
+            if (body != null) { this.rewriteBody(body as BlockStatementSyntax, AsyncLowerer.isAsyncBody(function.asyncKeyword != null, body), depth); }
+        } else if (statement is ConstructorDeclarationSyntax constructor) {
+            this.rewriteBody(constructor.body, false, depth);
+        } else if (statement is EventDeclarationSyntax handler) {
+            this.rewriteBody(handler.body, handler.asyncKeyword != null, depth);
+        } else if (statement is VariableDeclarationSyntax variable) {
+            variable.initializer = this.rewriteOptional(variable.initializer, depth);
+        } else if (statement is IfStatementSyntax conditional) {
+            conditional.condition = this.rewriteExpression(conditional.condition, depth);
+            this.rewriteBlock(conditional.thenStatement, depth);
+            StatementSyntax? otherwise = conditional.elseStatement;
+            if (otherwise != null) { conditional.elseStatement = this.rewriteStatement(otherwise as StatementSyntax, depth); }
+        } else if (statement is WhileStatementSyntax loop) {
+            loop.condition = this.rewriteExpression(loop.condition, depth);
+            this.rewriteBlock(loop.body, depth);
+        } else if (statement is ForStatementSyntax loop) {
+            loop.collection = this.rewriteExpression(loop.collection, depth);
+            this.rewriteBlock(loop.body, depth);
+        } else if (statement is UsingStatementSyntax resource) {
+            this.rewriteStatement(resource.declaration, depth);
+            this.rewriteBlock(resource.body, depth);
+        } else if (statement is TryStatementSyntax attempt) {
+            this.rewriteBlock(attempt.tryBody, depth);
+            for (clause in attempt.catchClauses) { this.rewriteBlock(clause.body, depth); }
+            FinallyClauseSyntax? last = attempt.finallyClause;
+            if (last != null) { this.rewriteBlock((last as FinallyClauseSyntax).body, depth); }
+        } else if (statement is DeferStatementSyntax later) {
+            later.expression = this.rewriteExpression(later.expression, depth);
+        } else if (statement is ThrowStatementSyntax thrown) {
+            thrown.expression = this.rewriteOptional(thrown.expression, depth);
+        } else if (statement is ReturnStatementSyntax returned) {
+            returned.expression = this.rewriteOptional(returned.expression, depth);
+        } else if (statement is EmitStatementSyntax emitted) {
+            this.rewriteEach(emitted.arguments, depth);
+        } else if (statement is MatchStatementSyntax choice) {
+            choice.subject = this.rewriteExpression(choice.subject, depth);
+            this.rewriteArms(choice.arms, depth);
+        } else if (statement is ExpressionStatementSyntax plain) {
+            plain.expression = this.rewriteExpression(plain.expression, depth);
+        }
+        return statement;
+    }
+
+    fun rewriteArms(arms: List<MatchArmSyntax>, depth: Int) {
+        for (arm in arms) {
+            arm.value = this.rewriteOptional(arm.value, depth);
+            BlockStatementSyntax? body = arm.body;
+            if (body != null) { this.rewriteBlock(body as BlockStatementSyntax, depth); }
+        }
+    }
+
+    fun rewriteEach(expressions: List<ExpressionSyntax>, depth: Int) {
+        for (i in 0..expressions.length) { expressions[i] = this.rewriteExpression(expressions[i], depth); }
+    }
+
+    fun rewriteOptional(expression: ExpressionSyntax?, depth: Int): ExpressionSyntax? {
+        return if (expression == null) null else this.rewriteExpression(expression as ExpressionSyntax, depth);
+    }
+
+    fun rewriteExpression(expression: ExpressionSyntax, depth: Int): ExpressionSyntax {
+        if (depth > 0) {
+            // Inside an expansion each visit is paid for, and expression extensions nest no deeper than statements.
+            if (depth > FletPackageLimits.maxExpansionDepth) {
+                this.reportTooDeep(expression.span());
+                return nullLiteral(expression.span().start);
+            }
+            if (!this.spend(1, expression.span())) { return nullLiteral(expression.span().start); }
+        }
+        if (expression is ExtensionExpressionSyntax extension) { return this.expandExpression(extension, depth); }
+        if (expression is AnonymousFunctionExpressionSyntax lambda) {
+            Bool outer = this.inAsyncFunction;
+            BlockStatementSyntax? body = lambda.body;
+            ExpressionSyntax? value = lambda.expressionBody;
+            var awaits = lambda.asyncKeyword != null;
+            if (body != null) { awaits = awaits || AsyncLowerer.containsAwait(body as BlockStatementSyntax); }
+            if (value != null) { awaits = awaits || AsyncLowerer.containsAwait(value as ExpressionSyntax); }
+            this.inAsyncFunction = awaits;
+            if (body != null) { this.rewriteBlock(body as BlockStatementSyntax, depth); }
+            lambda.expressionBody = this.rewriteOptional(value, depth);
+            this.inAsyncFunction = outer;
+        } else if (expression is AssignmentExpressionSyntax assignment) {
+            assignment.expression = this.rewriteExpression(assignment.expression, depth);
+        } else if (expression is MemberAssignmentExpressionSyntax assignment) {
+            assignment.expression = this.rewriteExpression(assignment.expression, depth);
+        } else if (expression is IndexAssignmentExpressionSyntax assignment) {
+            assignment.expression = this.rewriteExpression(assignment.expression, depth);
+        } else if (expression is ResultPropagationExpressionSyntax propagation) {
+            propagation.expression = this.rewriteExpression(propagation.expression, depth);
+        } else if (expression is AwaitExpressionSyntax awaited) {
+            awaited.operand = this.rewriteExpression(awaited.operand, depth);
+        } else if (expression is UnaryExpressionSyntax unary) {
+            unary.operand = this.rewriteExpression(unary.operand, depth);
+        } else if (expression is BinaryExpressionSyntax binary) {
+            binary.left = this.rewriteExpression(binary.left, depth);
+            binary.right = this.rewriteExpression(binary.right, depth);
+        } else if (expression is MatchExpressionSyntax choice) {
+            choice.subject = this.rewriteExpression(choice.subject, depth);
+            this.rewriteArms(choice.arms, depth);
+        } else if (expression is IfExpressionSyntax conditional) {
+            conditional.condition = this.rewriteExpression(conditional.condition, depth);
+            conditional.thenExpression = this.rewriteExpression(conditional.thenExpression, depth);
+            conditional.elseExpression = this.rewriteExpression(conditional.elseExpression, depth);
+        } else if (expression is ParenthesizedExpressionSyntax parenthesized) {
+            parenthesized.expression = this.rewriteExpression(parenthesized.expression, depth);
+        } else if (expression is RecordWithExpressionSyntax copy) {
+            copy.receiver = this.rewriteExpression(copy.receiver, depth);
+            for (update in copy.updates) { update.expression = this.rewriteExpression(update.expression, depth); }
+        } else if (expression is MemberAccessExpressionSyntax access) {
+            access.receiver = this.rewriteExpression(access.receiver, depth);
+        } else if (expression is IndexExpressionSyntax indexed) {
+            indexed.receiver = this.rewriteExpression(indexed.receiver, depth);
+            indexed.index = this.rewriteExpression(indexed.index, depth);
+        } else if (expression is ChildBlockSyntax children) {
+            this.rewriteBlock(children.body, depth);
+        } else if (expression is NamedArgumentSyntax named) {
+            named.expression = this.rewriteExpression(named.expression, depth);
+        } else if (expression is CallExpressionSyntax call) {
+            call.target = this.rewriteExpression(call.target, depth);
+            this.rewriteEach(call.arguments, depth);
+        } else if (expression is GenericConstructionExpressionSyntax construction) {
+            this.rewriteEach(construction.arguments, depth);
+        } else if (expression is ListExpressionSyntax list) {
+            this.rewriteEach(list.elements, depth);
+        } else if (expression is MapExpressionSyntax map) {
+            for (entry in map.entries) {
+                entry.key = this.rewriteExpression(entry.key, depth);
+                entry.value = this.rewriteExpression(entry.value, depth);
+            }
+        } else if (expression is ThrowExpressionSyntax thrown) {
+            thrown.expression = this.rewriteExpression(thrown.expression, depth);
+        } else if (expression is CastExpressionSyntax cast) {
+            cast.expression = this.rewriteExpression(cast.expression, depth);
+        }
+        return expression;
+    }
+
+    fun expandExpression(extension: ExtensionExpressionSyntax, depth: Int): ExpressionSyntax {
+        for (candidate in extension.definition.lowering.declarations) {
+            if (candidate.kind == "froglet" || candidate.kind == "grammar") {
+                this.refusePackageCode(extension.definition.id, extension.featureName, extension.keywordToken.span());
+                return nullLiteral(extension.span().start);
+            }
+        }
+        FletExpressionTemplate? template = null;
+        for (candidate in extension.definition.lowering.declarations) {
+            if (template == null && candidate.kind == "expressionStatement") { template = candidate.expression; }
+        }
+        if (template == null) {
+            this.report("FLET1708", "The lowering of expression syntax '${extension.definition.id}' from feature " +
+                "'${extension.featureName}' must declare one 'expressionStatement' expression.", extension.keywordToken.span());
+            return nullLiteral(extension.span().start);
+        }
+        ExtensionDeclarationSyntax adapter = ExtensionDeclarationSyntax(extension.definition, extension.featureName, extension.keywordToken,
+            extension.captures, extension.span());
+        ExpressionSyntax? built = this.buildExpression(template as FletExpressionTemplate, adapter, SyntaxFactory(extension.span().end()), depth);
+        return built ?? nullLiteral(extension.span().start);
+    }
+}
+
+/// The annotations the compiler itself understands, which no package declares.
+fun isBuiltInAnnotation(name: String): Bool {
+    return name == "allow" || name == "symbol" || name == "platform" || name == "target" || name == "compute";
+}
+
+fun nullLiteral(position: Int): ExpressionSyntax {
+    return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NullKeyword, position, "null"));
+}
+
+/// `list` holds `items` afterwards, in the same list the node has.
+fun replaceAll(list: List<StatementSyntax>, items: List<StatementSyntax>) {
+    list.clear();
+    for (item in items) { list.add(item); }
+}
+
+/// `(contexts & context) != 0`, both sets of FletSyntaxContexts' four flags.
+fun sharesContext(contexts: Int, context: Int): Bool {
+    for (flag in [1, 2, 4, 8]) {
+        if (FletSyntaxContexts.has(contexts, flag) && FletSyntaxContexts.has(context, flag)) { return true; }
+    }
+    return false;
+}
+
+fun captureValue(node: ExtensionDeclarationSyntax, value: FletTemplateValue?): Any? {
+    String? key = if (value == null) null else (value as FletTemplateValue).capture;
+    if (key == null) { return null; }
+    FletSyntaxCapture? capture = node.findCapture(key as String);
+    return if (capture == null) null else (capture as FletSyntaxCapture).value;
+}
+
+/// The node itself when `forEach` is null; otherwise one view of it per occurrence of that capture, in which the
+/// occurrence comes first, so that findCapture and the templates see it.
+fun occurrences(node: ExtensionDeclarationSyntax, forEach: String?): List<ExtensionDeclarationSyntax> {
+    if (forEach == null) { return [node]; }
+    List<ExtensionDeclarationSyntax> views = [];
+    for (i in 0..node.captures.length) {
+        if (node.captures[i].name != (forEach as String)) { continue; }
+        List<FletSyntaxCapture> ordered = [node.captures[i]];
+        for (other in 0..node.captures.length) {
+            if (other != i) { ordered.add(node.captures[other]); }
+        }
+        views.add(ExtensionDeclarationSyntax(node.definition, node.featureName, node.keywordToken, ordered, node.span()));
+    }
+    return views;
+}
+
+fun binaryOperator(symbol: String): SyntaxKind? {
+    if (symbol == "+") { return SyntaxKind.PlusToken; }
+    if (symbol == "-") { return SyntaxKind.MinusToken; }
+    if (symbol == "*") { return SyntaxKind.StarToken; }
+    if (symbol == "/") { return SyntaxKind.SlashToken; }
+    if (symbol == "%") { return SyntaxKind.PercentToken; }
+    if (symbol == "==") { return SyntaxKind.EqualsEqualsToken; }
+    if (symbol == "!=") { return SyntaxKind.BangEqualsToken; }
+    if (symbol == "&&") { return SyntaxKind.AmpersandAmpersandToken; }
+    if (symbol == "||") { return SyntaxKind.PipePipeToken; }
+    if (symbol == "??") { return SyntaxKind.QuestionQuestionToken; }
+    return null;
+}
+
+/// FletLazyInstanceLoweringHandler: a private static field and a static `Instance()` that makes the type once.
+fun lazyInstance(factory: SyntaxFactory, target: String): List<StatementSyntax> {
+    String fieldName = "__froglet_singleton_instance";
+    StatementSyntax field = VariableDeclarationSyntax(null, factory.identifierToken(fieldName), null, factory.typeOf(target, true), null, null, null,
+        factory.token(SyntaxKind.PrivateKeyword, "private"), null, factory.token(SyntaxKind.StaticKeyword, "static"));
+    ExpressionSyntax known = IsExpressionSyntax(factory.nameOf("current"), factory.token(SyntaxKind.IsKeyword, "is"), factory.typeOf(target), factory.identifierToken("existing"));
+    List<ExpressionSyntax> noArguments = [];
+    List<StatementSyntax> statements = [
+        factory.localOf(target, true, "current", factory.memberOf(factory.nameOf(target), fieldName)),
+        IfStatementSyntax(factory.token(SyntaxKind.IfKeyword, "if"), known, factory.blockOf([factory.returnOf(factory.nameOf("existing"))]), null, null),
+        factory.localOf(target, false, "created", factory.callTo(factory.nameOf(target), noArguments)),
+        factory.assignTo(factory.nameOf(target), fieldName, factory.nameOf("created")),
+        factory.returnOf(factory.nameOf("created"))
+    ];
+    List<ParameterSyntax> nothing = [];
+    return [field, factory.methodOf("Instance", nothing, target, factory.blockOf(statements), true)];
+}

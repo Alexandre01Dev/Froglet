@@ -54,6 +54,12 @@ case"Bool":return typeof v=="boolean";case"Error":return v.e===1||v instanceof $
 if(t.startsWith("List<")||t=="List")return Array.isArray(v);
 if(t.startsWith("Map<")||t=="Map")return v instanceof Map;
 if(t.startsWith("fun(")||t=="Function")return typeof v=="function";
+if(SIZED[t])return $I(v)&&v>=SIZED[t][0]&&v<=SIZED[t][1];
+if(t=="Float32")return $I(v)||v instanceof $F;
+if(QK.includes(t.split("<")[0]))return v instanceof $Q&&v.q==t.split("<")[0];
+if(t=="Future"||t.startsWith("Future<"))return v instanceof $W;
+if(t=="Length"||t=="LengthUnit")return v instanceof $Y&&$tq(v)==t;
+if(v instanceof $Q||v instanceof $W||v instanceof $Y)return false;
 if(DOMT[t]){const k=DOMT[t]();return k?v instanceof k:true}
 if(v instanceof $R)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
 if(v instanceof $N)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
@@ -61,12 +67,95 @@ if(v instanceof $O)return v.c.n==t||v.c.a.includes(t)||!R_NAMES.has(t)&&!E_NAMES
 if(R_NAMES.has(t)||E_NAMES.has(t)||C_NAMES.has(t))return false;
 return true};
 let R_NAMES=new Set,E_NAMES=new Set,C_NAMES=new Set;
+// The integers of a fixed width: a value outside the range is not of the type (FLET2005), as on the virtual machine.
+const SIZED={Int8:[-128,127],Int16:[-32768,32767],Int32:[-2147483648,2147483647],Int64:[-9223372036854775808n,9223372036854775807n],
+UInt8:[0,255],UInt16:[0,65535],UInt32:[0,4294967295],UInt64:[0,9223372036854775807n]};
+// The collections that are neither a List nor a Map (CreateCollection's kinds 17 to 24): q its type, v its version. l
+// holds the values in order: of a Set and the persistent and sorted ones too, whose keys `ks` maps to their place; of a
+// PriorityQueue with their priority and their turn. A sorted one is kept in order.
+const QK=["Set","Deque","PriorityQueue","PersistentList","PersistentMap","SortedSet","SortedMap","SlotMap"];
+// What is done with them (QF) is set by CreateCollection, the one operation that makes one: a page without it is cut
+// free of all of it (PageShake.flet).
+let QF=null;
+class $Q{constructor(q){this.q=q;this.v=0;this.l=[];this.x=[];this.k=new Map;this.n=0}}
+// A key by its value: a Float equal to an Int is that Int, a record or an enum value its parts, an object itself.
+const $hk=k=>k instanceof $F?Number.isSafeInteger(k.f)?k.f:"\0f"+$fs(k.f):typeof k=="string"?k.charCodeAt(0)==0?"\0s"+k:k:k instanceof $R||k instanceof $N?"\0r"+[k.d.k&&typeof k.d.k=="string"?k.d.k:k.d.n,k instanceof $N?k.k:"",...k.v.map(x=>{const h=$hk(x);return typeof h+":"+(typeof h=="object"&&h?"#"+$oid(h):String(h).length+":"+h)})].join("\0"):k;
+const OID=new WeakMap;let oid=0;const $oid=o=>{if(!OID.has(o))OID.set(o,++oid);return OID.get(o)};
+const $qv=c=>{c.v++;c.s=null};
+// What a loop reads: a Set's values, a Map's keys, a queue in the order it gives them.
+const $qs=c=>c.s||(c.s=c.q=="Set"||c.q=="PersistentMap"?[...c.k.values()].map(e=>e[0]):c.q=="PriorityQueue"?c.l.slice().sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(e=>e[0]):c.q=="SlotMap"?c.l.filter(e=>e).map(e=>e[1]):c.l);
+const $qn=c=>c.q=="Set"||c.q=="PersistentMap"?c.k.size:c.q=="SlotMap"?c.n:c.l.length;
+const $qe=(c,n)=>$E("FLET2507",`${n} requires a non-empty ${c.q}.`);
+const $qo=k=>typeof k=="string"||$I(k)||k instanceof $F&&!Number.isNaN(k.f);
+const $qa=(c,k)=>$qo(k)&&(!c.l.length||(typeof k=="string")==(typeof c.l[0]=="string"));
+// Where a key of a sorted collection is, or would be: the first place whose key is not before it.
+const $qp=(c,k)=>{let a=0,b=c.l.length;while(a<b){const m=a+b>>1;if($cmp(c.l[m],k)<0)a=m+1;else b=m}return a};
+const $qf=(c,k)=>{if(!$qa(c,k))return-1;const i=$qp(c,k);return i<c.l.length&&$cmp(c.l[i],k)==0?i:-1};
+const $qr=(c,a,b)=>{if(!$qo(a)||!$qo(b)||(typeof a=="string")!=(typeof b=="string")||!$qa(c,a))$E("FLET2508",`A ${c.q} range needs two bounds of its own key kind, all numbers or all Strings.`);
+const r=new $Q("PersistentList");r.l=c.l.filter(k=>$cmp(k,a)>=0&&$cmp(k,b)<0);return r};
+const $qc=c=>{const r=new $Q(c.q);r.l=c.l.slice();r.k=new Map(c.k);return r};
+const $qm=(o,n,a,prop)=>{const q=o.q;
+if(n=="length")return $qn(o);if(n=="isEmpty")return $qn(o)==0;
+if(n=="clear"&&!q.startsWith("P")||n=="clear"&&q=="PriorityQueue"){o.l=[];o.x=[];o.k=new Map;o.n=0;$qv(o);return null}
+switch(q){
+case"Set":{const h=$hk(a[0]);switch(n){case"add":if(o.k.has(h))return false;o.k.set(h,[a[0]]);$qv(o);return true;
+case"remove":if(!o.k.delete(h))return false;$qv(o);return true;case"contains":return o.k.has(h)}break}
+case"Deque":switch(n){case"front":return o.l.length?o.l[0]:$qe(o,"front");case"back":return o.l.length?o.l[o.l.length-1]:$qe(o,"back");
+case"pushFront":o.l.unshift(a[0]);$qv(o);return null;case"pushBack":o.l.push(a[0]);$qv(o);return null;
+case"popFront":{if(!o.l.length)$qe(o,"popFront()");$qv(o);return o.l.shift()}case"popBack":{if(!o.l.length)$qe(o,"popBack()");$qv(o);return o.l.pop()}}break;
+case"PriorityQueue":switch(n){case"push":{const p=$fn(a[1]);if(p===undefined||Number.isNaN(p))$E("FLET3002","push priority must be an Int or a Float other than NaN.");o.l.push([a[0],p,o.n++]);$qv(o);return null}
+case"pop":case"peek":{if(!o.l.length)$qe(o,n+"()");let i=0;for(let j=1;j<o.l.length;j++)if(o.l[j][1]<o.l[i][1]||o.l[j][1]==o.l[i][1]&&o.l[j][2]<o.l[i][2])i=j;
+const r=o.l[i][0];if(n=="pop"){o.l.splice(i,1);$qv(o)}return r}}break;
+case"SortedSet":case"SortedMap":{const m=q=="SortedMap";switch(n){case"first":return o.l.length?o.l[0]:$qe(o,"first");case"last":return o.l.length?o.l[o.l.length-1]:$qe(o,"last");
+case"add":case"set":{if(!$qa(o,a[0]))$E("FLET2508",`A ${q} orders numbers or Strings, one kind per collection, and cannot order '${$tn(a[0])}' here.`);const i=$qp(o,a[0]),h=i<o.l.length&&$cmp(o.l[i],a[0])==0;
+if(!h){o.l.splice(i,0,a[0]);if(m)o.x.splice(i,0,a[1]);$qv(o)}else if(m){o.x[i]=a[1];$qv(o)}return m?a[1]:!h}
+case"remove":{const i=$qf(o,a[0]);if(i<0)return false;o.l.splice(i,1);if(m)o.x.splice(i,1);$qv(o);return true}
+case"contains":case"containsKey":return $qf(o,a[0])>=0;case"get":{const i=$qf(o,a[0]);return i<0?a.length>1?a[1]:null:o.x[i]}
+case"floor":{if(!$qa(o,a[0]))return null;const i=$qp(o,a[0]);return i<o.l.length&&$cmp(o.l[i],a[0])==0?o.l[i]:i>0?o.l[i-1]:null}
+case"ceiling":{if(!$qa(o,a[0]))return null;const i=$qp(o,a[0]);return i<o.l.length?o.l[i]:null}case"range":return $qr(o,a[0],a[1])}break}
+case"PersistentList":{const l=o.l;switch(n){case"get":{const i=$ix(l.length,a[0]);return i<0?a.length>1?a[1]:null:l[i]}
+case"add":case"set":case"removeAt":{const r=$qc(o);if(n=="add")r.l.push(a[0]);else{const i=$ix(l.length,a[0]);if(i<0)$E("FLET2501","List index must be an Int within bounds.");if(n=="set")r.l[i]=a[1];else r.l.splice(i,1)}return r}
+case"toList":return l.slice();case"contains":return $lc(l,a[0]);case"last":return l.length?l[l.length-1]:$qe(o,"last");case"first":return l.length?l[0]:$qe(o,"first")}break}
+case"PersistentMap":{const h=$hk(a[0]);switch(n){case"get":return o.k.has(h)?o.k.get(h)[1]:a.length>1?a[1]:null;case"containsKey":return o.k.has(h);
+case"set":{const r=$qc(o);r.k.set(h,[a[0],a[1]]);return r}case"remove":{const r=$qc(o);r.k.delete(h);return r}
+case"toMap":return $M([...o.k.values()])}break}}
+$E("FLET3301",`${q}.${n} is not in the page written by this frog yet.`)};
+const $qg=(c,i)=>{if(c.q=="PersistentMap"||c.q=="SortedMap"){const f=c.q=="SortedMap"?$qf(c,i):-1,h=c.k.get($hk(i));return f>=0?c.x[f]:h?h[1]:$E("FLET2502",`Map key '${$S(i)}' was not found.`)}
+if(c.q=="Deque"||c.q=="PersistentList"){const j=$ix(c.l.length,i);return j<0?$E("FLET2501","List index must be an Int within bounds."):c.l[j]}$E("FLET2503",`Type '${c.q}' does not support indexing.`)};
+const $qw=(c,i,v)=>{if(c.q=="Deque"){const j=$ix(c.l.length,i);if(j<0)$E("FLET2501","List index must be an Int within bounds.");c.l[j]=v;$qv(c)}else if(c.q=="SortedMap")$qm(c,"set",[i,v]);else $E("FLET2503",`Type '${c.q}' does not support indexed assignment.`);return v};
+// The helpers of froglet-lib.js for these values too: how they show, their type's name, whether they hold something.
+const $Sh=v=>v instanceof $Q?QF.d(v):v instanceof $W?"<future>":v instanceof $Y?(v.f===undefined?"":$fs(v.f))+v.u:Array.isArray(v)?"["+v.map($Sh).join(", ")+"]":v instanceof Map?"{"+[...v].map(([k,x])=>$Sh(k)+": "+$Sh(x)).join(", ")+"}":v instanceof $R?v.d.n+"("+v.v.map($Sh).join(", ")+")":v instanceof $N&&v.v.length?v.d.k[v.k]+"("+v.v.map($Sh).join(", ")+")":$S(v);
+const $tq=v=>v instanceof $Q?v.q:v instanceof $Y?v.f===undefined?"LengthUnit":"Length":v instanceof $W?"Future":$tn(v);
+const $tb=v=>v instanceof $Q?QF.n(v)>0:v instanceof $W||$t(v);
+const $qd=c=>{const s=$qs(c).map($Sh);switch(c.q){case"Set":case"SortedSet":return c.q+"{"+s.join(", ")+"}";
+case"SortedMap":return"SortedMap{"+c.l.map((k,i)=>$Sh(k)+": "+$Sh(c.x[i])).join(", ")+"}";case"PersistentMap":return"PersistentMap{"+[...c.k.values()].map(e=>$Sh(e[0])+": "+$Sh(e[1])).join(", ")+"}";
+case"PriorityQueue":return"PriorityQueue["+c.l.slice().sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(e=>$Sh(e[0])+": "+$fs(e[1])).join(", ")+"]";default:return c.q+"["+s.join(", ")+"]"}};
+// A Future: r its Result once it is complete, w the functions that wait for it, t the timer it is of. What waits runs
+// after the code that completes it has ended, in the order it asked, as the virtual machine runs its tasks.
+class $W{constructor(){this.r=null;this.w=[];this.t=0}}
+const $wc=(f,r)=>{f.r=r;for(const g of f.w)$wt(g,r);f.w=[]};
+const $wt=(g,r)=>queueMicrotask(()=>{try{g(r)}catch(x){console.error("froglet: "+$msg($te(x)));throw x}});
+let RESULT={n:"Result",k:["Ok","Err"]};
+const $wd=(ok,v)=>new $N(RESULT,ok?0:1,[v]);
+const $wa=(f,g)=>{if(!(f instanceof $W))$E("FLET2033",`await and then need a Future, but found ${$tn(f)}.`);if(f.r)$wt(g,f.r);else f.w.push(g);return null};
+const $ws=d=>{const s=$fn(d);if(s===undefined)$E("FLET3002","sleep needs a Duration such as 250ms.");if(!Number.isFinite(s))$E("FLET3002","sleep needs a finite Duration.");
+const f=new $W;f.t=setTimeout(()=>{f.t=0;$wc(f,$wd(true,null))},Math.max(0,s*1000));return f};
 // The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
 const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&(t=="Float"||t=="Float?")?new $F(Number(v)):v;
 // A value as the page writer writes it (PageWriter.flet's constantJson): a module constant, or a field's default value
 // (the value itself, as FletField.DefaultValue holds it, not a constant's index): {"F": text} a Float, {"I": text} an
-// Int past 2^53, else the JSON value.
-const $kv=c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"I" in c?BigInt(c.I):null):c;
+// Int past 2^53, {"L": text, "U": unit} a Length, else the JSON value.
+// A Length: f its number, u its unit ("px"); a LengthUnit is the same without a number.
+class $Y{constructor(f,u){this.f=f;this.u=u}}
+const $yf=(f,u)=>Number.isFinite(f)?new $Y(f,u):$E("FLET2003","Length arithmetic overflow.");
+const $yx=(o,a,b)=>{const x=$fn(a),y=$fn(b);
+if(a instanceof $Y&&b instanceof $Y&&(o=="+"||o=="-"))return a.u!==b.u?$E("FLET2001",`Length arithmetic requires matching units, found '${a.u}' and '${b.u}'.`):$yf(o=="+"?a.f+b.f:a.f-b.f,a.u);
+if(a instanceof $Y&&y!==undefined&&(o=="*"||o=="/"))return o=="/"&&y===0?$E("FLET2002","Division by zero."):$yf(o=="*"?a.f*y:a.f/y,a.u);
+if(b instanceof $Y&&x!==undefined&&o=="*")return $yf(x*b.f,b.u);
+$E("FLET2001",`Operator '${o}' is not defined for '${$tq(a)}' and '${$tq(b)}'.`)};
+const $xa=(o,a,b)=>a instanceof $Y||b instanceof $Y?$yx(o,a,b):$X(o,a,b);
+const $xe=(a,b)=>a instanceof $Y&&b instanceof $Y?a.u===b.u&&a.f===b.f:$q(a,b);
+const $kv=c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"L" in c?new $Y(Number(c.L),c.U):"I" in c?BigInt(c.I):null):c;
 
 // std.dom: the flat natives the compiler calls (receiver first), as DomApi.cs writes them for the web.
 const $tog=(e,n,f)=>{const r=$fl.toggleAttribute(e,n,f);if(n=="checked"&&"checked" in e&&e.checked!==r)e.checked=r;return r};
@@ -173,7 +262,7 @@ const NATIVE={
 "std.json.$Json.text":j=>$fj.text($nn(j)),"std.json.$Json.int":j=>$fj.int($nn(j)),"std.json.$Json.float":j=>$fj.float($nn(j)),"std.json.$Json.bool":j=>$fj.bool($nn(j)),
 "std.json.$Json.isNull":j=>$fj.kind($nn(j))==0,"std.json.$Json.isString":j=>$fj.kind($nn(j))==3,"std.json.$Json.isNumber":j=>$fj.kind($nn(j))==2,
 "std.json.$Json.isArray":j=>$fj.kind($nn(j))==4,"std.json.$Json.isObject":j=>$fj.kind($nn(j))==5,
-"std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$tn,
+"std.print":(...a)=>{console.log(a.map($Sh).join(" "));return null},"std.str":$Sh,"std.String":$Sh,"std.len":v=>v instanceof $Q?QF.n(v):$L(v),"std.typeOf":$tq,"std.sleep":$ws,"std.time.sleep":$ws,
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
 "std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
@@ -219,7 +308,7 @@ for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener
 // The members of the values that are not objects of a class: String, List, Map, Int, Float and Error (the virtual
 // machine's native members of these types), found by the value's kind when the page runs. An Error is froglet-lib.js's
 // {c, m, e: 1} ($er): its code and message are c and m.
-const $cmp=(a,b)=>typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:0;
+const $cmp=(a,b)=>a instanceof $Y&&b instanceof $Y?a.u!==b.u?$E("FLET2001","Length comparison requires matching units."):a.f<b.f?-1:a.f>b.f?1:0:typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:0;
 const $mem=(o,n,a,prop)=>{
 if(typeof o=="string")switch(n){
 case"length":return o.length;case"isEmpty":return o.length===0;case"value":return o;
@@ -257,6 +346,10 @@ case"toFixed":return $tf($fn(o),a[0]);case"abs":return o instanceof $F?new $F(Ma
 case"toString":return $S(o);case"isNaN":return o instanceof $F&&Number.isNaN(o.f)}
 else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
 else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
+else if(o instanceof $Q)return QF.m(o,n,a,prop);
+else if(o instanceof $Y&&prop&&(n=="value"||n=="unit"))return n=="value"?new $F(o.f):new $Y(undefined,o.u);
+else if(o instanceof $W)switch(n){case"then":return $wa(o,typeof a[0]=="function"?a[0]:$E("FLET2028","then needs a function of the runtime that runs it."));
+case"cancel":{if(!o.t||o.r)return false;clearTimeout(o.t);o.t=0;return true}default:return null}
 else if(o===null||o===undefined)$E("FLET3304",`The receiver of '${n}' is null.`);
 else if(o.e===1&&prop&&(n=="code"||n=="message"))return n=="code"?o.c:o.m;
 else if(ArrayBuffer.isView(o))switch(n){
@@ -274,7 +367,7 @@ const $kids=(l,v)=>{if(Array.isArray(v)){for(const x of v)$kids(l,x)}else l.push
 
 export function run(M){
 // Where the page runs, as froglet-page.js marks it for CSS ([data-platform=web], [data-form-factor=mobile]).
-{const r=document.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",$pf())}
+if(typeof document!="undefined"){const r=document.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",$pf())}
 const C=Int32Array.from(M.code);
 const map=M.ops.map(n=>{const i=OPS.indexOf(n);if(i<0)throw new Error("froglet: unknown operation "+n);return i});
 for(let i=0;i<C.length;i+=3)C[i]=map[C[i]];
@@ -282,7 +375,7 @@ const K=M.consts.map($kv);
 const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});
 const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
-R_NAMES=new Set(RD.map(r=>r.n));E_NAMES=new Set(ED.map(e=>e.n));
+RESULT=ED.find(e=>e.n=="Result")||RESULT;R_NAMES=new Set(RD.map(r=>r.n));E_NAMES=new Set(ED.map(e=>e.n));
 const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
 return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],fp:f[6],rf:f[7],cell}});
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:{},s:c[4]}));
@@ -310,7 +403,7 @@ case 5:S.push(cell[a]?{g:()=>L[a].v,s:x=>L[a].v=x}:{g:()=>L[a],s:x=>L[a]=x});bre
 case 6:S.push({g:()=>G[a].v,s:x=>G[a].v=x});break;
 case 7:S.push($or(S.pop(),a));break;
 case 8:{const r=S.pop(),n=K[a];S.push({g:()=>r[n],s:x=>r[n]=x});break}
-case 9:{const i=S.pop(),c=S.pop();S.push($xr(c,i));break}
+case 9:{const i=S.pop(),c=S.pop();S.push(c instanceof $Q?{g:()=>QF.g(c,i),s:x=>QF.w(c,i,x)}:$xr(c,i));break}
 case 10:S.push(S.pop().g());break;
 case 11:{const v=S.pop();S.pop().s(v);S.push(v);break}
 case 12:{const v=S.pop();S.pop().s(v);break}
@@ -319,22 +412,22 @@ case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2005",`Expected a val
 case 14:{const t=K[a],v=S.pop();S.push(v===null&&(t.charCodeAt(0)==31&&!t.endsWith("?")||E_NAMES.has(t)||C_NAMES.has(t))?false:$is(v,t));break}
 case 15:S.push($sv(S.pop()));break;
 case 16:S.push(S[S.length-1]);break;
-case 17:{const y=S.pop(),x=S.pop();S.push($X("+",x,y));break}
-case 18:{const y=S.pop(),x=S.pop();S.push($X("-",x,y));break}
-case 19:{const y=S.pop(),x=S.pop();S.push($X("*",x,y));break}
-case 20:{const y=S.pop(),x=S.pop();S.push($X("/",x,y));break}
-case 21:{const y=S.pop(),x=S.pop();S.push($X("%",x,y));break}
-case 22:S.push($N0(S.pop()));break;
-case 23:S.push(!$t(S.pop()));break;
-case 24:{const y=S.pop(),x=S.pop();S.push($q(x,y));break}
-case 25:{const y=S.pop(),x=S.pop();S.push(!$q(x,y));break}
+case 17:{const y=S.pop(),x=S.pop();S.push($xa("+",x,y));break}
+case 18:{const y=S.pop(),x=S.pop();S.push($xa("-",x,y));break}
+case 19:{const y=S.pop(),x=S.pop();S.push($xa("*",x,y));break}
+case 20:{const y=S.pop(),x=S.pop();S.push($xa("/",x,y));break}
+case 21:{const y=S.pop(),x=S.pop();S.push($xa("%",x,y));break}
+case 22:{const v=S.pop();S.push(v instanceof $Y?new $Y(-v.f,v.u):$N0(v));break}
+case 23:S.push(!$tb(S.pop()));break;
+case 24:{const y=S.pop(),x=S.pop();S.push($xe(x,y));break}
+case 25:{const y=S.pop(),x=S.pop();S.push(!$xe(x,y));break}
 case 26:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)<0);break}
 case 27:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)<=0);break}
 case 28:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)>0);break}
 case 29:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)>=0);break}
-case 30:S.push($t(S.pop()));break;
+case 30:S.push($tb(S.pop()));break;
 case 31:ip=a;break;
-case 32:if(!$t(S.pop()))ip=a;break;
+case 32:if(!$tb(S.pop()))ip=a;break;
 case 33:{const v=S.splice(S.length-b,b);S.push(exec(a,v,null));break}
 case 34:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
 case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:r);break}
@@ -344,12 +437,12 @@ case 38:S.push(S.pop().f[a]);break;
 case 39:case 40:{const v=S.pop(),r=S.pop();r.f[a]=v;S.push(v);break}
 case 41:S.push(S.splice(S.length-a,a));break;
 case 42:{const v=S.splice(S.length-2*a,2*a),e=[];for(let i=0;i<v.length;i+=2)e.push([v[i],v[i+1]]);S.push($M(e));break}
-case 43:{const i=S.pop(),c=S.pop();S.push(typeof c=="string"?(()=>{const j=$ix(c.length,i);return j<0?$E("FLET2501","String index must be an Int within bounds."):c[j]})():$gi(c,i));break}
-case 44:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($si(c,i,v));break}
+case 43:{const i=S.pop(),c=S.pop();S.push(c instanceof $Q?QF.g(c,i):typeof c=="string"?(()=>{const j=$ix(c.length,i);return j<0?$E("FLET2501","String index must be an Int within bounds."):c[j]})():$gi(c,i));break}
+case 44:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(c instanceof $Q?QF.w(c,i,v):$si(c,i,v));break}
 case 45:{const s=S.pop(),e=S.pop(),f=S.pop(),l=S.pop();S.push($ls(l,f,e,s));break}
-case 46:S.push($iv(S.pop()));break;
-case 47:{const v=S.pop(),c=S.pop();S.push($ic(c,v));break}
-case 48:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($ii(c,i,v));break}
+case 46:{const c=S.pop();S.push(c instanceof $Q?c.v:$iv(c));break}
+case 47:{const v=S.pop(),c=S.pop();S.push(c instanceof $Q?c.v!==v?$ic(c,v):QF.n(c):$ic(c,v));break}
+case 48:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(c instanceof $Q?c.v!==v?$ic(c,v):QF.s(c)[i]:$ii(c,i,v));break}
 case 49:$rs(S[S.length-1]);break;
 case 50:(H||(H=[])).push({ip:a,t:K[b],sp:S.length});break;
 case 51:H.pop();break;
@@ -376,7 +469,12 @@ case 71:{const r=S.pop();S.push(new $R(r.d,r.v.slice()));break}
 case 72:S.push($sv(S.pop().v[a]));break;
 case 73:{const v=S.pop(),r=S.pop();S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
 case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2012",`Cannot cast a '${$tn(v)}' to '${$tt(t)}'.`);break}
-case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($iw(c,i,v));break}
+case 75:{QF=QF||{m:$qm,g:$qg,w:$qw,s:$qs,n:$qn,d:$qd};const c=new $Q(QK[a-17]);if(b==1){const s=S.pop();if(s instanceof $Q&&s.q==c.q){S.push(s);break}if(a==20)c.l=Array.isArray(s)?s.slice():s instanceof $Q&&(s.q=="Set"||s.q=="Deque")?$qs(s).slice():$E("FLET2503",`A PersistentList cannot be built from a value of type '${$tq(s)}'.`);else if(s instanceof Map)for(const[k,x]of s)c.k.set($hk(k),[k,x]);else $E("FLET2503",`A PersistentMap cannot be built from a value of type '${$tq(s)}'.`)}S.push(c);break}
+case 76:S.push(new $W);break;
+case 77:{const r=S.pop(),f=S.pop();if(!(f instanceof $W))$E("FLET9040","COMPLETE_FUTURE expects a Future.");if(f.r)$E("FLET2031","This Future is already complete; its completer can complete it only once.");if(!(r instanceof $N)||r.d.n!="Result"||r.v.length!=1)$E("FLET2033",`A Future is completed with a Result, but received ${$tq(r)}.`);$wc(f,r);break}
+case 78:{const v=S.pop();if(a==1&&!$is(v,"Error"))$E("FLET2033",`Future.failed needs an Error, but received ${$tq(v)}.`);const f=new $W;f.r=$wd(a!=1,v);S.push(f);break}
+case 79:{const g=S.pop(),f=S.pop();if(typeof g!="function")$E("FLET2028","The continuation is not a function belonging to this runtime.");$wa(f,g);break}
+case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(c instanceof $Q&&(c.q=="SortedMap"||c.q=="PersistentMap")?c.v!==v?$ic(c,v):c.q=="SortedMap"?c.x[i]:[...c.k.values()][i][1]:$iw(c,i,v));break}
 default:$E("FLET3301",`The operation ${OPS[o]} is not in the page written by this frog yet.`)}}}
 catch(x){if(!H||!H.length)throw x;const v=$te(x);let h=null;
 while(H.length){const c=H.pop();if(c.t=="Any"||c.t=="Any?"||(c.t=="Error"?v.e===1||v instanceof $O&&$is(v,"Error"):$is(v,c.t))){h=c;break}}

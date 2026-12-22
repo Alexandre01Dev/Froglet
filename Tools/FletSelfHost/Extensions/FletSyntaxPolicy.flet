@@ -20,7 +20,7 @@
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
 import ProjectSystem.FletEditions.{FletEditionInfo, FletEditionChange, findEdition, formChange, currentEdition, editionNames, currentEditionOverride};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
-import Extensions.FletPackageModel.{FletSlotFeature};
+import Extensions.FletPackageModel.{FletSlotFeature, FletResolvedFeature};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -62,6 +62,8 @@ export class FletSyntaxPolicy {
     /// Extensions/FletValidationPolicy.flet); the bundled ones (std.contracts) are the pass's own
     /// (Extensions/LibrarySlotsRegistry.flet).
     var slotFeatures: List<FletSlotFeature> = [];
+    /// Those that bring syntaxes or annotations: Extensions/FletSyntaxActivation.flet turns them on, module by module.
+    var syntaxFeatures: List<FletResolvedFeature> = [];
 
     init(settings: FletSyntaxSettings) {
         this.settings = settings;
@@ -97,6 +99,32 @@ export class FletSyntaxPolicy {
     static fun isKnown(name: String): Bool {
         return FletSyntaxPolicy.matchesPool(name) || FletSyntaxPolicy.matchesShortcuts(name) ||
             FletSyntaxPolicy.matchesContracts(name);
+    }
+
+    /// Whether a name of the lists means a syntax that one of the project's packages brings.
+    fun isInstalled(name: String): Bool {
+        for (feature in this.syntaxFeatures) {
+            if (feature.matches(name)) {
+                return true;
+            }
+        }
+        for (feature in this.slotFeatures) {
+            if (feature.matches(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The ids of the project's packages that bring syntax, after ", ", for a message that lists what is installed.
+    fun installedNames(): String {
+        List<String> ids = [];
+        for (feature in this.syntaxFeatures) {
+            if (!ids.contains(feature.packageId)) {
+                ids.add(feature.packageId);
+            }
+        }
+        return if (ids.length == 0) "" else ", " + ids.join(", ");
     }
 
     /// The `syntax.deny` entry that turns std.contracts' syntax off, or null.
@@ -223,8 +251,7 @@ export class FletSyntaxPolicy {
 
     /// CheckProjectSettings: a `syntax` name matching nothing is FLET1757 (an error); a `syntax.deny` name matching
     /// nothing FLET1758 (a warning: a project may refuse a syntax before any library brings it); a name in both
-    /// lists FLET1762 (a warning: the deny wins). A manifest that installs extension packages may name their syntax,
-    /// which this compiler cannot read: its names are not called unknown.
+    /// lists FLET1762 (a warning: the deny wins).
     fun checkProjectSettings(errors: DiagnosticBag, warnings: List<Diagnostic>) {
         SourceText? source = this.settings.source;
         if (source != null) {
@@ -235,12 +262,12 @@ export class FletSyntaxPolicy {
         }
         SourceText manifest = source as SourceText;
         for (entry in this.settings.entries) {
-            Bool known = FletSyntaxPolicy.isKnown(entry.name) || this.settings.declaresExtensions;
+            Bool known = FletSyntaxPolicy.isKnown(entry.name) || this.isInstalled(entry.name);
             if (!entry.deny && !known) {
                 errors.report(FletSyntaxPolicy.unknownEnableCode,
                     "'${entry.name}' in ${FletSyntaxSettings.enableKey} names no installed syntax: write a library, package, " +
                     "feature or keyword name (installed: ${FletSyntaxPolicy.poolPackage}, ${FletSyntaxPolicy.contractsName} " +
-                    "(${FletSyntaxPolicy.contractsPackage}), ${FletSyntaxPolicy.shortcutsFamily}).",
+                    "(${FletSyntaxPolicy.contractsPackage}), ${FletSyntaxPolicy.shortcutsFamily}${this.installedNames()}).",
                     manifest, entry.span);
             } else if (entry.deny && !known && !FletCoreKeywords.isKeyword(entry.name) &&
                 entry.name != "allocation" && entry.name != "recursion") {
@@ -336,6 +363,16 @@ export class FletSyntaxPolicy {
                         "The syntax of '${FletSyntaxPolicy.contractsPackage}' is denied by ${(contractsDeny as FletSyntaxSetting).origin()}. " +
                         "Drop 'with syntax' (its contracts stay callable) or change the restriction.", source, statement.span());
                 }
+                continue;
+            }
+            // A library that brings syntax: Extensions/FletSyntaxActivation.flet reports its denial.
+            var brought = false;
+            for (feature in this.syntaxFeatures) {
+                if (feature.touchedBy(name)) {
+                    brought = true;
+                }
+            }
+            if (brought) {
                 continue;
             }
             // A package of the project's descriptors that brings library-syntax slots (Extensions/LibrarySlotsPass.flet).

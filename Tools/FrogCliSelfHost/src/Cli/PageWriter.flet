@@ -19,7 +19,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
-import Runtime.FletValue.{FletValue};
+import Runtime.FletValue.{FletValue, FletLength};
 import Lexing.Lexer.{Lexer};
 import Cli.PageRuntime.{pageRuntimeScript};
 import Cli.PageShake.{PageUsage, cutRuntime, addExistingUsage};
@@ -93,6 +93,10 @@ fun constantJson(value: FletValue): String {
     }
     if (kind == "Float") { return "{\"F\":\"" + str(value.floatValue) + "\"}"; }
     if (kind == "String") { return jsonText(value.stringValue); }
+    if (kind == "Length") {
+        FletLength length = FletLength(value.floatValue, value.lengthUnit);
+        return "{\"L\":\"" + str(length.value) + "\",\"U\":\"" + length.unitText() + "\"}";
+    }
     return "null";
 }
 

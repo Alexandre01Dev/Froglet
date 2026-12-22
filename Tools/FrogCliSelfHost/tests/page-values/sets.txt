@@ -1,0 +1,7 @@
+true false true 2 true Set{3, 4}
+1 Set{Point(1, 2)}
+3
+4
+true false 1 Set
+0 PersistentList[1, 2] 1
+FLET2504

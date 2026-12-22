@@ -64,6 +64,10 @@ import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Extensions.FletBundledLowering.{FletBundledLowering};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
+import Extensions.FletSyntaxActivation.{activeSyntaxSet};
+import Extensions.FletExtensionLowerer.{FletExtensionLowerer};
+import Extensions.FletPackageModel.{FletPackageFeature, FletResolvedFeature};
 import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 
 export class SourceModuleGraph {
@@ -234,8 +238,9 @@ export class SourceModuleGraphResult {
     }
 }
 
-/// FletExtensionPipeline over an empty package set (scope decision FLETSH01 in the header): what FletCompilation passes
-/// when the project installs no language-extension package.
+/// FletExtensionPipeline: each module parsed with the syntaxes of the project's packages it has on
+/// (Extensions/FletSyntaxActivation.flet), then lowered to ordinary Froglet (Extensions/FletExtensionLowerer.flet).
+/// Without such a package it is the C#'s pipeline over an empty set, where only the built-in annotations have an owner.
 export class EmptyExtensionPipeline {
     private var invalid: DiagnosticBag;
     /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet); nothing denied by default.
@@ -246,14 +251,30 @@ export class EmptyExtensionPipeline {
         this.syntaxPolicy = FletSyntaxPolicy.none();
     }
 
-    /// HasInstalledExtensions: Packages.Features.Count > 0, never here.
+    /// HasInstalledExtensions, for the packages the project installs itself.
     fun hasInstalledExtensions(): Bool {
-        return false;
+        return this.syntaxPolicy.syntaxFeatures.length > 0;
     }
 
-    /// Packages.TryGetFeature(name, out feature) ? feature.Manifest : null, on an empty package set.
+    /// Packages.TryGetFeature(name, out feature) ? feature.Manifest : null.
     fun tryGetFeature(featureName: String): FletFeatureManifest? {
+        for (installed in this.syntaxPolicy.syntaxFeatures) {
+            FletPackageFeature feature = installed.feature;
+            if (feature.name == featureName) {
+                return FletFeatureManifest(feature.name, feature.permissions, feature.requiredModules, feature.incompatibleFeatures);
+            }
+        }
         return null;
+    }
+
+    /// BuildGrantedPermissions: what the project's `features` line grants each installed feature, and `declarative`.
+    fun grantedPermissions(): Map<String, Int> {
+        Map<String, Int> granted = {};
+        for (installed in this.syntaxPolicy.syntaxFeatures) {
+            Int authorized = if (installed.granted < 0) 0 else installed.granted;
+            granted[installed.feature.name] = if (authorized % 2 == 1) authorized else authorized + 1;
+        }
+        return granted;
     }
 
     /// With no installed feature manifest, only built-in annotations have an owner; the syntax of the bundled packages
@@ -266,6 +287,16 @@ export class EmptyExtensionPipeline {
         SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics, this.syntaxPolicy.deniedPool());
         // The library-syntax slots (std.contracts, ...), gated and lowered (Extensions/LibrarySlotsPass.flet); idempotent on the entry's text.
         lowered = LibrarySlotsPass.apply(lowered, this.syntaxPolicy, loweringDiagnostics);
+        if (this.hasInstalledExtensions()) {
+            FletActiveSyntaxSet active = activeSyntaxSet(this.syntaxPolicy.syntaxFeatures, this.syntaxPolicy, lowered, loweringDiagnostics);
+            SyntaxTree extended = SyntaxTree.parse(lowered, active);
+            this.syntaxPolicy.checkDirectives(extended, source, loweringDiagnostics);
+            this.collectAllows(extended, source);
+            if (extended.diagnostics.length == 0) {
+                FletExtensionLowerer(lowered, active, this.grantedPermissions(), loweringDiagnostics).lowerUnit(extended.root);
+            }
+            return extended;
+        }
         SyntaxTree tree = if (parsed != null && sameText(parsed.text, lowered)) parsed else SyntaxTree.parse(lowered);
         // `with syntax` and `use` asking for a syntax: the only one this pipeline has is std.parallel's (FLET1760 when
         // denied); on any other module FLET1761. A plain import still resolves through the graph.
@@ -291,6 +322,37 @@ export class EmptyExtensionPipeline {
             }
         }
         return tree;
+    }
+
+    /// FletAllowAnnotationProcessor.Collect: every @allow of the module checked, before the lowerer takes them out.
+    fun collectAllows(tree: SyntaxTree, source: SourceText) {
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is CompilationUnitSyntax unit) {
+                this.checkAllows(unit.statements, source);
+            } else if (node is BlockStatementSyntax block) {
+                this.checkAllows(block.statements, source);
+            } else if (node is ClassDeclarationSyntax owner) {
+                this.checkAllows(owner.members, source);
+            }
+        }
+    }
+
+    fun checkAllows(statements: List<StatementSyntax>, source: SourceText) {
+        for (i in 0..statements.length) {
+            StatementSyntax statement = statements[i];
+            if (statement is AnnotationStatementSyntax annotation) {
+                if (annotation.qualifiedName() != "allow") { continue; }
+                var next = i + 1;
+                while (next < statements.length && statements[next] is AnnotationStatementSyntax) { next += 1; }
+                var supported = false;
+                if (next < statements.length) {
+                    StatementSyntax target = statements[next];
+                    if (target is ExportDeclarationSyntax exposed) { target = exposed.declaration; }
+                    supported = target is ClassDeclarationSyntax || target is VariableDeclarationSyntax || target is FunctionDeclarationSyntax;
+                }
+                this.allow(annotation, supported, source);
+            }
+        }
     }
 
     /// Like FletSelfHostReference, stop after bytecode compilation. Only the analyzer
@@ -369,9 +431,13 @@ export class EmptyExtensionPipeline {
         return "";
     }
 
-    /// ParseWithSyntaxes: the empty syntax set.
+    /// ParseWithSyntaxes: with the module's active syntaxes, without lowering.
     fun parseWithSyntaxes(source: SourceText): SyntaxTree {
-        return SyntaxTree.parse(source);
+        if (!this.hasInstalledExtensions()) {
+            return SyntaxTree.parse(source);
+        }
+        DiagnosticBag unread = DiagnosticBag();
+        return SyntaxTree.parse(source, activeSyntaxSet(this.syntaxPolicy.syntaxFeatures, this.syntaxPolicy, source, unread));
     }
 
     /// FletExtensionLowerer.ContainsExtensionNodes(StatementSyntax).

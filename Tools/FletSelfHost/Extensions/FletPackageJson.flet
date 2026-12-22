@@ -1,0 +1,246 @@
+// The JSON a package descriptor (`froglet-package.json`) is read from: what System.Text.Json gives
+// Froglet/Extensions/FletPackageJsonReader.cs, for Extensions/FletValidationPolicy.flet (the document and its features)
+// and Extensions/FletPackageSyntaxReader.flet (its syntaxes and annotations). The runtimes that run this compiler do
+// not all bind std.json, so the reader is its own.
+import Host.Chars.{stringFromUtf8};
+
+/// One problem of a descriptor, with its code (FletPackageReadIssue).
+export class PackageIssue {
+    var code: String;
+    var message: String;
+
+    init(code: String, message: String) {
+        this.code = code;
+        this.message = message;
+    }
+}
+
+/// One JSON value: kind 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object. `text` holds a string's value, a
+/// number's or a bool's text; an object's keys are in `keys`, its values in `items`, in the same order.
+export class PackageJsonValue {
+    var kind: Int = 0;
+    var text: String = "";
+    var items: List<PackageJsonValue> = [];
+    var keys: List<String> = [];
+
+    fun get(key: String): PackageJsonValue? {
+        var i = 0;
+        while (i < this.keys.length) {
+            if (this.keys[i] == key) {
+                return this.items[i];
+            }
+            i += 1;
+        }
+        return null;
+    }
+
+    /// JsonElement.ToString: a string's value, any other value's JSON text (approximately: numbers and words as written).
+    fun display(): String {
+        if (this.kind == 0) { return "null"; }
+        if (this.kind == 4) { return "[...]"; }
+        if (this.kind == 5) { return "{...}"; }
+        return this.text;
+    }
+}
+
+/// A JSON reader that accepts what FletPackageJsonReader's JsonDocument options accept: comments and trailing commas.
+export class PackageJsonReader {
+    var text: String;
+    var pos: Int = 0;
+    var error: String? = null;
+    var depth: Int = 0;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun fail(message: String) {
+        if (this.error == null) {
+            this.error = "${message} at offset ${this.pos}";
+        }
+    }
+
+    fun peek(): String {
+        if (this.pos >= this.text.length) {
+            return "";
+        }
+        return this.text.substring(this.pos, 1);
+    }
+
+    fun startsWith(word: String): Bool {
+        return this.pos + word.length <= this.text.length && this.text.substring(this.pos, word.length) == word;
+    }
+
+    /// Skips white space and comments.
+    fun skip() {
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+                this.pos += 1;
+            } else if (this.startsWith("//")) {
+                while (this.pos < this.text.length && this.text.substring(this.pos, 1) != "\n") {
+                    this.pos += 1;
+                }
+            } else if (this.startsWith("/*")) {
+                this.pos += 2;
+                while (this.pos < this.text.length && !this.startsWith("*/")) {
+                    this.pos += 1;
+                }
+                if (this.pos >= this.text.length) {
+                    this.fail("an unterminated comment");
+                    return;
+                }
+                this.pos += 2;
+            } else {
+                return;
+            }
+        }
+    }
+
+    fun hex4(): Int {
+        var value = 0;
+        for (k in 0..4) {
+            Int digit = if (this.pos < this.text.length) "0123456789abcdef".indexOf(this.text.substring(this.pos, 1).toLower()) else -1;
+            if (digit < 0) {
+                this.fail("an invalid \\u escape");
+                return 0;
+            }
+            value = value * 16 + digit;
+            this.pos += 1;
+        }
+        return value;
+    }
+
+    /// At the opening quote: the string's value.
+    fun stringBody(): String {
+        this.pos += 1;
+        List<String> parts = [];
+        var start = this.pos;
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == "\"") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                return parts.join("");
+            }
+            if (c == "\n" || c == "\r") {
+                this.fail("a line break inside a string");
+                return parts.join("");
+            }
+            if (c == "\\") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                String e = this.peek();
+                this.pos += 1;
+                if (e == "n") { parts.add("\n"); }
+                else if (e == "t") { parts.add("\t"); }
+                else if (e == "r") { parts.add("\r"); }
+                else if (e == "b") { parts.add(PackageJsonReader.utf8Of(8)); }
+                else if (e == "f") { parts.add(PackageJsonReader.utf8Of(12)); }
+                else if (e == "\"" || e == "\\" || e == "/") { parts.add(e); }
+                else if (e == "u") { parts.add(PackageJsonReader.utf8Of(this.hex4())); }
+                else { this.fail("an invalid escape"); }
+                start = this.pos;
+                continue;
+            }
+            this.pos += 1;
+        }
+        this.fail("an unterminated string");
+        return parts.join("");
+    }
+
+    /// The UTF-8 text of one code (a lone surrogate becomes U+FFFD, as .NET decodes it).
+    static fun utf8Of(code: Int): String {
+        Int point = if (code >= 55296 && code < 57344) 65533 else code;
+        List<UInt8> bytes = [];
+        if (point < 128) {
+            PackageJsonReader.pushByte(bytes, point);
+        } else if (point < 2048) {
+            PackageJsonReader.pushByte(bytes, 192 + point / 64);
+            PackageJsonReader.pushByte(bytes, 128 + point % 64);
+        } else {
+            PackageJsonReader.pushByte(bytes, 224 + point / 4096);
+            PackageJsonReader.pushByte(bytes, 128 + (point / 64) % 64);
+            PackageJsonReader.pushByte(bytes, 128 + point % 64);
+        }
+        return stringFromUtf8(bytes, 0, bytes.length);
+    }
+
+    static fun pushByte(bytes: List<UInt8>, value: UInt8) {
+        bytes.add(value);
+    }
+
+    fun value(): PackageJsonValue {
+        this.skip();
+        String c = this.peek();
+        PackageJsonValue v = PackageJsonValue();
+        if (c == "{" || c == "[") {
+            this.depth += 1;
+            if (this.depth > 64) {
+                this.fail("too deep a nesting");
+                return v;
+            }
+            v.kind = if (c == "{") 5 else 4;
+            String close = if (c == "{") "}" else "]";
+            this.pos += 1;
+            while (this.error == null) {
+                this.skip();
+                if (this.peek() == close) {
+                    this.pos += 1;
+                    this.depth -= 1;
+                    return v;
+                }
+                if (v.kind == 5) {
+                    if (this.peek() != "\"") {
+                        this.fail("a property name expected");
+                        return v;
+                    }
+                    v.keys.add(this.stringBody());
+                    this.skip();
+                    if (this.peek() != ":") {
+                        this.fail("':' expected");
+                        return v;
+                    }
+                    this.pos += 1;
+                }
+                v.items.add(this.value());
+                this.skip();
+                String separator = this.peek();
+                if (separator == ",") {
+                    this.pos += 1;
+                } else if (separator != close) {
+                    this.fail("',' or '${close}' expected");
+                }
+            }
+            return v;
+        }
+        if (c == "\"") {
+            v.kind = 3;
+            v.text = this.stringBody();
+            return v;
+        }
+        for (word in ["true", "false", "null"]) {
+            if (this.startsWith(word)) {
+                v.kind = if (word == "null") 0 else 1;
+                v.text = word;
+                this.pos += word.length;
+                return v;
+            }
+        }
+        Int begin = this.pos;
+        if (this.peek() == "-") {
+            this.pos += 1;
+        }
+        Int digits = this.pos;
+        while (this.pos < this.text.length && "0123456789.eE+-".contains(this.text.substring(this.pos, 1))) {
+            this.pos += 1;
+        }
+        if (this.pos == digits || !"0123456789".contains(this.text.substring(digits, 1))) {
+            this.fail("a value expected");
+            return v;
+        }
+        v.kind = 2;
+        v.text = this.text.substring(begin, this.pos - begin);
+        return v;
+    }
+}
