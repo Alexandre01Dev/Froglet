@@ -382,7 +382,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
             names.add(jsonText(field.name));
             if (isFloatType(field.runtimeTypeName ?? field.typeName)) { floats.add(i); }
         }
-        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)}]");
+        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)},${jsonText(record.runtimeTypeKey)}]");
     }
     List<String> enums = [];
     for (definition in mod.enums) {
