@@ -1,11 +1,15 @@
 // What a native program says of a value in a condition and of its length, and of an operation the value does not have;
 // PersistentList's members and sources.
+include std.math as math;
 fun t(label: String, v: Any?) { print(label, if (v) "true" else "false", !v); }
 List<Int> none = [];
 Map<String, Int> nomap = {};
 t("empty list", none); t("list", [1]); t("empty map", nomap); t("0", 0); t("0.0", 0.0); t("empty text", ""); t("null", null); t("set", Set<Int>());
 t("persistent list", PersistentList<Int>()); t("persistent map", PersistentMap<String, Int>()); t("slots", SlotMap<Int>()); t("full", PersistentMap<String, Int>().set("a", 1));
-t("deque", Deque<Int>()); t("nan", 0.0 * 1.0);
+Float far = math.pow(100000000000000000000.0, 40.0);
+Float nan = far - far;
+t("deque", Deque<Int>()); t("infinity", far); t("nan", nan);
+print(if (nan) "a Float known as one" else "false", if (none) "true" else "a List known as one", if (nomap) "true" else "a Map known as one");
 fun l(label: String, v: Any) { try { print(label, len(v)); } catch (e: Error) { print(label, e.code, e.message); } }
 l("text", "abc"); l("list", [1]); l("map", nomap); l("set", Set<Int>()); l("persistent map", PersistentMap<String, Int>().set("a", 1)); l("persistent list", PersistentList<Int>([1, 2])); l("deque", Deque<Int>()); l("int", 3); l("slots", SlotMap<Int>());
 Any five = 5;

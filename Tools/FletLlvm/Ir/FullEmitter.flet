@@ -1372,12 +1372,14 @@ class FullWriter {
         List<Bool> tag = [];
         List<Bool> real = [];
         List<Bool> mixed = [];
+        List<Bool> bare = [];
         List<Int> counted = [];
         for (k in 0..size) {
             bits.add(false);
             tag.add(false);
             real.add(false);
             mixed.add(false);
+            bare.add(false);
             counted.add(0);
         }
         List<Int> ops = this.module.ops;
@@ -1411,6 +1413,8 @@ class FullWriter {
                     // One kind of cell, or null (what a local first holds), or anything.
                     Int one = kind % 32 + 32;
                     counted[k] = if (counted[k] == 0 || counted[k] == one) one else 47;
+                } else if (kind != 32) {
+                    bare[k] = true;
                 }
             }
         }
@@ -1422,6 +1426,10 @@ class FullWriter {
             if (counted[k] > 0) {
                 bits[k] = true;
                 tag[k] = true;
+                if (bare[k]) {
+                    // It holds a number or a Bool too, which has no cell to release.
+                    counted[k] = 47;
+                }
             }
         }
         this.localBits = bits;
