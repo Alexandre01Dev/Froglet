@@ -393,6 +393,17 @@ file files/guarded.flet 'include std.fs as fs;\nprint(when platform { web => "br
 in_dir files check --target web guarded.flet
 [ "$code" = 0 ]
 check "and accepts it under another platform's arm" $? "exit $code: $out"
+file site/project.pad 'project site {\n    include std\n    site = "ui"\n}\n'
+file site/ui/app.fletx 'include std.dom;\nimport api.{load};\nexport fun App(): Node { return <p>{load()}</p>; }\n'
+file site/ui/api.web.flet 'export fun load(): String { return "web"; }\n'
+in_dir site check --no-fix
+[ "$code" = 0 ] && says "$out" "OK 1 screen of ui"
+check "frog check of a site compiles its screens for the web, as frog build does" $? "exit $code: $out"
+file site/ui/api.web.flet 'export fun load(): String { return 3; }\n'
+file site/ui/api.native.flet 'export fun load(): String { return "native"; }\n'
+in_dir site check --no-fix
+[ "$code" = 1 ] && says "$out" "api.web.flet:1:36"
+check "and finds what is wrong in the web's file" $? "exit $code: $out"
 file listed/project.pad "project listed {\n    include std\n    platforms $other\n}\n"
 file listed/main.flet 'print("here");\n'
 in_dir listed run

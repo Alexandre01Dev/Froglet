@@ -344,6 +344,8 @@ fun checkSite(args: CliArguments, site: SiteProject): Int {
         cli.eprint("error: the site folder '${site.folder}' holds no .fletx screen.");
         return 1;
     }
+    // For the web, as `frog build` compiles them.
+    args.values["target"] = "web";
     var failed = 0;
     for (screen in screens) {
         FrontendResult res = compileEntry(screen, args);
