@@ -7,7 +7,7 @@ true <<frog>> [1, 3] 2
   location: interface List
 1 error
 error: a compiler of this program failed with exit code 1: what it says is above.
-OK http.flet (1582 functions, 7567 instructions)
+OK http.flet
 error FLET1302: 'java.net.http.HttpClient' is not in Java 8, which --java-release asks for. A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
   --> <dir>/http.flet:1:13
   |

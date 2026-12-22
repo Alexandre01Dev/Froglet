@@ -1,4 +1,4 @@
-OK main.flet (2 functions, 16 instructions)
+OK main.flet
 the pond: 16
 the pond: 160
 the pond: 1600
