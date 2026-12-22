@@ -100,7 +100,8 @@ export fun writeProgramJar(module: BytecodeModule, host: FletHost, entry: String
         setJavaRelease(release);
         List<ClassWriter> classes = compileProgram(native, target, start);
         JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Main-Class: ${classes[0].name}", "Created-By: frog"]);
-        addClasses(jar, classes);
+        List<String> none = [];
+        addClasses(jar, classes, none);
         addJavaFiles(module, release, jar);
         return writeJar(path, jar);
     } catch (error: Error) {
@@ -385,7 +386,7 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
         emitter.writeTypes();
         printJavaWarnings(api.warnings);
         JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
-        addClasses(jar, emitter.classes);
+        addClasses(jar, emitter.classes, ["dev/froglet/Froglet"]);
         addJavaFiles(made, library.release, jar);
         JarWriter sources = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
         Map<String, String> files = api.sourceFiles(getFileName(entryPath));

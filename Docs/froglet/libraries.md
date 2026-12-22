@@ -1,4 +1,4 @@
-# A Froglet library for Python, C#, Rust and C++
+# A Froglet library for Python, C#, Rust, C++, Java and Kotlin
 
 Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their
 names, their package manager. The programs of this page are in `Examples/Interop/library/`.
@@ -94,6 +94,66 @@ scoring::Card kim("Kim");
 std::cout << kim.add({120, 30, true}) << "\n";
 ```
 
+### Java and Kotlin
+
+`build/java/` holds `scoring.jar`, which is all that a program needs, and `scoring-sources.jar`, which shows its comments in an editor.
+Whoever uses it needs Java 8 or later, and nothing else (tried with Java 8, 25 and 27, and Kotlin 2.5).
+
+```java
+import dev.froglet.FrogletException;
+import scoring.*;
+
+Card kim = new Card("Kim");
+System.out.println(kim.add(new Jump(120, 30, true)) + " points for " + kim.getPlayer());
+try { kim.add(new Jump(-5, 0, false)); }
+catch (FrogletException foul) { System.out.println(foul.code() + ": " + foul.getMessage()); }
+```
+
+```bash
+javac -cp build/java/scoring.jar Main.java
+java --enable-native-access=ALL-UNNAMED -cp build/java/scoring.jar:. Main        # ; instead of : on Windows
+```
+
+The functions of the module are the static methods of one class, named after the file: `Scoring.podium(cards)`. The names and the types are
+those of [java.md](java.md#a-module-for-java-programs), and so are `--java-package com.acme.games` and `--class Rules`.
+
+**Two jars.** The other one, `frog build --lib --target jvm scoring.flet`, is the library compiled to Java's own classes. Both have the same
+classes, names and signatures: a program changes from one to the other as it is.
+
+| | `--target jvm` | `--for java` |
+|---|---|---|
+| Runs on | every system that has Java | the systems whose library is in the jar |
+| A module that calls C or Rust | refused | yes |
+| A function that computes for long | as fast as Java | as fast as a native program |
+| A call | costs nothing | costs @CALL@, and a list is copied |
+
+When in doubt, take the first.
+
+**In Kotlin** the same jar reads as Kotlin does: `kim.player`, `kim.points = 3`, a lambda for a function. What may be null is `Medal?`, and
+what may not refuses null when the program is compiled. An enum goes in a `when` without an `else`.
+
+```kotlin
+val kim = Card("Kim")
+println("${kim.add(Jump(120, 30, true))} points for ${kim.player}")
+val prize = when (kim.medal()) {
+    Medal.Gold -> "a golden fly"
+    Medal.Silver, Medal.Bronze -> "a fly"
+    null -> "nothing yet"
+}
+```
+
+- **`--enable-native-access=ALL-UNNAMED`** tells Java 24 and later that the program knows of the library: without it they print a warning, and a
+  later Java will refuse. Java 8 to 16 do not know the option: leave it out. The jar of a program can hold it instead, in its manifest:
+  `Enable-Native-Access: ALL-UNNAMED`.
+- **The library is copied out of the jar** by the first call, into the folder where the system keeps what can be made again:
+  `~/Library/Caches/froglet`, `~/.cache/froglet`, `%LOCALAPPDATA%\froglet`. `java -Dfroglet.native=<folder>` names another.
+- **Objects.** One object of the library is one object of Java: `==` finds it again in what a function gives. It is let go of when Java's
+  collector finds that nothing holds it. That can be late for an object that is large in the library and small in Java, an image for
+  instance: `dev.froglet.Froglet.release(image)` lets go of it at once.
+- **Maven** knows the jar by the name that is in it: `mvn install:install-file -Dfile=build/java/scoring.jar` is what it documents for such a
+  jar, then a dependency on `scoring:scoring:0.1.0`. Gradle takes the file: `implementation(files("build/java/scoring.jar"))`. (Neither is on the
+  machine where this was written: these two lines were not tried.)
+
 ### C, and every other language
 
 `build/scoring.h` is a C header, and every language that calls C can use it: [c-abi.md](c-abi.md).
@@ -179,6 +239,7 @@ each, built there. So far the packages were tried on macOS only.
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Python | one package for each system: its folder holds one library |
+| Java | in the jar, `scoring/native/<system>/` with its two files: `macos-arm64`, `linux-x86_64`, `windows-x86_64` |
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
 

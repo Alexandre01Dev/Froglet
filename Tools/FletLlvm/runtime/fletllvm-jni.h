@@ -141,6 +141,7 @@ typedef struct FletJavaNative {
     F(RegisterNatives, 215, int32_t, void *, const FletJavaNative *, int32_t) \
     F(GetJavaVM, 219, int32_t, FletJavaMachine *) \
     F(GetStringRegion, 220, void, void *, int32_t, int32_t, uint16_t *) \
+    F(NewWeakGlobalRef, 226, void *, void *) \
     F(ExceptionCheck, 228, uint8_t) \
     F(NewDirectByteBuffer, 229, void *, const void *, int64_t)
 

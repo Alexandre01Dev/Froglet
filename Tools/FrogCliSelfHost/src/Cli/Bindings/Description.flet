@@ -15,6 +15,9 @@ export class BoundValue {
     /// for null.
     var isOptional: Bool = false;
     var given: String? = null;
+    /// When a call may leave it out and it is then a List, a Set or a Map: what that holds, each key before its value. A language
+    /// that does not write one has every call give it.
+    var givenMany: JsonValue? = null;
 
     init(type: LibType) {
         this.type = type;
@@ -226,9 +229,10 @@ fun boundValue(json: JsonValue): BoundValue {
     value.doc = textOf(json, "doc");
     JsonValue? left = json.get("default");
     if (left != null) {
-        value.isOptional = true;
-        // kind 0 is JSON's null.
+        // kind 0 is JSON's null, 4 an array.
+        value.isOptional = left.kind != 4;
         value.given = if (left.kind == 0) null else left.text;
+        value.givenMany = if (left.kind == 4) left else null;
     }
     return value;
 }

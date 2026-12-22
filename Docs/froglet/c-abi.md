@@ -424,7 +424,8 @@ and the result as everywhere:
 
 An index out of the list, a key that is not there or the value of another variant is an error with its code, as in Froglet.
 `<lib>_object_type(handle)` says which class an object given as its base class or an interface was made of
-(`scoring_Card_type`...).
+(`scoring_Card_type`...). `<lib>_object_identity(handle)` says which object it is: the same number for two handles of one object,
+and for no others, while they are held. A language that has one object of its own for each finds it again by that.
 
 ### Functions given to the library
 

@@ -297,10 +297,30 @@ export class ConstantPool {
     }
 }
 
-/// What a method has besides its code: its generic signature and the names of its parameters, both optional.
+/// Whether null is a value of a type in a method's signature.
+export class NullMark {
+    /// The parameter, from 0, or -1 for the result, and the places of the type arguments on the way to the type inside it.
+    var of: Int;
+    var path: List<Int>;
+    var isNullable: Bool;
+
+    init(of: Int, path: List<Int>, isNullable: Bool) {
+        this.of = of;
+        this.path = path;
+        this.isNullable = isNullable;
+    }
+
+    /// The annotation that says it. Kotlin, and the editors, know these two by their name: no jar has to hold them.
+    fun annotation(): String {
+        return if (this.isNullable) "Lorg/jetbrains/annotations/Nullable;" else "Lorg/jetbrains/annotations/NotNull;";
+    }
+}
+
+/// What a method has besides its code: its generic signature, the names of its parameters and what null means there, all optional.
 export class MethodDetails {
     var signature: String = "";
     var parameterNames: List<String> = [];
+    var nullMarks: List<NullMark> = [];
 }
 
 fun sameInts(a: List<Int>, b: List<Int>): Bool {
@@ -430,7 +450,10 @@ export class ClassWriter {
         this.methods.u2(access);
         this.methods.u2(this.pool.utf8(name));
         this.methods.u2(this.pool.utf8(descriptor));
-        this.methods.u2(1 + (if (details.signature.length > 0) 1 else 0) + (if (details.parameterNames.length > 0) 1 else 0));
+        List<Bytes> marks = [];
+        List<String> markNames = [];
+        this.nullAttributes(details, markNames, marks);
+        this.methods.u2(1 + (if (details.signature.length > 0) 1 else 0) + (if (details.parameterNames.length > 0) 1 else 0) + marks.length);
         this.methods.u2(this.pool.utf8("Code"));
         this.methods.u4(attribute.data.length);
         this.methods.append(attribute.data);
@@ -448,8 +471,75 @@ export class ClassWriter {
                 this.methods.u2(0);
             }
         }
+        for (k in 0..marks.length) {
+            this.methods.u2(this.pool.utf8(markNames[k]));
+            this.methods.u4(marks[k].data.length);
+            this.methods.append(marks[k].data);
+        }
         this.methodCount += 1;
         this.listing.add("method ${name}${descriptor}: ${code.bytes.length} bytes, max_stack ${code.maxStack}, max_locals ${code.maxLocals}, ${code.frameOffsets.length} frames");
+    }
+
+    /// The annotations of a method's result, of its parameters, and of the types inside them (JVMS 4.7.17, 4.7.19, 4.7.21).
+    fun nullAttributes(details: MethodDetails, names: List<String>, attributes: List<Bytes>) {
+        if (details.nullMarks.length == 0) {
+            return;
+        }
+        Bytes inside = Bytes();
+        var insideCount = 0;
+        List<NullMark?> outer = [null];
+        for (parameter in details.parameterNames) {
+            outer.add(null);
+        }
+        for (mark in details.nullMarks) {
+            if (mark.path.length == 0) {
+                outer[mark.of + 1] = mark;
+                continue;
+            }
+            insideCount += 1;
+            // 20 is a method's result, 22 one of its parameters.
+            inside.u1(if (mark.of < 0) 20 else 22);
+            if (mark.of >= 0) {
+                inside.u1(mark.of);
+            }
+            inside.u1(mark.path.length);
+            for (place in mark.path) {
+                inside.u1(3);
+                inside.u1(place);
+            }
+            inside.u2(this.pool.utf8(mark.annotation()));
+            inside.u2(0);
+        }
+        Bytes parameters = Bytes();
+        parameters.u1(details.parameterNames.length);
+        var hasParameters = false;
+        for (k in 0..outer.length) {
+            NullMark? mark = outer[k];
+            Bytes one = Bytes();
+            one.u2(if (mark == null) 0 else 1);
+            if (mark != null) {
+                one.u2(this.pool.utf8((mark as NullMark).annotation()));
+                one.u2(0);
+            }
+            if (k > 0) {
+                parameters.append(one.data);
+                hasParameters = hasParameters || mark != null;
+            } else if (mark != null) {
+                names.add("RuntimeInvisibleAnnotations");
+                attributes.add(one);
+            }
+        }
+        if (hasParameters) {
+            names.add("RuntimeInvisibleParameterAnnotations");
+            attributes.add(parameters);
+        }
+        if (insideCount > 0) {
+            Bytes counted = Bytes();
+            counted.u2(insideCount);
+            counted.append(inside.data);
+            names.add("RuntimeInvisibleTypeAnnotations");
+            attributes.add(counted);
+        }
     }
 
     fun constantCount(): Int {

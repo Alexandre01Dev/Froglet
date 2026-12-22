@@ -3,10 +3,11 @@
 | You want | You type | You get |
 |---|---|---|
 | a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
-| a Froglet module in a Java program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
+| a Froglet module in a Java or Kotlin program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
+| the same module, compiled for the machine | `frog build --lib --for java scoring.flet` | `build/java/scoring.jar`, which holds a native library: [libraries.md](libraries.md#java-and-kotlin) |
 | Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
 
-The jars hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
+The jars of `--target jvm` hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
 Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
 three short files.
 
@@ -242,6 +243,9 @@ here.
 
 ## A module for Java programs
 
+What follows is true of both jars of a module, the one of `--target jvm` and the one of `--for java`: they have the same classes, names and
+signatures. [libraries.md](libraries.md#java-and-kotlin) says which one to take, and what Kotlin sees of them.
+
 ```bash
 frog build --lib --target jvm scoring.flet                                  # build/scoring.jar and build/scoring-sources.jar
 frog build --lib --target jvm --java-package com.acme.games scoring.flet    # in the package you choose
@@ -297,10 +301,13 @@ dart.withDistance(9).getDistance();          // 9.0: a record never changes
 | no result, `Void` | `void` |
 | `T?` | the same type, or its box (`Long`, `Double`…), and null |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `java.util.List`, `Set`, `Map` of the boxes: a copy, each way |
-| `fun(A): R`, at most two parameters | `java.util.function.Function`, `BiFunction`, `Supplier`, `Consumer`, `Predicate`…, or `Runnable`: a lambda, each way |
+| `List<UInt8>` | `byte[]`: a copy, each way |
+| `fun(A): R`, at most four parameters | `java.util.function.Function`, `BiFunction`, `Supplier`, `Consumer`, `Predicate`…, or `Runnable`: a lambda, each way. From three on, `dev.froglet.Function3`, `Consumer3`… |
 | an exported record | a final class: a constructor, `getX()`, `withX(value)`, `equals`, `hashCode`, `toString` |
 | an exported class | a class: `new Counter(5)`; `init named(…)` is the static method `named`; `getX()`, and `setX(value)` for a `var` |
-| an exported enum | a final class: `Hit.Bullseye`, `Hit.Ring(3)`; `isRing()`, `getRing()`, `variant()` for a `switch` on its name |
+| an exported interface | an interface. Java gets objects of it, and cannot write one of its own |
+| an exported enum | an enum, for `switch`, `Medal.values()` and `EnumMap` |
+| one whose variants carry something | a final class: `Hit.Bullseye`, `Hit.Ring(3)`; `isRing()`, `getRing()`, `variant()` for a `switch` on its name |
 | `Result<T, E>`, as a result | `T`; an `Err` is thrown |
 | `Future<T>`, `async fun` | `T`: the call returns once the result is there |
 | a parameter with a default | one more overload, without it |
@@ -309,7 +316,12 @@ A Froglet object is the Java object itself: the instance that `new Counter(5)` m
 `==` in Java finds it again in a list that comes back. `equals` is Froglet's `==`: records compare their fields, and a List or a
 Map in one is equal to itself only.
 
-Anything else, an interface, a struct, a generic function, `Any`, an exported variable, is left out of the classes with a
+A type of another module of the program, which an export takes or gives, is offered as if it were exported.
+
+Null is in the class files too, as the annotations `@NotNull` and `@Nullable` of JetBrains, which an editor and Kotlin read; nothing has to be
+added to the program for them.
+
+Anything else, a struct, a generic function, `Any`, a function of five parameters, an exported variable, is left out of the classes with a
 warning that says which and why (`FLETJ1001`), and the rest is built. Two exports that Java could not tell apart are
 `FLETJ1002`.
 
@@ -331,9 +343,10 @@ try {
 
 ### Threads
 
-Calls may come from several threads. Froglet code takes no lock: an object, or a variable of the module, that two threads
+Calls may come from several threads. In a jar of `--target jvm`, Froglet code takes no lock: an object, or a variable of the module, that two threads
 change is for the Java program to guard, as with any Java class. What an `async` function started and did not wait for goes on
-when the same thread next calls an async function.
+when the same thread next calls an async function. The library of a jar of `--for java` does one thing at a time: a second thread waits, and
+nothing has to be guarded. It has no `async` functions.
 
 ## Java in the program
 

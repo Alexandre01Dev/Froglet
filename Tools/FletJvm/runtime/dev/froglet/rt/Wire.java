@@ -154,20 +154,12 @@ public final class Wire {
                 }
                 break;
             case '[':
+                // An array first: a List of Java's may change, or make its items, while it is read.
                 if (value instanceof FList) {
-                    FList list = (FList) value;
-                    whole(list.size);
-                    for (int k = 0; k < list.size; k++) {
-                        write(list.items[k], shape, at + 1, name);
-                    }
+                    items(((FList) value).items, ((FList) value).size, shape, at + 1, name);
                 } else {
-                    int start = counted();
-                    long count = 0;
-                    for (Object item : (List<?>) value) {
-                        write(item, shape, at + 1, name);
-                        count++;
-                    }
-                    bytes.putLong(start, count);
+                    Object[] items = ((List<?>) value).toArray();
+                    items(items, items.length, shape, at + 1, name);
                 }
                 break;
             case '(':
@@ -178,13 +170,8 @@ public final class Wire {
                         write(set.walk(k), shape, at + 1, name);
                     }
                 } else {
-                    int start = counted();
-                    long count = 0;
-                    for (Object item : (Set<?>) value) {
-                        write(item, shape, at + 1, name);
-                        count++;
-                    }
-                    bytes.putLong(start, count);
+                    Object[] items = ((Set<?>) value).toArray();
+                    items(items, items.length, shape, at + 1, name);
                 }
                 break;
             case '{': {
@@ -197,7 +184,9 @@ public final class Wire {
                         write(map.valueAt(k), shape, second, name);
                     }
                 } else {
-                    int start = counted();
+                    // Its count is known last, for the same reason.
+                    int start = bytes.position();
+                    whole(0);
                     long count = 0;
                     for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
                         write(entry.getKey(), shape, at + 1, name);
@@ -209,7 +198,12 @@ public final class Wire {
                 break;
             }
             case 'T':
-                ((Packed) own(value, shape, at)).$write(this);
+                own(value, shape, at);
+                if (value instanceof Enum) {
+                    whole(((Enum<?>) value).ordinal());
+                } else {
+                    ((Value) value).$write(this);
+                }
                 break;
             case 'O': {
                 Held object = Library.held(own(value, shape, at));
@@ -217,7 +211,7 @@ public final class Wire {
                     lent = new ArrayList<>();
                 }
                 lent.add(object);
-                whole(object.$handle);
+                whole(object.$lent());
                 break;
             }
             default: {
@@ -235,11 +229,24 @@ public final class Wire {
         }
     }
 
-    /** The place of a count that is known last: a collection may change while it is read. */
-    private int counted() {
-        int start = bytes.position();
-        whole(0);
-        return start;
+    /** A count, and that many values. A list of a thousand numbers is written as fast as it can be. */
+    private void items(Object[] items, int count, String shape, int at, String name) {
+        whole(count);
+        int k = 0;
+        if (shape.charAt(at) == 'J') {
+            ByteBuffer to = room((int) Math.min(8L * count, Integer.MAX_VALUE - 16));
+            while (k < count && items[k] instanceof Long) {
+                to.putLong((Long) items[k++]);
+            }
+        } else if (shape.charAt(at) == 'D') {
+            ByteBuffer to = room((int) Math.min(8L * count, Integer.MAX_VALUE - 16));
+            while (k < count && items[k] instanceof Double) {
+                to.putDouble((Double) items[k++]);
+            }
+        }
+        for (; k < count; k++) {
+            write(items[k], shape, at, name);
+        }
     }
 
     /** The number of a type in a shape. */
@@ -341,19 +348,12 @@ public final class Wire {
                 return new FList(items);
             }
             case '[': {
-                int count = (int) whole();
-                if (inside) {
-                    Object[] items = new Object[count];
-                    for (int k = 0; k < count; k++) {
-                        items[k] = read(shape, at + 1, true);
-                    }
-                    return new FList(items);
+                Object[] items = new Object[(int) whole()];
+                char item = shape.charAt(at + 1);
+                for (int k = 0; k < items.length; k++) {
+                    items[k] = item == 'J' ? (Object) bytes.getLong() : item == 'D' ? (Object) bytes.getDouble() : read(shape, at + 1, inside);
                 }
-                List<Object> list = new ArrayList<>(count);
-                for (int k = 0; k < count; k++) {
-                    list.add(read(shape, at + 1, false));
-                }
-                return list;
+                return inside ? new FList(items) : new ArrayList<>(Arrays.asList(items));
             }
             case '(': {
                 int count = (int) whole();

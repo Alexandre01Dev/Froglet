@@ -20,6 +20,11 @@ one named as a method of the compiler's gives `FLET1983`, far from your file.
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 
+**A language that calls C through functions of a shape of its own**, as Java's machine (JNI) or Node do, gives a `BindingBridge` with its
+package (`Files.flet`): the C of those functions, which frog compiles with the library into one shared library, and what to make of its
+bytes. `Java.flet` does. What else such a language needs of the command, a package's name for instance, is in `target.asked`, and what it
+cannot offer goes in `made.warnings`.
+
 **Test it** on `Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet`, which has every kind of value: a folder
 `tests/foreign/lib-<language>` whose `command` builds that file, as `lib-rust` does, and a program that prints what `lib-rust`'s
 prints. Then one folder more in `Examples/Interop/library`, and a column in `Docs/froglet/libraries.md`.
@@ -125,9 +130,13 @@ that is gone is an error with a message (`FLETC1517`), never a crash. A writer c
 - Types are Froglet's own words: `Map<String, List<Int?>>`. `readLibType` (`Cli/LibTypes.flet`) takes one apart.
 - `role` is `new`, `get` or `set`; without it a member is a method, or a function of the class when `static` is true. A named
   constructor is `new` with a `name` of its own.
-- `default`, on a parameter that a call may leave out: a number or a Bool as Froglet writes it, a String's text, or `null`.
+- `default`, on a parameter that a call may leave out: a number or a Bool as Froglet writes it, a String's text, or `null`; for
+  a List, a Set or a Map an array of those, each key before its value (`givenMany`: a language that does not write one has every
+  call give that parameter).
 - `number`: what `own["type"]` (`scoring_object_type`) answers for an object of the class. An object given as one class may be
   of another that extends it (`library.below(name)`): ask only then.
+- `own["identity"]` (`scoring_object_identity`) answers the same number for two handles of one object, while they are held: for a
+  language where `==` finds an object again.
 - `is`: the class it extends first, then the interfaces, those of the library only. `"interface": true` has no constructor.
 - An enum whose cases hold something has `"cross": "bytes"`, and `fields` in those cases, named `value`, or `value1`, `value2`.
 - `c` is the function a C program calls, `link` the one to call from here; they differ when a value is a struct or bytes.

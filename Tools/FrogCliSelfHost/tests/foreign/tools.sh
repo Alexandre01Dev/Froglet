@@ -72,3 +72,15 @@ go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its heade
     CGO_ENABLED=1 CC="${CC:-$([ -x "$dir/cc" ] && echo "$dir/cc" || echo cc)}" GOCACHE="$dir/../home/go" GOFLAGS=-mod=mod GOTELEMETRY=off GOPROXY=off \
         go build -buildmode=c-shared -o "lib$1.$ending" "$2"
 }
+
+java_run() { # <jar> <class> [java's options]: runs a class of the folder `classes` that uses the library of a jar
+    local jar=$1 class=$2 leave=
+    shift 2
+    # Java 24 and later warns of a library that is not Java's unless it is told; Java 8 does not know the option.
+    if java --enable-native-access=ALL-UNNAMED -version > /dev/null 2>&1; then leave=--enable-native-access=ALL-UNNAMED; fi
+    java $leave "-Dfroglet.native=$dir/native" -Xverify:all "$@" -cp "$jar:classes" "$class"
+}
+
+kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the library of a jar, with what Kotlin needs to run
+    kotlinc -cp "$1" "$2" -include-runtime -d "$3"
+}
