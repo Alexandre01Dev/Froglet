@@ -1636,10 +1636,15 @@ export class SourceModuleGraphBuilder {
                 unit.namedBeside = beside;
             }
             if (unit == null) {
+                String refusal = types.refusalOf(name);
                 List<String> like = types.namedLike(name);
-                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: " +
-                    (if (like.length > 0) "write import csharp \"${like.join("\" or \"")}\"." else
-                        "a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\". One of a package needs the package: frog add csharp <package>."), module, place);
+                if (refusal != "") {
+                    this.report("FLET1391", "`${name}` cannot be used from Froglet: ${refusal}.", module, place);
+                } else {
+                    this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: " +
+                        (if (like.length > 0) "write import csharp \"${like.join("\" or \"")}\"." else
+                            "a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\". One of a package needs the package: frog add csharp <package>."), module, place);
+                }
                 this.foreignFailed.add(key);
                 return null;
             }

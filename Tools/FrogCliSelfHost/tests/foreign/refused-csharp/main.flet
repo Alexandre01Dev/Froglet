@@ -1,5 +1,7 @@
 import csharp "StringBuilder"
 import csharp "System.Timer"
+import csharp "System.Collections.Generic.List"
+import csharp "System.Text.Json.Utf8JsonReader"
 import csharp "System.Nope"
 import csharp "Nothing.cs" as nothing
 import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
