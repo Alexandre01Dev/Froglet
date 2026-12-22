@@ -1084,7 +1084,7 @@ class JavaPlanner {
             }
         }
         Bool inInterface = found.owner.form == JavaForm.Interface;
-        made.jvm = "${if (isMaker) "special" else if (method.isStatic) "static" else if (inInterface) "interface" else "virtual"} ${found.through} ${method.name} ${method.descriptor}";
+        made.jvm = "${if (isMaker) "special" else if (method.isStatic) (if (inInterface) "istatic" else "static") else if (inInterface) "interface" else "virtual"} ${found.through} ${method.name} ${method.descriptor}";
         JavaOffer offer = JavaOffer(made, method.name, how, found.through, method.name, method.descriptor, takes.join(""), answer.code, shown);
         offer.key = found.key;
         for (code in takes) {

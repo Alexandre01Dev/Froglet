@@ -1,6 +1,7 @@
 package dev.froglet.rt;
 
 import dev.froglet.FrogletException;
+import java.util.Arrays;
 
 /** The members of the built-in types, found by name on a value whose type is only known when the program runs. */
 public final class Members {
@@ -50,6 +51,12 @@ public final class Members {
             Object part = errorPart(receiver, name);
             if (part != null) {
                 return part;
+            }
+        }
+        if (receiver instanceof FRecord) {
+            int field = Arrays.asList(((FRecord) receiver).$fieldNames().split(",")).indexOf(name);
+            if (field >= 0) {
+                return ((FRecord) receiver).$field(field);
             }
         }
         if (receiver instanceof Native) {

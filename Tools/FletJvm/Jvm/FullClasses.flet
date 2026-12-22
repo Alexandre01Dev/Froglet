@@ -460,6 +460,11 @@ export fun recordWriter(plan: Plan, r: Int): ClassWriter {
     }
     textMethod(w, plan, "\$typeName", shownTypeName(record.name));
     numberMethod(w, plan, "\$fieldCount", "I", fields.length);
+    List<String> names = [];
+    for (field in record.fields) {
+        names.add(field.name);
+    }
+    textMethod(w, plan, "\$fieldNames", names.join(","));
     readFields(w, plan, r);
     return w;
 }

@@ -16,6 +16,8 @@ import Cli.LibExports.{LibExports, LibExport, LibProblem, MemberRole, readExport
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.Jar.{JarWriter, addClasses};
 import Cli.ForeignTools.{programIn};
+import Cli.JvmJava.{planJava, addJavaClasses, hasJavaFiles};
+import Cli.NativeToolchain.{toolchainCacheDir, ownProcessId, isWindowsHost};
 import Jvm.ClassFile.{ClassWriter, setJavaRelease};
 import Jvm.FullTypes.{shownTypeName};
 import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName, fileClass};
@@ -25,6 +27,7 @@ import Host.Files.{writeAllBytes, readAllText, FileText, createFolder, environme
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
 include std.cli as cli;
 include std.platform as platform;
+include std.process as process;
 
 /// The files of the module and where each instruction is in them.
 fun placesOf(module: BytecodeModule, target: JvmTarget) {
@@ -36,6 +39,36 @@ fun placesOf(module: BytecodeModule, target: JvmTarget) {
         target.fileOf.add(file);
         target.lineOf.add(if (instruction.span.length > 0) module.sources[file].getPosition(instruction.span.start).line else 0);
     }
+}
+
+/// A folder of frog's cache that this process alone uses.
+export fun ownFolder(name: String): String {
+    return combine(combine(toolchainCacheDir(), "jvm"), "${name}-${ownProcessId()}");
+}
+
+/// Removes a folder that `ownFolder` named.
+export fun removeOwnFolder(folder: String) {
+    if (isWindowsHost()) {
+        process.run("cmd", ["/c", "rd", "/s", "/q", folder]);
+    } else {
+        process.run("rm", ["-rf", folder]);
+    }
+}
+
+/// The classes of the program's own Java files, compiled in a folder that is removed once they are in the jar.
+fun addJavaFiles(module: BytecodeModule, release: Int, jar: JarWriter) {
+    if (!hasJavaFiles(module)) {
+        return;
+    }
+    String folder = ownFolder("classes");
+    removeOwnFolder(folder);
+    try {
+        addJavaClasses(module, release, jar, folder);
+    } catch (error: Error) {
+        removeOwnFolder(folder);
+        throw error;
+    }
+    removeOwnFolder(folder);
 }
 
 /// `--java-release`: 17, the default, or 8; 0 for anything else.
@@ -61,10 +94,12 @@ export fun writeProgramJar(module: BytecodeModule, host: FletHost, entry: String
                 target.entries.add(id);
             }
         }
+        planJava(module, native, target);
         setJavaRelease(release);
         List<ClassWriter> classes = compileProgram(native, target, start);
         JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Main-Class: ${classes[0].name}", "Created-By: frog"]);
         addClasses(jar, classes);
+        addJavaFiles(module, release, jar);
         return writeJar(path, jar);
     } catch (error: Error) {
         cli.eprint("error ${error.code}: ${error.message}");
@@ -267,6 +302,7 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
             cli.eprint("error: '${getFileName(entryPath)}' exports nothing Java can use: write 'export' before a function, a class, a record or an enum.");
             return null;
         }
+        planJava(made, native, target);
         setJavaRelease(library.release);
         FullEmitter emitter = FullEmitter(native, target);
         emitter.writeCode();
@@ -279,6 +315,7 @@ export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrar
         printJavaWarnings(api.warnings);
         JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
         addClasses(jar, emitter.classes);
+        addJavaFiles(made, library.release, jar);
         JarWriter sources = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
         Map<String, String> files = api.sourceFiles(getFileName(entryPath));
         for (name in files) {

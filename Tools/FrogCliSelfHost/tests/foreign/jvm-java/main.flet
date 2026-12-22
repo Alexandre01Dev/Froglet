@@ -1,0 +1,23 @@
+// The Java file is a module: in a jar its methods are called directly, and its classes, compiled by javac, are beside the program's.
+import Pond.*
+
+print(DEPTH, add(2, 3), greet("🐸 é"), "${find("")} ${find("abc")}");
+List<Int> numbers = [3, 1, 2];
+sort(numbers);
+print(numbers, lengths(["ant", "bee", "apple"]), other(Size.SMALL));
+
+Frog frog = Frog("ana").jump().jump();
+print(frog, frog.jumps(), frog == Frog("ana"), frog == Frog("bo"), count());
+Swimmer slow = slowest([frog, Tadpole()]);
+print(slow, slow.shown(), slow is Tadpole, slow is Frog);
+
+print(map(["a", "b"], fun(text) => text + "!"), down([2, 9, 4], fun(a, b) => a - b), many(100000, fun(n) => n % 3));
+
+fun tried(what: fun(): Any?): Void {
+    try { print("${what()}"); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+}
+tried(fun(): Any? => Frog(""));
+tried(fun(): Any? => missing());
+tried(fun(): Any? => map(["a"], fun(text: String): String { throw Error("INNER", "from ${text}"); }));
+frog.dispose();
+tried(fun(): Any? => frog.speed());

@@ -4,10 +4,10 @@
 |---|---|---|
 | a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
 | a Froglet module in a Java program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
-| a method of Java in a Froglet program | `extern "java:java.lang.Math" fun max(a: Int, b: Int): Int` | a direct call |
+| Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
 
-The jars hold class files and nothing native: one jar runs on every system. Building one takes no JDK; running it takes a
-Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
+The jars hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
+Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
 three short files.
 
 This page is about `frog`, the one written in Froglet. The first frog, in C#, has a second engine and other options: they are
@@ -139,7 +139,24 @@ Calls may come from several threads. Froglet code takes no lock: an object, or a
 change is for the Java program to guard, as with any Java class. What an `async` function started and did not wait for goes on
 when the same thread next calls an async function.
 
-## Java's methods
+## Java in the program
+
+A Java file beside the program is a module, and so is a class of the JDK, here as in a native program (`interop.md`):
+
+```froglet
+import Pond.{greet, Frog}                       // Pond.java, beside this file
+import java "java.time.LocalDate" as dates
+
+print(greet("ana"), Frog("bo").jump());
+print(dates.of(2026, 12, 22).plusDays(10));     // 2027-01-01
+```
+
+In a jar the calls are Java's own instructions, without a glue: `javac` compiles `Pond.java` when the program is built (this
+takes a JDK), and its classes are in the jar beside the program's. Numbers, Bool and String are passed as they are; lists, sets,
+maps, records and enums are copied; an object of Java stays that object, in an instance of the class that the module declares.
+The same program prints the same natively and as a jar.
+
+A single static method needs no import:
 
 ```froglet
 target jvm

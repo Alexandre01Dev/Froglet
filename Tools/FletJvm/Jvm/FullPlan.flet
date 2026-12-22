@@ -8,6 +8,46 @@ import Jvm.FullTypes.{TypeTable, TypeKind, Rep, FullType, shownTypeName, afterLa
 import Jvm.FullFlow.{Flow, Body, Selector, isHook};
 include Jvm.FullOps as op;
 
+/// A method, a constructor or a field of a Java class that the program imports, as its extern reaches it (Cli/JvmJava.flet).
+export class JavaMethodPlan {
+    /// static, istatic, virtual, interface, special, getstatic, putstatic, getfield, putfield; dispose and close let an object go.
+    var how: String;
+    var owner: String;
+    var name: String;
+    var descriptor: String;
+    /// How a message names it, `Shapes.area`.
+    var shown: String;
+    /// The shape of each parameter and of what it gives (dev/froglet/rt/Java.java).
+    var takes: List<String> = [];
+    var gives: String = "V";
+    /// Why no code can call it, or "".
+    var refused: String = "";
+
+    init(how: String, owner: String, name: String, descriptor: String, shown: String) {
+        this.how = how;
+        this.owner = owner;
+        this.name = name;
+        this.descriptor = descriptor;
+        this.shown = shown;
+    }
+}
+
+/// A Java class, enum or record that crosses, by its name for Class.forName, and what stands for it: its place among the classes,
+/// the enums or the records of the program; for a record, the name and the shape of each field.
+export class JavaTypePlan {
+    var kind: String;
+    var java: String;
+    var place: Int;
+    var fields: String;
+
+    init(kind: String, java: String, place: Int, fields: String) {
+        this.kind = kind;
+        this.java = java;
+        this.place = place;
+        this.fields = fields;
+    }
+}
+
 /// What a build asks for.
 export class JvmTarget {
     /// The package of the classes, `com/acme/scoring/`, or "" for a program.
@@ -24,6 +64,11 @@ export class JvmTarget {
     var fileOf: List<Int> = [];
     var lineOf: List<Int> = [];
     var files: List<String> = [];
+    /// The Java that the program imports: its methods, by the symbol of their externs, the types that cross, and the classes of its
+    /// files, whose names no class made here can have.
+    var javaMethods: Map<String, JavaMethodPlan> = {};
+    var javaTypes: List<JavaTypePlan> = [];
+    var reserved: List<String> = [];
 }
 
 /// Names no two of which are the same when their case is ignored: a jar may be unpacked where it is.
@@ -154,6 +199,9 @@ export class Plan {
         this.module = module;
         this.target = target;
         this.names = JvmNames();
+        for (name in target.reserved) {
+            this.names.take(name);
+        }
         for (k in 0..target.files.length) {
             this.fileClasses.add(this.className(if (k == 0) target.mainName else fileClass(target.files[k]), k == 0));
         }
@@ -205,6 +253,12 @@ export class Plan {
         for (handler in module.events) {
             next.add(handler.functionId);
         }
+        // The runtime makes the instances that hold an object of Java.
+        for (type in this.target.javaTypes) {
+            if (type.kind == "class") {
+                this.noteHooks(type.place, next);
+            }
+        }
         this.noteUses(this.flow.bodies[0], next);
         while (next.length > 0) {
             Int function = next.pop();
@@ -213,6 +267,15 @@ export class Plan {
             }
             this.isReachable[function] = true;
             this.noteUses(this.flow.bodies[function + 1], next);
+        }
+    }
+
+    /// The methods the runtime calls on an instance of class `k`.
+    fun noteHooks(k: Int, next: List<Int>) {
+        for (method in this.module.classes[k].methods) {
+            if (isHook(method.name)) {
+                next.add(method.functionId);
+            }
         }
     }
 
@@ -227,11 +290,7 @@ export class Plan {
             if (code == op.callFunction || code == op.makeClosure) {
                 next.add(operand);
             } else if (code == op.createObject) {
-                for (method in module.classes[operand].methods) {
-                    if (isHook(method.name)) {
-                        next.add(method.functionId);
-                    }
-                }
+                this.noteHooks(operand, next);
             } else if (code == op.callMethod) {
                 Selector? selector = this.flow.selectors.get("${module.constants[operand].text} ${module.operands2[ip]}");
                 if (selector != null) {

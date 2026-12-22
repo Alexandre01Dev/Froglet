@@ -231,7 +231,7 @@ export class ForeignFunction {
     /// The C function of the shim that makes the call.
     var glue: String = "";
     /// How a program compiled to Java's classes calls it: `static java/lang/Math max (JJ)J`, or `virtual`, `interface`,
-    /// `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
+    /// `istatic` for a static method of an interface, `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
     var jvm: String = "";
 
     init(name: String, symbol: String, result: ForeignType, place: ForeignPlace?) {

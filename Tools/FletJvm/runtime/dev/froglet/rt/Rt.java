@@ -53,11 +53,11 @@ public final class Rt {
     }
 
     /**
-     * The Error a catch block of the program gets for what was thrown: Java's own failures become one too. What no
-     * program can go on from, a stack that is full or a memory that is, goes past every catch.
+     * The Error a catch block of the program gets for what was thrown: Java's own failures become one too. What the program
+     * cannot go on from, its own stack that is full or a memory that is, goes past every catch.
      */
     public static Object caught(Throwable thrown) {
-        if (thrown instanceof Error && !(thrown instanceof ExceptionInInitializerError)) {
+        if (thrown instanceof OutOfMemoryError || (thrown instanceof Error && isInProgram(thrown))) {
             throw (Error) thrown;
         }
         return thrown instanceof Thrown ? ((Thrown) thrown).value : failure(thrown);
@@ -72,9 +72,9 @@ public final class Rt {
             return failure(thrown.getCause());
         }
         FrogletException failure;
-        if (thrown instanceof StackOverflowError) {
+        if (thrown instanceof StackOverflowError && isInProgram(thrown)) {
             failure = fail("FLET5002", "The call stack is too deep: a function calls itself without end, or nests too many calls.");
-        } else if (thrown instanceof Error) {
+        } else if (thrown instanceof OutOfMemoryError) {
             throw (Error) thrown;
         } else if (thrown instanceof NullPointerException && isInProgram(thrown)) {
             failure = fail("FLET2401", "Field access requires a Froglet object.");

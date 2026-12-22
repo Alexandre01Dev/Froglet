@@ -9,6 +9,9 @@ public abstract class FRecord extends Value {
 
     protected abstract Object $field(int index);
 
+    /** The names of its fields, in their order, a comma between two. */
+    protected abstract String $fieldNames();
+
     private Object[] values() {
         Object[] values = new Object[$fieldCount()];
         for (int k = 0; k < values.length; k++) {

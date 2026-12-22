@@ -290,6 +290,11 @@ export class ConstantPool {
     fun method(owner: String, name: String, descriptor: String): Int {
         return this.member(10, owner, name, descriptor);
     }
+
+    /// A method that an interface declares: the JVM tells the two apart.
+    fun interfaceMethod(owner: String, name: String, descriptor: String): Int {
+        return this.member(11, owner, name, descriptor);
+    }
 }
 
 /// What a method has besides its code: its generic signature and the names of its parameters, both optional.

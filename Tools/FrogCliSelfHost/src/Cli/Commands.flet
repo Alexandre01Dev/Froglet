@@ -11,7 +11,7 @@ import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileP
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
-import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName};
+import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -20,7 +20,7 @@ import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifes
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, ownProcessId};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -542,7 +542,8 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     }
     String name = getFileNameWithoutExtension(target.entryPath);
     String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
-    String path = if (runs) combine(combine(toolchainCacheDir(), "jvm"), "${ownProcessId()}-${name}.jar") else getFullPath(args.getValue("output") ?? combine(folder, "${name}.jar"));
+    String own = ownFolder("run");
+    String path = if (runs) combine(own, "${name}.jar") else getFullPath(args.getValue("output") ?? combine(folder, "${name}.jar"));
     if (!writeProgramJar(res.module as BytecodeModule, res.host, entry.name, release, path)) {
         return 1;
     }
@@ -562,7 +563,7 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
         words.add(argument);
     }
     Int status = process.run(java, words);
-    process.run("/bin/rm", ["-f", path]);
+    removeOwnFolder(own);
     return status;
 }
 
