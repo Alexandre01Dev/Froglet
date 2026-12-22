@@ -5,7 +5,7 @@
 #   Tools/FrogCliSelfHost/tests/Foreign.sh <frog> <work folder> [name...]
 #
 # [name...]: only the folders whose path holds one of these words (`rust`, `Interop/c`). In a folder:
-#   expected.txt   what the command prints, both streams, the folder itself written <dir>
+#   expected.txt   what the command prints, both streams, the folder itself written <dir>, and without the counts of `frog check`
 #   command        frog's arguments (default: run main.flet), one command a line; a line `$ ...` is for the shell, with
 #                  the folder in $dir and frog in $frog
 #   needs          programs or headers without which the folder is skipped, one a line (`rustc`, `sqlite3.h`; `libpython`: Python's library;
@@ -69,7 +69,7 @@ try() { # <folder> <name>: runs one folder and leaves its verdict in $work/<name
             '$ '*) (cd "$dir" && dir="$dir" bash -c "${line#??}" < /dev/null 2>&1) ;;
             *) (cd "$dir" && eval "\"$frog\" $line" < /dev/null 2>&1) ;;
         esac
-    done | sed "s|$dir|<dir>|g" > "$work/$name.out"
+    done | sed -E "s|$dir|<dir>|g; s/^(OK .*) \([0-9]+ functions, [0-9]+ instructions\)\$/\1/" > "$work/$name.out"
     if [ "${FOREIGN_ACCEPT:-}" = 1 ]; then cp "$work/$name.out" "$source/expected.txt"; fi
     if cmp -s "$work/$name.out" "$source/expected.txt"; then
         echo "ok   $name" > "$work/$name.verdict"

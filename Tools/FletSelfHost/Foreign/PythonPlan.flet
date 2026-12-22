@@ -15,7 +15,7 @@ import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
 import Foreign.PythonModules.{findPythonModule, PythonFound};
 import Foreign.PythonContract.{readContract, PythonContract};
 import Foreign.PythonBridge.{pythonBridgeName, pythonBridgeText};
-import Foreign.ForeignModel.{ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
+import Foreign.ForeignModel.{nullableAny, ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
 import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Foreign.RustPlan.{rustInteger};
@@ -520,7 +520,7 @@ class PythonPlanner {
 
     fun optionOf(inner: PythonCrossing, written: String): PythonCrossing {
         return if (inner.type.kind == ForeignKind.Option || inner.type.kind == ForeignKind.Void) inner
-            else PythonCrossing(foreignOption(inner.type), this.rowOf("FLET_PY_OPTION", written, inner.row));
+            else PythonCrossing(if (inner.type.kind == ForeignKind.Any) nullableAny(inner.type.written) else foreignOption(inner.type), this.rowOf("FLET_PY_OPTION", written, inner.row));
     }
 
     fun scalarOf(kind: ForeignKind, name: String, row: String, written: String): PythonCrossing {
@@ -1132,7 +1132,7 @@ class PythonPlanner {
     fun planOpen(name: String, doc: String, place: ForeignPlace?): ForeignFunction {
         ForeignFunction made = ForeignFunction(frogletName(name), name, ForeignType(ForeignKind.Any), place);
         made.doc = doc;
-        ForeignType any = foreignOption(ForeignType(ForeignKind.Any));
+        ForeignType any = nullableAny();
         for (k in 1..7) {
             made.parameters.add(ForeignParameter("arg${k}", any));
         }
@@ -1161,7 +1161,7 @@ class PythonPlanner {
         ForeignFunction called = ForeignFunction("pyCall", "pyCall", type, nowhere);
         called.doc = "Calls the function `name` of the module: `arguments` by their places, a List, then `named` by their names.";
         called.parameters.add(ForeignParameter("name", ForeignType(ForeignKind.Text)));
-        called.parameters.add(ForeignParameter("arguments", foreignOption(ForeignType(ForeignKind.Any))));
+        called.parameters.add(ForeignParameter("arguments", nullableAny()));
         called.parameters.add(ForeignParameter("named", foreignOption(foreignPair(ForeignKind.Map, ForeignType(ForeignKind.Text), ForeignType(ForeignKind.Any)))));
         called.parameters[1].given = "null";
         called.parameters[2].given = "null";

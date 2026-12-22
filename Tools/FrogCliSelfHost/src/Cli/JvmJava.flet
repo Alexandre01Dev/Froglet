@@ -185,6 +185,21 @@ class JavaShapes {
     }
 }
 
+/// Names a member by the class `jvm` that the program knows its object by, as javac does: the one that declares it may not be
+/// public, as StringBuilder's is, and the JVM then refuses its name.
+fun reachThrough(plan: JavaMethodPlan, jvm: String, isInterface: Bool) {
+    // What every object has, and the call that `asNamed()` stands for, are no members of the class.
+    if (jvm == "" || plan.owner == "java/lang/Object" || plan.owner == "java/util/Objects") {
+        return;
+    }
+    if (plan.how == "virtual" || plan.how == "interface") {
+        plan.how = if (isInterface) "interface" else "virtual";
+        plan.owner = jvm;
+    } else if (plan.how == "getfield" || plan.how == "putfield") {
+        plan.owner = jvm;
+    }
+}
+
 /// Tells `target` of every Java method the module can call, and of the types that cross.
 export fun planJava(module: BytecodeModule, native: Module, target: JvmTarget) {
     for (unit in module.foreignUnits) {
@@ -201,7 +216,9 @@ export fun planJava(module: BytecodeModule, native: Module, target: JvmTarget) {
             for (group in [made.makers, made.methods, made.statics, made.readers, made.writers]) {
                 for (function in group) {
                     if (function.glue != "") {
-                        target.javaMethods[function.glue] = shapes.methodOf(function, if (made.makers.contains(function)) made.name else "${made.name}.${function.name}");
+                        JavaMethodPlan plan = shapes.methodOf(function, if (made.makers.contains(function)) made.name else "${made.name}.${function.name}");
+                        reachThrough(plan, made.jvm, unit.objects.containsKey(made.jvm));
+                        target.javaMethods[function.glue] = plan;
                     }
                 }
             }

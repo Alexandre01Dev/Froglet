@@ -108,4 +108,4 @@ help: Froglet's rules in one page: frog brief
 1 error
 error: a compiler of this program failed with exit code 1: what it says is above.
 error FLET1392: building a program that calls Java takes a JDK, and JAVA_HOME is <dir>/no-jdk, which holds no JDK: correct it, or unset it.
-OK main.flet (25 functions, 117 instructions)
+OK main.flet

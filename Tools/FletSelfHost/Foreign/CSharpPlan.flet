@@ -17,7 +17,7 @@ import Foreign.CSharpProject.{CSharpProject, pathTag};
 import Foreign.CSharpMetadata.{DotnetTypes, withoutCount};
 import Foreign.CSharpGlue.{csharpSupport};
 import Foreign.CSharpText.{csharpDocumentation, parameterDocumentation, csharpLiteral};
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
+import Foreign.ForeignModel.{nullableAny, ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
 import Foreign.ForeignModuleText.{foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Host.FileSystem.{getFileNameWithoutExtension};
@@ -1756,7 +1756,7 @@ fun numberIn(names: List<String>, name: String): Int {
 /// The type of what the program gives: `object?` is an `Any?` there, since Froglet takes no `null` written for an `Any`.
 fun givenType(type: CSharpType, crossing: ForeignType): ForeignType {
     Bool mayBeNull = type.kind == CSharpKind.Nullable || type.isOblivious;
-    return if (crossing.kind == ForeignKind.Any && mayBeNull) ForeignType(ForeignKind.Any, "Any?", crossing.written) else crossing;
+    return if (crossing.kind == ForeignKind.Any && mayBeNull) nullableAny(crossing.written) else crossing;
 }
 
 /// The number of a class in the program, as the glue has it.

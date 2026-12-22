@@ -281,15 +281,25 @@ static void flet_dotnet_own_folder(char *folder, size_t size) {
     }
 }
 
+/* A new folder for the files of a moment, in TMPDIR, or in /tmp when nothing can be written there. */
+static bool flet_dotnet_make_folder(char *folder, size_t size, FletDotnetText *why) {
+    const char *places[] = { getenv("TMPDIR"), "/tmp" };
+    for (size_t k = 0; k < sizeof places / sizeof places[0]; k++) {
+        if (places[k] == NULL || places[k][0] != '/')
+            continue;
+        snprintf(folder, size, "%s/froglet-dotnet-XXXXXX", places[k]);
+        if (mkdtemp(folder) != NULL)
+            return true;
+    }
+    flet_dotnet_say(why, " It needs a file of its own for a moment, and none can be written in TMPDIR nor in /tmp.");
+    return false;
+}
+
 /* hostfxr reads which .NET a program needs from a file, and from nowhere else: one of a folder of its own, removed at once. */
 static int32_t flet_dotnet_initialize(FletDotnetInitialize initialize, const FletDotnetSearch *search, void **context, FletDotnetText *why) {
-    const char *place = getenv("TMPDIR");
     char folder[PATH_MAX - 32], path[PATH_MAX];
-    snprintf(folder, sizeof folder, "%s/froglet-dotnet-XXXXXX", place != NULL && place[0] == '/' ? place : "/tmp");
-    if (mkdtemp(folder) == NULL) {
-        flet_dotnet_say(why, " No file can be written in %s.", place != NULL ? place : "/tmp");
+    if (!flet_dotnet_make_folder(folder, sizeof folder, why))
         return -1;
-    }
     snprintf(path, sizeof path, "%s/froglet.runtimeconfig.json", folder);
     FILE *file = fopen(path, "w");
     int32_t code = -1;

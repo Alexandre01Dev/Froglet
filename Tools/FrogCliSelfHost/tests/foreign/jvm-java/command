@@ -2,3 +2,4 @@ run --target jvm main.flet
 $ "$frog" run main.flet > native.txt 2>&1; "$frog" run --target jvm main.flet > jvm.txt 2>&1; cmp native.txt jvm.txt && echo "-- a native program prints the same"
 $ sed -i.bak 's/return a + b;/return a * b;/' Pond.java; "$frog" run --target jvm main.flet | head -1
 $ sed -i.bak 's/return a \* b;/return a * ;/' Pond.java; "$frog" run --target jvm main.flet 2>&1 | tail -1
+run --target jvm jdk.flet
