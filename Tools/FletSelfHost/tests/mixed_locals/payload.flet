@@ -1,0 +1,37 @@
+// What enum values and records hold, a text or an Int, an object or a Bool, read into one variable.
+enum Answer {
+    One(Any),
+    None
+}
+
+record Pair { first: Any, second: Any }
+
+class Thing {
+    var name: String = "thing";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun valueOf(answer: Answer): Any {
+    var held: Any = named(0);
+    match (answer) {
+        One(value) => { held = value; },
+        None => { held = false; }
+    }
+    return held;
+}
+
+fun main() {
+    print(valueOf(Answer.One(named(1))), valueOf(Answer.One(2)), valueOf(Answer.None));
+    var pair = Pair(first: named(1), second: Thing());
+    var held: Any = pair.first;
+    pair = Pair(first: 3, second: true);
+    held = pair.first;
+    print(held);
+    held = pair.second;
+    print(held);
+}
+
+main();

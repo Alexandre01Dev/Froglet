@@ -1,0 +1,34 @@
+// A function left by an error while its variables hold numbers, after texts.
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun fails(n: Int): Any {
+    var first: Any = named(n);
+    var second: Any = named(n);
+    first = n;
+    if (n == 1) {
+        throw Error("mixed", "stopped with ${first}");
+    }
+    second = 2.5;
+    if (n == 2) {
+        throw Error("mixed", "stopped with ${second}");
+    }
+    return second;
+}
+
+fun main() {
+    var held: Any = named(0);
+    for (n in 1..4) {
+        try {
+            held = named(n);
+            held = fails(n);
+        } catch (error: Error) {
+            print(error.message);
+            held = n;
+        }
+        print(held);
+    }
+}
+
+main();

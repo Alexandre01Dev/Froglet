@@ -1,0 +1,33 @@
+// Values of maps that hold a text then an Int, an object then a Bool.
+class Thing {
+    var name: String = "";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun texts() {
+    Map<String, Any> map = {};
+    map[named(1)] = named(2);
+    map[named(1)] = 3;
+    var held: Any = map[named(1)];
+    held = named(5);
+    held = map[named(1)];
+    print(held);
+    map.remove(named(1));
+    print(map.containsKey(named(1)));
+}
+
+fun objects() {
+    Map<Int, Any> map = {};
+    map[1] = Thing();
+    map[1] = true;
+    print(map[1]);
+    map[1] = Thing();
+    map.remove(1);
+    print(map.containsKey(1));
+}
+
+texts();
+objects();

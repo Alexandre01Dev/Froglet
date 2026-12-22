@@ -1,0 +1,37 @@
+// Variables a function value shares, that hold a text then an Int, an object then a Bool, from both sides.
+class Thing {
+    var name: String = "";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun texts() {
+    var held: Any = named(1);
+    const number = fun() {
+        held = 3;
+    };
+    number();
+    print(held);
+    held = named(2);
+    print(held);
+    number();
+    held = 4;
+    print(held);
+}
+
+fun objects() {
+    var held: Any = Thing();
+    const shown = fun() {
+        print(held);
+    };
+    held = true;
+    shown();
+    held = Thing();
+    held = false;
+    shown();
+}
+
+texts();
+objects();
