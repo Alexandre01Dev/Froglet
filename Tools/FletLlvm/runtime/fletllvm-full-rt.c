@@ -4266,8 +4266,46 @@ void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_
     fletllvm_call_native_method(mod, receiver, name_const_idx, args, argc, out, status);
 }
 
+/* The lists whose elements are being added, the innermost first. */
+typedef struct FletLlvmOpenList {
+    const FrogletList *list;
+    const struct FletLlvmOpenList *outer;
+} FletLlvmOpenList;
+
+/* FletList.TryAppendChildren: null adds nothing, a List its elements, at any depth; one that holds itself is refused. */
+static bool fletllvm_add_children(FrogletList *to, FrogletValue value, const FletLlvmOpenList *outer, FrogletStatus *status) {
+    if (value.kind == FROGLET_NULL)
+        return true;
+    if (value.kind != FROGLET_LIST) {
+        /* A struct is copied on its way into a list. */
+        FrogletValue item = froglet_null();
+        fletllvm_val_copy(fletllvm_active_mod, &value, &item, status);
+        bool added = !froglet_failed(status) && fletllvm_list_append_val(to, item, status);
+        froglet_release(&item);
+        return added;
+    }
+    FletLlvmOpenList open = { froglet_as_list(value), outer };
+    for (const FletLlvmOpenList *o = outer; o != NULL; o = o->outer) {
+        if (o->list == open.list) {
+            froglet_fail(status, "FLET2027", "A cyclic List cannot be flattened as children.");
+            return false;
+        }
+    }
+    for (int64_t i = 0; i < open.list->count; i++) {
+        const char *at = (const char *)open.list->items + (size_t)i * open.list->definition->element_size;
+        if (!fletllvm_add_children(to, froglet_element_boxed(open.list->definition, at), &open, status))
+            return false;
+    }
+    return true;
+}
+
+/* AppendChildren: what a statement of the block after a call gives, added to the call's `children`. */
 void fletllvm_append_children(const FrogletValue *parent, const FrogletValue *child, FrogletStatus *status) {
-    (void)parent; (void)child; (void)status;
+    if (parent->kind != FROGLET_LIST) {
+        froglet_fail(status, "FLET9020", "Child accumulator must be a List.");
+        return;
+    }
+    fletllvm_add_children(froglet_as_list(*parent), *child, NULL, status);
 }
 
 void fletllvm_future_create(FrogletValue *out, FrogletStatus *status) {
