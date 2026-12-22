@@ -4533,12 +4533,72 @@ static void *fletllvm_open_library(const char *file) {
 #ifdef _WIN32
     wchar_t *wide = froglet_win_to_wide(file);
     bool rooted = file[0] == '\\' || file[0] == '/' || (file[0] != '\0' && file[1] == ':');
-    HMODULE module = wide != NULL ? LoadLibraryExW(wide, NULL, rooted ? LOAD_WITH_ALTERED_SEARCH_PATH : 0) : NULL;
+    HMODULE module = NULL;
+    if (wide != NULL && rooted) {
+        module = LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    } else if (wide != NULL) {
+        /* The program's folder, Windows' own, then PATH's; not the current one, where anybody may have put a file of that name. */
+        module = LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        wchar_t found[1024];
+        const wchar_t *path = _wgetenv(L"PATH");
+        DWORD length = module == NULL && path != NULL ? SearchPathW(path, wide, NULL, 1024, found, NULL) : 0;
+        if (length > 0 && length < 1024)
+            module = LoadLibraryExW(found, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
     free(wide);
     return (void *)module;
 #else
     return dlopen(file, RTLD_LAZY | RTLD_LOCAL);
 #endif
+}
+
+/* Why the system refused a file that is there, made for another processor for one; NULL when it is not there. */
+static const char *fletllvm_refused(const char *file) {
+#ifdef _WIN32
+    (void)file;
+    return NULL;
+#else
+    const char *why = dlerror();
+    return access(file, F_OK) == 0 && why != NULL ? why : NULL;
+#endif
+}
+
+/* The folder of the program, or of the library, this runtime is in: "" when it is not known. */
+static const char *fletllvm_own_folder(void) {
+    static char folder[4096];
+    static bool known;
+    if (__atomic_load_n(&known, __ATOMIC_ACQUIRE))
+        return folder;
+    char path[sizeof folder] = "";
+#ifdef _WIN32
+    HMODULE module = NULL;
+    wchar_t wide[2048];
+    DWORD length = 0;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)(void *)&fletllvm_own_folder, &module))
+        length = GetModuleFileNameW(module, wide, 2048);
+    if (length > 0 && length < 2048)
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, (int)sizeof path - 1, NULL, NULL);
+#else
+    Dl_info image;
+    if (dladdr((const void *)&fletllvm_library_names, &image) != 0 && image.dli_fname != NULL && image.dli_fname[0] == '/' &&
+        strlen(image.dli_fname) < sizeof path)
+        strcpy(path, image.dli_fname);
+#ifdef __linux__
+    if (path[0] == '\0') {
+        ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
+        path[length > 0 ? length : 0] = '\0';
+    }
+#endif
+#endif
+    size_t end = strlen(path);
+    while (end > 0 && path[end - 1] != '/' && path[end - 1] != '\\')
+        end--;
+    path[end > 1 ? end - 1 : end] = '\0';
+    /* Two threads write the same bytes. */
+    memcpy(folder, path, strlen(path) + 1);
+    __atomic_store_n(&known, true, __ATOMIC_RELEASE);
+    return folder;
 }
 
 /* Loads the file <folder>/<before><name><after>, else adds it to those tried. */
@@ -4555,8 +4615,11 @@ static void *fletllvm_try_library(FletLlvmText *tried, const char *folder, const
     }
     fletllvm_say(&file, "%s%s%s", before, name, after);
     void *handle = file.text != NULL ? fletllvm_open_library(file.text) : NULL;
-    if (handle == NULL && file.text != NULL)
-        fletllvm_say(tried, "%s'%s'", tried->length > 0 ? ", " : "", file.text);
+    if (handle == NULL && file.text != NULL) {
+        const char *why = fletllvm_refused(file.text);
+        fletllvm_say(tried, "%s'%s'%s%s%s", tried->length > 0 ? ", " : "", file.text, why != NULL ? " (which is there: " : "", why != NULL ? why : "",
+            why != NULL ? ")" : "");
+    }
     free(file.text);
     return handle;
 }
@@ -4634,7 +4697,8 @@ static void *fletllvm_try_windows_names(FletLlvmText *tried, const char *folder,
 #endif
 
 /* The library of an extern (FletNativeLibraries.GetCandidates): the file it names; the C library, the program's own when
- * it has not its usual name; else the names of the system's convention beside the source, then where the system looks. */
+ * it has not its usual name; else the names of the system's convention beside the source, beside the program, then where the
+ * system looks. */
 static void *fletllvm_find_library(const FletLlvmExtern *function, FletLlvmText *tried) {
     if (function->file != NULL)
         return fletllvm_try_library(tried, NULL, "", function->file, "");
@@ -4652,8 +4716,19 @@ static void *fletllvm_find_library(const FletLlvmExtern *function, FletLlvmText 
     void *handle = NULL;
     for (size_t k = 0; function->folder != NULL && handle == NULL && k < names; k++)
         handle = fletllvm_try_library(tried, function->folder, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+    /* A program and its library that moved together. */
+    const char *own = fletllvm_own_folder();
+    for (size_t k = 0; own[0] != '\0' && (function->folder == NULL || strcmp(own, function->folder) != 0) && handle == NULL && k < names; k++)
+        handle = fletllvm_try_library(tried, own, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+#ifdef __APPLE__
+    /* Not by its name alone: dlopen would look in the current folder too, where anybody may have put a file of that name. */
+    static const char *const places[] = { "/usr/lib", "/opt/homebrew/lib", "/usr/local/lib" };
+    for (size_t k = 0; handle == NULL && k < sizeof places / sizeof places[0]; k++)
+        handle = fletllvm_try_library(tried, places[k], "lib", function->library, ".dylib");
+#else
     for (size_t k = 0; handle == NULL && k < names; k++)
         handle = fletllvm_try_library(tried, NULL, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+#endif
 #ifdef _WIN32
     if (handle == NULL)
         handle = fletllvm_try_windows_names(tried, function->folder, function->library);
