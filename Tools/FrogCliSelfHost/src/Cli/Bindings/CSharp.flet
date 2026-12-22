@@ -384,12 +384,7 @@ class CSharpWriter {
         String read = if (value.cross == "text") "${result}.Take()" else if (value.cross == "bytes") this.readingOf(type, "new FletReader(${result}.TakeBytes())", 1) else
             if (value.cross == "struct") "${result}.Made()" else if (value.cross == "object") "FletValues.${if (type.isNullable) "Maybe" else "Make"}${pascalCase(type.name)}(${result})" else
             if (type.name == "Bool") "${result} != 0" else if (this.library.boundEnum(type.name) != null) "(${pascalCase(type.name)})${result}" else result;
-        this.out.add("${indent}${made} ${if (made.contains("Handle")) "new FletHandle(result, FletNative.${this.releaseOf(type.name)})" else read};");
-    }
-
-    fun releaseOf(className: String): String {
-        BoundClass? klass = this.library.boundClass(className);
-        return if (klass == null) "" else klass.release;
+        this.out.add("${indent}${made} ${read};");
     }
 
     fun returnsOf(function: BoundFunction): String {
