@@ -1594,7 +1594,7 @@ export class SourceModuleGraphBuilder {
         if (this.foreignFailed.contains(key)) {
             return null;
         }
-        if (this.isForWeb(language, "'${name}'", module, place)) {
+        if (this.isForWeb(language, "'${name}' is ${language.shown}", module, place)) {
             this.foreignFailed.add(key);
             return null;
         }
@@ -3886,7 +3886,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         ForeignLanguage language = foreignLanguageOf(modulePath) as ForeignLanguage;
-        if (this.isForWeb(language, "`${getFileName(modulePath)}`", importer, place)) {
+        if (this.isForWeb(language, "`${getFileName(modulePath)}` is a ${language.shown} file", importer, place)) {
             this.foreignFailed.add(key);
             return null;
         }
@@ -3894,7 +3894,8 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        String symbol = this.foreignSymbol(moduleName, language);
+        // Python's files name each other's types by their modules' names, and the names of their shims are of their own.
+        String symbol = if (language.name == foreignPython) moduleName else this.foreignSymbol(moduleName, language);
         ForeignUnitSource? kept = this.host.foreignUnits;
         List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
         ForeignUnit? loaded = if (language.name == foreignJava) loadJavaUnit(this.javaClasses(), modulePath, symbol, this.unitsOf(foreignJava))
@@ -3975,7 +3976,7 @@ export class SourceModuleGraphBuilder {
         if (!this.host.isForPage && this.host.buildTarget != FletBuildTarget.Web) {
             return false;
         }
-        this.report("FLET1395", "${shown} is ${language.shown}: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+        this.report("FLET1395", "${shown}: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
         return true;
     }
 
