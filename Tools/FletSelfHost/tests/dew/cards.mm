@@ -4,6 +4,9 @@
 //                                             Direct3D is written (nothing here can compile it)
 //   cards draw <metal|vulkan|opengl> <base> <out.rgba> <size> [name=n,n,...]...
 //                                             a ground of 200 x 200 squares, <base>.vert(.spv) and <base>.frag(.spv)
+//   cards draw <engine-metal|engine-vulkan|engine-opengl> ...
+//                                             the same, drawn by the engine whose library DEW_ENGINE names, in a hidden
+//                                             window: its own translation, layouts, pipelines and read back
 //   cards same <a.rgba> <b.rgba> <most>       the largest difference, and an error above <most>
 //
 // The rows of every picture start at the bottom, as OpenGL's do.
@@ -16,6 +19,7 @@
 #include <spirv_cross/spirv_hlsl.hpp>
 #include <spirv_cross/spirv_msl.hpp>
 #include <cmath>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -567,6 +571,91 @@ static void drawVulkan(const std::string& base, const std::string& out, uint32_t
     save(out, (const uint8_t*)at, size * size * 4);
 }
 
+// ==== the engine ====
+
+/// What engine.h declares, for the calls made here.
+struct EngineAttribute {
+    unsigned location, count;
+    int stride, offset;
+    unsigned divisor;
+};
+
+static void* engineLibrary;
+
+template <typename Function>
+static Function* engine(const char* name) {
+    void* found = dlsym(engineLibrary, name);
+    if (!found) fail(std::string("the engine has no ") + name);
+    return (Function*)found;
+}
+
+/// The rows of a 24-bit BMP, bottom first, as three numbers a pixel.
+static std::vector<uint8_t> rowsOf(const std::string& path, uint32_t size) {
+    std::string file = readText(path);
+    size_t row = (size * 3 + 3) / 4 * 4;
+    if (file.size() < 54 + row * size) fail(path + ": the engine wrote no picture");
+    std::vector<uint8_t> rows;
+    for (uint32_t y = 0; y < size; y++) rows.insert(rows.end(), file.begin() + 54 + y * row, file.begin() + 54 + y * row + size * 3);
+    return rows;
+}
+
+static void drawEngine(int kind, const std::string& base, const std::string& out, uint32_t size, const Values& values) {
+    const char* library = getenv("DEW_ENGINE");
+    if (!library) fail("DEW_ENGINE does not name the engine's library");
+    engineLibrary = dlopen(library, RTLD_NOW | RTLD_LOCAL);
+    if (!engineLibrary) fail(dlerror());
+    // No menu bar: the program stays out of the Dock and never comes to the front.
+    engine<void(int, int)>("glfwInitHint")(0x00051002, 0);
+    engine<void(int)>("engine_set_threading_mode")(1);
+    engine<void(int)>("engine_request_backend")(kind);
+    if (!engine<int()>("engine_init")()) fail("the engine does not start");
+    engine<void(int)>("window_set_hidden_hint")(1);
+    int window = engine<int(int, int, const char*, int)>("window_create")(64, 64, "cards", 0);
+    if (window < 0) fail("the engine opens no window");
+    if (engine<int()>("engine_backend_kind")() != kind) fail("the engine chose another backend");
+    engine<int(int)>("render_make_context_current")(window);
+    std::string vertex = readText(base + ".vert"), pixel = readText(base + ".frag");
+    Words vertexWords = readWords(base + ".vert.spv"), pixelWords = readWords(base + ".frag.spv");
+    int shader = engine<int(const char*, const char*, const unsigned*, int, const unsigned*, int, int)>("create_shader_spirv")(
+        vertex.c_str(), pixel.c_str(), vertexWords.data(), (int)vertexWords.size(), pixelWords.data(), (int)pixelWords.size(), window);
+    if (shader <= 0) fail(base + ": the engine refuses the shader");
+    spirv_cross::Compiler c(vertexWords);
+    std::string blockName = c.get_shader_resources().uniform_buffers[0].name;
+    engine<void(int, const char*, unsigned, int)>("shader_bind_uniform_block")(shader, blockName.c_str(), 0, window);
+    std::vector<uint8_t> block = blockOf(vertexWords, values), other = blockOf(pixelWords, values);
+    if (other.size() > block.size()) block = other;
+    unsigned buffer = engine<unsigned(unsigned, unsigned, int)>("create_uniform_buffer")((unsigned)block.size(), 0, window);
+    Ground ground;
+    std::vector<float> all;
+    for (size_t i = 0; i < ground.corners.size() / 2; i++) {
+        all.insert(all.end(), &ground.points[i * 3], &ground.points[i * 3] + 3);
+        all.insert(all.end(), &ground.normals[i * 3], &ground.normals[i * 3] + 3);
+        all.insert(all.end(), &ground.corners[i * 2], &ground.corners[i * 2] + 2);
+    }
+    unsigned points = engine<unsigned(float*, int, int)>("buffer_create")(all.data(), (int)all.size(), window);
+    unsigned indices = engine<unsigned(unsigned*, int, int)>("index_buffer_create")(ground.indices.data(), (int)ground.indices.size(), window);
+    const EngineAttribute attributes[] = {{0, 3, 8, 0, 0}, {1, 3, 8, 3, 0}, {2, 2, 8, 6, 0}};
+    unsigned layout = engine<unsigned(unsigned, const EngineAttribute*, int, int)>("vertex_layout_create")(points, attributes, 3, window);
+    engine<void(unsigned, unsigned, int)>("vertex_layout_set_index_buffer")(layout, indices, window);
+    unsigned pipeline = engine<unsigned(int, bool, bool, int, int, int, int)>("create_pipeline_ex")(0, true, true, 0, 0x1B02, 0, window);
+    unsigned target = 0, color = 0, depth = 0;
+    if (engine<int(int, int, int, int, int, unsigned*, unsigned*, unsigned*)>("engine_create_render_target_ex")(size, size, 1, 1, 1, &target, &color, &depth) != 0) fail("the engine makes no target");
+    engine<void(unsigned, int, int, unsigned, float, float, float, float, float)>("render_target_push_rt")(target, size, size, 3, 0.06f, 0.08f, 0.1f, 1, 1);
+    engine<void(unsigned)>("bind_pipeline_rt")(pipeline);
+    engine<void(int)>("use_shader_rt")(shader);
+    engine<void(unsigned, const void*, unsigned)>("update_uniform_buffer_rt")(buffer, block.data(), (unsigned)block.size());
+    engine<void(unsigned)>("vertex_layout_bind_rt")(layout);
+    engine<void(int, int, unsigned, size_t)>("draw_elements_rt")(4, (int)ground.indices.size(), 0x1405, 0);
+    using Capture = int(const char*, int, int);
+    if (engine<Capture>("engine_debug_capture_framebuffer")((out + ".bmp").c_str(), size, size) != 0) fail("the engine reads nothing back");
+    if (engine<Capture>("engine_debug_capture_alpha")((out + ".alpha.bmp").c_str(), size, size) != 0) fail("the engine reads no alpha back");
+    engine<void()>("render_target_pop_rt")();
+    std::vector<uint8_t> rgb = rowsOf(out + ".bmp", size), alpha = rowsOf(out + ".alpha.bmp", size), picture;
+    for (size_t i = 0; i < rgb.size(); i += 3) picture.insert(picture.end(), {rgb[i + 2], rgb[i + 1], rgb[i], alpha[i]});
+    save(out, picture.data(), picture.size());
+    engine<void(int)>("window_destroy")(window);
+}
+
 int main(int argc, char** argv) {
     @autoreleasepool {
         std::string what = argc > 1 ? argv[1] : "";
@@ -596,6 +685,10 @@ int main(int argc, char** argv) {
                     std::stringstream numbers(pair.substr(equal + 1));
                     std::string number;
                     while (std::getline(numbers, number, ',')) values[pair.substr(0, equal)].push_back(strtof(number.c_str(), nullptr));
+                }
+                if (card.rfind("engine-", 0) == 0) {
+                    drawEngine(card == "engine-metal" ? 2 : card == "engine-vulkan" ? 1 : 0, argv[3], argv[4], atoi(argv[5]), values);
+                    return 0;
                 }
                 (card == "metal" ? drawMetal : card == "vulkan" ? drawVulkan : drawOpenGl)(argv[3], argv[4], atoi(argv[5]), values);
                 return 0;
