@@ -43,7 +43,7 @@ fun isValueOption(name: String): Bool {
            name == "port" || name == "max-instructions" || name == "surface" ||
            name == "runtime" || name == "chunks" || name == "template" ||
            name == "skip" || name == "only" || name == "report" ||
-           name == "runs" || name == "seed" || name == "fletvm" || name == "to";
+           name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine";
 }
 
 fun isKnownFlag(name: String): Bool {
@@ -56,7 +56,8 @@ fun isKnownFlag(name: String): Bool {
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
-           name == "watch" || name == "replay-check" || name == "no-cache" || name == "clang";
+            name == "watch" || name == "replay-check" || name == "no-cache" || name == "clang" ||
+            name == "targets" || name == "slang";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

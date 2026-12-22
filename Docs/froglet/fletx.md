@@ -103,7 +103,8 @@ in Froglet over `std.dom` that the compiler carries (`Froglet/StandardLibrary/Ui
 
 **The page.** A page that names a `.fletx` script holds its templates: `frog build --target web <site>` puts them
 in each page, and `frog build --lib logic.fletx --page page.html` puts them in a page for the native host, between
-`<!--fletx-templates-->` marks the next build finds. A template missing at run time fails with FLET3307.
+`<!--fletx-templates-->` marks the next build finds. `frog build --bytecode` writes them beside the program
+(`<name>.templates.html`), for whoever puts it in a page. A template missing at run time fails with FLET3307.
 
 **An application without a page.** A `.fletx` file that exports `fun App(): Node` is an application: unless it
 declares `start` itself, it gets `export fun start() { document.body.append(App()); }`, and the build writes its

@@ -1,0 +1,6 @@
+include std.dom;
+import room.{Room};
+
+export fun start() {
+    document.body.append(Room("The first room"));
+}

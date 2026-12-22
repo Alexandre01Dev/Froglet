@@ -1,0 +1,22 @@
+/// A lamp somewhere in the world. Its light fades to nothing at `reach`.
+export struct Lamp {
+    from: Vec3
+    tint: Vec3
+    reach: Float
+}
+
+const MOST = 4
+
+/// Up to four lamps on what is already drawn.
+export shader Lamps(lamps: Lamp[4], count: Int = 0, ambient: Vec3 = vec3(0.2)) {
+    pixel {
+        var light = ambient
+        for i in 0..MOST {
+            if i >= count { break }
+            const way = lamps[i].from - world
+            const near = clamp(1.0 - length(way) / max(lamps[i].reach, 0.001), 0.0, 1.0)
+            light += lamps[i].tint * max(dot(normal, normalize(way)), 0.0) * near * near
+        }
+        color.rgb *= light
+    }
+}

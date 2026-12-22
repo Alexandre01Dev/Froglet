@@ -1,0 +1,112 @@
+// A .dew file as the Froglet module `import world.{World}` binds, and the programs of each of its shaders.
+import Text.SourceText.{SourceText};
+import Dew.DewLanguage.{DewEngine, DewProblems, DewProblem, DewTarget, DewLimits, dewTargets, dewTargetName, dewLimitsOf, dewExtension};
+import Dew.DewSyntax.{DewFile, DewDef};
+import Dew.DewChecker.{DewCompilation, DewLoader};
+import Dew.DewProgram.{IrProgram};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewParser.{dewParse};
+import Text.TextSpan.{TextSpan};
+import Dew.DewMerge.{dewMerge};
+import Dew.DewFlow.{dewFlow};
+import Dew.DewLayout.{DewLayout};
+import Dew.DewFroglet.{dewFroglet};
+
+/// One program of a shader: its only one, or a pass of an effect.
+export class DewPass {
+    var program: IrProgram;
+    var layout: DewLayout;
+
+    init(program: IrProgram, layout: DewLayout) {
+        this.program = program;
+        this.layout = layout;
+    }
+}
+
+export class DewModuleResult {
+    var problems: List<DewProblem> = [];
+    /// The Froglet text, or null when there is an error.
+    var source: String? = null;
+    /// The .dew files read.
+    var files: List<String> = [];
+
+    init() {
+    }
+}
+
+/// The least of what `targets` give; every target's when the list is empty.
+export fun dewLeast(targets: List<DewTarget>): DewLimits {
+    DewLimits least = DewLimits(1000, 1000, 100000);
+    for (target in if (targets.length == 0) dewTargets() else targets) {
+        DewLimits limits = dewLimitsOf(target);
+        least.textures = min(least.textures, limits.textures);
+        least.varyings = min(least.varyings, limits.varyings);
+        least.uniformRows = min(least.uniformRows, limits.uniformRows);
+    }
+    return least;
+}
+
+/// The programs of `def`, a shader without a slot or an effect. Problems go to the compilation's.
+export fun dewBuild(all: DewCompilation, def: DewDef, limits: DewLimits): List<DewPass> {
+    List<DewPass> passes = [];
+    for (program in dewMerge(all, def, limits)) {
+        if (all.problems.hasErrors()) {
+            List<DewPass> none = [];
+            return none;
+        }
+        dewFlow(program, all.problems);
+        passes.add(DewPass(program, DewLayout(program)));
+    }
+    return passes;
+}
+
+/// Whether Froglet sees `def` as a class.
+export fun dewIsClass(def: DewDef): Bool {
+    return !def.givesValue() && !def.hasSlots();
+}
+
+/// The rules `name` gives, `rules.frog` being the engine `frog` of the file rules.dew: found as an import of the file at
+/// `from` is. An error when there are none.
+export fun dewEngineNamed(all: DewCompilation, name: String, from: SourceText): DewEngine? {
+    List<String> segments = splitOn(name, ".");
+    String last = segments[segments.length - 1];
+    segments.removeAt(segments.length - 1);
+    TextSpan start = TextSpan.fromBounds(0, 0);
+    String? path = if (segments.length == 0) null else all.loader.locate(segments, from.filePath);
+    SourceText? text = if (path == null) null else all.loader.read(path);
+    if (path == null || text == null) {
+        all.problems.error("FLET1381", "The project's shaders are for the engine '${name}', and there is no file ${segments.join("/")}${dewExtension} for it.", from, start);
+        return null;
+    }
+    DewFile file = dewParse(path, text, all.problems);
+    for (engine in file.engines) {
+        if (engine.name == last) {
+            return engine;
+        }
+    }
+    all.problems.error("FLET1381", "The project's shaders are for the engine '${name}', and ${segments.join("/")}${dewExtension} has no 'engine ${last} { }'.", from, start);
+    return null;
+}
+
+/// `targets` are the project's, every one when empty; `forPage` when the program is a web page. `engine` names the
+/// rules of the project's engine, and is empty when it has none: a page never has.
+export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>, forPage: Bool, engine: String = ""): DewModuleResult {
+    DewModuleResult result = DewModuleResult();
+    DewCompilation all = DewCompilation(loader);
+    DewFile file = all.check(source.filePath, source);
+    if (!all.problems.hasErrors()) {
+        DewLimits limits = dewLeast(targets);
+        if (engine != "" && !forPage) {
+            limits.engine = dewEngineNamed(all, engine, source);
+        }
+        String text = dewFroglet(all, file, limits, forPage);
+        if (!all.problems.hasErrors()) {
+            result.source = text;
+        }
+    }
+    result.problems = all.problems.items;
+    for (each in all.files) {
+        result.files.add(each.path);
+    }
+    return result;
+}

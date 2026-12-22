@@ -31,3 +31,578 @@ memberName	padEnd	1	%2
 generatedModule	std.contracts
 generatedSource	std.contracts	// std.contracts: contracts for Froglet functions and classes (DESIGN-CONTRACTS-LIB.md, Docs/froglet/contracts.md).	//	// Contracts are an optional library syntax. A project turns them on in its project.pad:	//	//     syntax = [contracts]	//	// and one file can turn them on for itself alone:	//	//     import std.contracts.* with syntax;	//	// With the syntax on, a function may say what it needs and what it gives back, between its signature and its body:	//	//     fun average(xs: List<Int>): Int	//         requires NonEmpty(xs)	//         ensures result >= xs.min() && result <= xs.max()	//     {	//         return xs.sum() / xs.length;	//     }	//	// The functions below are the standard set: small conditions that come back in many contracts. Each one reads its	// arguments and changes nothing, so it can be called in any clause, and in ordinary code as well (they are plain	// functions: importing this module without its syntax still gives them).		/// At least one element: `requires NonEmpty(scores)`.	export fun NonEmpty<T>(xs: List<T>): Bool {	    return xs.length > 0;	}		/// Some character other than spaces, tabs and line breaks: `requires NotBlank(name)`.	export fun NotBlank(text: String): Bool {	    return text.trim().length > 0;	}		/// `low <= x <= high`, both bounds included: `requires InRange(percent, 0, 100)`.	export fun InRange(x: Int, low: Int, high: Int): Bool {	    return low <= x && x <= high;	}		/// Above zero: `requires Positive(count)`.	export fun Positive(x: Int): Bool {	    return x > 0;	}		/// Zero or above: `ensures NonNegative(result)`.	export fun NonNegative(x: Int): Bool {	    return x >= 0;	}		/// Each element no greater than the next: `ensures Sorted(result)`.	export fun Sorted(xs: List<Int>): Bool {	    for (i in 1..xs.length) {	        if (xs[i - 1] > xs[i]) {	            return false;	        }	    }	    return true;	}		/// No element twice: `ensures Distinct(result)`.	export fun Distinct(xs: List<Int>): Bool {	    for (i in 0..xs.length) {	        if (xs.indexOf(xs[i]) != i) {	            return false;	        }	    }	    return true;	}		/// As many elements in both: `ensures SameLength(result, xs)`.	export fun SameLength(a: List<Int>, b: List<Int>): Bool {	    return a.length == b.length;	}		/// The same elements, each as many times, in any order: `ensures SameElements(result, xs)` says a sort lost and added	/// nothing.	export fun SameElements(a: List<Int>, b: List<Int>): Bool {	    if (a.length != b.length) {	        return false;	    }	    for (x in a) {	        if (CountOf(x, a) != CountOf(x, b)) {	            return false;	        }	    }	    return true;	}		/// One of the given values: `requires OneOf(level, [1, 2, 3])`.	export fun OneOf(x: Int, xs: List<Int>): Bool {	    return xs.contains(x);	}		/// How many times `x` is in `xs` (used by SameElements).	fun CountOf(x: Int, xs: List<Int>): Int {	    var n = 0;	    for (y in xs) {	        if (y == x) {	            n += 1;	        }	    }	    return n;	}
 bundledModule	std.contracts	std.contracts	0
+# std.webgl: the WebGL2 of the browser, as it is. A member has no function of its own: the page calls
+# the browser's object (froglet-vm.js, $mem). std.webgl.names is Tools/FletSelfHost/Bundled/std.webgl.names/names.flet, one
+# line per field.
+function	@8	std.webgl	webgl2	std.webgl.webgl2	1	2	0	1	\N	0	None	1	WebGL2RenderingContext?	0	0	2	canvas	Element	0	0	options	Any?	1	0
+function	@9	std.webgl	Float32Array	std.webgl.Float32Array	1	1	0	1	\N	0	None	1	Float32Array	0	0	1	source	Any	0	0
+function	@10	std.webgl	Int32Array	std.webgl.Int32Array	1	1	0	1	\N	0	None	1	Int32Array	0	0	1	source	Any	0	0
+function	@11	std.webgl	Uint32Array	std.webgl.Uint32Array	1	1	0	1	\N	0	None	1	Uint32Array	0	0	1	source	Any	0	0
+function	@12	std.webgl	Uint16Array	std.webgl.Uint16Array	1	1	0	1	\N	0	None	1	Uint16Array	0	0	1	source	Any	0	0
+function	@13	std.webgl	Uint8Array	std.webgl.Uint8Array	1	1	0	1	\N	0	None	1	Uint8Array	0	0	1	source	Any	0	0
+function	@14	std.webgl	requestAnimationFrame	std.webgl.requestAnimationFrame	1	1	0	1	\N	0	None	1	Int	0	0	1	callback	Any	0	0
+function	@15	std.webgl	cancelAnimationFrame	std.webgl.cancelAnimationFrame	1	1	0	1	\N	0	None	1	Void	0	0	1	id	Int	0	0
+function	@16	std.webgl	onScreen	std.webgl.onScreen	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	changed	Any	0	0
+function	@17	std.webgl	onPixels	std.webgl.onPixels	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	changed	Any	0	0
+function	@18	std.webgl	lessMotion	std.webgl.lessMotion	0	0	0	1	\N	0	None	1	Bool	0	0	0
+function	@19	std.webgl	copyPicture	std.webgl.copyPicture	4	4	0	1	\N	0	None	1	Void	0	0	4	from	Element	0	0	to	Element	0	0	width	Int	0	0	height	Int	0	0
+function	@20	std.webgl	matrixProduct	std.webgl.matrixProduct	3	3	0	1	\N	0	None	1	Void	0	0	3	into	Float32Array	0	0	left	Float32Array	0	0	right	Float32Array	0	0
+function	@21	std.webgl	matrixInverse	std.webgl.matrixInverse	2	2	0	1	\N	0	None	1	Bool	0	0	2	into	Float32Array	0	0	from	Float32Array	0	0
+function	@22	std.webgl	matrixPlace	std.webgl.matrixPlace	10	10	0	1	\N	0	None	1	Void	0	0	10	into	Float32Array	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0	turnX	Float	0	0	turnY	Float	0	0	turnZ	Float	0	0	sizeX	Float	0	0	sizeY	Float	0	0	sizeZ	Float	0	0
+function	@23	std.webgl	onContent	std.webgl.onContent	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	changed	Any	0	0
+function	@24	std.webgl	loadBytes	std.webgl.loadBytes	3	3	0	1	\N	0	None	1	Void	0	0	3	address	String	0	0	most	Int	0	0	done	Any	0	0
+function	@25	std.webgl	imageOf	std.webgl.imageOf	3	3	0	1	\N	0	None	1	Void	0	0	3	bytes	Uint8Array	0	0	type	String	0	0	done	Any	0	0
+function	@26	std.webgl	matrixReach	std.webgl.matrixReach	6	6	0	1	\N	0	None	1	Float	0	0	6	matrix	Float32Array	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0	radius	Float	0	0	sight	Float32Array	0	0
+functionName	std.webgl.webgl2	@8
+functionName	std.webgl.Float32Array	@9
+functionName	std.webgl.Int32Array	@10
+functionName	std.webgl.Uint32Array	@11
+functionName	std.webgl.Uint16Array	@12
+functionName	std.webgl.Uint8Array	@13
+functionName	std.webgl.requestAnimationFrame	@14
+functionName	std.webgl.cancelAnimationFrame	@15
+functionName	std.webgl.onScreen	@16
+functionName	std.webgl.onPixels	@17
+functionName	std.webgl.lessMotion	@18
+functionName	std.webgl.copyPicture	@19
+functionName	std.webgl.matrixProduct	@20
+functionName	std.webgl.matrixInverse	@21
+functionName	std.webgl.matrixPlace	@22
+functionName	std.webgl.onContent	@23
+functionName	std.webgl.loadBytes	@24
+functionName	std.webgl.imageOf	@25
+functionName	std.webgl.matrixReach	@26
+member	%3	WebGL2RenderingContext	canvas	std.webgl	WebGL2RenderingContext	canvas	Property	0	0	0	1	0	1	Element	0	0
+member	%4	WebGL2RenderingContext	drawingBufferWidth	std.webgl	WebGL2RenderingContext	drawingBufferWidth	Property	0	0	0	1	0	1	Int	0	0
+member	%5	WebGL2RenderingContext	drawingBufferHeight	std.webgl	WebGL2RenderingContext	drawingBufferHeight	Property	0	0	0	1	0	1	Int	0	0
+member	%6	WebGL2RenderingContext	beginQuery	std.webgl	WebGL2RenderingContext	beginQuery	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	query	WebGLQuery	0	0
+member	%7	WebGL2RenderingContext	beginTransformFeedback	std.webgl	WebGL2RenderingContext	beginTransformFeedback	Method	1	1	0	1	0	1	Void	0	1	primitiveMode	Int	0	0
+member	%8	WebGL2RenderingContext	bindBufferBase	std.webgl	WebGL2RenderingContext	bindBufferBase	Method	3	3	0	1	0	1	Void	0	3	target	Int	0	0	index	Int	0	0	buffer	WebGLBuffer?	0	0
+member	%9	WebGL2RenderingContext	bindBufferRange	std.webgl	WebGL2RenderingContext	bindBufferRange	Method	5	5	0	1	0	1	Void	0	5	target	Int	0	0	index	Int	0	0	buffer	WebGLBuffer?	0	0	offset	Int	0	0	size	Int	0	0
+member	%10	WebGL2RenderingContext	bindSampler	std.webgl	WebGL2RenderingContext	bindSampler	Method	2	2	0	1	0	1	Void	0	2	unit	Int	0	0	sampler	WebGLSampler?	0	0
+member	%11	WebGL2RenderingContext	bindTransformFeedback	std.webgl	WebGL2RenderingContext	bindTransformFeedback	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	tf	WebGLTransformFeedback?	0	0
+member	%12	WebGL2RenderingContext	bindVertexArray	std.webgl	WebGL2RenderingContext	bindVertexArray	Method	1	1	0	1	0	1	Void	0	1	array	WebGLVertexArrayObject?	0	0
+member	%13	WebGL2RenderingContext	blitFramebuffer	std.webgl	WebGL2RenderingContext	blitFramebuffer	Method	10	10	0	1	0	1	Void	0	10	srcX0	Int	0	0	srcY0	Int	0	0	srcX1	Int	0	0	srcY1	Int	0	0	dstX0	Int	0	0	dstY0	Int	0	0	dstX1	Int	0	0	dstY1	Int	0	0	mask	Int	0	0	filter	Int	0	0
+member	%14	WebGL2RenderingContext	clearBufferfi	std.webgl	WebGL2RenderingContext	clearBufferfi	Method	4	4	0	1	0	1	Void	0	4	buffer	Int	0	0	drawbuffer	Int	0	0	depth	Float	0	0	stencil	Int	0	0
+member	%15	WebGL2RenderingContext	clearBufferfv	std.webgl	WebGL2RenderingContext	clearBufferfv	Method	3	4	0	1	0	1	Void	0	4	buffer	Int	0	0	drawbuffer	Int	0	0	values	Any	0	0	srcOffset	Int	1	0
+member	%16	WebGL2RenderingContext	clearBufferiv	std.webgl	WebGL2RenderingContext	clearBufferiv	Method	3	4	0	1	0	1	Void	0	4	buffer	Int	0	0	drawbuffer	Int	0	0	values	Any	0	0	srcOffset	Int	1	0
+member	%17	WebGL2RenderingContext	clearBufferuiv	std.webgl	WebGL2RenderingContext	clearBufferuiv	Method	3	4	0	1	0	1	Void	0	4	buffer	Int	0	0	drawbuffer	Int	0	0	values	Any	0	0	srcOffset	Int	1	0
+member	%18	WebGL2RenderingContext	clientWaitSync	std.webgl	WebGL2RenderingContext	clientWaitSync	Method	3	3	0	1	0	1	Int	0	3	sync	WebGLSync	0	0	flags	Int	0	0	timeout	Int	0	0
+member	%19	WebGL2RenderingContext	compressedTexImage3D	std.webgl	WebGL2RenderingContext	compressedTexImage3D	Method	8	10	0	1	0	1	Void	0	10	target	Int	0	0	level	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0	depth	Int	0	0	border	Int	0	0	srcData	Any	0	0	srcOffset	Int	1	0	srcLengthOverride	Int	1	0
+member	%20	WebGL2RenderingContext	compressedTexSubImage3D	std.webgl	WebGL2RenderingContext	compressedTexSubImage3D	Method	10	12	0	1	0	1	Void	0	12	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	zoffset	Int	0	0	width	Int	0	0	height	Int	0	0	depth	Int	0	0	format	Int	0	0	srcData	Any	0	0	srcOffset	Int	1	0	srcLengthOverride	Int	1	0
+member	%21	WebGL2RenderingContext	copyBufferSubData	std.webgl	WebGL2RenderingContext	copyBufferSubData	Method	5	5	0	1	0	1	Void	0	5	readTarget	Int	0	0	writeTarget	Int	0	0	readOffset	Int	0	0	writeOffset	Int	0	0	size	Int	0	0
+member	%22	WebGL2RenderingContext	copyTexSubImage3D	std.webgl	WebGL2RenderingContext	copyTexSubImage3D	Method	9	9	0	1	0	1	Void	0	9	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	zoffset	Int	0	0	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%23	WebGL2RenderingContext	createQuery	std.webgl	WebGL2RenderingContext	createQuery	Method	0	0	0	1	0	1	WebGLQuery	0	0
+member	%24	WebGL2RenderingContext	createSampler	std.webgl	WebGL2RenderingContext	createSampler	Method	0	0	0	1	0	1	WebGLSampler	0	0
+member	%25	WebGL2RenderingContext	createTransformFeedback	std.webgl	WebGL2RenderingContext	createTransformFeedback	Method	0	0	0	1	0	1	WebGLTransformFeedback	0	0
+member	%26	WebGL2RenderingContext	createVertexArray	std.webgl	WebGL2RenderingContext	createVertexArray	Method	0	0	0	1	0	1	WebGLVertexArrayObject	0	0
+member	%27	WebGL2RenderingContext	deleteQuery	std.webgl	WebGL2RenderingContext	deleteQuery	Method	1	1	0	1	0	1	Void	0	1	query	WebGLQuery?	0	0
+member	%28	WebGL2RenderingContext	deleteSampler	std.webgl	WebGL2RenderingContext	deleteSampler	Method	1	1	0	1	0	1	Void	0	1	sampler	WebGLSampler?	0	0
+member	%29	WebGL2RenderingContext	deleteSync	std.webgl	WebGL2RenderingContext	deleteSync	Method	1	1	0	1	0	1	Void	0	1	sync	WebGLSync?	0	0
+member	%30	WebGL2RenderingContext	deleteTransformFeedback	std.webgl	WebGL2RenderingContext	deleteTransformFeedback	Method	1	1	0	1	0	1	Void	0	1	tf	WebGLTransformFeedback?	0	0
+member	%31	WebGL2RenderingContext	deleteVertexArray	std.webgl	WebGL2RenderingContext	deleteVertexArray	Method	1	1	0	1	0	1	Void	0	1	vertexArray	WebGLVertexArrayObject?	0	0
+member	%32	WebGL2RenderingContext	drawArraysInstanced	std.webgl	WebGL2RenderingContext	drawArraysInstanced	Method	4	4	0	1	0	1	Void	0	4	mode	Int	0	0	first	Int	0	0	count	Int	0	0	instanceCount	Int	0	0
+member	%33	WebGL2RenderingContext	drawBuffers	std.webgl	WebGL2RenderingContext	drawBuffers	Method	1	1	0	1	0	1	Void	0	1	buffers	Any	0	0
+member	%34	WebGL2RenderingContext	drawElementsInstanced	std.webgl	WebGL2RenderingContext	drawElementsInstanced	Method	5	5	0	1	0	1	Void	0	5	mode	Int	0	0	count	Int	0	0	type	Int	0	0	offset	Int	0	0	instanceCount	Int	0	0
+member	%35	WebGL2RenderingContext	drawRangeElements	std.webgl	WebGL2RenderingContext	drawRangeElements	Method	6	6	0	1	0	1	Void	0	6	mode	Int	0	0	start	Int	0	0	end	Int	0	0	count	Int	0	0	type	Int	0	0	offset	Int	0	0
+member	%36	WebGL2RenderingContext	endQuery	std.webgl	WebGL2RenderingContext	endQuery	Method	1	1	0	1	0	1	Void	0	1	target	Int	0	0
+member	%37	WebGL2RenderingContext	endTransformFeedback	std.webgl	WebGL2RenderingContext	endTransformFeedback	Method	0	0	0	1	0	1	Void	0	0
+member	%38	WebGL2RenderingContext	fenceSync	std.webgl	WebGL2RenderingContext	fenceSync	Method	2	2	0	1	0	1	WebGLSync?	0	2	condition	Int	0	0	flags	Int	0	0
+member	%39	WebGL2RenderingContext	framebufferTextureLayer	std.webgl	WebGL2RenderingContext	framebufferTextureLayer	Method	5	5	0	1	0	1	Void	0	5	target	Int	0	0	attachment	Int	0	0	texture	WebGLTexture?	0	0	level	Int	0	0	layer	Int	0	0
+member	%40	WebGL2RenderingContext	getActiveUniformBlockName	std.webgl	WebGL2RenderingContext	getActiveUniformBlockName	Method	2	2	0	1	0	1	String?	0	2	program	WebGLProgram	0	0	uniformBlockIndex	Int	0	0
+member	%41	WebGL2RenderingContext	getActiveUniformBlockParameter	std.webgl	WebGL2RenderingContext	getActiveUniformBlockParameter	Method	3	3	0	1	0	1	Any?	0	3	program	WebGLProgram	0	0	uniformBlockIndex	Int	0	0	pname	Int	0	0
+member	%42	WebGL2RenderingContext	getActiveUniforms	std.webgl	WebGL2RenderingContext	getActiveUniforms	Method	3	3	0	1	0	1	Any?	0	3	program	WebGLProgram	0	0	uniformIndices	Any	0	0	pname	Int	0	0
+member	%43	WebGL2RenderingContext	getBufferSubData	std.webgl	WebGL2RenderingContext	getBufferSubData	Method	3	5	0	1	0	1	Void	0	5	target	Int	0	0	srcByteOffset	Int	0	0	dstBuffer	Any	0	0	dstOffset	Int	1	0	length	Int	1	0
+member	%44	WebGL2RenderingContext	getFragDataLocation	std.webgl	WebGL2RenderingContext	getFragDataLocation	Method	2	2	0	1	0	1	Int	0	2	program	WebGLProgram	0	0	name	String	0	0
+member	%45	WebGL2RenderingContext	getIndexedParameter	std.webgl	WebGL2RenderingContext	getIndexedParameter	Method	2	2	0	1	0	1	Any?	0	2	target	Int	0	0	index	Int	0	0
+member	%46	WebGL2RenderingContext	getInternalformatParameter	std.webgl	WebGL2RenderingContext	getInternalformatParameter	Method	3	3	0	1	0	1	Any?	0	3	target	Int	0	0	internalformat	Int	0	0	pname	Int	0	0
+member	%47	WebGL2RenderingContext	getQuery	std.webgl	WebGL2RenderingContext	getQuery	Method	2	2	0	1	0	1	WebGLQuery?	0	2	target	Int	0	0	pname	Int	0	0
+member	%48	WebGL2RenderingContext	getQueryParameter	std.webgl	WebGL2RenderingContext	getQueryParameter	Method	2	2	0	1	0	1	Any?	0	2	query	WebGLQuery	0	0	pname	Int	0	0
+member	%49	WebGL2RenderingContext	getSamplerParameter	std.webgl	WebGL2RenderingContext	getSamplerParameter	Method	2	2	0	1	0	1	Any?	0	2	sampler	WebGLSampler	0	0	pname	Int	0	0
+member	%50	WebGL2RenderingContext	getSyncParameter	std.webgl	WebGL2RenderingContext	getSyncParameter	Method	2	2	0	1	0	1	Any?	0	2	sync	WebGLSync	0	0	pname	Int	0	0
+member	%51	WebGL2RenderingContext	getTransformFeedbackVarying	std.webgl	WebGL2RenderingContext	getTransformFeedbackVarying	Method	2	2	0	1	0	1	WebGLActiveInfo?	0	2	program	WebGLProgram	0	0	index	Int	0	0
+member	%52	WebGL2RenderingContext	getUniformBlockIndex	std.webgl	WebGL2RenderingContext	getUniformBlockIndex	Method	2	2	0	1	0	1	Int	0	2	program	WebGLProgram	0	0	uniformBlockName	String	0	0
+member	%53	WebGL2RenderingContext	getUniformIndices	std.webgl	WebGL2RenderingContext	getUniformIndices	Method	2	2	0	1	0	1	Any?	0	2	program	WebGLProgram	0	0	uniformNames	List<String>	0	0
+member	%54	WebGL2RenderingContext	invalidateFramebuffer	std.webgl	WebGL2RenderingContext	invalidateFramebuffer	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	attachments	Any	0	0
+member	%55	WebGL2RenderingContext	invalidateSubFramebuffer	std.webgl	WebGL2RenderingContext	invalidateSubFramebuffer	Method	6	6	0	1	0	1	Void	0	6	target	Int	0	0	attachments	Any	0	0	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%56	WebGL2RenderingContext	isQuery	std.webgl	WebGL2RenderingContext	isQuery	Method	1	1	0	1	0	1	Bool	0	1	query	WebGLQuery?	0	0
+member	%57	WebGL2RenderingContext	isSampler	std.webgl	WebGL2RenderingContext	isSampler	Method	1	1	0	1	0	1	Bool	0	1	sampler	WebGLSampler?	0	0
+member	%58	WebGL2RenderingContext	isSync	std.webgl	WebGL2RenderingContext	isSync	Method	1	1	0	1	0	1	Bool	0	1	sync	WebGLSync?	0	0
+member	%59	WebGL2RenderingContext	isTransformFeedback	std.webgl	WebGL2RenderingContext	isTransformFeedback	Method	1	1	0	1	0	1	Bool	0	1	tf	WebGLTransformFeedback?	0	0
+member	%60	WebGL2RenderingContext	isVertexArray	std.webgl	WebGL2RenderingContext	isVertexArray	Method	1	1	0	1	0	1	Bool	0	1	vertexArray	WebGLVertexArrayObject?	0	0
+member	%61	WebGL2RenderingContext	pauseTransformFeedback	std.webgl	WebGL2RenderingContext	pauseTransformFeedback	Method	0	0	0	1	0	1	Void	0	0
+member	%62	WebGL2RenderingContext	readBuffer	std.webgl	WebGL2RenderingContext	readBuffer	Method	1	1	0	1	0	1	Void	0	1	src	Int	0	0
+member	%63	WebGL2RenderingContext	renderbufferStorageMultisample	std.webgl	WebGL2RenderingContext	renderbufferStorageMultisample	Method	5	5	0	1	0	1	Void	0	5	target	Int	0	0	samples	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%64	WebGL2RenderingContext	resumeTransformFeedback	std.webgl	WebGL2RenderingContext	resumeTransformFeedback	Method	0	0	0	1	0	1	Void	0	0
+member	%65	WebGL2RenderingContext	samplerParameterf	std.webgl	WebGL2RenderingContext	samplerParameterf	Method	3	3	0	1	0	1	Void	0	3	sampler	WebGLSampler	0	0	pname	Int	0	0	param	Float	0	0
+member	%66	WebGL2RenderingContext	samplerParameteri	std.webgl	WebGL2RenderingContext	samplerParameteri	Method	3	3	0	1	0	1	Void	0	3	sampler	WebGLSampler	0	0	pname	Int	0	0	param	Int	0	0
+member	%67	WebGL2RenderingContext	texImage3D	std.webgl	WebGL2RenderingContext	texImage3D	Method	10	11	0	1	0	1	Void	0	11	target	Int	0	0	level	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0	depth	Int	0	0	border	Int	0	0	format	Int	0	0	type	Int	0	0	srcData	Any?	0	0	srcOffset	Int	1	0
+member	%68	WebGL2RenderingContext	texStorage2D	std.webgl	WebGL2RenderingContext	texStorage2D	Method	5	5	0	1	0	1	Void	0	5	target	Int	0	0	levels	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%69	WebGL2RenderingContext	texStorage3D	std.webgl	WebGL2RenderingContext	texStorage3D	Method	6	6	0	1	0	1	Void	0	6	target	Int	0	0	levels	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0	depth	Int	0	0
+member	%70	WebGL2RenderingContext	texSubImage3D	std.webgl	WebGL2RenderingContext	texSubImage3D	Method	11	12	0	1	0	1	Void	0	12	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	zoffset	Int	0	0	width	Int	0	0	height	Int	0	0	depth	Int	0	0	format	Int	0	0	type	Int	0	0	srcData	Any?	0	0	srcOffset	Int	1	0
+member	%71	WebGL2RenderingContext	transformFeedbackVaryings	std.webgl	WebGL2RenderingContext	transformFeedbackVaryings	Method	3	3	0	1	0	1	Void	0	3	program	WebGLProgram	0	0	varyings	List<String>	0	0	bufferMode	Int	0	0
+member	%72	WebGL2RenderingContext	uniform1ui	std.webgl	WebGL2RenderingContext	uniform1ui	Method	2	2	0	1	0	1	Void	0	2	location	WebGLUniformLocation?	0	0	v0	Int	0	0
+member	%73	WebGL2RenderingContext	uniform1uiv	std.webgl	WebGL2RenderingContext	uniform1uiv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%74	WebGL2RenderingContext	uniform2ui	std.webgl	WebGL2RenderingContext	uniform2ui	Method	3	3	0	1	0	1	Void	0	3	location	WebGLUniformLocation?	0	0	v0	Int	0	0	v1	Int	0	0
+member	%75	WebGL2RenderingContext	uniform2uiv	std.webgl	WebGL2RenderingContext	uniform2uiv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%76	WebGL2RenderingContext	uniform3ui	std.webgl	WebGL2RenderingContext	uniform3ui	Method	4	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	v0	Int	0	0	v1	Int	0	0	v2	Int	0	0
+member	%77	WebGL2RenderingContext	uniform3uiv	std.webgl	WebGL2RenderingContext	uniform3uiv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%78	WebGL2RenderingContext	uniform4ui	std.webgl	WebGL2RenderingContext	uniform4ui	Method	5	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	v0	Int	0	0	v1	Int	0	0	v2	Int	0	0	v3	Int	0	0
+member	%79	WebGL2RenderingContext	uniform4uiv	std.webgl	WebGL2RenderingContext	uniform4uiv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%80	WebGL2RenderingContext	uniformBlockBinding	std.webgl	WebGL2RenderingContext	uniformBlockBinding	Method	3	3	0	1	0	1	Void	0	3	program	WebGLProgram	0	0	uniformBlockIndex	Int	0	0	uniformBlockBinding	Int	0	0
+member	%81	WebGL2RenderingContext	uniformMatrix2x3fv	std.webgl	WebGL2RenderingContext	uniformMatrix2x3fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%82	WebGL2RenderingContext	uniformMatrix2x4fv	std.webgl	WebGL2RenderingContext	uniformMatrix2x4fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%83	WebGL2RenderingContext	uniformMatrix3x2fv	std.webgl	WebGL2RenderingContext	uniformMatrix3x2fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%84	WebGL2RenderingContext	uniformMatrix3x4fv	std.webgl	WebGL2RenderingContext	uniformMatrix3x4fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%85	WebGL2RenderingContext	uniformMatrix4x2fv	std.webgl	WebGL2RenderingContext	uniformMatrix4x2fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%86	WebGL2RenderingContext	uniformMatrix4x3fv	std.webgl	WebGL2RenderingContext	uniformMatrix4x3fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%87	WebGL2RenderingContext	vertexAttribDivisor	std.webgl	WebGL2RenderingContext	vertexAttribDivisor	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	divisor	Int	0	0
+member	%88	WebGL2RenderingContext	vertexAttribI4i	std.webgl	WebGL2RenderingContext	vertexAttribI4i	Method	5	5	0	1	0	1	Void	0	5	index	Int	0	0	x	Int	0	0	y	Int	0	0	z	Int	0	0	w	Int	0	0
+member	%89	WebGL2RenderingContext	vertexAttribI4iv	std.webgl	WebGL2RenderingContext	vertexAttribI4iv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%90	WebGL2RenderingContext	vertexAttribI4ui	std.webgl	WebGL2RenderingContext	vertexAttribI4ui	Method	5	5	0	1	0	1	Void	0	5	index	Int	0	0	x	Int	0	0	y	Int	0	0	z	Int	0	0	w	Int	0	0
+member	%91	WebGL2RenderingContext	vertexAttribI4uiv	std.webgl	WebGL2RenderingContext	vertexAttribI4uiv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%92	WebGL2RenderingContext	vertexAttribIPointer	std.webgl	WebGL2RenderingContext	vertexAttribIPointer	Method	5	5	0	1	0	1	Void	0	5	index	Int	0	0	size	Int	0	0	type	Int	0	0	stride	Int	0	0	offset	Int	0	0
+member	%93	WebGL2RenderingContext	waitSync	std.webgl	WebGL2RenderingContext	waitSync	Method	3	3	0	1	0	1	Void	0	3	sync	WebGLSync	0	0	flags	Int	0	0	timeout	Any	0	0
+member	%94	WebGL2RenderingContext	bufferData	std.webgl	WebGL2RenderingContext	bufferData	Method	3	5	0	1	0	1	Void	0	5	target	Int	0	0	srcData	Any?	0	0	usage	Int	0	0	srcOffset	Int	1	0	length	Int	1	0
+member	%95	WebGL2RenderingContext	bufferSubData	std.webgl	WebGL2RenderingContext	bufferSubData	Method	3	5	0	1	0	1	Void	0	5	target	Int	0	0	dstByteOffset	Int	0	0	srcData	Any	0	0	srcOffset	Int	1	0	length	Int	1	0
+member	%96	WebGL2RenderingContext	compressedTexImage2D	std.webgl	WebGL2RenderingContext	compressedTexImage2D	Method	7	9	0	1	0	1	Void	0	9	target	Int	0	0	level	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0	border	Int	0	0	srcData	Any	0	0	srcOffset	Int	1	0	srcLengthOverride	Int	1	0
+member	%97	WebGL2RenderingContext	compressedTexSubImage2D	std.webgl	WebGL2RenderingContext	compressedTexSubImage2D	Method	8	10	0	1	0	1	Void	0	10	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	width	Int	0	0	height	Int	0	0	format	Int	0	0	srcData	Any	0	0	srcOffset	Int	1	0	srcLengthOverride	Int	1	0
+member	%98	WebGL2RenderingContext	readPixels	std.webgl	WebGL2RenderingContext	readPixels	Method	7	8	0	1	0	1	Void	0	8	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0	format	Int	0	0	type	Int	0	0	dstData	Any?	0	0	dstOffset	Int	1	0
+member	%99	WebGL2RenderingContext	texImage2D	std.webgl	WebGL2RenderingContext	texImage2D	Method	6	10	0	1	0	1	Void	0	10	target	Int	0	0	level	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0	border	Any	0	0	format	Int	1	0	type	Int	1	0	srcData	Any?	1	0	srcOffset	Int	1	0
+member	%100	WebGL2RenderingContext	texSubImage2D	std.webgl	WebGL2RenderingContext	texSubImage2D	Method	7	10	0	1	0	1	Void	0	10	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	width	Int	0	0	height	Int	0	0	format	Any	0	0	type	Int	1	0	srcData	Any?	1	0	srcOffset	Int	1	0
+member	%101	WebGL2RenderingContext	uniform1fv	std.webgl	WebGL2RenderingContext	uniform1fv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%102	WebGL2RenderingContext	uniform1iv	std.webgl	WebGL2RenderingContext	uniform1iv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%103	WebGL2RenderingContext	uniform2fv	std.webgl	WebGL2RenderingContext	uniform2fv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%104	WebGL2RenderingContext	uniform2iv	std.webgl	WebGL2RenderingContext	uniform2iv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%105	WebGL2RenderingContext	uniform3fv	std.webgl	WebGL2RenderingContext	uniform3fv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%106	WebGL2RenderingContext	uniform3iv	std.webgl	WebGL2RenderingContext	uniform3iv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%107	WebGL2RenderingContext	uniform4fv	std.webgl	WebGL2RenderingContext	uniform4fv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%108	WebGL2RenderingContext	uniform4iv	std.webgl	WebGL2RenderingContext	uniform4iv	Method	2	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%109	WebGL2RenderingContext	uniformMatrix2fv	std.webgl	WebGL2RenderingContext	uniformMatrix2fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%110	WebGL2RenderingContext	uniformMatrix3fv	std.webgl	WebGL2RenderingContext	uniformMatrix3fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%111	WebGL2RenderingContext	uniformMatrix4fv	std.webgl	WebGL2RenderingContext	uniformMatrix4fv	Method	3	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	transpose	Bool	0	0	data	Any	0	0	srcOffset	Int	1	0	srcLength	Int	1	0
+member	%112	WebGL2RenderingContext	activeTexture	std.webgl	WebGL2RenderingContext	activeTexture	Method	1	1	0	1	0	1	Void	0	1	texture	Int	0	0
+member	%113	WebGL2RenderingContext	attachShader	std.webgl	WebGL2RenderingContext	attachShader	Method	2	2	0	1	0	1	Void	0	2	program	WebGLProgram	0	0	shader	WebGLShader	0	0
+member	%114	WebGL2RenderingContext	bindAttribLocation	std.webgl	WebGL2RenderingContext	bindAttribLocation	Method	3	3	0	1	0	1	Void	0	3	program	WebGLProgram	0	0	index	Int	0	0	name	String	0	0
+member	%115	WebGL2RenderingContext	bindBuffer	std.webgl	WebGL2RenderingContext	bindBuffer	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	buffer	WebGLBuffer?	0	0
+member	%116	WebGL2RenderingContext	bindFramebuffer	std.webgl	WebGL2RenderingContext	bindFramebuffer	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	framebuffer	WebGLFramebuffer?	0	0
+member	%117	WebGL2RenderingContext	bindRenderbuffer	std.webgl	WebGL2RenderingContext	bindRenderbuffer	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	renderbuffer	WebGLRenderbuffer?	0	0
+member	%118	WebGL2RenderingContext	bindTexture	std.webgl	WebGL2RenderingContext	bindTexture	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	texture	WebGLTexture?	0	0
+member	%119	WebGL2RenderingContext	blendColor	std.webgl	WebGL2RenderingContext	blendColor	Method	4	4	0	1	0	1	Void	0	4	red	Float	0	0	green	Float	0	0	blue	Float	0	0	alpha	Float	0	0
+member	%120	WebGL2RenderingContext	blendEquation	std.webgl	WebGL2RenderingContext	blendEquation	Method	1	1	0	1	0	1	Void	0	1	mode	Int	0	0
+member	%121	WebGL2RenderingContext	blendEquationSeparate	std.webgl	WebGL2RenderingContext	blendEquationSeparate	Method	2	2	0	1	0	1	Void	0	2	modeRGB	Int	0	0	modeAlpha	Int	0	0
+member	%122	WebGL2RenderingContext	blendFunc	std.webgl	WebGL2RenderingContext	blendFunc	Method	2	2	0	1	0	1	Void	0	2	sfactor	Int	0	0	dfactor	Int	0	0
+member	%123	WebGL2RenderingContext	blendFuncSeparate	std.webgl	WebGL2RenderingContext	blendFuncSeparate	Method	4	4	0	1	0	1	Void	0	4	srcRGB	Int	0	0	dstRGB	Int	0	0	srcAlpha	Int	0	0	dstAlpha	Int	0	0
+member	%124	WebGL2RenderingContext	checkFramebufferStatus	std.webgl	WebGL2RenderingContext	checkFramebufferStatus	Method	1	1	0	1	0	1	Int	0	1	target	Int	0	0
+member	%125	WebGL2RenderingContext	clear	std.webgl	WebGL2RenderingContext	clear	Method	1	1	0	1	0	1	Void	0	1	mask	Int	0	0
+member	%126	WebGL2RenderingContext	clearColor	std.webgl	WebGL2RenderingContext	clearColor	Method	4	4	0	1	0	1	Void	0	4	red	Float	0	0	green	Float	0	0	blue	Float	0	0	alpha	Float	0	0
+member	%127	WebGL2RenderingContext	clearDepth	std.webgl	WebGL2RenderingContext	clearDepth	Method	1	1	0	1	0	1	Void	0	1	depth	Float	0	0
+member	%128	WebGL2RenderingContext	clearStencil	std.webgl	WebGL2RenderingContext	clearStencil	Method	1	1	0	1	0	1	Void	0	1	s	Int	0	0
+member	%129	WebGL2RenderingContext	colorMask	std.webgl	WebGL2RenderingContext	colorMask	Method	4	4	0	1	0	1	Void	0	4	red	Bool	0	0	green	Bool	0	0	blue	Bool	0	0	alpha	Bool	0	0
+member	%130	WebGL2RenderingContext	compileShader	std.webgl	WebGL2RenderingContext	compileShader	Method	1	1	0	1	0	1	Void	0	1	shader	WebGLShader	0	0
+member	%131	WebGL2RenderingContext	copyTexImage2D	std.webgl	WebGL2RenderingContext	copyTexImage2D	Method	8	8	0	1	0	1	Void	0	8	target	Int	0	0	level	Int	0	0	internalformat	Int	0	0	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0	border	Int	0	0
+member	%132	WebGL2RenderingContext	copyTexSubImage2D	std.webgl	WebGL2RenderingContext	copyTexSubImage2D	Method	8	8	0	1	0	1	Void	0	8	target	Int	0	0	level	Int	0	0	xoffset	Int	0	0	yoffset	Int	0	0	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%133	WebGL2RenderingContext	createBuffer	std.webgl	WebGL2RenderingContext	createBuffer	Method	0	0	0	1	0	1	WebGLBuffer	0	0
+member	%134	WebGL2RenderingContext	createFramebuffer	std.webgl	WebGL2RenderingContext	createFramebuffer	Method	0	0	0	1	0	1	WebGLFramebuffer	0	0
+member	%135	WebGL2RenderingContext	createProgram	std.webgl	WebGL2RenderingContext	createProgram	Method	0	0	0	1	0	1	WebGLProgram	0	0
+member	%136	WebGL2RenderingContext	createRenderbuffer	std.webgl	WebGL2RenderingContext	createRenderbuffer	Method	0	0	0	1	0	1	WebGLRenderbuffer	0	0
+member	%137	WebGL2RenderingContext	createShader	std.webgl	WebGL2RenderingContext	createShader	Method	1	1	0	1	0	1	WebGLShader?	0	1	type	Int	0	0
+member	%138	WebGL2RenderingContext	createTexture	std.webgl	WebGL2RenderingContext	createTexture	Method	0	0	0	1	0	1	WebGLTexture	0	0
+member	%139	WebGL2RenderingContext	cullFace	std.webgl	WebGL2RenderingContext	cullFace	Method	1	1	0	1	0	1	Void	0	1	mode	Int	0	0
+member	%140	WebGL2RenderingContext	deleteBuffer	std.webgl	WebGL2RenderingContext	deleteBuffer	Method	1	1	0	1	0	1	Void	0	1	buffer	WebGLBuffer?	0	0
+member	%141	WebGL2RenderingContext	deleteFramebuffer	std.webgl	WebGL2RenderingContext	deleteFramebuffer	Method	1	1	0	1	0	1	Void	0	1	framebuffer	WebGLFramebuffer?	0	0
+member	%142	WebGL2RenderingContext	deleteProgram	std.webgl	WebGL2RenderingContext	deleteProgram	Method	1	1	0	1	0	1	Void	0	1	program	WebGLProgram?	0	0
+member	%143	WebGL2RenderingContext	deleteRenderbuffer	std.webgl	WebGL2RenderingContext	deleteRenderbuffer	Method	1	1	0	1	0	1	Void	0	1	renderbuffer	WebGLRenderbuffer?	0	0
+member	%144	WebGL2RenderingContext	deleteShader	std.webgl	WebGL2RenderingContext	deleteShader	Method	1	1	0	1	0	1	Void	0	1	shader	WebGLShader?	0	0
+member	%145	WebGL2RenderingContext	deleteTexture	std.webgl	WebGL2RenderingContext	deleteTexture	Method	1	1	0	1	0	1	Void	0	1	texture	WebGLTexture?	0	0
+member	%146	WebGL2RenderingContext	depthFunc	std.webgl	WebGL2RenderingContext	depthFunc	Method	1	1	0	1	0	1	Void	0	1	func	Int	0	0
+member	%147	WebGL2RenderingContext	depthMask	std.webgl	WebGL2RenderingContext	depthMask	Method	1	1	0	1	0	1	Void	0	1	flag	Bool	0	0
+member	%148	WebGL2RenderingContext	depthRange	std.webgl	WebGL2RenderingContext	depthRange	Method	2	2	0	1	0	1	Void	0	2	zNear	Float	0	0	zFar	Float	0	0
+member	%149	WebGL2RenderingContext	detachShader	std.webgl	WebGL2RenderingContext	detachShader	Method	2	2	0	1	0	1	Void	0	2	program	WebGLProgram	0	0	shader	WebGLShader	0	0
+member	%150	WebGL2RenderingContext	disable	std.webgl	WebGL2RenderingContext	disable	Method	1	1	0	1	0	1	Void	0	1	cap	Int	0	0
+member	%151	WebGL2RenderingContext	disableVertexAttribArray	std.webgl	WebGL2RenderingContext	disableVertexAttribArray	Method	1	1	0	1	0	1	Void	0	1	index	Int	0	0
+member	%152	WebGL2RenderingContext	drawArrays	std.webgl	WebGL2RenderingContext	drawArrays	Method	3	3	0	1	0	1	Void	0	3	mode	Int	0	0	first	Int	0	0	count	Int	0	0
+member	%153	WebGL2RenderingContext	drawElements	std.webgl	WebGL2RenderingContext	drawElements	Method	4	4	0	1	0	1	Void	0	4	mode	Int	0	0	count	Int	0	0	type	Int	0	0	offset	Int	0	0
+member	%154	WebGL2RenderingContext	enable	std.webgl	WebGL2RenderingContext	enable	Method	1	1	0	1	0	1	Void	0	1	cap	Int	0	0
+member	%155	WebGL2RenderingContext	enableVertexAttribArray	std.webgl	WebGL2RenderingContext	enableVertexAttribArray	Method	1	1	0	1	0	1	Void	0	1	index	Int	0	0
+member	%156	WebGL2RenderingContext	finish	std.webgl	WebGL2RenderingContext	finish	Method	0	0	0	1	0	1	Void	0	0
+member	%157	WebGL2RenderingContext	flush	std.webgl	WebGL2RenderingContext	flush	Method	0	0	0	1	0	1	Void	0	0
+member	%158	WebGL2RenderingContext	framebufferRenderbuffer	std.webgl	WebGL2RenderingContext	framebufferRenderbuffer	Method	4	4	0	1	0	1	Void	0	4	target	Int	0	0	attachment	Int	0	0	renderbuffertarget	Int	0	0	renderbuffer	WebGLRenderbuffer?	0	0
+member	%159	WebGL2RenderingContext	framebufferTexture2D	std.webgl	WebGL2RenderingContext	framebufferTexture2D	Method	5	5	0	1	0	1	Void	0	5	target	Int	0	0	attachment	Int	0	0	textarget	Int	0	0	texture	WebGLTexture?	0	0	level	Int	0	0
+member	%160	WebGL2RenderingContext	frontFace	std.webgl	WebGL2RenderingContext	frontFace	Method	1	1	0	1	0	1	Void	0	1	mode	Int	0	0
+member	%161	WebGL2RenderingContext	generateMipmap	std.webgl	WebGL2RenderingContext	generateMipmap	Method	1	1	0	1	0	1	Void	0	1	target	Int	0	0
+member	%162	WebGL2RenderingContext	getActiveAttrib	std.webgl	WebGL2RenderingContext	getActiveAttrib	Method	2	2	0	1	0	1	WebGLActiveInfo?	0	2	program	WebGLProgram	0	0	index	Int	0	0
+member	%163	WebGL2RenderingContext	getActiveUniform	std.webgl	WebGL2RenderingContext	getActiveUniform	Method	2	2	0	1	0	1	WebGLActiveInfo?	0	2	program	WebGLProgram	0	0	index	Int	0	0
+member	%164	WebGL2RenderingContext	getAttachedShaders	std.webgl	WebGL2RenderingContext	getAttachedShaders	Method	1	1	0	1	0	1	List<WebGLShader>?	0	1	program	WebGLProgram	0	0
+member	%165	WebGL2RenderingContext	getAttribLocation	std.webgl	WebGL2RenderingContext	getAttribLocation	Method	2	2	0	1	0	1	Int	0	2	program	WebGLProgram	0	0	name	String	0	0
+member	%166	WebGL2RenderingContext	getBufferParameter	std.webgl	WebGL2RenderingContext	getBufferParameter	Method	2	2	0	1	0	1	Any?	0	2	target	Int	0	0	pname	Int	0	0
+member	%167	WebGL2RenderingContext	getContextAttributes	std.webgl	WebGL2RenderingContext	getContextAttributes	Method	0	0	0	1	0	1	Any?	0	0
+member	%168	WebGL2RenderingContext	getError	std.webgl	WebGL2RenderingContext	getError	Method	0	0	0	1	0	1	Int	0	0
+member	%169	WebGL2RenderingContext	getExtension	std.webgl	WebGL2RenderingContext	getExtension	Method	1	1	0	1	0	1	Any?	0	1	name	String	0	0
+member	%170	WebGL2RenderingContext	getFramebufferAttachmentParameter	std.webgl	WebGL2RenderingContext	getFramebufferAttachmentParameter	Method	3	3	0	1	0	1	Any?	0	3	target	Int	0	0	attachment	Int	0	0	pname	Int	0	0
+member	%171	WebGL2RenderingContext	getParameter	std.webgl	WebGL2RenderingContext	getParameter	Method	1	1	0	1	0	1	Any?	0	1	pname	Int	0	0
+member	%172	WebGL2RenderingContext	getProgramInfoLog	std.webgl	WebGL2RenderingContext	getProgramInfoLog	Method	1	1	0	1	0	1	String?	0	1	program	WebGLProgram	0	0
+member	%173	WebGL2RenderingContext	getProgramParameter	std.webgl	WebGL2RenderingContext	getProgramParameter	Method	2	2	0	1	0	1	Any?	0	2	program	WebGLProgram	0	0	pname	Int	0	0
+member	%174	WebGL2RenderingContext	getRenderbufferParameter	std.webgl	WebGL2RenderingContext	getRenderbufferParameter	Method	2	2	0	1	0	1	Any?	0	2	target	Int	0	0	pname	Int	0	0
+member	%175	WebGL2RenderingContext	getShaderInfoLog	std.webgl	WebGL2RenderingContext	getShaderInfoLog	Method	1	1	0	1	0	1	String?	0	1	shader	WebGLShader	0	0
+member	%176	WebGL2RenderingContext	getShaderParameter	std.webgl	WebGL2RenderingContext	getShaderParameter	Method	2	2	0	1	0	1	Any?	0	2	shader	WebGLShader	0	0	pname	Int	0	0
+member	%177	WebGL2RenderingContext	getShaderPrecisionFormat	std.webgl	WebGL2RenderingContext	getShaderPrecisionFormat	Method	2	2	0	1	0	1	WebGLShaderPrecisionFormat?	0	2	shadertype	Int	0	0	precisiontype	Int	0	0
+member	%178	WebGL2RenderingContext	getShaderSource	std.webgl	WebGL2RenderingContext	getShaderSource	Method	1	1	0	1	0	1	String?	0	1	shader	WebGLShader	0	0
+member	%179	WebGL2RenderingContext	getSupportedExtensions	std.webgl	WebGL2RenderingContext	getSupportedExtensions	Method	0	0	0	1	0	1	List<String>?	0	0
+member	%180	WebGL2RenderingContext	getTexParameter	std.webgl	WebGL2RenderingContext	getTexParameter	Method	2	2	0	1	0	1	Any?	0	2	target	Int	0	0	pname	Int	0	0
+member	%181	WebGL2RenderingContext	getUniform	std.webgl	WebGL2RenderingContext	getUniform	Method	2	2	0	1	0	1	Any?	0	2	program	WebGLProgram	0	0	location	WebGLUniformLocation	0	0
+member	%182	WebGL2RenderingContext	getUniformLocation	std.webgl	WebGL2RenderingContext	getUniformLocation	Method	2	2	0	1	0	1	WebGLUniformLocation?	0	2	program	WebGLProgram	0	0	name	String	0	0
+member	%183	WebGL2RenderingContext	getVertexAttrib	std.webgl	WebGL2RenderingContext	getVertexAttrib	Method	2	2	0	1	0	1	Any?	0	2	index	Int	0	0	pname	Int	0	0
+member	%184	WebGL2RenderingContext	getVertexAttribOffset	std.webgl	WebGL2RenderingContext	getVertexAttribOffset	Method	2	2	0	1	0	1	Int	0	2	index	Int	0	0	pname	Int	0	0
+member	%185	WebGL2RenderingContext	hint	std.webgl	WebGL2RenderingContext	hint	Method	2	2	0	1	0	1	Void	0	2	target	Int	0	0	mode	Int	0	0
+member	%186	WebGL2RenderingContext	isBuffer	std.webgl	WebGL2RenderingContext	isBuffer	Method	1	1	0	1	0	1	Bool	0	1	buffer	WebGLBuffer?	0	0
+member	%187	WebGL2RenderingContext	isContextLost	std.webgl	WebGL2RenderingContext	isContextLost	Method	0	0	0	1	0	1	Bool	0	0
+member	%188	WebGL2RenderingContext	isEnabled	std.webgl	WebGL2RenderingContext	isEnabled	Method	1	1	0	1	0	1	Bool	0	1	cap	Int	0	0
+member	%189	WebGL2RenderingContext	isFramebuffer	std.webgl	WebGL2RenderingContext	isFramebuffer	Method	1	1	0	1	0	1	Bool	0	1	framebuffer	WebGLFramebuffer?	0	0
+member	%190	WebGL2RenderingContext	isProgram	std.webgl	WebGL2RenderingContext	isProgram	Method	1	1	0	1	0	1	Bool	0	1	program	WebGLProgram?	0	0
+member	%191	WebGL2RenderingContext	isRenderbuffer	std.webgl	WebGL2RenderingContext	isRenderbuffer	Method	1	1	0	1	0	1	Bool	0	1	renderbuffer	WebGLRenderbuffer?	0	0
+member	%192	WebGL2RenderingContext	isShader	std.webgl	WebGL2RenderingContext	isShader	Method	1	1	0	1	0	1	Bool	0	1	shader	WebGLShader?	0	0
+member	%193	WebGL2RenderingContext	isTexture	std.webgl	WebGL2RenderingContext	isTexture	Method	1	1	0	1	0	1	Bool	0	1	texture	WebGLTexture?	0	0
+member	%194	WebGL2RenderingContext	lineWidth	std.webgl	WebGL2RenderingContext	lineWidth	Method	1	1	0	1	0	1	Void	0	1	width	Float	0	0
+member	%195	WebGL2RenderingContext	linkProgram	std.webgl	WebGL2RenderingContext	linkProgram	Method	1	1	0	1	0	1	Void	0	1	program	WebGLProgram	0	0
+member	%196	WebGL2RenderingContext	pixelStorei	std.webgl	WebGL2RenderingContext	pixelStorei	Method	2	2	0	1	0	1	Void	0	2	pname	Int	0	0	param	Any	0	0
+member	%197	WebGL2RenderingContext	polygonOffset	std.webgl	WebGL2RenderingContext	polygonOffset	Method	2	2	0	1	0	1	Void	0	2	factor	Float	0	0	units	Float	0	0
+member	%198	WebGL2RenderingContext	renderbufferStorage	std.webgl	WebGL2RenderingContext	renderbufferStorage	Method	4	4	0	1	0	1	Void	0	4	target	Int	0	0	internalformat	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%199	WebGL2RenderingContext	sampleCoverage	std.webgl	WebGL2RenderingContext	sampleCoverage	Method	2	2	0	1	0	1	Void	0	2	value	Float	0	0	invert	Bool	0	0
+member	%200	WebGL2RenderingContext	scissor	std.webgl	WebGL2RenderingContext	scissor	Method	4	4	0	1	0	1	Void	0	4	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%201	WebGL2RenderingContext	shaderSource	std.webgl	WebGL2RenderingContext	shaderSource	Method	2	2	0	1	0	1	Void	0	2	shader	WebGLShader	0	0	source	String	0	0
+member	%202	WebGL2RenderingContext	stencilFunc	std.webgl	WebGL2RenderingContext	stencilFunc	Method	3	3	0	1	0	1	Void	0	3	func	Int	0	0	ref	Int	0	0	mask	Int	0	0
+member	%203	WebGL2RenderingContext	stencilFuncSeparate	std.webgl	WebGL2RenderingContext	stencilFuncSeparate	Method	4	4	0	1	0	1	Void	0	4	face	Int	0	0	func	Int	0	0	ref	Int	0	0	mask	Int	0	0
+member	%204	WebGL2RenderingContext	stencilMask	std.webgl	WebGL2RenderingContext	stencilMask	Method	1	1	0	1	0	1	Void	0	1	mask	Int	0	0
+member	%205	WebGL2RenderingContext	stencilMaskSeparate	std.webgl	WebGL2RenderingContext	stencilMaskSeparate	Method	2	2	0	1	0	1	Void	0	2	face	Int	0	0	mask	Int	0	0
+member	%206	WebGL2RenderingContext	stencilOp	std.webgl	WebGL2RenderingContext	stencilOp	Method	3	3	0	1	0	1	Void	0	3	fail	Int	0	0	zfail	Int	0	0	zpass	Int	0	0
+member	%207	WebGL2RenderingContext	stencilOpSeparate	std.webgl	WebGL2RenderingContext	stencilOpSeparate	Method	4	4	0	1	0	1	Void	0	4	face	Int	0	0	fail	Int	0	0	zfail	Int	0	0	zpass	Int	0	0
+member	%208	WebGL2RenderingContext	texParameterf	std.webgl	WebGL2RenderingContext	texParameterf	Method	3	3	0	1	0	1	Void	0	3	target	Int	0	0	pname	Int	0	0	param	Float	0	0
+member	%209	WebGL2RenderingContext	texParameteri	std.webgl	WebGL2RenderingContext	texParameteri	Method	3	3	0	1	0	1	Void	0	3	target	Int	0	0	pname	Int	0	0	param	Int	0	0
+member	%210	WebGL2RenderingContext	uniform1f	std.webgl	WebGL2RenderingContext	uniform1f	Method	2	2	0	1	0	1	Void	0	2	location	WebGLUniformLocation?	0	0	x	Float	0	0
+member	%211	WebGL2RenderingContext	uniform1i	std.webgl	WebGL2RenderingContext	uniform1i	Method	2	2	0	1	0	1	Void	0	2	location	WebGLUniformLocation?	0	0	x	Int	0	0
+member	%212	WebGL2RenderingContext	uniform2f	std.webgl	WebGL2RenderingContext	uniform2f	Method	3	3	0	1	0	1	Void	0	3	location	WebGLUniformLocation?	0	0	x	Float	0	0	y	Float	0	0
+member	%213	WebGL2RenderingContext	uniform2i	std.webgl	WebGL2RenderingContext	uniform2i	Method	3	3	0	1	0	1	Void	0	3	location	WebGLUniformLocation?	0	0	x	Int	0	0	y	Int	0	0
+member	%214	WebGL2RenderingContext	uniform3f	std.webgl	WebGL2RenderingContext	uniform3f	Method	4	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0
+member	%215	WebGL2RenderingContext	uniform3i	std.webgl	WebGL2RenderingContext	uniform3i	Method	4	4	0	1	0	1	Void	0	4	location	WebGLUniformLocation?	0	0	x	Int	0	0	y	Int	0	0	z	Int	0	0
+member	%216	WebGL2RenderingContext	uniform4f	std.webgl	WebGL2RenderingContext	uniform4f	Method	5	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0	w	Float	0	0
+member	%217	WebGL2RenderingContext	uniform4i	std.webgl	WebGL2RenderingContext	uniform4i	Method	5	5	0	1	0	1	Void	0	5	location	WebGLUniformLocation?	0	0	x	Int	0	0	y	Int	0	0	z	Int	0	0	w	Int	0	0
+member	%218	WebGL2RenderingContext	useProgram	std.webgl	WebGL2RenderingContext	useProgram	Method	1	1	0	1	0	1	Void	0	1	program	WebGLProgram?	0	0
+member	%219	WebGL2RenderingContext	validateProgram	std.webgl	WebGL2RenderingContext	validateProgram	Method	1	1	0	1	0	1	Void	0	1	program	WebGLProgram	0	0
+member	%220	WebGL2RenderingContext	vertexAttrib1f	std.webgl	WebGL2RenderingContext	vertexAttrib1f	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	x	Float	0	0
+member	%221	WebGL2RenderingContext	vertexAttrib1fv	std.webgl	WebGL2RenderingContext	vertexAttrib1fv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%222	WebGL2RenderingContext	vertexAttrib2f	std.webgl	WebGL2RenderingContext	vertexAttrib2f	Method	3	3	0	1	0	1	Void	0	3	index	Int	0	0	x	Float	0	0	y	Float	0	0
+member	%223	WebGL2RenderingContext	vertexAttrib2fv	std.webgl	WebGL2RenderingContext	vertexAttrib2fv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%224	WebGL2RenderingContext	vertexAttrib3f	std.webgl	WebGL2RenderingContext	vertexAttrib3f	Method	4	4	0	1	0	1	Void	0	4	index	Int	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0
+member	%225	WebGL2RenderingContext	vertexAttrib3fv	std.webgl	WebGL2RenderingContext	vertexAttrib3fv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%226	WebGL2RenderingContext	vertexAttrib4f	std.webgl	WebGL2RenderingContext	vertexAttrib4f	Method	5	5	0	1	0	1	Void	0	5	index	Int	0	0	x	Float	0	0	y	Float	0	0	z	Float	0	0	w	Float	0	0
+member	%227	WebGL2RenderingContext	vertexAttrib4fv	std.webgl	WebGL2RenderingContext	vertexAttrib4fv	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	values	Any	0	0
+member	%228	WebGL2RenderingContext	vertexAttribPointer	std.webgl	WebGL2RenderingContext	vertexAttribPointer	Method	6	6	0	1	0	1	Void	0	6	index	Int	0	0	size	Int	0	0	type	Int	0	0	normalized	Bool	0	0	stride	Int	0	0	offset	Int	0	0
+member	%229	WebGL2RenderingContext	viewport	std.webgl	WebGL2RenderingContext	viewport	Method	4	4	0	1	0	1	Void	0	4	x	Int	0	0	y	Int	0	0	width	Int	0	0	height	Int	0	0
+member	%230	WebGLActiveInfo	name	std.webgl	WebGLActiveInfo	name	Property	0	0	0	1	0	1	String	0	0
+member	%231	WebGLActiveInfo	size	std.webgl	WebGLActiveInfo	size	Property	0	0	0	1	0	1	Int	0	0
+member	%232	WebGLActiveInfo	type	std.webgl	WebGLActiveInfo	type	Property	0	0	0	1	0	1	Int	0	0
+member	%233	WebGLShaderPrecisionFormat	precision	std.webgl	WebGLShaderPrecisionFormat	precision	Property	0	0	0	1	0	1	Int	0	0
+member	%234	WebGLShaderPrecisionFormat	rangeMax	std.webgl	WebGLShaderPrecisionFormat	rangeMax	Property	0	0	0	1	0	1	Int	0	0
+member	%235	WebGLShaderPrecisionFormat	rangeMin	std.webgl	WebGLShaderPrecisionFormat	rangeMin	Property	0	0	0	1	0	1	Int	0	0
+member	%236	Float32Array	length	std.webgl	Float32Array	length	Property	0	0	0	1	0	1	Int	0	0
+member	%237	Float32Array	get	std.webgl	Float32Array	get	Method	1	1	0	1	0	1	Float	0	1	index	Int	0	0
+member	%238	Float32Array	set	std.webgl	Float32Array	set	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	value	Float	0	0
+member	%239	Float32Array	setAll	std.webgl	Float32Array	setAll	Method	1	2	0	1	0	1	Void	0	2	values	Any	0	0	start	Int	1	0
+member	%240	Float32Array	fill	std.webgl	Float32Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Float	0	0	start	Int	1	0	end	Int	1	0
+member	%241	Float32Array	part	std.webgl	Float32Array	part	Method	1	2	0	1	0	1	Float32Array	0	2	start	Int	0	0	end	Int	1	0
+member	%242	Int32Array	length	std.webgl	Int32Array	length	Property	0	0	0	1	0	1	Int	0	0
+member	%243	Int32Array	get	std.webgl	Int32Array	get	Method	1	1	0	1	0	1	Int	0	1	index	Int	0	0
+member	%244	Int32Array	set	std.webgl	Int32Array	set	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	value	Int	0	0
+member	%245	Int32Array	setAll	std.webgl	Int32Array	setAll	Method	1	2	0	1	0	1	Void	0	2	values	Any	0	0	start	Int	1	0
+member	%246	Int32Array	fill	std.webgl	Int32Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Int	0	0	start	Int	1	0	end	Int	1	0
+member	%247	Int32Array	part	std.webgl	Int32Array	part	Method	1	2	0	1	0	1	Int32Array	0	2	start	Int	0	0	end	Int	1	0
+member	%248	Uint32Array	length	std.webgl	Uint32Array	length	Property	0	0	0	1	0	1	Int	0	0
+member	%249	Uint32Array	get	std.webgl	Uint32Array	get	Method	1	1	0	1	0	1	Int	0	1	index	Int	0	0
+member	%250	Uint32Array	set	std.webgl	Uint32Array	set	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	value	Int	0	0
+member	%251	Uint32Array	setAll	std.webgl	Uint32Array	setAll	Method	1	2	0	1	0	1	Void	0	2	values	Any	0	0	start	Int	1	0
+member	%252	Uint32Array	fill	std.webgl	Uint32Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Int	0	0	start	Int	1	0	end	Int	1	0
+member	%253	Uint32Array	part	std.webgl	Uint32Array	part	Method	1	2	0	1	0	1	Uint32Array	0	2	start	Int	0	0	end	Int	1	0
+member	%254	Uint16Array	length	std.webgl	Uint16Array	length	Property	0	0	0	1	0	1	Int	0	0
+member	%255	Uint16Array	get	std.webgl	Uint16Array	get	Method	1	1	0	1	0	1	Int	0	1	index	Int	0	0
+member	%256	Uint16Array	set	std.webgl	Uint16Array	set	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	value	Int	0	0
+member	%257	Uint16Array	setAll	std.webgl	Uint16Array	setAll	Method	1	2	0	1	0	1	Void	0	2	values	Any	0	0	start	Int	1	0
+member	%258	Uint16Array	fill	std.webgl	Uint16Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Int	0	0	start	Int	1	0	end	Int	1	0
+member	%259	Uint16Array	part	std.webgl	Uint16Array	part	Method	1	2	0	1	0	1	Uint16Array	0	2	start	Int	0	0	end	Int	1	0
+member	%260	Uint8Array	length	std.webgl	Uint8Array	length	Property	0	0	0	1	0	1	Int	0	0
+member	%261	Uint8Array	get	std.webgl	Uint8Array	get	Method	1	1	0	1	0	1	Int	0	1	index	Int	0	0
+member	%262	Uint8Array	set	std.webgl	Uint8Array	set	Method	2	2	0	1	0	1	Void	0	2	index	Int	0	0	value	Int	0	0
+member	%263	Uint8Array	setAll	std.webgl	Uint8Array	setAll	Method	1	2	0	1	0	1	Void	0	2	values	Any	0	0	start	Int	1	0
+member	%264	Uint8Array	fill	std.webgl	Uint8Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Int	0	0	start	Int	1	0	end	Int	1	0
+member	%265	Uint8Array	part	std.webgl	Uint8Array	part	Method	1	2	0	1	0	1	Uint8Array	0	2	start	Int	0	0	end	Int	1	0
+member	%266	Float32Array	asInts	std.webgl	Float32Array	asInts	Method	0	0	0	1	0	1	Int32Array	0	0
+memberName	canvas	1	%3
+memberName	drawingBufferWidth	1	%4
+memberName	drawingBufferHeight	1	%5
+memberName	beginQuery	1	%6
+memberName	beginTransformFeedback	1	%7
+memberName	bindBufferBase	1	%8
+memberName	bindBufferRange	1	%9
+memberName	bindSampler	1	%10
+memberName	bindTransformFeedback	1	%11
+memberName	bindVertexArray	1	%12
+memberName	blitFramebuffer	1	%13
+memberName	clearBufferfi	1	%14
+memberName	clearBufferfv	1	%15
+memberName	clearBufferiv	1	%16
+memberName	clearBufferuiv	1	%17
+memberName	clientWaitSync	1	%18
+memberName	compressedTexImage3D	1	%19
+memberName	compressedTexSubImage3D	1	%20
+memberName	copyBufferSubData	1	%21
+memberName	copyTexSubImage3D	1	%22
+memberName	createQuery	1	%23
+memberName	createSampler	1	%24
+memberName	createTransformFeedback	1	%25
+memberName	createVertexArray	1	%26
+memberName	deleteQuery	1	%27
+memberName	deleteSampler	1	%28
+memberName	deleteSync	1	%29
+memberName	deleteTransformFeedback	1	%30
+memberName	deleteVertexArray	1	%31
+memberName	drawArraysInstanced	1	%32
+memberName	drawBuffers	1	%33
+memberName	drawElementsInstanced	1	%34
+memberName	drawRangeElements	1	%35
+memberName	endQuery	1	%36
+memberName	endTransformFeedback	1	%37
+memberName	fenceSync	1	%38
+memberName	framebufferTextureLayer	1	%39
+memberName	getActiveUniformBlockName	1	%40
+memberName	getActiveUniformBlockParameter	1	%41
+memberName	getActiveUniforms	1	%42
+memberName	getBufferSubData	1	%43
+memberName	getFragDataLocation	1	%44
+memberName	getIndexedParameter	1	%45
+memberName	getInternalformatParameter	1	%46
+memberName	getQuery	1	%47
+memberName	getQueryParameter	1	%48
+memberName	getSamplerParameter	1	%49
+memberName	getSyncParameter	1	%50
+memberName	getTransformFeedbackVarying	1	%51
+memberName	getUniformBlockIndex	1	%52
+memberName	getUniformIndices	1	%53
+memberName	invalidateFramebuffer	1	%54
+memberName	invalidateSubFramebuffer	1	%55
+memberName	isQuery	1	%56
+memberName	isSampler	1	%57
+memberName	isSync	1	%58
+memberName	isTransformFeedback	1	%59
+memberName	isVertexArray	1	%60
+memberName	pauseTransformFeedback	1	%61
+memberName	readBuffer	1	%62
+memberName	renderbufferStorageMultisample	1	%63
+memberName	resumeTransformFeedback	1	%64
+memberName	samplerParameterf	1	%65
+memberName	samplerParameteri	1	%66
+memberName	texImage3D	1	%67
+memberName	texStorage2D	1	%68
+memberName	texStorage3D	1	%69
+memberName	texSubImage3D	1	%70
+memberName	transformFeedbackVaryings	1	%71
+memberName	uniform1ui	1	%72
+memberName	uniform1uiv	1	%73
+memberName	uniform2ui	1	%74
+memberName	uniform2uiv	1	%75
+memberName	uniform3ui	1	%76
+memberName	uniform3uiv	1	%77
+memberName	uniform4ui	1	%78
+memberName	uniform4uiv	1	%79
+memberName	uniformBlockBinding	1	%80
+memberName	uniformMatrix2x3fv	1	%81
+memberName	uniformMatrix2x4fv	1	%82
+memberName	uniformMatrix3x2fv	1	%83
+memberName	uniformMatrix3x4fv	1	%84
+memberName	uniformMatrix4x2fv	1	%85
+memberName	uniformMatrix4x3fv	1	%86
+memberName	vertexAttribDivisor	1	%87
+memberName	vertexAttribI4i	1	%88
+memberName	vertexAttribI4iv	1	%89
+memberName	vertexAttribI4ui	1	%90
+memberName	vertexAttribI4uiv	1	%91
+memberName	vertexAttribIPointer	1	%92
+memberName	waitSync	1	%93
+memberName	bufferData	1	%94
+memberName	bufferSubData	1	%95
+memberName	compressedTexImage2D	1	%96
+memberName	compressedTexSubImage2D	1	%97
+memberName	readPixels	1	%98
+memberName	texImage2D	1	%99
+memberName	texSubImage2D	1	%100
+memberName	uniform1fv	1	%101
+memberName	uniform1iv	1	%102
+memberName	uniform2fv	1	%103
+memberName	uniform2iv	1	%104
+memberName	uniform3fv	1	%105
+memberName	uniform3iv	1	%106
+memberName	uniform4fv	1	%107
+memberName	uniform4iv	1	%108
+memberName	uniformMatrix2fv	1	%109
+memberName	uniformMatrix3fv	1	%110
+memberName	uniformMatrix4fv	1	%111
+memberName	activeTexture	1	%112
+memberName	attachShader	1	%113
+memberName	bindAttribLocation	1	%114
+memberName	bindBuffer	1	%115
+memberName	bindFramebuffer	1	%116
+memberName	bindRenderbuffer	1	%117
+memberName	bindTexture	1	%118
+memberName	blendColor	1	%119
+memberName	blendEquation	1	%120
+memberName	blendEquationSeparate	1	%121
+memberName	blendFunc	1	%122
+memberName	blendFuncSeparate	1	%123
+memberName	checkFramebufferStatus	1	%124
+memberName	clear	1	%125
+memberName	clearColor	1	%126
+memberName	clearDepth	1	%127
+memberName	clearStencil	1	%128
+memberName	colorMask	1	%129
+memberName	compileShader	1	%130
+memberName	copyTexImage2D	1	%131
+memberName	copyTexSubImage2D	1	%132
+memberName	createBuffer	1	%133
+memberName	createFramebuffer	1	%134
+memberName	createProgram	1	%135
+memberName	createRenderbuffer	1	%136
+memberName	createShader	1	%137
+memberName	createTexture	1	%138
+memberName	cullFace	1	%139
+memberName	deleteBuffer	1	%140
+memberName	deleteFramebuffer	1	%141
+memberName	deleteProgram	1	%142
+memberName	deleteRenderbuffer	1	%143
+memberName	deleteShader	1	%144
+memberName	deleteTexture	1	%145
+memberName	depthFunc	1	%146
+memberName	depthMask	1	%147
+memberName	depthRange	1	%148
+memberName	detachShader	1	%149
+memberName	disable	1	%150
+memberName	disableVertexAttribArray	1	%151
+memberName	drawArrays	1	%152
+memberName	drawElements	1	%153
+memberName	enable	1	%154
+memberName	enableVertexAttribArray	1	%155
+memberName	finish	1	%156
+memberName	flush	1	%157
+memberName	framebufferRenderbuffer	1	%158
+memberName	framebufferTexture2D	1	%159
+memberName	frontFace	1	%160
+memberName	generateMipmap	1	%161
+memberName	getActiveAttrib	1	%162
+memberName	getActiveUniform	1	%163
+memberName	getAttachedShaders	1	%164
+memberName	getAttribLocation	1	%165
+memberName	getBufferParameter	1	%166
+memberName	getContextAttributes	1	%167
+memberName	getError	1	%168
+memberName	getExtension	1	%169
+memberName	getFramebufferAttachmentParameter	1	%170
+memberName	getParameter	1	%171
+memberName	getProgramInfoLog	1	%172
+memberName	getProgramParameter	1	%173
+memberName	getRenderbufferParameter	1	%174
+memberName	getShaderInfoLog	1	%175
+memberName	getShaderParameter	1	%176
+memberName	getShaderPrecisionFormat	1	%177
+memberName	getShaderSource	1	%178
+memberName	getSupportedExtensions	1	%179
+memberName	getTexParameter	1	%180
+memberName	getUniform	1	%181
+memberName	getUniformLocation	1	%182
+memberName	getVertexAttrib	1	%183
+memberName	getVertexAttribOffset	1	%184
+memberName	hint	1	%185
+memberName	isBuffer	1	%186
+memberName	isContextLost	1	%187
+memberName	isEnabled	1	%188
+memberName	isFramebuffer	1	%189
+memberName	isProgram	1	%190
+memberName	isRenderbuffer	1	%191
+memberName	isShader	1	%192
+memberName	isTexture	1	%193
+memberName	lineWidth	1	%194
+memberName	linkProgram	1	%195
+memberName	pixelStorei	1	%196
+memberName	polygonOffset	1	%197
+memberName	renderbufferStorage	1	%198
+memberName	sampleCoverage	1	%199
+memberName	scissor	1	%200
+memberName	shaderSource	1	%201
+memberName	stencilFunc	1	%202
+memberName	stencilFuncSeparate	1	%203
+memberName	stencilMask	1	%204
+memberName	stencilMaskSeparate	1	%205
+memberName	stencilOp	1	%206
+memberName	stencilOpSeparate	1	%207
+memberName	texParameterf	1	%208
+memberName	texParameteri	1	%209
+memberName	uniform1f	1	%210
+memberName	uniform1i	1	%211
+memberName	uniform2f	1	%212
+memberName	uniform2i	1	%213
+memberName	uniform3f	1	%214
+memberName	uniform3i	1	%215
+memberName	uniform4f	1	%216
+memberName	uniform4i	1	%217
+memberName	useProgram	1	%218
+memberName	validateProgram	1	%219
+memberName	vertexAttrib1f	1	%220
+memberName	vertexAttrib1fv	1	%221
+memberName	vertexAttrib2f	1	%222
+memberName	vertexAttrib2fv	1	%223
+memberName	vertexAttrib3f	1	%224
+memberName	vertexAttrib3fv	1	%225
+memberName	vertexAttrib4f	1	%226
+memberName	vertexAttrib4fv	1	%227
+memberName	vertexAttribPointer	1	%228
+memberName	viewport	1	%229
+memberName	name	1	%230
+memberName	size	1	%231
+memberName	type	1	%232
+memberName	precision	1	%233
+memberName	rangeMax	1	%234
+memberName	rangeMin	1	%235
+memberName	length	5	%236	%242	%248	%254	%260
+memberName	get	5	%237	%243	%249	%255	%261
+memberName	set	5	%238	%244	%250	%256	%262
+memberName	setAll	5	%239	%245	%251	%257	%263
+memberName	fill	5	%240	%246	%252	%258	%264
+memberName	part	5	%241	%247	%253	%259	%265
+memberName	asInts	1	%266
+type	WebGL2RenderingContext	std.webgl	WebGL2RenderingContext	0
+type	WebGLBuffer	std.webgl	WebGLBuffer	0
+type	WebGLProgram	std.webgl	WebGLProgram	0
+type	WebGLShader	std.webgl	WebGLShader	0
+type	WebGLTexture	std.webgl	WebGLTexture	0
+type	WebGLFramebuffer	std.webgl	WebGLFramebuffer	0
+type	WebGLRenderbuffer	std.webgl	WebGLRenderbuffer	0
+type	WebGLVertexArrayObject	std.webgl	WebGLVertexArrayObject	0
+type	WebGLUniformLocation	std.webgl	WebGLUniformLocation	0
+type	WebGLQuery	std.webgl	WebGLQuery	0
+type	WebGLSampler	std.webgl	WebGLSampler	0
+type	WebGLSync	std.webgl	WebGLSync	0
+type	WebGLTransformFeedback	std.webgl	WebGLTransformFeedback	0
+type	WebGLActiveInfo	std.webgl	WebGLActiveInfo	0
+type	WebGLShaderPrecisionFormat	std.webgl	WebGLShaderPrecisionFormat	0
+type	Float32Array	std.webgl	Float32Array	0
+type	Int32Array	std.webgl	Int32Array	0
+type	Uint32Array	std.webgl	Uint32Array	0
+type	Uint16Array	std.webgl	Uint16Array	0
+type	Uint8Array	std.webgl	Uint8Array	0
+module	std.webgl	std.webgl	\N	\N	511
+bundledModule	std.webgl	std.webgl	0
+generatedModule	std.webgl.names
+generatedSource	std.webgl.names	// std.webgl.names: the constants of WebGL2, under the names of the standard.	//	//   include std.webgl.names as GL;	//   gl.bindBuffer(GL.ARRAY_BUFFER, buffer);	export const ACTIVE_ATTRIBUTES = 35721;	export const ACTIVE_TEXTURE = 34016;	export const ACTIVE_UNIFORMS = 35718;	export const ACTIVE_UNIFORM_BLOCKS = 35382;	export const ALIASED_LINE_WIDTH_RANGE = 33902;	export const ALIASED_POINT_SIZE_RANGE = 33901;	export const ALPHA = 6406;	export const ALPHA_BITS = 3413;	export const ALREADY_SIGNALED = 37146;	export const ALWAYS = 519;	export const ANY_SAMPLES_PASSED = 35887;	export const ANY_SAMPLES_PASSED_CONSERVATIVE = 36202;	export const ARRAY_BUFFER = 34962;	export const ARRAY_BUFFER_BINDING = 34964;	export const ATTACHED_SHADERS = 35717;	export const BACK = 1029;	export const BLEND = 3042;	export const BLEND_COLOR = 32773;	export const BLEND_DST_ALPHA = 32970;	export const BLEND_DST_RGB = 32968;	export const BLEND_EQUATION = 32777;	export const BLEND_EQUATION_ALPHA = 34877;	export const BLEND_EQUATION_RGB = 32777;	export const BLEND_SRC_ALPHA = 32971;	export const BLEND_SRC_RGB = 32969;	export const BLUE_BITS = 3412;	export const BOOL = 35670;	export const BOOL_VEC2 = 35671;	export const BOOL_VEC3 = 35672;	export const BOOL_VEC4 = 35673;	export const BROWSER_DEFAULT_WEBGL = 37444;	export const BUFFER_SIZE = 34660;	export const BUFFER_USAGE = 34661;	export const BYTE = 5120;	export const CCW = 2305;	export const CLAMP_TO_EDGE = 33071;	export const COLOR = 6144;	export const COLOR_ATTACHMENT0 = 36064;	export const COLOR_ATTACHMENT1 = 36065;	export const COLOR_ATTACHMENT10 = 36074;	export const COLOR_ATTACHMENT11 = 36075;	export const COLOR_ATTACHMENT12 = 36076;	export const COLOR_ATTACHMENT13 = 36077;	export const COLOR_ATTACHMENT14 = 36078;	export const COLOR_ATTACHMENT15 = 36079;	export const COLOR_ATTACHMENT2 = 36066;	export const COLOR_ATTACHMENT3 = 36067;	export const COLOR_ATTACHMENT4 = 36068;	export const COLOR_ATTACHMENT5 = 36069;	export const COLOR_ATTACHMENT6 = 36070;	export const COLOR_ATTACHMENT7 = 36071;	export const COLOR_ATTACHMENT8 = 36072;	export const COLOR_ATTACHMENT9 = 36073;	export const COLOR_BUFFER_BIT = 16384;	export const COLOR_CLEAR_VALUE = 3106;	export const COLOR_WRITEMASK = 3107;	export const COMPARE_REF_TO_TEXTURE = 34894;	export const COMPILE_STATUS = 35713;	export const COMPRESSED_TEXTURE_FORMATS = 34467;	export const CONDITION_SATISFIED = 37148;	export const CONSTANT_ALPHA = 32771;	export const CONSTANT_COLOR = 32769;	export const CONTEXT_LOST_WEBGL = 37442;	export const COPY_READ_BUFFER = 36662;	export const COPY_READ_BUFFER_BINDING = 36662;	export const COPY_WRITE_BUFFER = 36663;	export const COPY_WRITE_BUFFER_BINDING = 36663;	export const CULL_FACE = 2884;	export const CULL_FACE_MODE = 2885;	export const CURRENT_PROGRAM = 35725;	export const CURRENT_QUERY = 34917;	export const CURRENT_VERTEX_ATTRIB = 34342;	export const CW = 2304;	export const DECR = 7683;	export const DECR_WRAP = 34056;	export const DELETE_STATUS = 35712;	export const DEPTH = 6145;	export const DEPTH24_STENCIL8 = 35056;	export const DEPTH32F_STENCIL8 = 36013;	export const DEPTH_ATTACHMENT = 36096;	export const DEPTH_BITS = 3414;	export const DEPTH_BUFFER_BIT = 256;	export const DEPTH_CLEAR_VALUE = 2931;	export const DEPTH_COMPONENT = 6402;	export const DEPTH_COMPONENT16 = 33189;	export const DEPTH_COMPONENT24 = 33190;	export const DEPTH_COMPONENT32F = 36012;	export const DEPTH_FUNC = 2932;	export const DEPTH_RANGE = 2928;	export const DEPTH_STENCIL = 34041;	export const DEPTH_STENCIL_ATTACHMENT = 33306;	export const DEPTH_TEST = 2929;	export const DEPTH_WRITEMASK = 2930;	export const DITHER = 3024;	export const DONT_CARE = 4352;	export const DRAW_BUFFER0 = 34853;	export const DRAW_BUFFER1 = 34854;	export const DRAW_BUFFER10 = 34863;	export const DRAW_BUFFER11 = 34864;	export const DRAW_BUFFER12 = 34865;	export const DRAW_BUFFER13 = 34866;	export const DRAW_BUFFER14 = 34867;	export const DRAW_BUFFER15 = 34868;	export const DRAW_BUFFER2 = 34855;	export const DRAW_BUFFER3 = 34856;	export const DRAW_BUFFER4 = 34857;	export const DRAW_BUFFER5 = 34858;	export const DRAW_BUFFER6 = 34859;	export const DRAW_BUFFER7 = 34860;	export const DRAW_BUFFER8 = 34861;	export const DRAW_BUFFER9 = 34862;	export const DRAW_FRAMEBUFFER = 36009;	export const DRAW_FRAMEBUFFER_BINDING = 36006;	export const DST_ALPHA = 772;	export const DST_COLOR = 774;	export const DYNAMIC_COPY = 35050;	export const DYNAMIC_DRAW = 35048;	export const DYNAMIC_READ = 35049;	export const ELEMENT_ARRAY_BUFFER = 34963;	export const ELEMENT_ARRAY_BUFFER_BINDING = 34965;	export const EQUAL = 514;	export const FASTEST = 4353;	export const FLOAT = 5126;	export const FLOAT_32_UNSIGNED_INT_24_8_REV = 36269;	export const FLOAT_MAT2 = 35674;	export const FLOAT_MAT2x3 = 35685;	export const FLOAT_MAT2x4 = 35686;	export const FLOAT_MAT3 = 35675;	export const FLOAT_MAT3x2 = 35687;	export const FLOAT_MAT3x4 = 35688;	export const FLOAT_MAT4 = 35676;	export const FLOAT_MAT4x2 = 35689;	export const FLOAT_MAT4x3 = 35690;	export const FLOAT_VEC2 = 35664;	export const FLOAT_VEC3 = 35665;	export const FLOAT_VEC4 = 35666;	export const FRAGMENT_SHADER = 35632;	export const FRAGMENT_SHADER_DERIVATIVE_HINT = 35723;	export const FRAMEBUFFER = 36160;	export const FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE = 33301;	export const FRAMEBUFFER_ATTACHMENT_BLUE_SIZE = 33300;	export const FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING = 33296;	export const FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE = 33297;	export const FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE = 33302;	export const FRAMEBUFFER_ATTACHMENT_GREEN_SIZE = 33299;	export const FRAMEBUFFER_ATTACHMENT_OBJECT_NAME = 36049;	export const FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE = 36048;	export const FRAMEBUFFER_ATTACHMENT_RED_SIZE = 33298;	export const FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE = 33303;	export const FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE = 36051;	export const FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER = 36052;	export const FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL = 36050;	export const FRAMEBUFFER_BINDING = 36006;	export const FRAMEBUFFER_COMPLETE = 36053;	export const FRAMEBUFFER_DEFAULT = 33304;	export const FRAMEBUFFER_INCOMPLETE_ATTACHMENT = 36054;	export const FRAMEBUFFER_INCOMPLETE_DIMENSIONS = 36057;	export const FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT = 36055;	export const FRAMEBUFFER_INCOMPLETE_MULTISAMPLE = 36182;	export const FRAMEBUFFER_UNSUPPORTED = 36061;	export const FRONT = 1028;	export const FRONT_AND_BACK = 1032;	export const FRONT_FACE = 2886;	export const FUNC_ADD = 32774;	export const FUNC_REVERSE_SUBTRACT = 32779;	export const FUNC_SUBTRACT = 32778;	export const GENERATE_MIPMAP_HINT = 33170;	export const GEQUAL = 518;	export const GREATER = 516;	export const GREEN_BITS = 3411;	export const HALF_FLOAT = 5131;	export const HIGH_FLOAT = 36338;	export const HIGH_INT = 36341;	export const IMPLEMENTATION_COLOR_READ_FORMAT = 35739;	export const IMPLEMENTATION_COLOR_READ_TYPE = 35738;	export const INCR = 7682;	export const INCR_WRAP = 34055;	export const INT = 5124;	export const INTERLEAVED_ATTRIBS = 35980;	export const INT_2_10_10_10_REV = 36255;	export const INT_SAMPLER_2D = 36298;	export const INT_SAMPLER_2D_ARRAY = 36303;	export const INT_SAMPLER_3D = 36299;	export const INT_SAMPLER_CUBE = 36300;	export const INT_VEC2 = 35667;	export const INT_VEC3 = 35668;	export const INT_VEC4 = 35669;	export const INVALID_ENUM = 1280;	export const INVALID_FRAMEBUFFER_OPERATION = 1286;	export const INVALID_INDEX = 4294967295;	export const INVALID_OPERATION = 1282;	export const INVALID_VALUE = 1281;	export const INVERT = 5386;	export const KEEP = 7680;	export const LEQUAL = 515;	export const LESS = 513;	export const LINEAR = 9729;	export const LINEAR_MIPMAP_LINEAR = 9987;	export const LINEAR_MIPMAP_NEAREST = 9985;	export const LINES = 1;	export const LINE_LOOP = 2;	export const LINE_STRIP = 3;	export const LINE_WIDTH = 2849;	export const LINK_STATUS = 35714;	export const LOW_FLOAT = 36336;	export const LOW_INT = 36339;	export const LUMINANCE = 6409;	export const LUMINANCE_ALPHA = 6410;	export const MAX = 32776;	export const MAX_3D_TEXTURE_SIZE = 32883;	export const MAX_ARRAY_TEXTURE_LAYERS = 35071;	export const MAX_CLIENT_WAIT_TIMEOUT_WEBGL = 37447;	export const MAX_COLOR_ATTACHMENTS = 36063;	export const MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS = 35379;	export const MAX_COMBINED_TEXTURE_IMAGE_UNITS = 35661;	export const MAX_COMBINED_UNIFORM_BLOCKS = 35374;	export const MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS = 35377;	export const MAX_CUBE_MAP_TEXTURE_SIZE = 34076;	export const MAX_DRAW_BUFFERS = 34852;	export const MAX_ELEMENTS_INDICES = 33001;	export const MAX_ELEMENTS_VERTICES = 33000;	export const MAX_ELEMENT_INDEX = 36203;	export const MAX_FRAGMENT_INPUT_COMPONENTS = 37157;	export const MAX_FRAGMENT_UNIFORM_BLOCKS = 35373;	export const MAX_FRAGMENT_UNIFORM_COMPONENTS = 35657;	export const MAX_FRAGMENT_UNIFORM_VECTORS = 36349;	export const MAX_PROGRAM_TEXEL_OFFSET = 35077;	export const MAX_RENDERBUFFER_SIZE = 34024;	export const MAX_SAMPLES = 36183;	export const MAX_SERVER_WAIT_TIMEOUT = 37137;	export const MAX_TEXTURE_IMAGE_UNITS = 34930;	export const MAX_TEXTURE_LOD_BIAS = 34045;	export const MAX_TEXTURE_SIZE = 3379;	export const MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS = 35978;	export const MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS = 35979;	export const MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS = 35968;	export const MAX_UNIFORM_BLOCK_SIZE = 35376;	export const MAX_UNIFORM_BUFFER_BINDINGS = 35375;	export const MAX_VARYING_COMPONENTS = 35659;	export const MAX_VARYING_VECTORS = 36348;	export const MAX_VERTEX_ATTRIBS = 34921;	export const MAX_VERTEX_OUTPUT_COMPONENTS = 37154;	export const MAX_VERTEX_TEXTURE_IMAGE_UNITS = 35660;	export const MAX_VERTEX_UNIFORM_BLOCKS = 35371;	export const MAX_VERTEX_UNIFORM_COMPONENTS = 35658;	export const MAX_VERTEX_UNIFORM_VECTORS = 36347;	export const MAX_VIEWPORT_DIMS = 3386;	export const MEDIUM_FLOAT = 36337;	export const MEDIUM_INT = 36340;	export const MIN = 32775;	export const MIN_PROGRAM_TEXEL_OFFSET = 35076;	export const MIRRORED_REPEAT = 33648;	export const NEAREST = 9728;	export const NEAREST_MIPMAP_LINEAR = 9986;	export const NEAREST_MIPMAP_NEAREST = 9984;	export const NEVER = 512;	export const NICEST = 4354;	export const NONE = 0;	export const NOTEQUAL = 517;	export const NO_ERROR = 0;	export const OBJECT_TYPE = 37138;	export const ONE = 1;	export const ONE_MINUS_CONSTANT_ALPHA = 32772;	export const ONE_MINUS_CONSTANT_COLOR = 32770;	export const ONE_MINUS_DST_ALPHA = 773;	export const ONE_MINUS_DST_COLOR = 775;	export const ONE_MINUS_SRC_ALPHA = 771;	export const ONE_MINUS_SRC_COLOR = 769;	export const OUT_OF_MEMORY = 1285;	export const PACK_ALIGNMENT = 3333;	export const PACK_ROW_LENGTH = 3330;	export const PACK_SKIP_PIXELS = 3332;	export const PACK_SKIP_ROWS = 3331;	export const PIXEL_PACK_BUFFER = 35051;	export const PIXEL_PACK_BUFFER_BINDING = 35053;	export const PIXEL_UNPACK_BUFFER = 35052;	export const PIXEL_UNPACK_BUFFER_BINDING = 35055;	export const POINTS = 0;	export const POLYGON_OFFSET_FACTOR = 32824;	export const POLYGON_OFFSET_FILL = 32823;	export const POLYGON_OFFSET_UNITS = 10752;	export const QUERY_RESULT = 34918;	export const QUERY_RESULT_AVAILABLE = 34919;	export const R11F_G11F_B10F = 35898;	export const R16F = 33325;	export const R16I = 33331;	export const R16UI = 33332;	export const R32F = 33326;	export const R32I = 33333;	export const R32UI = 33334;	export const R8 = 33321;	export const R8I = 33329;	export const R8UI = 33330;	export const R8_SNORM = 36756;	export const RASTERIZER_DISCARD = 35977;	export const READ_BUFFER = 3074;	export const READ_FRAMEBUFFER = 36008;	export const READ_FRAMEBUFFER_BINDING = 36010;	export const RED = 6403;	export const RED_BITS = 3410;	export const RED_INTEGER = 36244;	export const RENDERBUFFER = 36161;	export const RENDERBUFFER_ALPHA_SIZE = 36179;	export const RENDERBUFFER_BINDING = 36007;	export const RENDERBUFFER_BLUE_SIZE = 36178;	export const RENDERBUFFER_DEPTH_SIZE = 36180;	export const RENDERBUFFER_GREEN_SIZE = 36177;	export const RENDERBUFFER_HEIGHT = 36163;	export const RENDERBUFFER_INTERNAL_FORMAT = 36164;	export const RENDERBUFFER_RED_SIZE = 36176;	export const RENDERBUFFER_SAMPLES = 36011;	export const RENDERBUFFER_STENCIL_SIZE = 36181;	export const RENDERBUFFER_WIDTH = 36162;	export const RENDERER = 7937;	export const REPEAT = 10497;	export const REPLACE = 7681;	export const RG = 33319;	export const RG16F = 33327;	export const RG16I = 33337;	export const RG16UI = 33338;	export const RG32F = 33328;	export const RG32I = 33339;	export const RG32UI = 33340;	export const RG8 = 33323;	export const RG8I = 33335;	export const RG8UI = 33336;	export const RG8_SNORM = 36757;	export const RGB = 6407;	export const RGB10_A2 = 32857;	export const RGB10_A2UI = 36975;	export const RGB16F = 34843;	export const RGB16I = 36233;	export const RGB16UI = 36215;	export const RGB32F = 34837;	export const RGB32I = 36227;	export const RGB32UI = 36209;	export const RGB565 = 36194;	export const RGB5_A1 = 32855;	export const RGB8 = 32849;	export const RGB8I = 36239;	export const RGB8UI = 36221;	export const RGB8_SNORM = 36758;	export const RGB9_E5 = 35901;	export const RGBA = 6408;	export const RGBA16F = 34842;	export const RGBA16I = 36232;	export const RGBA16UI = 36214;	export const RGBA32F = 34836;	export const RGBA32I = 36226;	export const RGBA32UI = 36208;	export const RGBA4 = 32854;	export const RGBA8 = 32856;	export const RGBA8I = 36238;	export const RGBA8UI = 36220;	export const RGBA8_SNORM = 36759;	export const RGBA_INTEGER = 36249;	export const RGB_INTEGER = 36248;	export const RG_INTEGER = 33320;	export const SAMPLER_2D = 35678;	export const SAMPLER_2D_ARRAY = 36289;	export const SAMPLER_2D_ARRAY_SHADOW = 36292;	export const SAMPLER_2D_SHADOW = 35682;	export const SAMPLER_3D = 35679;	export const SAMPLER_BINDING = 35097;	export const SAMPLER_CUBE = 35680;	export const SAMPLER_CUBE_SHADOW = 36293;	export const SAMPLES = 32937;	export const SAMPLE_ALPHA_TO_COVERAGE = 32926;	export const SAMPLE_BUFFERS = 32936;	export const SAMPLE_COVERAGE = 32928;	export const SAMPLE_COVERAGE_INVERT = 32939;	export const SAMPLE_COVERAGE_VALUE = 32938;	export const SCISSOR_BOX = 3088;	export const SCISSOR_TEST = 3089;	export const SEPARATE_ATTRIBS = 35981;	export const SHADER_TYPE = 35663;	export const SHADING_LANGUAGE_VERSION = 35724;	export const SHORT = 5122;	export const SIGNALED = 37145;	export const SIGNED_NORMALIZED = 36764;	export const SRC_ALPHA = 770;	export const SRC_ALPHA_SATURATE = 776;	export const SRC_COLOR = 768;	export const SRGB = 35904;	export const SRGB8 = 35905;	export const SRGB8_ALPHA8 = 35907;	export const STATIC_COPY = 35046;	export const STATIC_DRAW = 35044;	export const STATIC_READ = 35045;	export const STENCIL = 6146;	export const STENCIL_ATTACHMENT = 36128;	export const STENCIL_BACK_FAIL = 34817;	export const STENCIL_BACK_FUNC = 34816;	export const STENCIL_BACK_PASS_DEPTH_FAIL = 34818;	export const STENCIL_BACK_PASS_DEPTH_PASS = 34819;	export const STENCIL_BACK_REF = 36003;	export const STENCIL_BACK_VALUE_MASK = 36004;	export const STENCIL_BACK_WRITEMASK = 36005;	export const STENCIL_BITS = 3415;	export const STENCIL_BUFFER_BIT = 1024;	export const STENCIL_CLEAR_VALUE = 2961;	export const STENCIL_FAIL = 2964;	export const STENCIL_FUNC = 2962;	export const STENCIL_INDEX8 = 36168;	export const STENCIL_PASS_DEPTH_FAIL = 2965;	export const STENCIL_PASS_DEPTH_PASS = 2966;	export const STENCIL_REF = 2967;	export const STENCIL_TEST = 2960;	export const STENCIL_VALUE_MASK = 2963;	export const STENCIL_WRITEMASK = 2968;	export const STREAM_COPY = 35042;	export const STREAM_DRAW = 35040;	export const STREAM_READ = 35041;	export const SUBPIXEL_BITS = 3408;	export const SYNC_CONDITION = 37139;	export const SYNC_FENCE = 37142;	export const SYNC_FLAGS = 37141;	export const SYNC_FLUSH_COMMANDS_BIT = 1;	export const SYNC_GPU_COMMANDS_COMPLETE = 37143;	export const SYNC_STATUS = 37140;	export const TEXTURE = 5890;	export const TEXTURE0 = 33984;	export const TEXTURE1 = 33985;	export const TEXTURE10 = 33994;	export const TEXTURE11 = 33995;	export const TEXTURE12 = 33996;	export const TEXTURE13 = 33997;	export const TEXTURE14 = 33998;	export const TEXTURE15 = 33999;	export const TEXTURE16 = 34000;	export const TEXTURE17 = 34001;	export const TEXTURE18 = 34002;	export const TEXTURE19 = 34003;	export const TEXTURE2 = 33986;	export const TEXTURE20 = 34004;	export const TEXTURE21 = 34005;	export const TEXTURE22 = 34006;	export const TEXTURE23 = 34007;	export const TEXTURE24 = 34008;	export const TEXTURE25 = 34009;	export const TEXTURE26 = 34010;	export const TEXTURE27 = 34011;	export const TEXTURE28 = 34012;	export const TEXTURE29 = 34013;	export const TEXTURE3 = 33987;	export const TEXTURE30 = 34014;	export const TEXTURE31 = 34015;	export const TEXTURE4 = 33988;	export const TEXTURE5 = 33989;	export const TEXTURE6 = 33990;	export const TEXTURE7 = 33991;	export const TEXTURE8 = 33992;	export const TEXTURE9 = 33993;	export const TEXTURE_2D = 3553;	export const TEXTURE_2D_ARRAY = 35866;	export const TEXTURE_3D = 32879;	export const TEXTURE_BASE_LEVEL = 33084;	export const TEXTURE_BINDING_2D = 32873;	export const TEXTURE_BINDING_2D_ARRAY = 35869;	export const TEXTURE_BINDING_3D = 32874;	export const TEXTURE_BINDING_CUBE_MAP = 34068;	export const TEXTURE_COMPARE_FUNC = 34893;	export const TEXTURE_COMPARE_MODE = 34892;	export const TEXTURE_CUBE_MAP = 34067;	export const TEXTURE_CUBE_MAP_NEGATIVE_X = 34070;	export const TEXTURE_CUBE_MAP_NEGATIVE_Y = 34072;	export const TEXTURE_CUBE_MAP_NEGATIVE_Z = 34074;	export const TEXTURE_CUBE_MAP_POSITIVE_X = 34069;	export const TEXTURE_CUBE_MAP_POSITIVE_Y = 34071;	export const TEXTURE_CUBE_MAP_POSITIVE_Z = 34073;	export const TEXTURE_IMMUTABLE_FORMAT = 37167;	export const TEXTURE_IMMUTABLE_LEVELS = 33503;	export const TEXTURE_MAG_FILTER = 10240;	export const TEXTURE_MAX_LEVEL = 33085;	export const TEXTURE_MAX_LOD = 33083;	export const TEXTURE_MIN_FILTER = 10241;	export const TEXTURE_MIN_LOD = 33082;	export const TEXTURE_WRAP_R = 32882;	export const TEXTURE_WRAP_S = 10242;	export const TEXTURE_WRAP_T = 10243;	export const TIMEOUT_EXPIRED = 37147;	export const TIMEOUT_IGNORED = -1;	export const TRANSFORM_FEEDBACK = 36386;	export const TRANSFORM_FEEDBACK_ACTIVE = 36388;	export const TRANSFORM_FEEDBACK_BINDING = 36389;	export const TRANSFORM_FEEDBACK_BUFFER = 35982;	export const TRANSFORM_FEEDBACK_BUFFER_BINDING = 35983;	export const TRANSFORM_FEEDBACK_BUFFER_MODE = 35967;	export const TRANSFORM_FEEDBACK_BUFFER_SIZE = 35973;	export const TRANSFORM_FEEDBACK_BUFFER_START = 35972;	export const TRANSFORM_FEEDBACK_PAUSED = 36387;	export const TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN = 35976;	export const TRANSFORM_FEEDBACK_VARYINGS = 35971;	export const TRIANGLES = 4;	export const TRIANGLE_FAN = 6;	export const TRIANGLE_STRIP = 5;	export const UNIFORM_ARRAY_STRIDE = 35388;	export const UNIFORM_BLOCK_ACTIVE_UNIFORMS = 35394;	export const UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES = 35395;	export const UNIFORM_BLOCK_BINDING = 35391;	export const UNIFORM_BLOCK_DATA_SIZE = 35392;	export const UNIFORM_BLOCK_INDEX = 35386;	export const UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER = 35398;	export const UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER = 35396;	export const UNIFORM_BUFFER = 35345;	export const UNIFORM_BUFFER_BINDING = 35368;	export const UNIFORM_BUFFER_OFFSET_ALIGNMENT = 35380;	export const UNIFORM_BUFFER_SIZE = 35370;	export const UNIFORM_BUFFER_START = 35369;	export const UNIFORM_IS_ROW_MAJOR = 35390;	export const UNIFORM_MATRIX_STRIDE = 35389;	export const UNIFORM_OFFSET = 35387;	export const UNIFORM_SIZE = 35384;	export const UNIFORM_TYPE = 35383;	export const UNPACK_ALIGNMENT = 3317;	export const UNPACK_COLORSPACE_CONVERSION_WEBGL = 37443;	export const UNPACK_FLIP_Y_WEBGL = 37440;	export const UNPACK_IMAGE_HEIGHT = 32878;	export const UNPACK_PREMULTIPLY_ALPHA_WEBGL = 37441;	export const UNPACK_ROW_LENGTH = 3314;	export const UNPACK_SKIP_IMAGES = 32877;	export const UNPACK_SKIP_PIXELS = 3316;	export const UNPACK_SKIP_ROWS = 3315;	export const UNSIGNALED = 37144;	export const UNSIGNED_BYTE = 5121;	export const UNSIGNED_INT = 5125;	export const UNSIGNED_INT_10F_11F_11F_REV = 35899;	export const UNSIGNED_INT_24_8 = 34042;	export const UNSIGNED_INT_2_10_10_10_REV = 33640;	export const UNSIGNED_INT_5_9_9_9_REV = 35902;	export const UNSIGNED_INT_SAMPLER_2D = 36306;	export const UNSIGNED_INT_SAMPLER_2D_ARRAY = 36311;	export const UNSIGNED_INT_SAMPLER_3D = 36307;	export const UNSIGNED_INT_SAMPLER_CUBE = 36308;	export const UNSIGNED_INT_VEC2 = 36294;	export const UNSIGNED_INT_VEC3 = 36295;	export const UNSIGNED_INT_VEC4 = 36296;	export const UNSIGNED_NORMALIZED = 35863;	export const UNSIGNED_SHORT = 5123;	export const UNSIGNED_SHORT_4_4_4_4 = 32819;	export const UNSIGNED_SHORT_5_5_5_1 = 32820;	export const UNSIGNED_SHORT_5_6_5 = 33635;	export const VALIDATE_STATUS = 35715;	export const VENDOR = 7936;	export const VERSION = 7938;	export const VERTEX_ARRAY_BINDING = 34229;	export const VERTEX_ATTRIB_ARRAY_BUFFER_BINDING = 34975;	export const VERTEX_ATTRIB_ARRAY_DIVISOR = 35070;	export const VERTEX_ATTRIB_ARRAY_ENABLED = 34338;	export const VERTEX_ATTRIB_ARRAY_INTEGER = 35069;	export const VERTEX_ATTRIB_ARRAY_NORMALIZED = 34922;	export const VERTEX_ATTRIB_ARRAY_POINTER = 34373;	export const VERTEX_ATTRIB_ARRAY_SIZE = 34339;	export const VERTEX_ATTRIB_ARRAY_STRIDE = 34340;	export const VERTEX_ATTRIB_ARRAY_TYPE = 34341;	export const VERTEX_SHADER = 35633;	export const VIEWPORT = 2978;	export const WAIT_FAILED = 37149;	export const ZERO = 0;
+bundledModule	std.webgl.names	std.webgl.names	0
+# graphic.shader (Docs/froglet/shader.md): what every shader is to a program, Tools/FletSelfHost/Bundled/graphic.shader/
+# shader.flet one line per field (tests/dew.sh checks the two agree). The classes made from a .dew file extend it.
+generatedModule	graphic.shader
+generatedSource	graphic.shader	// graphic.shader: what every shader is to a program (Docs/froglet/shader.md). It draws nothing itself: a binding does,	// on the web, in a game engine or on anything else that takes GLSL or SPIR-V.	//	// A shader comes from a .dew file:	//	//     import world.{World};	//	//     const world = World(time: 0.0, level: 0.5);	//     world.time = 1.5;                       // no new program	//	// or from GLSL written by hand:	//	//     const shader = shaderFromGlsl(vertex: myVertexText, pixel: myPixelText);	//	// A binding asks it for `passes()`, the same objects each time (the key of its own cache), then calls `write` for each	// draw: one call per value, and nothing is allocated.		/// Two numbers.	export struct Vec2 {	    var x: Float = 0.0;	    var y: Float = 0.0;		    init(x: Float, y: Float) {	        this.x = x;	        this.y = y;	    }	}		/// Three numbers.	export struct Vec3 {	    var x: Float = 0.0;	    var y: Float = 0.0;	    var z: Float = 0.0;		    init(x: Float, y: Float, z: Float) {	        this.x = x;	        this.y = y;	        this.z = z;	    }	}		/// Four numbers.	export struct Vec4 {	    var x: Float = 0.0;	    var y: Float = 0.0;	    var z: Float = 0.0;	    var w: Float = 0.0;		    init(x: Float, y: Float, z: Float, w: Float) {	        this.x = x;	        this.y = y;	        this.z = z;	        this.w = w;	    }	}		/// A color, each part from 0 to 1. Its alpha does not multiply the others.	export struct Color {	    var r: Float = 0.0;	    var g: Float = 0.0;	    var b: Float = 0.0;	    var a: Float = 1.0;		    init(r: Float, g: Float, b: Float, a: Float = 1.0) {	        this.r = r;	        this.g = g;	        this.b = b;	        this.a = a;	    }	}		/// A 3x3 matrix, column after column. `values` can be changed in place.	export class Mat3 {	    var values: List<Float>;		    init() {	        this.values = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];	    }	}		/// A 4x4 matrix, column after column. `values` can be changed in place.	export class Mat4 {	    var values: List<Float>;		    init() {	        this.values = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];	    }	}		/// The matrix whose nine numbers are `values`, column after column.	export fun Mat3Of(values: List<Float>): Mat3 {	    Mat3 made = Mat3();	    made.values = values;	    return made;	}		/// The matrix whose sixteen numbers are `values`, column after column.	export fun Mat4Of(values: List<Float>): Mat4 {	    Mat4 made = Mat4();	    made.values = values;	    return made;	}		/// An image on the graphics card. Each binding has its own, that extends this one.	export class Texture {	    init() {	    }	}		export enum Target { Web, OpenGl, Vulkan, Metal, Direct3d11, Direct3d12 }		/// A value the program takes. `type` is its DEW name ("Float", "Vec3", "Mat4", "Float[8]"...), and `place` where it	/// stands in the block of numbers, in bytes.	export class Uniform {	    var name: String;	    var type: String;	    var place: Int;	    /// GLSL written by hand may declare a value outside of any block: the binding then gives it by its name, from the	    /// same place of the same numbers.	    var loose: Bool = false;		    init(name: String, type: String, place: Int) {	        this.name = name;	        this.type = type;	        this.place = place;	    }	}		/// A texture the program reads: its name in the text, its binding, and the file it comes from ("" when it is given by	/// the program).	export class TextureSlot {	    var name: String;	    var binding: Int;	    var path: String;		    init(name: String, binding: Int, path: String = "") {	        this.name = name;	        this.binding = binding;	        this.path = path;	    }	}		/// A value of each point: how many numbers it has, and its location (-1 when the text gives none).	export class Attribute {	    var name: String;	    var numbers: Int;	    var location: Int;		    init(name: String, numbers: Int, location: Int) {	        this.name = name;	        this.numbers = numbers;	        this.location = location;	    }	}		/// One program for the graphics card, with its description.	export class Program {	    var name: String;	    /// Its GLSL for the web.	    var webVertex: String = "";	    var webPixel: String = "";	    /// Its GLSL for OpenGL, when it is not the web's with another first line.	    var openGlVertex: String = "";	    var openGlPixel: String = "";	    /// Its SPIR-V, for each target that has one of its own; Vulkan's is everyone's by default. A page has none, and	    /// neither has a shader with a glsl block.	    var spirv: List<Spirv> = [];	    /// The values of the block `block`, whose size is `blockSize` bytes. Those of the target start with "dew":	    /// dewCamera and dewModel (Mat4), dewEye (Vec3), dewSize (Vec2, in pixels).	    var uniforms: List<Uniform> = [];	    var block: String = "";	    var blockSize: Int = 0;	    /// The binding of the block: 0, unless the project's engine wants another (`engine` in a .dew file).	    var blockBinding: Int = 0;	    /// The bytes of all the values: the block's, then the loose ones.	    var size: Int = 0;	    var textures: List<TextureSlot> = [];	    var attributes: List<Attribute> = [];	    /// It reads the picture drawn before it, in the texture `dewImage`.	    var readsPicture: Bool = false;	    /// The color it gives is already multiplied by its alpha.	    var multiplied: Bool = true;		    init(name: String) {	        this.name = name;	    }		    fun vertex(target: Target): String {	        return this.text(target, this.webVertex, this.openGlVertex);	    }		    fun pixel(target: Target): String {	        return this.text(target, this.webPixel, this.openGlPixel);	    }		    fun text(target: Target, web: String, openGl: String): String {	        if (target == Target.Web || web == "") {	            return web;	        }	        return if (openGl != "") openGl else desktopText(web);	    }		    /// The SPIR-V for `target`, or null.	    fun spirvFor(target: Target): Spirv? {	        for (each in this.spirv) {	            if (each.target == target) {	                return each;	            }	        }	        for (each in this.spirv) {	            if (each.target == Target.Vulkan) {	                return each;	            }	        }	        return null;	    }		    fun uniform(name: String): Uniform? {	        for (each in this.uniforms) {	            if (each.name == name) {	                return each;	            }	        }	        return null;	    }	}		/// The two stages as SPIR-V, in words of 32 bits. Those of a .dew file are kept as a short text, read the first time	/// they are asked for.	export class Spirv {	    var target: Target;	    var words: List<List<Int>> = [];	    var texts: List<String> = [];		    init(target: Target) {	        this.target = target;	    }		    fun vertex(): List<Int> {	        return this.stage(0);	    }		    fun pixel(): List<Int> {	        return this.stage(1);	    }		    fun stage(index: Int): List<Int> {	        if (this.words.length == 0) {	            for (text in this.texts) {	                this.words.add(wordsOfText(text));	            }	        }	        return this.words[index];	    }	}		/// SPIR-V words already there.	export fun spirvOfWords(target: Target, vertex: List<Int>, pixel: List<Int>): Spirv {	    Spirv made = Spirv(target);	    made.words.add(vertex);	    made.words.add(pixel);	    return made;	}		/// SPIR-V as the compiler writes it in the module of a .dew file (see wordsOfText).	export fun spirvOfText(target: Target, vertex: String, pixel: String): Spirv {	    Spirv made = Spirv(target);	    made.texts.add(vertex);	    made.texts.add(pixel);	    return made;	}		/// Each word is written by five bits, the low ones first; a character past the thirty-second says that more follow.	fun wordsOfText(text: String): List<Int> {	    String signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";	    List<Int> words = [];	    var word = 0;	    var scale = 1;	    for (i in 0..text.length) {	        Int value = signs.indexOf(text.substring(i, 1));	        word += value % 32 * scale;	        if (value >= 32) {	            scale = scale * 32;	        } else {	            words.add(word);	            word = 0;	            scale = 1;	        }	    }	    return words;	}		fun linesOf(text: String): List<String> {	    List<String> lines = [];	    var rest = text;	    var at = rest.indexOf("\\n");	    while (at >= 0) {	        lines.add(rest.substring(0, at));	        rest = rest.substring(at + 1);	        at = rest.indexOf("\\n");	    }	    lines.add(rest);	    return lines;	}		/// GLSL ES 3.00 as GLSL 3.30: the first line, and no precision.	export fun desktopText(web: String): String {	    List<String> lines = [];	    for (line in linesOf(web)) {	        if (line.startsWith("#version")) {	            lines.add("#version 330 core");	        } else if (!line.startsWith("precision ")) {	            lines.add(line);	        }	    }	    return lines.join("\\n");	}		/// Takes the values of a shader for one draw. A binding extends it: `float` and `int` at a place of the block, in	/// bytes, and `texture` at a number of `textures`. The others are made of these.	export class UniformWriter {	    init() {	    }		    fun float(place: Int, value: Float) {	    }		    fun int(place: Int, value: Int) {	    }		    fun texture(index: Int, value: Texture?) {	    }		    fun bool(place: Int, value: Bool) {	        this.int(place, if (value) 1 else 0);	    }		    fun vec2(place: Int, value: Vec2) {	        this.float(place, value.x);	        this.float(place + 4, value.y);	    }		    fun vec3(place: Int, value: Vec3) {	        this.float(place, value.x);	        this.float(place + 4, value.y);	        this.float(place + 8, value.z);	    }		    fun vec4(place: Int, value: Vec4) {	        this.float(place, value.x);	        this.float(place + 4, value.y);	        this.float(place + 8, value.z);	        this.float(place + 12, value.w);	    }		    fun color(place: Int, value: Color) {	        this.float(place, value.r);	        this.float(place + 4, value.g);	        this.float(place + 8, value.b);	        this.float(place + 12, value.a);	    }		    fun mat3(place: Int, value: Mat3) {	        for (i in 0..9) {	            this.float(place + i / 3 * 16 + i % 3 * 4, value.values[i]);	        }	    }		    fun mat4(place: Int, value: Mat4) {	        for (i in 0..16) {	            this.float(place + i * 4, value.values[i]);	        }	    }	}		/// What a class made from a .dew file is.	export class Shader {	    init() {	    }		    /// Its programs: one, or one for each pass of an effect. The same objects each time.	    fun passes(): List<Program> {	        return List<Program>();	    }		    fun program(): Program {	        return this.passes()[0];	    }		    /// Hands every value of the pass to `to`.	    fun write(to: UniformWriter, pass: Int = 0) {	    }	}		// ==== GLSL written by hand ====		/// The words and the signs of a GLSL text, without its comments and its lines that start with '#'.	fun glslWords(text: String): List<String> {	    List<String> words = [];	    var inComment = false;	    for (line in linesOf(text)) {	        if (!inComment && line.trim().startsWith("#")) {	            continue;	        }	        var word = "";	        var i = 0;	        while (i < line.length) {	            String c = line.substring(i, 1);	            String two = if (i + 1 < line.length) line.substring(i, 2) else c;	            if (inComment) {	                if (two == "*/") {	                    inComment = false;	                    i += 1;	                }	                i += 1;	                continue;	            }	            if (two == "//") {	                break;	            }	            Bool letter = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(c);	            if (letter) {	                word += c;	            } else {	                if (word != "") {	                    words.add(word);	                    word = "";	                }	                if (two == "/*") {	                    inComment = true;	                    i += 1;	                } else if (c != " " && c != "\\t" && c != "\\r") {	                    words.add(c);	                }	            }	            i += 1;	        }	        if (word != "") {	            words.add(word);	        }	    }	    return words;	}		/// The DEW name of a GLSL type, or "" for one a program cannot be given by its name here.	fun dewTypeOf(glsl: String): String {	    return match (glsl) {	        "float" => "Float",	        "int" => "Int",	        "bool" => "Bool",	        "vec2" => "Vec2",	        "vec3" => "Vec3",	        "vec4" => "Vec4",	        "mat3" => "Mat3",	        "mat4" => "Mat4",	        _ => ""	    };	}		fun numbersOf(type: String): Int {	    return match (type) {	        "Vec2" => 2,	        "Vec3" => 3,	        "Vec4" => 4,	        "Mat3" => 9,	        "Mat4" => 16,	        _ => 1	    };	}		/// Where the number `index` of a value stands, from the start of the value: a column and an item of an array take 16	/// bytes, or 64 for an array of Mat4 (the std140 rules).	fun placeOfNumber(type: String, isArray: Bool, index: Int): Int {	    Int each = numbersOf(type);	    Int item = index / each;	    Int inside = index % each;	    Int rows = if (type == "Mat3") 3 else if (type == "Mat4") 4 else each;	    Int columns = each / rows;	    return (if (isArray) item * columns * 16 else 0) + inside / rows * 16 + inside % rows * 4;	}		fun roundedUp(value: Int, to: Int): Int {	    return (value + to - 1) / to * to;	}		/// Reads what a GLSL text declares outside of its functions into a description.	class GlslReader {	    var program: Program;	    var loose: List<Uniform> = [];	    var counts: Map<String, Int> = {};	    var words: List<String> = [];	    var at: Int = 0;		    init(program: Program) {	        this.program = program;	    }		    fun word(): String {	        return if (this.at < this.words.length) this.words[this.at] else "";	    }		    fun next(): String {	        String word = this.word();	        this.at += 1;	        return word;	    }		    /// After `(`, `[` or `{`, to its end.	    fun skip(open: String, close: String) {	        var depth = 1;	        while (depth > 0 && this.at < this.words.length) {	            String word = this.next();	            if (word == open) {	                depth += 1;	            } else if (word == close) {	                depth -= 1;	            }	        }	    }		    fun read(text: String, isVertex: Bool) {	        this.words = glslWords(text);	        this.at = 0;	        while (this.at < this.words.length) {	            String word = this.next();	            if (word == "{") {	                this.skip("{", "}");	            } else if (word == "uniform") {	                this.uniform();	            } else if (word == "layout") {	                Int location = this.location();	                if (this.word() == "in" && isVertex) {	                    this.next();	                    this.attribute(location);	                } else if (this.word() == "uniform") {	                    this.next();	                    this.uniform();	                }	            } else if (word == "in" && isVertex) {	                this.attribute(-1);	            } else if (word == "(") {	                this.skip("(", ")");	            }	        }	    }		    /// `layout(location = 2)`: 2, or -1.	    fun location(): Int {	        var found = -1;	        this.next();	        while (this.at < this.words.length && this.word() != ")") {	            if (this.next() == "location") {	                this.next();	                found = wholeOf(this.word());	            }	        }	        this.next();	        return found;	    }		    fun typeWord(): String {	        String word = this.next();	        return if (word == "highp" || word == "mediump" || word == "lowp") this.next() else word;	    }		    fun attribute(location: Int) {	        String type = dewTypeOf(this.typeWord());	        String name = this.next();	        if (type == "") {	            throw Error("Shader", "'${name}': an attribute is a float, an int, a vec2, a vec3 or a vec4.");	        }	        this.program.attributes.add(Attribute(name, numbersOf(type), location));	    }		    /// `[8]` after a name: 8, or 0 for no array.	    fun arrayLength(name: String): Int {	        if (this.word() != "[") {	            return 0;	        }	        this.next();	        Int length = wholeOf(this.next());	        this.next();	        if (length < 1) {	            throw Error("Shader", "'${name}': write the length of the array as a number.");	        }	        return length;	    }		    fun uniform() {	        String first = this.typeWord();	        if (this.word() == "{") {	            this.next();	            this.block(first);	            return;	        }	        String name = this.next();	        if (first == "sampler2D") {	            for (each in this.program.textures) {	                if (each.name == name) {	                    return;	                }	            }	            this.program.textures.add(TextureSlot(name, this.program.textures.length + 1));	            return;	        }	        String type = dewTypeOf(first);	        if (type == "") {	            throw Error("Shader", "'${name}' is a ${first}: a uniform here is a float, an int, a bool, a vector, a mat3, a mat4 or a sampler2D.");	        }	        Int length = this.arrayLength(name);	        for (each in this.loose) {	            if (each.name == name) {	                return;	            }	        }	        Uniform made = Uniform(name, if (length > 0) "${type}[${length}]" else type, 0);	        made.loose = true;	        this.loose.add(made);	        this.counts[name] = length;	    }		    fun block(name: String) {	        if (this.program.block == name) {	            this.skip("{", "}");	            return;	        }	        if (this.program.block != "") {	            throw Error("Shader", "'${this.program.block}' and '${name}': one block of values for a program.");	        }	        this.program.block = name;	        while (this.at < this.words.length && this.word() != "}") {	            String type = dewTypeOf(this.typeWord());	            String field = this.next();	            if (type == "") {	                throw Error("Shader", "'${field}' of ${name}: a value is a float, an int, a bool, a vector, a mat3 or a mat4.");	            }	            Int length = this.arrayLength(field);	            this.next();	            Uniform made = Uniform(field, if (length > 0) "${type}[${length}]" else type, 0);	            this.place(made, type, length);	        }	        this.next();	        this.program.size = roundedUp(this.program.size, 16);	        this.program.blockSize = this.program.size;	    }		    fun place(uniform: Uniform, type: String, length: Int) {	        Int each = numbersOf(type);	        Int align = if (length > 0 || each > 2) 16 else each * 4;	        Int start = roundedUp(this.program.size, align);	        uniform.place = start;	        Int last = placeOfNumber(type, length > 0, each * max(length, 1) - 1) + 4;	        this.program.size = start + (if (length > 0 || each > 4) roundedUp(last, 16) else last);	        this.program.uniforms.add(uniform);	    }		    fun end() {	        for (each in this.loose) {	            Int length = this.counts[each.name];	            String type = if (length > 0) each.type.substring(0, each.type.indexOf("[")) else each.type;	            this.place(each, type, length);	        }	        this.program.size = roundedUp(this.program.size, 16);	    }	}		/// The whole number a word spells, or -1.	fun wholeOf(word: String): Int {	    var value = 0;	    if (word == "") {	        return -1;	    }	    for (i in 0..word.length) {	        Int digit = "0123456789".indexOf(word.substring(i, 1));	        if (digit < 0) {	            return -1;	        }	        value = value * 10 + digit;	    }	    return value;	}		/// A shader whose text was written by hand. Its values are given by their names.	export class GlslShader extends Shader {	    var made: List<Program> = [];	    var numbers: List<List<Float>> = [];	    var images: List<Texture?> = [];		    init(program: Program) {	        super();	        this.made.add(program);	        for (uniform in program.uniforms) {	            List<Float> none = [];	            this.numbers.add(none);	        }	        for (slot in program.textures) {	            this.images.add(null);	        }	    }		    override fun passes(): List<Program> {	        return this.made;	    }		    fun indexOf(name: String): Int {	        List<Uniform> uniforms = this.made[0].uniforms;	        for (i in 0..uniforms.length) {	            if (uniforms[i].name == name) {	                return i;	            }	        }	        List<String> names = [];	        for (each in uniforms) {	            names.add(each.name);	        }	        throw Error("Shader", "${this.made[0].name} has no value '${name}' (${names.join(", ")}).");	    }		    /// Gives a value that has one number.	    fun set(name: String, value: Float) {	        List<Float> numbers = this.numbers[this.indexOf(name)];	        if (numbers.length == 0) {	            numbers.add(value);	        } else {	            numbers[0] = value;	        }	    }		    /// Gives a vector, a matrix (column after column) or an array. The list is kept: change it in place to give new	    /// numbers.	    fun setAll(name: String, values: List<Float>) {	        this.numbers[this.indexOf(name)] = values;	    }		    fun setTexture(name: String, value: Texture?) {	        List<TextureSlot> slots = this.made[0].textures;	        for (i in 0..slots.length) {	            if (slots[i].name == name) {	                this.images[i] = value;	                return;	            }	        }	        throw Error("Shader", "${this.made[0].name} has no texture '${name}'.");	    }		    override fun write(to: UniformWriter, pass: Int = 0) {	        Program program = this.made[0];	        for (i in 0..program.uniforms.length) {	            Uniform uniform = program.uniforms[i];	            List<Float> numbers = this.numbers[i];	            Int bracket = uniform.type.indexOf("[");	            String type = if (bracket < 0) uniform.type else uniform.type.substring(0, bracket);	            for (k in 0..numbers.length) {	                Int place = uniform.place + placeOfNumber(type, bracket >= 0, k);	                if (type == "Int" || type == "Bool") {	                    to.int(place, Int(numbers[k]));	                } else {	                    to.float(place, numbers[k]);	                }	            }	        }	        for (i in 0..this.images.length) {	            to.texture(i, this.images[i]);	        }	    }	}		/// A shader from GLSL ES 3.00 written by hand: what it takes is read from its text.	///	///     const shader = shaderFromGlsl(vertex: myVertexText, pixel: myPixelText);	///     shader.set("time", 1.5);	///     shader.setAll("tint", [1.0, 0.5, 0.0, 1.0]);	export fun shaderFromGlsl(vertex: String, pixel: String, name: String = "shader"): GlslShader {	    Program program = Program(name);	    program.webVertex = vertex;	    program.webPixel = pixel;	    GlslReader reader = GlslReader(program);	    reader.read(vertex, true);	    reader.read(pixel, false);	    reader.end();	    return GlslShader(program);	}		/// The same with the SPIR-V words of both stages, compiled from that text, for Vulkan, Metal and Direct3D.	export fun shaderFromSpirv(vertex: String, pixel: String, vertexWords: List<Int>, pixelWords: List<Int>, name: String = "shader"): GlslShader {	    GlslShader shader = shaderFromGlsl(vertex, pixel, name);	    shader.made[0].spirv.add(spirvOfWords(Target.Vulkan, vertexWords, pixelWords));	    return shader;	}
+bundledModule	graphic.shader	graphic.shader	0

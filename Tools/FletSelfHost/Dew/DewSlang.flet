@@ -1,0 +1,674 @@
+// Writes a merged program as one module of Slang, for a studio whose engine reads that language. Only forms that
+// HLSL has too are used, but for the exceptions (`on metal { }`), which become a `__target_switch`.
+import Dew.DewLanguage.{DewField, DewType, DewTypeKind, DewTarget, DewStage, dewConditionHolds, dewName};
+import Dew.DewProgram.{IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrProgram, IrVarying};
+import Dew.DewLayout.{DewLayout, DewPlace};
+
+/// The text of the module, and what the language could not carry over: the text is right only when `problems` is empty.
+export class DewSlangModule {
+    var text: String = "";
+    var problems: List<String> = [];
+}
+
+export fun dewSlang(program: IrProgram, layout: DewLayout, from: String): DewSlangModule {
+    SlangWriter writer = SlangWriter(program, layout);
+    DewSlangModule out = DewSlangModule();
+    writer.write(from);
+    out.text = writer.lines.join("\n") + "\n";
+    out.problems = writer.problems;
+    return out;
+}
+
+/// Words a .dew file can use as names and Slang cannot, or that would hide a function this writer calls.
+const taken = ["AppendStructuredBuffer", "Buffer", "ByteAddressBuffer", "ConstantBuffer", "ParameterBlock", "SamplerState",
+    "StructuredBuffer", "Texture2D", "This", "__target_switch", "abs", "acos", "all", "any", "as", "asin", "associatedtype",
+    "atan2", "bit_cast", "cbuffer", "ceil", "clamp", "class", "clip", "compile", "cos", "cross", "ddx", "ddy", "defer",
+    "determinant", "distance", "dot", "double", "dynamic_uniform", "each", "enum", "exp", "extension", "extern", "false",
+    "float2", "float3", "float4", "float3x3", "float4x4", "floor", "frac", "fragmentMain", "func", "fwidth", "globallycoherent",
+    "groupshared", "half", "implementing", "import", "in", "inline", "inout", "int2", "int3", "int4", "interface", "internal",
+    "is", "length", "lerp", "let", "line", "lineadj", "linear", "log", "matrix", "max", "min", "module", "mul", "namespace",
+    "no_diff", "nointerpolation", "none", "noperspective", "normalize", "nullptr", "operator", "optional", "out", "packoffset",
+    "pass", "pixelfragment", "point", "pow", "precise", "private", "property", "public", "reflect", "register", "row_major",
+    "column_major", "rsqrt", "sample", "sampler", "saturate", "shared", "sign", "sin", "sizeof", "smoothstep", "snorm", "some",
+    "sqrt", "static", "step", "string", "tan", "tbuffer", "technique", "texture", "this", "throw", "transpose", "triangle",
+    "triangleadj", "true", "try", "typealias", "typedef", "typename", "uint", "uniform", "union", "unorm", "using", "vector",
+    "vertexMain", "vertexfragment", "virtual", "void", "volatile", "where"];
+
+class SlangWriter {
+    var program: IrProgram;
+    var layout: DewLayout;
+    var stage: IrStage;
+    var lines: List<String> = [];
+    var indent: String = "";
+    var problems: List<String> = [];
+    /// What is already in the module: the two stages share their helpers, their constants and their functions.
+    var written: Set<String>;
+    /// The functions Slang has no word for, put before the ones that call them.
+    var needed: List<String> = [];
+
+    init(program: IrProgram, layout: DewLayout) {
+        this.program = program;
+        this.layout = layout;
+        this.stage = program.vertex;
+        this.written = Set<String>();
+    }
+
+    fun line(text: String) {
+        this.lines.add(if (text.length == 0) "" else this.indent + text);
+    }
+
+    // ==== names and types ====
+
+    /// A name of ours starts with `dew` and a capital, which no name of a .dew file does.
+    fun named(name: String): String {
+        return if (taken.contains(name)) "dew" + name.substring(0, 1).toUpper() + name.substring(1) else name;
+    }
+
+    fun of(variable: IrVariable): String {
+        return this.named(variable.name);
+    }
+
+    fun typeName(type: DewType): String {
+        return match (type.kind) {
+            DewTypeKind.Vec2 => "float2",
+            DewTypeKind.Vec3 => "float3",
+            DewTypeKind.Vec4 => "float4",
+            DewTypeKind.Color => "float4",
+            DewTypeKind.Mat3 => "float3x3",
+            DewTypeKind.Mat4 => "float4x4",
+            DewTypeKind.Texture => "Texture2D<float4>",
+            DewTypeKind.Float => "float",
+            DewTypeKind.Int => "int",
+            DewTypeKind.Bool => "bool",
+            DewTypeKind.None => "void",
+            _ => this.named(type.name)
+        };
+    }
+
+    fun declared(type: DewType, name: String): String {
+        if (type.kind == DewTypeKind.Array) {
+            return "${this.typeName(type.element as DewType)} ${name}[${type.count}]";
+        }
+        return "${this.typeName(type)} ${name}";
+    }
+
+    // ==== the module ====
+
+    fun write(from: String) {
+        this.line("// ${this.program.name}. Written by ${dewName} from ${from}: change that file, not this text.");
+        this.line("// The pieces are already merged: each one stands in a scope that has its name.");
+        this.line("// A matrix is held with its columns as rows, so mul(v, m) here is m * v there.");
+        this.line("");
+        List<IrStage> stages = [this.program.vertex, this.program.pixel];
+        for (stage in stages) {
+            for (type in stage.structs) {
+                this.structOf(type);
+            }
+        }
+        this.block(stages);
+        this.statics();
+        for (stage in stages) {
+            this.stage = stage;
+            for (block in stage.glsl) {
+                this.problems.add("the glsl block at ${block.file}:${block.line} is GLSL, which Slang does not read.");
+            }
+            for (constant in stage.constants) {
+                if (this.isNew(constant.name)) {
+                    this.line("static const ${this.declared(constant.type, this.of(constant))} = ${this.first(constant.value as IrExpr)};");
+                    this.line("");
+                }
+            }
+            for (function in stage.functions) {
+                if (this.isNew(function.name)) {
+                    this.function(function, this.named(function.name));
+                }
+            }
+            this.function(stage.main, if (stage.stage == DewStage.Vertex) "dewVertices" else "dewPixels");
+        }
+        this.entries();
+        while (this.lines.length > 0 && this.lines[this.lines.length - 1] == "") {
+            this.lines.removeAt(this.lines.length - 1);
+        }
+    }
+
+    fun isNew(name: String): Bool {
+        if (this.written.contains(name)) {
+            return false;
+        }
+        this.written.add(name);
+        return true;
+    }
+
+    fun structOf(type: DewType) {
+        if (!this.isNew(type.name)) {
+            return;
+        }
+        this.line("struct ${this.named(type.name)} {");
+        for (field in type.fields) {
+            this.line("    ${this.declared(field.type, this.named(field.name))};");
+        }
+        this.line("};");
+        this.line("");
+    }
+
+    fun block(stages: List<IrStage>) {
+        if (this.layout.items.length > 0) {
+            this.line("cbuffer Dew {");
+            for (item in this.layout.items) {
+                DewTypeKind kind = item.variable.type.kind;
+                Bool matrix = this.isMatrix(item.variable.type) || (kind == DewTypeKind.Array && this.isMatrix(item.variable.type.element as DewType));
+                this.line("    ${if (matrix) "row_major " else ""}${this.declared(item.variable.type, this.of(item.variable))};");
+            }
+            this.line("};");
+            this.line("");
+        }
+        for (texture in this.layout.textures) {
+            this.line("Texture2D<float4> ${this.of(texture)};");
+            this.line("SamplerState ${samplerOf(texture)};");
+        }
+        if (this.layout.textures.length > 0) {
+            this.line("");
+        }
+    }
+
+    /// What every function of a stage sees, as in the .dew file: the entry points fill it and read it.
+    fun statics() {
+        for (attribute in this.program.attributes) {
+            this.line("static ${this.declared(attribute.type, this.of(attribute))};");
+        }
+        for (varying in this.program.varyings) {
+            this.line("static ${this.declared(varying.variable.type, this.of(varying.variable))};");
+        }
+        this.line("static float4 dewClip;");
+        this.line("static float4 dewColor;");
+        for (name in ["pointSize", "fragment", "front", "instance", "vertexNumber"]) {
+            if (this.uses(name)) {
+                this.line("static ${this.typeOfGiven(name)} ${this.given(name)};");
+            }
+        }
+        this.line("");
+    }
+
+    fun uses(name: String): Bool {
+        if (name == "pointSize") {
+            return this.program.vertex.fields.contains("pointSize");
+        }
+        if (name == "fragment") {
+            return this.program.pixel.given.contains("pixelAt");
+        }
+        return this.program.vertex.given.contains(name) || this.program.pixel.given.contains(name);
+    }
+
+    fun typeOfGiven(name: String): String {
+        return match (name) {
+            "pointSize" => "float",
+            "front" => "bool",
+            "instance" => "int",
+            "vertexNumber" => "int",
+            _ => "float4"
+        };
+    }
+
+    fun given(name: String): String {
+        return "dew" + name.substring(0, 1).toUpper() + name.substring(1);
+    }
+
+    fun function(function: IrFunction, name: String) {
+        // Its body first: it says which helpers it needs before it.
+        List<String> before = this.lines;
+        this.lines = List<String>();
+        if (function.note.length > 0) {
+            this.line("// ${function.note}");
+        }
+        List<String> parameters = [];
+        for (parameter in function.parameters) {
+            parameters.add((if (parameter.changed) "inout " else "") + this.declared(parameter.type, this.of(parameter)));
+            if (parameter.type.kind == DewTypeKind.Texture) {
+                parameters.add("SamplerState ${samplerOf(parameter)}");
+            }
+        }
+        this.line("${this.typeName(function.result)} ${name}(${parameters.join(", ")}) {");
+        this.body(function.body);
+        this.line("}");
+        this.line("");
+        List<String> own = this.lines;
+        this.lines = before;
+        for (text in this.needed) {
+            this.lines.add(text);
+        }
+        this.needed.clear();
+        for (text in own) {
+            this.lines.add(text);
+        }
+    }
+
+    fun entries() {
+        this.line("struct DewVertex {");
+        for (attribute in this.program.attributes) {
+            this.line("    ${this.declared(attribute.type, this.of(attribute))} : ${attributeSemantic(attribute.name, this.layout.attributePlace(attribute))};");
+        }
+        if (this.uses("vertexNumber")) {
+            this.line("    uint ${this.given("vertexNumber")} : SV_VertexID;");
+        }
+        if (this.uses("instance")) {
+            this.line("    uint ${this.given("instance")} : SV_InstanceID;");
+        }
+        this.line("};");
+        this.line("");
+        this.line("struct DewPixel {");
+        this.line("    float4 dewClip : SV_Position;");
+        for (i in 0..this.program.varyings.length) {
+            IrVariable variable = this.program.varyings[i].variable;
+            this.line("    ${if (variable.type.isInt()) "nointerpolation " else ""}${this.declared(variable.type, this.of(variable))} : DEW${i};");
+        }
+        this.line("};");
+        this.line("");
+        Bool points = this.uses("pointSize");
+        this.line("[shader(\"vertex\")]");
+        this.line("DewPixel vertexMain(DewVertex dewIn${if (points) ", out float dewSizeOut : SV_PointSize" else ""}) {");
+        for (attribute in this.program.attributes) {
+            this.line("    ${this.of(attribute)} = dewIn.${this.of(attribute)};");
+        }
+        for (name in ["vertexNumber", "instance"]) {
+            if (this.uses(name)) {
+                this.line("    ${this.given(name)} = int(dewIn.${this.given(name)});");
+            }
+        }
+        this.line("    dewVertices();");
+        this.line("    DewPixel dewOut;");
+        this.line("    dewOut.dewClip = dewClip;");
+        for (varying in this.program.varyings) {
+            this.line("    dewOut.${this.of(varying.variable)} = ${this.of(varying.variable)};");
+        }
+        if (points) {
+            this.line("    dewSizeOut = ${this.given("pointSize")};");
+        }
+        this.line("    return dewOut;");
+        this.line("}");
+        this.line("");
+        Bool front = this.uses("front");
+        this.line("[shader(\"fragment\")]");
+        this.line("float4 fragmentMain(DewPixel dewIn${if (front) ", bool dewFrontIn : SV_IsFrontFace" else ""}) : SV_Target {");
+        for (varying in this.program.varyings) {
+            this.line("    ${this.of(varying.variable)} = dewIn.${this.of(varying.variable)};");
+        }
+        if (this.uses("fragment")) {
+            this.line("    ${this.given("fragment")} = dewIn.dewClip;");
+        }
+        if (front) {
+            this.line("    ${this.given("front")} = dewFrontIn;");
+        }
+        this.line("    dewPixels();");
+        this.line("    return dewColor;");
+        this.line("}");
+        this.line("");
+    }
+
+    // ==== statements ====
+
+    fun body(statements: List<IrStatement>) {
+        String before = this.indent;
+        this.indent = before + "    ";
+        for (statement in statements) {
+            this.statement(statement);
+        }
+        this.indent = before;
+    }
+
+    fun statement(statement: IrStatement) {
+        if (statement.kind == IrDo.Declare) {
+            IrVariable variable = statement.variable as IrVariable;
+            this.line(this.declared(variable.type, this.of(variable)) + " = " + this.first(statement.value as IrExpr) + ";");
+        } else if (statement.kind == IrDo.Assign) {
+            this.assign(statement);
+        } else if (statement.kind == IrDo.If) {
+            this.line("if (${this.expr(statement.value as IrExpr, 0)}) {");
+            this.body(statement.body);
+            this.orElse(statement.other);
+        } else if (statement.kind == IrDo.For) {
+            String name = this.of(statement.variable as IrVariable);
+            this.line("for (int ${name} = ${this.expr(statement.value as IrExpr, 0)}; ${name} < ${this.expr(statement.end as IrExpr, 5)}; ${name}++) {");
+            this.body(statement.body);
+            this.line("}");
+        } else if (statement.kind == IrDo.Return) {
+            IrExpr? value = statement.value;
+            this.line(if (value == null) "return;" else "return " + this.expr(value, 0) + ";");
+        } else if (statement.kind == IrDo.Invoke) {
+            this.line("${this.expr(statement.value as IrExpr, 0)};");
+        } else if (statement.kind == IrDo.On) {
+            this.exception(statement);
+        } else if (statement.kind == IrDo.Glsl) {
+            this.problems.add("the glsl block at ${statement.file}:${statement.line} is GLSL, which Slang does not read.");
+        } else if (statement.kind == IrDo.Group) {
+            for (each in statement.body) {
+                this.statement(each);
+            }
+        } else if (statement.kind == IrDo.Scope) {
+            this.line(if (statement.text.length > 0) "{ // ${statement.text}" else "{");
+            this.body(statement.body);
+            this.line("}");
+        } else if (statement.kind == IrDo.Note) {
+            this.line("// ${statement.text}");
+        } else {
+            this.line(match (statement.kind) {
+                IrDo.Discard => "discard;",
+                IrDo.Break => "break;",
+                _ => "continue;"
+            });
+        }
+    }
+
+    fun orElse(other: List<IrStatement>) {
+        if (other.length == 0) {
+            this.line("}");
+            return;
+        }
+        this.line("} else {");
+        this.body(other);
+        this.line("}");
+    }
+
+    fun assign(statement: IrStatement) {
+        IrExpr target = statement.target as IrExpr;
+        IrExpr value = statement.value as IrExpr;
+        if (statement.text == "*=" && this.isMatrix(value.type)) {
+            // a *= m is a = a * m, whose product is not the one of `*` here.
+            this.line("${this.expr(target, 0)} = mul(${this.expr(value, 0)}, ${this.expr(target, 0)});");
+            return;
+        }
+        this.line(this.expr(target, 0) + " " + statement.text + " " + this.expr(value, 0) + ";");
+    }
+
+    /// `on metal { ... } else { ... }`: Slang chooses when it compiles, by the language it writes. It has no web and no
+    /// OpenGL, and one word for the two Direct3D: Direct3D 12 answers for both.
+    fun exception(statement: IrStatement) {
+        if (this.leaves(statement.body) || this.leaves(statement.other)) {
+            this.problems.add("a break inside 'on ${statement.text}' would leave the exception and not the loop around it.");
+            return;
+        }
+        List<String> cases = [];
+        if (dewConditionHolds(statement.text, DewTarget.Vulkan)) {
+            cases.add("case spirv:");
+            cases.add("case glsl:");
+        }
+        if (dewConditionHolds(statement.text, DewTarget.Metal)) {
+            cases.add("case metal:");
+        }
+        if (dewConditionHolds(statement.text, DewTarget.D3d12)) {
+            cases.add("case hlsl:");
+        }
+        if (cases.length == 0) {
+            this.line("// on ${statement.text}: no such target in Slang.");
+            this.line("{");
+            this.body(statement.other);
+            this.line("}");
+            return;
+        }
+        this.line("__target_switch {");
+        for (each in cases) {
+            this.line(each);
+        }
+        this.body(statement.body);
+        this.line("    break;");
+        this.line("default:");
+        this.body(statement.other);
+        this.line("    break;");
+        this.line("}");
+    }
+
+    /// Whether a `break` in there would leave a loop that stands around it.
+    fun leaves(statements: List<IrStatement>): Bool {
+        for (statement in statements) {
+            if (statement.kind == IrDo.Break) {
+                return true;
+            }
+            if (statement.kind != IrDo.For && (this.leaves(statement.body) || this.leaves(statement.other))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ==== expressions ====
+
+    fun isMatrix(type: DewType): Bool {
+        return type.kind == DewTypeKind.Mat3 || type.kind == DewTypeKind.Mat4;
+    }
+
+    /// The first value of a variable: a list or a struct is written between braces there, and nowhere else.
+    fun first(expr: IrExpr): String {
+        if (expr.op == IrOp.List || (expr.op == IrOp.Make && expr.type.kind == DewTypeKind.Struct)) {
+            return "{ ${this.arguments(expr.args)} }";
+        }
+        return this.expr(expr, 0);
+    }
+
+    /// `around` is how tightly the place holds: 0 for none, 9 for what follows a dot or a bracket.
+    fun expr(expr: IrExpr, around: Int): String {
+        if (expr.op == IrOp.Variable) {
+            return this.of(expr.variable as IrVariable);
+        }
+        if (expr.op == IrOp.Number || expr.op == IrOp.Whole || expr.op == IrOp.Truth) {
+            return if (expr.text.startsWith("-") && around > 0) "(${expr.text})" else expr.text;
+        }
+        if (expr.op == IrOp.Field) {
+            return "${this.expr(expr.args[0], 9)}.${this.named(expr.text)}";
+        }
+        if (expr.op == IrOp.Part) {
+            return "${this.expr(expr.args[0], 9)}.${expr.text}";
+        }
+        if (expr.op == IrOp.At) {
+            return "${this.expr(expr.args[0], 9)}[${this.expr(expr.args[1], 0)}]";
+        }
+        if (expr.op == IrOp.Negate || expr.op == IrOp.Not) {
+            String text = (if (expr.op == IrOp.Not) "!" else "-") + this.expr(expr.args[0], 8);
+            return if (around > 0) "(${text})" else text;
+        }
+        if (expr.op == IrOp.Binary) {
+            return this.binary(expr, around);
+        }
+        if (expr.op == IrOp.Choose) {
+            String text = "${this.expr(expr.args[0], 1)} ? ${this.expr(expr.args[1], 1)} : ${this.expr(expr.args[2], 1)}";
+            return if (around > 0) "(${text})" else text;
+        }
+        if (expr.op == IrOp.Given) {
+            return this.given(expr.text);
+        }
+        if (expr.op == IrOp.Spread) {
+            IrExpr one = expr.args[0];
+            if (one.op == IrOp.Number && expr.type.isVector()) {
+                List<String> same = [];
+                for (i in 0..expr.type.size()) {
+                    same.add(one.text);
+                }
+                return "${this.typeName(expr.type)}(${same.join(", ")})";
+            }
+            String text = "(${this.typeName(expr.type)})(${this.expr(one, 0)})";
+            return if (around > 0) "(${text})" else text;
+        }
+        if (expr.op == IrOp.Call) {
+            return this.call(expr);
+        }
+        if (expr.op == IrOp.Invoke) {
+            return "${this.named((expr.function as IrFunction).name)}(${this.arguments(expr.args)})";
+        }
+        if (expr.op == IrOp.List || (expr.op == IrOp.Make && expr.type.kind == DewTypeKind.Struct)) {
+            return this.made(expr);
+        }
+        if (expr.args.length == 1 && this.isMatrix(expr.args[0].type)) {
+            String text = "(${this.typeName(expr.type)})(${this.expr(expr.args[0], 0)})";
+            return if (around > 0) "(${text})" else text;
+        }
+        return "${this.typeName(expr.type)}(${this.arguments(expr.args)})";
+    }
+
+    fun binary(expr: IrExpr, around: Int): String {
+        DewType left = expr.args[0].type;
+        DewType right = expr.args[1].type;
+        if (expr.text == "*" && ((this.isMatrix(left) && !right.isFloat()) || (this.isMatrix(right) && !left.isFloat()))) {
+            return "mul(${this.expr(expr.args[1], 0)}, ${this.expr(expr.args[0], 0)})";
+        }
+        Int level = levelOf(expr.text);
+        String text = "${this.expr(expr.args[0], level)} ${expr.text} ${this.expr(expr.args[1], level + 1)}";
+        if ((expr.text == "==" || expr.text == "!=") && (left.isVector() || this.isMatrix(left))) {
+            return "${if (expr.text == "==") "all" else "any"}(${text})";
+        }
+        return if (level < around) "(${text})" else text;
+    }
+
+    fun arguments(args: List<IrExpr>): String {
+        List<String> texts = [];
+        for (arg in args) {
+            texts.add(this.expr(arg, 0));
+            if (arg.type.kind == DewTypeKind.Texture) {
+                texts.add(samplerOf(arg.variable as IrVariable));
+            }
+        }
+        return texts.join(", ");
+    }
+
+    fun call(expr: IrExpr): String {
+        String name = expr.text;
+        List<IrExpr> args = expr.args;
+        if (args[0].type.kind == DewTypeKind.Texture) {
+            String texture = this.expr(args[0], 9);
+            String sampler = samplerOf(args[0].variable as IrVariable);
+            if (name == "textureSize") {
+                this.helper("dewSizeOf", ["float2 dewSizeOf(Texture2D<float4> image) {", "    uint width;", "    uint height;", "    image.GetDimensions(width, height);",
+                    "    return float2(float(width), float(height));", "}"]);
+                return "dewSizeOf(${texture})";
+            }
+            if (name == "texelFetch") {
+                return "${texture}.Load(int3(int2(${this.expr(args[1], 0)}), ${this.expr(args[2], 0)}))";
+            }
+            if (name == "textureLod") {
+                return "${texture}.SampleLevel(${sampler}, ${this.expr(args[1], 0)}, ${this.expr(args[2], 0)})";
+            }
+            return "${texture}.Sample(${sampler}, ${this.expr(args[1], 0)})";
+        }
+        if (name == "mod") {
+            // fmod keeps the sign of its first number, and mod the sign of its second.
+            String type = this.typeName(expr.type);
+            this.helper("dewMod ${type}", ["${type} dewMod(${type} a, ${type} b) {", "    return a - b * floor(a / b);", "}"]);
+            return "dewMod(${this.arguments(args)})";
+        }
+        if (name == "inverse") {
+            this.inverse(expr.type);
+            return "dewInverse(${this.arguments(args)})";
+        }
+        if (name == "sign" && !expr.type.isInt()) {
+            // It gives whole numbers there.
+            return "${this.typeName(expr.type)}(sign(${this.arguments(args)}))";
+        }
+        String called = match (name) {
+            "fract" => "frac",
+            "mix" => "lerp",
+            "inversesqrt" => "rsqrt",
+            "dFdx" => "ddx",
+            "dFdy" => "ddy",
+            "atan" => if (args.length == 2) "atan2" else "atan",
+            _ => name
+        };
+        return "${called}(${this.arguments(args)})";
+    }
+
+    /// A struct or a list in the middle of an expression: a function makes it.
+    fun made(expr: IrExpr): String {
+        List<String> parameters = [];
+        List<String> lines = [];
+        String type = "";
+        if (expr.op == IrOp.List) {
+            DewType element = expr.type.element as DewType;
+            type = "DewList${expr.type.count}_${this.typeName(element)}";
+            for (i in 0..expr.type.count) {
+                parameters.add("${this.typeName(element)} dewA${i}");
+                lines.add("    made[${i}] = dewA${i};");
+            }
+            this.helper(type, ["typedef ${this.typeName(element)} ${type}[${expr.type.count}];"]);
+        } else {
+            type = this.typeName(expr.type);
+            for (field in expr.type.fields) {
+                String name = this.named(field.name);
+                parameters.add(this.declared(field.type, "dewA_${name}"));
+                lines.add("    made.${name} = dewA_${name};");
+            }
+        }
+        List<String> all = ["${type} dewMake_${type}(${parameters.join(", ")}) {", "    ${type} made;"];
+        for (each in lines) {
+            all.add(each);
+        }
+        all.add("    return made;");
+        all.add("}");
+        this.helper("dewMake_${type}", all);
+        return "dewMake_${type}(${this.arguments(expr.args)})";
+    }
+
+    fun helper(name: String, lines: List<String>) {
+        if (!this.isNew(name)) {
+            return;
+        }
+        for (each in lines) {
+            this.needed.add(each);
+        }
+        this.needed.add("");
+    }
+
+    fun inverse(type: DewType) {
+        if (type.kind == DewTypeKind.Mat3) {
+            this.helper("dewInverse3", ["float3x3 dewInverse(float3x3 m) {",
+                "    float3x3 rows = float3x3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));",
+                "    return transpose(rows) * (1.0 / dot(m[0], rows[0]));",
+                "}"]);
+            return;
+        }
+        this.helper("dewInverse4", ["float4x4 dewInverse(float4x4 m) {",
+            "    float s0 = m[0][0] * m[1][1] - m[1][0] * m[0][1];",
+            "    float s1 = m[0][0] * m[1][2] - m[1][0] * m[0][2];",
+            "    float s2 = m[0][0] * m[1][3] - m[1][0] * m[0][3];",
+            "    float s3 = m[0][1] * m[1][2] - m[1][1] * m[0][2];",
+            "    float s4 = m[0][1] * m[1][3] - m[1][1] * m[0][3];",
+            "    float s5 = m[0][2] * m[1][3] - m[1][2] * m[0][3];",
+            "    float c0 = m[2][0] * m[3][1] - m[3][0] * m[2][1];",
+            "    float c1 = m[2][0] * m[3][2] - m[3][0] * m[2][2];",
+            "    float c2 = m[2][0] * m[3][3] - m[3][0] * m[2][3];",
+            "    float c3 = m[2][1] * m[3][2] - m[3][1] * m[2][2];",
+            "    float c4 = m[2][1] * m[3][3] - m[3][1] * m[2][3];",
+            "    float c5 = m[2][2] * m[3][3] - m[3][2] * m[2][3];",
+            "    float one = 1.0 / (s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0);",
+            "    float4 a = float4(m[1][1] * c5 - m[1][2] * c4 + m[1][3] * c3, m[0][2] * c4 - m[0][1] * c5 - m[0][3] * c3, m[3][1] * s5 - m[3][2] * s4 + m[3][3] * s3, m[2][2] * s4 - m[2][1] * s5 - m[2][3] * s3);",
+            "    float4 b = float4(m[1][2] * c2 - m[1][0] * c5 - m[1][3] * c1, m[0][0] * c5 - m[0][2] * c2 + m[0][3] * c1, m[3][2] * s2 - m[3][0] * s5 - m[3][3] * s1, m[2][0] * s5 - m[2][2] * s2 + m[2][3] * s1);",
+            "    float4 c = float4(m[1][0] * c4 - m[1][1] * c2 + m[1][3] * c0, m[0][1] * c2 - m[0][0] * c4 - m[0][3] * c0, m[3][0] * s4 - m[3][1] * s2 + m[3][3] * s0, m[2][1] * s2 - m[2][0] * s4 - m[2][3] * s0);",
+            "    float4 d = float4(m[1][1] * c1 - m[1][0] * c3 - m[1][2] * c0, m[0][0] * c3 - m[0][1] * c1 + m[0][2] * c0, m[3][1] * s1 - m[3][0] * s3 - m[3][2] * s0, m[2][0] * s3 - m[2][1] * s1 + m[2][2] * s0);",
+            "    return float4x4(a * one, b * one, c * one, d * one);",
+            "}"]);
+    }
+}
+
+fun samplerOf(texture: IrVariable): String {
+    return "dewSampler_${texture.name}";
+}
+
+fun attributeSemantic(name: String, place: Int): String {
+    return match (name) {
+        "dewVertexPosition" => "POSITION",
+        "dewVertexNormal" => "NORMAL",
+        "dewVertexUv" => "TEXCOORD0",
+        _ => "ATTRIBUTE${place}"
+    };
+}
+
+fun levelOf(operator: String): Int {
+    return match (operator) {
+        "||" => 1,
+        "&&" => 2,
+        "==" => 3,
+        "!=" => 3,
+        "<" => 4,
+        ">" => 4,
+        "<=" => 4,
+        ">=" => 4,
+        "+" => 5,
+        "-" => 5,
+        _ => 6
+    };
+}

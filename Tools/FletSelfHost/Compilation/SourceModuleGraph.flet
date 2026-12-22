@@ -31,6 +31,9 @@ import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
 import Css.CssModule.{CssEnumInfo};
+import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
+import Dew.DewModule.{dewLoadModule, DewModuleResult};
+import Compilation.DewFiles.{DewFiles};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -118,7 +121,8 @@ export class SourceModule {
     /// checked against the CSS files the module includes once all its includes are read (FLET1777).
     var fragmentAliases: Map<String, HtmlModuleResult> = {};
     var fragmentPaths: Map<String, String> = {};
-    /// Warnings about the HTML files this module includes (FLET1778): CompileDriver adds them after the compile.
+    /// Warnings about the HTML files this module includes (FLET1778) and the .dew files it imports (FLET1389):
+    /// CompileDriver adds them after the compile.
     var htmlWarnings: List<Diagnostic> = [];
     /// The CSS files this module includes, by alias (Css/CssModule.flet), and the aliases in include order: what
     /// Css/CssReferences.flet checks the names read through them against.
@@ -1007,6 +1011,8 @@ export class SourceModuleGraphBuilder {
     /// self-hosted compiler runs, Moss/MossModule.flet). A file that failed is in mossFailed.
     var mossSourceModules: Map<String, SourceModule> = {};
     var mossFailed: Set<String>;
+    /// The .dew files with an error: it is shown once.
+    var dewFailed: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
     var htmlSourceModules: Map<String, SourceModule> = {};
     var htmlResults: Map<String, HtmlModuleResult> = {};
@@ -1040,6 +1046,7 @@ export class SourceModuleGraphBuilder {
         this.diagnostics = DiagnosticBag();
         this.validatedPackages = Set<String>();
         this.mossFailed = Set<String>();
+        this.dewFailed = Set<String>();
         this.htmlFailed = Set<String>();
         this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
@@ -1686,7 +1693,7 @@ export class SourceModuleGraphBuilder {
         if (owner == null && root != null && !SourceModuleGraphBuilder.isInside(root, fullPath)) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
-        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx") {
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
@@ -3090,6 +3097,9 @@ export class SourceModuleGraphBuilder {
             }
             return existing;
         }
+        if (modulePath.toLower().endsWith(dewExtension)) {
+            return this.loadDewModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
+        }
 
         FileText? source = readAllText(modulePath);
         if (source == null) {
@@ -3271,6 +3281,9 @@ export class SourceModuleGraphBuilder {
             }
             return existing;
         }
+        if (grammar == null && modulePath.toLower().endsWith(dewExtension)) {
+            return this.loadDewModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
+        }
 
         FileText? source = readAllText(modulePath);
         if (source == null) {
@@ -3294,6 +3307,64 @@ export class SourceModuleGraphBuilder {
 
         SourceModule module = this.createModule(tree, false, package);
         module.validationTree = this.ownValidationTree(package);
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// A .dew file as the module its shaders are classes of (Dew/DewModule.flet), its problems on the .dew text.
+    fun loadDewModule(modulePath: String, key: String, importer: SourceModule, place: TextSpan, moduleName: String, package: FletInstalledPackage?): SourceModule? {
+        if (this.dewFailed.contains(key)) {
+            return null;
+        }
+        String root = if (package == null) this.sourceRoot as String else package.rootDirectory;
+        DewFiles files = DewFiles(root, this.projectSettings.installedPackages);
+        SourceText? source = files.read(modulePath);
+        if (source == null) {
+            this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importer, place);
+            this.dewFailed.add(key);
+            return null;
+        }
+        List<DewTarget> targets = [];
+        FletSyntaxSettings? manifest = this.projectSettings.ownManifest;
+        if (manifest != null) {
+            for (name in manifest.shaderTargets) {
+                DewTarget? target = dewTargetNamed(name);
+                if (target != null) {
+                    targets.add(target);
+                }
+            }
+        }
+        DewModuleResult result = dewLoadModule(source, files, targets, this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web, if (manifest == null) "" else manifest.shaderEngine);
+        for (problem in result.problems) {
+            SourceText text = problem.source;
+            Int start = clamp(problem.span.start, 0, text.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, text.length()));
+            if (problem.isError) {
+                this.diagnostics.report(problem.code, problem.message, text, span);
+            } else {
+                Diagnostic warning = Diagnostic(problem.code, problem.message, text.filePath, span, text.getPosition(start));
+                warning.severity = FletDiagnosticSeverity.Warning;
+                importer.htmlWarnings.add(warning);
+            }
+        }
+        for (file in result.files) {
+            this.providerModules.add(FletProviderModuleInfo(moduleName, file, false, null));
+        }
+        String? generated = result.source;
+        if (generated == null) {
+            this.dewFailed.add(key);
+            return null;
+        }
+        SyntaxTree tree = this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), "<" + getFileName(modulePath) + ">");
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.dewFailed.add(key);
+            return null;
+        }
+        SourceModule module = this.createModule(tree, false, package);
+        this.generatedModules.add(module.sourceIndex);
+        this.generatedModuleNames[module.sourceIndex] = moduleName;
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
@@ -3415,6 +3486,17 @@ export class SourceModuleGraphBuilder {
                     if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
                 }
                 if (!plain) { return component; }
+            }
+        }
+        // world.dew stands for the module `world` when no Froglet file does.
+        if (!fileExists(basePath) && endsWithIgnoreCase(basePath, ".flet")) {
+            String stem = basePath.substring(0, basePath.length - 5);
+            if (fileExists(stem + dewExtension)) {
+                Bool plain = false;
+                for (variant in DefaultPlatformSelection.variantNames()) {
+                    if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
+                }
+                if (!plain) { return stem + dewExtension; }
             }
         }
         DefaultPlatformSelection? platforms = this.platforms;

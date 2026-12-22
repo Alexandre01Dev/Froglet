@@ -424,6 +424,17 @@ export fun templatesOfModule(mod: BytecodeModule): Map<String, String> {
     return all;
 }
 
+/// Templates as a page holds them, in the order of their names.
+export fun templatesHtml(templates: Map<String, String>): String {
+    List<String> ids = [];
+    for (id in templates) { ids.add(id); }
+    ids.sort();
+    List<String> out = ["<!--fletx-templates-->"];
+    for (id in ids) { out.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
+    out.add("<!--/fletx-templates-->");
+    return out.join("\n") + "\n";
+}
+
 fun escapeHtmlText(text: String): String {
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 }
