@@ -13,10 +13,16 @@
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
  *   write      the code.
  *
- *   fletobj -j <threads> -list <file> -report <file>
+ *   fletobj -j <threads> -list <file> -report <file> [-link <file>]
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
  *       "ok <SHA-256 of the object>", "refused <why>" (a shape it does not read) or "failed <why>" (a file).
- *       Exit code 0 when the report is written, whatever it says.
+ *       Exit code 0 when the report is written, whatever it says. With -link, whose file names the program and then its
+ *       objects, one a line, the program is made too when every unit is ok (its last part, "The program"): the report's
+ *       last line is "linked" or "unlinked <why>".
+ *   fletobj -j <threads> -link <file> [-report <file>]
+ *       the program alone, of objects that are there; the report is that one line.
+ *   fletobj -j <threads> -digest <file> -report <file>
+ *       "ok <SHA-256>" or "failed", one line for each file named in the list.
  *   fletobj unit.ll object.o
  *       one unit, for trying it by hand; exit code 0, 3 when refused, 1 when failed.
  */
@@ -65,6 +71,7 @@ static void *mem(void *p, size_t n) {
     return q;
 }
 
+#define MAX_ARGS 1024 /* of a call */
 #define LEN(a) ((u32)(sizeof(a) / sizeof *(a)))
 #ifdef DUMP
 /* POISON=<byte>: what the arrays held before a function is overwritten, to find what depends on it. */
@@ -925,11 +932,11 @@ static Val call(const char **p, int scope) {
         sym = symOf(s, n);
     } else target = operand(T_PTR, p, scope).lo;
     need(p, "(");
-    Val args[64];
+    Val args[MAX_ARGS];
     int n = 0;
     while (**p != ')') {
         if (n) need(p, ", ");
-        if (n == 64) die("too many arguments", *p);
+        if (n == MAX_ARGS) die("too many arguments", *p);
         int at = type(p);
         need(p, " ");
         args[n++] = operand(at, p, scope);
@@ -2986,7 +2993,8 @@ static void live(int n) {
     GROW(todo, nTodo, cTodo);
     todo[nTodo++] = n;
 }
-static void singlePhis(void) { /* a phi of one value, itself aside, is that value */
+static bool singlePhis(void) { /* a phi of one value, itself aside, is that value; whether one was a number */
+    bool number = false;
     for (bool again = true; again;) {
         again = false;
         for (int o = 0; o < nO; o++) {
@@ -3007,15 +3015,61 @@ static void singlePhis(void) { /* a phi of one value, itself aside, is that valu
                 }
                 if (one < 0) one = nothing(N[n].a);
                 N[n].to = one;
+                number |= isC(one) || isD(one);
                 if (last < 0) B[b].phis = next;
                 else N[last].next = next;
                 again = true;
             }
         }
     }
+    return number;
+}
+/* What those numbers make of the values that use them: the walk saw a phi there. */
+static bool numbers(void) {
+    bool any = false;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].first, next; n >= 0; n = next) {
+            next = N[n].next;
+            Node *i = &N[n];
+            switch (i->op) {
+            case N_ADD:
+            case N_SUB:
+            case N_MUL:
+            case N_AND:
+            case N_OR:
+            case N_XOR:
+            case N_SHL:
+            case N_SHR:
+            case N_SAR:
+            case N_SET:
+                if (!isC(find(i->b))) continue;
+                break;
+            case N_SEL:
+            case N_NOT:
+            case N_ZX:
+            case N_SX:
+            case N_I2D:
+            case N_BITSD: break;
+            default: continue;
+            }
+            if (!isC(find(i->a))) continue;
+            i->a = find(i->a);
+            i->b = find(i->b);
+            i->c = find(i->c);
+            here = b;
+            before = n;
+            int r = simpler(n);
+            if (r == n) continue;
+            unlinkN(n);
+            N[n].to = r;
+            any = true;
+        }
+    }
+    return any;
 }
 static void tidy(void) {
-    singlePhis();
+    while (singlePhis() && numbers()) {}
     nTodo = 0;
     for (int o = 0; o < nO; o++) {
         if (done[order[o]] != 1) continue;
@@ -5082,12 +5136,17 @@ static Src inReg(Src s, int w) {
     Src r = {0, R11, s.m, 0};
     return r;
 }
+static Src srcR(int o) { /* src, a number in a register */
+    Src s = src(o);
+    return s.k == 2 ? inReg(s, 8) : s;
+}
 enum { CC_OEQ = 16, CC_UNE };
 /* Leaves the test n (a node of an i1) in the flags: the condition that says it holds. */
 static int test(int n) {
     Node *i = &N[n];
     if (!(i->fl & FOLD)) {
         Src a = src(n);
+        if (a.k == 2) a = inReg(a, 4);
         if (a.k == 0) {
             if (flagsOf != n) rr(0x85, 4, a.r, a.r);
         } else {
@@ -5514,7 +5573,7 @@ static void write1(int n, int next) {
         return;
     case N_ZX: {
         d = dest(n);
-        Src a = src(i->a);
+        Src a = srcR(i->a);
         int o = i->y <= T_I8 ? 0x0FB6 : 0x0FB7;
         if (i->y == T_I32) {
             if (a.k == 1) rm(0, 0x8B, 4, d, a.m, 0);
@@ -5526,7 +5585,7 @@ static void write1(int n, int next) {
     }
     case N_SX: {
         d = dest(n);
-        Src a = src(i->a);
+        Src a = srcR(i->a);
         if (a.k == 1) rm(0, 0x63, 8, d, a.m, 0);
         else rr(0x63, 8, d, a.r);
         result(n, d);
@@ -5578,7 +5637,7 @@ static void write1(int n, int next) {
     }
     case N_I2D: {
         d = dest(n);
-        Src a = src(i->a);
+        Src a = srcR(i->a);
         rr(0x0F57, 4, d, d);
         if (a.k == 1) rm(0xF2, 0x0F2A, 8, d, a.m, 0);
         else rrp(0xF2, 0x0F2A, 8, d, a.r);
@@ -5587,7 +5646,7 @@ static void write1(int n, int next) {
     }
     case N_BITSD: {
         d = dest(n);
-        Src a = src(i->a);
+        Src a = srcR(i->a);
         if (a.k == 1) loadR(d, a.m);
         else rrp(0x66, 0x0F6E, 8, d, a.r);
         result(n, d);
@@ -6460,15 +6519,789 @@ static bool writeFile(const wchar_t *path, const void *p, size_t n) {
     return !fclose(f) && ok;
 }
 
+/* ── The program ────────────────────────────────────────────────────────────────────────────────────────── */
+/* What lld does for frog, for a program of x86-64 Windows: the objects of a list into one .exe. They are those of this
+ * file, or clang's of C written for ucrtbase.dll (-D_DLL): no library is read, what the objects do not define is taken
+ * from kernel32.dll or ucrtbase.dll. What it does not know refuses the link, as a unit is refused. The same objects give
+ * the same bytes, whatever the threads. */
+typedef struct LSec {
+    const u8 *data, *rel; /* its bytes (null: zeros) and its relocations, 10 bytes each */
+    u32 size, nrel, flags, align, rva, raw;
+    const char *suffix; /* after the `$` of its name */
+    struct LObj *obj;
+    struct LSec *parent, *child, *sister; /* kept or left with another one; those kept with it */
+    i32 out;
+    bool live, dropped;
+} LSec;
+typedef struct {
+    LSec *sec;
+    u32 value;
+    i32 global; /* a name of all the objects, or -1 */
+} LRef;
+typedef struct LObj {
+    const char *path;
+    const u8 *b;
+    size_t n;
+    int nsec, nsym;
+    LSec *sec;
+    LRef *ref;
+    u32 *hash;
+    const char *wrong;
+} LObj;
+typedef struct {
+    const char *s;
+    u32 len, hash, value, rva;
+    LSec *sec;
+    i32 import, next;
+    bool call; /* called by its name: through a jump to where the import is */
+} LName;
+typedef struct {
+    LName *of;
+    int dll;
+    u32 iat, thunk;
+} LImport;
+enum { O_TEXT, O_RDATA, O_DATA, O_PDATA, O_TLS, O_RELOC, NOUT };
+static const char outName[NOUT][8] = {".text", ".rdata", ".data", ".pdata", ".tls", ".reloc"};
+static const u32 outFlags[NOUT] = {0x60000020, 0x40000040, 0xC0000040, 0x40000040, 0xC0000040, 0x42000040};
+static const wchar_t *const dllPath[] = {L"kernel32.dll", L"ucrtbase.dll"};
+static const char *const dllName[] = {"KERNEL32.dll", "ucrtbase.dll"};
+#define NDLL 2
+static LObj *LO;
+static int nLO, linkThreads;
+static LName *G;
+static int nG, cG;
+static i32 *gBucket;
+static u32 gMask;
+static LSec **reached;
+static int nReach, cReach;
+static LImport *Im;
+static int nIm, cIm;
+static LSec **inOut[NOUT + 1]; /* the sections of each section of the program; the last list: zeros, the end of .data */
+static int nInOut[NOUT + 1], cInOut[NOUT + 1];
+static u32 outRva[NOUT], outSize[NOUT], outRaw[NOUT], outFile[NOUT];
+static u8 *image;
+static struct { /* an address the loader changes when it puts the program elsewhere */
+    LSec *in;
+    u32 at;
+} *Ad;
+static int nAd, cAd;
+static char linkWhy[400];
+static jmp_buf unlinked;
+static void noLink(const char *what, const char *name, u32 len) {
+    snprintf(linkWhy, sizeof linkWhy, "%s %.*s", what, (int)(len > 200 ? 200 : len), name ? name : "");
+    longjmp(unlinked, 1);
+}
+static u32 get4(const u8 *p) {
+    u32 v;
+    memcpy(&v, p, 4);
+    return v;
+}
+static u16 get2(const u8 *p) {
+    u16 v;
+    memcpy(&v, p, 2);
+    return v;
+}
+static void set4(u8 *p, u32 v) { memcpy(p, &v, 4); }
+static void set2(u8 *p, u32 v) {
+    u16 w = (u16)v;
+    memcpy(p, &w, 2);
+}
+static void set8(u8 *p, u64 v) { memcpy(p, &v, 8); }
+static u32 hashOf(const char *s, u32 n) {
+    u64 h = n * 0x9E3779B97F4A7C15ull;
+    while (n >= 8) {
+        u64 v;
+        memcpy(&v, s, 8);
+        h = (h ^ v) * 0xFF51AFD7ED558CCDull;
+        h ^= h >> 32;
+        s += 8;
+        n -= 8;
+    }
+    u64 v = 0;
+    memcpy(&v, s, n);
+    h = (h ^ v) * 0xC4CEB9FE1A85EC53ull;
+    return (u32)(h ^ h >> 32);
+}
+/* Runs f(0) to f(n - 1) on the link's threads. */
+typedef struct {
+    void (*f)(int);
+    volatile LONG next;
+    int n;
+} Each;
+static DWORD WINAPI eachOf(LPVOID x) {
+    Each *e = x;
+    for (LONG k; (k = InterlockedIncrement(&e->next) - 1) < e->n;) e->f(k);
+    return 0;
+}
+static void each(int n, void (*f)(int)) {
+    Each e = {f, 0, n};
+    HANDLE h[64];
+    int k = 0, want = (n < linkThreads ? n : linkThreads) - 1;
+    for (; k < want && k < 63; k++)
+        if (!(h[k] = CreateThread(0, 0, eachOf, &e, 0, 0))) break;
+    eachOf(&e);
+    if (k) WaitForMultipleObjects((DWORD)k, h, TRUE, INFINITE);
+    while (k) CloseHandle(h[--k]);
+}
+static bool nameIs(const LName *g, const char *s) { return g->len == strlen(s) && !memcmp(g->s, s, g->len); }
+static const char *symName(const LObj *o, const u8 *sym, u32 *len) {
+    const char *s = (const char *)sym;
+    if (get4(sym)) {
+        *len = s[7] ? 8 : (u32)strlen(s);
+        return s;
+    }
+    u32 strings = get4(o->b + 8) + 18u * (u32)o->nsym, at = get4(sym + 4);
+    if (at >= o->n - strings) return 0;
+    s = (const char *)o->b + strings + at;
+    *len = (u32)strlen(s); /* the last of the file is a 0: readObject */
+    return s;
+}
+/* The sections and the names of object k, as far as it says them alone. */
+static void readObject(int k) {
+    LObj *o = &LO[k];
+    if (!o->b) {
+        wchar_t *w = wide(o->path);
+        HANDLE f = w ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0) : INVALID_HANDLE_VALUE;
+        LARGE_INTEGER size;
+        free(w);
+        o->wrong = "cannot read";
+        if (f == INVALID_HANDLE_VALUE) return;
+        u8 *b = 0;
+        DWORD got = 0;
+        if (GetFileSizeEx(f, &size) && size.QuadPart < 1 << 30 && (b = malloc((size_t)size.QuadPart + 1)) &&
+            ReadFile(f, b, (DWORD)size.QuadPart, &got, 0) && got == size.QuadPart) {
+            o->b = b;
+            o->n = got;
+        }
+        CloseHandle(f);
+        if (!o->b) return;
+    }
+    const u8 *b = o->b;
+    o->wrong = "not an object of x86-64 Windows:";
+    if (o->n < 24 || get2(b) != 0x8664 || b[o->n - 1]) return;
+    o->nsec = get2(b + 2);
+    o->nsym = (int)get4(b + 12);
+    u64 syms = get4(b + 8), head = 20u + get2(b + 16);
+    if (head + 40ull * (u64)o->nsec > o->n || syms + 18ull * (u64)(u32)o->nsym + 4 > o->n) return;
+    o->sec = calloc((size_t)o->nsec + 1, sizeof *o->sec);
+    o->ref = calloc((size_t)o->nsym + 1, sizeof *o->ref);
+    o->hash = calloc((size_t)o->nsym + 1, sizeof *o->hash);
+    if (!o->sec || !o->ref || !o->hash) return;
+    for (int i = 0; i < o->nsec; i++) {
+        const u8 *h = b + head + 40 * i;
+        LSec *s = &o->sec[i];
+        s->obj = o;
+        s->flags = get4(h + 36);
+        s->size = get4(h + 16);
+        s->align = s->flags >> 20 & 15 ? 1u << ((s->flags >> 20 & 15) - 1) : 16;
+        u32 at = get4(h + 20), rel = get4(h + 24), many = get2(h + 32);
+        if (!(s->flags & 0x80) && s->size) {
+            if ((u64)at + s->size > o->n) return;
+            s->data = b + at;
+        }
+        if (s->flags & 0x01000000 && many == 0xffff) {
+            if ((u64)rel + 10 > o->n) return;
+            many = get4(b + rel) - 1;
+            rel += 10;
+        }
+        if ((u64)rel + 10ull * many > o->n || (many && !s->data)) return;
+        s->nrel = many;
+        s->rel = b + rel;
+        const char *name = (const char *)h;
+        u32 len = name[7] ? 8 : (u32)strlen(name);
+        char whole[9] = {0};
+        memcpy(whole, name, len);
+        if (whole[0] == '/') { /* a long name, of the strings */
+            u32 strings = (u32)syms + 18u * (u32)o->nsym, to = (u32)atoi(whole + 1);
+            if (to >= o->n - strings) return;
+            name = (const char *)b + strings + to;
+            len = (u32)strlen(name);
+        } else {
+            char *copy = malloc(len + 1u);
+            if (!copy) return;
+            memcpy(copy, whole, len + 1u);
+            name = copy;
+        }
+        const char *dollar = memchr(name, '$', len);
+        s->suffix = dollar ? dollar : "";
+        if (s->flags & 0x800 || !strncmp(name, ".debug", 6) || !strncmp(name, ".llvm", 5)) {
+            s->dropped = true;
+            if (!strcmp(name, ".drectve") && s->data) /* only libraries are asked for, and they are not read */
+                for (u32 p = 0; p + 1 < s->size; p++)
+                    if ((s->data[p] == '/' || s->data[p] == '-') && (!p || s->data[p - 1] == ' ') &&
+                        _strnicmp((const char *)s->data + p + 1, "defaultlib:", s->size - p - 1 < 11 ? s->size - p - 1 : 11)) {
+                        o->wrong = "an option for the linker in";
+                        return;
+                    }
+        } else if (!strncmp(name, ".tls", 4)) s->out = O_TLS;
+        else if (!strncmp(name, ".pdata", 6)) s->out = O_PDATA;
+        else if (s->flags & 0x20) s->out = O_TEXT;
+        else if (s->flags & 0x80) s->out = NOUT;
+        else if (s->flags & 0x80000000u) s->out = O_DATA;
+        else if (s->flags & 0x40) s->out = O_RDATA;
+        else s->dropped = true;
+        if (!strncmp(name, ".CRT", 4)) {
+            o->wrong = "a function to call before main in";
+            return;
+        }
+    }
+    for (int i = 0; i < o->nsym; i++) {
+        const u8 *y = b + syms + 18 * i;
+        o->ref[i].global = -1;
+        if (y[16] == 2) {
+            u32 len;
+            const char *s = symName(o, y, &len);
+            if (!s) return;
+            o->hash[i] = hashOf(s, len);
+        } else if (y[16] == 105) {
+            o->wrong = "a weak name in";
+            return;
+        }
+        i += y[17];
+    }
+    o->wrong = 0;
+}
+static int linkName(const char *s, u32 len, u32 h) {
+    for (int k = gBucket[h & gMask]; k >= 0; k = G[k].next)
+        if (G[k].hash == h && G[k].len == len && !memcmp(G[k].s, s, len)) return k;
+    GROW(G, nG, cG);
+    LName *g = &G[nG];
+    memset(g, 0, sizeof *g);
+    g->s = s;
+    g->len = len;
+    g->hash = h;
+    g->import = -1;
+    g->next = gBucket[h & gMask];
+    gBucket[h & gMask] = nG;
+    return nG++;
+}
+/* What the names of o are among those of the others: a section every object has a copy of is kept once. */
+static void joinObject(LObj *o) {
+    const u8 *syms = o->b + get4(o->b + 8);
+    u8 *selection = calloc((size_t)o->nsec + 1, 1);
+    if (!selection) noLink("no memory for", o->path, (u32)strlen(o->path));
+    for (int i = 0; i < o->nsym; i += 1 + syms[18 * i + 17]) {
+        const u8 *y = syms + 18 * i;
+        int sec = (i16)get2(y + 12);
+        u32 value = get4(y + 8);
+        LRef *r = &o->ref[i];
+        if (sec > o->nsec) noLink("a name out of the sections of", o->path, (u32)strlen(o->path));
+        LSec *s = sec > 0 ? &o->sec[sec - 1] : 0;
+        r->sec = s;
+        r->value = value;
+        if (y[16] == 3 && s && !value && y[17] && s->flags & 0x1000 && i + 1 < o->nsym) { /* the section's own name */
+            const u8 *aux = y + 18;
+            selection[sec] = aux[14];
+            if (aux[14] == 5) {
+                int p = get2(aux + 12);
+                if (!p || p > o->nsec) noLink("a section without its own in", o->path, (u32)strlen(o->path));
+                s->parent = &o->sec[p - 1];
+                s->sister = s->parent->child;
+                s->parent->child = s;
+            } else if (aux[14] < 1 || aux[14] > 2) noLink("a choice of sections in", o->path, (u32)strlen(o->path));
+            continue;
+        }
+        if (y[16] != 2) continue;
+        u32 len;
+        const char *name = symName(o, y, &len);
+        int k = linkName(name, len, o->hash[i]);
+        LName *g = &G[k];
+        r->global = k;
+        if (!s) {
+            if (sec || value) noLink("a name without a place:", name, len);
+            continue;
+        }
+        if (!g->sec) {
+            g->sec = s;
+            g->value = value;
+        } else if (selection[sec] == 2 && g->sec != s) s->dropped = true;
+        else noLink("defined twice:", name, len);
+    }
+    free(selection);
+}
+static void keep(LSec *s) {
+    if (s->live || s->dropped) return;
+    s->live = true;
+    GROW(reached, nReach, cReach);
+    reached[nReach++] = s;
+}
+static void imported(LName *g, bool call) {
+    const char *s = g->s;
+    u32 len = g->len;
+    if (len > 6 && !memcmp(s, "__imp_", 6)) {
+        int k = linkName(s + 6, len - 6, hashOf(s + 6, len - 6));
+        if (G[k].sec) noLink("imported and defined:", s, len);
+        imported(&G[k], false);
+        return;
+    }
+    if (call) g->call = true;
+    if (g->import >= 0) return;
+    static HMODULE dll[NDLL];
+    char name[256];
+    if (len >= sizeof name) noLink("undefined:", s, len);
+    memcpy(name, s, len);
+    name[len] = 0;
+    for (int d = 0; d < NDLL; d++) {
+        if (!dll[d] && !(dll[d] = LoadLibraryExW(dllPath[d], 0, LOAD_LIBRARY_SEARCH_SYSTEM32))) continue;
+        if (!GetProcAddress(dll[d], name)) continue;
+        GROW(Im, nIm, cIm);
+        Im[nIm].of = 0;
+        Im[nIm].dll = d;
+        Im[nIm].iat = (u32)(g - G); /* until the names no longer move */
+        g->import = nIm++;
+        return;
+    }
+    noLink("undefined:", s, len);
+}
+static bool isImp(const LName *g) { return g->len > 6 && !memcmp(g->s, "__imp_", 6); }
+/* What the program needs: what its first function reaches, and what is read of a program without being named. */
+static void reach(void) {
+    int first = linkName("mainCRTStartup", 14, hashOf("mainCRTStartup", 14)),
+        tls = linkName("_tls_used", 9, hashOf("_tls_used", 9));
+    if (!G[first].sec) noLink("undefined: mainCRTStartup", 0, 0);
+    keep(G[first].sec);
+    if (G[tls].sec) keep(G[tls].sec);
+    for (int k = 0; k < nLO; k++) /* the bounds of the threads' data are the first and last of it */
+        for (int s = 0; s < LO[k].nsec; s++)
+            if (LO[k].sec[s].out == O_TLS && (!*LO[k].sec[s].suffix || !strcmp(LO[k].sec[s].suffix, "$ZZZ"))) keep(&LO[k].sec[s]);
+    while (nReach) {
+        LSec *s = reached[--nReach];
+        for (LSec *c = s->child; c; c = c->sister) keep(c);
+        if (s->out == O_TEXT) /* the unwinding of the functions of a section that is not chosen among several */
+            for (int p = 0; p < s->obj->nsec; p++)
+                if (s->obj->sec[p].out == O_PDATA && !s->obj->sec[p].parent) keep(&s->obj->sec[p]);
+        for (u32 r = 0; r < s->nrel; r++) {
+            u32 y = get4(s->rel + 10 * r + 4);
+            int type = get2(s->rel + 10 * r + 8);
+            if (y >= (u32)s->obj->nsym) noLink("a relocation of no name in", s->obj->path, (u32)strlen(s->obj->path));
+            if (type == 1) {
+                GROW(Ad, nAd, cAd);
+                Ad[nAd].in = s;
+                Ad[nAd++].at = get4(s->rel + 10 * r);
+            }
+            LRef *f = &s->obj->ref[y];
+            LSec *to = f->global >= 0 ? G[f->global].sec : f->sec;
+            if (to) {
+                if (to->dropped) noLink("a section left out is used in", s->obj->path, (u32)strlen(s->obj->path));
+                keep(to);
+            } else if (f->global < 0) noLink("a relocation of no section in", s->obj->path, (u32)strlen(s->obj->path));
+            else {
+                if (type == 1 && isImp(&G[f->global])) noLink("the place of an import is kept:", G[f->global].s, G[f->global].len);
+                imported(&G[f->global], true);
+            }
+        }
+    }
+}
+static int bySuffix(const void *a, const void *b) {
+    const LSec *x = *(LSec *const *)a, *y = *(LSec *const *)b;
+    int c = strcmp(x->suffix, y->suffix);
+    return c ? c : x->raw < y->raw ? -1 : x->raw > y->raw;
+}
+static u32 upTo(u32 n, u32 a) { return (n + a - 1) & ~(a - 1); }
+static int importBefore(const void *a, const void *b) {
+    const LImport *x = a, *y = b;
+    if (x->dll != y->dll) return x->dll - y->dll;
+    const LName *p = &G[x->iat], *q = &G[y->iat];
+    int c = memcmp(p->s, q->s, p->len < q->len ? p->len : q->len);
+    return c ? c : (int)p->len - (int)q->len;
+}
+static u32 thunkAt, importAt, iatAt, iatSize; /* in .text; in .rdata */
+static u32 importBytes(u8 *to, u32 rva) { /* the import tables at rva: their size, written when `to` is */
+    u32 at = 20 * (NDLL + 1), names;
+    int used = 0;
+    for (int d = 0; d < NDLL; d++) {
+        int n = 0;
+        for (int k = 0; k < nIm; k++) n += Im[k].dll == d;
+        if (n) used++;
+    }
+    names = at + 8u * (u32)(nIm + used); /* the names' addresses; the same again is iatAt */
+    u32 look = at, cell = iatAt, text = names;
+    int row = 0, k = 0;
+    for (int d = 0; d < NDLL; d++) {
+        if (k >= nIm || Im[k].dll != d) continue;
+        if (to) {
+            set4(to + 20 * row, rva + look);
+            set4(to + 20 * row + 16, cell);
+        }
+        for (; k < nIm && Im[k].dll == d; k++, look += 8, cell += 8) {
+            const LName *g = Im[k].of;
+            Im[k].iat = cell;
+            if (to) {
+                set8(to + look, rva + text);
+                set8(image + outRaw[O_RDATA] + (cell - outRva[O_RDATA]), rva + text);
+                memcpy(to + text + 2, g->s, g->len);
+            }
+            text = upTo(text + 2 + g->len + 1, 2);
+        }
+        look += 8;
+        cell += 8;
+        if (to) {
+            set4(to + 20 * row + 12, rva + text);
+            memcpy(to + text, dllName[d], strlen(dllName[d]));
+        }
+        text = upTo(text + (u32)strlen(dllName[d]) + 1, 2);
+        row++;
+    }
+    iatSize = 8u * (u32)(nIm + used);
+    return text;
+}
+/* A run of sections written by one thread. */
+typedef struct {
+    int out, from, to;
+    const char *wrong;
+    LSec *in;
+} Run;
+static Run *runs;
+static int nRuns, cRuns;
+static void writeRun(int k) {
+    Run *w = &runs[k];
+    for (int i = w->from; i < w->to; i++) {
+        LSec *s = inOut[w->out][i];
+        u8 *to = image + s->raw;
+        memcpy(to, s->data, s->size);
+        if (w->out == O_TEXT && i + 1 < nInOut[O_TEXT]) /* what is between two functions */
+            memset(to + s->size, 0xcc, inOut[O_TEXT][i + 1]->raw - s->raw - s->size);
+        for (u32 r = 0; r < s->nrel; r++) {
+            const u8 *q = s->rel + 10 * r;
+            u32 at = get4(q);
+            int type = get2(q + 8);
+            LRef *f = &s->obj->ref[get4(q + 4)];
+            u32 rva;
+            LSec *in = f->sec;
+            if (f->global >= 0) {
+                rva = G[f->global].rva;
+                in = G[f->global].sec;
+            } else rva = f->sec->rva + f->value;
+            w->in = s;
+            if ((u64)at + (type == 1 ? 8 : 4) > s->size) {
+                w->wrong = "a relocation out of its section in";
+                return;
+            }
+            u8 *p = to + at;
+            switch (type) {
+            case 0: break;
+            case 1: {
+                u64 v;
+                memcpy(&v, p, 8);
+                set8(p, v + 0x140000000ull + rva);
+                break;
+            }
+            case 3: set4(p, get4(p) + rva); break;
+            case 4:
+            case 5:
+            case 6:
+            case 7:
+            case 8:
+            case 9: set4(p, get4(p) + rva - (s->rva + at + (u32)type)); break;
+            case 11:
+                if (!in) {
+                    w->wrong = "a thread's address of no section in";
+                    return;
+                }
+                set4(p, get4(p) + rva - outRva[in->out == NOUT ? O_DATA : in->out]);
+                break;
+            default: w->wrong = "a relocation it does not know in"; return;
+            }
+        }
+    }
+}
+static int byBegin(const void *a, const void *b) {
+    u32 x = get4(a), y = get4(b);
+    return x < y ? -1 : x > y;
+}
+static int byNumber(const void *a, const void *b) {
+    u32 x = *(const u32 *)a, y = *(const u32 *)b;
+    return x < y ? -1 : x > y;
+}
+/* The sum of a part of the program: a million bytes. */
+static u64 *sums;
+static u32 total;
+static void sumPart(int k) {
+    u64 sum = 1;
+    for (u64 at = (u64)k << 20, end = at + (1 << 20); at < end && at + 8 <= total; at += 8) {
+        u64 v;
+        memcpy(&v, image + at, 8);
+        sum = (sum ^ v) * 0x9E3779B97F4A7C15ull;
+        sum ^= sum >> 29;
+    }
+    sums[k] = sum;
+}
+/* The program of the objects LO, at `path`; false, with linkWhy, when it is not written. */
+static bool link(const char *path, int threads) {
+    linkThreads = threads;
+    linkWhy[0] = 0;
+    wchar_t *place = wide(path);
+    HANDLE file = INVALID_HANDLE_VALUE;
+    static HANDLE made; /* kept by what a jump finds */
+    if (setjmp(unlinked)) {
+        if (made) { /* half written */
+            UnmapViewOfFile(image);
+            CloseHandle(made);
+            DeleteFileW(place);
+        }
+        return false;
+    }
+    each(nLO, readObject);
+    u32 names = 1;
+    for (int k = 0; k < nLO; k++) {
+        if (LO[k].wrong) noLink(LO[k].wrong, LO[k].path, (u32)strlen(LO[k].path));
+        names += (u32)LO[k].nsym;
+    }
+    for (gMask = 1023; gMask < names / 2; gMask = 2 * gMask + 1) {}
+    if (!(gBucket = malloc((gMask + 1ull) * sizeof *gBucket))) noLink("no memory", 0, 0);
+    memset(gBucket, 0xff, (gMask + 1ull) * sizeof *gBucket);
+    for (int k = 0; k < nLO; k++) joinObject(&LO[k]);
+    reach();
+    u32 seq = 0;
+    bool suffixes[NOUT + 1] = {0};
+    for (int k = 0; k < nLO; k++)
+        for (int i = 0; i < LO[k].nsec; i++) {
+            LSec *s = &LO[k].sec[i];
+            if (!s->live || !s->size) continue;
+            if (!s->data && s->out != NOUT && s->out != O_TLS) noLink("a section without its bytes in", LO[k].path, (u32)strlen(LO[k].path));
+            s->raw = seq++;
+            suffixes[s->out] |= *s->suffix != 0;
+            GROW(inOut[s->out], nInOut[s->out], cInOut[s->out]);
+            inOut[s->out][nInOut[s->out]++] = s;
+        }
+    for (int o = 0; o <= NOUT; o++)
+        if (suffixes[o]) qsort(inOut[o], (size_t)nInOut[o], sizeof *inOut[o], bySuffix);
+    if (nIm) qsort(Im, (size_t)nIm, sizeof *Im, importBefore);
+    int calls = 0;
+    for (int k = 0; k < nIm; k++) {
+        Im[k].of = &G[Im[k].iat];
+        Im[k].of->import = k;
+        if (Im[k].of->call) Im[k].thunk = (u32)calls++;
+    }
+    /* The places: a page a section at least, one after the other. */
+    u32 rva = 0x1000, raw = 0x400;
+    for (int o = 0; o < O_RELOC; o++) {
+        u32 at = 0;
+        outRva[o] = rva;
+        outRaw[o] = raw;
+        for (int i = 0; i < nInOut[o]; i++) {
+            LSec *s = inOut[o][i];
+            at = upTo(at, s->align);
+            s->rva = rva + at;
+            s->raw = raw + at;
+            at += s->size;
+            if (at > 1u << 30) noLink("more than a gigabyte of program", 0, 0);
+        }
+        if (o == O_TEXT) {
+            at = upTo(at, 16);
+            thunkAt = at;
+            at += 8u * (u32)calls;
+        } else if (o == O_RDATA) {
+            at = upTo(at, 8);
+            iatAt = rva + at;
+            importBytes(0, 0);
+            at += iatSize;
+            importAt = at;
+            at += importBytes(0, 0);
+        }
+        outFile[o] = upTo(at, 512);
+        if (o == O_DATA)
+            for (int i = 0; i < nInOut[NOUT]; i++) {
+                LSec *s = inOut[NOUT][i];
+                at = upTo(at, s->align);
+                s->rva = rva + at;
+                at += s->size;
+                if (at > 1u << 30) noLink("more than a gigabyte of data", 0, 0);
+            }
+        outSize[o] = at;
+        rva += upTo(at, 0x1000);
+        raw += outFile[o];
+    }
+    outRva[O_RELOC] = rva;
+    outRaw[O_RELOC] = raw;
+    for (int k = 0; k < nG; k++) {
+        LName *g = &G[k];
+        if (g->sec) g->rva = g->sec->rva + g->value;
+        else if (isImp(g)) {
+            int of = linkName(g->s + 6, g->len - 6, hashOf(g->s + 6, g->len - 6));
+            g = &G[k];
+            if (G[of].import >= 0) g->rva = Im[G[of].import].iat;
+        } else if (g->import >= 0) g->rva = outRva[O_TEXT] + thunkAt + 8 * Im[g->import].thunk;
+    }
+    u32 *at = malloc((nAd + 1ull) * 4), nReloc = 0;
+    u8 *reloc = calloc(1, (u64)nAd * 14 + 32);
+    if (!at || !reloc) noLink("no memory", 0, 0);
+    bool inOrder = true;
+    for (int k = 0; k < nAd; k++) {
+        at[k] = Ad[k].in->rva + Ad[k].at;
+        inOrder &= !k || at[k - 1] < at[k];
+    }
+    if (!inOrder) qsort(at, (size_t)nAd, 4, byNumber);
+    for (int k = 0; k < nAd;) { /* a block a page */
+        u32 page = at[k] & ~0xfffu, head = nReloc;
+        nReloc += 8;
+        for (; k < nAd && (at[k] & ~0xfffu) == page; k++, nReloc += 2) set2(reloc + nReloc, 0xa000 | (at[k] & 0xfff));
+        nReloc = upTo(nReloc, 4);
+        set4(reloc + head, page);
+        set4(reloc + head + 4, nReloc - head);
+    }
+    outSize[O_RELOC] = nReloc;
+    outFile[O_RELOC] = upTo(nReloc, 512);
+    total = raw + outFile[O_RELOC];
+    /* The program is written in its file's own pages: four times as fast as from memory. */
+    file = place ? CreateFileW(place, GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0) : file;
+    if (file == INVALID_HANDLE_VALUE) noLink("cannot write", path, (u32)strlen(path));
+    HANDLE pages = CreateFileMappingW(file, 0, PAGE_READWRITE, 0, total, 0);
+    image = pages ? MapViewOfFile(pages, FILE_MAP_WRITE, 0, 0, total) : 0;
+    if (pages) CloseHandle(pages);
+    if (!image) {
+        CloseHandle(file);
+        DeleteFileW(place);
+        noLink("cannot write", path, (u32)strlen(path));
+    }
+    made = file;
+    memcpy(image + raw, reloc, nReloc);
+    for (int o = 0; o < O_RELOC; o++) {
+        u32 many = 0;
+        for (int i = 0, from = 0; i <= nInOut[o]; i++) {
+            bool bytes = i < nInOut[o] && inOut[o][i]->data; /* or zeros of a thread's data, which are there */
+            if (bytes) {
+                many += inOut[o][i]->size + 4 * inOut[o][i]->nrel;
+                if (many < 200000) continue;
+            }
+            if (i + bytes > from) {
+                GROW(runs, nRuns, cRuns);
+                memset(&runs[nRuns], 0, sizeof *runs);
+                runs[nRuns].out = o;
+                runs[nRuns].from = from;
+                runs[nRuns++].to = i + bytes;
+            }
+            from = i + 1;
+            many = 0;
+        }
+    }
+    each(nRuns, writeRun);
+    for (int k = 0; k < nRuns; k++)
+        if (runs[k].wrong) noLink(runs[k].wrong, runs[k].in->obj->path, (u32)strlen(runs[k].in->obj->path));
+    for (int k = 0; k < nIm; k++) {
+        if (!Im[k].of->call) continue;
+        u8 *p = image + outRaw[O_TEXT] + thunkAt + 8 * Im[k].thunk;
+        p[0] = 0xff;
+        p[1] = 0x25;
+        set4(p + 2, Im[k].iat - (outRva[O_TEXT] + thunkAt + 8 * Im[k].thunk + 6));
+    }
+    u32 imports = nIm ? importBytes(image + outRaw[O_RDATA] + importAt, outRva[O_RDATA] + importAt) : 0;
+    { /* the functions' unwinding, by their address */
+        u8 *p = image + outRaw[O_PDATA];
+        size_t n = outSize[O_PDATA] / 12;
+        bool sorted_ = true;
+        for (size_t k = 1; k < n && sorted_; k++) sorted_ = get4(p + 12 * k - 12) <= get4(p + 12 * k);
+        if (!sorted_) qsort(p, n, 12, byBegin);
+    }
+    /* The header. */
+    static const u8 dos[64] = {'M', 'Z', 0x78, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40};
+    memcpy(image, dos, 64);
+    set4(image + 60, 0x78);
+    memcpy(image + 64, "\x0e\x1f\xba\x0e\x00\xb4\x09\xcd\x21\xb8\x01\x4c\xcd\x21" "For Windows, 64 bits.$", 36);
+    u8 *h = image + 0x78;
+    int sections = 0;
+    for (int o = 0; o < NOUT; o++) sections += outSize[o] != 0;
+    memcpy(h, "PE\0", 4);
+    set2(h + 4, 0x8664);
+    set2(h + 6, (u32)sections);
+    set2(h + 20, 240);
+    set2(h + 22, 0x22);
+    u8 *p = h + 24;
+    set2(p, 0x20b);
+    p[2] = 14;
+    set4(p + 4, outFile[O_TEXT]);
+    set4(p + 8, outFile[O_RDATA] + outFile[O_DATA] + outFile[O_PDATA] + outFile[O_TLS] + outFile[O_RELOC]);
+    set4(p + 16, G[linkName("mainCRTStartup", 14, hashOf("mainCRTStartup", 14))].rva);
+    set4(p + 20, outRva[O_TEXT]);
+    set8(p + 24, 0x140000000ull);
+    set4(p + 32, 0x1000);
+    set4(p + 36, 512);
+    set2(p + 40, 6);
+    set2(p + 48, 6);
+    set4(p + 56, upTo(outRva[O_RELOC] + (nReloc ? nReloc : 1), 0x1000));
+    set4(p + 60, 0x400);
+    set2(p + 68, 3);
+    set2(p + 70, 0x8160);
+    set8(p + 72, 8 << 20);
+    set8(p + 80, 4096);
+    set8(p + 88, 1 << 20);
+    set8(p + 96, 4096);
+    set4(p + 108, 16);
+    u8 *dir = p + 112;
+    if (nIm) {
+        set4(dir + 8, outRva[O_RDATA] + importAt);
+        set4(dir + 12, imports);
+        set4(dir + 96, iatAt);
+        set4(dir + 100, iatSize);
+    }
+    if (outSize[O_PDATA]) {
+        set4(dir + 24, outRva[O_PDATA]);
+        set4(dir + 28, outSize[O_PDATA]);
+    }
+    if (nReloc) {
+        set4(dir + 40, outRva[O_RELOC]);
+        set4(dir + 44, nReloc);
+    }
+    int tls = linkName("_tls_used", 9, hashOf("_tls_used", 9));
+    if (G[tls].sec) {
+        set4(dir + 72, G[tls].rva);
+        set4(dir + 76, 40);
+    } else if (outSize[O_TLS]) noLink("data of threads without _tls_used", 0, 0);
+    u8 *t = dir + 128;
+    for (int o = 0; o < NOUT; o++) {
+        if (!outSize[o]) continue;
+        memcpy(t, outName[o], 8);
+        set4(t + 8, outSize[o]);
+        set4(t + 12, outRva[o]);
+        set4(t + 16, outFile[o]);
+        set4(t + 20, outFile[o] ? outRaw[o] : 0);
+        set4(t + 36, outFlags[o]);
+        t += 40;
+    }
+    { /* no time in the header: a number of the bytes, by which Windows tells two programs of the same name apart */
+        int parts = (int)((total + (1u << 20) - 1) >> 20);
+        u64 sum = total;
+        if (!(sums = calloc((size_t)parts, sizeof *sums))) noLink("no memory", 0, 0);
+        each(parts, sumPart);
+        for (int k = 0; k < parts; k++) sum = (sum ^ sums[k]) * 0x9E3779B97F4A7C15ull;
+        set4(h + 8, (u32)(sum >> 32) | 1);
+    }
+    UnmapViewOfFile(image);
+    CloseHandle(file);
+    made = 0;
+    return true;
+}
+
 /* ── The command ────────────────────────────────────────────────────────────────────────────────────────── */
 typedef struct {
     const char *in, *to;
+    u8 *made; /* the object, for the link */
+    size_t size;
     char said[600];
 } Job;
 static Job *jobs;
 static int nJob;
 static volatile LONG nextJob;
+static bool linking, digesting;
 static void unit(Job *j) {
+    if (digesting) {
+        wchar_t *w = wide(j->in);
+        HANDLE f = w ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0) : INVALID_HANDLE_VALUE;
+        LARGE_INTEGER size;
+        DWORD got;
+        char hexes[65];
+        u8 *b = 0;
+        snprintf(j->said, sizeof j->said, "failed");
+        if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart < 1 << 30 && (b = malloc((size_t)size.QuadPart + 1)) &&
+            ReadFile(f, b, (DWORD)size.QuadPart, &got, 0) && got == size.QuadPart) {
+            sha256(b, got, hexes);
+            snprintf(j->said, sizeof j->said, "ok %s", hexes);
+        }
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        free(b);
+        free(w);
+        return;
+    }
     wchar_t *in = wide(j->in), *to = wide(j->to);
     char *text = readFile(in), digest[65];
     if (!text) snprintf(j->said, sizeof j->said, "failed cannot read %s", j->in);
@@ -6477,6 +7310,10 @@ static void unit(Job *j) {
     else {
         sha256(obj.b, obj.n, digest);
         snprintf(j->said, sizeof j->said, "ok %s", digest);
+        if (linking && (j->made = malloc(obj.n))) {
+            memcpy(j->made, obj.b, obj.n);
+            j->size = obj.n;
+        }
     }
     free(text);
     free(in);
@@ -6491,18 +7328,47 @@ static DWORD WINAPI worker(LPVOID x) {
     }
 }
 
+/* The link of a file's lines, the program and then its objects: "linked", or why not. */
+static const char *linkFile(const wchar_t *path, int threads) {
+    char *text = readFile(path), *program = 0;
+    if (!text) return "unlinked cannot read the link's list";
+    int lines = 0;
+    for (char *p = text; *p; p++) lines += *p == '\n';
+    LO = calloc((size_t)lines + 1, sizeof *LO);
+    if (!LO) return "unlinked no memory";
+    for (char *p = text; *p;) {
+        char *end = strchr(p, '\n');
+        *end = 0;
+        if (*p && !program) program = p;
+        else if (*p) {
+            for (int k = 0; k < nJob; k++)
+                if (jobs[k].made && !strcmp(jobs[k].to, p)) {
+                    LO[nLO].b = jobs[k].made;
+                    LO[nLO].n = jobs[k].size;
+                }
+            LO[nLO++].path = p;
+        }
+        p = end + 1;
+    }
+    static char said[sizeof linkWhy + 16];
+    if (!nLO) return "unlinked no object";
+    if (link(program, threads)) return "linked";
+    snprintf(said, sizeof said, "unlinked %s", linkWhy);
+    return said;
+}
+
 int wmain(int argc, wchar_t **argv) {
 #ifdef DUMP
     if (getenv("FOOFF")) offBits = atoi(getenv("FOOFF"));
     if (getenv("POISON")) poison = atoi(getenv("POISON"));
 #endif
-    const wchar_t *list = 0, *report = 0;
+    const wchar_t *list = 0, *report = 0, *toLink = 0;
     int threads = 1;
     if (argc == 3 && argv[1][0] != '-') {
         char path[2][4096];
         for (int k = 0; k < 2; k++)
             if (!WideCharToMultiByte(CP_UTF8, 0, argv[k + 1], -1, path[k], 4096, 0, 0)) return 1;
-        Job one = {path[0], path[1], ""};
+        Job one = {.in = path[0], .to = path[1]};
         unit(&one);
         if (strncmp(one.said, "ok ", 3)) fprintf(stderr, "fletobj: %s\n", one.said);
         return one.said[0] == 'o' ? 0 : one.said[0] == 'r' ? 3 : 1;
@@ -6511,11 +7377,29 @@ int wmain(int argc, wchar_t **argv) {
         if (!wcscmp(argv[k], L"-j")) threads = _wtoi(argv[k + 1]);
         else if (!wcscmp(argv[k], L"-list")) list = argv[k + 1];
         else if (!wcscmp(argv[k], L"-report")) report = argv[k + 1];
+        else if (!wcscmp(argv[k], L"-link")) toLink = argv[k + 1];
+        else if (!wcscmp(argv[k], L"-digest")) {
+            digesting = true;
+            list = argv[k + 1];
+        }
+    }
+    if (threads > 64) threads = 64;
+    if (threads < 1) threads = 1;
+    if (toLink && !list) {
+        const char *said = linkFile(toLink, threads);
+        if (report) return writeFile(report, said, strlen(said)) ? 0 : 1;
+        if (said[0] == 'l') return 0;
+        fprintf(stderr, "fletobj: %s\n", said);
+        return 3;
     }
     if (!list || !report) {
-        fprintf(stderr, "usage: fletobj -j <threads> -list <file> -report <file> | fletobj unit.ll object.o\n");
+        fprintf(stderr, "usage: fletobj -j <threads> -list <file> -report <file> [-link <file>]\n"
+                        "       fletobj -j <threads> -digest <file> -report <file>\n"
+                        "       fletobj -j <threads> -link <file> [-report <file>]\n"
+                        "       fletobj unit.ll object.o\n");
         return 2;
     }
+    linking = toLink != 0;
     char *text = readFile(list);
     if (!text) {
         fprintf(stderr, "fletobj: cannot read the list\n");
@@ -6528,18 +7412,18 @@ int wmain(int argc, wchar_t **argv) {
     for (char *p = text; *p;) {
         char *end = strchr(p, '\n'), *tab = memchr(p, '\t', (size_t)(end - p));
         *end = 0;
-        if (tab) {
-            *tab = 0;
+        if (tab || (digesting && *p)) {
+            if (tab) *tab = 0;
             jobs[nJob].in = p;
-            jobs[nJob++].to = tab + 1;
+            jobs[nJob++].to = tab ? tab + 1 : p;
         } else if (*p) {
             fprintf(stderr, "fletobj: a line of the list without a tab\n");
             return 1;
         }
         p = end + 1;
     }
+    int linkers = threads;
     if (threads > nJob) threads = nJob;
-    if (threads > 64) threads = 64;
     if (threads < 1) threads = 1;
     /* A thread that cannot be started leaves its units to the others. */
     HANDLE h[64];
@@ -6553,7 +7437,13 @@ int wmain(int argc, wchar_t **argv) {
         WaitForSingleObject(h[k], INFINITE);
         CloseHandle(h[k]);
     }
-    size_t n = 0;
+    const char *linked = 0;
+    if (toLink) {
+        for (int k = 0; k < nJob && !linked; k++)
+            if (jobs[k].said[0] != 'o') linked = "unlinked a unit without its object";
+        if (!linked) linked = linkFile(toLink, linkers);
+    }
+    size_t n = linked ? strlen(linked) + 1 : 0;
     for (int k = 0; k < nJob; k++) n += strlen(jobs[k].said) + 1;
     char *all = malloc(n + 1);
     if (!all) return 1;
@@ -6564,6 +7454,11 @@ int wmain(int argc, wchar_t **argv) {
         for (size_t i = 0; i < m; i++)
             if (all[at + i] == '\n' || all[at + i] == '\r') all[at + i] = ' ';
         at += m;
+        all[at++] = '\n';
+    }
+    if (linked) {
+        memcpy(all + at, linked, strlen(linked));
+        at += strlen(linked);
         all[at++] = '\n';
     }
     if (!writeFile(report, all, at)) {

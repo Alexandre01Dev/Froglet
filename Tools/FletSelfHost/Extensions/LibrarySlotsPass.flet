@@ -185,21 +185,26 @@ export class LibrarySlotsPass {
         if (!mentions && !outside) {
             return source;
         }
-        if (!outside && !LibrarySlotsPass.holdsKeyword(source, keywords)) {
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        if (!outside && !LibrarySlotsPass.holdsKeyword(tokens, keywords)) {
             // The words are only in strings and block comments: no form to find, nothing to change.
             return source;
         }
         var current = source;
         Int before = diagnostics.count();
         for (round in 0..8) {
-            SourceText next = LibrarySlotsPass.lowerOnce(current, policy, features, keywords, diagnostics, round == 0 && outside);
-            if (next.toString() == current.toString()) {
+            SourceText next = LibrarySlotsPass.lowerOnce(current, tokens, policy, features, keywords, diagnostics, round == 0 && outside);
+            if (next == current || next.toString() == current.toString()) {
                 break;
             }
             current = next;
             if (diagnostics.count() > before) {
                 break;
             }
+            tokens = LibrarySlotsPass.tokensOf(current);
+        }
+        if (current == source) {
+            return source;
         }
         if (LibrarySlotsPass.lineBreaks(current.toString()) != LibrarySlotsPass.lineBreaks(all)) {
             diagnostics.report("FLET1746", "The library syntax of this file was lowered to a text with a different number " +
@@ -230,10 +235,13 @@ export class LibrarySlotsPass {
 
     /// One round of the pass over `source`: the forms refused or lowered, and their problems reported in the order of
     /// the text.
-    static fun lowerOnce(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
+    static fun lowerOnce(source: SourceText, tokens: List<SyntaxToken>, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
         DiagnosticBag found = DiagnosticBag();
-        SourceText lowered = LibrarySlotsPass.lowerRound(source, policy, features, keywords, found, refuseOutside);
+        SourceText lowered = LibrarySlotsPass.lowerRound(source, tokens, policy, features, keywords, found, refuseOutside);
         List<Diagnostic> all = found.toArray();
+        if (all.length == 0) {
+            return lowered;
+        }
         List<Bool> taken = [];
         for (one in all) {
             taken.add(false);
@@ -253,8 +261,7 @@ export class LibrarySlotsPass {
         return lowered;
     }
 
-    static fun lowerRound(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
-        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+    static fun lowerRound(source: SourceText, tokens: List<SyntaxToken>, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
         List<Int> owners = LibrarySlotsPass.owners(tokens);
         Map<Int, Bool> classBodies = LibrarySlotsPass.classBodies(tokens);
         List<FoundFunction> functions = LibrarySlotsPass.functions(source, tokens, keywords);
@@ -273,8 +280,17 @@ export class LibrarySlotsPass {
             String? refused = LibrarySlotsRegistry.refuseOutside(source, inside, diagnostics);
             if (refused != null) {
                 SourceText corrected = SourceText.from(refused as String, source.filePath);
-                return LibrarySlotsPass.lowerOnce(corrected, policy, features, keywords, diagnostics, false);
+                return LibrarySlotsPass.lowerOnce(corrected, LibrarySlotsPass.tokensOf(corrected), policy, features, keywords, diagnostics, false);
             }
+        }
+
+        // No form at all: the text as it is.
+        var clauses = 0;
+        for (function in functions) {
+            clauses += function.clauses.length;
+        }
+        if (clauses == 0 && forms.length == 0) {
+            return source;
         }
 
         // Which features are on in this module.
@@ -834,13 +850,13 @@ export class LibrarySlotsPass {
         return false;
     }
 
-    /// Whether a token of `source` is one of the features' keywords: without one it holds no slot form.
-    static fun holdsKeyword(source: SourceText, keywords: SlotKeywords): Bool {
+    /// Whether one of `tokens` is one of the features' keywords: without one their text holds no slot form.
+    static fun holdsKeyword(tokens: List<SyntaxToken>, keywords: SlotKeywords): Bool {
         Map<String, Bool> words = {};
         for (word in keywords.all) {
             words[word] = true;
         }
-        for (token in Lexer(source).lexAll()) {
+        for (token in tokens) {
             if (words.containsKey(token.text)) {
                 return true;
             }

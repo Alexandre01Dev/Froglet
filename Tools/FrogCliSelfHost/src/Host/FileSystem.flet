@@ -42,6 +42,13 @@ export fun currentDirectory(): String {
         cachedCwd = cwdOverride;
         return cwdOverride;
     }
+    // A native program's PWD is its current folder; on Windows another host's is not trusted unless written as
+    // Windows writes it (a shell from Git writes /d/x or D:/x).
+    String? known = env.get("PWD");
+    if (known != null && known.length > 2 && known.substring(1, 2) == ":\\") {
+        cachedCwd = known;
+        return known;
+    }
     try {
         String out = process.output("cmd", ["/c", "cd"]).trim();
         if (out.length > 0) {

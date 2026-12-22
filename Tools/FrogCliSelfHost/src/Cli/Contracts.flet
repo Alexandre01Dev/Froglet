@@ -550,7 +550,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
         cli.eprint("error: the contracts driver of ${given} did not compile (the file's own errors come first).");
         return 1;
     }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;
@@ -672,7 +672,7 @@ export fun runCompared(args: CliArguments, host: FletHost): Int {
     if (compiled.module == null || errors > 0) {
         return 1;
     }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;

@@ -126,44 +126,56 @@ export class BuildCache {
     var enabled: Bool = false;
     var slot: String = "";
     var key: String = "";
+    // The artifact's file name in the slot: `frog run` starts it from there, under the program's own name.
+    var artifactName: String = "artifact";
 
     fun keyPath(): String { return combine(this.slot, "key"); }
     fun indexPath(): String { return combine(this.slot, "index"); }
     fun recordPath(): String { return combine(this.slot, "record"); }
-    fun artifactPath(): String { return combine(this.slot, "artifact"); }
+    fun artifactPath(): String { return combine(this.slot, this.artifactName); }
 
     /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
     fun reuse(outPath: String): Bool {
+        String? record = this.unchanged();
+        return record != null && copyFile(this.artifactPath(), outPath, makesSmallProgram(record as String));
+    }
+
+    /// What the last build of this slot read, when this one would read the same and its artifact stands; else null.
+    fun unchanged(): String? {
         if (!this.enabled || !fs.exists(this.keyPath()) || !fs.exists(this.artifactPath())) {
-            return false;
+            return null;
         }
         try {
             if (fs.readText(this.keyPath()) != this.key) {
-                return false;
+                return null;
             }
             String? now = replayInputs(fs.readText(this.indexPath()));
-            if (now == null || now != fs.readText(this.recordPath())) {
-                return false;
-            }
+            return if (now != null && now == fs.readText(this.recordPath())) now else null;
         } catch (e: Error) {
+            return null;
+        }
+    }
+
+    /// Takes the slot for a build that writes its artifact there itself: from now on no key matches it, until store.
+    /// False when the slot cannot be used.
+    fun claim(): Bool {
+        if (!this.enabled) {
             return false;
         }
-        return copyFile(this.artifactPath(), outPath);
+        createFolder(this.slot);
+        return writeAllText(this.keyPath(), "");
     }
 
     /// Keeps what this build observed and the artifact it wrote at `outPath`, unless it observed something the record
     /// cannot hold exactly.
     fun store(outPath: String): Void {
-        if (!this.enabled || inputLogUnsafe()) {
-            return;
-        }
-        createFolder(this.slot);
         // The key goes first and last: a store cut short leaves a slot no key matches.
-        if (!writeAllText(this.keyPath(), "")) {
+        if (inputLogUnsafe() || !this.claim()) {
             return;
         }
-        if (!copyFile(outPath, this.artifactPath()) || !writeAllText(this.indexPath(), inputLogIndex()) ||
-            !writeAllText(this.recordPath(), inputLogRecord())) {
+        String record = inputLogRecord();
+        if ((outPath != this.artifactPath() && !copyFile(outPath, this.artifactPath(), makesSmallProgram(record))) || !writeAllText(this.indexPath(), inputLogIndex()) ||
+            !writeAllText(this.recordPath(), record)) {
             return;
         }
         writeAllText(this.keyPath(), this.key);
@@ -225,10 +237,24 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     return cache;
 }
 
+/// Whether what a build reads (`record`, the text of its files) is small enough for its program to be one too.
+fun makesSmallProgram(record: String): Bool {
+    return record.length < 1000000;
+}
+
 /// Copies a file, the executable bit kept, through a temporary file renamed into place (a running program can be
-/// replaced, not overwritten).
-export fun copyFile(from: String, to: String): Bool {
+/// replaced, not overwritten). On Windows, where a running program can be neither, the bytes of a `small` file are
+/// written in place: a cmd started to copy and rename takes 90 ms, but a byte takes 16 in a list.
+export fun copyFile(from: String, to: String, small: Bool): Bool {
     String temporary = to + ".copying";
+    if (small && separator() == "\\") {
+        try {
+            fs.writeBytes(to, fs.readBytes(from));
+            return true;
+        } catch (e: Error) {
+            // A file of more than 64 MB, which readBytes refuses: cmd copies it.
+        }
+    }
     try {
         if (separator() == "\\") {
             // cmd reads a / as the start of a switch: its paths with backslashes only.

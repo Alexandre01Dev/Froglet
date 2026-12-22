@@ -63,6 +63,10 @@ fun square(x: Int): Int {
 fun half(x: Float): Float {
     return x / 2.0;
 }
+fun scaled(i: Int): Float {
+    // 2.0 waits, in its bits, while the loop of map runs.
+    return 2.0 * [-1, -1].map(fun(v: Int): Float { return v * 1.25; })[i];
+}
 fun total(xs: List<Int>): Int {
     var sum = 0;
     for (x in xs) {
@@ -86,7 +90,7 @@ fun main() {
     for (shape in shapes) {
         areas.add(shape.area());
     }
-    print(total(areas), half(5.0), checked(1), checked(7));
+    print(total(areas), half(5.0), scaled(0), checked(1), checked(7));
 }
 END
 }
@@ -110,7 +114,7 @@ prints() {
     [ "$("$work/out/$1.exe" 2>&1 | tr -d '\r')" = "$2" ]
 }
 
-right="25 2.5 fine too big: 7"
+right="25 2.5 -2.5 fine too big: 7"
 write_program "$work/p/p.flet" "x * x"
 build written "$work/p/p.flet"
 all=$(line written "fletobj wrote" | sed -E 's/fletobj wrote ([0-9]+) of ([0-9]+) objects/\1 \2/')
@@ -120,7 +124,7 @@ case_is written $? "$(line written "fletobj wrote") / $("$work/out/written.exe" 
 write_program "$work/p/p.flet" "x * x + 1"
 build changed "$work/p/p.flet"
 build scratch "$work/p/p.flet"
-line changed "fletobj wrote" | grep -qE '^fletobj wrote [12] of [12] objects' && prints changed "27 2.5 fine too big: 7" \
+line changed "fletobj wrote" | grep -qE '^fletobj wrote [12] of [12] objects' && prints changed "27 2.5 -2.5 fine too big: 7" \
     && cmp -s "$work/out/changed.exe" "$work/out/scratch.exe"
 case_is changed $? "$(line changed "fletobj wrote") / $(line changed "LLVM objects")"
 
@@ -159,25 +163,25 @@ cp "$work/refuse.exe" "$writer"
 rm -rf "$units" "$cache/builds"
 build refused "$work/p/p.flet"
 line refused "fletobj wrote" | grep -q '^fletobj wrote 0 of' && grep -q 'clang compiles unit_top.ll: fletobj refused by the test' "$work/refused.log" \
-    && prints refused "27 2.5 fine too big: 7"
+    && prints refused "27 2.5 -2.5 fine too big: 7"
 case_is refused $? "$(line refused "fletobj") / $(tail -2 "$work/refuse.log")"
 
 printf 'not a program' > "$writer"
 rm -rf "$units" "$cache/builds"
 build broken "$work/p/p.flet"
-grep -q 'did not run: clang compiles the units' "$work/broken.log" && prints broken "27 2.5 fine too big: 7"
+grep -q 'did not run: clang compiles the units' "$work/broken.log" && prints broken "27 2.5 -2.5 fine too big: 7"
 case_is broken $? "$(tail -3 "$work/broken.log")"
 cp "$work/fletobj.exe" "$writer"
 
 rm -rf "$units" "$cache/builds"
 build level "$work/p/p.flet" FROG_DEV_OPT=1
-! grep -q 'fletobj wrote\|did not run' "$work/level.log" && prints level "27 2.5 fine too big: 7"
+! grep -q 'fletobj wrote\|did not run' "$work/level.log" && prints level "27 2.5 -2.5 fine too big: 7"
 case_is level $? "$(line level fletobj)"
 
 mkdir -p "$work/Mes programmes"
 write_program "$work/Mes programmes/un essai.flet" "x"
 build folder "$work/Mes programmes/un essai.flet"
-line folder "fletobj wrote" | grep -q 'fletobj wrote' && ! line folder "fletobj wrote" | grep -q 'wrote 0 of' && prints folder "7 2.5 fine too big: 7"
+line folder "fletobj wrote" | grep -q 'fletobj wrote' && ! line folder "fletobj wrote" | grep -q 'wrote 0 of' && prints folder "7 2.5 -2.5 fine too big: 7"
 case_is folder $? "$(tail -3 "$work/folder.log")"
 
 cp "$units/unit_top.ll" "$work/good.ll"

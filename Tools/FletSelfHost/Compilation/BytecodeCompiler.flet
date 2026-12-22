@@ -740,6 +740,8 @@ export class BytecodeCompiler {
     var currentFunction: FunctionBuilder? = null;
     var currentValidationFunction: FunctionBuilder? = null;
     var catchDepth: Int = 0;
+    // The tries whose handlers are in place at the instruction being emitted (emitEnterTry, emitLeaveTry).
+    var openTries: Int = 0;
     /// How many `try` bodies of the function being compiled enclose the code being compiled (refuseDivisionByLiteralZero).
     var tryBodyDepth: Int = 0;
     /// The names of the temporaries a top-level statement keeps in a global ("$for:<n>:<purpose>"), numbered for the
@@ -1032,16 +1034,19 @@ export class BytecodeCompiler {
                 lastProgress = now();
                 print("  bodies ${functionIndex} of ${this.functionBuilders.length}, ${timed.module.source.syntaxTree.text.filePath}, ${now() - stepStart} s");
             }
-            var bodyStart = now();
+            // The clock is read twice a body only for a report: it can take some microseconds.
+            var bodyStart = if (this.reportProgress) now() else stepStart;
             if (cache != null) {
                 this.compileFunctionWithCache(timed);
             } else {
                 this.compileFunction(timed);
             }
-            String bodyFile = timed.module.source.syntaxTree.text.filePath;
-            Duration spent = now() - bodyStart;
-            Duration? before = fileSeconds.get(bodyFile);
-            fileSeconds[bodyFile] = if (before == null) spent else (before as Duration) + spent;
+            if (this.reportProgress) {
+                String bodyFile = timed.module.source.syntaxTree.text.filePath;
+                Duration spent = now() - bodyStart;
+                Duration? before = fileSeconds.get(bodyFile);
+                fileSeconds[bodyFile] = if (before == null) spent else (before as Duration) + spent;
+            }
             functionIndex += 1;
         }
         if (cache != null) {
@@ -4141,7 +4146,7 @@ export class BytecodeCompiler {
         }
         this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
         if (requiresExceptionCleanup) {
-            this.emitOp(OpCode.LeaveTry, block.closeBraceToken.span());
+            this.emitLeaveTry(block.closeBraceToken.span());
             Int jumpToEnd = this.emitJump(OpCode.Jump, block.span());
             this.patchEnterTry(enterTry, this.instructions.length);
             this.emitStore(pendingError as VariableSymbol, block.closeBraceToken.span());
@@ -4180,7 +4185,7 @@ export class BytecodeCompiler {
         Int enterTry = this.emitEnterTry(FletTypeFacts.error, usingStatement.usingKeyword.span());
         this.compileBlockStatement(usingStatement.body);
         this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-        this.emitOp(OpCode.LeaveTry, usingStatement.body.closeBraceToken.span());
+        this.emitLeaveTry(usingStatement.body.closeBraceToken.span());
         Int jumpToEnd = this.emitJump(OpCode.Jump, usingStatement.span());
         this.patchEnterTry(enterTry, this.instructions.length);
         this.emitStore(pendingError, usingStatement.body.closeBraceToken.span());
@@ -4209,7 +4214,7 @@ export class BytecodeCompiler {
         this.finallyScopes.add(finallyBody);
         this.compileTryCatchCore(tryStatement);
         this.finallyScopes.removeAt(this.finallyScopes.length - 1);
-        this.emitOp(OpCode.LeaveTry, tryStatement.tryBody.closeBraceToken.span());
+        this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
         Int jumpToNormalFinally = this.emitJump(OpCode.Jump, finallyBody.span());
 
         Int catchEntry = this.instructions.length;
@@ -4254,7 +4259,7 @@ export class BytecodeCompiler {
             VariableSymbol pendingError = this.allocateTemporary("try-defer-error", FletTypeFacts.error);
             Int cleanupTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
             List<ExpressionSyntax> deferred = this.compileTryBody(tryStatement);
-            this.emitOp(OpCode.LeaveTry, tryStatement.tryBody.closeBraceToken.span());
+            this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
             Int cleanupJumpToEnd = this.emitJump(OpCode.Jump, tryStatement.span());
             this.patchEnterTry(cleanupTry, this.instructions.length);
             this.emitStore(pendingError, tryStatement.tryBody.closeBraceToken.span());
@@ -4268,7 +4273,7 @@ export class BytecodeCompiler {
         Int enterTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
 
         List<ExpressionSyntax> tryDeferred = this.compileTryBody(tryStatement);
-        this.emitOp(OpCode.LeaveTry, tryStatement.tryBody.closeBraceToken.span());
+        this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
         Int jumpToEnd = this.emitJump(OpCode.Jump, tryStatement.span());
 
         Int catchEntry = this.instructions.length;
@@ -4363,8 +4368,23 @@ export class BytecodeCompiler {
 
     fun emitEnterTry(catchType: String, span: TextSpan): Int {
         Int instructionIndex = this.instructions.length;
+        this.openTries += 1;
         this.instructions.add(Instruction(OpCode.EnterTry, -1, this.addConstant(FletValue.fromString(catchType)), span, this.currentModule.source.sourceIndex));
         return instructionIndex;
+    }
+
+    /// The end of a try's body.
+    fun emitLeaveTry(span: TextSpan) {
+        this.emitOp(OpCode.LeaveTry, span);
+        this.openTries -= 1;
+    }
+
+    /// The tries a break or a continue jumps out of, inside its loop: their handlers go before the jump, so that a
+    /// later error does not come back to them.
+    fun emitLeaveTries(outside: Int, span: TextSpan) {
+        for (k in outside..this.openTries) {
+            this.emitOp(OpCode.LeaveTry, span);
+        }
     }
 
     fun patchEnterTry(instructionIndex: Int, catchEntry: Int) {
@@ -4862,6 +4882,7 @@ export class BytecodeCompiler {
 
         this.emitDeferredScopes(this.loopContexts[this.loopContexts.length - 1].deferredScopeCount);
         this.emitFinallyScopes(this.loopContexts[this.loopContexts.length - 1].finallyScopeCount);
+        this.emitLeaveTries(this.loopContexts[this.loopContexts.length - 1].openTries, breakStatement.span());
         Int jump = this.emitJump(OpCode.Jump, breakStatement.span());
         this.loopContexts[this.loopContexts.length - 1].breakPatches.add(jump);
     }
@@ -4875,6 +4896,7 @@ export class BytecodeCompiler {
         LoopContext loopContext = this.loopContexts[this.loopContexts.length - 1];
         this.emitDeferredScopes(loopContext.deferredScopeCount);
         this.emitFinallyScopes(loopContext.finallyScopeCount);
+        this.emitLeaveTries(loopContext.openTries, continueStatement.span());
         Int jump = this.emitJump(OpCode.Jump, continueStatement.span());
         Int? continueTarget = loopContext.continueTarget;
         if (continueTarget != null) {
@@ -10658,7 +10680,7 @@ export class BytecodeCompiler {
     }
 
     fun pushLoop(continueTarget: Int? = null): LoopContext {
-        LoopContext loopContext = LoopContext(continueTarget, this.deferredScopes.length, this.finallyScopes.length);
+        LoopContext loopContext = LoopContext(continueTarget, this.deferredScopes.length, this.finallyScopes.length, this.openTries);
         this.loopContexts.add(loopContext);
         return loopContext;
     }
@@ -26019,13 +26041,15 @@ class LoopContext {
     var continueTarget: Int? = null;
     var deferredScopeCount: Int = 0;
     var finallyScopeCount: Int = 0;
+    var openTries: Int = 0;
     var breakPatches: List<Int> = [];
     var continuePatches: List<Int> = [];
 
-    init(continueTarget: Int?, deferredScopeCount: Int, finallyScopeCount: Int) {
+    init(continueTarget: Int?, deferredScopeCount: Int, finallyScopeCount: Int, openTries: Int) {
         this.continueTarget = continueTarget;
         this.deferredScopeCount = deferredScopeCount;
         this.finallyScopeCount = finallyScopeCount;
+        this.openTries = openTries;
     }
 }
 // ==== Froglet/Compilation/FletCompilationResult.cs (the parts the compiler uses) ====

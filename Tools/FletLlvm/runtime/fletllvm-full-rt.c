@@ -441,6 +441,12 @@ static uint8_t fletllvm_method_id(FletLlvmModule *mod, int32_t idx, const char *
 
 /* ── Module registration ─────────────────────────────────────────────────────────────────────────────────── */
 
+/* The threshold of the cycle collector of a program that was built with its own (FROG_RUNTIME_GC_THRESHOLD), said before
+ * it allocates anything. */
+void fletllvm_mod_set_collector(int64_t candidates) {
+    froglet_default_gc_threshold = candidates;
+}
+
 void fletllvm_mod_init(FletLlvmModule *mod,
     int32_t global_count, int32_t const_count, int32_t func_count,
     int32_t class_count, int32_t enum_count, int32_t record_count,
@@ -3869,6 +3875,8 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             }
         } else if (id == FLETLLVM_M_removeAt && argc == 1) {
             int64_t idx = froglet_as_i64(args[0]);
+            if (idx < 0)
+                idx += list->count; /* counts from the end, as an index does */
             if (idx < 0 || idx >= list->count) froglet_fail(status, "FLET3002", "removeAt index must be within the List bounds.");
             else {
                 FrogletValue *items = (FrogletValue *)list->items;
@@ -4279,7 +4287,33 @@ static const FrogletWorkerProgram fletllvm_worker_program = {
 /* ── Standalone main entry point ─────────────────────────────────────────────────────────────────────────── */
 
 #ifndef FLETLLVM_NO_MAIN
+#ifdef _WIN32
+#include <windows.h>
+#include <corecrt_startup.h>
+
+/* The program's arguments in UTF-8, as every text of the runtime; main's are in the code page of the machine, where an
+ * accent or another script is lost. Null when Windows does not give them. */
+static char **fletllvm_utf8_arguments(int argc) {
+    if (_configure_wide_argv(_crt_argv_unexpanded_arguments) != 0 || __argc != argc || __wargv == NULL)
+        return NULL;
+    char **made = calloc((size_t)argc + 1, sizeof *made);
+    for (int i = 0; made != NULL && i < argc; i++) {
+        int size = WideCharToMultiByte(CP_UTF8, 0, __wargv[i], -1, NULL, 0, NULL, NULL);
+        made[i] = size > 0 ? malloc((size_t)size) : NULL;
+        if (made[i] == NULL)
+            return NULL;
+        WideCharToMultiByte(CP_UTF8, 0, __wargv[i], -1, made[i], size, NULL, NULL);
+    }
+    return made;
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    char **utf8 = fletllvm_utf8_arguments(argc);
+    if (utf8 != NULL)
+        argv = utf8;
+#endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
     FletLlvmModule mod;
@@ -4310,6 +4344,25 @@ int main(int argc, char **argv) {
         froglet_release(&mod.consts[i]);
     froglet_collect_cycles();
 #endif
+    froglet_process_ends();
     return exit_code;
 }
+
+#ifdef FROGLET_START
+/* What a program that fletobj links holds in place of Microsoft's start-up code, which lld takes from libcmt.lib: these
+ * objects are compiled for the ucrtbase.dll of Windows itself (-D_DLL), and no library is read. */
+int _fltused = 0x9875; /* asked for by code that uses floating point */
+unsigned long _tls_index;
+#pragma section(".tls$ZZZ", read, write)
+__declspec(allocate(".tls")) char fletllvm_tls_first = 0;
+__declspec(allocate(".tls$ZZZ")) char fletllvm_tls_last = 0;
+const IMAGE_TLS_DIRECTORY64 _tls_used = {(ULONGLONG)&fletllvm_tls_first, (ULONGLONG)&fletllvm_tls_last, (ULONGLONG)&_tls_index, 0, 0, {0}};
+
+void mainCRTStartup(void) {
+    _set_app_type(_crt_console_app);
+    _configure_narrow_argv(_crt_argv_unexpanded_arguments);
+    _initialize_narrow_environment();
+    exit(main(__argc, __argv));
+}
+#endif
 #endif

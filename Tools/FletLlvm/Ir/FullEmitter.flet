@@ -4172,6 +4172,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("%FrogletValue = type { i64, i8, i8, [6 x i8] }");
     out.add("");
     out.add("declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)");
+    out.add("declare void @fletllvm_mod_set_collector(i64)");
     out.add("declare void @fletllvm_mod_init(ptr, i32, i32, i32, i32, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_global_name(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_native(ptr, i32, ptr)");
@@ -4520,6 +4521,9 @@ fun commonlyEntered(facts: Facts?, id: Int): Bool {
 fun emitModuleInit(module: Module, pool: StringPool, out: List<String>, symbols: List<String>?, facts: Facts?) {
     out.add("define void @fletllvm_init_module(ptr %mod, ptr %status) noinline optnone {");
     out.add("entry:");
+    if (facts != null && (facts as Facts).collectorThreshold > 0) {
+        out.add("  call void @fletllvm_mod_set_collector(i64 ${(facts as Facts).collectorThreshold})");
+    }
     out.add("  call void @fletllvm_mod_init(ptr %mod, i32 ${module.globalNames.length}, i32 ${module.constants.length}, i32 ${module.functions.length}, i32 ${module.classes.length}, i32 ${module.enums.length}, i32 ${module.records.length}, i32 ${module.nativeNames.length}, ptr %status)");
     for (g in 0..module.globalNames.length) {
         Int sid = pool.intern(module.globalNames[g]);
@@ -4728,13 +4732,15 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
 
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
-/// kind is taken for granted is checked when it is loaded (fletllvm_check_fact).
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false): String {
+/// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
+/// of the cycle collector, in candidates; 0: the runtime's.
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0): String {
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
     Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunction(module, entryFuncName));
     if (facts != null) {
         (facts as Facts).check = check;
+        (facts as Facts).collectorThreshold = collector;
     }
     w.facts = facts;
     List<Int> emptyCaps = [];
@@ -5081,6 +5087,11 @@ export class FullUnits {
     /// The code checks each value whose kind it takes for granted (FROG_CHECK_KINDS).
     fun checkFacts() {
         this.facts.check = true;
+    }
+
+    /// The program's own threshold of the cycle collector, in candidates, in place of the runtime's.
+    fun collectorThreshold(candidates: Int) {
+        this.facts.collectorThreshold = candidates;
     }
 
     fun functionUnits(): Int {

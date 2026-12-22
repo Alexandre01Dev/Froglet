@@ -106,8 +106,12 @@ FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] =
     !defined(FROGLET_MEM_HEADER) && UINTPTR_MAX > 0xFFFFFFFFu && \
     (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__))
 #define FROGLET_SMALL_BLOCKS 1
-#define FROGLET_SMALL_LARGEST 1024u
-#define FROGLET_SMALL_SIZES 24
+#define FROGLET_SMALL_LARGEST 16384u
+#define FROGLET_SMALL_SIZES 40
+/* Large blocks a world keeps when they are freed (froglet_large_give): how many, from which size on, and how many bytes. */
+#define FROGLET_LARGE_KEPT 8
+#define FROGLET_LARGE_SMALLEST 65536u
+#define FROGLET_LARGE_BYTES (32u << 20)
 #define FROGLET_SMALL_SHIFT 33 /* what one size has of the range: 8 GiB */
 #include <stdatomic.h>
 #if !defined(_WIN32)
@@ -243,6 +247,7 @@ typedef struct FrogletNodes {
 #ifndef FROGLET_DEFAULT_GC_THRESHOLD
 #define FROGLET_DEFAULT_GC_THRESHOLD 0
 #endif
+int64_t froglet_default_gc_threshold = FROGLET_DEFAULT_GC_THRESHOLD;
 
 /* The default automatic trim threshold (FrogletWorldConfig.trim_threshold_bytes). */
 #ifndef FROGLET_TRIM_THRESHOLD
@@ -324,6 +329,11 @@ struct FrogletWorld {
     char *small_next[FROGLET_SMALL_SIZES];
     char *small_end[FROGLET_SMALL_SIZES];
     uint32_t small_run[FROGLET_SMALL_SIZES];
+    /* large blocks freed and kept for the next ones, the oldest at large_oldest once all places are taken */
+    void *large[FROGLET_LARGE_KEPT];
+    size_t large_size[FROGLET_LARGE_KEPT];
+    size_t large_bytes;
+    uint32_t large_oldest;
     bool limited; /* a quota or injected failures: each request is looked at */
 #endif
     /* the pool, kept here while another world is current */
@@ -466,7 +476,7 @@ static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config
     /* FROGLET_DEFAULT_GC_THRESHOLD when neither the host nor the environment gives one; 0 is FROGLET_CYCLE_THRESHOLD,
      * adaptive (froglet_gc_adapt). FROGLET_GC_THRESHOLD=0 gives that default back to a program built with another. */
     settings.gc_threshold = froglet_setting(FROGLET_CONFIG_GET(config, gc_threshold), "FROGLET_GC_THRESHOLD",
-        FROGLET_DEFAULT_GC_THRESHOLD);
+        froglet_default_gc_threshold);
     settings.pool_capacity = froglet_setting(FROGLET_CONFIG_GET(config, pool_capacity), "FROGLET_POOL_CAPACITY",
         FROGLET_POOL_CAPACITY);
     settings.fail_at = froglet_setting(FROGLET_CONFIG_GET(config, fail_at), "FROGLET_FAIL_ALLOC_AT", 0);
@@ -699,9 +709,24 @@ static uint64_t froglet_heap_committed(const FrogletWorld *world) {
 #endif
 }
 
+#if defined(FROGLET_SMALL_BLOCKS)
+/* The large blocks a world keeps, back to the C library. */
+static void froglet_large_drop(FrogletWorld *world) {
+    for (unsigned at = 0; at < FROGLET_LARGE_KEPT; at++) {
+        free(world->large[at]);
+        world->large[at] = NULL;
+        world->large_size[at] = 0;
+    }
+    world->large_bytes = 0;
+}
+#endif
+
 /* Gives the world's free pages back to the system: mimalloc collects the heap and purges what it frees at once (left
  * alone, it purges only when its arena is next touched — never, in a world gone idle); glibc's malloc trims its top. */
 static void froglet_release_to_system(FrogletWorld *world) {
+#if defined(FROGLET_SMALL_BLOCKS)
+    froglet_large_drop(world);
+#endif
 #if defined(FROGLET_USES_MIMALLOC)
     mi_heap_collect(world->heap, true);
 #elif defined(__GLIBC__) && !defined(FROGLET_MEM_CHECK)
@@ -801,7 +826,8 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
 #if defined(FROGLET_SMALL_BLOCKS)
 /* The sizes: every sixteen bytes up to 256, then a quarter of the power of two below at a time. */
 static const uint16_t froglet_small_bytes[FROGLET_SMALL_SIZES] = { 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192,
-    208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 };
+    208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
+    6144, 7168, 8192, 10240, 12288, 14336, 16384 };
 /* Of a block of more than 256 bytes, by (size - 1) / 64. */
 static const uint8_t froglet_small_above[16] = { 0, 0, 0, 0, 16, 17, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23 };
 
@@ -813,7 +839,14 @@ static atomic_flag froglet_small_lock = ATOMIC_FLAG_INIT;
 static void *froglet_small_left[FROGLET_SMALL_SIZES]; /* lists closed worlds left: a block's second word is the next list */
 
 static inline unsigned froglet_small_size_of(size_t size) {
-    return size <= 256 ? (unsigned)((size - 1) >> 4) : froglet_small_above[(size - 1) >> 6];
+    if (FROGLET_LIKELY(size <= 256))
+        return (unsigned)((size - 1) >> 4);
+    if (size <= 1024)
+        return froglet_small_above[(size - 1) >> 6];
+    unsigned power = 10;
+    while ((size - 1) >> power > 1)
+        power++;
+    return 24u + 4u * (power - 10u) + ((unsigned)((size - 1) >> (power - 2u)) & 3u);
 }
 
 /* Whether a block is a small one: past the range's end the difference is larger, before its start it wraps. */
@@ -966,6 +999,52 @@ static inline size_t froglet_mem_usable(void *block) {
 #endif
 }
 
+#if defined(FROGLET_SMALL_BLOCKS)
+/*
+ * Large blocks: the C library hands them back to the system one by one, and each page of the next one is then given,
+ * zeroed, on its first use, which costs more than filling it, and more again when several threads ask at once. A world
+ * keeps the last few it freed and takes them again for a request of at least half their size.
+ */
+static void *froglet_large_take(FrogletWorld *world, size_t size) {
+    unsigned best = FROGLET_LARGE_KEPT;
+    for (unsigned at = 0; at < FROGLET_LARGE_KEPT; at++) {
+        size_t has = world->large_size[at];
+        if (has >= size && has / 2u <= size && (best == FROGLET_LARGE_KEPT || has < world->large_size[best]))
+            best = at;
+    }
+    if (best == FROGLET_LARGE_KEPT)
+        return NULL;
+    void *block = world->large[best];
+    world->large_bytes -= world->large_size[best];
+    world->large[best] = NULL;
+    world->large_size[best] = 0;
+    return block;
+}
+
+static void froglet_large_give(FrogletWorld *world, void *block, size_t usable) {
+    if (world == NULL || world->limited || usable < FROGLET_LARGE_SMALLEST || usable > FROGLET_LARGE_BYTES) {
+        free(block);
+        return;
+    }
+    unsigned at = 0;
+    while (at < FROGLET_LARGE_KEPT && world->large[at] != NULL)
+        at++;
+    while (at == FROGLET_LARGE_KEPT || world->large_bytes + usable > FROGLET_LARGE_BYTES) {
+        unsigned old = world->large_oldest++ % FROGLET_LARGE_KEPT;
+        if (world->large[old] == NULL)
+            continue;
+        free(world->large[old]);
+        world->large_bytes -= world->large_size[old];
+        world->large[old] = NULL;
+        world->large_size[old] = 0;
+        at = old;
+    }
+    world->large[at] = block;
+    world->large_size[at] = usable;
+    world->large_bytes += usable;
+}
+#endif
+
 /* Whether the world lets `size` more bytes be taken: the quota, then the injected failures. */
 static bool froglet_mem_admit(FrogletWorld *world, size_t size) {
     world->requests++;
@@ -1027,6 +1106,10 @@ static void *froglet_mem_raw_alloc(FrogletWorld *world, size_t size, bool zero) 
 #if defined(FROGLET_SMALL_BLOCKS)
     if (size <= FROGLET_SMALL_LARGEST) {
         void *block = froglet_small_take(world, froglet_small_size_of(size));
+        if (block != NULL)
+            return zero ? memset(block, 0, size) : block;
+    } else if (size >= FROGLET_LARGE_SMALLEST && world->large_bytes != 0) {
+        void *block = froglet_large_take(world, size);
         if (block != NULL)
             return zero ? memset(block, 0, size) : block;
     }
@@ -1116,6 +1199,13 @@ static void froglet_world_disown(FrogletWorld *world) {
 static void froglet_world_own_by_thread(FrogletWorld *world) { (void)world; }
 static void froglet_world_disown(FrogletWorld *world) { (void)world; }
 #endif
+
+/* The program is about to end: what the world its thread opened holds goes with the process, not cell by cell. With
+ * FROGLET_LEAK_REPORT the world closes as it does otherwise, and says what was left. */
+FROGLET_RT_API void froglet_process_ends(void) {
+    if (froglet_world_now != NULL && getenv("FROGLET_LEAK_REPORT") == NULL)
+        froglet_world_disown(froglet_world_now);
+}
 
 static FrogletWorld *froglet_world_open_default(void) {
     FrogletWorld *world = froglet_world_open(NULL);
@@ -1210,6 +1300,8 @@ FROGLET_RT_API void froglet_mem_free(void *block) {
     mi_free(block);
 #elif defined(FROGLET_MEM_HEADER)
     free(froglet_mem_base(block));
+#elif defined(FROGLET_SMALL_BLOCKS)
+    froglet_large_give(world, block, usable);
 #else
     free(block);
 #endif
@@ -1250,6 +1342,9 @@ FROGLET_RT_API void *froglet_mem_realloc(void *block, size_t size) {
             memcpy(moved, block, size < before ? size : before);
             froglet_small_give(world, block, froglet_small_index(block));
         }
+    } else if (size > before && size >= FROGLET_LARGE_SMALLEST && (moved = froglet_large_take(world, size)) != NULL) {
+        memcpy(moved, block, before);
+        froglet_large_give(world, block, before);
     } else {
         moved = realloc(block, size);
     }
@@ -2373,6 +2468,7 @@ FROGLET_RT_API uint64_t froglet_world_close(FrogletWorld *world, void (*leak_rep
     froglet_nodes_release(world, &world->dying);
     free(world->leaks);
 #if defined(FROGLET_SMALL_BLOCKS)
+    froglet_large_drop(world);
     froglet_small_leave(world);
 #endif
 #if defined(FROGLET_USES_MIMALLOC)
@@ -6502,8 +6598,11 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
     MultiByteToWideChar(CP_UTF8, 0, utf8, (int)name_len, wname, wlen);
     wname[wlen] = 0;
     free(utf8);
-    DWORD needed = GetEnvironmentVariableW(wname, NULL, 0);
-    if (needed == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+    /* PWD: the current folder, as froglet_cli_sync_pwd makes it elsewhere. Windows does not set it, and a shell that
+     * does (Git's) writes it its own way. */
+    bool folder = wcscmp(wname, L"PWD") == 0;
+    DWORD needed = folder ? GetCurrentDirectoryW(0, NULL) : GetEnvironmentVariableW(wname, NULL, 0);
+    if (needed == 0 && (folder || GetLastError() == ERROR_ENVVAR_NOT_FOUND)) {
         free(wname);
         return froglet_null();
     }
@@ -6513,7 +6612,7 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading environment variable.");
         return froglet_null();
     }
-    DWORD got = GetEnvironmentVariableW(wname, wval, needed + 1);
+    DWORD got = folder ? GetCurrentDirectoryW(needed + 1, wval) : GetEnvironmentVariableW(wname, wval, needed + 1);
     free(wname);
     int u8len = WideCharToMultiByte(CP_UTF8, 0, wval, (int)got, NULL, 0, NULL, NULL);
     char *u8val = (char *)malloc((size_t)u8len + 1);
