@@ -25,6 +25,7 @@ Any language that makes a C library is called as Go is:
 | Folder | What you get | Type |
 |---|---|---|
 | [library](library) | `scoring.flet` as a package of Python, C#, C++ and Rust, and a program in each that uses it | `frog build --lib --for all scoring.flet` |
+| [../Froglet/c_library](../Froglet/c_library) | the C library itself, with its header, and programs in C, Python and Rust that call it as it is | `frog build --lib scoring.flet` |
 | [java-jar](java-jar) | `scoring.flet` as a jar for a Java program, and a Froglet program as a jar | `frog build --lib --target jvm scoring.flet`, `frog run --target jvm main.flet` |
 
 [Docs/froglet/libraries.md](../../Docs/froglet/libraries.md) says what each language gets, and how a whole program is made into a
