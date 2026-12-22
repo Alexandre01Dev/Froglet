@@ -132,6 +132,10 @@ fun classChain(mod: BytecodeModule, cls: FletClass): List<FletClass> {
     return chain;
 }
 
+/// The kinds of a field's empty default by the number froglet-vm.js knows them by, less one (from the third on, the
+/// collections of its QK, in order; no literal makes a persistent one).
+List<String> emptyDefaults = ["EmptyList", "EmptyMap", "EmptySet", "EmptyDeque", "EmptyPriorityQueue", "", "", "EmptySortedSet", "EmptySortedMap", "EmptySlotMap"];
+
 /// A class as the runtime takes it; its methods by their function's new index (a method whose function was left out
 /// is left out too: nothing in the module calls it).
 fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): String {
@@ -141,7 +145,7 @@ fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): Stri
     List<String> fields = [];
     for (field in cls.fields) {
         String kind = lastName(str(field.defaultKind));
-        Int empty = if (kind == "EmptyList") 1 else (if (kind == "EmptyMap") 2 else 0);
+        Int empty = emptyDefaults.indexOf(kind) + 1;
         // The default itself, not a constant's index (froglet-vm.js reads it as it reads a constant); an Int written
         // for a Float field starts as that Float, as FletField.StoredDefaultValue makes it.
         FletValue initial = field.defaultValue;
@@ -399,7 +403,12 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         enums.add("[${jsonText(definition.name)},${jsonList(names)},${jsonInts(payloads)}]");
     }
     List<String> classes = [];
-    for (cls in mod.classes) { classes.add(classJson(mod, cls, newFunction)); }
+    for (cls in mod.classes) {
+        classes.add(classJson(mod, cls, newFunction));
+        for (field in cls.fields) {
+            if (emptyDefaults.indexOf(lastName(str(field.defaultKind))) > 1) { usage.natives["froglet.collection"] = true; }
+        }
+    }
     List<String> nativeEntries = [];
     for (id in natives) { nativeEntries.add("\"${id}\":${jsonText(natives[id])}"); }
     Int newApp = if (app >= 0) newFunction[app] else -1;
