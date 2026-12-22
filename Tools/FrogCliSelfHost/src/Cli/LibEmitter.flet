@@ -1426,7 +1426,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, librarySources(tc), cmds)) {
         return false;
     }
-    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, emitFullModule(mod, null), cmds)) {
+    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, emitFullModule(mod, null, true), cmds)) {
         return false;
     }
     cmds.add("${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${quoted(bridgePath)} -o ${quoted(bridgeObj)}");

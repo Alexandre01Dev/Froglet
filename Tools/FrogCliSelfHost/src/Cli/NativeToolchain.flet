@@ -411,13 +411,16 @@ fun compileMemoryReserve(): Int {
 /// The value of a variable of decimal digits; 0 when unset, not a number, or not granted by the host (the hosted test
 /// scripts' manifests grant a fixed list: read as unset).
 fun digitsVariable(name: String): Int {
-    var text = "";
+    return digitsValue(textVariable(name));
+}
+
+/// The value of a variable, "" when unset or not granted by the host.
+fun textVariable(name: String): String {
     try {
-        text = environmentVariable(name) ?? "";
+        return (environmentVariable(name) ?? "").trim();
     } catch (error: Error) {
-        text = "";
+        return "";
     }
-    return digitsValue(text.trim());
 }
 
 /// How many compiles run at once: FROG_JOBS, else the processors the machine has, else 4.
@@ -1218,6 +1221,13 @@ fun devOptLevel(): String {
     return if (asked == "") "-O1" else "-O${asked}";
 }
 
+/// FROG_CHECK_KINDS=1: the program checks, each time it loads a value whose kind the emitter takes for granted
+/// (Tools/FletLlvm/Ir/Kinds.flet), that it is of that kind, and stops at the first that is not. A test of the emitter.
+fun factsChecked(): Bool {
+    String asked = textVariable("FROG_CHECK_KINDS");
+    return asked != "" && asked != "0";
+}
+
 /// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a --dev build's units in
 /// place of clang; null when clang compiles them: a release build, FROG_DEV_OPT set, a clang that does not target
 /// x86-64 Windows with Microsoft's ABI (the only objects fletobj writes), or a runtime folder without it.
@@ -1733,13 +1743,16 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
-        String ir = emitFullModule(mod, entryFuncName);
+        String ir = emitFullModule(mod, entryFuncName, false, factsChecked());
         if (!cache.schedule(tc, optFlag, llPath, objPath, ir, cmds)) {
             return false;
         }
         objFiles.add(objPath);
     } else {
         FullUnits units = FullUnits(mod, chunksPerUnit, entryFuncName);
+        if (factsChecked()) {
+            units.checkFacts();
+        }
         if (verbose) {
             print("  emitting ${units.count()} LLVM IR units (${mod.functions.length} functions)...");
         }

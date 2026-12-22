@@ -124,7 +124,7 @@ typedef struct FletLlvmClassDesc {
     struct FletLlvmMethodEntry *entries;
 } FletLlvmClassDesc;
 
-/* The method a class answers a name with: what a call site remembers (FullWriter.emitMethodCall reads `klass` and
+/* The method a class answers a name with: what a call site remembers (FullWriter.callMethod reads `klass` and
  * `direct`). Written once, before it can be reached, and never freed: workers share the classes, and a site may
  * hold it as long as the program runs. */
 typedef struct FletLlvmMethodEntry {
@@ -306,7 +306,8 @@ static const uint16_t fletllvm_cell_box_offsets[1] = {
     (uint16_t)offsetof(FletLlvmCellBox, value)
 };
 
-static const FrogletClassDef fletllvm_cell_box_class_def = {
+/* Not static: the generated code compares an object's class to it (FullWriter.unboxed). */
+const FrogletClassDef fletllvm_cell_box_class_def = {
     "$Cell", (uint16_t)sizeof(FletLlvmCellBox), 1, true, fletllvm_cell_box_offsets,
     NULL, NULL, NULL, 0, 0, NULL, NULL, 0
 };
@@ -657,15 +658,59 @@ void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, in
 void fletllvm_val_init_null(FrogletValue *slot) { *slot = froglet_null(); }
 void fletllvm_val_release(FrogletValue *slot) { froglet_release(slot); }
 
+/* What the generated code gives up with, where it does the work itself: each reports the error the runtime's function
+ * for the same operation reports. */
+void fletllvm_fail_overflow(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");
+}
+
+void fletllvm_fail_division(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, "Division by zero.");
+}
+
+void fletllvm_fail_object(FrogletStatus *status, int32_t what) {
+    froglet_fail(status, "FLET2005", what == 0 ? "Cannot read field from non-object value."
+        : what == 1 ? "Cannot write field on non-object value." : "Cannot call method on non-object value.");
+}
+
+void fletllvm_fail_modified(FrogletStatus *status) {
+    froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated.");
+}
+
+void fletllvm_fail_step(FrogletStatus *status) {
+    froglet_fail(status, "FLET2505", "A range step cannot be zero.");
+}
+
+/* Code that Kinds.flet found never runs: reached all the same, it stops the program with an error rather than going
+ * on with values of the wrong kind. */
+void fletllvm_unreached(FrogletStatus *status) {
+    froglet_fail(status, "FLET2005", "Internal error: the program reached code found unreachable when it was compiled.");
+}
+
+/* In the module's tables, in place of a function that nothing enters through them. */
+void fletllvm_unreached_fn(FletLlvmModule *mod, FletLlvmClosure *env, FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status) {
+    (void)mod; (void)env; (void)args; (void)argc; (void)ret;
+    fletllvm_unreached(status);
+}
+
+/* A build with FROG_CHECK_KINDS=1: the kind of a value the code just loaded, against what Kinds.flet found it can be. */
+void fletllvm_check_fact(uint64_t tag, int32_t fact, int32_t ip) {
+    int32_t kind = (int32_t)(tag & 0xFFu), base = fact % 32;
+    bool ok = kind == 0 ? fact >= 32 : base == 15 || (base == 10 ? kind == 2 || kind == 3 : base == 11 ? kind <= 3 : kind == base);
+    if (!ok) {
+        fprintf(stderr, "[fletllvm] a value of kind %d where instruction %d takes fact %d\n", kind, ip, fact);
+        fflush(stderr);
+        abort();
+    }
+}
+
 /* The numbers FullEmitter's inline reference counting (emitValueHelpers) writes into every unit. */
 _Static_assert(FROGLET_RECORD == 4 && FROGLET_ERROR == 11 && FROGLET_SET == 32 && FROGLET_SLOT_MAP == 39 &&
     FROGLET_OBJECT == 9 && FROGLET_AUX_FRAME == 0x40u && FROGLET_AUX_CYCLIC == 0x80u &&
     offsetof(FrogletValue, kind) == 8 && offsetof(FrogletValue, auxiliary) == 9 && sizeof(FrogletValue) == 16,
     "FullEmitter's emitValueHelpers reads these kinds, flags and offsets");
 
-/* The release of a value the generated code holds in registers (emitValueHelpers' fl_release_v, which handles the
- * scalars itself): the value rebuilt from its parts, then froglet_release. Out of line, so that each of the many
- * release sites in a unit stays a test and a call (a unit's compile time grows with inlined counting). */
+/* What a frog of 2026-12-21 or before writes for a release: such a frog builds this one, with this runtime. */
 void fletllvm_release_parts(void *cell, uint8_t kind, uint8_t auxiliary) {
     FrogletValue value = froglet_null();
     value.payload.reference = cell;
@@ -674,8 +719,8 @@ void fletllvm_release_parts(void *cell, uint8_t kind, uint8_t auxiliary) {
     froglet_release(&value);
 }
 
-/* A value from the two words the generated code passes one in (FullWriter.splitValue): its payload; its kind, and above
- * it its auxiliary byte. */
+/* A value from the two words the generated code passes one in (VEntry): its payload; its kind, and above it its
+ * auxiliary byte. */
 static inline FrogletValue fletllvm_value_of_words(uint64_t payload, uint64_t tag) {
     FrogletValue value = froglet_null();
     value.payload.bits = payload;
@@ -684,28 +729,65 @@ static inline FrogletValue fletllvm_value_of_words(uint64_t payload, uint64_t ta
     return value;
 }
 
-/* The offsets FullWriter.objectOfClass, emitGetField, emitSetField and emitCopyValue write into the code: where a
- * module keeps its classes and their number, a class descriptor's size, where its FrogletClassDef lies in it and
- * whether it is a struct, an object's class and fields; those of a String constant read in place (constantAt); and
- * those of what a method call site remembers (emitMethodCall). */
+/* The counts the generated code keeps itself (emitValueHelpers), where it leaves the rest to the runtime: a value of any
+ * kind retained or released, out of line; and one whose count the code has just lowered, to nothing (its cell is freed)
+ * or on a cell that can be on a cycle (it is remembered). */
+void fletllvm_keep(uint64_t payload, uint64_t tag) {
+    froglet_retain(fletllvm_value_of_words(payload, tag));
+}
+
+void fletllvm_drop(uint64_t payload, uint64_t tag) {
+    FrogletValue value = fletllvm_value_of_words(payload, tag);
+    froglet_release(&value);
+}
+
+void fletllvm_dropped(uint64_t payload, uint64_t tag) {
+    FrogletValue value = fletllvm_value_of_words(payload, tag);
+    if (*froglet_references_of(value) > 0) {
+        if (value.auxiliary & FROGLET_AUX_CYCLIC)
+            froglet_cycle_note(value.payload.reference, value.kind);
+        return;
+    }
+    if (value.kind == FROGLET_LIST)
+        froglet_release_list(froglet_as_list(value));
+    else if (value.kind == FROGLET_RECORD)
+        froglet_release_cell(froglet_as_record(value));
+    else if (value.kind == FROGLET_STRING || value.kind == FROGLET_MAP)
+        froglet_release_text_or_map(value);
+    else
+        froglet_release_dead(value);
+}
+
+/* Two Strings of the same length (fl_same_text). */
+bool fletllvm_same_text(uint64_t payload_a, uint64_t payload_b) {
+    return froglet_text_equal(fletllvm_value_of_words(payload_a, FROGLET_STRING), fletllvm_value_of_words(payload_b, FROGLET_STRING));
+}
+
+/* The offsets FullWriter.objectOfClass, readField, writeField and copyValue write into the code: where a module keeps
+ * its classes and their number, a class descriptor's size, where its FrogletClassDef lies in it and whether it is a
+ * struct, an object's class and fields; those of its globals and constants, read in place (sharedPlace, constant); of a
+ * closure's cells and of a cell box (unboxed); and those of what a method call site remembers (callMethod). */
 _Static_assert(offsetof(struct FletLlvmModule, class_count) == 56 && offsetof(struct FletLlvmModule, classes) == 64 &&
     sizeof(FletLlvmClassDesc) == 168 && offsetof(FletLlvmClassDesc, is_struct) == 20 &&
     offsetof(FletLlvmClassDesc, rt_def) == 80 && offsetof(FrogletObject, klass) == 8 &&
     sizeof(FrogletObject) == 16 && offsetof(FletLlvmObjectCell, fields) == 16 &&
-    offsetof(struct FletLlvmModule, consts) == 32 && offsetof(FletLlvmMethodEntry, klass) == 0 &&
+    offsetof(struct FletLlvmModule, globals) == 16 && offsetof(struct FletLlvmModule, consts) == 32 &&
+    offsetof(FrogletClosure, captures) == 24 && offsetof(FrogletCell, as) == 8 && offsetof(FletLlvmCellBox, value) == 16 && offsetof(FletLlvmMethodEntry, klass) == 0 &&
     offsetof(FletLlvmMethodEntry, direct) == 8,
     "FullEmitter's field access, copies, constants and method calls in place read these offsets");
 
-/* The kinds FullWriter.typeTestKind tests for a CheckType (fletllvm_classify_type's), and the offsets the emitter's
- * list and record paths (FullWriter.listElementAt, emitIterationCount, emitListProperty, emitListAdd,
- * emitReferenceStore, emitGetRecordField) write into the code: a list's version, count, capacity, items and
- * definition, the element kind of a list definition (a list of bytes is left to the runtime), a record's definition
- * and fields, and a record definition's field count. */
+/* The kinds typeTestKind tests for a CheckType (fletllvm_classify_type's), and the offsets the emitter's list, map,
+ * string and record paths (FullWriter.listElement, iterationVersion, iterationCount, lengthOf, nativeMethod, recordPart,
+ * fl_same_text, fl_truthy) write into the code: a list's version, count, capacity, items and definition, a map's
+ * version and count, a string's length, the element kind of a list definition (a list of bytes is left to the runtime),
+ * a record's definition and fields, and a record definition's field count. */
 _Static_assert(FROGLET_BOOL == 1 && FROGLET_INTEGER == 2 && FROGLET_FLOAT == 3 && FROGLET_LIST == 5 &&
     FROGLET_STRING == 6 && FROGLET_MAP == 7 && FROGLET_SLOT_UINT8 == 19 &&
     offsetof(FrogletList, version) == 4 && offsetof(FrogletList, count) == 8 &&
     offsetof(FrogletList, capacity) == 16 && offsetof(FrogletList, items) == 24 &&
-    offsetof(FrogletList, definition) == 32 && offsetof(FrogletListDef, element_kind) == 8 &&
+    offsetof(FrogletList, definition) == 32 && offsetof(FrogletMap, version) == 4 && offsetof(FrogletMap, count) == 8 &&
+    sizeof(((FrogletMap *)0)->count) == 8 && offsetof(FrogletString, length) == 8 && sizeof(((FrogletString *)0)->length) == 8 &&
+    FROGLET_NULL == 0 && FROGLET_ENUM == 8 && FROGLET_FUNCTION == 10 && offsetof(FrogletListDef, element_kind) == 8 &&
     offsetof(FrogletRecordHeader, definition) == 8 && offsetof(FrogletRecord, fields) == 16 &&
     offsetof(FrogletRecordDef, field_count) == 8,
     "FullEmitter's list and record reads in place read these offsets");
@@ -859,7 +941,7 @@ static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletVa
     return froglet_equals(a, b);
 }
 
-/* Equal of two values the generated code holds in registers, as their words (FullWriter.splitValue): read, not
+/* Equal of two values the generated code holds in registers, as their words: read, not
  * released. */
 bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b) {
     FrogletValue a = fletllvm_value_of_words(payload_a, tag_a);
@@ -1257,13 +1339,26 @@ void fletllvm_check_type(FletLlvmModule *mod, FrogletValue *val, int32_t type_co
         froglet_fail(status, FROGLET_FIELD_CONTRACT, "Value does not satisfy expected runtime type.");
 }
 
+/* CheckType at a site that remembers the class or definition that last passed it (FullWriter.checkType): the answer
+ * depends only on that, which never changes once registered. */
+void fletllvm_check_type_at(FletLlvmModule *mod, FrogletValue *val, int32_t type_const_idx, const void **site, FrogletStatus *status) {
+    const void *def = NULL;
+    if (val->kind == FROGLET_OBJECT)
+        def = ((FrogletObject *)val->payload.reference)->klass;
+    else if (val->kind == FROGLET_RECORD || val->kind == FROGLET_ENUM)
+        def = froglet_as_record(*val)->header.definition;
+    fletllvm_check_type(mod, val, type_const_idx, status);
+    if (def != NULL && !froglet_failed(status))
+        __atomic_store_n(site, def, __ATOMIC_RELAXED);
+}
+
 void fletllvm_type_is(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out) {
     char *type_name = fletllvm_const_cstr(mod, type_const_idx);
     bool ok = type_name != NULL && fletllvm_matches_type_const(mod, val, type_const_idx, type_name);
     froglet_move(out, froglet_from_bool(ok));
 }
 
-/* TypeIs of a value the generated code holds in registers, as its two words (FullWriter.splitValue). */
+/* TypeIs of a value the generated code holds in registers, as its two words. */
 bool fletllvm_is_type(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t type_const_idx) {
     char *type_name = fletllvm_const_cstr(mod, type_const_idx);
     FrogletValue value = fletllvm_value_of_words(payload, tag);
@@ -1659,8 +1754,20 @@ static int32_t fletllvm_find_field(const FletLlvmClassDesc *cls, const char *nam
     return -1;
 }
 
+/* Whether `cls` is class `class_id` or extends it (-1: any class): what the generated code takes for granted of a field
+ * (Kinds.flet) is of that class's, so an object of another one must not give, or be given, a value through it. */
+static bool fletllvm_extends(FletLlvmModule *mod, const FletLlvmClassDesc *cls, int32_t class_id, FrogletStatus *status) {
+    if (class_id < 0)
+        return true;
+    for (const FletLlvmClassDesc *at = cls; at != NULL;
+            at = at->base_id >= 0 && at->base_id < mod->class_count ? &mod->classes[at->base_id] : NULL)
+        if (at == &mod->classes[class_id])
+            return true;
+    froglet_fail(status, "FLET2401", "Invalid field access for the object's class.");
+    return false;
+}
+
 void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_t field_idx, int32_t class_id, FrogletValue *out, FrogletStatus *status) {
-    (void)mod; (void)class_id;
     if (obj_val->kind != FROGLET_OBJECT) {
         froglet_fail(status, "FLET2005", "Cannot read field from non-object value.");
         return;
@@ -1671,11 +1778,13 @@ void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_
         froglet_fail(status, "FLET2005", "Unknown object field.");
         return;
     }
+    if (!fletllvm_extends(mod, cls, class_id, status))
+        return;
     froglet_assign(out, obj->fields[field_idx]);
 }
 
 void fletllvm_set_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_t field_idx, int32_t class_id, const FrogletValue *val, bool initializing, FrogletStatus *status) {
-    (void)mod; (void)class_id; (void)initializing;
+    (void)initializing;
     if (obj_val->kind != FROGLET_OBJECT) {
         froglet_fail(status, "FLET2005", "Cannot write field on non-object value.");
         return;
@@ -1686,6 +1795,8 @@ void fletllvm_set_field(FletLlvmModule *mod, const FrogletValue *obj_val, int32_
         froglet_fail(status, "FLET2005", "Unknown object field.");
         return;
     }
+    if (!fletllvm_extends(mod, cls, class_id, status))
+        return;
     froglet_assign(&obj->fields[field_idx], *val);
 }
 
@@ -1765,7 +1876,7 @@ static const FletLlvmMethodEntry *fletllvm_method_entry(FletLlvmModule *mod, Fle
 
 static FROGLET_RT_TLS const FletLlvmMethodEntry *fletllvm_entry_cache[FLETLLVM_METHOD_CACHE_SIZE];
 
-/* A method call whose site does not remember the receiver's class (FullWriter.emitMethodCall): the direct entry of its
+/* A method call whose site does not remember the receiver's class (FullWriter.callMethod): the direct entry of its
  * method, remembered at the site; NULL when the call must go through fletllvm_call_method, which reports a receiver
  * without the method, and serves a method that does not take as many arguments as the call gives. */
 FletLlvmDirect fletllvm_method_miss(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t name_idx, int32_t argc,
