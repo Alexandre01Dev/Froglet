@@ -81,7 +81,7 @@ a function of the module.
 | `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
 | `Optional<T>`, `@Nullable T` | `T?` |
 | a record | a record with the same fields |
-| an enum | an enum with the same names |
+| an enum | an enum with the same names; one of a library that has methods is a class, `ChronoUnit.DAYS().between(a, b)` |
 | a class, an interface | a class, an interface, with the public methods and fields |
 | an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
 | `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
@@ -105,8 +105,9 @@ An argument is held to the same rule: null is refused by the compiler where the 
 
 ### Names
 
-Names are Java's, with a `_` after one that is a word of Froglet (`match_`, `in_`). A field `name` is read by `name()` and written by
-`setName(value)`.
+Names are Java's, with a `_` after one that is a word of Froglet (`in_`). A field `name` is read by `name()` and written by
+`setName(value)`. A constant that is a number, a text or a Bool is a constant: `Frog.LEGS`. Any other, `Locale.FRANCE()`, is read by a
+function, and so is a negative number in a class, `Integer.MIN_VALUE()`.
 
 Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
 For those it would confuse:
@@ -135,7 +136,8 @@ print(text);                               // frog and 42
   circle)`.
 - A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
   `Frog` says `Frog`; `as Frog` gives it back.
-- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`.
+- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is the
+  second of two interfaces whose methods of one name differ.
 - A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
 
 ### Functions given to Java
@@ -165,6 +167,8 @@ try {
     print("${e.code}: ${e.message}");      // NoSuchFileException: missing.txt
 }
 ```
+
+When nothing catches it, the program ends with it and says which line of the Java file, or of a library, it comes from.
 
 An Error thrown by a Froglet function that Java called goes through Java as an exception, and comes back as the same Error if Java lets it
 pass.

@@ -719,7 +719,20 @@ class JavaPlanner {
         }
         Map<String, JavaInherited> own = {};
         this.gatherMethods(made, {}, own, 0);
+        // One made from another comes first, and brings it: a ChronoLocalDate is a Temporal, with more methods of the same names.
+        List<String> ordered = [];
+        List<String> farther = [];
         for (one in found) {
+            var isBrought = false;
+            for (other in found) {
+                isBrought = isBrought || (other != one && other != name && this.ancestorsOf(other).contains(one));
+            }
+            (if (isBrought) farther else ordered).add(one);
+        }
+        for (one in farther) {
+            ordered.add(one);
+        }
+        for (one in ordered) {
             if (one == name || above.contains(one)) {
                 continue;
             }
@@ -729,6 +742,9 @@ class JavaPlanner {
                 continue;
             }
             line.interfaces.add(one);
+            for (other in this.ancestorsOf(one)) {
+                above.add(other);
+            }
             for (key in asked) {
                 if (!line.methods.containsKey(key)) {
                     line.methods[key] = asked[key];
