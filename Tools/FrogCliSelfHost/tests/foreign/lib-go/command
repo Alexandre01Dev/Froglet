@@ -1,0 +1,4 @@
+build --lib --for go "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for go words.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cd app && go_here run .
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; for name in club words; do cd "$dir/out/go/$name" && gofmt -l . && go_here vet . && echo "$name: formatted, and nothing for go vet to say"; done

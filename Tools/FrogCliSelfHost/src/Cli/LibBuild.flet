@@ -361,7 +361,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         return true;
     }
     CPlatform here = foreignMachine();
-    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"));
+    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"), outDir);
     try {
         return writeBindings(description, languages, target, outDir, quiet);
     } catch (e: Error) {

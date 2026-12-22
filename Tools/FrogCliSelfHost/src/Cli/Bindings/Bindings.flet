@@ -4,12 +4,13 @@ import Cli.Bindings.Description.{BoundLibrary, readDescription};
 import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile};
 import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
+import Cli.Bindings.Go.{goPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, createFolder};
-import Host.FileSystem.{combine, currentDirectory, getDirectoryName};
+import Host.FileSystem.{combine, currentDirectory, getDirectoryName, getFullPath};
 include std.cli as cli;
 
 export class BindingLanguage {
@@ -33,6 +34,7 @@ fun bindingLanguages(): List<BindingLanguage> {
     return [
         BindingLanguage("cpp", "C++", true, cppPackage),
         BindingLanguage("csharp", "C#", false, csharpPackage),
+        BindingLanguage("go", "Go", true, goPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("rust", "Rust", true, rustPackage)
     ];
@@ -102,7 +104,7 @@ export fun writePackage(made: BindingPackage, outDir: String, name: String, what
         String here = currentDirectory() + "/";
         String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
         print("  ${shown}: ${what}. To use it:");
-        for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
+        for (line in made.tryIt) { print("    ${line.replace("{}", shown).replace("{full}", getFullPath(folder))}"); }
     }
     return true;
 }
