@@ -162,7 +162,8 @@ export class Program {
     /// Its GLSL for OpenGL, when it is not the web's with another first line.
     var openGlVertex: String = "";
     var openGlPixel: String = "";
-    /// Its SPIR-V, for each target that has one of its own; Vulkan's is everyone's by default.
+    /// Its SPIR-V, for each target that has one of its own; Vulkan's is everyone's by default. A page has none, and
+    /// neither has a shader with a glsl block.
     var spirv: List<Spirv> = [];
     /// The values of the block `block`, whose size is `blockSize` bytes. Those of the target start with "dew":
     /// dewCamera and dewModel (Mat4), dewEye (Vec3), dewSize (Vec2, in pixels).
@@ -222,17 +223,69 @@ export class Program {
     }
 }
 
-/// The two stages as SPIR-V words.
+/// The two stages as SPIR-V, in words of 32 bits. Those of a .dew file are kept as a short text, read the first time
+/// they are asked for.
 export class Spirv {
     var target: Target;
-    var vertex: List<Int>;
-    var pixel: List<Int>;
+    var words: List<List<Int>> = [];
+    var texts: List<String> = [];
 
-    init(target: Target, vertex: List<Int>, pixel: List<Int>) {
+    init(target: Target) {
         this.target = target;
-        this.vertex = vertex;
-        this.pixel = pixel;
     }
+
+    fun vertex(): List<Int> {
+        return this.stage(0);
+    }
+
+    fun pixel(): List<Int> {
+        return this.stage(1);
+    }
+
+    fun stage(index: Int): List<Int> {
+        if (this.words.length == 0) {
+            for (text in this.texts) {
+                this.words.add(wordsOfText(text));
+            }
+        }
+        return this.words[index];
+    }
+}
+
+/// SPIR-V words already there.
+export fun spirvOfWords(target: Target, vertex: List<Int>, pixel: List<Int>): Spirv {
+    Spirv made = Spirv(target);
+    made.words.add(vertex);
+    made.words.add(pixel);
+    return made;
+}
+
+/// SPIR-V as the compiler writes it in the module of a .dew file (see wordsOfText).
+export fun spirvOfText(target: Target, vertex: String, pixel: String): Spirv {
+    Spirv made = Spirv(target);
+    made.texts.add(vertex);
+    made.texts.add(pixel);
+    return made;
+}
+
+/// Each word is written by five bits, the low ones first; a character past the thirty-second says that more follow.
+fun wordsOfText(text: String): List<Int> {
+    String signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    List<Int> words = [];
+    var word = 0;
+    var scale = 1;
+    for (i in 0..text.length) {
+        Int value = signs.indexOf(text.substring(i, 1));
+        word += value % 32 * scale;
+        if (value >= 32) {
+            scale = scale * 32;
+        } else {
+            words.add(word);
+            word = 0;
+            scale = 1;
+        }
+    }
+    return words;
 }
 
 fun linesOf(text: String): List<String> {
@@ -729,6 +782,6 @@ export fun shaderFromGlsl(vertex: String, pixel: String, name: String = "shader"
 /// The same with the SPIR-V words of both stages, compiled from that text, for Vulkan, Metal and Direct3D.
 export fun shaderFromSpirv(vertex: String, pixel: String, vertexWords: List<Int>, pixelWords: List<Int>, name: String = "shader"): GlslShader {
     GlslShader shader = shaderFromGlsl(vertex, pixel, name);
-    shader.made[0].spirv.add(Spirv(Target.Vulkan, vertexWords, pixelWords));
+    shader.made[0].spirv.add(spirvOfWords(Target.Vulkan, vertexWords, pixelWords));
     return shader;
 }

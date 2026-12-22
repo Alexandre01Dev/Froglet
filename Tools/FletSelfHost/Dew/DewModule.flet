@@ -62,12 +62,13 @@ export fun dewIsClass(def: DewDef): Bool {
     return !def.givesValue() && !def.hasSlots();
 }
 
-export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>): DewModuleResult {
+/// `targets` are the project's, every one when empty; `forPage` when the program is a web page.
+export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<DewTarget>, forPage: Bool): DewModuleResult {
     DewModuleResult result = DewModuleResult();
     DewCompilation all = DewCompilation(loader);
     DewFile file = all.check(source.filePath, source);
     if (!all.problems.hasErrors()) {
-        String text = dewFroglet(all, file, dewLeast(targets));
+        String text = dewFroglet(all, file, dewLeast(targets), forPage);
         if (!all.problems.hasErrors()) {
             result.source = text;
         }

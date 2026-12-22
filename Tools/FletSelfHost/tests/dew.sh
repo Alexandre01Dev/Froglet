@@ -95,7 +95,22 @@ if [ "$only" != parser ]; then
     echo "exit 1" > "$work/wrong.want"
     check froglet-wrong-name "$work/wrong.got" "$work/wrong.want"
 
-    # 7. Each code is explained.
+    # 7. The SPIR-V a native program carries is, word for word, what `frog dew` writes.
+    mkdir -p "$work/carried"; cp "$examples"/*.dew "$examples/project.pad" "$work/carried/"
+    cat > "$work/carried/main.flet" <<'FLET'
+import graphic.shader.{Program, Shader, Spirv, Target};
+import world.{World};
+const spirv = World(time: 0.0).program().spirvFor(Target.Metal);
+if (spirv != null) {
+    for (word in spirv.vertex()) { print(word); }
+    for (word in spirv.pixel()) { print(word); }
+}
+FLET
+    (cd "$work/carried" && timeout 300 "$frog" run main.flet > "$work/carried.got" 2>&1)
+    cat "$work/World-vulkan/World.vert.spv" "$work/World-vulkan/World.frag.spv" | od -An -v -t u4 | tr -s ' ' '\n' | grep . > "$work/carried.want"
+    check spirv-carried "$work/carried.got" "$work/carried.want"
+
+    # 8. Each code is explained.
     for code in 1380 1381 1382 1383 1384 1385 1386 1387 1388 1389; do
         "$frog" explain FLET$code 2>&1 | grep -c "^FLET$code: " ; done | sort -u > "$work/explain.got"
     echo 1 > "$work/explain.want"

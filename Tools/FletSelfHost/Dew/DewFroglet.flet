@@ -10,9 +10,10 @@ import Dew.DewFlow.{dewFlow};
 import Dew.DewFold.{dewFold, dewNumberText};
 import Dew.DewLayout.{DewLayout, DewPlace, dewBytes, dewFieldPlaces};
 import Dew.DewGlsl.{dewGlsl};
+import Dew.DewSpirv.{dewSpirv};
 
-export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits): String {
-    FrogletWriter writer = FrogletWriter(all, file, limits);
+export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool): String {
+    FrogletWriter writer = FrogletWriter(all, file, limits, forPage);
     return writer.write();
 }
 
@@ -28,14 +29,32 @@ fun quoted(text: String): String {
     return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "") + "\"";
 }
 
+/// SPIR-V words as graphic.shader's wordsOfText reads them: five bits a character, the low ones first.
+fun wordsText(words: List<Int>): String {
+    String signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    List<String> out = [];
+    for (word in words) {
+        var rest = word;
+        while (rest >= 32) {
+            out.add(signs.substring(rest % 32 + 32, 1));
+            rest = rest / 32;
+        }
+        out.add(signs.substring(rest, 1));
+    }
+    return out.join("");
+}
+
 class FrogletWriter {
     var all: DewCompilation;
     var file: DewFile;
     var limits: DewLimits;
+    /// A page takes no SPIR-V: it would download it for nothing.
+    var forPage: Bool;
     var lines: List<String> = [];
     var structs: List<DewType> = [];
 
-    init(all: DewCompilation, file: DewFile, limits: DewLimits) {
+    init(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool) {
+        this.forPage = forPage;
         this.all = all;
         this.file = file;
         this.limits = limits;
@@ -47,7 +66,7 @@ class FrogletWriter {
 
     fun write(): String {
         this.line("// ${this.file.shortName()}, written by ${dewName}.");
-        this.line("import graphic.shader.{Shader, Program, Uniform, TextureSlot, Attribute, UniformWriter, Texture, Vec2, Vec3, Vec4, Color, Mat3, Mat4, Mat3Of, Mat4Of};");
+        this.line("import graphic.shader.{Shader, Program, Uniform, TextureSlot, Attribute, UniformWriter, Texture, Vec2, Vec3, Vec4, Color, Mat3, Mat4, Mat3Of, Mat4Of, Target, spirvOfText};");
         for (def in this.file.defs) {
             if (def.exported && !def.givesValue() && !def.hasSlots()) {
                 this.shader(def);
@@ -261,7 +280,21 @@ class FrogletWriter {
         if (program.picture != null) {
             this.line("    ${name}.readsPicture = true;");
         }
+        if (!this.forPage && !program.hasGlsl) {
+            this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan");
+            if (program.hasExceptions) {
+                this.spirv(program, layout, name, DewTarget.Metal, "Metal");
+                this.spirv(program, layout, name, DewTarget.D3d11, "Direct3d11");
+                this.spirv(program, layout, name, DewTarget.D3d12, "Direct3d12");
+            }
+        }
         this.line("    passes.add(${name});");
+    }
+
+    fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String) {
+        String vertex = wordsText(dewSpirv(program, program.vertex, target, layout));
+        String pixel = wordsText(dewSpirv(program, program.pixel, target, layout));
+        this.line("    ${name}.spirv.add(spirvOfText(Target.${targetName}, \"" + vertex + "\", \"" + pixel + "\"));");
     }
 
     fun classOf(def: DewDef, programs: List<IrProgram>, layouts: List<DewLayout>, cache: String) {
