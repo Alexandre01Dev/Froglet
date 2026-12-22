@@ -1,0 +1,9 @@
+project twice {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "rust:tiny-words" = "1.0"
+        "rust:tiny_words" = "1.1"
+    }
+}

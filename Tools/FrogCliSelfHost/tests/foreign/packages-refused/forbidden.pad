@@ -1,0 +1,9 @@
+project forbidden {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    forbid ffi
+    dependencies {
+        "rust:regex" = "1.13"
+    }
+}

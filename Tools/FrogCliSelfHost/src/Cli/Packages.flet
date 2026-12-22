@@ -78,6 +78,11 @@ fun useOf(language: String, name: String): String {
         else "`using` a namespace of it in a .cs file of the project, or import csharp \"<a type of it, with its namespace>\".";
 }
 
+/// What `frog doc` is given to show what a package offers: null when its name does not say what it holds.
+fun pageNameOf(language: String, name: String): String? {
+    return if (language == foreignRust) "rust:${name}" else if (language == foreignPython) "python:${name.toLower().replace("-", "_")}" else null;
+}
+
 /// The project a command changes: its folder, its manifest and the manifest's text.
 class EditedProject {
     var root: String;
@@ -352,6 +357,10 @@ export fun runAdd(args: CliArguments): Int {
         print("  ${note}");
     }
     print("  To use it: ${useOf(language, direct[0])}");
+    String? page = pageNameOf(language, direct[0]);
+    if (page != null) {
+        print("  What it offers: frog doc ${page}");
+    }
     return 0;
 }
 

@@ -7876,7 +7876,7 @@ export class BytecodeCompiler {
             RecordBuilder recordBuilder = resolvedRecord;
             Int? fieldIndex = this.tryGetRecordField(recordBuilder, memberAccess.nameToken.text);
             if (fieldIndex == null) {
-                this.report("FLET1271", "Record '${recordBuilder.name}' has no field '${memberAccess.nameToken.text}'.",
+                this.report("FLET1271", "Record '${recordBuilder.name}' has no field '${memberAccess.nameToken.text}'." + this.foreignRecordNote(memberAccess.receiver, memberAccess.nameToken.text),
                     memberAccess.nameToken.span());
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
                 return;
@@ -8306,6 +8306,14 @@ export class BytecodeCompiler {
             return if (classBuilder.methodsNamed("set_${name}").length > 0) " It is changed by a call: `set_${name}(...)`." else "";
         }
         String? reason = leftOutReason(unit.module, "${classBuilder.name}.${name}", false);
+        return if (reason == null) "" else " " + reason;
+    }
+
+    /// Why a record of a foreign file has no member `name`, or "".
+    fun foreignRecordNote(receiver: ExpressionSyntax, name: String): String {
+        RecordBuilder? record = this.tryResolveReceiverRecord(receiver);
+        ForeignUnit? unit = if (record == null) null else record.module.source.foreign;
+        String? reason = if (record == null || unit == null) null else leftOutReason(unit.module, "${record.name}.${name}", false);
         return if (reason == null) "" else " " + reason;
     }
 
@@ -8789,13 +8797,13 @@ export class BytecodeCompiler {
         String receiverType = this.inferExpressionType(memberAccess.receiver);
         Bool memberExists = this.getMemberCandidates(memberName, kind).length > 0;
         if (receiverType != FletTypeFacts.any && memberExists) {
-            this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
+            this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + "." + this.foreignRecordNote(memberAccess.receiver, memberName), memberAccess.nameToken.span());
             this.noteReceiver("FLET1218", memberAccess, receiverType, kind == NativeMemberKind.Method);
             this.tryHintMissingMember("FLET1218", memberName, kind, memberAccess, receiverType);
             return;
         }
 
-        this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'.", memberAccess.nameToken.span());
+        this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'." + this.foreignRecordNote(memberAccess.receiver, memberName), memberAccess.nameToken.span());
         this.noteReceiver("FLET1213", memberAccess, receiverType, kind == NativeMemberKind.Method);
         this.tryHintMissingMember("FLET1213", memberName, kind, memberAccess, receiverType);
     }
@@ -10345,7 +10353,9 @@ export class BytecodeCompiler {
         }
         ClassBuilder? constructedType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (constructedType != null && constructedType.namedConstructors.containsKey(memberAccess.nameToken.text)) {
-            return constructedType.name;
+            // As this file names the class: `tiny.Bag`, of a module that has an alias.
+            String? qualified = if (memberAccess.receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
+            return qualified ?? constructedType.name;
         }
         ClassBuilder? staticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (staticType != null) {
