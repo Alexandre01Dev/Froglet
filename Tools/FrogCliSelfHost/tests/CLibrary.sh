@@ -2,9 +2,10 @@
 # Checks that `frog build --lib` of the Froglet-written frog keeps the public C contract, Docs/froglet/c-abi.md, the one
 # the C# frog's C backend keeps: the C# frog's library is the reference. The example Examples/Froglet/c_library is
 # built by both frogs; its UNCHANGED callers (main.c, scoring.py, rust/) run against each and must print the same; the
-# Froglet-written frog's header must declare all that the reference's does, in the same words, and may add to it. Then one check per promise of the contract, each a small library of tests/clib/ and
-# a small C caller, built by both frogs and run against both: the outputs must be the same, and the Froglet-written
-# frog's must be the expected one where the check says what that is.
+# Froglet-written frog's header must declare all that the reference's does, in the same words, and may add to it. Then one
+# check per promise of the contract, each a small library of tests/clib/ and a small C caller, built by both frogs and run
+# against both: the outputs must be the same, and the Froglet-written frog's must be the expected one where the check says
+# what that is.
 #
 #   Tools/FrogCliSelfHost/tests/CLibrary.sh <native frog> <C# frog> <work folder>
 #

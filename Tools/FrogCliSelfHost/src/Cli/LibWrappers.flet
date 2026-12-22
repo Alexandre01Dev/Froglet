@@ -127,6 +127,7 @@ fun fieldsOf(lib: LibWriter, function: CFunction, pointers: Bool): List<String> 
             at += if (p.type.kind == 1) 2 else 1;
         }
     }
+    if (function.takesFunctions()) { fields.add("bool *flet_begun"); }
     return fields;
 }
 
@@ -151,6 +152,10 @@ fun renderArgument(lib: LibWriter, c: List<String>, p: CParameter, slot: String,
     String value = "with->${p.cName}";
     String typeText = type.type.text();
     var indent = "    ";
+    if (type.kind == 5) {
+        // Read already, before anything could fail.
+        return;
+    }
     if (pointers && type.bytes >= 0) {
         c.add("    outcome = fletllvm_lib_unpack(view, FLET_LIB_MAGIC, flet_mod, &flet_type_${type.bytes}, ${value}, ${value}_length, &${slot}, ${cString("${about} is not the bytes of a ${typeText}")});");
         c.add("    if (outcome != FLETLLVM_LIB_OK)");
@@ -238,6 +243,20 @@ fun renderBody(lib: LibWriter, c: List<String>, function: CFunction, body: Strin
     c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
     c.add("        flet_args[flet_i] = froglet_null();");
     String described = "'${function.entryName()}'";
+    if (function.takesFunctions()) {
+        // Each one is the program's or released, whatever happens to the others.
+        c.add("    *with->flet_begun = true;");
+        for (index in 0..function.parameters.length) {
+            CParameter p = function.parameters[index];
+            if (p.type.kind != 5) { continue; }
+            c.add("    {");
+            c.add("        int32_t flet_read = fletllvm_lib_function_in(view, FLET_LIB_MAGIC, (const FletLlvmLibFunction *)(const void *)with->${p.cName}, &flet_type_${p.type.function}, ${cString("Parameter '${p.frogletName}' of ${described} is NULL, or calls nothing.")}, &flet_args[${index}]);");
+            c.add("        outcome = outcome != FLETLLVM_LIB_OK ? outcome : flet_read;");
+            c.add("    }");
+        }
+        c.add("    if (outcome != FLETLLVM_LIB_OK)");
+        c.add("        goto flet_done;");
+    }
     for (index in 0..function.parameters.length) {
         CParameter p = function.parameters[index];
         renderArgument(lib, c, p, "flet_args[${index}]", "Parameter '${p.frogletName}' of ${described}", pointers);
@@ -278,10 +297,26 @@ fun renderEntry(lib: LibWriter, c: List<String>, function: CFunction, body: Stri
         c.add("        *result = ${cleared};");
     }
     List<String> given = givenOf(function, pointers);
+    if (function.takesFunctions()) {
+        given.add("&flet_begun");
+        c.add("    bool flet_begun = false;");
+    }
     if (given.length > 0) {
         c.add("    ${body}_with with = { ${given.join(", ")} };");
     }
-    c.add("    return fletllvm_lib_call(FLET_LIB_MAGIC, runtime, ${body}, ${if (given.length > 0) "&with" else "NULL"});");
+    String call = "fletllvm_lib_call(FLET_LIB_MAGIC, runtime, ${body}, ${if (given.length > 0) "&with" else "NULL"})";
+    if (function.takesFunctions()) {
+        c.add("    int32_t flet_outcome = ${call};");
+        for (p in function.parameters) {
+            if (p.type.kind == 5) {
+                c.add("    if (!flet_begun)");
+                c.add("        fletllvm_lib_function_drop((const FletLlvmLibFunction *)(const void *)${p.cName});");
+            }
+        }
+        c.add("    return flet_outcome;");
+    } else {
+        c.add("    return ${call};");
+    }
     c.add("}");
 }
 
@@ -370,6 +405,13 @@ export fun renderSource(lib: LibWriter): String {
     c.add("}");
     c.add("#endif");
     c.add("");
+    if (lib.takesFunctions) {
+        c.add("_Static_assert(sizeof(${lib.functionType}) == sizeof(FletLlvmLibFunction), \"the header's function is the runtime's\");");
+        c.add("${api} int32_t ${lib.setSymbol}(${lib.stringType()} *string, const char *bytes, size_t length) {");
+        c.add("    return fletllvm_lib_string_set((FletLlvmLibText *)(void *)string, bytes, length);");
+        c.add("}");
+        c.add("");
+    }
     if (lib.typeSymbol != "") {
         c.add("${api} int32_t ${lib.typeSymbol}(const void *handle) {");
         c.add("    return fletllvm_lib_handle_type(FLET_LIB_MAGIC, handle);");

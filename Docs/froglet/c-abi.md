@@ -11,7 +11,7 @@ This page is the contract. The decision is Part H of `LILYFRAME_PLAN.md` (§7d);
 `Froglet/Compilation/C/FletCLibrary.cs` (the mapping, the header, the wrappers), `Froglet/Native/froglet-rt-lib.h`
 (the boundary inside the library) and `Tools/FrogCli/Cli.Build.cs` (the command). The frog written in Froglet keeps the same
 contract through its LLVM back end (`Tools/FrogCliSelfHost/src/Cli/Lib*.flet`, `Tools/FletLlvm/runtime/fletllvm-lib.c`), and adds
-[revision 1](#revision-1-threads-null-elements-other-languages) to it. The example is `Examples/Froglet/c_library/`.
+[revision 1](#revision-1-threads-null-elements-functions-other-languages) to it. The example is `Examples/Froglet/c_library/`.
 
 ## Quick start
 
@@ -336,7 +336,7 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
 - **One runtime at a time per library**: the globals are the library's translation unit's. A second `create` while one
   is alive returns `<LIB>_MISUSE` (and a runtime to destroy). After `destroy`, a new `create` starts afresh and runs
   the top-level code again. Code that shares the library with code it does not know calls `runtime_shared` instead
-  ([revision 1](#revision-1-threads-null-elements-other-languages)).
+  ([revision 1](#revision-1-threads-null-elements-functions-other-languages)).
 - **One thread at a time**: CCMEL's counts are not atomic and its pools are not locked, as on the VM, where a runtime
   belongs to the thread that drains its scheduler. Any thread may call; since revision 1 the library itself makes the
   others wait, before it the caller had to.
@@ -369,7 +369,7 @@ dozen counters, cheap enough for every frame. What a call leaves is collected as
 configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
 `scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
 
-## Revision 1: threads, null, elements, other languages
+## Revision 1: threads, null, elements, functions, other languages
 
 Everything above still holds: a program written for ABI 2 compiles against the new header and runs against the new library
 unchanged, and `<lib>_abi_version()` is still 2. What is new has a number of its own, `<lib>_abi_revision()`, 1 (0 is a library
@@ -425,6 +425,41 @@ An index out of the list, a key that is not there or the value of another varian
 `<lib>_object_type(handle)` says which class an object given as its base class or an interface was made of
 (`scoring_Card_type`...).
 
+### Functions given to the library
+
+A parameter `say: fun(String, Int): Int` takes a function of the caller's:
+
+```c
+typedef struct scoring_function {
+    int32_t (*call)(void *context, const char *arguments, size_t length, scoring_string *result);
+    void *context;
+    void (*release)(void *context);
+} scoring_function;
+
+int32_t scoring_string_set(scoring_string *string, const char *bytes, size_t length);
+```
+
+- The library calls `call` with the arguments [as bytes](#values-as-bytes), one after the other. What the function gives goes in
+  `result`, as bytes too, by `scoring_string_set`; nothing, for a function that gives nothing. It returns 0.
+- **It fails** by putting two texts there, a code and a message, and returning anything else. In Froglet that is an `Error`, which
+  a `catch` may stop; else the call that led there ends with the same code and message.
+- **`release` is called once**, whatever happens: when the library holds the function no more, or when the call it was given to
+  refuses its arguments. Never while the library is at work: it may call it. It may be `NULL`.
+- The function runs on the thread that called the library. If the library kept it (a class that remembers it), on the thread of
+  the call that uses it. It may call the library.
+- An object among the arguments is given: release it. An object in the answer is lent: it must live until the next call.
+
+A function crosses as a parameter only, of 16 parameters at most; not in a list or a record, and none is given back.
+
+```c
+static int32_t count(void *total, const char *arguments, size_t length, scoring_string *result) {
+    int64_t points;                                   /* fun(Int): Void */
+    memcpy(&points, arguments, sizeof points);
+    *(int64_t *)total += points;
+    return 0;
+}
+```
+
 ### For other languages: numbers and pointers only
 
 A record by value, and one call for each element, are what other languages do worst. Each function that takes or gives a record, a
@@ -454,7 +489,7 @@ One after the other, nothing between, little-endian:
 | `Map<K, V>` | the count in eight, then each key followed by its value |
 | a record | its fields in their order; one that has none, a byte, 0 |
 | an enum | its variant's number in eight, then what the variant holds |
-| a class, an interface, or either and `?` | the handle in eight, 0 for null. A parameter lends it; a result gives it, to be released |
+| a class, an interface, or either and `?` | the handle in eight, 0 for null, without the byte before. A parameter lends it; a result gives it, to be released |
 
 Each byte is checked: a count that goes past the end, a byte left over, a flag that is neither 0 nor 1, a number outside its type,
 a variant that does not exist, text that is not UTF-8, a handle nobody holds, or more than 200 values one inside the other is
@@ -556,7 +591,8 @@ error: 'maybe.flet' cannot be built as a C library
   the type itself.
 ```
 
-FLETC1515: `Any`, a function value, a nullable type (`Int?`, `Point?`; only before
+FLETC1515: `Any`, a function given back or held by a list or a record (as a parameter, one crosses since
+[revision 1](#functions-given-to-the-library)), a nullable type (`Int?`, `Point?`; only before
 [revision 1](#what-may-be-null)), a parameter without a declared type, a `ref`
 parameter, a generic or `async` function, a `struct` (copied on assignment, which a handle cannot be), a `Result`
 parameter. FLETC1516: a module that exports nothing, a library name that is not a C identifier, two names that would
@@ -642,7 +678,7 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 
 ## Not yet
 
-- Callbacks: a C function pointer passed where Froglet takes a function value (a page script's listeners are the one case: numbered, called through `dom_dispatch`).
+- A function that Froglet gives back, and a function in a list or a record.
 - Exported variables (FLETC1518 today): a getter and a setter per global would follow the field rule.
 - A subclass's inherited members have no functions of their own; they are called through the base class's, which must
   then be exported by the same module.

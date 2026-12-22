@@ -172,6 +172,15 @@ pub(crate) trait Value: Sized {
     fn read_all(count: usize, from: &mut Reader) -> Vec<Self> {
         (0..count).map(|_| Self::read(from)).collect()
     }
+
+    /// What may be nothing says so in a byte; an object, by its number.
+    fn write_option(value: Option<&Self>, out: &mut Vec<u8>) {
+        write_maybe(value, out, Self::write);
+    }
+
+    fn read_option(from: &mut Reader) -> Option<Self> {
+        bool::read(from).then(|| Self::read(from))
+    }
 }
 
 /// The bytes of one argument.
@@ -287,11 +296,11 @@ impl<T: Value> Value for Vec<T> {
 
 impl<T: Value> Value for Option<T> {
     fn write(&self, out: &mut Vec<u8>) {
-        write_maybe(self.as_ref(), out, T::write);
+        T::write_option(self.as_ref(), out);
     }
 
     fn read(from: &mut Reader) -> Self {
-        bool::read(from).then(|| T::read(from))
+        T::read_option(from)
     }
 }
 

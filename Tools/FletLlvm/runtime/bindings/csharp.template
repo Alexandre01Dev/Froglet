@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -54,8 +55,10 @@ internal static partial class Native
         {
             if (name != Library || NativeLibrary.TryLoad(name, assembly, search, out var found)) return IntPtr.Zero;
             // Used from its folder, not as a package: beside the program, where a build copies it.
-            var file = OperatingSystem.IsWindows() ? "@NAME@.dll" : OperatingSystem.IsMacOS() ? "lib@NAME@.dylib" : "lib@NAME@.so";
-            var path = Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeInformation.RuntimeIdentifier, "native", file);
+            var (system, file) = OperatingSystem.IsWindows() ? ("win", "@NAME@.dll") :
+                OperatingSystem.IsMacOS() ? ("osx", "lib@NAME@.dylib") : ("linux", "lib@NAME@.so");
+            var processor = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+            var path = Path.Combine(AppContext.BaseDirectory, "runtimes", $"{system}-{processor}", "native", file);
             return NativeLibrary.TryLoad(path, out found) ? found : IntPtr.Zero;
         });
         if (@VERSION@() != @ABI@) throw new DllNotFoundException("@NAME@'s C# files and its native library were not built together.");
@@ -76,12 +79,23 @@ internal static partial class Native
 
     [ThreadStatic] static Runtime? own;
 
+    /// <summary>What a function given to the library threw last.</summary>
+    [ThreadStatic] internal static Exception? Raised;
+
     internal static IntPtr Use => (own ??= new Runtime()).Number;
 
     internal static void Check(int status)
     {
-        if (status != 0) throw Failure(own!.Number);
+        if (status == 0) return;
+        var failure = Failure(own!.Number);
+        var raised = Raised;
+        Raised = null;
+        // A failure of such a function comes out as itself.
+        if (raised != null && CodeOf(raised) == failure.Code && raised.Message == failure.Message) ExceptionDispatchInfo.Throw(raised);
+        throw failure;
     }
+
+    internal static string CodeOf(Exception raised) => raised is @ERROR@ own ? own.Code : raised.GetType().Name;
 
     static @ERROR@ Failure(IntPtr runtime) =>
         new(Marshal.PtrToStringUTF8(@CODE@(runtime)) ?? "", Marshal.PtrToStringUTF8(@MESSAGE@(runtime)) ?? "");
@@ -139,8 +153,10 @@ internal sealed class Writer
         var writer = new Writer();
         write(writer, value);
         held = writer.held;
-        return writer.made.ToArray();
+        return writer.ToArray();
     }
+
+    internal byte[] ToArray() => made.ToArray();
 
     internal void Whole(long value)
     {

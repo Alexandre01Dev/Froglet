@@ -3,8 +3,11 @@
 
 #include "@NAME@.h"
 
+#include <any>
 #include <cstdint>
 #include <cstring>
+#include <exception>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -64,10 +67,27 @@ public:
     ~Runtime() { @DESTROY@(raw); }
 };
 
+/// What a function given to the library threw last, and what the library was told of it.
+struct Raised {
+    std::exception_ptr error;
+    std::string code;
+    std::string message;
+};
+
+inline Raised &raised() {
+    thread_local Raised own;
+    return own;
+}
+
 template <class F>
 void call(F function) {
     thread_local Runtime own;
-    if (function(own.raw) != @UPPER@_OK) throw Error(@CODE@(own.raw), @MESSAGE@(own.raw));
+    if (function(own.raw) == @UPPER@_OK) return;
+    const Error failure(@CODE@(own.raw), @MESSAGE@(own.raw));
+    const Raised last = std::exchange(raised(), Raised());
+    // A failure of such a function comes out as itself.
+    if (last.error && last.code == failure.code && last.message == failure.what()) std::rethrow_exception(last.error);
+    throw failure;
 }
 
 /// What the library allocated: a text, or a value as bytes.
@@ -116,7 +136,8 @@ struct Reader {
     const char *at;
     const char *end;
 
-    explicit Reader(const Text &text) : at(text.utf8), end(text.utf8 + text.length) {}
+    explicit Reader(const Text &text) : Reader(text.utf8, text.length) {}
+    Reader(const char *bytes, std::size_t length) : at(bytes), end(bytes + length) {}
 
     const char *take(std::size_t count) {
         if (count > static_cast<std::size_t>(end - at)) throw Error("", "@NAME@: the header and the library were not built together");

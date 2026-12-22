@@ -121,6 +121,13 @@ class RustWriter {
 
     /// The type of a parameter: what a function only reads is lent to it.
     fun lentType(type: LibType): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            for (k in 0..type.parts.length - 1) { takes.add(this.ownedType(type.parts[k], "")); }
+            LibType gives = type.parts[type.parts.length - 1];
+            // The library may keep it, and call it from another thread's call.
+            return "impl Fn(${takes.join(", ")}) -> Result<${if (gives.name == "Void") "()" else this.ownedType(gives, "")}, Error> + Send + Sync + 'static";
+        }
         if (type.isNullable) {
             String inner = this.lentType(type.present());
             return "Option<${inner}>";
@@ -320,6 +327,7 @@ class RustWriter {
 
     /// The type of what the library writes a result to.
     fun rawType(value: BoundValue): String {
+        if (value.cross == "function") { return "Given"; }
         if (value.cross == "text" || value.cross == "bytes") { return "Text"; }
         if (value.cross == "struct") { return "Raw${pascalCase(value.type.name)}"; }
         if (value.cross == "object") { return "*mut c_void"; }
@@ -340,6 +348,17 @@ class RustWriter {
                 this.out.add("${indent}let ${name} = library::bytes(|out| ${this.writingOf(p.type, name)});");
                 given.add("${name}.as_ptr()");
                 given.add("${name}.len()");
+            } else if (p.cross == "function") {
+                List<String> read = [];
+                for (k in 0..p.type.parts.length - 1) { read.add("Value::read(from)"); }
+                LibType gives = p.type.parts[p.type.parts.length - 1];
+                Bool isVoid = gives.name == "Void";
+                this.out.add("${indent}let ${name} = Given::new(move |${if (read.length == 0) "_" else "from"}, ${if (isVoid) "_" else "out"}| {");
+                this.out.add("${indent}    ${if (isVoid) "" else "let answer = "}${name}(${read.join(", ")})?;");
+                if (!isVoid) { this.out.add("${indent}    answer.write(out);"); }
+                this.out.add("${indent}    Ok(${if (!isVoid && this.library.holdsObject(gives)) "Some(Box::new(answer))" else "None"})");
+                this.out.add("${indent}});");
+                given.add("${name}.lend()");
             } else if (p.cross == "struct") {
                 given.add("&${name}.into()");
             } else if (p.cross == "object") {
@@ -445,6 +464,15 @@ class RustWriter {
         this.out.add("    fn read(from: &mut Reader) -> Self {");
         this.out.add("        ${name}::held(from.whole() as *mut c_void)");
         this.out.add("    }");
+        this.out.add("");
+        this.out.add("    fn write_option(value: Option<&Self>, out: &mut Vec<u8>) {");
+        this.out.add("        value.map_or(0, |value| value.object().number as i64).write(out);");
+        this.out.add("    }");
+        this.out.add("");
+        this.out.add("    fn read_option(from: &mut Reader) -> Option<Self> {");
+        this.out.add("        let number = from.whole();");
+        this.out.add("        (number != 0).then(|| ${name}::held(number as *mut c_void))");
+        this.out.add("    }");
         this.out.add("}");
         this.out.add("");
         if (base != null) {
@@ -480,7 +508,7 @@ class RustWriter {
                 parameters.add("p${k}: *const u8");
                 parameters.add("n${k}: usize");
             } else {
-                parameters.add("p${k}: ${if (p.cross == "struct") "*const " else ""}${this.rawType(p)}");
+                parameters.add("p${k}: ${if (p.cross == "struct" || p.cross == "function") "*const " else ""}${this.rawType(p)}");
             }
         }
         if (function.returns is BoundValue returns) { parameters.add("result: *mut ${this.rawType(returns)}"); }
@@ -497,6 +525,7 @@ class RustWriter {
         this.out.add("");
         this.out.add("pub use library::Error;");
         this.out.add("");
+        if (this.library.takesFunctions()) { this.out.add("use library::Given;"); }
         this.out.add("#[allow(unused_imports)]");
         this.out.add("use library::{Kind, Object, Reader, Text, Value, call, write_maybe, write_slice, write_text};");
         this.out.add("#[allow(unused_imports)]");
@@ -559,7 +588,13 @@ export fun rustPackage(library: BoundLibrary, target: BindingTarget): BindingPac
         "    }",
         "}"]);
     made.add("${name}/src/lib.rs", RustWriter(library, target).crateFile());
-    made.add("${name}/src/library.rs", [target.template("rust", library, {})]);
+    List<String> parts = [target.template("rust", library, {})];
+    if (library.takesFunctions()) {
+        parts.add("");
+        parts.add(target.template("rust-functions", library, {}));
+        parts[0] = parts[0].replace("use std::collections::{HashMap, HashSet};", "use std::any::Any;\nuse std::cell::{Cell, RefCell};\nuse std::collections::{HashMap, HashSet};").replace("use std::hash::Hash;", "use std::hash::Hash;\nuse std::panic::{AssertUnwindSafe, catch_unwind};");
+    }
+    made.add("${name}/src/library.rs", parts);
     made.copy(target.staticFile, "${name}/native/${triple}/${target.staticFile}");
     made.tryIt = ["cargo add --path ${name}   (from your crate)"];
     return made;

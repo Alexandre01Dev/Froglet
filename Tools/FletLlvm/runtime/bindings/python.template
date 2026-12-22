@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import ctypes
+import itertools
 import operator
 import os
 import struct
 import sys
 import threading
+from collections.abc import Mapping
 
 P, N, S = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p
 POINTER = P
@@ -71,7 +73,7 @@ class _Runtime:
         status = library.@SHARED@(ctypes.byref(number))
         self.number = number.value
         if status:
-            raise _failure(self.number)
+            raise @ERROR@(library.@CODE@(self.number).decode(), library.@MESSAGE@(self.number).decode())
 
     def __del__(self, destroy=library.@DESTROY@) -> None:
         if self.number:
@@ -81,10 +83,19 @@ class _Runtime:
 class _Own(threading.local):
     def __init__(self) -> None:
         self.runtime = _Runtime()
+        # What a function given to the library raised last.
+        self.raised = None
 
 
-def _failure(runtime) -> @ERROR@:
-    return @ERROR@(library.@CODE@(runtime).decode(), library.@MESSAGE@(runtime).decode())
+def _said(raised) -> tuple:
+    return (raised.code, raised.args[0]) if isinstance(raised, @ERROR@) else (type(raised).__name__, str(raised))
+
+
+def _failure(runtime) -> BaseException:
+    error = @ERROR@(library.@CODE@(runtime).decode(), library.@MESSAGE@(runtime).decode())
+    raised, _own.raised = _own.raised, None
+    # A failure of such a function comes out as itself.
+    return raised if raised is not None and _said(raised) == _said(error) else error
 
 
 _own = _Own()
@@ -320,6 +331,8 @@ write_set = write_many
 
 def write_map(write_key, write_value):
     def write(out, values) -> None:
+        if not isinstance(values, Mapping):
+            raise TypeError(f"a {type(values).__name__} is not a dict")
         out.parts.append(_WORD.pack(len(values)))
         for key, value in values.items():
             write_key(out, key)

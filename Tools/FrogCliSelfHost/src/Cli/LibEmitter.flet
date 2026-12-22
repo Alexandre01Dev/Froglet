@@ -221,7 +221,7 @@ export fun libraryMagic(name: String): Int {
 // ───────────────────────────── the mapping ─────────────────────────────
 
 /// How one Froglet type crosses. kind: 0 a number or a Bool, 1 a String, 2 a record of numbers, 3 an enum without
-/// payloads, 4 an object.
+/// payloads, 4 an object, 5 a function that the caller gives.
 export class Mapping {
     var kind: Int;
     /// The type, and what C writes for it when it is not null.
@@ -235,6 +235,8 @@ export class Mapping {
     var handleIndex: Int;
     /// The number of its shape (LibWriter.shapes) when other languages give it as bytes; else -1.
     var bytes: Int;
+    /// Of a function, the number of its shape; else -1.
+    var function: Int;
     /// What it holds that no other language can be given, or "".
     var apart: String = "";
 
@@ -243,6 +245,7 @@ export class Mapping {
         this.enumIndex = -1;
         this.handleIndex = -1;
         this.bytes = -1;
+        this.function = -1;
         this.kind = kind;
         this.type = type;
         this.publicType = publicType;
@@ -305,6 +308,13 @@ export class CFunction {
     /// The class the export is a member of, or "".
     fun ownerName(): String {
         return if (this.entry == null) "" else (this.entry as LibExport).owner ?? "";
+    }
+
+    fun takesFunctions(): Bool {
+        for (p in this.parameters) {
+            if (p.type.kind == 5) { return true; }
+        }
+        return false;
     }
 
     /// Whether some value crosses in another way in the form for other languages.
@@ -604,7 +614,33 @@ export class LibWriter {
         return known;
     }
 
+    /// How a function that the caller gives crosses: called with its arguments as bytes, it answers with bytes.
+    fun mapFunction(type: LibType, where: String): Mapping? {
+        Int takes = type.parts.length - 1;
+        // FLET_LIB_TAKES of fletllvm-lib.c.
+        if (takes > 16) {
+            this.refuse("${where} is a function of ${takes} parameters; 16 at most cross the C ABI: group them in a record.");
+            return null;
+        }
+        for (k in 0..type.parts.length) {
+            List<String> seen = [];
+            String? wrong = if (k == takes && type.parts[k].name == "Void") null else this.unwritable(type.parts[k], seen);
+            if (wrong != null) {
+                this.refuse("${where} is '${type.text()}', and no other language can be given or give a '${wrong}'.");
+                return null;
+            }
+        }
+        Mapping given = Mapping(5, type, "");
+        given.function = this.shapeOf(type);
+        this.takesFunctions = true;
+        return given;
+    }
+
     fun mapPresent(type: LibType, where: String): Mapping? {
+        if (type.name == "fun") {
+            this.refuse("${where} is the function '${type.text()}': one crosses the C ABI as a parameter only. Export a function that does what this one does.");
+            return null;
+        }
         String typeName = type.text();
         String cType = scalarCType(typeName);
         if (cType != "") {
@@ -647,7 +683,7 @@ export class LibWriter {
             handle.enumIndex = enumIndex;
             return handle;
         }
-        this.refuse("${where} is '${typeName}', which has no C mapping: scalars, String, records, enums, classes, lists and maps cross the C ABI (Docs/froglet/c-abi.md); Any, function values and other types do not yet.");
+        this.refuse("${where} is '${typeName}', which has no C mapping: scalars, String, records, enums, classes, lists, maps and sets cross the C ABI (Docs/froglet/c-abi.md); Any and other types do not.");
         return null;
     }
 
@@ -691,7 +727,7 @@ export class LibWriter {
         String cType = scalarCType(name);
         Int recordIndex = this.indexOfRecord(name);
         Int enumIndex = this.indexOfEnum(name);
-        String kind = if (cType != "") "NUMBER" else if (name == "String") "TEXT" else if (type.isBytes()) "BYTES" else
+        String kind = if (type.name == "fun") "FUNCTION" else if (cType != "") "NUMBER" else if (name == "String") "TEXT" else if (type.isBytes()) "BYTES" else
             if (type.name == "List" || type.name == "Set" || type.name == "Map") type.name.toUpper() else
             if (recordIndex >= 0) "RECORD" else if (enumIndex >= 0) "ENUM" else "OBJECT";
         TypeShape shape = TypeShape(kind, type.isNullable);
@@ -702,6 +738,12 @@ export class LibWriter {
             shape.scalar = scalarKindOf(cType);
         } else if (kind == "LIST" || kind == "SET" || kind == "MAP") {
             for (part in type.parts) { shape.parts.add(this.shapeOf(part)); }
+        } else if (kind == "FUNCTION") {
+            for (part in type.parts) {
+                if (part.name != "Void") { shape.parts.add(this.shapeOf(part)); }
+            }
+            // Whether it gives something, its last part then.
+            shape.index = if (type.parts[type.parts.length - 1].name == "Void") 0 else 1;
         } else if (kind == "RECORD") {
             shape.index = recordIndex;
             for (field in this.mod.records[recordIndex].fields) { shape.parts.add(this.shapeOf(readLibType(field.typeName))); }
@@ -757,7 +799,8 @@ export class LibWriter {
                 mapped = false;
                 continue;
             }
-            Mapping? type = this.tryMap(typeName ?? "", described);
+            LibType known = readLibType(typeName ?? "");
+            Mapping? type = if (known.name == "fun") this.mapFunction(known, described) else this.tryMap(typeName ?? "", described);
             if (type == null) {
                 mapped = false;
                 continue;
@@ -1020,6 +1063,11 @@ export class LibWriter {
         // After the exports, whose names they leave as they were.
         this.sharedSymbol = this.reserveAside("${this.name}_runtime_shared", "the library's own function");
         this.revisionSymbol = this.reserveAside("${this.name}_abi_revision", "the library's own function");
+        if (this.takesFunctions) {
+            this.functionType = this.reserveAside("${this.name}_function", "the library's own type");
+            this.headerOnly.add(this.functionType);
+            this.setSymbol = this.reserveAside("${this.name}_string_set", "the library's own function");
+        }
         if (this.handles.length > 0) { this.typeSymbol = this.reserveAside("${this.name}_object_type", "the library's own function"); }
         for (function in this.elements) {
             function.symbol = this.reserveAside(function.symbol, function.what);
@@ -1035,6 +1083,10 @@ export class LibWriter {
     var revisionSymbol: String = "";
     /// "" in a library that gives no object.
     var typeSymbol: String = "";
+    /// Whether an export is given functions; then the C type of one, and what puts bytes in its answer.
+    var takesFunctions: Bool = false;
+    var functionType: String = "";
+    var setSymbol: String = "";
 
     /// The public symbols, for the link that makes every other symbol local.
     fun publicSymbols(): List<String> {
@@ -1135,6 +1187,8 @@ export class LibWriter {
                 shown.add("size_t ${p.cName}_length");
             } else if (p.type.kind == 4) {
                 shown.add("${p.type.publicType} *${p.cName}");
+            } else if (p.type.kind == 5) {
+                shown.add("const ${this.functionType} *${p.cName}");
             } else if (p.type.isMaybe() || (pointers && p.type.kind == 2)) {
                 shown.add("const ${p.type.publicType} *${p.cName}");
             } else {

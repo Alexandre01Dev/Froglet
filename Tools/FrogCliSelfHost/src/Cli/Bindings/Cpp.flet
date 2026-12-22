@@ -86,6 +86,12 @@ class CppWriter {
 
     /// The type of a value. `owner`: the record or enum it is a field of, or "".
     fun typeName(type: LibType, owner: String): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            for (k in 0..type.parts.length - 1) { takes.add(this.typeName(type.parts[k], "")); }
+            LibType gives = type.parts[type.parts.length - 1];
+            return "std::function<${if (gives.name == "Void") "void" else this.typeName(gives, "")}(${takes.join(", ")})>";
+        }
         if (type.isNullable) { return "std::optional<${this.typeName(type.present(), owner)}>"; }
         if (this.isNumber(type)) { return this.numberName(type); }
         if (type.name == "String") { return "std::string"; }
@@ -369,6 +375,24 @@ class CppWriter {
                 this.out.add("${indent}const auto ${name}_bytes = detail::bytes(${name});");
                 given.add("${name}_bytes.data()");
                 given.add("${name}_bytes.size()");
+            } else if (p.cross == "function") {
+                List<String> read = [];
+                List<String> parts = [];
+                for (k in 0..p.type.parts.length - 1) {
+                    // C++ reads arguments in any order: each has its line.
+                    read.add("${indent}    auto a${k} = detail::read<${this.typeName(p.type.parts[k], "")}>(from);");
+                    parts.add("std::move(a${k})");
+                }
+                LibType gives = p.type.parts[p.type.parts.length - 1];
+                Bool isVoid = gives.name == "Void";
+                Bool isKept = !isVoid && this.library.holdsObject(gives);
+                this.out.add("${indent}detail::Given ${name}_given([${name}](detail::Reader &${if (read.length == 0) "" else "from"}, detail::Writer &${if (isVoid) "" else "out"}, std::any &${if (isKept) "kept" else ""}) {");
+                for (line in read) { this.out.add(line); }
+                this.out.add("${indent}    ${if (isVoid) "" else "const ${this.typeName(gives, "")} answer = "}${name}(${parts.join(", ")});");
+                if (!isVoid) { this.out.add("${indent}    detail::write(out, answer);"); }
+                if (isKept) { this.out.add("${indent}    kept = answer;"); }
+                this.out.add("${indent}});");
+                given.add("${name}_given.lend()");
             } else if (p.cross == "struct") {
                 BoundRecord? record = this.library.boundRecord(p.type.name);
                 this.out.add("${indent}const ${this.rawType(p)} ${name}_raw = ${if (record == null) "" else this.rawFields(record, name)};");
@@ -560,6 +584,10 @@ class CppWriter {
         for (line in docLines(this.library.doc)) { this.out.add(if (line == "") "//" else "// ${line}"); }
         this.out.add(this.target.template("cpp", this.library, {"UPPER": this.library.name.toUpper(), "GUARD": this.library.name.toUpper() + "_HPP"}));
         this.out.add("");
+        if (this.library.takesFunctions()) {
+            this.out.add(this.target.template("cpp-functions", this.library, {}));
+            this.out.add("");
+        }
         for (klass in this.library.classes) { this.out.add("class ${cppTypeName(klass.name)};"); }
         for (one in this.library.enums) {
             if (!one.isPlain) { this.out.add("struct ${cppTypeName(one.name)};"); }

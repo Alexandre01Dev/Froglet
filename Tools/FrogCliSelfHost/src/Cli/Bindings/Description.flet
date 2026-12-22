@@ -8,7 +8,7 @@ import Diagnostics.FixTable.{splitOn};
 export class BoundValue {
     var name: String = "";
     var type: LibType;
-    /// How it crosses: `number`, `text`, `struct`, `object` or `bytes`; "" for a field.
+    /// How it crosses: `number`, `text`, `struct`, `object`, `bytes` or `function`; "" for a field.
     var cross: String = "";
     var doc: String = "";
     /// Whether a call may leave it out, and what it is then: a number or a Bool as Froglet writes it, a String's text; null
@@ -33,6 +33,14 @@ export class BoundFunction {
     var link: String = "";
     var params: List<BoundValue> = [];
     var returns: BoundValue? = null;
+
+    fun givenFunctions(): List<BoundValue> {
+        List<BoundValue> given = [];
+        for (p in this.params) {
+            if (p.cross == "function") { given.add(p); }
+        }
+        return given;
+    }
 }
 
 export class BoundRecord {
@@ -77,7 +85,8 @@ export class BoundLibrary {
     var name: String = "";
     var doc: String = "";
     var source: String = "";
-    /// The functions of the library itself, by what they do: `shared`, `destroy`, `code`, `message`, `free`, `version`, `type`.
+    /// The functions of the library itself, by what they do: `shared`, `destroy`, `code`, `message`, `free`, `version`, `type`,
+    /// `set`; `function`, the C type of one it is given. "" for one it does without.
     var own: Map<String, String> = {};
     var abi: Int = 0;
     var enums: List<BoundEnum> = [];
@@ -121,6 +130,39 @@ export class BoundLibrary {
         for (base in klass.bases) {
             BoundClass? above = this.boundClass(base);
             if (base == name || (above != null && this.isBelow(above as BoundClass, name))) { return true; }
+        }
+        return false;
+    }
+
+    /// Whether some function is given functions.
+    fun takesFunctions(): Bool {
+        return (this.own.get("set") ?? "") != "";
+    }
+
+    /// Whether `type` is a class of the library, or holds one.
+    fun holdsObject(type: LibType): Bool {
+        List<String> seen = [];
+        return this.holdsObjectIn(type, seen);
+    }
+
+    fun holdsObjectIn(type: LibType, seen: List<String>): Bool {
+        if (this.boundClass(type.name) != null) { return true; }
+        List<LibType> inside = type.parts[:];
+        if (!seen.contains(type.name)) {
+            seen.add(type.name);
+            BoundRecord? record = this.boundRecord(type.name);
+            BoundEnum? one = this.boundEnum(type.name);
+            if (record != null) {
+                for (field in record.fields) { inside.add(field.type); }
+            }
+            if (one != null) {
+                for (case in one.cases) {
+                    for (field in case.fields) { inside.add(field.type); }
+                }
+            }
+        }
+        for (part in inside) {
+            if (this.holdsObjectIn(part, seen)) { return true; }
         }
         return false;
     }
@@ -211,7 +253,7 @@ export fun readDescription(json: String): BoundLibrary? {
     library.source = textOf(root, "source");
     JsonValue? reach = root.get("reach");
     if (reach != null) {
-        for (key in ["load", "shared", "destroy", "code", "message", "free", "version", "type"]) { library.own[key] = textOf(reach as JsonValue, key); }
+        for (key in ["load", "shared", "destroy", "code", "message", "free", "version", "type", "set", "function"]) { library.own[key] = textOf(reach as JsonValue, key); }
         library.abi = numberOf(reach as JsonValue, "abi");
     }
     for (item in itemsOf(root, "items")) {

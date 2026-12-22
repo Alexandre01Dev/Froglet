@@ -155,6 +155,21 @@ export fun renderHeader(lib: LibWriter): String {
     h.add("    size_t length;");
     h.add("} ${lib.stringType()};");
     h.add("");
+    if (lib.takesFunctions) {
+        h.add("/* A function given to the library. It calls it on the thread that called the library, or that makes a later call if it");
+        h.add(" * kept it, with the arguments as bytes, one after the other (Docs/froglet/c-abi.md, \"Values as bytes\"). The function puts");
+        h.add(" * what it gives in `result`, as bytes, with ${lib.setSymbol}, and returns 0; or it puts two texts there, the code and");
+        h.add(" * the message of an error, and returns anything else. It may call the library. `release`, or NULL, is called once,");
+        h.add(" * when the library holds the function no more: also when the call it was given to fails. */");
+        h.add("typedef struct ${lib.functionType} {");
+        h.add("    int32_t (*call)(void *context, const char *arguments, size_t length, ${lib.stringType()} *result);");
+        h.add("    void *context;");
+        h.add("    void (*release)(void *context);");
+        h.add("} ${lib.functionType};");
+        h.add("/* Puts a copy of `length` bytes in a string of the library's. Returns 0, or not when memory ran out. */");
+        h.add("${api} int32_t ${lib.setSymbol}(${lib.stringType()} *string, const char *bytes, size_t length);");
+        h.add("");
+    }
     for (recordIndex in lib.records) { renderRecordStruct(lib, h, recordIndex); }
     for (enumIndex in lib.enums) { renderEnum(lib, h, enumIndex); }
     // The names of the header already given, which those of the types leave as they are.

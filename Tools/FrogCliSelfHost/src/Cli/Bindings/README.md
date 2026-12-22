@@ -37,6 +37,7 @@ copy of the assembled sources (`Tools/FrogCliSelfHost/assemble.sh <folder>`).
   never waits.
 - **Write names as the language does**: `snakeCase`, `pascalCase`, `camelCase` and `upperSnakeCase` in `Description.flet`; a word
   the language keeps gets what is usual there. Overloads: `function.overload` is the end that tells one from the others.
+- **Give it functions**, when `library.takesFunctions()`: below.
 - **Say what is missing**: `library.skipped`, in a comment.
 
 ## How a value crosses
@@ -49,9 +50,27 @@ copy of the assembled sources (`Tools/FrogCliSelfHost/assemble.sh <folder>`).
 | `text` | String | UTF-8 bytes, their count (`size_t`); no end mark needed | `{ char *utf8; size_t length; }`, copied, then freed by `own["free"]` |
 | `struct` | a record of numbers | a pointer to the C struct: `record.offsets`, `record.size` | room for one |
 | `object` | an instance of a class, null when its type ends with `?` | what the library gave, or 0 | a new one: this side owns it |
+| `function` | a function of this language | a pointer to `{ call, context, release }`, `own["function"]` in C: below | never |
 | `bytes` | everything else: `List`, `Set`, `Map`, what may be null, a record or an enum that holds more | the bytes, their count | as a text: copied, then freed |
 
 What an object is known by is not an address: never read it, keep it as an integer or an opaque pointer.
+
+## A function given to the library
+
+`value.type` is `fun(String, Int): Int`: its `parts` are the parameters, then the result, `Void` for none.
+`Docs/froglet/c-abi.md`, "Functions given to the library", says what the three fields do. In a writer:
+
+- `context` is a number or an address by which the call finds the function. It is let go of by `release`, and by nothing else once
+  the library was called: also when the call fails. If the call never happens (another argument is refused first), let go of it.
+- `call` reads the arguments with what reads a result, one after the other, calls, writes the answer with what writes a parameter,
+  and gives it by `own["set"]`. **No exception may leave it**: catch everything, write its name and its message as two texts, return 1.
+- Keep the last answer until the next one when it holds objects (`library.holdsObject(type)`): the library reads them after the
+  call.
+- Remember what was caught, for the thread. When the call that led there fails with the same code and message, raise that again,
+  not the library's error.
+- What does this for every library goes in a second template, `<language>-functions.template`, written only when it is needed.
+
+A language whose functions run on one thread only (JavaScript, Dart, Lua) refuses a call from another: an error, `FLET3108`.
 
 ## Values as bytes
 

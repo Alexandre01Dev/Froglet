@@ -52,7 +52,7 @@ class DescriptionWriter {
 
     fun crossingOf(type: Mapping): String {
         if (type.bytes >= 0) { return "bytes"; }
-        return if (type.kind == 1) "text" else if (type.kind == 2) "struct" else if (type.kind == 4) "object" else "number";
+        return if (type.kind == 1) "text" else if (type.kind == 2) "struct" else if (type.kind == 4) "object" else if (type.kind == 5) "function" else "number";
     }
 
     fun functionItem(function: CFunction, exported: LibExport): String {
@@ -243,7 +243,8 @@ class DescriptionWriter {
         List<String> reach = [entry("by", jsonQuote("c")), entry("load", jsonQuote(name)), entry("abi", "${abiVersion()}"), entry("revision", "${abiRevision()}"),
             entry("shared", jsonQuote(this.lib.sharedSymbol)), entry("destroy", jsonQuote("${name}_runtime_destroy")),
             entry("code", jsonQuote("${name}_error_code")), entry("message", jsonQuote("${name}_error_message")),
-            entry("free", jsonQuote("${name}_string_free")), entry("version", jsonQuote("${name}_abi_version")), entry("type", jsonQuote(this.lib.typeSymbol))];
+            entry("free", jsonQuote("${name}_string_free")), entry("version", jsonQuote("${name}_abi_version")), entry("type", jsonQuote(this.lib.typeSymbol)),
+            entry("set", jsonQuote(this.lib.setSymbol)), entry("function", jsonQuote(this.lib.functionType))];
         List<String> parts = [entry("format", "1"), entry("module", jsonQuote(name)), entry("language", jsonQuote("froglet")), entry("source", jsonQuote(this.lib.sourceName))];
         documented(parts, this.lib.exports.moduleDocumentation);
         parts.add(entry("reach", "{ ${reach.join(", ")} }"));

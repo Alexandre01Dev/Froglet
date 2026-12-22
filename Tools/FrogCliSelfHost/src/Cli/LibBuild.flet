@@ -266,7 +266,9 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
     String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
     String includes = "-I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -I${quoted(srcDir)}";
-    String pic = if (windows) "" else " -fPIC";
+    // No debug information, which zig's clang writes unless it is told not to: it holds the paths of this machine, and two
+    // builds in two folders would differ.
+    String pic = (if (windows) "" else " -fPIC") + " -g0";
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
@@ -405,6 +407,9 @@ fun keepSymbolsInside(tc: ToolchainPaths, mod: Module, keep: List<String>, mac: 
         // As an object of a Mac writes a C name.
         lines.add(if (mac) "_" + symbol else symbol);
     }
-    cmds.add("${quoted(tool as String)} --keep-global-symbols=${quoted(listPath)} ${quoted(object)}");
+    // Rust's standard library comes with its LLVM bitcode, three quarters of its size, which tools of another version of LLVM
+    // stumble on.
+    String bitcode = if (!holdsRust(mod)) "" else if (mac) " --remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline" else " --remove-section=.llvmbc --remove-section=.llvmcmd";
+    cmds.add("${quoted(tool as String)} --keep-global-symbols=${quoted(listPath)}${bitcode} ${quoted(object)}");
     return writeAllText(listPath, lines.join("\n") + "\n");
 }

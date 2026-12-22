@@ -31,6 +31,12 @@ class PythonWriter {
 
     /// The type as an annotation; `given`: of a parameter, which takes more than what a result is.
     fun annotation(type: LibType, given: Bool): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            Int last = type.parts.length - 1;
+            for (k in 0..last) { takes.add(this.annotation(type.parts[k], false)); }
+            return "Callable[[${takes.join(", ")}], ${if (type.parts[last].name == "Void") "object" else this.annotation(type.parts[last], true)}]";
+        }
         String core = if (isWhole(type)) "int" else if (isReal(type)) "float" else if (type.name == "Bool") "bool" else if (type.name == "String") "str" else
             if (type.isBytes()) "bytes" else if (type.name == "List") "${if (given) "Iterable" else "list"}[${this.annotation(type.parts[0], given)}]" else
             if (type.name == "Set") "${if (given) "Iterable" else "set"}[${this.annotation(type.parts[0], given)}]" else
@@ -291,6 +297,13 @@ class PythonWriter {
     /// What is passed for a parameter.
     fun argument(p: BoundValue): String {
         String name = pythonName(snakeCase(p.name));
+        if (p.cross == "function") {
+            List<String> reads = [];
+            Int last = p.type.parts.length - 1;
+            for (k in 0..last) { reads.add(this.converter(p.type.parts[k], "read")); }
+            String write = if (p.type.parts[last].name == "Void") "" else ", ${this.converter(p.type.parts[last], "write")}";
+            return "_l.given(${name}, \"${name}\", (${reads.join(", ")}${if (reads.length == 1) "," else ""})${write})";
+        }
         if (p.cross == "bytes") { return "*_l.bytes_of(${this.converter(p.type, "write")}, ${name})"; }
         if (p.cross == "text") { return "*_l.text(${name}, \"${name}\")"; }
         if (p.cross == "struct") { return "_${upperSnakeCase(p.type.name)}.pack(_parts_of_${snakeCase(p.type.name)}(${name}), \"${name}\")"; }
@@ -432,7 +445,7 @@ class PythonWriter {
         this.out.add("from __future__ import annotations");
         this.out.add("");
         this.out.add("import enum");
-        this.out.add("from collections.abc import Iterable, Mapping");
+        this.out.add("from collections.abc import Callable, Iterable, Mapping");
         this.out.add("from dataclasses import dataclass");
         this.out.add("from typing import ClassVar");
         this.out.add("");
@@ -468,7 +481,7 @@ class PythonWriter {
                 letters.add("S, N");
             } else if (p.cross == "struct") {
                 letters.add("S");
-            } else if (p.cross == "object") {
+            } else if (p.cross == "object" || p.cross == "function") {
                 letters.add("P");
             } else {
                 letters.add(this.cTypeOf(p.type));
@@ -482,6 +495,11 @@ class PythonWriter {
         this.out = List<String>();
         this.out.add(this.target.template("python", this.library, {"ERROR": this.errorName()}));
         this.out.add("");
+        if (this.library.takesFunctions()) {
+            this.out.add("");
+            this.out.add(this.target.template("python-functions", this.library, {}));
+            this.out.add("");
+        }
         this.out.add("");
         this.out.add("_declare({");
         for (function in this.library.functions) { this.out.add("    \"${function.link}\": (${this.signatureOf(function, false)}),"); }
@@ -526,11 +544,15 @@ export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingP
     made.add("${name}/py.typed", []);
     made.copy(target.sharedFile, "${name}/${target.sharedFile}");
     String about = if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0];
-    String machine = if (target.system == "macos") "macosx-11.0-${target.processor}" else if (target.system == "windows") (if (target.processor == "arm64") "win-arm64" else "win-amd64") else "linux-${if (target.processor == "arm64") "aarch64" else "x86_64"}";
-    made.add("pyproject.toml", ["[build-system]", "requires = [\"setuptools>=69\"]", "build-backend = \"setuptools.build_meta\"", "",
-        "[project]", "name = ${pythonText(name)}", "version = ${pythonText(target.version)}", "description = ${pythonText(about)}", "requires-python = \">=3.10\"", "",
-        "[tool.setuptools]", "packages = [${pythonText(name)}]", "", "[tool.setuptools.package-data]", "${name} = [\"py.typed\", ${pythonText(target.sharedFile)}]", "",
-        "# The package holds a library of one machine: its wheel says which.", "[tool.distutils.bdist_wheel]", "plat-name = ${pythonText(machine)}"]);
+    made.add("pyproject.toml", ["[build-system]", "requires = []", "build-backend = \"make_wheel\"", "backend-path = [\".\"]", "",
+        "[project]", "name = ${pythonText(name)}", "version = ${pythonText(target.version)}", "description = ${pythonText(about)}", "requires-python = \">=3.10\""]);
+    made.add("make_wheel.py", [target.template("python-wheel", library, {
+        "PACKAGE_VERSION": pythonText(target.version),
+        "SUMMARY": pythonText(about),
+        "LIBRARY": target.sharedFile,
+        "SYSTEM": if (target.system == "macos") "macosx" else if (target.system == "windows") "win" else "linux",
+        "PROCESSORS": if (target.processor == "arm64") "(\"arm64\", \"aarch64\", \"universal2\")" else "(\"x86_64\", \"amd64\", \"universal2\")"
+    })]);
     made.tryIt = ["python3 -c \"import ${name}; help(${name})\""];
     return made;
 }

@@ -49,6 +49,14 @@ typedef struct FletLlvmLibText {
     size_t length;
 } FletLlvmLibText;
 
+/* The layout of <lib>_function: one the caller gives, called with its arguments as bytes. It puts its answer in `result`
+ * and returns 0; or the code and the message of an error, and returns anything else. `release`, or NULL, is called once. */
+typedef struct FletLlvmLibFunction {
+    int32_t (*call)(void *context, const char *arguments, size_t length, FletLlvmLibText *result);
+    void *context;
+    void (*release)(void *context);
+} FletLlvmLibFunction;
+
 /* ── The runtime's life (c-abi.md, "The runtime") ── */
 
 /* Starts the library for its caller alone; or gives a line to the one of the process, started by the first, which stays. */
@@ -58,6 +66,8 @@ void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime);
 const char *fletllvm_lib_error_code(uint32_t magic, const void *runtime);
 const char *fletllvm_lib_error_message(uint32_t magic, const void *runtime);
 void fletllvm_lib_string_free(FletLlvmLibText *text);
+/* A copy of `length` bytes, in place of what the text held: what a function of the caller answers with. 0, or not. */
+int32_t fletllvm_lib_string_set(FletLlvmLibText *text, const char *bytes, size_t length);
 int32_t fletllvm_lib_memory_stats(uint32_t magic, const void *runtime, FrogletMemoryStats *stats);
 int32_t fletllvm_lib_memory_configure(uint32_t magic, void *runtime, const FrogletWorldConfig *config);
 uint64_t fletllvm_lib_memory_collect(uint32_t magic, void *runtime, uint64_t budget_ns);
@@ -159,6 +169,15 @@ int32_t fletllvm_lib_unpack(void *view, uint32_t magic, FletLlvmModule *mod, con
  * them. */
 int32_t fletllvm_lib_pack(void *view, uint32_t magic, FletLlvmModule *mod, const FletLlvmLibType *type,
     const FrogletValue *value, FletLlvmLibText *result);
+
+/* ── Functions given to the library ── */
+
+/* A function parameter, as a function of the program that calls it. It is released when the program holds it no more; at once
+ * when it cannot be given. */
+int32_t fletllvm_lib_function_in(void *view, uint32_t magic, const FletLlvmLibFunction *given, const FletLlvmLibType *type,
+    const char *refusal, FrogletValue *out);
+/* Releases one that a call was given and never read. */
+void fletllvm_lib_function_drop(const FletLlvmLibFunction *given);
 
 /* ── Lists, sets, maps and enums, one part at a time ──
  * What the functions of the header for a C program run: the arguments are boxed, the first is what the program holds. An

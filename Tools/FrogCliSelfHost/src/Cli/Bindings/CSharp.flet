@@ -74,6 +74,13 @@ class CSharpWriter {
 
     /// The type as C# writes it. `place`: "given" to a function, "made" by one, or "held" by a record.
     fun typeName(type: LibType, place: String): String {
+        if (type.name == "fun") {
+            List<String> parts = [];
+            for (k in 0..type.parts.length - 1) { parts.add(this.typeName(type.parts[k], "made")); }
+            LibType gives = type.parts[type.parts.length - 1];
+            if (gives.name != "Void") { parts.add(this.typeName(gives, "given")); }
+            return "${if (gives.name == "Void") "Action" else "Func"}${if (parts.length == 0) "" else "<${parts.join(", ")}>"}";
+        }
         String core = if (isWhole(type) || isReal(type) || type.name == "Bool") this.numberName(type) else if (type.name == "String") "string" else
             if (type.isBytes()) "byte[]" else if (type.name == "List") "${if (place == "given") "IEnumerable" else if (place == "made") "List" else "IReadOnlyList"}<${this.typeName(type.parts[0], place)}>" else
             if (type.name == "Set") "${if (place == "given") "IEnumerable" else if (place == "made") "HashSet" else "IReadOnlySet"}<${this.typeName(type.parts[0], place)}>" else
@@ -297,6 +304,7 @@ class CSharpWriter {
     fun writeCall(function: BoundFunction, first: String, indent: String, made: String) {
         List<String> given = ["Native.Use"];
         List<String> kept = [];
+        List<String> lent = [];
         if (first != "") { given.add(first); }
         for (p in function.params) {
             String name = sharpName(p.name);
@@ -310,6 +318,14 @@ class CSharpWriter {
                 given.add("${own}Bytes");
                 given.add("(nuint)${own}Bytes.Length");
                 kept.add("${own}Held");
+            } else if (p.cross == "function") {
+                List<String> read = [];
+                for (k in 0..p.type.parts.length - 1) { read.add(this.readingOf(p.type.parts[k], "reader", 1)); }
+                LibType gives = p.type.parts[p.type.parts.length - 1];
+                String call = "${name}(${read.join(", ")})";
+                this.out.add("${indent}using var ${own}Given = new Given(${name}, nameof(${name}), (reader, writer) => ${if (gives.name == "Void") call else this.writingOf(gives, "writer", call, 1)});");
+                given.add("${own}Given.Lent");
+                lent.add("${own}Given");
             } else if (p.cross == "struct") {
                 given.add("new Native.C${pascalCase(p.type.name)}(${name})");
             } else if (p.cross == "object") {
@@ -322,7 +338,13 @@ class CSharpWriter {
         }
         BoundValue? returns = function.returns;
         if (returns != null) { given.add("out var result"); }
-        this.out.add("${indent}Native.Check(Native.${function.link}(${given.join(", ")}));");
+        if (lent.length == 0) {
+            this.out.add("${indent}Native.Check(Native.${function.link}(${given.join(", ")}));");
+        } else {
+            this.out.add("${indent}var status = Native.${function.link}(${given.join(", ")});");
+            for (one in lent) { this.out.add("${indent}${one}.Passed();"); }
+            this.out.add("${indent}Native.Check(status);");
+        }
         for (one in kept) { this.out.add("${indent}GC.KeepAlive(${one});"); }
         if (returns == null) { return; }
         BoundValue value = returns as BoundValue;
@@ -441,13 +463,14 @@ class CSharpWriter {
         this.out.add("");
     }
 
-    /// Every interface that `klass` is, itself included when it is one.
+    /// Every interface that `klass` is and the class above it is not, itself included when it is one.
     fun interfacesOf(klass: BoundClass): List<String> {
         List<String> found = [];
         if (klass.isInterface) { found.add(klass.name); }
         for (base in klass.bases) {
             BoundClass? above = this.library.boundClass(base);
-            if (above == null) { continue; }
+            // What the class above is, that one says.
+            if (above == null || (!klass.isInterface && !above.isInterface)) { continue; }
             for (one in this.interfacesOf(above as BoundClass)) {
                 if (!found.contains(one)) { found.add(one); }
             }
@@ -557,6 +580,8 @@ class CSharpWriter {
                 parameters.add("in C${pascalCase(p.type.name)} ${name}");
             } else if (p.cross == "object") {
                 parameters.add("ObjectHandle ${name}");
+            } else if (p.cross == "function") {
+                parameters.add("in Given.CFunction ${name}");
             } else {
                 parameters.add("${this.rawNumber(p.type)} ${name}");
             }
@@ -604,6 +629,10 @@ class CSharpWriter {
         this.out.add(this.target.template("csharp", this.library, {"ERROR": this.errorName(), "NAMESPACE": this.name}));
         this.out.add("");
         this.writeValues();
+        if (this.library.takesFunctions()) {
+            this.out.add(this.target.template("csharp-functions", this.library, {}));
+            this.out.add("");
+        }
         this.out.add("internal static partial class Native");
         this.out.add("{");
         for (record in this.library.records) {
@@ -630,7 +659,7 @@ class CSharpWriter {
             "    <Description>${about}</Description>",
             "    <GenerateDocumentationFile>true</GenerateDocumentationFile>",
             "    <!-- Members without a comment in ${this.library.source}; the package's layout, below. -->",
-            "    <NoWarn>CS1591;NU5128;NU5131</NoWarn>",
+            "    <NoWarn>CS1573;CS1591;NU5128;NU5131</NoWarn>",
             "    <IncludeBuildOutput>false</IncludeBuildOutput>",
             "    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackManaged</TargetsForTfmSpecificContentInPackage>",
             "  </PropertyGroup>", "",
