@@ -216,7 +216,8 @@ check "a project that lists the library" "native code ran: true 3" "$("$frog" ru
 mkdir -p lines
 printf 'include std\nnative c   # the C library\nnative sqlite3 win-x64 libs/sqlite3.dll\nforbid net   # not ffi\n' > lines/project.pad
 cp listed/main.flet lines/main.flet
-check "a project.pad in the line format" "native code ran: true 3" "$("$frog" run lines/main.flet 2>&1)"
+check "a project.pad in the line format" "warning FLET1523
+native code ran: true 3" "$("$frog" run lines/main.flet 2>&1 | sed 's/^\(warning FLET1523\): .*/\1/')"
 
 # A program is linked and starts without the library of a function it does not call; an error nobody catches ends it.
 cat > lazy.flet <<'END'
@@ -248,7 +249,7 @@ extern "shapes" fun add_i32(a: Int32, b: Int32): Int32
 
 assert(add_i32(40, 2) == 42);
 END
-says "frog test calls externs" "PASS calls_test" "$("$frog" test calls_test.flet 2>&1)"
+says "frog test calls externs" "1 test passed" "$("$frog" test calls_test.flet 2>&1)"
 
 cat > session.flet <<'END'
 class Session {
