@@ -824,10 +824,13 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
 #endif
 
 #if defined(FROGLET_SMALL_BLOCKS)
-/* The sizes: every sixteen bytes up to 256, then a quarter of the power of two below at a time. */
+/* The sizes: every sixteen bytes up to 256, then a quarter of the power of two below at a time; from 1,024 on, a line of
+ * the processor's cache more: blocks at a multiple of 4,096 bytes from one another share the same few places of the
+ * cache (the rows of a table read by column: a third more time). */
 static const uint16_t froglet_small_bytes[FROGLET_SMALL_SIZES] = { 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192,
-    208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
-    6144, 7168, 8192, 10240, 12288, 14336, 16384 };
+    208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 + 64, 1280 + 64, 1536 + 64, 1792 + 64, 2048 + 64,
+    2560 + 64, 3072 + 64, 3584 + 64, 4096 + 64, 5120 + 64, 6144 + 64, 7168 + 64, 8192 + 64, 10240 + 64, 12288 + 64,
+    14336 + 64, 16384 + 64 };
 /* Of a block of more than 256 bytes, by (size - 1) / 64. */
 static const uint8_t froglet_small_above[16] = { 0, 0, 0, 0, 16, 17, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23 };
 

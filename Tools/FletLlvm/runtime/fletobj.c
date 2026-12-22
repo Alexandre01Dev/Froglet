@@ -3149,6 +3149,54 @@ static void flatten(int list) {
         if (i < nB) lay[nLay++] = i;
         else flatten(i - nB);
 }
+TLS int nFront; /* the blocks written before the prologue, 0 when it comes first */
+/* Whether a block can be written before the prologue: it calls nothing and has nothing in the frame. */
+static bool frameless(int b) {
+    if (B[b].cold || B[b].loop >= 0) return false;
+    for (int n = B[b].first; n >= 0; n = N[n].next) {
+        Node *i = &N[n];
+        if (i->op == N_CALL || i->op == N_ZERO) return false;
+        if ((i->a >= 0 && N[i->a].op == N_FRAME) || (i->b >= 0 && N[i->b].op == N_FRAME) || (i->c >= 0 && N[i->c].op == N_FRAME))
+            return false;
+    }
+    return true;
+}
+/* A function that first looks whether it has anything to do: its tests and the ends they lead to go first, without
+ * saving a register nor taking a frame, and the prologue starts what is left. */
+static void front(void) {
+    nFront = 0;
+    if (OFF(1024) || !frameless(lay[0]) || B[lay[0]].np) return;
+    int first[16], n = 0, b = lay[0], rest = -1;
+    while (n < 14) {
+        Node *t = &N[termOf(b)];
+        if (t->op != N_BR || t->x == t->y) break;
+        int end = -1;
+        for (int way = 0; way < 2 && end < 0; way++) {
+            int r = way ? t->y : t->x;
+            if (B[r].np == 1 && N[termOf(r)].op == N_RET && frameless(r)) end = r;
+        }
+        if (end < 0) break;
+        int s = end == t->x ? t->y : t->x;
+        if (B[s].np != 1 || B[s].cold || B[s].loop >= 0) break;
+        first[n++] = b;
+        first[n++] = end;
+        rest = b = s;
+        if (!frameless(b)) break;
+    }
+    if (rest < 0) return;
+    first[n] = rest;
+    int at = n + 1;
+    ROOM(itemNext, nLay, cItem);
+    for (int o = 0; o < nLay; o++) itemNext[o] = lay[o];
+    for (int k = 0; k <= n; k++) lay[k] = first[k];
+    for (int o = 0; o < nLay; o++) {
+        bool in_ = false;
+        for (int k = 0; k <= n; k++) in_ |= itemNext[o] == first[k];
+        if (!in_) lay[at++] = itemNext[o];
+    }
+    if (at != nLay) die("the order of the blocks", 0);
+    nFront = n;
+}
 static void layout(void) {
     ROOM(lay, nO, cLay);
     ROOM(itemNext, nB + nL, cItem);
@@ -3171,6 +3219,7 @@ static void layout(void) {
     for (int o = 0; o < nO; o++)
         if (B[order[o]].cold) lay[nLay++] = order[o];
     if (nLay != nO) die("the order of the blocks", 0);
+    front();
     for (int o = 0; o < nO; o++) B[lay[o]].rpo = o;
 }
 
@@ -4214,6 +4263,7 @@ static int regAt(int w, int pos) {
         if (P[k].from <= pos && pos < P[k].to) return P[k].reg;
     return -1;
 }
+TLS int frontEnd; /* where the code after the prologue starts, 0 when there is none before it */
 static bool assign(int k) {
     struct Piece *p = &P[k];
     if (OFF(256) && p->stage < 4) return false;
@@ -4231,6 +4281,7 @@ static bool assign(int k) {
             }
         if (hot) free_ &= same_;
     }
+    if (p->to <= frontEnd) free_ &= base ? CALLER_X : CALLER_G;
     if (!free_) return false;
     u32 fresh = (w->fp ? CALLEE_X : CALLEE_G) & ~(savedUsed >> base);
     if (p->uses < (w->fp ? 3 : 2)) free_ &= ~fresh; /* not worth saving a register for */
@@ -4280,6 +4331,7 @@ static bool evict(int k) {
     int base = W[p->web].fp ? 16 : 0;
     u32 can = (base ? CALLER_X | CALLEE_X : CALLER_G | CALLEE_G) & ~taken(p, base);
     if (p->stage < 4 && p->uses < 2) can &= ~(base ? CALLEE_X : CALLEE_G) | savedUsed >> base;
+    if (p->to <= frontEnd) can &= base ? CALLER_X : CALLER_G;
     int best = -1;
     float least = p->weight;
     for (int r = 0; r < 16; r++) {
@@ -4443,8 +4495,12 @@ static void registers(void) {
             spanTo[l] = bTo[lay[o]];
         }
     int cold = coldFrom < nLay ? bFrom[lay[coldFrom]] : INT32_MAX;
+    frontEnd = nFront ? bFrom[lay[nFront]] : 0;
     for (int w = 0; w < nW; w++)
-        if (W[w].nr) cut(w, 0, INT32_MAX, 0);
+        if (W[w].nr) {
+            cut(w, 0, frontEnd, 0);
+            cut(w, frontEnd, INT32_MAX, 0);
+        }
     i64 steps = 0;
     while (nHeap) {
         int k = unqueue();
@@ -4661,7 +4717,8 @@ static void places(void) {
         }
     }
     moveAll(true);
-    for (int w = 0; w < nW; w++) W[w].atDef = W[w].defs <= W[w].moves;
+    for (int w = 0; w < nW; w++) /* what is made before the prologue has no place in the frame yet */
+        W[w].atDef = W[w].defs <= W[w].moves && !(W[w].nu && U[W[w].u0].pos < frontEnd && !isHome(w));
     moveAll(false);
     qsort(within, (size_t)nWithin, 4, byWithin);
     /* The frame's words: two webs that never live together can share one. */
@@ -5321,7 +5378,12 @@ static void callOut(int n) {
 }
 TLS u8 saved[24];
 TLS int nSaved, savedG, savedAt; /* saved: those pushed, then, from savedG, those kept in the frame at savedAt */
+TLS bool inFront; /* the code being written comes before the prologue */
 static void epilogue(void) {
+    if (inFront) {
+        b1(0xC3);
+        return;
+    }
     for (int k = savedG; k < nSaved; k++) rm(0, 0x0F28, 4, saved[k], at(RSP, savedAt + 16 * (k - savedG)), 0);
     if (frame) {
         Src s = {2, 0, at(0, 0), frame};
@@ -5769,7 +5831,7 @@ static void write1(int n, int next) {
         if (i->b >= 0) addMv(RDX, placeUsed(i->b, here2));
         moves();
         epilogue();
-        endsLike(nB, B[i->blk].cold);
+        if (!inFront) endsLike(nB, B[i->blk].cold);
         return;
     }
     die("an instruction it cannot write", 0);
@@ -5785,7 +5847,7 @@ static void aliases(void) {
     for (int b = 0; b < nB; b++) {
         int f = B[b].first;
         alias[b] = b;
-        skipped[b] = B[b].reach && b != lay[0] && f >= 0 && N[f].op == N_JMP && N[f].x != b && atEnd[b] < 0 && atStart[b] < 0;
+        skipped[b] = B[b].reach && b != lay[0] && b != lay[nFront] && f >= 0 && N[f].op == N_JMP && N[f].x != b && atEnd[b] < 0 && atStart[b] < 0;
     }
     for (int k = 0; k < nWithin; k++) skipped[blkOf(Mo[within[k]].pos)] = false;
     for (int b = 0; b < nB; b++) {
@@ -5898,6 +5960,71 @@ static void assemble(void) {
 static void useFrame(int o) {
     if (o >= 0 && N[o].op == N_FRAME) F[N[o].x].used = true;
 }
+TLS u8 codes[128]; /* what the prologue does, for the function's entry in .xdata */
+TLS int nc, prolog;
+static void prologue(void) {
+    u8 ends[24];
+    u32 from = code.n;
+    nc = 0;
+    for (int k = 0; k < savedG; k++) {
+        rex(0, 0, 0, saved[k], false);
+        b1(0x50 | (saved[k] & 7));
+        ends[k] = (u8)(code.n - from);
+    }
+    if (frame >= 4096) {
+        b1(0xB8);
+        b4(frame);
+        b1(0xE8);
+        rel(&code, code.n, symOf("__chkstk", 8), 4);
+        b4(0);
+        rr(0x29, 8, RAX, RSP);
+    } else if (frame) {
+        Src s = {2, 0, at(0, 0), frame};
+        alu(5, 8, RSP, s);
+    }
+    u8 reserved = (u8)(code.n - from);
+    for (int k = savedG; k < nSaved; k++) {
+        rm(0, 0x0F29, 4, saved[k], at(RSP, savedAt + 16 * (k - savedG)), 0);
+        ends[k] = (u8)(code.n - from);
+    }
+    prolog = (int)(code.n - from);
+    if (prolog > 255) die("a long prologue", 0);
+    for (int k = nSaved - 1; k >= savedG; k--) {
+        int u = (savedAt + 16 * (k - savedG)) / 16;
+        if (u > 0xffff) die("a large frame", 0);
+        codes[nc++] = ends[k];
+        codes[nc++] = (u8)(8 | (saved[k] & 15) << 4);
+        codes[nc++] = (u8)u;
+        codes[nc++] = (u8)(u >> 8);
+    }
+    if (frame) {
+        codes[nc++] = reserved;
+        if (frame <= 128) codes[nc++] = (u8)(2 | (frame / 8 - 1) << 4);
+        else if (frame < 512 * 1024 - 8) {
+            codes[nc++] = 1;
+            codes[nc++] = (u8)(frame / 8);
+            codes[nc++] = (u8)(frame / 8 >> 8);
+        } else {
+            codes[nc++] = 0x11;
+            for (int k = 0; k < 4; k++) codes[nc++] = (u8)((u32)frame >> 8 * k);
+        }
+    }
+    for (int k = savedG - 1; k >= 0; k--) {
+        codes[nc++] = ends[k];
+        codes[nc++] = (u8)(saved[k] << 4);
+    }
+    flagsOf = -1;
+}
+/* Whether what the first blocks hold is in registers that the function need not give back. */
+static bool frontHolds(void) {
+    if (!nFront || frame >= 4096 || (!frame && !nSaved)) return false;
+    for (int k = 0; k < nP; k++) {
+        struct Piece *p = &P[k];
+        if (p->dead || p->from >= frontEnd) continue;
+        if (p->reg < 0 ? !isHome(p->web) : p->reg >= X0 ? !(CALLER_X >> (p->reg - X0) & 1) : !(CALLER_G >> p->reg & 1)) return false;
+    }
+    return true;
+}
 static void writeFunction(int symbol) {
     code.n = 0;
     code.nr = 0;
@@ -5954,56 +6081,11 @@ static void writeFunction(int symbol) {
     u32 begin = T->n;
     S[symbol].sec = TEXT;
     S[symbol].off = begin;
-    u8 codes[128], ends[24];
-    int nc = 0;
-    for (int k = 0; k < savedG; k++) {
-        rex(0, 0, 0, saved[k], false);
-        b1(0x50 | (saved[k] & 7));
-        ends[k] = (u8)code.n;
-    }
-    if (frame >= 4096) {
-        b1(0xB8);
-        b4(frame);
-        b1(0xE8);
-        rel(&code, code.n, symOf("__chkstk", 8), 4);
-        b4(0);
-        rr(0x29, 8, RAX, RSP);
-    } else if (frame) {
-        Src s = {2, 0, at(0, 0), frame};
-        alu(5, 8, RSP, s);
-    }
-    u8 reserved = (u8)code.n;
-    for (int k = savedG; k < nSaved; k++) {
-        rm(0, 0x0F29, 4, saved[k], at(RSP, savedAt + 16 * (k - savedG)), 0);
-        ends[k] = (u8)code.n;
-    }
-    int prolog = (int)code.n;
-    if (prolog > 255) die("a long prologue", 0);
-    for (int k = nSaved - 1; k >= savedG; k--) {
-        int u = (savedAt + 16 * (k - savedG)) / 16;
-        if (u > 0xffff) die("a large frame", 0);
-        codes[nc++] = ends[k];
-        codes[nc++] = (u8)(8 | (saved[k] & 15) << 4);
-        codes[nc++] = (u8)u;
-        codes[nc++] = (u8)(u >> 8);
-    }
-    if (frame) {
-        codes[nc++] = reserved;
-        if (frame <= 128) codes[nc++] = (u8)(2 | (frame / 8 - 1) << 4);
-        else if (frame < 512 * 1024 - 8) {
-            codes[nc++] = 1;
-            codes[nc++] = (u8)(frame / 8);
-            codes[nc++] = (u8)(frame / 8 >> 8);
-        } else {
-            codes[nc++] = 0x11;
-            for (int k = 0; k < 4; k++) codes[nc++] = (u8)((u32)frame >> 8 * k);
-        }
-    }
-    for (int k = savedG - 1; k >= 0; k--) {
-        codes[nc++] = ends[k];
-        codes[nc++] = (u8)(saved[k] << 4);
-    }
-
+    int homes = homesAt;
+    inFront = frontHolds();
+    if (!inFront) nFront = 0;
+    if (inFront) homesAt = 8;
+    else prologue();
     for (int n = B[lay[0]].first; n >= 0; n = N[n].next) {
         if (N[n].op != N_PARAM || N[n].seen < 0) continue;
         int w = webOf(n), p = place1(n, 1), x = N[n].x;
@@ -6022,6 +6104,11 @@ static void writeFunction(int symbol) {
             if (!skipped[lay[q]]) next = lay[q];
         if (B[b].head && !B[b].cold && o) jumpTo(-2, -1);
         setLabel(b);
+        if (inFront && o == nFront) {
+            inFront = false;
+            homesAt = homes;
+            prologue();
+        }
         tailFrom = nStart;
         if (atStart[b] >= 0) moveList(atStart[b]);
         for (int n = B[b].first; n >= 0; n = N[n].next) {
@@ -6063,7 +6150,7 @@ static void writeFunction(int symbol) {
     put(x, codes, (u32)nc);
     alignSec(x, 4, 0);
     rel(pd, pd->n, -TEXT, 3);
-    put4(pd, begin);
+    put4(pd, nFront ? begin + (u32)La[lay[nFront]].at + (u32)before2[La[lay[nFront]].items] : begin);
     rel(pd, pd->n, -TEXT, 3);
     put4(pd, T->n);
     rel(pd, pd->n, -XDATA, 3);
