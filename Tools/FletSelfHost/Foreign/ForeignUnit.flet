@@ -57,11 +57,13 @@ export class ForeignUnit {
     /// Why Froglet cannot use `name` (`log_all`, `Counter.Raw`), which the foreign file declares and the module lacks; null for
     /// a name it does not declare.
     fun leftOut(name: String): String? {
-        for (skipped in this.module.skipped) {
-            if (skipped.name == name) {
-                ForeignPlace? at = skipped.place;
-                String line = if (at == null || at.line == 0) getFileName(this.module.path) else "${getFileName(at.file)}:${at.line}";
-                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+        for (names in [this.module.hidden, this.module.skipped]) {
+            for (skipped in names) {
+                if (skipped.name == name) {
+                    ForeignPlace? at = skipped.place;
+                    String line = if (at == null || at.line == 0) getFileName(this.module.path) else "${getFileName(at.file)}:${at.line}";
+                    return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+                }
             }
         }
         return null;

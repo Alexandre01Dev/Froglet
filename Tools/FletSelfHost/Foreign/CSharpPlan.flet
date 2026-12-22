@@ -137,6 +137,11 @@ class CSharpPlanner {
         this.module.skipped.add(ForeignSkipped(name, reason, place));
     }
 
+    /// As leaveOut, for what is not public or has another name here: only an error says it.
+    fun explain(name: String, reason: String, place: ForeignPlace?) {
+        this.module.hidden.add(ForeignSkipped(name, reason, place));
+    }
+
     // ── Names ──
 
     fun nameTypes() {
@@ -1051,7 +1056,7 @@ class CSharpPlanner {
                     known = known || own.name == function.name;
                 }
                 if (!known) {
-                    this.leaveOut(function.name, "it is of the class `${held.name}`: import that one, and write `${held.name}.${function.name}`", function.place);
+                    this.explain(function.name, "it is of the class `${held.name}`: import that one, and write `${held.name}.${function.name}`", function.place);
                 }
             }
         }
@@ -1064,7 +1069,7 @@ class CSharpPlanner {
         }
         String stem = getFileNameWithoutExtension(this.file.path);
         for (function in this.file.loose) {
-            this.leaveOut(function.name, "it is in no class: put it in `public static class ${stem} { }`, and write `public static` before it", function.place);
+            this.explain(function.name, "it is in no class: put it in `public static class ${stem} { }`, and write `public static` before it", function.place);
         }
         for (declared in this.file.declarations) {
             if (declared.isGeneric || declared.nesting > 0) {
@@ -1072,11 +1077,11 @@ class CSharpPlanner {
             }
             Bool isMain = declared.name.toLower() == stem.toLower();
             if (!declared.isPublic) {
-                this.leaveOut(declared.name, "it is not public: write `public` before it", declared.place);
+                this.explain(declared.name, "it is not public: write `public` before it", declared.place);
             }
             String shown = this.names.get(declared.fullName()) ?? declared.name;
             if (shown != declared.name) {
-                this.leaveOut(declared.name, "Froglet has something else of that name: here it is `${shown}`", declared.place);
+                this.explain(declared.name, "Froglet has something else of that name: here it is `${shown}`", declared.place);
             }
             for (member in declared.members) {
                 if (member.kind == CSharpMemberKind.Constructor) {
@@ -1084,15 +1089,15 @@ class CSharpPlanner {
                 }
                 String hidden = if (member.isPublic) "" else "it is not public: write `public` before it";
                 if (hidden != "") {
-                    this.leaveOut("${shown}.${member.name}", hidden, member.place);
+                    this.explain("${shown}.${member.name}", hidden, member.place);
                 }
                 if (isMain && !declared.isPublic) {
-                    this.leaveOut(member.name, if (member.isPublic) "its class `${declared.name}` is not public: write `public` before that" else
+                    this.explain(member.name, if (member.isPublic) "its class `${declared.name}` is not public: write `public` before that" else
                         "neither it nor its class `${declared.name}` is public: write `public` before both", member.place);
                 } else if (isMain && hidden != "") {
-                    this.leaveOut(member.name, hidden, member.place);
+                    this.explain(member.name, hidden, member.place);
                 } else if (isMain && !member.isStatic) {
-                    this.leaveOut(member.name, "it is called on a `${shown}`: import `${shown}`, and make one", member.place);
+                    this.explain(member.name, "it is called on a `${shown}`: import `${shown}`, and make one", member.place);
                 }
             }
         }
@@ -1244,11 +1249,7 @@ class CSharpPlanner {
                 String name = made.name;
                 made.name = "${name}_static";
                 made.doc = "`${made.symbol}` in C#, of the class itself.${if (made.doc == "") "" else "\n" + made.doc}";
-                List<ForeignSkipped> skipped = [ForeignSkipped("${shown}.${name}", "an object has a method of that name: the one of the class is `${shown}.${made.name}`", made.place)];
-                for (other in this.module.skipped) {
-                    skipped.add(other);
-                }
-                this.module.skipped = skipped;
+                this.explain("${shown}.${name}", "an object has a method of that name: the one of the class is `${shown}.${made.name}`", made.place);
             }
             held.statics.add(made);
         }
