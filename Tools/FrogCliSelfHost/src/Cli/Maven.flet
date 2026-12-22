@@ -18,8 +18,9 @@ import Host.FileSystem.{combine};
 
 /// The repository that jars come from; "" when nothing may be downloaded.
 fun mavenRepository(isOffline: Bool): String {
-    String address = registryAddress("FROG_MAVEN_URL", registryAddress("FROG_MAVEN_REPOSITORY", "https://repo1.maven.org/maven2"));
-    return if (isOffline) "" else if (address.startsWith("https://") || address.startsWith("file://") || isOfThisMachine(address)) address else "https://repo1.maven.org/maven2";
+    String central = "https://repo1.maven.org/maven2";
+    String address = registryAddress("FROG_MAVEN_URL", central);
+    return if (isOffline) "" else if (address.startsWith("https://") || address.startsWith("file://") || isOfThisMachine(address)) address else central;
 }
 
 /// Finds what the libraries asked for need, when versions may be chosen, and downloads the jars.

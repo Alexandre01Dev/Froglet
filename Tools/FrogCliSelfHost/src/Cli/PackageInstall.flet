@@ -15,6 +15,8 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits};
 import Foreign.ForeignModel.{foreignRust, foreignPython, foreignJava, foreignCSharp};
+import Host.Files.{createFolder, writeAllText};
+import Host.FileSystem.{combine, fileExists, getDirectoryName};
 
 /// The versions that project.pad asks for once `version` is chosen: those its registry's custom calls compatible for a crate or a
 /// Python package, that one for the others, whose tools take the lowest that will do.
@@ -105,6 +107,12 @@ export class ForeignInstall {
                 this.error = "${FletDependencyLock.fileName} does not pin what ${FletProjectManifest.defaultFileName} asks for, and --frozen forbids changing it.";
                 this.hint = "Run 'frog install' without --frozen to review the change, then commit the new lock.";
                 return;
+            }
+            // git leaves out what frog.lock makes again.
+            String own = getDirectoryName(job.folder) ?? "";
+            createFolder(own);
+            if (!fileExists(combine(own, ".gitignore"))) {
+                writeAllText(combine(own, ".gitignore"), "*\n");
             }
             installWith(job);
             if (job.error != null) {

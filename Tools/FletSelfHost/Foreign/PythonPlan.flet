@@ -1861,7 +1861,7 @@ export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
             }
         }
         unit.module.problems.add(ForeignProblem("FLET1302", "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
-            "${if (packages.length == 0) "its packages" else packages.join(" or ")}. Install it there, or name the Python that has it in FROG_PYTHON."));
+            "${if (packages.length == 0) "its packages" else packages.join(" or ")}. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."));
     }
     return unit;
 }

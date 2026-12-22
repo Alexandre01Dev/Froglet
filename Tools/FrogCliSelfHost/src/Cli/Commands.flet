@@ -99,7 +99,8 @@ fun printHelp() {
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
-    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason");
+    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
+    print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
@@ -109,8 +110,13 @@ fun printHelp() {
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad, and fetch");
-    print("                               the jars of its Java libraries (dependency maven:group:artifact 1.2.3)");
+    print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
+    print("  add <language> <name>[@<version>]   Add a package to project.pad and frog.lock, with that language's own tool");
+    print("                               (--features a,b; --offline; --allow-build <name>: its code may run while it is installed)");
+    print("  remove <language> <name>     Take a package out, with what only it needed");
+    print("  update [<language> [<name>]] Move packages to the newest versions that project.pad allows");
+    print("  install [--frozen] [--offline] [--allow-capability <c>]   Bring exactly the packages that frog.lock pins, and write it");
+    print("                               for what project.pad asks for anew (--frozen: refuse to change it)");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");

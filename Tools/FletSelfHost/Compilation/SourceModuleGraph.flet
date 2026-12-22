@@ -72,7 +72,8 @@ import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Compilation.ModuleGrammar.{ModuleGrammar};
-import Host.Files.{readAllText, FileText, listDir};
+import Host.Files.{readAllText, FileText, listDir, environmentVariable};
+import Foreign.PythonPackages.{projectEnvironment};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
@@ -1634,7 +1635,7 @@ export class SourceModuleGraphBuilder {
                 unit.namedBeside = beside;
             }
             if (unit == null) {
-                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\".", module, place);
+                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\". One of a package needs the package: frog add csharp <package>.", module, place);
                 this.foreignFailed.add(key);
                 return null;
             }
@@ -3924,7 +3925,10 @@ export class SourceModuleGraphBuilder {
             return false;
         }
         if (SourceModuleGraphBuilder.setAdd(this.missingPackages, missing.key())) {
-            this.report("FLET1733", "${missing.key()} is in frog.lock and not ${if (language.name == foreignPython) "in the Python that this program uses" else "on this machine"}: `frog install` puts it there.", importer, place);
+            String where = if (language.name == foreignPython) "in the Python that this program uses" else "on this machine";
+            String how = if (language.name == foreignPython && project != null && projectEnvironment(project) != "" && (environmentVariable("FROG_PYTHON") ?? "") != "")
+                "FROG_PYTHON names another than the project's own, where `frog install` puts it." else "`frog install` puts it there.";
+            this.report("FLET1733", "${missing.key()} is in frog.lock and not ${where}: ${how}", importer, place);
         }
         return true;
     }
