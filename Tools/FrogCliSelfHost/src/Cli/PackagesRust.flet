@@ -1,0 +1,334 @@
+// The crates of a project, through cargo: it chooses their versions, downloads them into its own cache and compiles them. frog
+// gives it a Cargo.toml made from project.pad and a Cargo.lock made from frog.lock, and reads the Cargo.lock it leaves: what
+// frog.lock pins is what is compiled, each crate checked by cargo against its SHA-256. Only `frog add`, `install`, `update` and
+// `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
+import Cli.PackageJob.{PackageJob, toolFailed};
+import Cli.ForeignTools.{findRustc, programIn};
+import Cli.Fetch.{registryAddress, isOfThisMachine};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
+import Foreign.ForeignModel.{foreignRust};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
+import Host.FileSystem.{combine, fileExists, isDirectory, getFileName, getDirectoryName};
+include std.process as process;
+
+/// The name of the crate that a program's Rust files are compiled in.
+export const foreignCrate = "froglet_foreign";
+const cratesIo = "registry+https://github.com/rust-lang/crates.io-index";
+
+/// cargo, beside the rustc that compiles the crate, else where programs are; null when it is not installed.
+export fun findCargo(rustc: String): String? {
+    String beside = combine(getDirectoryName(rustc) ?? "", getFileName(rustc).replace("rustc", "cargo"));
+    List<String> nowhere = [];
+    return if (fileExists(beside)) beside else programIn("cargo", nowhere);
+}
+
+/// The Cargo.toml of the crate whose root is the file `root`: the crates asked for by their versions, the project's own Cargo
+/// packages by their folders.
+export fun rustManifest(root: String, asked: List<FletForeignDependency>, packages: List<RustPackage>): String {
+    List<String> lines = ["# Written by frog, from project.pad.", "[package]", "name = \"${foreignCrate}\"", "version = \"0.0.0\"", "edition = \"2021\"", "", "[lib]",
+        "crate-type = [\"staticlib\"]", "path = \"${root.replace("\\", "/")}\"", "", "[workspace]", "", "[dependencies]"];
+    for (dependency in asked) {
+        List<String> features = [];
+        for (feature in dependency.features) {
+            features.add("\"${feature}\"");
+        }
+        lines.add(if (features.length == 0) "${dependency.name} = \"${dependency.range}\""
+            else "${dependency.name} = { version = \"${dependency.range}\", features = [${features.join(", ")}] }");
+    }
+    for (package in packages) {
+        lines.add("${package.name} = { path = \"${package.folder.replace("\\", "/")}\" }");
+    }
+    return lines.join("\n") + "\n";
+}
+
+/// Cargo.lock as frog.lock pins it, for a crate that depends on `roots`. cargo writes nothing else into it when it is complete.
+export fun rustLock(pinned: List<FletLockedForeign>, roots: List<String>): String {
+    List<String> lines = ["# Written by frog, from frog.lock.", "version = 3", ""];
+    for (package in foreignInOrder(pinned)) {
+        lines.add("[[package]]\nname = \"${package.name}\"\nversion = \"${package.version}\"\nsource = \"${cratesIo}\"\nchecksum = \"${package.hash.replace("sha256:", "")}\"");
+        lines.add(cargoNeeds(package.needs));
+    }
+    lines.add("[[package]]\nname = \"${foreignCrate}\"\nversion = \"0.0.0\"");
+    lines.add(cargoNeeds(roots));
+    return lines.join("\n");
+}
+
+fun cargoNeeds(needs: List<String>): String {
+    if (needs.length == 0) {
+        return "";
+    }
+    List<String> lines = ["dependencies = ["];
+    for (need in needs) {
+        lines.add(" \"${need}\",");
+    }
+    lines.add("]\n");
+    return lines.join("\n");
+}
+
+/// The names of the crates asked for as a lock names them: `regex 1.13.2`.
+export fun rustRoots(asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): List<String> {
+    List<String> roots = [];
+    for (dependency in asked) {
+        FletLockedForeign? found = PackageJob.versionIn(pinned, foreignRust, dependency.name);
+        if (found != null) {
+            roots.add("${found.name} ${found.version}");
+        }
+    }
+    return roots;
+}
+
+/// One `[[package]]` of a Cargo.lock, as cargo writes it.
+class CargoEntry {
+    var name: String = "";
+    var version: String = "";
+    var source: String = "";
+    var checksum: String = "";
+    /// `memchr`, or `memchr 2.8.4` when two versions of it are there.
+    var needs: List<String> = [];
+}
+
+fun cargoEntries(text: String): List<CargoEntry> {
+    List<CargoEntry> entries = [];
+    var inNeeds = false;
+    for (written in splitOn(text, "\n")) {
+        String line = written.trim();
+        if (line == "[[package]]") {
+            entries.add(CargoEntry());
+            inNeeds = false;
+            continue;
+        }
+        if (entries.length == 0) {
+            continue;
+        }
+        CargoEntry entry = entries[entries.length - 1];
+        if (line == "]") {
+            inNeeds = false;
+        } else if (inNeeds) {
+            entry.needs.add(line.replace("\"", "").replace(",", ""));
+        } else if (line == "dependencies = [") {
+            inNeeds = true;
+        } else if (line.contains(" = \"") && line.endsWith("\"")) {
+            Int at = line.indexOf(" = \"");
+            String value = line.substring(at + 4, line.length - at - 5);
+            String key = line.substring(0, at);
+            entry.name = if (key == "name") value else entry.name;
+            entry.version = if (key == "version") value else entry.version;
+            entry.source = if (key == "source") value else entry.source;
+            entry.checksum = if (key == "checksum") value else entry.checksum;
+        }
+    }
+    return entries;
+}
+
+/// The crates of crates.io that a Cargo.lock pins; `error` when it holds one that comes from elsewhere, or cannot be read.
+export class CargoPins {
+    var crates: List<FletLockedForeign> = [];
+    var error: String? = null;
+
+    init(text: String) {
+        List<CargoEntry> entries = cargoEntries(text);
+        for (entry in entries) {
+            if (entry.source == "") {
+                // The crate itself, or a Cargo package of the project.
+                continue;
+            }
+            if (foreignNameRefusal(foreignRust, entry.name) != null || !isForeignVersion(entry.version)) {
+                this.error = "cargo's lock names a crate that crates.io could not have: '${entry.name} ${entry.version}'.";
+                return;
+            }
+            if (entry.source != cratesIo || entry.checksum.length != 64) {
+                this.error = "${entry.name} ${entry.version} does not come from crates.io (${entry.source}): frog.lock pins crates of the registry only.";
+                return;
+            }
+            FletLockedForeign crate = FletLockedForeign(foreignRust, entry.name, entry.version);
+            crate.hash = "sha256:${entry.checksum}";
+            for (need in entry.needs) {
+                List<String> words = splitOn(need, " ");
+                String version = if (words.length > 1) words[1] else CargoPins.onlyVersion(entries, words[0]);
+                crate.needs.add("${words[0]} ${version}");
+            }
+            this.crates.add(crate);
+        }
+    }
+
+    static fun onlyVersion(entries: List<CargoEntry>, name: String): String {
+        for (entry in entries) {
+            if (entry.name == name) {
+                return entry.version;
+            }
+        }
+        return "0";
+    }
+}
+
+/// The settings that every cargo of frog's is started with: `--config` and the file that holds them. The registry is the one of the
+/// user's own cargo settings, or FROG_CRATES_INDEX.
+export fun cargoSettings(folder: String, rustc: String): List<String> {
+    List<String> lines = ["[build]", "rustc = \"${rustc.replace("\\", "/")}\"", "target-dir = \"${combine(folder, "target").replace("\\", "/")}\""];
+    String index = registryAddress("FROG_CRATES_INDEX", "");
+    if (index != "" && (index.startsWith("https://") || isOfThisMachine(index)) && !index.contains("\"") && !index.contains("\\")) {
+        lines.add("[source.crates-io]\nreplace-with = \"frog\"\n[source.frog]\nregistry = \"sparse+${index}/\"");
+    }
+    String path = combine(folder, "config.toml");
+    writeAllText(path, lines.join("\n") + "\n");
+    return ["--config", path];
+}
+
+/// The machine rustc compiles for, `aarch64-apple-darwin`: only its crates are downloaded.
+fun rustTarget(rustc: String): String? {
+    try {
+        for (line in splitOn(process.output(rustc, ["-vV"]), "\n")) {
+            if (line.startsWith("host: ")) {
+                return line.substring(6).trim();
+            }
+        }
+    } catch (error: Error) {
+        // cargo then says what is wrong with it.
+    }
+    return null;
+}
+
+/// The Cargo packages of the project itself, whose crates are pinned with the others: the folders with a Cargo.toml, but those
+/// inside one, cargo's own output and the folders of other projects.
+export fun ownCargoPackages(folder: String, depth: Int = 0): List<RustPackage> {
+    List<RustPackage> found = [];
+    List<String> none = [];
+    List<String> names = listDir(folder) ?? none;
+    names.sort();
+    for (entry in names) {
+        String name = getFileName(entry);
+        String inside = combine(folder, name);
+        if (name.startsWith(".") || name == "target" || name == "node_modules" || depth > 5 || !isDirectory(inside) || fileExists(combine(inside, "project.pad"))) {
+            continue;
+        }
+        RustPackage? package = rustPackageIn(inside);
+        if (package != null) {
+            if (fileExists(package.root)) {
+                found.add(package);
+            }
+            continue;
+        }
+        for (deeper in ownCargoPackages(inside, depth + 1)) {
+            found.add(deeper);
+        }
+    }
+    return found;
+}
+
+/// Has cargo choose the versions, when it may, and download the crates.
+export fun installRust(job: PackageJob) {
+    String shown = if (job.asked.length > 0) job.asked[0].key() else "the crates of the project's Cargo packages";
+    String? rustc = findRustc();
+    String? cargo = if (rustc == null) null else findCargo(rustc);
+    if (rustc == null || cargo == null) {
+        job.refuse("${shown} is installed by cargo, which comes with Rust and is not on this machine.", "https://rustup.rs installs both, or set RUSTC to where rustc is.");
+        return;
+    }
+    List<RustPackage> packages = ownCargoPackages(job.project);
+    createFolder(job.folder);
+    String root = combine(job.folder, "lib.rs");
+    String manifest = combine(job.folder, "Cargo.toml");
+    String lock = combine(job.folder, "Cargo.lock");
+    writeAllText(root, "// Written by frog: cargo chooses and downloads the project's crates for this empty one.\n");
+    writeAllText(manifest, rustManifest(root, job.asked, packages));
+    writeAllText(lock, rustLock(job.pinned, rustRoots(job.asked, job.pinned)));
+    List<String> settings = cargoSettings(job.folder, rustc);
+    List<String> places = ["--quiet", "--manifest-path", manifest];
+    for (word in settings) {
+        places.add(word);
+    }
+    if (job.isOffline) {
+        places.add("--offline");
+    }
+    if (job.fresh.length > 0) {
+        List<String> words = ["update"];
+        for (word in places) {
+            words.add(word);
+        }
+        if (!job.fresh.contains("*")) {
+            for (package in job.pinned) {
+                if (job.isFresh(package.name)) {
+                    words.add("--package");
+                    words.add("${package.name}@${package.version}");
+                }
+            }
+        }
+        if (process.run(cargo, words) != 0) {
+            job.refuse("cargo did not update ${shown}: what it says is above.", null);
+            return;
+        }
+    }
+    List<String> words = ["fetch"];
+    for (word in places) {
+        words.add(word);
+    }
+    String? target = rustTarget(rustc);
+    if (target != null) {
+        words.add("--target");
+        words.add(target);
+    }
+    // The project's own Cargo packages may have changed since frog.lock was written: only cargo knows.
+    if (!job.mayChoose && packages.length == 0) {
+        words.add("--locked");
+    }
+    if (process.run(cargo, words) != 0) {
+        job.refuse(toolFailed("cargo", shown), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+        return;
+    }
+    FileText? made = readAllText(lock);
+    CargoPins pins = CargoPins(if (made == null) "" else made.text);
+    if (pins.error != null) {
+        job.refuse(pins.error as String);
+        return;
+    }
+    job.found = pins.crates;
+    noteCratesThatRun(job);
+}
+
+/// Says which of the new crates have code that runs while they are compiled.
+fun noteCratesThatRun(job: PackageJob) {
+    List<String> scripts = [];
+    List<String> macros = [];
+    for (crate in job.found) {
+        FletLockedForeign? before = PackageJob.versionIn(job.pinned, foreignRust, crate.name);
+        String? folder = if (before != null && before.version == crate.version) null else crateFolder(crate.name, crate.version);
+        FileText? manifest = if (folder == null) null else readAllText(combine(folder, "Cargo.toml"));
+        if (folder == null || manifest == null) {
+            continue;
+        }
+        String text = manifest.text;
+        if (text.contains("\nbuild = \"") || (fileExists(combine(folder, "build.rs")) && !text.contains("\nbuild = false"))) {
+            scripts.add(crate.name);
+        }
+        if (text.contains("\nproc-macro = true")) {
+            macros.add(crate.name);
+        }
+    }
+    if (scripts.length > 0) {
+        job.notes.add("${listed(scripts)} ${if (scripts.length == 1) "has a build script, which runs" else "have build scripts, which run"} with your rights when a program is built.");
+    }
+    if (macros.length > 0) {
+        job.notes.add("${listed(macros)} ${if (macros.length == 1) "is a macro, whose code runs" else "are macros, whose code runs"} with your rights when a program is built.");
+    }
+}
+
+/// `a, b and c`.
+export fun listed(names: List<String>): String {
+    if (names.length < 2) {
+        return names.join("");
+    }
+    return "${names[:names.length - 1].join(", ")} and ${names[names.length - 1]}";
+}
+
+/// The first crate asked for that frog.lock pins and cargo's cache does not hold, or null.
+export fun missingCrate(asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
+    for (dependency in asked) {
+        FletLockedForeign? crate = PackageJob.versionIn(pinned, foreignRust, dependency.name);
+        if (crate != null && crateFolder(crate.name, crate.version) == null) {
+            return crate;
+        }
+    }
+    return null;
+}

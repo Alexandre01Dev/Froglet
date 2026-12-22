@@ -1,0 +1,74 @@
+// What `frog add`, `install`, `update` and `remove` ask of the tool of one language, and what it gives back. Each language has its own
+// file, PackagesRust.flet and its like; Packages.flet has what is common to them.
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign, foreignKey};
+import Host.FileSystem.{combine};
+
+export class PackageJob {
+    var language: String;
+    /// The project's folder, and frog's own for that language's packages in it.
+    var project: String;
+    var folder: String;
+    /// What project.pad and the folder packages ask for, and what frog.lock pins now.
+    var asked: List<FletForeignDependency>;
+    var pinned: List<FletLockedForeign>;
+    /// The packages to move to the newest version that what is asked allows; `*`: all of them.
+    var fresh: List<String> = [];
+    /// Whether what is pinned may change: else exactly that is installed.
+    var mayChoose: Bool = false;
+    /// Nothing is downloaded: what is missing is an error.
+    var isOffline: Bool = false;
+    /// The packages whose code may run while they are installed (`--allow-build`).
+    var allowed: List<String> = [];
+
+    /// What is installed, to be pinned.
+    var found: List<FletLockedForeign> = [];
+    /// Why it is not. What a tool said is printed already.
+    var error: String? = null;
+    var hint: String? = null;
+    /// What to know once about a package that is added.
+    var notes: List<String> = [];
+
+    init(language: String, project: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>) {
+        this.language = language;
+        this.project = project;
+        this.folder = packageFolder(project, language);
+        this.asked = asked;
+        this.pinned = pinned;
+    }
+
+    fun refuse(error: String, hint: String? = null) {
+        if (this.error == null) {
+            this.error = error;
+            this.hint = hint;
+        }
+    }
+
+    fun isFresh(name: String): Bool {
+        for (fresh in this.fresh) {
+            if (fresh == "*" || isSameForeign(this.language, fresh, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The version of `name` among `packages`, or null.
+    static fun versionIn(packages: List<FletLockedForeign>, language: String, name: String): FletLockedForeign? {
+        for (package in packages) {
+            if (package.language == language && isSameForeign(language, package.name, name)) {
+                return package;
+            }
+        }
+        return null;
+    }
+}
+
+/// Where frog keeps what it makes for the packages of `language` in a project: all of it can be made again from frog.lock.
+export fun packageFolder(project: String, language: String): String {
+    return combine(combine(combine(project, ".frog"), "foreign"), language);
+}
+
+/// What a tool that failed is said to have done, in one sentence.
+export fun toolFailed(tool: String, name: String): String {
+    return "${tool} did not install ${name}: what it says is above.";
+}

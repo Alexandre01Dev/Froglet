@@ -1,7 +1,7 @@
 // A Cargo package beside a program: its Cargo.toml, read for what frog needs to use its library.
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{combine, getDirectoryName, getFullPath};
+import Host.Files.{readAllText, FileText, environmentVariable, listDir};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists, isDirectory};
 
 export class RustPackage {
     var folder: String;
@@ -55,6 +55,26 @@ export fun rustPackageOf(path: String): RustPackage? {
         RustPackage? found = rustPackageIn(place);
         if (found != null && found.root == getFullPath(path)) {
             return found;
+        }
+    }
+    return null;
+}
+
+/// cargo's folder, where the crates it downloaded are.
+export fun cargoHome(): String {
+    String asked = environmentVariable("CARGO_HOME") ?? "";
+    return if (asked != "") asked else combine(environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "", ".cargo");
+}
+
+/// Where cargo unpacked the crate `name`, in `version`, or null: it has a folder for each registry it was asked.
+export fun crateFolder(name: String, version: String): String? {
+    String sources = combine(combine(cargoHome(), "registry"), "src");
+    List<String> none = [];
+    for (registry in if (isDirectory(sources)) listDir(sources) ?? none else none) {
+        String folder = combine(combine(sources, getFileName(registry)), "${name}-${version}");
+        // cargo writes this file last, when the crate is whole.
+        if (fileExists(combine(folder, ".cargo-ok"))) {
+            return folder;
         }
     }
     return null;

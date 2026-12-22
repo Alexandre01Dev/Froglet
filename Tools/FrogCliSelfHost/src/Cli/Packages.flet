@@ -1,0 +1,365 @@
+// The packages of other languages in a project: `frog add rust regex`, `frog remove`, `frog update`, and their part of `frog install`.
+// project.pad says which and in what versions, frog.lock pins every one with its hash, and each language's own tool, in its own file
+// (PackagesRust.flet and its like), chooses the versions and downloads them. These commands, and `frog search`, are the only ones that
+// reach the network: a check or a build that misses a package says `frog install`.
+import Cli.CliArgs.{CliArguments};
+import Cli.PackageJob.{PackageJob};
+import Cli.PackageInstall.{ForeignInstall};
+import Cli.Install.{Installer, InstallOutcome, InstallProject, AllowedCapabilities, printRefusal, plural};
+import Cli.ManifestEdit.{ManifestEdit, newManifest};
+import Cli.ProjectManifest.{findProjectRoot};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign, packageLanguages};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletForbid, FletProjectForbids};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletVersions.{splitText};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignRust, foreignPython, foreignJava};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Files.{readAllText, writeAllText, FileText};
+import Host.FileSystem.{combine, currentDirectory, getFileName};
+include std.cli as cli;
+
+/// `regex`, `regex@1.10`: a package as a command names it. `error` when it names none.
+class PackageSpec {
+    var name: String;
+    /// "" when no version is given.
+    var range: String = "";
+    var error: String? = null;
+
+    init(language: String, written: String) {
+        this.name = written;
+        // `numpy==2.5` and `group:artifact:1.0` are how their own tools write it.
+        Int at = written.indexOf("@");
+        Int equals = written.indexOf("==");
+        List<String> parts = splitText(written, ":");
+        if (at > 0) {
+            this.name = written.substring(0, at);
+            this.range = written.substring(at + 1).trim();
+        } else if (language == foreignPython && equals > 0) {
+            this.name = written.substring(0, equals);
+            this.range = written.substring(equals);
+        } else if (language == foreignJava && parts.length == 3) {
+            this.name = "${parts[0]}:${parts[1]}";
+            this.range = parts[2];
+        }
+        this.error = foreignNameRefusal(language, this.name) ?? (if (this.range == "" && at < 0) null else foreignRangeRefusal(language, this.range));
+    }
+}
+
+fun shownLanguage(language: String): String {
+    ForeignLanguage? known = foreignLanguageNamed(language);
+    return if (known == null) language else known.shown;
+}
+
+/// What the packages of `language` are, said when one is added.
+fun meaningOf(language: String): String {
+    return if (language == foreignRust) "A crate is compiled into your program and runs with your rights."
+        else if (language == foreignPython) "A Python package runs inside your program, with your rights."
+        else "A ${shownLanguage(language)} package runs inside your program, with your rights.";
+}
+
+/// How a program uses `name`.
+fun useOf(language: String, name: String): String {
+    if (language == foreignRust) {
+        String crate = name.replace("-", "_");
+        return "import rust \"${name}\" as ${crate}, or `use ${crate}::...;` in a .rs file of the project.";
+    }
+    return "import ${language} \"${name}\"";
+}
+
+/// The project a command changes: its folder, its manifest and the manifest's text.
+class EditedProject {
+    var root: String;
+    var path: String;
+    var edit: ManifestEdit;
+    var isNew: Bool = false;
+
+    init(mayCreate: Bool) {
+        String? found = findProjectRoot(currentDirectory());
+        this.root = found ?? currentDirectory();
+        this.path = FletProjectManifest.pathIn(this.root);
+        FileText? text = readAllText(this.path);
+        this.edit = ManifestEdit(if (text == null) "" else text.text);
+        if (text == null) {
+            this.isNew = mayCreate;
+            this.edit = ManifestEdit(newManifest(FletPackageNaming.fromFolder(getFileName(this.root))));
+            this.edit.error = if (mayCreate) null else "no project.pad found in '${this.root}'.";
+        }
+    }
+
+    /// The manifest that the edited text is, or null with its errors printed.
+    fun manifest(): FletProjectManifest? {
+        if (this.edit.error != null) {
+            cli.eprint("error: ${this.edit.error}");
+            return null;
+        }
+        FletProjectManifestResult result = FletProjectManifestLoader.parse(SourceText.from(this.edit.text, this.path), true);
+        for (diagnostic in result.diagnostics) {
+            cli.eprint("error ${diagnostic.code}: ${getFileName(diagnostic.filePath)}:${diagnostic.position.line} ${diagnostic.message}");
+        }
+        return result.manifest;
+    }
+}
+
+/// Why the project of `manifest` may not have a package of another language, or null.
+fun refusedBy(manifest: FletProjectManifest): String? {
+    FletForbid? forbid = manifest.forbids.capability(FletCapabilities.ffi);
+    if (forbid != null) {
+        return "this project forbids '${FletCapabilities.ffi}' (${forbid.origin()}), and a package of another language is code that Froglet does not check.";
+    }
+    if (manifest.package.declaresCapabilities && !manifest.package.capabilities.contains(FletCapabilities.ffi)) {
+        return "this project's 'capabilities' line does not list '${FletCapabilities.ffi}', which a package of another language needs: add it to the line.";
+    }
+    return null;
+}
+
+/// The language that the words of a command start with, and the packages it names; `error` when it cannot be read.
+class PackageWords {
+    var language: String = "";
+    var specs: List<PackageSpec> = [];
+    var error: String? = null;
+
+    init(verb: String, words: List<String>) {
+        String first = if (words.length == 0) "" else words[0];
+        ForeignLanguage? named = foreignLanguageNamed(first);
+        List<String> names = [];
+        if (named != null) {
+            this.language = named.name;
+            names = words[1:];
+        } else if (first.contains(":")) {
+            // `frog add rust:regex`, as project.pad writes it.
+            for (word in words) {
+                Int colon = word.indexOf(":");
+                String language = foreignLanguageIn(word);
+                if (language == "" || (this.language != "" && language != this.language)) {
+                    this.error = if (language == "") "'${word}': ${foreignWordRefusal(word.substring(0, colon), word.substring(colon + 1))}" else "name the packages of one language at a time.";
+                    return;
+                }
+                this.language = language;
+                names.add(word.substring(colon + 1));
+            }
+        }
+        if (this.language == "") {
+            String package = if (first == "") "regex" else first;
+            this.error = "say the language, then the package: frog ${verb} rust ${package}. The languages: ${packageLanguages().join(", ")}, c." +
+                (if (verb == "add") " A library written in Froglet is a folder, a line of project.pad: ${package} { path = \"../${package}\" }." else "");
+            return;
+        }
+        for (name in names) {
+            PackageSpec spec = PackageSpec(this.language, name);
+            if (spec.error != null) {
+                this.error = "'${name}': ${spec.error}";
+                return;
+            }
+            this.specs.add(spec);
+        }
+    }
+}
+
+/// Installs what `project` now asks for and writes frog.lock, then project.pad. The exit code; `outcome` when it went well.
+class PackageChange {
+    var project: EditedProject;
+    var foreign: ForeignInstall;
+    var outcome: InstallOutcome? = null;
+    var manifest: FletProjectManifest? = null;
+
+    init(project: EditedProject, foreign: ForeignInstall) {
+        this.project = project;
+        this.foreign = foreign;
+    }
+
+    fun install(args: CliArguments): Bool {
+        FletProjectManifest? manifest = this.project.manifest();
+        if (manifest == null) {
+            return false;
+        }
+        this.manifest = manifest;
+        AllowedCapabilities allowed = AllowedCapabilities(args);
+        if (allowed.error != null) {
+            cli.eprint("frog: ${allowed.error}");
+            return false;
+        }
+        Installer installer = Installer(manifest, this.project.root, allowed.names, false);
+        installer.foreign = this.foreign;
+        InstallOutcome outcome = installer.run();
+        if (outcome.error != null) {
+            printRefusal(outcome.title, outcome.error as String, outcome.hint);
+            cli.eprint("  Nothing was changed.");
+            return false;
+        }
+        this.outcome = outcome;
+        return true;
+    }
+
+    fun save(): Bool {
+        if (this.project.edit.error != null || !writeAllText(this.project.path, this.project.edit.text)) {
+            cli.eprint("error: ${this.project.edit.error ?? "cannot write ${this.project.path}."}");
+            return false;
+        }
+        return true;
+    }
+}
+
+/// `frog add <language> <package>[@<version>]... [--features a,b] [--allow-build <package>] [--offline]`.
+export fun runAdd(args: CliArguments): Int {
+    PackageWords words = PackageWords("add", args.positionals);
+    if (words.error != null || words.specs.length == 0) {
+        cli.eprint("frog add: ${words.error ?? "name the package: frog add ${words.language} <package>. frog search ${words.language} <words> finds one."}");
+        return 2;
+    }
+    String language = words.language;
+    EditedProject project = EditedProject(true);
+    FletProjectManifest? before = project.manifest();
+    if (before == null) {
+        return 1;
+    }
+    String? refusal = refusedBy(before);
+    if (refusal != null) {
+        cli.eprint("error: ${refusal}");
+        return 1;
+    }
+    ForeignInstall foreign = ForeignInstall(args);
+    List<String> features = [];
+    for (given in args.getValues("features")) {
+        for (feature in splitText(given.replace(",", " "), " ")) {
+            if (feature != "") {
+                features.add(feature);
+            }
+        }
+    }
+    List<String> keys = [];
+    for (spec in words.specs) {
+        String key = foreignKey(language, spec.name);
+        var range = spec.range;
+        var kept = features;
+        for (known in before.package.foreign) {
+            if (known.language == language && isSameForeign(language, known.name, spec.name)) {
+                // Named again: with its version, that one; without, the one it has.
+                key = known.written;
+                range = if (range == "") known.range else range;
+                kept = if (features.length == 0) known.features else features;
+            }
+        }
+        if (range == "") {
+            foreign.open.add(foreignKey(language, spec.name));
+            range = "*";
+        }
+        project.edit.setDependency(key, range, kept);
+        keys.add(key);
+    }
+    PackageChange change = PackageChange(project, foreign);
+    if (!change.install(args)) {
+        return 1;
+    }
+    InstallOutcome outcome = change.outcome as InstallOutcome;
+    FletProjectManifest after = change.manifest as FletProjectManifest;
+    List<String> added = [];
+    List<String> lines = [];
+    List<String> direct = [];
+    for (dependency in after.package.foreign) {
+        FletLockedForeign? found = PackageJob.versionIn(outcome.lock.foreign, dependency.language, dependency.name);
+        if (!keys.contains(dependency.written) || found == null) {
+            continue;
+        }
+        project.edit.setDependency(dependency.written, dependency.range, dependency.features);
+        added.add("${foreignKey(language, found.name)} ${found.version}");
+        direct.add(found.name);
+        lines.add("\"${dependency.written}\" = \"${dependency.range}\"");
+    }
+    if (!change.save()) {
+        return 1;
+    }
+    print("Added ${added.join(", ")}");
+    print("  project.pad  ${lines.join(", ")}${if (project.isNew) " (this file is new)" else ""}");
+    List<String> others = [];
+    for (package in outcome.lock.foreign) {
+        if (package.language == language && !direct.contains(package.name)) {
+            others.add("${package.name} ${package.version}");
+        }
+    }
+    print("  frog.lock    ${if (others.length == 0) "its version and its hash" else "with ${others.length} that ${if (direct.length == 1) "it needs" else "they need"}, each by its version and its hash: ${others.join(", ")}"}");
+    print("  ${meaningOf(language)}");
+    for (note in foreign.notes) {
+        print("  ${note}");
+    }
+    print("  To use it: ${useOf(language, direct[0])}");
+    return 0;
+}
+
+/// `frog remove <language> <package>...`.
+export fun runRemove(args: CliArguments): Int {
+    PackageWords words = PackageWords("remove", args.positionals);
+    if (words.error != null || words.specs.length == 0) {
+        cli.eprint("frog remove: ${words.error ?? "name the package: frog remove ${words.language} <package>. frog list shows them."}");
+        return 2;
+    }
+    EditedProject project = EditedProject(false);
+    FletProjectManifest? before = project.manifest();
+    if (before == null) {
+        return 1;
+    }
+    List<String> removed = [];
+    for (spec in words.specs) {
+        var key = "";
+        for (known in before.package.foreign) {
+            if (known.language == words.language && isSameForeign(words.language, known.name, spec.name)) {
+                key = known.written;
+            }
+        }
+        if (key == "" || !project.edit.removeDependency(key)) {
+            cli.eprint("error: ${foreignKey(words.language, spec.name)} is not a dependency of this project: frog list shows them.");
+            return 1;
+        }
+        removed.add(key);
+    }
+    PackageChange change = PackageChange(project, ForeignInstall(args));
+    if (!change.install(args) || !change.save()) {
+        return 1;
+    }
+    print("Removed ${removed.join(", ")}");
+    printChanges(change.outcome as InstallOutcome, removed);
+    return 0;
+}
+
+/// The packages that an install changed, but those already said.
+fun printChanges(outcome: InstallOutcome, said: List<String>) {
+    for (line in outcome.changes) {
+        List<String> words = splitText(line, " ");
+        if (words.length < 2 || !said.contains(words[1])) {
+            print("  ${line}");
+        }
+    }
+}
+
+/// `frog update [<language> [<package>...]]`: the newest versions that project.pad allows.
+export fun runUpdate(args: CliArguments): Int {
+    ForeignInstall foreign = ForeignInstall(args);
+    if (args.positionals.length == 0) {
+        foreign.fresh.add("*");
+    } else {
+        PackageWords words = PackageWords("update", args.positionals);
+        if (words.error != null) {
+            cli.eprint("frog update: ${words.error}");
+            return 2;
+        }
+        for (spec in words.specs) {
+            foreign.fresh.add(foreignKey(words.language, spec.name));
+        }
+        if (words.specs.length == 0) {
+            foreign.fresh.add(foreignKey(words.language, "*"));
+        }
+    }
+    PackageChange change = PackageChange(EditedProject(false), foreign);
+    if (!change.install(args)) {
+        return 1;
+    }
+    InstallOutcome outcome = change.outcome as InstallOutcome;
+    List<String> none = [];
+    print(if (outcome.changes.length == 0) "Everything is the newest that project.pad allows." else "Updated");
+    printChanges(outcome, none);
+    return 0;
+}

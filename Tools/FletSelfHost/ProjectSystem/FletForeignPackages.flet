@@ -1,0 +1,221 @@
+// The packages of other languages that a project uses, `"rust:regex" = "1.13"` in project.pad: how they are named, what frog.lock
+// pins of them. A name is `<language>:<the package's own name>`, the language being the word of `import rust "..."`. What a
+// name or a version may hold is checked here, before it reaches a file or a command line of cargo, pip, NuGet or a JVM: a lock and a
+// manifest are texts anybody may have written.
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits, asciiLetters};
+import Foreign.ForeignModel.{foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp};
+import Host.Ordinal.{orderByOrdinal};
+
+/// A dependency on a package of another language, as project.pad writes it.
+export class FletForeignDependency {
+    var language: String;
+    var name: String;
+    /// The versions accepted, in the words of the language's own tool.
+    var range: String;
+    /// Rust: the features asked for. Python: the extras.
+    var features: List<String> = [];
+    /// The 1-based line of the manifest, and its key there: `maven:` may stand for `java:`.
+    var line: Int;
+    var written: String;
+
+    init(language: String, name: String, range: String, line: Int, written: String = "") {
+        this.language = language;
+        this.name = name;
+        this.range = range;
+        this.line = line;
+        this.written = if (written == "") foreignKey(language, name) else written;
+    }
+
+    /// `rust:regex`.
+    fun key(): String {
+        return foreignKey(this.language, this.name);
+    }
+
+    /// What the line asks for, as frog.lock records it.
+    fun requirement(): String {
+        return if (this.features.length == 0) this.range else "${this.range} features ${this.features.join(" ")}";
+    }
+}
+
+/// A package of another language that frog.lock pins.
+export class FletLockedForeign {
+    var language: String;
+    var name: String;
+    var version: String;
+    /// The registry's own hash of its archive: `sha256:<hex>`, `sha512:<base64>`. "" for one that has `files`.
+    var hash: String = "";
+    /// Python: the hash of every file of that version, by its name: a machine takes the one made for it.
+    var files: Map<String, String> = {};
+    /// What it depends on, `memchr 2.8.4` each.
+    var needs: List<String> = [];
+
+    init(language: String, name: String, version: String) {
+        this.language = language;
+        this.name = name;
+        this.version = version;
+    }
+
+    /// `rust:regex 1.13.2`: two versions of one crate may be in a program.
+    fun key(): String {
+        return "${foreignKey(this.language, this.name)} ${this.version}";
+    }
+}
+
+export fun foreignKey(language: String, name: String): String {
+    return "${language}:${name}";
+}
+
+/// The languages whose packages frog installs, in the order they are shown.
+export fun packageLanguages(): List<String> {
+    return [foreignRust, foreignPython, foreignJava, foreignCSharp];
+}
+
+/// The language of `rust:regex`, or "" for a name without one. `maven:` is Java's.
+export fun foreignLanguageIn(name: String): String {
+    Int colon = name.indexOf(":");
+    String word = if (colon < 0) "" else name.substring(0, colon);
+    return if (word == "maven") foreignJava else if (packageLanguages().contains(word)) word else "";
+}
+
+/// Why `word` before a colon is not a language whose packages a project can name.
+export fun foreignWordRefusal(word: String, name: String): String {
+    String meant = if (["crates", "crate", "cargo"].contains(word)) foreignRust else if (["pypi", "pip"].contains(word)) foreignPython
+        else if (["nuget", "dotnet"].contains(word)) foreignCSharp else "";
+    if (meant != "") {
+        return "write ${foreignKey(meant, name)}: a package has the language's word before its name.";
+    }
+    if (word == foreignC) {
+        return "C has no registry: `frog add c ${name}` says how to install a library on this machine, and what project.pad needs of it.";
+    }
+    return "frog installs packages of ${packageLanguages().join(", ")}: '${word}' is none of them.";
+}
+
+fun isAlphanumeric(c: String): Bool {
+    return (asciiLetters() + asciiDigits()).contains(c);
+}
+
+/// Whether `text` is words of letters, digits and `inside`, starting and ending with a letter or a digit.
+fun isWordOf(text: String, inside: String, longest: Int): Bool {
+    return text.length > 0 && text.length <= longest && isAlphanumeric(text.substring(0, 1)) && isAlphanumeric(text.substring(text.length - 1, 1)) &&
+        madeOf(text, asciiLetters() + asciiDigits() + inside);
+}
+
+/// Whether a group, an artifact or a version of Maven is one: they are folders of its repository too.
+fun isMavenWord(text: String): Bool {
+    return text.length > 0 && text.length <= 200 && isAlphanumeric(text.substring(0, 1)) && madeOf(text, asciiLetters() + asciiDigits() + "_-.+") && !text.contains("..");
+}
+
+/// Why `name` is not the name of a package of `language`, by the rules of its own registry; null when it is one.
+export fun foreignNameRefusal(language: String, name: String): String? {
+    if (language == foreignRust) {
+        Bool named = name.length > 0 && name.length <= 64 && asciiLetters().contains(name.substring(0, 1)) && madeOf(name, asciiLetters() + asciiDigits() + "_-");
+        return if (named) null else "a crate's name is letters, digits, '-' and '_', starting with a letter.";
+    }
+    if (language == foreignPython) {
+        return if (isWordOf(name, "._-", 100)) null else "a Python package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.";
+    }
+    if (language == foreignJava) {
+        List<String> parts = splitText(name, ":");
+        return if (parts.length == 2 && isMavenWord(parts[0]) && isMavenWord(parts[1])) null
+            else "a Java library is <group>:<artifact>, for example com.google.code.gson:gson.";
+    }
+    if (language == foreignCSharp) {
+        return if (isWordOf(name, "._-", 100) && !name.contains("..")) null else "a NuGet package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.";
+    }
+    if (language == foreignC) {
+        return if (name.length > 0 && name.length <= 100 && isAlphanumeric(name.substring(0, 1)) && madeOf(name, asciiLetters() + asciiDigits() + "._-+@")) null
+            else "a library's name is letters, digits, '.', '-', '_', '+' and '@', starting with a letter or a digit.";
+    }
+    return "frog installs packages of ${packageLanguages().join(", ")}.";
+}
+
+/// Whether `text` is one exact version of a package of any language, as a registry or a lock gives it.
+export fun isForeignVersion(text: String): Bool {
+    return text.length > 0 && text.length <= 100 && isAlphanumeric(text.substring(0, 1)) && madeOf(text, asciiLetters() + asciiDigits() + ".-+_!") && !text.contains("..");
+}
+
+/// Why `range` cannot be the versions asked of a package of `language`; null when its tool may be given it.
+export fun foreignRangeRefusal(language: String, range: String): String? {
+    if (language == foreignJava) {
+        return if (isMavenWord(range)) null else "give one version, as Maven Central writes it (2.11.0), and no range: every machine then builds the same program.";
+    }
+    Bool isRust = language == foreignRust;
+    Bool isPython = language == foreignPython;
+    String marks = if (isRust) ".-+*,=<>~^ " else if (isPython) ".-+*,=<>~!_ " else ".-+*,[]() ";
+    if (range.length > 0 && range.length <= 100 && madeOf(range, asciiLetters() + asciiDigits() + marks)) {
+        return null;
+    }
+    String forms = if (isRust) "cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5" else if (isPython) "pip reads as versions: 2.5, ==2.5.5, >=2.1, <3"
+        else "NuGet reads as versions: 3.0.10, [3.0.10], [3.0, 4.0)";
+    return "'${range}' is not what ${forms}, or * for any.";
+}
+
+/// Whether two names are one package for their registry: PyPI takes `-`, `_` and `.` for the same, NuGet capitals too, crates.io `-`
+/// and `_`.
+export fun isSameForeign(language: String, first: String, second: String): Bool {
+    return plainForeignName(language, first) == plainForeignName(language, second);
+}
+
+/// The one spelling that all the spellings of a name have.
+export fun plainForeignName(language: String, name: String): String {
+    if (language == foreignJava) {
+        return name;
+    }
+    var plain = name.toLower();
+    if (language == foreignRust) {
+        return plain.replace("_", "-");
+    }
+    if (language == foreignPython) {
+        plain = plain.replace("_", "-").replace(".", "-");
+        while (plain.contains("--")) {
+            plain = plain.replace("--", "-");
+        }
+    }
+    return plain;
+}
+
+/// The packages asked for by a project and by the folder packages it uses, each once.
+export class FletForeignAsked {
+    var packages: List<FletForeignDependency> = [];
+    /// Who asked for each, in the same order: "your project", or a package's name.
+    var askers: List<String> = [];
+    /// Two of them ask for one package in ways that differ.
+    var conflict: String? = null;
+
+    fun add(dependency: FletForeignDependency, asker: String) {
+        for (k in 0..this.packages.length) {
+            FletForeignDependency known = this.packages[k];
+            if (known.language != dependency.language || !isSameForeign(known.language, known.name, dependency.name)) {
+                continue;
+            }
+            if (known.requirement() != dependency.requirement() && this.conflict == null) {
+                this.conflict = "${this.askers[k]} asks for ${known.key()} ${known.requirement()}, and ${asker} for ${dependency.key()} ${dependency.requirement()}: one program has one of them. Write the same versions in both.";
+            }
+            return;
+        }
+        this.packages.add(dependency);
+        this.askers.add(asker);
+    }
+
+    fun ofLanguage(language: String): List<FletForeignDependency> {
+        return this.packages.filter(fun(each: FletForeignDependency): Bool => each.language == language);
+    }
+
+    /// Whether `requires`, a lock's, is exactly this.
+    fun isIn(requires: Map<String, String>): Bool {
+        if (requires.length != this.packages.length) {
+            return false;
+        }
+        for (dependency in this.packages) {
+            if (requires.get(dependency.key()) != dependency.requirement()) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+/// `packages` in the order a lock writes them.
+export fun foreignInOrder(packages: List<FletLockedForeign>): List<FletLockedForeign> {
+    return orderByOrdinal(packages, fun(each: FletLockedForeign): String => each.key());
+}
