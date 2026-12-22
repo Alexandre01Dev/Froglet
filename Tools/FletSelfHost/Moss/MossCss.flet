@@ -8,15 +8,16 @@
 //   @layer lf-page{…}            the page base (without a `page { }` section), the C#'s text
 //   :root{--lf-ink:#1b2130;}     the tokens
 //   @layer lf-elements{body{…}}  the rules of a `page { }` section
-//   @layer lf-base{.moss-card{…}.moss-card:hover{…}}            each style, its parent's blocks first
+//   @layer lf-base{.moss-card{…}.moss-card:hover{…}}            each style with its parents' blocks, in condition order
 //   @layer lf-variants.v<i>{.moss-card-active{…}}               the i-th variant of each style
 //   @layer lf-combos.c<i>{.moss-card-when-1{…}}                 the i-th `when` of each style, after its ancestors
 //
-// Not written: breakpoint blocks (`@medium { }`, the C# wraps them in @media), keyframes and the `animation` that
+// A breakpoint's block (`@medium { }`) is under the media query of its range, and a platform's under the attributes a
+// host sets on the root (docs/moss.md of LilyFrame, "Platforms"). Not written: keyframes and the `animation` that
 // names them. A theme's block (`@dark`, written or restated from a themed token) is written twice, as the C# does:
 // under `:where(:root)[data-theme=dark] ` and, inside `@media (prefers-color-scheme:dark)`, under
 // `:where(:root):not([data-theme]) `.
-import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, statePseudo, stateIndex};
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, mossPlatformNames, statePseudo, stateIndex};
 import Moss.MossRegistry.{MossProperty};
 import Moss.MossValueParser.{MossValue};
 
@@ -67,21 +68,27 @@ export fun mossCssDeclarations(property: MossProperty, value: MossValue): List<S
     return [target + ":" + css];
 }
 
-/// AtomicCssEmitter.ConditionOrder, for the blocks of one class: the base, a platform's base, the states, the
-/// platform's states.
-fun conditionOrder(c: MossCondition): Int {
-    Int state = if (c.state == null) 0 else stateIndex(c.state) + 1;
-    if (c.platform != null) {
-        return if (c.state == null) 5 else 1000 + state;
+/// AtomicCssEmitter.ConditionOrder, for the blocks of one class: the base, each platform's base, the states, the
+/// breakpoints with their states, the platforms' states.
+fun conditionOrder(c: MossCondition, breakpoints: List<String>): Int {
+    Bool plain = c.state == null && c.qualifier == null;
+    Int inner = (if (c.qualifier == null) 0 else 50) + (if (c.state == null) 0 else stateIndex(c.state) + 1);
+    String? platform = c.platform;
+    if (platform != null) {
+        Int index = mossPlatformNames().indexOf(platform as String);
+        return if (plain) 500 + index else 100000 + index * 100 + inner;
     }
-    if (c.breakpoint == null && c.state == null && c.qualifier == null && c.element == null) { return 0; }
-    return 10 + state;
+    String? breakpoint = c.breakpoint;
+    if (breakpoint != null) { return 10000 + breakpoints.indexOf(breakpoint as String) * 100 + inner; }
+    return if (plain && c.element == null) 0 else 1000 + inner;
 }
 
-/// MossPlatforms.WebSelector: a platform's rule under the root's attribute.
+/// MossPlatforms.WebSelector: a platform's rule under the attribute the host sets on the root.
 fun platformSelector(platform: String): String {
-    if (platform == "web" || platform == "native") { return "[data-lily-target=" + platform + "] "; }
-    return "[data-lily-platform~=" + platform + "] ";
+    if (platform == "native") { return ":where(:root):not([data-platform=web]) "; }
+    if (["mobile", "tablet", "desktop"].contains(platform)) { return "[data-form-factor=" + platform + "] "; }
+    if (platform == "windows10" || platform == "windows11") { return "[data-platform-version=" + platform + "] "; }
+    return "[data-platform=" + platform + "] ";
 }
 
 /// MossPlatforms.WebForms: the forms a platform block's rules take, as pairs (media query or "", scope). A theme
@@ -90,23 +97,30 @@ fun platformForms(platform: String): List<String> {
     if (platform == "light" || platform == "dark") {
         return ["", ":where(:root)[data-theme=" + platform + "] ", "(prefers-color-scheme:" + platform + ")", ":where(:root):not([data-theme]) "];
     }
+    if (platform == "reduced-motion") { return ["(prefers-reduced-motion:reduce)", ":root "]; }
+    if (platform == "print") { return ["print", ":root "]; }
     return ["", platformSelector(platform)];
 }
 
 /// The rules of a part's blocks under `selector` (one class, with its ancestors before it), in condition order.
-fun blockRules(prefix: String, selector: String, blocks: Map<String, MossBlockRecord>, out: List<String>) {
-    blockRulesOf(prefix, [selector], blocks, out);
+fun blockRules(sheet: MossResolvedSheet, prefix: String, selector: String, blocks: Map<String, MossBlockRecord>, out: List<String>) {
+    blockRulesOf(sheet, prefix, [selector], [blocks], out);
 }
 
-/// The rules of a part's blocks under each of `subjects` (a page rule's elements), in condition order. On `html` a
-/// theme's or platform's scope is part of the same compound: the root element is not inside itself.
-fun blockRulesOf(prefix: String, subjects: List<String>, blocks: Map<String, MossBlockRecord>, out: List<String>) {
+/// The rules of a part's blocks under each of `subjects` (a page rule's elements), in condition order. `sets` are the
+/// blocks of a style's parents, the farthest first, then its own: of two blocks under one condition the later wins, and
+/// a parent's `@medium` still comes after the child's plain rule. On `html` a theme's or platform's scope is part of
+/// the same compound: the root element is not inside itself.
+fun blockRulesOf(sheet: MossResolvedSheet, prefix: String, subjects: List<String>, sets: List<Map<String, MossBlockRecord>>, out: List<String>) {
     List<MossBlockRecord> ordered = [];
-    for (key in blocks) {
-        MossBlockRecord block = blocks[key];
-        if (block.properties.length == 0 || block.condition.breakpoint != null) { continue; }
+    List<MossBlockRecord> given = [];
+    for (blocks in sets) {
+        for (key in blocks) { given.add(blocks[key]); }
+    }
+    for (block in given) {
+        if (block.properties.length == 0) { continue; }
         var at = ordered.length;
-        while (at > 0 && conditionOrder(ordered[at - 1].condition) > conditionOrder(block.condition)) {
+        while (at > 0 && conditionOrder(ordered[at - 1].condition, sheet.breakpoints) > conditionOrder(block.condition, sheet.breakpoints)) {
             at -= 1;
         }
         List<MossBlockRecord> moved = [];
@@ -129,6 +143,8 @@ fun blockRulesOf(prefix: String, subjects: List<String>, blocks: Map<String, Mos
         }
         String body = "{" + declarations.join(";") + ";}";
         String? platform = c.platform;
+        String? breakpoint = c.breakpoint;
+        String range = if (breakpoint == null) "" else sheet.breakpointMedia[sheet.breakpoints.indexOf(breakpoint as String)];
         List<String> forms = if (platform == null) ["", ""] else platformForms(platform as String);
         var f = 0;
         while (f < forms.length) {
@@ -143,7 +159,8 @@ fun blockRulesOf(prefix: String, subjects: List<String>, blocks: Map<String, Mos
                 }
             }
             String rule = selectors.join(",") + body;
-            out.add(if (media.length == 0) rule else "@media " + media + "{" + rule + "}");
+            String scoped = if (media.length == 0) rule else "@media " + media + "{" + rule + "}";
+            out.add(if (range.length == 0) scoped else "@media " + range + "{" + scoped + "}");
             f += 2;
         }
     }
@@ -200,9 +217,9 @@ export fun mossCss(sheet: MossResolvedSheet): String {
     Set<String> written = Set<String>();
     for (style in sheet.styles) {
         String own = ".moss-" + style.name;
-        for (link in styleChain(sheet, style)) {
-            blockRules("", own, link.blocks, base);
-        }
+        List<Map<String, MossBlockRecord>> chain = [];
+        for (link in styleChain(sheet, style)) { chain.add(link.blocks); }
+        blockRulesOf(sheet, "", [own], chain, base);
         for (v in 0..style.variants.length) {
             MossResolvedVariant variant = style.variants[v];
             while (variantLayers.length <= v) {
@@ -213,7 +230,7 @@ export fun mossCss(sheet: MossResolvedSheet): String {
                 String cls = variantClass(variant, null);
                 if (!written.contains(cls)) {
                     written.add(cls);
-                    blockRules("", "." + cls, variant.blocks, variantLayers[v]);
+                    blockRules(sheet, "", "." + cls, variant.blocks, variantLayers[v]);
                 }
                 continue;
             }
@@ -221,7 +238,7 @@ export fun mossCss(sheet: MossResolvedSheet): String {
                 String cls = variantClass(variant, option);
                 if (!written.contains(cls)) {
                     written.add(cls);
-                    blockRules("", "." + cls, variant.optionBlocks[option], variantLayers[v]);
+                    blockRules(sheet, "", "." + cls, variant.optionBlocks[option], variantLayers[v]);
                 }
             }
         }
@@ -233,7 +250,7 @@ export fun mossCss(sheet: MossResolvedSheet): String {
             }
             var prefix = "";
             for (ancestor in combination.ancestors) { prefix = prefix + ancestorSelector(sheet, ancestor); }
-            blockRules(prefix, ".moss-" + style.name + "-when-" + str(w + 1), combination.blocks, comboLayers[w]);
+            blockRules(sheet, prefix, ".moss-" + style.name + "-when-" + str(w + 1), combination.blocks, comboLayers[w]);
         }
     }
     List<String> layers = ["lf-page", "lf-elements", "lf-base"];
@@ -253,7 +270,7 @@ export fun mossCss(sheet: MossResolvedSheet): String {
     if (sheet.pageBlocks.length > 0) {
         List<String> rules = [];
         for (i in 0..sheet.pageBlocks.length) {
-            blockRulesOf("", sheet.pageSelectors[i], sheet.pageBlocks[i], rules);
+            blockRulesOf(sheet, "", sheet.pageSelectors[i], [sheet.pageBlocks[i]], rules);
         }
         out.add("@layer lf-elements{" + rules.join("\n") + "}");
     }

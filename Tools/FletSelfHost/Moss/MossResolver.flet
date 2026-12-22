@@ -9,7 +9,7 @@
 // declarations of each block are kept (MossBlockRecord.properties and values) for the page writer's CSS
 // (Moss/MossCss.flet).
 import Text.TextSpan.{TextSpan};
-import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize};
+import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize, cssNumber};
 import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
 import Moss.MossParser.{mossStructuralCss, mossStateBlockNames, mossVariantKeywords};
 import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander};
@@ -265,6 +265,9 @@ export class MossResolvedSheet {
     var hasPage: Bool = false;
     var pageSelectors: List<List<String>> = [];
     var pageBlocks: List<Map<String, MossBlockRecord>> = [];
+    /// The names of the breakpoints, narrowest first, and the CSS media query of each one's range.
+    var breakpoints: List<String> = [];
+    var breakpointMedia: List<String> = [];
 
     init() {
     }
@@ -321,6 +324,7 @@ class MossResolver {
     var expander: MossValueExpander;
     var themes: Map<String, MossThemeScope> = {};
     var breakpoints: List<String> = [];
+    var breakpointWidths: List<Float> = [];
     var styleNodes: Map<String, StyleNode> = {};
     var resolved: Map<String, MossResolvedStyle> = {};
     var settled: Set<String>;
@@ -357,6 +361,8 @@ class MossResolver {
             }
         }
         this.breakpoints = this.resolveBreakpoints();
+        sheet.breakpoints = this.breakpoints;
+        sheet.breakpointMedia = breakpointRanges(this.breakpointWidths);
         this.collectStyles();
         this.resolveKeyframes(keyframeNodes);
         List<String> styleNames = [];
@@ -497,9 +503,11 @@ class MossResolver {
             }
         }
         List<String> defaults = ["compact", "medium", "wide"];
+        this.breakpointWidths = [0.0, 768.0, 1200.0];
         if (!any) {
             return defaults;
         }
+        List<Float> widths = [];
         List<String> breakpoints = [];
         Set<String> names = Set<String>();
         var previous = -1.0;
@@ -537,10 +545,12 @@ class MossResolver {
             }
             previous = width;
             breakpoints.add(declaration.name);
+            widths.add(width);
         }
         if (breakpoints.length == 0) {
             return defaults;
         }
+        this.breakpointWidths = widths;
         return breakpoints;
     }
 
@@ -1333,6 +1343,18 @@ fun isTagName(selector: String): Bool {
         }
     }
     return true;
+}
+
+/// Breakpoint.MediaQuery of each width: from it to 0.02px under the next one, so that no width matches two ranges.
+fun breakpointRanges(widths: List<Float>): List<String> {
+    List<String> out = [];
+    for (i in 0..widths.length) {
+        List<String> parts = [];
+        if (widths[i] > 0.0) { parts.add("(min-width: ${cssNumber(widths[i])}px)"); }
+        if (i + 1 < widths.length) { parts.add("(max-width: ${cssNumber(widths[i + 1] - 0.02)}px)"); }
+        out.add(if (parts.length == 0) "all" else parts.join(" and "));
+    }
+    return out;
 }
 
 /// MossResolver.OrderBlocks' scope: none, each breakpoint, each platform.

@@ -1,0 +1,20 @@
+@layer lf-base{.moss-box{padding:8px;}
+[data-platform=macos] .moss-box{gap:5px;}
+[data-platform-version=windows11] .moss-box{gap:6px;}
+[data-form-factor=mobile] .moss-box{gap:4px;}
+@media (prefers-reduced-motion:reduce){:root .moss-box{opacity:1;}}
+@media print{:root .moss-box{display:none;}}
+@media (min-width: 768px) and (max-width: 1199.98px){.moss-box{padding:16px;}}
+@media (min-width: 768px) and (max-width: 1199.98px){.moss-box:hover{padding:18px;}}
+@media (min-width: 1200px){.moss-box{padding:24px;}}
+.moss-card{padding:8px;}
+.moss-card{padding:10px;}
+[data-platform=macos] .moss-card{gap:5px;}
+[data-platform-version=windows11] .moss-card{gap:6px;}
+[data-form-factor=mobile] .moss-card{gap:4px;}
+@media (prefers-reduced-motion:reduce){:root .moss-card{opacity:1;}}
+@media print{:root .moss-card{display:none;}}
+.moss-card:hover{padding:12px;}
+@media (min-width: 768px) and (max-width: 1199.98px){.moss-card{padding:16px;}}
+@media (min-width: 768px) and (max-width: 1199.98px){.moss-card:hover{padding:18px;}}
+@media (min-width: 1200px){.moss-card{padding:24px;}}}
