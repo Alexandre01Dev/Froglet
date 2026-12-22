@@ -162,6 +162,8 @@ Any m = np.arange(6).reshape(2, 3);
 print("${m[1]} ${np.zeros([2, 2], dtype: "int8")[0]}");  // [3 4 5] [0 0]
 ```
 
+pandas' tables, Pillow's pictures and lxml's trees are used in the same way.
+
 A module written in C has no annotations: what its library says of its functions is read (`math.sqrt(x)` takes and gives any value).
 A name that no text of an installed module says is reached with `pyCall`, `pyAttr` and `pyModule`, which every one of them has. They give
 a `PyObject`, whose methods `froglet.python` brings:
