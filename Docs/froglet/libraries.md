@@ -115,11 +115,13 @@ Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun shoul
   one after the other, in their order. The library does one thing at a time: a call without `Async` made meanwhile waits, and the
   program with it. A function that is given a function has no such form.
 - **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
-  keeps them all. `using kim = new Card("Kim");` (TypeScript 5.2, Node 24), or `kim.dispose()`, does it at once. The library
-  gives back the very object that it was given: `===`, `indexOf` and `Set` work.
+  keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
+  Node 24), or `kim.dispose()`, does it at once: do so for what is large.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
 - **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
   `FLET3108`. It may not be `async`: the library does not wait for a promise.
-- **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it.
+- **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post
+  it to another is an error (before Node 22.10, it arrives empty).
 
 To publish it: `npm publish build/javascript/scoring`. The package has the library's name, `my_lib` as `my-lib`. For several
 systems, put in its folder `prebuilds/` what each one built: `darwin-arm64/`, `linux-x64/`, `win32-x64/`.

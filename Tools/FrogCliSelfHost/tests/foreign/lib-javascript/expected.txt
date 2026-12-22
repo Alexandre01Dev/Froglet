@@ -115,6 +115,7 @@ true true true true
 a function of another thread: MoreError: A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
 a function of a thread that ended: MoreError: A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
 0 [ 'one', 'two', 'three' ]
+a box posted to another thread: DataCloneError: Cannot clone object of unsupported type.
 [ 4 ] [ 41, 42, 43, 7 ]
 [ 'ends' ]
 [ 'inside' ]

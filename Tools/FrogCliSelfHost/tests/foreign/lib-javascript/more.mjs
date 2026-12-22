@@ -116,6 +116,7 @@ async function threads() {
     refused("a function of a thread that ended", () => more.tell("three"));
     more.deafen();
     console.log(more.tell("four"), heard);
+    refused("a box posted to another thread", () => structuredClone(new Box(1)));
 
     // What a thread held is let go of when it ends, however it does; what the library stored of it stays.
     console.log(await thread(`const boxes = Array.from({ length: 1000 }, (_, k) => new more.Box(k)); parentPort.postMessage(more.store(boxes[7]));`), more.storedSizes());

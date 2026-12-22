@@ -3,6 +3,7 @@
 
 const { Buffer } = require("node:buffer");
 const { types } = require("node:util");
+const { markAsUncloneable } = require("node:worker_threads");
 
 class @ERROR@ extends Error {
     constructor(code, message) {
@@ -139,6 +140,8 @@ class Held {
         this.#own = { number, identity };
         known.set(identity, new WeakRef(this));
         registry.register(this, this.#own);
+        // Posted to a worker, it would arrive as an empty object. Node says so since 22.10.
+        markAsUncloneable?.(this);
     }
 
     static numberOf(value, name, kind) {
