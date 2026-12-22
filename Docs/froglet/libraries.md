@@ -118,7 +118,8 @@ editors. It is for Node 18 or later (tried with 22 and 24), and Deno 2 loads it 
 - **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
   keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
   Node 24), or `kim.dispose()`, does it at once: do so for what is large.
-- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work. A class of yours may extend one of
+  the library's, which goes on calling its own methods, not those that yours redefines.
 - **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
   `FLET3108`. It may not be `async`: the library does not wait for a promise.
 - **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post

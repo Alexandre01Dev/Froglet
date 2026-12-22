@@ -31,7 +31,7 @@ Uint8Array(4) [ 0, 99, 98, 97 ] Uint8Array(0) [] 12 4
 null g0
 4 50 50 12
 clock 2 timed clock true true false
-4 timed quick true
+4 mine timed quick true
 true true 2
 Timed (let go of)
 a game let go of: TypeError: this was let go of by its dispose(): the library has it no more
