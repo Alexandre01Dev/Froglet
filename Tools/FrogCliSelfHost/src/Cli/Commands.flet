@@ -32,6 +32,7 @@ import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, u
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
 import Cli.Lsp.{runLspServer};
+import Cli.DebugSession.{runDebugSession};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
@@ -85,6 +86,7 @@ fun printHelp() {
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
+    print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
@@ -1396,6 +1398,9 @@ export fun runCli(rawArgs: List<String>): Int {
     // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
     if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
         return runLspServer(rawArgs[1:]);
+    }
+    if (rawArgs.length > 0 && rawArgs[0] == "debug") {
+        return runDebugSession(rawArgs[1:]);
     }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {

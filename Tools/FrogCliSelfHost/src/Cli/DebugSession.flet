@@ -1,0 +1,710 @@
+// `frog debug`: a debugger for the editors that speak the Debug Adapter Protocol (VS Code, Neovim, LilyFrame Studio),
+// over the standard input and output. Port of Froglet.DebugAdapter/FrogletDebugSession.cs.
+//
+// The program runs on Froglet's bytecode machine (Vm/), inside this process, and the machine asks the debugger before
+// each instruction. A worker reads the editor's messages meanwhile, so `pause`, a new breakpoint or `disconnect` is
+// heard while the program runs. A stopped program is a call that has not returned: `stopped` answers the editor until
+// the person says how to go on.
+import Host.FileSystem.{getFileName, currentDirectory, getFullPath};
+import Cli.Framing.{readMessage, writeMessage};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField};
+import Cli.LspAnalysis.{millisSince};
+import Cli.DebugProgram.{DebugTarget, DebugBuild, findDebugTarget, buildForDebugging};
+import Cli.DebugExpression.{evaluateExpression, expressionProblem};
+import Cli.DebugHost.{DebugHostModule};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Vm.Bytecode.DebugTable.{DebugTable};
+import Vm.Bytecode.FletFunction.{FletFunction};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecodeForDebugger};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Vm.Runtime.Values.{FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{FletTextOutput};
+import Vm.Debugging.Debugger.{Debugger, DebugClient, DebugStop, DebugFrame, DebugAnswer, BreakpointRequest, BreakpointResult, StopReason, Resume, TextPlace, placeIn};
+import Vm.Debugging.ValueView.{ValueView, DebugVariable};
+include std.cli as cli;
+
+/// The worker's whole work: the editor's messages, one by one, until its input ends.
+fun readEditor(channel: WorkerChannel<String>): Int {
+    while (true) {
+        String? message = readMessage();
+        if (message == null) {
+            channel.close();
+            return 0;
+        }
+        channel.sendBlocking(message as String);
+    }
+    return 0;
+}
+
+/// What a number given to the editor stands for: a frame, a list of variables, or one variable with children.
+class Handle {
+    var frame: DebugFrame? = null;
+    var variables: List<DebugVariable>? = null;
+    var variable: DebugVariable? = null;
+}
+
+/// One of the program's two outputs, as events of one category.
+class ProgramOutput : FletTextOutput {
+    var session: DebugSession;
+    var category: String;
+
+    init(session: DebugSession, category: String) {
+        this.session = session;
+        this.category = category;
+    }
+
+    fun write(text: String) {
+        this.session.output(this.category, text);
+    }
+}
+
+export class DebugSession : DebugClient {
+    var channel: WorkerChannel<String>;
+    var inputEnded: Bool = false;
+    var nextSeq: Int = 1;
+    var linesFrom: Int = 1;
+    var columnsFrom: Int = 1;
+
+    var vm: FletVirtualMachine? = null;
+    var debugger: Debugger? = null;
+    /// The index of the function to call after the top level, and the most instructions to run; -1: none.
+    var startupFunction: Int;
+    var budget: Int;
+    var isDebugging: Bool = true;
+    var isConfigured: Bool = false;
+    var hasEnded: Bool = false;
+    var stopAsked: Bool = false;
+    /// The `disconnect` that ends the session, answered once the program has ended.
+    var goodbye: JsonValue? = null;
+
+    var stop: DebugStop? = null;
+    var resume: Resume? = null;
+    /// The numbers given since the program stopped, from `firstHandle` on: those of an earlier stop are refused.
+    var handles: List<Handle> = [];
+    var firstHandle: Int = 1;
+
+    /// What the program printed and the editor has not been told yet, all of one category.
+    var pending: List<String> = [];
+    var pendingLength: Int = 0;
+    var pendingCategory: String = "";
+
+    init(channel: WorkerChannel<String>) {
+        this.channel = channel;
+        this.startupFunction = -1;
+        this.budget = -1;
+    }
+
+    // ---- messages ----
+
+    fun send(kind: String, fields: List<String>) {
+        this.flushOutput();
+        this.sendNow(kind, fields);
+    }
+
+    fun sendNow(kind: String, fields: List<String>) {
+        List<String> all = [intField("seq", this.nextSeq), stringField("type", kind)];
+        this.nextSeq += 1;
+        for (field in fields) {
+            all.add(field);
+        }
+        writeMessage(jsonObject(all));
+    }
+
+    fun tell(name: String, body: String) {
+        this.send("event", [stringField("event", name), jsonField("body", body)]);
+    }
+
+    fun answerTo(request: JsonValue, isSuccess: Bool): List<String> {
+        return [intField("request_seq", intMember(request, "seq") ?? 0), boolField("success", isSuccess), stringField("command", stringMember(request, "command") ?? "")];
+    }
+
+    fun reply(request: JsonValue, body: String) {
+        List<String> fields = this.answerTo(request, true);
+        fields.add(jsonField("body", body));
+        this.send("response", fields);
+    }
+
+    fun refuse(request: JsonValue, message: String) {
+        List<String> none = [];
+        this.refuseWith(request, message, none, none);
+    }
+
+    fun refuseWith(request: JsonValue, message: String, bodyFields: List<String>, errorFields: List<String>) {
+        // The protocol's format has variables in braces.
+        List<String> error = [intField("id", 1), stringField("format", message.replace("{", "{{").replace("}", "}}")), boolField("showUser", false)];
+        for (field in errorFields) {
+            error.add(field);
+        }
+        List<String> body = [jsonField("error", jsonObject(error))];
+        for (field in bodyFields) {
+            body.add(field);
+        }
+        List<String> fields = this.answerTo(request, false);
+        fields.add(stringField("message", message));
+        fields.add(jsonField("body", jsonObject(body)));
+        this.send("response", fields);
+    }
+
+    /// Text for the editor's console. A program that prints a lot sends its lines by packs.
+    fun output(category: String, text: String) {
+        if (category != this.pendingCategory || this.pendingLength > 4000) {
+            this.flushOutput();
+        }
+        this.pendingCategory = category;
+        this.pending.add(text);
+        this.pendingLength += text.length;
+    }
+
+    fun flushOutput() {
+        if (this.pending.length == 0) {
+            return;
+        }
+        String text = this.pending.join("");
+        this.pending = List<String>();
+        this.pendingLength = 0;
+        this.sendNow("event", [stringField("event", "output"), jsonField("body", jsonObject([stringField("category", this.pendingCategory), stringField("output", text)]))]);
+    }
+
+    /// The editor's next message, or null when there is none left. A text that is not JSON is passed over.
+    fun nextRequest(): JsonValue? {
+        while (!this.inputEnded) {
+            this.flushOutput();
+            String? text = null;
+            try {
+                text = this.channel.receiveBlocking();
+            } catch (error: Error) {
+                text = null;
+            }
+            if (text == null) {
+                this.inputEnded = true;
+                return null;
+            }
+            JsonValue? message = parseJson(text);
+            if (message != null && stringMember(message, "type") == "request") {
+                return message;
+            }
+        }
+        return null;
+    }
+
+    /// Answers one message, or takes the end of the input as the end of the session.
+    fun answerNext() {
+        JsonValue? request = this.nextRequest();
+        if (request == null) {
+            this.stopAsked = true;
+            return;
+        }
+        try {
+            this.handle(stringMember(request, "command") ?? "", request, member(request, "arguments"));
+        } catch (error: Error) {
+            this.refuse(request, error.message);
+        }
+    }
+
+    // ---- the session ----
+
+    fun run(): Int {
+        while (!this.stopAsked && !this.isConfigured) {
+            this.answerNext();
+        }
+        if (!this.stopAsked) {
+            this.runProgram();
+        } else if (!this.hasEnded) {
+            this.tellEnd(0);
+        }
+        while (this.goodbye == null && !this.inputEnded) {
+            this.answerNext();
+        }
+        JsonValue? last = this.goodbye;
+        if (last != null) {
+            this.reply(last, "{}");
+        }
+        this.flushOutput();
+        return 0;
+    }
+
+    fun tellEnd(exitCode: Int) {
+        this.hasEnded = true;
+        this.tell("exited", jsonObject([intField("exitCode", exitCode)]));
+        this.tell("terminated", "{}");
+    }
+
+    fun runProgram() {
+        FletVirtualMachine? machine = this.vm;
+        Debugger? debugger = this.debugger;
+        if (machine == null || debugger == null) {
+            this.tellEnd(1);
+            return;
+        }
+        FletVirtualMachine vm = machine;
+        debugger.executionStarts();
+        FletExecutionResult result = vm.executeWithBudget(this.budget);
+        var exitCode = 0;
+        if (result.isSuccess && this.startupFunction >= 0) {
+            debugger.executionStarts();
+            result = vm.executeFunction(this.startupFunction);
+            Any? value = result.value;
+            if (value is Int code) {
+                exitCode = code;
+            }
+        }
+        if (this.stopAsked) {
+            exitCode = 137;
+            this.output("console", "Program stopped by the debugger.\n");
+        } else if (!result.isSuccess) {
+            exitCode = 2;
+            FletRuntimeError? error = result.error;
+            if (error != null) {
+                this.output("stderr", "error " + error.code + ": " + error.message + "\n" + this.placeOf(error));
+            }
+        }
+        this.output("console", "The program exited with code " + str(exitCode) + ".\n");
+        this.tellEnd(exitCode);
+    }
+
+    /// `  --> path:line:column`, or nothing for an error without a place.
+    fun placeOf(error: FletRuntimeError): String {
+        FletVirtualMachine? vm = this.vm;
+        String? path = error.filePath;
+        if (vm == null || path == null) {
+            return "";
+        }
+        for (source in vm.module.sources) {
+            if (source.filePath == path) {
+                TextPlace place = placeIn(source.text, error.spanStart);
+                return "  --> " + path + ":" + str(place.line) + ":" + str(place.column) + "\n";
+            }
+        }
+        return "";
+    }
+
+    fun handle(command: String, request: JsonValue, arguments: JsonValue?) {
+        match (command) {
+            "initialize" => {
+                this.linesFrom = if (boolMember(arguments, "linesStartAt1") ?? true) 1 else 0;
+                this.columnsFrom = if (boolMember(arguments, "columnsStartAt1") ?? true) 1 else 0;
+                this.reply(request, capabilities());
+            }
+            "launch" => { this.launch(request, arguments); }
+            "setBreakpoints" => { this.setBreakpoints(request, arguments); }
+            "setExceptionBreakpoints" => { this.setExceptionBreakpoints(request, arguments); }
+            "configurationDone" => {
+                this.reply(request, "{}");
+                this.isConfigured = true;
+            }
+            "threads" => {
+                this.reply(request, jsonObject([jsonField("threads", jsonArray([jsonObject([intField("id", 1), stringField("name", "Froglet (VM)")])]))]));
+            }
+            "stackTrace" => { this.stackTrace(request, arguments); }
+            "scopes" => { this.scopes(request, arguments); }
+            "variables" => { this.variables(request, arguments); }
+            "evaluate" => { this.evaluateFor(request, arguments); }
+            "exceptionInfo" => { this.exceptionInfo(request); }
+            "continue" => {
+                this.reply(request, jsonObject([boolField("allThreadsContinued", true)]));
+                this.goOn(Resume.Go);
+            }
+            "next" => { this.reply(request, "{}"); this.goOn(Resume.StepOver); }
+            "stepIn" => { this.reply(request, "{}"); this.goOn(Resume.StepIn); }
+            "stepOut" => { this.reply(request, "{}"); this.goOn(Resume.StepOut); }
+            "pause" => {
+                Debugger? debugger = this.debugger;
+                if (debugger != null && this.stop == null) {
+                    debugger.pauseAsked = true;
+                }
+                this.reply(request, "{}");
+            }
+            "terminate" => { this.stopAsked = true; this.reply(request, "{}"); }
+            "disconnect" => { this.stopAsked = true; this.goodbye = request; }
+            "source" => { this.refuse(request, "The source of this file is not available."); }
+            _ => { this.refuse(request, "The Froglet debug adapter does not support the '" + command + "' request."); }
+        }
+    }
+
+    fun goOn(resume: Resume) {
+        if (this.stop != null) {
+            this.resume = resume;
+        }
+    }
+
+    // ---- launch ----
+
+    fun launch(request: JsonValue, arguments: JsonValue?) {
+        String program = stringMember(arguments, "program") ?? "";
+        if (program.trim().length == 0) {
+            this.refuse(request, "The launch configuration needs a 'program': a .flet file or a project (project.pad or its folder).");
+            return;
+        }
+        String backend = (stringMember(arguments, "backend") ?? "").trim().toLower();
+        if (backend.length > 0 && backend != "vm") {
+            this.refuse(request, "This frog debugs on the 'vm' backend only, not '" + backend + "'. To run the program without the debugger: frog run, or frog build --web.");
+            return;
+        }
+        String? folder = stringMember(arguments, "cwd");
+        DebugTarget target = findDebugTarget(program, folder);
+        String? problem = target.problem;
+        if (problem != null) {
+            this.refuse(request, problem);
+            return;
+        }
+        DebugBuild build = buildForDebugging(target.entryPath);
+        List<UInt8>? bytes = build.bytes;
+        if (bytes == null) {
+            this.output("stderr", "Compilation failed:\n" + build.errors);
+            this.refuse(request, "'" + getFileName(target.entryPath) + "' did not compile (" + str(build.errorCount) + " error(s)): see the debug console.");
+            return;
+        }
+        List<String> programArguments = [];
+        for (argument in arrayMember(arguments, "args")) {
+            programArguments.add(argument.text);
+        }
+        BytecodeModule module = readBytecodeForDebugger(bytes);
+        DebugHostModule host = DebugHostModule(ProgramOutput(this, "stdout"), ProgramOutput(this, "stderr"), getFullPath(folder ?? currentDirectory()), programArguments);
+        FletVirtualMachine vm = FletVirtualMachine(module, host);
+        FletRuntimeError? unready = vm.loadError;
+        DebugTable? table = module.debugTable;
+        if (unready != null || table == null) {
+            String reason = if (unready == null) "it was compiled without its debug information" else unready.message;
+            this.refuse(request, "'" + getFileName(target.entryPath) + "' cannot run on the machine the debugger uses: " + reason + " frog run runs it without the debugger.");
+            return;
+        }
+        String? startup = stringMember(arguments, "entry") ?? target.startup;
+        if (startup != null) {
+            for (index in 0..module.functions.length) {
+                if (module.functions[index].name == startup && module.functions[index].parameters.length == 0) {
+                    this.startupFunction = index;
+                    break;
+                }
+            }
+        }
+        Debugger debugger = Debugger(vm, table, this);
+        this.isDebugging = !(boolMember(arguments, "noDebug") ?? false);
+        debugger.stopsOnUncaught = this.isDebugging;
+        debugger.entryAsked = this.isDebugging && (boolMember(arguments, "stopOnEntry") ?? false);
+        this.budget = intMember(arguments, "maxInstructions") ?? -1;
+        if (this.budget <= 0) {
+            this.budget = -1;
+        }
+        vm.asNative = true;
+        vm.debugHook = debugger;
+        this.vm = vm;
+        this.debugger = debugger;
+        this.output("console", "Froglet: " + target.name + (if (this.isDebugging) " runs under the debugger, on the bytecode machine: slower than frog run.\n" else " runs on the bytecode machine, without the debugger.\n"));
+        this.reply(request, "{}");
+        this.tell("initialized", "{}");
+    }
+
+    // ---- breakpoints ----
+
+    fun setBreakpoints(request: JsonValue, arguments: JsonValue?) {
+        String path = stringMember(member(arguments, "source"), "path") ?? "";
+        List<BreakpointRequest> asked = [];
+        for (item in arrayMember(arguments, "breakpoints")) {
+            BreakpointRequest wanted = BreakpointRequest();
+            wanted.line = (intMember(item, "line") ?? 1) + 1 - this.linesFrom;
+            wanted.condition = stringMember(item, "condition");
+            wanted.hitCondition = stringMember(item, "hitCondition");
+            wanted.logMessage = stringMember(item, "logMessage");
+            asked.add(wanted);
+        }
+        List<String> results = [];
+        Debugger? debugger = this.debugger;
+        if (debugger == null || !this.isDebugging || path.length == 0) {
+            for (wanted in asked) {
+                results.add(jsonObject([boolField("verified", false), intField("line", wanted.line - 1 + this.linesFrom), stringField("message", "No program is being debugged.")]));
+            }
+        } else {
+            for (result in debugger.setBreakpoints(path, asked)) {
+                results.add(this.breakpointJson(result));
+                // A breakpoint refused on a line that exists has a condition problem: said in the console too, not
+                // only in a tooltip.
+                String? message = result.message;
+                if (!result.verified && result.line > 0 && message != null) {
+                    this.output("important", getFileName(path) + ":" + str(result.line) + ": " + message + "\n");
+                }
+            }
+        }
+        this.reply(request, jsonObject([jsonField("breakpoints", jsonArray(results))]));
+    }
+
+    fun breakpointJson(result: BreakpointResult): String {
+        List<String> fields = [intField("id", result.id), boolField("verified", result.verified)];
+        if (result.line > 0) {
+            fields.add(intField("line", result.line - 1 + this.linesFrom));
+        }
+        String? message = result.message;
+        if (message != null) {
+            fields.add(stringField("message", message));
+        }
+        return jsonObject(fields);
+    }
+
+    fun setExceptionBreakpoints(request: JsonValue, arguments: JsonValue?) {
+        var uncaught = false;
+        var caught = false;
+        for (filter in arrayMember(arguments, "filters")) {
+            uncaught = uncaught || filter.text == "uncaught" || filter.text == "all";
+            caught = caught || filter.text == "all";
+        }
+        Debugger? debugger = this.debugger;
+        if (debugger != null && this.isDebugging) {
+            debugger.stopsOnUncaught = uncaught;
+            debugger.stopsOnCaught = caught;
+        }
+        this.reply(request, "{}");
+    }
+
+    // ---- what the debugger tells and asks (DebugClient) ----
+
+    fun stopped(stop: DebugStop): Resume {
+        this.stop = stop;
+        this.resume = null;
+        List<String> fields = [stringField("reason", reasonName(stop.reason)), intField("threadId", 1), boolField("allThreadsStopped", true), boolField("preserveFocusHint", false)];
+        FletRuntimeError? error = stop.error;
+        if (error != null) {
+            fields.add(stringField("description", "Error " + error.code));
+            fields.add(stringField("text", error.message));
+        }
+        if (stop.hitIds.length > 0) {
+            List<String> ids = [];
+            for (id in stop.hitIds) {
+                ids.add(str(id));
+            }
+            fields.add(jsonField("hitBreakpointIds", jsonArray(ids)));
+        }
+        this.tell("stopped", jsonObject(fields));
+        while (this.resume == null && !this.stopAsked) {
+            this.answerNext();
+        }
+        this.firstHandle += this.handles.length;
+        this.handles = List<Handle>();
+        this.stop = null;
+        return if (this.stopAsked) Resume.End else this.resume ?? Resume.Go;
+    }
+
+    fun stillWanted(): Bool {
+        this.flushOutput();
+        while (!this.stopAsked && (this.channel.size() > 0 || this.channel.isClosed())) {
+            this.answerNext();
+        }
+        return !this.stopAsked;
+    }
+
+    fun logged(text: String) {
+        this.output("console", text);
+    }
+
+    fun breakpointChanged(result: BreakpointResult) {
+        String? message = result.message;
+        if (!result.verified && message != null) {
+            this.output("important", message + "\n");
+        }
+        this.tell("breakpoint", jsonObject([stringField("reason", "changed"), jsonField("breakpoint", this.breakpointJson(result))]));
+    }
+
+    fun problemOf(expression: String): String? {
+        return expressionProblem(expression);
+    }
+
+    fun evaluate(frame: DebugFrame, expression: String): DebugAnswer {
+        return evaluateExpression(frame, expression);
+    }
+
+    // ---- a stopped program ----
+
+    fun currentStop(): DebugStop {
+        DebugStop? stop = this.stop;
+        if (stop == null) {
+            throw Error("FROGDEBUG", "The program is not paused.");
+        }
+        return stop;
+    }
+
+    fun handleFor(frame: DebugFrame?, variables: List<DebugVariable>?, variable: DebugVariable?): Int {
+        Handle handle = Handle();
+        handle.frame = frame;
+        handle.variables = variables;
+        handle.variable = variable;
+        this.handles.add(handle);
+        return this.firstHandle + this.handles.length - 1;
+    }
+
+    fun handleAt(number: Int): Handle {
+        Int index = number - this.firstHandle;
+        if (index < 0 || index >= this.handles.length) {
+            throw Error("FROGDEBUG", "This value is no longer available: the program has resumed since.");
+        }
+        return this.handles[index];
+    }
+
+    fun frameAt(number: Int): DebugFrame {
+        DebugFrame? frame = this.handleAt(number).frame;
+        if (frame == null) {
+            throw Error("FROGDEBUG", "This number is not a frame's.");
+        }
+        return frame;
+    }
+
+    fun stackTrace(request: JsonValue, arguments: JsonValue?) {
+        DebugStop stop = this.currentStop();
+        Int start = intMember(arguments, "startFrame") ?? 0;
+        Int levels = intMember(arguments, "levels") ?? 0;
+        Int end = if (levels > 0) min(start + levels, stop.frames.length) else stop.frames.length;
+        List<String> shown = [];
+        for (index in start..end) {
+            DebugFrame frame = stop.frames[index];
+            shown.add(jsonObject([
+                intField("id", this.handleFor(frame, null, null)), stringField("name", frame.name),
+                intField("line", frame.line - 1 + this.linesFrom), intField("column", frame.column - 1 + this.columnsFrom),
+                jsonField("source", jsonObject([stringField("name", getFileName(frame.path)), stringField("path", frame.path)]))
+            ]));
+        }
+        this.reply(request, jsonObject([jsonField("stackFrames", jsonArray(shown)), intField("totalFrames", stop.frames.length)]));
+    }
+
+    fun scopes(request: JsonValue, arguments: JsonValue?) {
+        DebugFrame frame = this.frameAt(intMember(arguments, "frameId") ?? 0);
+        List<DebugVariable> locals = frame.locals();
+        List<DebugVariable> globals = frame.globals();
+        List<String> shown = [];
+        if (frame.isModule()) {
+            // A script's top-level variables are its author's locals: one scope, open first.
+            for (variable in globals) {
+                locals.add(variable);
+            }
+            shown.add(this.scope("Module", true, locals));
+        } else {
+            shown.add(this.scope("Locals", true, locals));
+            shown.add(this.scope("Globals", false, globals));
+        }
+        this.reply(request, jsonObject([jsonField("scopes", jsonArray(shown))]));
+    }
+
+    fun scope(name: String, isLocal: Bool, variables: List<DebugVariable>): String {
+        List<String> fields = [stringField("name", name), intField("variablesReference", this.handleFor(null, variables, null)), intField("namedVariables", variables.length), boolField("expensive", false)];
+        if (isLocal) {
+            fields.add(stringField("presentationHint", "locals"));
+        }
+        return jsonObject(fields);
+    }
+
+    fun variables(request: JsonValue, arguments: JsonValue?) {
+        Handle handle = this.handleAt(intMember(arguments, "variablesReference") ?? 0);
+        List<DebugVariable> found = handle.variables ?? List<DebugVariable>();
+        DebugVariable? parent = handle.variable;
+        Debugger? debugger = this.debugger;
+        if (parent != null && debugger != null) {
+            Int count = intMember(arguments, "count") ?? 0;
+            found = debugger.view.children(parent, intMember(arguments, "start") ?? 0, if (count > 0) count else parent.childCount);
+        }
+        List<String> shown = [];
+        for (variable in found) {
+            List<String> fields = [stringField("name", variable.name), stringField("value", variable.text)];
+            this.describe(variable, fields);
+            String? path = variable.path;
+            if (path != null) {
+                fields.add(stringField("evaluateName", path));
+            }
+            shown.add(jsonObject(fields));
+        }
+        this.reply(request, jsonObject([jsonField("variables", jsonArray(shown))]));
+    }
+
+    /// The type of a value, and what opens it.
+    fun describe(variable: DebugVariable, fields: List<String>) {
+        fields.add(stringField("type", variable.typeName));
+        fields.add(intField("variablesReference", if (variable.childCount > 0) this.handleFor(null, null, variable) else 0));
+        if (variable.childCount > 0) {
+            fields.add(intField(if (variable.isIndexed) "indexedVariables" else "namedVariables", variable.childCount));
+        }
+    }
+
+    /// DAP's evaluate, which also carries the evaluation console's request ({id, expr}, Docs/froglet/web.md "Dev
+    /// eval"): `expr` stands for `expression`, and `id` comes back.
+    fun evaluateFor(request: JsonValue, arguments: JsonValue?) {
+        DebugStop? stop = this.stop;
+        Debugger? debugger = this.debugger;
+        if (stop == null || debugger == null) {
+            this.refuse(request, "The program must be paused to evaluate an expression.");
+            return;
+        }
+        String expression = stringMember(arguments, "expression") ?? stringMember(arguments, "expr") ?? "";
+        JsonValue? given = member(arguments, "id");
+        String id = jsonField("id", if (given == null) str(intMember(request, "seq") ?? 0) else given.encode());
+        Int? frameId = intMember(arguments, "frameId");
+        DebugFrame frame = if (frameId == null) stop.frames[0] else this.frameAt(frameId);
+        Duration started = now();
+        DebugAnswer answer = evaluateExpression(frame, expression);
+        String? problem = answer.problem;
+        if (problem != null) {
+            TextPlace place = placeIn(expression, answer.at);
+            this.refuseWith(request, problem, [id, boolField("ok", false)],
+                [stringField("message", problem), intField("line", place.line), intField("column", place.column)]);
+            return;
+        }
+        DebugVariable shown = debugger.view.variable("", answer.value, answer.typeName, expression);
+        List<String> fields = [stringField("result", shown.text), stringField("value", debugger.view.preview(answer.value)), id, boolField("ok", true), intField("ms", millisSince(started))];
+        this.describe(shown, fields);
+        this.reply(request, jsonObject(fields));
+    }
+
+    fun exceptionInfo(request: JsonValue) {
+        DebugStop stop = this.currentStop();
+        Debugger? debugger = this.debugger;
+        FletRuntimeError? error = stop.error;
+        if (error == null || debugger == null) {
+            this.refuse(request, "The program is not stopped on an error.");
+            return;
+        }
+        List<String> calls = [];
+        for (frame in stop.frames) {
+            calls.add("  at " + frame.name + " (" + getFileName(frame.path) + ":" + str(frame.line) + ":" + str(frame.column) + ")");
+        }
+        this.reply(request, jsonObject([
+            stringField("exceptionId", error.code), stringField("description", error.message),
+            stringField("breakMode", if (debugger.stopsOnCaught) "always" else "unhandled"),
+            jsonField("details", jsonObject([stringField("message", error.message), stringField("typeName", error.code), stringField("stackTrace", calls.join("\n"))]))
+        ]));
+    }
+}
+
+fun reasonName(reason: StopReason): String {
+    match (reason) {
+        StopReason.Entry => { return "entry"; }
+        StopReason.Breakpoint => { return "breakpoint"; }
+        StopReason.Step => { return "step"; }
+        StopReason.Pause => { return "pause"; }
+        StopReason.Failure => { return "exception"; }
+    }
+}
+
+fun errorFilter(id: String, label: String, description: String, isDefault: Bool): String {
+    return jsonObject([stringField("filter", id), stringField("label", label), stringField("description", description), boolField("default", isDefault)]);
+}
+
+fun capabilities(): String {
+    List<String> fields = [];
+    for (name in ["supportsConfigurationDoneRequest", "supportsEvaluateForHovers", "supportsConditionalBreakpoints", "supportsHitConditionalBreakpoints", "supportsLogPoints", "supportsTerminateRequest", "supportsExceptionInfoRequest", "supportTerminateDebuggee"]) {
+        fields.add(boolField(name, true));
+    }
+    fields.add(jsonField("exceptionBreakpointFilters", jsonArray([
+        errorFilter("uncaught", "Uncaught errors", "Stop on an error no catch handles (FLET2xxx, FLET3xxx…).", true),
+        errorFilter("all", "All errors", "Also stop on an error a catch will handle.", false)
+    ])));
+    return jsonObject(fields);
+}
+
+export fun runDebugSession(args: List<String>): Int {
+    if (args.length > 0) {
+        cli.eprint("Usage: frog debug");
+        cli.eprint("");
+        cli.eprint("Serves the Debug Adapter Protocol over the standard input and output, for an editor that speaks it: it");
+        cli.eprint("starts the program, stops it on breakpoints, steps through it, and shows its variables. It takes no");
+        cli.eprint("argument; the editor names the program in its launch configuration (program, cwd, args, stopOnEntry).");
+        return if (args[0] == "--help" || args[0] == "-h") 0 else 2;
+    }
+    var channel = WorkerChannel<String>(capacity: 256);
+    var reader = Worker.spawn(readEditor, channel);
+    return DebugSession(channel).run();
+}

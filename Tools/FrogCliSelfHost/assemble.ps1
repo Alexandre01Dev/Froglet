@@ -1,5 +1,6 @@
 # Assembles the unified pure-Froglet CLI source tree in Tools/FrogCliSelfHost/build/src
-# by combining Tools/FletSelfHost, Tools/Ccmel/src/Ccmel, Tools/FletLlvm (under Llvm/), and Tools/FrogCliSelfHost/src.
+# by combining Tools/FletSelfHost, Tools/Ccmel/src/Ccmel, Tools/FletLlvm (under Llvm/), Tools/FletVm (under Vm/, for
+# frog debug), and Tools/FrogCliSelfHost/src.
 param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
@@ -44,7 +45,22 @@ foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode
     [System.IO.File]::WriteAllText($dstPath, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
-# 4. Overlay Tools/FrogCliSelfHost/src (replaces Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/*)
+# 4. The bytecode machine `frog debug` runs a program on, under Vm/ (rewriting its imports): FletVm without its tiers and
+#    its C runtime (Host/Files.flet), which this frog's own sources cannot declare.
+$vmDir = Join-Path $RepoRoot 'Tools\FletVm'
+$vmFiles = @('Host\Floats.flet', 'Host\Text.flet', 'StandardLibrary\StandardFletModule.flet')
+foreach ($folder in @('Bytecode', 'Runtime', 'Debugging')) {
+    $vmFiles += Get-ChildItem -Path (Join-Path $vmDir $folder) -Recurse -Filter '*.flet' | ForEach-Object { $_.FullName.Substring($vmDir.Length + 1) }
+}
+foreach ($rel in $vmFiles) {
+    $dstPath = Join-Path $buildSrc ("Vm\" + $rel)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dstPath) | Out-Null
+    $text = [System.IO.File]::ReadAllText((Join-Path $vmDir $rel), [System.Text.UTF8Encoding]::new($false))
+    $text = $text -creplace '(?m)^import (Bytecode|Runtime|Debugging|Host|StandardLibrary)\.', 'import Vm.$1.'
+    [System.IO.File]::WriteAllText($dstPath, $text, [System.Text.UTF8Encoding]::new($false))
+}
+
+# 5. Overlay Tools/FrogCliSelfHost/src (replaces Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/*)
 $cliSrc = Join-Path $PSScriptRoot 'src'
 Copy-Item -Recurse -Force (Join-Path $cliSrc '*') $buildSrc
 
@@ -52,7 +68,7 @@ Copy-Item -Recurse -Force (Join-Path $cliSrc '*') $buildSrc
 $bench = Join-Path $buildSrc 'Bench.flet'
 if (Test-Path $bench) { Remove-Item -Force $bench }
 
-# 5. What the frog is built from, in Cli/BuildStamp.flet (as assemble.sh writes it): the SHA-256 of every assembled
+# 6. What the frog is built from, in Cli/BuildStamp.flet (as assemble.sh writes it): the SHA-256 of every assembled
 #    file but that one and of the runtime sources, and that of Llvm/ alone (the IR writer). The frog's identity for its
 #    build cache and its LLVM object cache (Cli/BuildCache.flet), known without reading its own executable.
 function Get-FileSums([string]$Base, [string[]]$Paths) {

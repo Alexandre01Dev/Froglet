@@ -1,0 +1,455 @@
+// The expressions `frog debug` evaluates in a stopped program: watches, hovers, the console, breakpoint conditions and
+// log points. Port of Froglet/Debugging/FletDebugExpressionEvaluator.cs.
+//
+// The compiler's own parser reads the text, and this file walks the tree, reading the frame only. What could run code
+// or change the program is refused before anything is evaluated: calls, assignments, functions, new lists and maps.
+// Objects are equal when they are the same object, since an `equals` of the program is code too.
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, StatementSyntax, ExpressionSyntax, ExpressionStatementSyntax, LiteralExpressionSyntax, NameExpressionSyntax, MemberAccessExpressionSyntax, IndexExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax, ParenthesizedExpressionSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, InterpolatedStringExpressionPartSyntax, CallExpressionSyntax, GenericConstructionExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, AnonymousFunctionExpressionSyntax, ThrowExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Vm.Debugging.Debugger.{DebugFrame, DebugAnswer, Debugger};
+import Vm.Debugging.ValueView.{ValueView, DebugRead};
+import Vm.Bytecode.FletClass.{FletClass, FletField, FletMethod};
+import Vm.Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine};
+import Vm.Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletObject, FletEnumValue, FletRecordValue, FletRuntimeError};
+
+/// What reading an expression gave: its tree, or why it cannot be evaluated and where.
+class ReadExpression {
+    var syntax: ExpressionSyntax? = null;
+    var problem: String? = null;
+    var at: Int = 0;
+}
+
+fun refused(problem: String, at: Int): ReadExpression {
+    ReadExpression read = ReadExpression();
+    read.problem = problem;
+    read.at = at;
+    return read;
+}
+
+/// Why a part of the expression is refused, or null.
+fun refusalOf(node: SyntaxNode): String? {
+    if (node is CallExpressionSyntax || node is GenericConstructionExpressionSyntax) {
+        return "Calls are not allowed in an expression the debugger evaluates: they could change the program.";
+    }
+    if (node is AssignmentExpressionSyntax || node is MemberAssignmentExpressionSyntax || node is IndexAssignmentExpressionSyntax) {
+        return "Assignments are not allowed in an expression the debugger evaluates.";
+    }
+    if (node is AnonymousFunctionExpressionSyntax) {
+        return "Anonymous functions are not allowed in an expression the debugger evaluates.";
+    }
+    if (node is ThrowExpressionSyntax) {
+        return "'throw' is not allowed in an expression the debugger evaluates.";
+    }
+    if (node is ListExpressionSyntax || node is MapExpressionSyntax) {
+        return "Creating a list or a map is not allowed in an expression the debugger evaluates.";
+    }
+    return null;
+}
+
+/// The expressions read so far: a condition is evaluated each time its line is reached.
+Map<String, ReadExpression> knownExpressions = {};
+
+fun readExpression(expression: String): ReadExpression {
+    ReadExpression? known = knownExpressions.get(expression);
+    if (known != null) {
+        return known;
+    }
+    if (knownExpressions.length > 200) {
+        knownExpressions.clear();
+    }
+    ReadExpression read = parseWatch(expression);
+    knownExpressions[expression] = read;
+    return read;
+}
+
+fun parseWatch(expression: String): ReadExpression {
+    String text = expression.trim();
+    if (text.length == 0) {
+        return refused("The expression is empty.", 0);
+    }
+    if (text.length > 4096) {
+        return refused("The expression is too long.", 0);
+    }
+    SyntaxTree tree = SyntaxTree.parseText(text, "<watch>");
+    List<StatementSyntax> statements = tree.root.statements;
+    if (statements.length == 1) {
+        StatementSyntax only = statements[0];
+        if (only is ExpressionStatementSyntax statement) {
+            for (node in statement.expression.descendantsAndSelf()) {
+                String? refusal = refusalOf(node);
+                if (refusal != null) {
+                    return refused(refusal, node.span().start);
+                }
+            }
+            if (tree.diagnostics.length == 0) {
+                ReadExpression read = ReadExpression();
+                read.syntax = statement.expression;
+                return read;
+            }
+        }
+    }
+    return refused("This is not a valid Froglet expression.", if (tree.diagnostics.length > 0) tree.diagnostics[0].span.start else 0);
+}
+
+/// What can be said of an expression before the program reaches it: why it will never be evaluated, or null.
+export fun expressionProblem(expression: String): String? {
+    return readExpression(expression).problem;
+}
+
+/// The value of `expression` in a frame of the stopped program. `at` counts from the first character of the text given.
+export fun evaluateExpression(frame: DebugFrame, expression: String): DebugAnswer {
+    DebugAnswer answer = DebugAnswer();
+    ReadExpression read = readExpression(expression);
+    ExpressionSyntax? syntax = read.syntax;
+    answer.problem = read.problem;
+    answer.at = read.at;
+    if (syntax != null) {
+        ExpressionReader reader = ExpressionReader(frame);
+        ExpressionSyntax whole = syntax;
+        Held held = reader.eval(whole);
+        answer.value = held.value;
+        answer.typeName = held.typeName;
+        answer.problem = reader.problem;
+        answer.at = reader.at;
+    }
+    answer.at += expression.indexOf(expression.trim());
+    return answer;
+}
+
+/// A value and the type the source gives it, when it gives one.
+class Held {
+    var value: Any?;
+    var typeName: String?;
+
+    init(value: Any?, typeName: String?) {
+        this.value = value;
+        this.typeName = typeName;
+    }
+}
+
+class ExpressionReader {
+    var frame: DebugFrame;
+    var view: ValueView;
+    var vm: FletVirtualMachine;
+    /// The first problem met, and where: every reading after it gives null and is thrown away.
+    var problem: String? = null;
+    var at: Int = 0;
+
+    init(frame: DebugFrame) {
+        this.frame = frame;
+        this.view = frame.debugger.view;
+        this.vm = frame.debugger.vm;
+    }
+
+    fun fail(node: SyntaxNode, message: String): Held {
+        if (this.problem == null) {
+            this.problem = message;
+            this.at = node.span().start;
+        }
+        return Held(null, null);
+    }
+
+    fun eval(node: ExpressionSyntax): Held {
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        if (node is ParenthesizedExpressionSyntax wrapped) {
+            return this.eval(wrapped.expression);
+        }
+        if (node is LiteralExpressionSyntax literal) {
+            Any? value = literal.value();
+            return Held(value, this.view.runtimeType(value));
+        }
+        if (node is NameExpressionSyntax named) {
+            String name = named.identifierToken.text;
+            DebugAnswer? found = this.frame.resolve(name);
+            if (found == null) {
+                return this.fail(node, "'" + name + "' does not exist at this point of the program.");
+            }
+            String? unreadable = found.problem;
+            return if (unreadable != null) this.fail(node, unreadable) else Held(found.value, found.typeName);
+        }
+        if (node is MemberAccessExpressionSyntax member) {
+            return this.member(member);
+        }
+        if (node is IndexExpressionSyntax index) {
+            return this.element(index);
+        }
+        if (node is UnaryExpressionSyntax unary) {
+            return this.unary(unary);
+        }
+        if (node is BinaryExpressionSyntax binary) {
+            return this.binary(binary);
+        }
+        if (node is InterpolatedStringExpressionSyntax interpolated) {
+            List<String> parts = [];
+            for (part in interpolated.parts) {
+                if (part is InterpolatedStringTextPartSyntax piece) {
+                    parts.add(piece.value);
+                } else if (part is InterpolatedStringExpressionPartSyntax inner) {
+                    Any? value = this.eval(inner.expression).value;
+                    parts.add(if (value is String text) text else this.view.line(value, 256));
+                }
+            }
+            return Held(parts.join(""), "String");
+        }
+        return this.fail(node, "The debugger does not evaluate this kind of expression.");
+    }
+
+    fun member(member: MemberAccessExpressionSyntax): Held {
+        Any? receiver = this.eval(member.receiver).value;
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        String name = member.nameToken.text;
+        if (receiver == null) {
+            return if (member.isSafe()) Held(null, null) else this.fail(member, "Cannot read '" + name + "' on null.");
+        }
+        if (receiver is FletObject target) {
+            FletClass definition = target.classDefinition;
+            for (index in 0..definition.fields.length) {
+                if (definition.fields[index].name == name) {
+                    return Held(target.getField(index), definition.fields[index].typeName);
+                }
+            }
+            for (method in definition.methods) {
+                if (method.name == name || method.sourceName == name) {
+                    return this.fail(member, "'" + name + "' is a method: calling it is not allowed in an expression the debugger evaluates.");
+                }
+            }
+            return this.fail(member, "'" + definition.name + "' has no field '" + name + "'.");
+        }
+        if (receiver is FletRecordValue record) {
+            FletRecordDefinition definition = record.definition;
+            for (index in 0..definition.fields.length) {
+                if (definition.fields[index].name == name) {
+                    return Held(record.fields[index], definition.fields[index].typeName);
+                }
+            }
+            return this.fail(member, "'" + definition.name + "' has no field '" + name + "'.");
+        }
+        if (name == "length" || name == "isEmpty") {
+            Int count = this.countOf(receiver);
+            if (count >= 0) {
+                return if (name == "length") Held(count, "Int") else Held(count == 0, "Bool");
+            }
+        }
+        if (receiver is FletRuntimeError && (name == "code" || name == "message")) {
+            FletRuntimeError error = receiver as FletRuntimeError;
+            return Held(if (name == "code") error.code else error.message, "String");
+        }
+        return this.fail(member, "The debugger cannot read '" + name + "' on a " + this.view.runtimeType(receiver) + " value.");
+    }
+
+    fun countOf(value: Any?): Int {
+        if (value is String text) { return text.length; }
+        if (value is FletObject || value is FletRecordValue || value is FletEnumValue || value is FletRuntimeError) { return -1; }
+        if (value is Int || value is Float || value is Bool) { return -1; }
+        return this.view.countChildren(value);
+    }
+
+    fun element(node: IndexExpressionSyntax): Held {
+        Held held = this.eval(node.receiver);
+        Any? receiver = held.value;
+        if (this.problem == null && receiver == null && node.isSafe()) {
+            return Held(null, null);
+        }
+        Any? index = this.eval(node.index).value;
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        if (receiver is String text) {
+            if (index is Int at) {
+                Int position = if (at < 0) at + text.length else at;
+                if (position < 0 || position >= text.length) {
+                    return this.fail(node, "Index " + str(at) + " is outside the string (length " + str(text.length) + ").");
+                }
+                return Held(text.substring(position, 1), "String");
+            }
+            return this.fail(node, "A string index must be an integer.");
+        }
+        if (receiver is FletMap && index is FletObject) {
+            return this.fail(node, "An object key is not allowed: comparing it would run its code.");
+        }
+        DebugRead read = this.view.element(receiver, index);
+        if (read.found) {
+            String declared = held.typeName ?? "";
+            return Held(read.value, if (receiver is FletMap) this.view.mapValueType(declared) else this.view.elementType(declared));
+        }
+        if (receiver is FletMap) {
+            return this.fail(node, "The map has no key " + this.view.line(index, 64) + ".");
+        }
+        Int count = if (receiver is FletList || receiver is FletDeque) this.countOf(receiver) else -1;
+        if (count < 0) {
+            return this.fail(node, "A " + this.view.runtimeType(receiver) + " value cannot be indexed.");
+        }
+        if (index is Int at) {
+            return this.fail(node, "Index " + str(at) + " is outside the list (length " + str(count) + ").");
+        }
+        return this.fail(node, "A list index must be an integer.");
+    }
+
+    fun unary(node: UnaryExpressionSyntax): Held {
+        Held held = this.eval(node.operand);
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        Any? value = held.value;
+        SyntaxKind operation = node.operatorToken.kind;
+        if (operation == SyntaxKind.BangToken) {
+            return Held(!this.vm.isTruthy(value), "Bool");
+        }
+        if (value is Int whole) {
+            if (operation == SyntaxKind.PlusToken) { return held; }
+            if (operation == SyntaxKind.MinusToken) { return this.whole(node, SyntaxKind.MinusToken, 0, whole, held.typeName); }
+        }
+        if (value is Float number) {
+            if (operation == SyntaxKind.PlusToken) { return held; }
+            if (operation == SyntaxKind.MinusToken) { return Held(-number, held.typeName); }
+        }
+        return this.fail(node, "Operator '" + node.operatorToken.text + "' does not apply here.");
+    }
+
+    fun binary(node: BinaryExpressionSyntax): Held {
+        SyntaxKind operation = node.operatorToken.kind;
+        String sign = node.operatorToken.text;
+        Held held = this.eval(node.left);
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        Any? left = held.value;
+        // These three read their right side only when the left one does not settle the answer.
+        if (operation == SyntaxKind.AmpersandAmpersandToken) {
+            return Held(this.vm.isTruthy(left) && this.vm.isTruthy(this.eval(node.right).value), "Bool");
+        }
+        if (operation == SyntaxKind.PipePipeToken) {
+            return Held(this.vm.isTruthy(left) || this.vm.isTruthy(this.eval(node.right).value), "Bool");
+        }
+        if (operation == SyntaxKind.QuestionQuestionToken) {
+            return if (left != null) held else this.eval(node.right);
+        }
+        Any? right = this.eval(node.right).value;
+        if (this.problem != null) {
+            return Held(null, null);
+        }
+        if (operation == SyntaxKind.EqualsEqualsToken) {
+            return Held(this.areEqual(left, right), "Bool");
+        }
+        if (operation == SyntaxKind.BangEqualsToken) {
+            return Held(!this.areEqual(left, right), "Bool");
+        }
+        if (operation == SyntaxKind.LessToken || operation == SyntaxKind.LessOrEqualsToken || operation == SyntaxKind.GreaterToken || operation == SyntaxKind.GreaterOrEqualsToken) {
+            return this.compared(node, operation, left, right);
+        }
+        if (operation == SyntaxKind.PlusToken && left is String && right is String) {
+            return Held((left as String) + (right as String), "String");
+        }
+        if (operation != SyntaxKind.PlusToken && operation != SyntaxKind.MinusToken && operation != SyntaxKind.StarToken && operation != SyntaxKind.SlashToken && operation != SyntaxKind.PercentToken) {
+            return this.fail(node, "The debugger does not evaluate operator '" + sign + "'.");
+        }
+        if (!isNumber(left) || !isNumber(right)) {
+            return this.fail(node, "Operator '" + sign + "' requires numbers, not " + this.view.runtimeType(left) + " and " + this.view.runtimeType(right) + ".");
+        }
+        if ((operation == SyntaxKind.SlashToken || operation == SyntaxKind.PercentToken) && numberOf(right) == 0.0) {
+            return this.fail(node, "Division by zero.");
+        }
+        if (left is Int && right is Int) {
+            return this.whole(node, operation, left as Int, right as Int, held.typeName);
+        }
+        Float x = numberOf(left);
+        Float y = numberOf(right);
+        if (operation == SyntaxKind.PlusToken) { return Held(x + y, "Float"); }
+        if (operation == SyntaxKind.MinusToken) { return Held(x - y, "Float"); }
+        if (operation == SyntaxKind.StarToken) { return Held(x * y, "Float"); }
+        if (operation == SyntaxKind.SlashToken) { return Held(x / y, "Float"); }
+        return Held(x % y, "Float");
+    }
+
+    /// Int arithmetic: an overflow is an error of the expression, as it is one of the program.
+    fun whole(node: ExpressionSyntax, operation: SyntaxKind, a: Int, b: Int, typeName: String?): Held {
+        try {
+            var result = 0;
+            if (operation == SyntaxKind.PlusToken) { result = a + b; }
+            else if (operation == SyntaxKind.MinusToken) { result = a - b; }
+            else if (operation == SyntaxKind.StarToken) { result = a * b; }
+            else if (operation == SyntaxKind.SlashToken) { result = a / b; }
+            else { result = a % b; }
+            return Held(result, typeName ?? "Int");
+        } catch (error: Error) {
+            return this.fail(node, error.message);
+        }
+    }
+
+    fun compared(node: BinaryExpressionSyntax, operation: SyntaxKind, left: Any?, right: Any?): Held {
+        var less = false;
+        var greater = false;
+        if (left is Int && right is Int) {
+            less = (left as Int) < (right as Int);
+            greater = (left as Int) > (right as Int);
+        } else if (isNumber(left) && isNumber(right)) {
+            less = numberOf(left) < numberOf(right);
+            greater = numberOf(left) > numberOf(right);
+        } else {
+            return this.fail(node, "Operator '" + node.operatorToken.text + "' cannot compare these values.");
+        }
+        if (operation == SyntaxKind.LessToken) { return Held(less, "Bool"); }
+        if (operation == SyntaxKind.GreaterToken) { return Held(greater, "Bool"); }
+        // A NaN is on neither side of a number.
+        if (operation == SyntaxKind.LessOrEqualsToken) { return Held(less || this.areEqual(left, right), "Bool"); }
+        return Held(greater || this.areEqual(left, right), "Bool");
+    }
+
+    /// Froglet's `==`, except that two objects are equal only when they are the same one.
+    fun areEqual(left: Any?, right: Any?): Bool {
+        if (left is FletObject || right is FletObject) {
+            return left is FletObject && right is FletObject && (left as FletObject).identity == (right as FletObject).identity;
+        }
+        if (left is FletList && right is FletList) {
+            FletList a = left as FletList;
+            FletList b = right as FletList;
+            return a.identity == b.identity || this.sameValues(a.items, b.items);
+        }
+        if (left is FletRecordValue && right is FletRecordValue) {
+            FletRecordValue a = left as FletRecordValue;
+            FletRecordValue b = right as FletRecordValue;
+            return a.definition.id == b.definition.id && this.sameValues(a.fields, b.fields);
+        }
+        if (left is FletEnumValue && right is FletEnumValue) {
+            FletEnumValue a = left as FletEnumValue;
+            FletEnumValue b = right as FletEnumValue;
+            return a.enumName == b.enumName && a.variantName == b.variantName && this.sameValues(a.payload, b.payload);
+        }
+        return this.vm.valuesEqual(left, right);
+    }
+
+    fun sameValues(left: List<Any?>, right: List<Any?>): Bool {
+        if (left.length != right.length) {
+            return false;
+        }
+        for (index in 0..left.length) {
+            if (!this.areEqual(left[index], right[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+fun isNumber(value: Any?): Bool {
+    return value is Int || value is Float;
+}
+
+fun numberOf(value: Any?): Float {
+    if (value is Int whole) {
+        return Float(whole);
+    }
+    if (value is Float number) {
+        return number;
+    }
+    return 0.0;
+}
