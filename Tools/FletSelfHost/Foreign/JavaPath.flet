@@ -11,7 +11,7 @@ import Foreign.ClassReader.{readClassFile, readSignatureOf};
 import Foreign.Zip.{ZipFile, ZipEntry};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.CTokens.{wholeNumber};
-import Host.Files.{readAllText, FileText, listDir, readInstalledBytes};
+import Host.Files.{readAllText, FileText, filesNamed, readInstalledBytes};
 import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath};
 
 /// The classes a source may name without anything of the machine being read, by package.
@@ -150,14 +150,7 @@ export class JavaPath {
         if (known != null) {
             return known;
         }
-        List<String> names = [];
-        List<String> none = [];
-        for (entry in listDir(folder) ?? none) {
-            String name = getFileName(entry);
-            if (name.endsWith(".java")) {
-                names.add(name);
-            }
-        }
+        List<String> names = filesNamed(folder, [".java"]);
         this.folders[folder] = names;
         return names;
     }

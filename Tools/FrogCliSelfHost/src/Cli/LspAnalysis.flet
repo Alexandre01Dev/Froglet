@@ -6,14 +6,15 @@ import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource, CompiledSource};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.AnalysisSession.{machinePlatform};
 import Cli.ForeignTools.{claimForeignFiles};
+import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Cli.LspDocuments.{rangeJson, visibleSpan};
-import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField, lspQuote};
+import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField};
 
 /// The host `frog check` compiles with (Commands.loadHost without --surface): the standard surface, and the .moss,
 /// .html and .css files claimed.
@@ -25,6 +26,7 @@ export fun checkHost(): FletHost {
     host.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
+    host.foreignUnits = KeptForeignUnits();
     return host;
 }
 
@@ -40,6 +42,8 @@ export class LspAnalysis {
     var files: List<String> = [];
     var byFile: Map<String, List<Diagnostic>> = {};
     var millis: Int = 0;
+    /// How long each phase of the compile took, for --verbose.
+    var phases: List<String> = [];
     var compiled: Bool = false;
 
     fun add(d: Diagnostic) {
@@ -70,6 +74,7 @@ export fun analyzeFile(path: String, text: FileText, host: FletHost): LspAnalysi
         analysis.add(d);
     }
     analysis.compiled = compiled.module != null;
+    analysis.phases = lastPhaseTimes();
     analysis.millis = millisSince(start);
     return analysis;
 }
@@ -118,7 +123,8 @@ export fun shownMessage(d: Diagnostic): String {
 
 /// One diagnostic as the protocol writes it, its range in `source`. The line `frog fix` would write, when a hint knows
 /// it, travels in `data` for the code actions (Cli/LspEditing.flet).
-export fun diagnosticJson(d: Diagnostic, source: SourceText): String {
+/// `related`: other places it speaks of (relatedInformation), each written.
+export fun diagnosticJson(d: Diagnostic, source: SourceText, related: List<String>): String {
     TextSpan span = visibleSpan(source, d.span);
     List<String> fields = [
         jsonField("range", rangeJson(source, span)),
@@ -127,6 +133,9 @@ export fun diagnosticJson(d: Diagnostic, source: SourceText): String {
         stringField("source", "froglet"),
         stringField("message", shownMessage(d))
     ];
+    if (related.length > 0) {
+        fields.add(jsonField("relatedInformation", jsonArray(related)));
+    }
     String? write = d.write;
     if (write != null) {
         List<String> data = [stringField("write", write as String), jsonField("certain", if (d.writeIsCertain) "true" else "false")];

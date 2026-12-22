@@ -113,9 +113,12 @@ export fun commentText(comment: String): String {
     List<String> lines = [];
     for (line in splitOn(body, "\n")) {
         var shown = line.trim();
-        if (block && shown.startsWith("*")) {
-            shown = shown.substring(1).trim();
+        // A `*`, or a run of them as SQLite writes; the second of `* * item` is a list's.
+        var marks = 0;
+        while (block && marks < shown.length && shown.substring(marks, 1) == "*") {
+            marks += 1;
         }
+        shown = shown.substring(marks).trim();
         // A line drawn as a rule says nothing.
         if (shown.length > 2 && "-=*#_~".contains(shown.substring(0, 1)) && shown.replace(shown.substring(0, 1), "") == "") {
             continue;

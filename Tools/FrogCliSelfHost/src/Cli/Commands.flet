@@ -88,6 +88,7 @@ fun printHelp() {
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
+    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");

@@ -6,6 +6,9 @@ Released with frog 0.1.2 (the 0.1.1 release carried 0.9.0). Everything under "Un
 
 ## Unreleased
 
+- The extension watches the files of other languages that a program can name (`physics.h`, `words.rs`, `page.html`, `sea.dew`…)
+  and Froglet files changed outside the editor. With `frog lsp`, which also asks for the text of those that are open, an edit of
+  a header shows at once in the programs that import it, saved or not; the header keeps its own language server.
 - Run natively and build for the web. **Run Froglet File** offers Native (C, release), Native (C, dev build) and
   Web, through `frog run --native [--dev]` and `frog build --target web`, also where the engine's Core runs VM and IL.
   Launch configurations take `"backend": "vm" | "il" | "native" | "web"` (and `"profile"`, `"entry"`, `"args"`):

@@ -3,9 +3,20 @@
 // so they answer while the code does not compile; a name another file of the project declares is found in that file,
 // read from the editor when it is open (Host/Files.flet). What the C# server answers is the reference: the same
 // declarations, details and ranges (Tools/FrogletLanguageServer, Language/ and Handlers/).
-import Host.Files.{readAllText, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName};
+import Host.Files.{readAllText, readTextAlone, listDir, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName, getFileNameWithoutExtension};
 import Host.Chars.{codeUnitsOf};
+import Host.InputLog.{Observation, observeInto};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
+import Foreign.ForeignFiles.{foreignLibraryFiles};
+import Foreign.CPreprocessor.{CPlatform};
+import Cli.LspForeign.{stillObserved};
+import Cli.ForeignTools.{foreignMachine};
+import Dew.DewModule.{dewLoadModule, DewModuleResult};
+import Dew.DewLanguage.{dewExtension};
+import Compilation.DewFiles.{DewFiles};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult};
 import Css.CssModule.{cssLoadModule, CssModuleResult};
 import Moss.MossModule.{mossLoadModule, MossModuleResult};
@@ -18,9 +29,9 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, BlockStatementSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, InterpolatedStringExpressionSyntax, MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, TypePatternSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, TypeReferenceSyntax, CastExpressionSyntax, ParenthesizedExpressionSyntax};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletNarrowingAnalysis, FletNarrowingFact, FletLostNarrowing};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
-import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt, spansNamed, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
-import Cli.LspDocuments.{rangeJson, positionJson};
-import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspSymbols.{ModuleUse, moduleUsesOf, declarationText, documentationAt, isValueKind, Declaration, DeclarationKind, declarationsOf, flatten, declarationFor, containsOffset, pathTo, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
+import Cli.LspDocuments.{rangeJson};
+import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, lspQuote};
 
 /// A file parsed for navigation: its text and its declarations.
 export class ParsedFile {
@@ -29,15 +40,64 @@ export class ParsedFile {
     var source: SourceText;
     var tree: SyntaxTree;
     var declarations: List<Declaration>;
-    /// A module the compiler generates for an included file (a page, a style sheet): that file's path.
+    /// A module the compiler generates for a file that is not Froglet (a page, a style sheet, a C header): that file's
+    /// path, and what was read of a file of another programming language.
     var generatedFrom: String? = null;
+    var foreign: ForeignUnit? = null;
+    /// The modules it names.
+    var uses: List<ModuleUse>;
 
-    init(path: String, text: String, codes: List<Int>) {
+    init(path: String, text: String, codes: List<Int>, parsed: SyntaxTree? = null) {
         this.path = path;
         this.text = text;
-        this.source = SourceText.fromCodes(text, codes, path);
-        this.tree = SyntaxTree.parse(this.source);
+        this.source = if (parsed == null) SourceText.fromCodes(text, codes, path) else parsed.text;
+        this.tree = parsed ?? SyntaxTree.parse(this.source);
         this.declarations = declarationsOf(this.tree.root);
+        this.uses = moduleUsesOf(this.tree.root);
+    }
+
+    var offeredOnce: List<Declaration>? = null;
+
+    /// The names it offers to a file that imports it: those it exports; all those of a page or a style sheet, whose modules
+    /// export nothing.
+    fun offered(): List<Declaration> {
+        List<Declaration>? known = this.offeredOnce;
+        if (known != null) {
+            return known;
+        }
+        List<Declaration> names = [];
+        for (d in this.declarations) {
+            if (d.isExported) {
+                names.add(d);
+            }
+        }
+        if (names.length == 0 && this.generatedFrom != null && this.foreign == null) {
+            names = this.declarations;
+        }
+        this.offeredOnce = names;
+        return names;
+    }
+}
+
+/// An import or an include, and what it names: a module read as Froglet source, or a module the host implements.
+export class NamedModule {
+    var named: ModuleUse;
+    var module: ParsedFile? = null;
+    var library: String? = null;
+
+    init(named: ModuleUse) {
+        this.named = named;
+    }
+}
+
+/// A module made from a file, and what reading that file observed.
+class KeptModule {
+    var module: ParsedFile?;
+    var observed: List<Observation>;
+
+    init(module: ParsedFile?, observed: List<Observation>) {
+        this.module = module;
+        this.observed = observed;
     }
 }
 
@@ -85,35 +145,106 @@ export class LspWorkspace {
     /// The host's native types (Window, Image…).
     var typeNames: List<String> = [];
     var libraryLoaded = false;
-    /// The Froglet files under each project root (projectFilesOf).
+    /// The files under each project root that a module can be (moduleFilesOf).
     var sourcesByRoot: Map<String, List<String>> = {};
-    /// The modules `include "<file>"` gives, by the file's full path: the Froglet source the compiler generates for a
-    /// page, a fragment, a style sheet or a MOSS sheet, parsed, and the text it was made from (includedModule).
-    var includeModules: Map<String, ParsedFile> = {};
-    var includeTexts: Map<String, String> = {};
+    var installedByLanguage: Map<String, List<String>> = {};
+    /// The modules of files that are not Froglet, by the file's full path: the Froglet source the compiler generates for a
+    /// page, a style sheet, a shader or a header, parsed.
+    var generatedModules: Map<String, KeptModule> = {};
+    var foreignModules: Map<String, ParsedFile> = {};
     var includePages: Map<String, HtmlModuleResult> = {};
+    /// What the checks compile with: its foreign units are theirs too.
+    var host: FletHost? = null;
+    var machine: CPlatform? = null;
+    /// The file each module name was found to be, "" for none, until files may have changed (Cli/LspModules.moduleFile).
+    var moduleFiles: Map<String, String> = {};
+    /// What the imports of each file name, for the time of one request: every module is looked at once (startTurn).
+    var namedBy: Map<String, List<NamedModule>> = {};
+    var sources: Map<String, SourceText> = {};
 
-    /// The module an `include "<path>"` names (a full path): an included page, fragment, CSS or MOSS file as the
-    /// Froglet module the compiler generates for it (Html/HtmlModule.flet, Css/CssModule.flet, Moss/MossModule.flet),
-    /// a .flet or .fletx file as itself. Made again only when the file's text (the editor's when it is open) changes;
-    /// null when the file cannot be read or does not give a module.
-    fun includedModule(path: String): ParsedFile? {
-        FileText? read = readAllText(path);
-        if (read == null) {
+    /// A request, or a check, starts: files may have changed since the last one.
+    fun startTurn() {
+        if (this.namedBy.length > 0) {
+            this.namedBy = Map<String, List<NamedModule>>();
+        }
+    }
+
+    /// The text of a file, the editor's when it is open; the same object while it does not change.
+    fun sourceOf(path: String): SourceText? {
+        String? text = readTextAlone(path);
+        if (text == null) {
             return null;
         }
-        FileText file = read as FileText;
-        if (this.includeTexts.get(path) == file.text) {
-            return this.includeModules.get(path);
+        SourceText? known = this.sources.get(path);
+        if (known != null && known.toString() == text) {
+            return known;
         }
-        this.includeTexts[path] = file.text;
-        this.includeModules.remove(path);
-        this.includePages.remove(path);
+        SourceText source = SourceText.fromCodes(text, codeUnitsOf(text), path);
+        this.sources[path] = source;
+        return source;
+    }
+
+    /// The module the file at `path` (a full path) is: a .flet or .fletx file itself, any other file as the Froglet module
+    /// the compiler generates for it (Html/, Css/, Moss/, Dew/, Foreign/). Made again only when something its reading
+    /// observed changes; null when the file cannot be read or does not give a module.
+    fun includedModule(path: String): ParsedFile? {
         if (endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx") || endsWithIgnoreCase(path, ".fleti")) {
-            ParsedFile parsed = this.parse(path, file.text, file.codes);
-            this.includeModules[path] = parsed;
-            return parsed;
+            return this.parseFile(path);
         }
+        ForeignLanguage? language = foreignLanguageOf(path);
+        ForeignUnitSource? units = this.host?.foreignUnits;
+        if (language != null && units != null) {
+            return this.moduleOfUnit(units.foreignUnitAt(language.name, path, getFileNameWithoutExtension(path), this.machineOf(), null), path);
+        }
+        KeptModule? kept = this.generatedModules.get(path);
+        if (kept != null && stillObserved(kept.observed)) {
+            return kept.module;
+        }
+        List<Observation> observed = [];
+        KeptModule made = KeptModule(null, observed);
+        observeInto(observed, fun() { made.module = this.generatedModule(path); });
+        this.generatedModules[path] = made;
+        return made.module;
+    }
+
+    /// This machine, as the headers a C file includes ask.
+    fun machineOf(): CPlatform {
+        CPlatform machine = this.machine ?? foreignMachine();
+        this.machine = machine;
+        return machine;
+    }
+
+    /// The module of what `language` calls `name`, which is no file of the project: `import python "math"`.
+    fun foreignThing(language: String, name: String, folder: String): ParsedFile? {
+        ForeignUnitSource? units = this.host?.foreignUnits;
+        ForeignUnit? unit = if (units == null) null else units.foreignUnitNamed(language, name, folder);
+        return this.moduleOfUnit(unit, if (unit == null || unit.module.path == "") "${language} ${name}" else unit.module.path);
+    }
+
+    /// The module of what was read of a file of another language.
+    fun moduleOfUnit(unit: ForeignUnit?, path: String): ParsedFile? {
+        if (unit == null) {
+            return null;
+        }
+        ParsedFile? known = this.foreignModules.get(path);
+        if (known != null && known.foreign == unit) {
+            return known;
+        }
+        String text = unit.text.text;
+        ParsedFile module = ParsedFile("<${getFileName(path)}>", text, codeUnitsOf(text), unit.tree);
+        module.generatedFrom = path;
+        module.foreign = unit;
+        unit.tree = module.tree;
+        this.foreignModules[path] = module;
+        return module;
+    }
+
+    fun generatedModule(path: String): ParsedFile? {
+        FileText? file = readAllText(path);
+        if (file == null) {
+            return null;
+        }
+        this.includePages.remove(path);
         SourceText source = SourceText.fromCodes(file.text, file.codes, path);
         String? generated = null;
         var markup = false;
@@ -128,6 +259,9 @@ export class LspWorkspace {
         } else if (endsWithIgnoreCase(path, ".moss")) {
             MossModuleResult moss = mossLoadModule(source);
             generated = moss.source;
+        } else if (endsWithIgnoreCase(path, dewExtension)) {
+            DewModuleResult shaders = dewLoadModule(source, DewFiles(projectRootOf(path)), [], true, "");
+            generated = shaders.source;
         }
         if (generated == null) {
             return null;
@@ -136,7 +270,6 @@ export class LspWorkspace {
         // A fragment is .fletx markup, as SourceModuleGraph.loadHtmlModule reads it.
         ParsedFile module = ParsedFile("<" + getFileName(path) + ">" + (if (markup) ".fletx" else ".flet"), text, codeUnitsOf(text));
         module.generatedFrom = path;
-        this.includeModules[path] = module;
         return module;
     }
 
@@ -156,16 +289,27 @@ export class LspWorkspace {
         return parsed;
     }
 
+    /// The parse of a text that is in no file: a module of the library that is written in Froglet.
+    fun parseText(name: String, text: String): ParsedFile {
+        ParsedFile? cached = this.parsedFiles.get(name);
+        return if (cached != null && cached.text == text) cached else this.parse(name, text, codeUnitsOf(text));
+    }
+
     /// The parse of the file `path`: the editor's text when it is open, else the file's.
     fun parseFile(path: String): ParsedFile? {
-        FileText? file = readAllText(path);
-        if (file == null) {
+        String? text = readTextAlone(path);
+        if (text == null) {
             return null;
         }
-        return this.parse(path, (file as FileText).text, (file as FileText).codes);
+        ParsedFile? cached = this.parsedFiles.get(path);
+        if (cached != null && cached.text == text) {
+            return cached;
+        }
+        return this.parse(path, text, codeUnitsOf(text));
     }
 
     fun loadLibrary(host: FletHost) {
+        this.host = host;
         if (this.libraryLoaded) {
             return;
         }
@@ -231,18 +375,44 @@ export class LspWorkspace {
         }
     }
 
-    /// The Froglet files of the project of `path` and the open ones (projectFiles), the folders walked once and kept
-    /// until a file is opened or one changes on the disk (forgetProjectFiles).
+    /// The files of the project of `path` that a module can be, Froglet's and other languages', the folders walked once and
+    /// kept until a file is opened or one changes on the disk (forgetProjectFiles).
+    fun moduleFilesOf(path: String): List<String> {
+        String root = projectRootOf(path);
+        List<String>? known = this.sourcesByRoot.get(root);
+        if (known != null) {
+            return known;
+        }
+        List<String> found = [];
+        collectSources(root, found, 3000);
+        this.sourcesByRoot[root] = found;
+        return found;
+    }
+
+    /// What the libraries installed on this machine give to `import <language> "…"`, listed once.
+    fun installedFiles(language: String): List<String> {
+        List<String>? known = this.installedByLanguage.get(language);
+        if (known != null) {
+            return known;
+        }
+        List<String> found = foreignLibraryFiles(language, this.machineOf());
+        this.installedByLanguage[language] = found;
+        return found;
+    }
+
+    /// A file with nothing in it, for what is asked of no file.
+    fun emptyFile(): ParsedFile {
+        return this.parseText("<empty>", "");
+    }
+
+    /// The Froglet files of the project of `path`, and the open ones.
     fun projectFilesOf(path: String, alsoOpen: List<String>): List<String> {
         String root = projectRootOf(path);
-        if (!this.sourcesByRoot.containsKey(root)) {
-            List<String> found = [];
-            collectSources(root, found, 3000);
-            this.sourcesByRoot[root] = found;
-        }
         List<String> files = [];
-        for (file in this.sourcesByRoot[root]) {
-            files.add(file);
+        for (file in this.moduleFilesOf(path)) {
+            if (isSourceName(file)) {
+                files.add(file);
+            }
         }
         if (!files.contains(path)) {
             files.add(path);
@@ -256,8 +426,16 @@ export class LspWorkspace {
     }
 
     fun forgetProjectFiles() {
-        Map<String, List<String>> none = {};
-        this.sourcesByRoot = none;
+        this.sourcesByRoot = Map<String, List<String>>();
+        this.forgetModuleFiles();
+    }
+
+    /// How deep the type of a name is being looked for: a name can be defined by itself (`var a = a.b;`).
+    var typeDepth: Int = 0;
+
+    /// Which file a module is may have changed: one was made, removed or renamed.
+    fun forgetModuleFiles() {
+        this.moduleFiles = Map<String, String>();
     }
 
     /// The functions of a module (std.cli), or none.
@@ -337,31 +515,16 @@ fun collectSources(folder: String, found: List<String>, limit: Int) {
         if (found.length >= limit) {
             return;
         }
-        if (name.startsWith(".") || name == "build" || name == "bin" || name == "obj" || name == "out" || name == "node_modules") {
+        if (name.startsWith(".") || ["build", "bin", "obj", "out", "node_modules", "target", "venv", "__pycache__"].contains(name)) {
             continue;
         }
         String full = combine(folder, name);
-        if (isSourceName(name)) {
+        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || foreignLanguageOf(name) != null) {
             found.add(full);
         } else if (!name.contains(".") && isDirectory(full)) {
             collectSources(full, found, limit);
         }
     }
-}
-
-/// The Froglet files of the project of `path`, and `alsoOpen` (files open in the editor outside it).
-export fun projectFiles(path: String, alsoOpen: List<String>): List<String> {
-    List<String> files = [];
-    collectSources(projectRootOf(path), files, 3000);
-    if (!files.contains(path)) {
-        files.add(path);
-    }
-    for (open in alsoOpen) {
-        if (isSourceName(open) && !files.contains(open)) {
-            files.add(open);
-        }
-    }
-    return files;
 }
 
 // ---- protocol values ----
@@ -370,41 +533,8 @@ export fun locationJson(uri: String, source: SourceText, span: TextSpan): String
     return jsonObject([stringField("uri", uri), jsonField("range", rangeJson(source, span))]);
 }
 
-export fun describeKind(kind: DeclarationKind): String {
-    if (kind == DeclarationKind.Import) { return "module"; }
-    if (kind == DeclarationKind.Constant) { return "const"; }
-    if (kind == DeclarationKind.Function || kind == DeclarationKind.Method) { return "fun"; }
-    if (kind == DeclarationKind.Class) { return "class"; }
-    if (kind == DeclarationKind.Struct) { return "struct"; }
-    if (kind == DeclarationKind.Interface) { return "interface"; }
-    if (kind == DeclarationKind.Record) { return "record"; }
-    if (kind == DeclarationKind.Enum) { return "enum"; }
-    if (kind == DeclarationKind.EnumMember) { return "variant"; }
-    if (kind == DeclarationKind.Parameter) { return "parameter"; }
-    if (kind == DeclarationKind.Field) { return "field"; }
-    if (kind == DeclarationKind.Event) { return "on"; }
-    if (kind == DeclarationKind.Constructor) { return "var"; }
-    return "var";
-}
-
-export fun isValueKind(kind: DeclarationKind): Bool {
-    return kind == DeclarationKind.Variable || kind == DeclarationKind.Constant || kind == DeclarationKind.Parameter || kind == DeclarationKind.Field;
-}
-
 export fun isTypeKind(kind: DeclarationKind): Bool {
     return kind == DeclarationKind.Class || kind == DeclarationKind.Struct || kind == DeclarationKind.Interface || kind == DeclarationKind.Record || kind == DeclarationKind.Enum;
-}
-
-/// A declaration's detail as hover shows it: a signature follows the name, a type comes after a colon.
-fun formatDetail(kind: DeclarationKind, detail: String?) : String {
-    if (detail == null) {
-        return "";
-    }
-    String text = detail as String;
-    if (isValueKind(kind)) {
-        return ": " + text;
-    }
-    return if (text.startsWith("(")) text else " " + text;
 }
 
 /// `List<String>?` is `List`.
@@ -422,7 +552,7 @@ export fun baseTypeName(typeText: String): String {
 
 /// The types every program knows (the C# server's FrogletBuiltInTypes).
 export fun builtInTypes(): List<String> {
-    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
+    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "CLong", "CULong", "Float32", "Float64"];
 }
 
 export fun hoverJson(signature: String, documentation: String?, source: SourceText, span: TextSpan): String {
@@ -492,21 +622,6 @@ export fun inferType(expression: ExpressionSyntax?, file: ParsedFile, offset: In
     return null;
 }
 
-/// The detail of a variable without a written type: the type of its initializer.
-export fun inferredDetail(d: Declaration, file: ParsedFile): String? {
-    if (d.kind != DeclarationKind.Variable && d.kind != DeclarationKind.Constant) {
-        return null;
-    }
-    for (node in file.tree.root.descendantsAndSelf()) {
-        if (node is VariableDeclarationSyntax variable) {
-            if (variable.identifier.span().start == d.nameSpan.start) {
-                return inferType(variable.initializer, file, d.nameSpan.start);
-            }
-        }
-    }
-    return null;
-}
-
 /// The type the innermost match arm around `offset` narrows `name` to, when that match tests the variable itself.
 fun narrowedTypeAt(root: SyntaxNode, offset: Int, name: String): String? {
     List<SyntaxNode> path = pathTo(root, offset);
@@ -534,239 +649,39 @@ fun narrowedTypeAt(root: SyntaxNode, offset: Int, name: String): String? {
     return null;
 }
 
-/// The hover of the name at `offset` (LanguageFeatures.Hover): its declaration in this file, else a member of a type
-/// the file declares or the library describes, else a library function or member of that name.
-export fun hoverAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
-    SyntaxToken? found = identifierAt(file.tree.root, offset);
-    if (found == null) {
-        return null;
-    }
-    SyntaxToken identifier = found as SyntaxToken;
-    Declaration? declared = declarationFor(file.declarations, identifier.text, offset);
-    if (declared != null) {
-        Declaration d = declared as Declaration;
-        String? detail = d.detail ?? inferredDetail(d, file);
-        Bool isUse = d.nameSpan.start != identifier.span().start;
-        if (isUse && (d.kind == DeclarationKind.Variable || d.kind == DeclarationKind.Constant || d.kind == DeclarationKind.Parameter)) {
-            String declaredText = if (detail == null) "untyped" else "`" + (detail as String) + "`";
-            String? narrowed = narrowedTypeAt(file.tree.root, offset, identifier.text);
-            if (narrowed != null) {
-                return hoverJson(describeKind(d.kind) + " " + d.name + ": " + (narrowed as String), "Narrowed to `" + (narrowed as String) + "` in this match arm; declared " + declaredText + ".", file.source, identifier.span());
-            }
-            FletNarrowingAnalysis narrowing = FletNarrowingAnalysis.analyze(file.tree);
-            List<FletNarrowingFact> facts = narrowing.findFacts(identifier.text, identifier.span().start);
-            if (facts.length > 0) {
-                FletNarrowingFact innermost = facts[facts.length - 1];
-                String? tested = null;
-                for (fact in facts) {
-                    if (fact.typeName != null) {
-                        tested = fact.typeName;
-                    }
-                }
-                var narrowedType = "Any";
-                if (tested != null) {
-                    narrowedType = (tested as String);
-                } else if (detail != null) {
-                    narrowedType = detail as String;
-                }
-                if (narrowedType.endsWith("?")) {
-                    narrowedType = narrowedType.substring(0, narrowedType.length - 1);
-                }
-                Int line = file.source.getPosition(innermost.test.start).line;
-                return hoverJson(describeKind(d.kind) + " " + d.name + ": " + narrowedType, "Narrowed to `" + narrowedType + "` by the test on line " + str(line) + "; declared " + declaredText + ".", file.source, identifier.span());
-            }
-            FletLostNarrowing? lost = narrowing.findLost(identifier.text, identifier.span().start);
-            if (lost != null) {
-                Int line = file.source.getPosition((lost as FletLostNarrowing).test.start).line;
-                return hoverJson(describeKind(d.kind) + " " + d.name + formatDetail(d.kind, detail), "Not narrowed here by the test on line " + str(line) + ": " + (lost as FletLostNarrowing).reason + ".", file.source, identifier.span());
-            }
+/// The hover of a name the file declares: what is written, or what a test or a match arm narrows it to at `offset`.
+export fun declaredHover(file: ParsedFile, offset: Int, d: Declaration, detail: String?, span: TextSpan): String {
+    Bool isUse = d.nameSpan.start != span.start;
+    if (isUse && (d.kind == DeclarationKind.Variable || d.kind == DeclarationKind.Constant || d.kind == DeclarationKind.Parameter)) {
+        String declaredText = if (detail == null) "untyped" else "`" + detail + "`";
+        String? narrowed = narrowedTypeAt(file.tree.root, offset, d.name);
+        if (narrowed != null) {
+            return hoverJson(declarationText(d, narrowed), "Narrowed to `" + narrowed + "` in this match arm; declared " + declaredText + ".", file.source, span);
         }
-        return hoverJson(describeKind(d.kind) + " " + d.name + formatDetail(d.kind, detail), null, file.source, identifier.span());
-    }
-    List<SyntaxNode> path = pathTo(file.tree.root, offset);
-    var index = path.length - 1;
-    while (index >= 0) {
-        SyntaxNode node = path[index];
-        if (node is MemberAccessExpressionSyntax access) {
-            if (access.nameToken.span().start == identifier.span().start) {
-                String? receiverType = receiverTypeOf(access, file, offset);
-                if (receiverType != null) {
-                    String owner = baseTypeName(receiverType as String);
-                    for (d in flatten(file.declarations)) {
-                        if (isTypeKind(d.kind) && d.name == owner) {
-                            for (child in d.children) {
-                                if (child.name == identifier.text) {
-                                    return hoverJson(describeKind(child.kind) + " " + child.name + formatDetail(child.kind, child.detail), null, file.source, identifier.span());
-                                }
-                            }
-                        }
-                    }
-                    LibraryEntry? typed = workspace.member(owner, identifier.text);
-                    if (typed != null) {
-                        return hoverJson((typed as LibraryEntry).signature, "*" + owner + "*", file.source, identifier.span());
-                    }
+        FletNarrowingAnalysis narrowing = FletNarrowingAnalysis.analyze(file.tree);
+        List<FletNarrowingFact> facts = narrowing.findFacts(d.name, span.start);
+        if (facts.length > 0) {
+            FletNarrowingFact innermost = facts[facts.length - 1];
+            String? tested = null;
+            for (fact in facts) {
+                if (fact.typeName != null) {
+                    tested = fact.typeName;
                 }
             }
-            break;
-        }
-        index -= 1;
-    }
-    LibraryEntry? entry = workspace.globals.get(identifier.text) ?? workspace.anyMember(identifier.text);
-    if (entry == null) {
-        // A type every program knows (List, Int…) or one of the host's (Window…): its name and where it comes from.
-        if (builtInTypes().contains(identifier.text)) {
-            return hoverJson(identifier.text, "*std*", file.source, identifier.span());
-        }
-        if (workspace.typeNames.contains(identifier.text)) {
-            return hoverJson(identifier.text, "*native*", file.source, identifier.span());
-        }
-        return null;
-    }
-    return hoverJson((entry as LibraryEntry).signature, "*" + (entry as LibraryEntry).owner + "*", file.source, identifier.span());
-}
-
-/// The type of a member access's receiver: `this` in a class, or what inferType finds.
-export fun receiverTypeOf(access: MemberAccessExpressionSyntax, file: ParsedFile, offset: Int): String? {
-    if (access.receiver is NameExpressionSyntax receiverName) {
-        if (receiverName.identifierToken.text == "this") {
-            for (node in pathTo(file.tree.root, offset)) {
-                if (node is ClassDeclarationSyntax owner) {
-                    return owner.identifier.text;
-                }
+            var narrowedType = tested ?? detail ?? "Any";
+            if (narrowedType.endsWith("?")) {
+                narrowedType = narrowedType.substring(0, narrowedType.length - 1);
             }
+            Int line = file.source.getPosition(innermost.test.start).line;
+            return hoverJson(declarationText(d, narrowedType), "Narrowed to `" + narrowedType + "` by the test on line " + str(line) + "; declared " + declaredText + ".", file.source, span);
+        }
+        FletLostNarrowing? lost = narrowing.findLost(d.name, span.start);
+        if (lost != null) {
+            Int line = file.source.getPosition(lost.test.start).line;
+            return hoverJson(declarationText(d, detail), "Not narrowed here by the test on line " + str(line) + ": " + lost.reason + ".", file.source, span);
         }
     }
-    return inferType(access.receiver, file, offset);
-}
-
-// ---- definition, type definition, references, rename ----
-
-/// Where the names `name` is given to are declared in the project: in `file` first, else in the other files.
-export fun projectDeclarations(file: ParsedFile, name: String, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
-    List<ProjectHit> local = [];
-    List<ProjectHit> elsewhere = [];
-    if (name.length == 0) {
-        return local;
-    }
-    for (path in files) {
-        ParsedFile? parsed = if (path == file.path) file else workspace.parseFile(path);
-        if (parsed == null) {
-            continue;
-        }
-        ParsedFile p = parsed as ParsedFile;
-        for (d in flatten(p.declarations)) {
-            if (d.name == name) {
-                ProjectHit hit = ProjectHit(p.path, p.source, d.nameSpan);
-                if (p.path == file.path) {
-                    local.add(hit);
-                } else {
-                    elsewhere.add(hit);
-                }
-            }
-        }
-    }
-    return if (local.length > 0) local else elsewhere;
-}
-
-/// Where the name at `offset` is declared: in scope in this file, else in the project.
-export fun definitionsAt(file: ParsedFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
-    List<ProjectHit> hits = [];
-    SyntaxToken? found = identifierAt(file.tree.root, offset);
-    if (found == null) {
-        return hits;
-    }
-    SyntaxToken identifier = found as SyntaxToken;
-    Bool isMember = false;
-    for (node in pathTo(file.tree.root, offset)) {
-        if (node is MemberAccessExpressionSyntax access) {
-            if (access.nameToken.span().start == identifier.span().start) {
-                isMember = true;
-            }
-        }
-    }
-    if (!isMember) {
-        Declaration? declared = declarationFor(file.declarations, identifier.text, offset);
-        if (declared != null) {
-            hits.add(ProjectHit(file.path, file.source, (declared as Declaration).nameSpan));
-            return hits;
-        }
-    }
-    return projectDeclarations(file, identifier.text, files, workspace);
-}
-
-/// Where the type of the name at `offset` is declared: the type it names, or the type its declaration gives it.
-export fun typeDefinitionsAt(file: ParsedFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
-    List<ProjectHit> none = [];
-    SyntaxToken? found = identifierAt(file.tree.root, offset);
-    if (found == null) {
-        return none;
-    }
-    SyntaxToken identifier = found as SyntaxToken;
-    String? typeName = null;
-    Declaration? declared = declarationFor(file.declarations, identifier.text, offset);
-    if (declared != null) {
-        Declaration d = declared as Declaration;
-        if (isTypeKind(d.kind)) {
-            typeName = d.name;
-        } else if (isValueKind(d.kind)) {
-            typeName = d.detail ?? inferredDetail(d, file);
-        }
-    } else {
-        for (node in pathTo(file.tree.root, offset)) {
-            if (node is TypeReferenceSyntax reference) {
-                if (reference.nameToken.span().start == identifier.span().start) {
-                    typeName = reference.nameToken.text;
-                }
-            }
-        }
-    }
-    if (typeName == null) {
-        return none;
-    }
-    String wanted = baseTypeName(typeName as String);
-    List<ProjectHit> hits = [];
-    for (hit in projectDeclarations(file, wanted, files, workspace)) {
-        hits.add(hit);
-    }
-    return hits;
-}
-
-/// Every place the project names the name at `offset` (ReferenceFinder over WorkspaceIndex.FindReferences).
-export fun referencesAt(file: ParsedFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
-    List<ProjectHit> hits = [];
-    SyntaxToken? found = identifierAt(file.tree.root, offset);
-    if (found == null) {
-        return hits;
-    }
-    String name = (found as SyntaxToken).text;
-    for (path in files) {
-        ParsedFile? parsed = if (path == file.path) file else workspace.parseFile(path);
-        if (parsed == null) {
-            continue;
-        }
-        ParsedFile p = parsed as ParsedFile;
-        if (!p.text.contains(name)) {
-            continue;
-        }
-        for (span in spansNamed(p.tree.root, name)) {
-            hits.add(ProjectHit(p.path, p.source, span));
-        }
-    }
-    return hits;
-}
-
-/// Whether the name at `offset` is the library's and declared nowhere in the project: renaming it would leave every
-/// use calling something that does not exist.
-export fun isLibraryName(file: ParsedFile, offset: Int, files: List<String>, workspace: LspWorkspace): Bool {
-    SyntaxToken? found = identifierAt(file.tree.root, offset);
-    if (found == null) {
-        return false;
-    }
-    String name = (found as SyntaxToken).text;
-    if (workspace.globals.get(name) == null && workspace.anyMember(name) == null) {
-        return false;
-    }
-    return projectDeclarations(file, name, files, workspace).length == 0;
+    return hoverJson(declarationText(d, detail), documentationAt(file.source, d.fullSpan.start), file.source, span);
 }
 
 // ---- symbols, folding, tokens ----
@@ -881,11 +796,11 @@ export fun semanticTokensLegendJson(): String {
 
 /// textDocument/semanticTokens/full: the classified tokens, relative to each other as the protocol encodes them; a
 /// token over a line break is left out (the protocol cannot say it).
-export fun semanticTokensJson(file: ParsedFile): String {
+export fun semanticTokensJson(file: ParsedFile, brought: Map<String, DeclarationKind>): String {
     List<String> data = [];
     var lastLine = 0;
     var lastStart = 0;
-    for (token in classifyTokens(file.source, file.tree)) {
+    for (token in classifyTokens(file.source, file.tree, brought)) {
         // A .fletx file's markup is lexed into tokens of glue code that lie outside the file's text, or before a
         // token already given: they have no place in the file and are left out.
         if (token.span.start < 0 || token.span.end() > file.source.length()) {

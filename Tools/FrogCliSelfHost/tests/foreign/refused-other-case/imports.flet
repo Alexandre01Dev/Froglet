@@ -1,0 +1,3 @@
+import physics.{Step, vec2, world_new}
+
+print(world_new() == null);

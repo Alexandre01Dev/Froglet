@@ -9,7 +9,7 @@ const { createRequire } = require("node:module");
 function fixture(version, discover = false, documents = null, stopFails = false) {
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
-  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], listeners: new Set() };
+  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], watched: [], listeners: new Set() };
   class Client {
     async start() {
       state.starts++;
@@ -35,7 +35,7 @@ function fixture(version, discover = false, documents = null, stopFails = false)
       languages: { setTextDocumentLanguage: (document, id) => state.modes.push([document.uri.fsPath, id]) },
       workspace: { textDocuments: documents, onDidOpenTextDocument: listen, onDidSaveTextDocument: listen,
         isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
-        createFileSystemWatcher: () => ({ dispose() {} }) },
+        createFileSystemWatcher: (glob) => { state.watched.push(glob); return { dispose() {} }; } },
       window: { showWarningMessage: message => state.warnings.push(message) },
     },
     "vscode-languageclient/node": { LanguageClient: Client, TransportKind: { stdio: 0 } },
@@ -84,6 +84,16 @@ test("project discovery changes only mapped plain text and disposes listeners", 
   assert.equal(state.listeners.size, 2);
   await api.stop();
   assert.equal(state.listeners.size, 0);
+});
+
+test("the client watches the headers, pages and shaders a program names", async () => {
+  const { api, args, state } = fixture("0.2.0");
+  await api.start(...args);
+  assert.equal(state.watched.length, 1);
+  for (const extension of ["h", "c", "rs", "py", "java", "cs", "html", "css", "dew", "flet", "pad"]) {
+    assert.match(state.watched[0], new RegExp(`[{,]${extension}[,}]`, "u"));
+  }
+  await api.stop();
 });
 
 test("only known outdated versions trigger a warning", async () => {

@@ -24,6 +24,15 @@ const STANDARD_TOKEN_TYPES = new Set([
   "number", "regexp", "operator", "modifier",
 ]);
 
+/**
+ * The files whose changes on the disk the server is told of: Froglet's own (another program may write them, a checkout
+ * replaces them), the scenes and the manifests, and every file of another language that a program can name.
+ */
+function watchedFiles(registry = generated) {
+  const own = ["flet", "fletx", "fleti", "pad", "fletproj", "frogproj", "frogscene", "frogview"];
+  return `**/*.{${[...own, ...registry.namedFiles.map((extension) => extension.slice(1))].join(",")}}`;
+}
+
 /** The selector for the languages this extension contributes and the server serves. */
 function staticSelector(registry = generated) {
   return registry.documentSelector.map((filter) => ({ ...filter }));
@@ -105,6 +114,7 @@ function remapTokenData(data, map) {
 }
 
 module.exports = {
+  watchedFiles,
   STANDARD_TOKEN_TYPES,
   staticSelector,
   extraLanguages,
