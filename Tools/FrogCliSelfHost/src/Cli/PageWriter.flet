@@ -317,6 +317,15 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         }
     }
 
+    // The last return of each function whose result may not be null: reached without one, it is FLET2006 (froglet-vm.js).
+    Map<Int, Bool> resultNeeded = {};
+    for (f in 0..mod.functions.length) {
+        String? result = mod.functions[f].runtimeReturnTypeName ?? mod.functions[f].returnTypeName;
+        if (result != null && !["Any", "Void", "Null"].contains(result as String) && !(result as String).endsWith("?") && !(result as String).startsWith("Optional<")) {
+            resultNeeded[ends[f] - 1] = true;
+        }
+    }
+
     List<String> out = [];
     Map<String, Int> opIndex = {};
     List<String> opNames = [];
@@ -362,6 +371,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
             topLocals = instruction.operand + 1;
         }
         Int operand2 = instruction.operand2;
+        if (name == "Return" && resultNeeded.containsKey(i)) { operand = 1; }
         if (compact && takesConstant(name)) { operand = constantSlot(operand, constantIndex, constantOrder); }
         if (compact && name == "EnterTry") { operand2 = constantSlot(operand2, constantIndex, constantOrder); }
         String triple = str(op) + "," + str(operand) + "," + str(operand2);

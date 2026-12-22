@@ -527,7 +527,7 @@ case 52:CE.pop();break;
 case 53:{if(a==1)throw new $Thr(CE.pop());const v=S.pop();throw new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))}
 case 54:S.push($mem(S.pop(),K[a],[],true));break;
 case 55:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
-case 56:{const v=S.pop();return F.rf?$fa(v,"Float"):v}
+case 56:{const v=S.pop();if(a&&v===null)$E("FLET2006",`Function '${F.n}' ends without the value its return type asks for.`);return F.rf?$fa(v,"Float"):v}
 case 57:S.pop();break;
 case 58:return null;
 case 59:{const v=S.pop(),l=S.pop();$kids(l,v);break}

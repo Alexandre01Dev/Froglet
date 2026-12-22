@@ -666,7 +666,7 @@ fun pageRuntimePart5(out: List<String>) {
     out.add("case 53:{if(a==1)throw new \$Thr(CE.pop());const v=S.pop();throw new \$Thr(v&&(v.e===1||v instanceof \$O)?v:\$er(\"FLET4000\",\$S(v)))}");
     out.add("case 54:S.push(\$mem(S.pop(),K[a],[],true));break;");
     out.add("case 55:{const v=S.splice(S.length-b,b),r=S.pop();S.push(\$mem(r,K[a],v,false));break}");
-    out.add("case 56:{const v=S.pop();return F.rf?\$fa(v,\"Float\"):v}");
+    out.add("case 56:{const v=S.pop();if(a&&v===null)\$E(\"FLET2006\",`Function '\${F.n}' ends without the value its return type asks for.`);return F.rf?\$fa(v,\"Float\"):v}");
     out.add("case 57:S.pop();break;");
     out.add("case 58:return null;");
     out.add("case 59:{const v=S.pop(),l=S.pop();\$kids(l,v);break}");
