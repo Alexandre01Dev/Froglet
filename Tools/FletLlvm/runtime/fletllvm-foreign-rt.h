@@ -726,11 +726,14 @@ typedef struct FletKept {
     FletCallback callback;
     uint32_t uses;
     bool live;
+    /* The next free place, when this one is; -1: none. */
+    int32_t next;
 } FletKept;
 
 static FROGLET_RT_TLS FletKept **flet_kept = NULL;
 static FROGLET_RT_TLS uint32_t flet_kept_count = 0;
 static FROGLET_RT_TLS uint32_t flet_kept_room = 0;
+static FROGLET_RT_TLS int32_t flet_kept_free = -1;
 
 static FletCallback *flet_number_of(uint32_t index, uint32_t uses) {
     return (FletCallback *)(uintptr_t)(((uint64_t)(uses & 0xFFFFFF) << 32) | ((uint64_t)index + 1) << 4);
@@ -748,32 +751,22 @@ static FletKept *flet_find_callback(FletCallback *number) {
 static void flet_forget_callback(FletCallback *number) {
     FletKept *kept = flet_find_callback(number);
     if (kept != NULL) {
+        FrogletValue function = kept->callback.function;
+        kept->callback.function = froglet_null();
         kept->live = false;
-        froglet_release(&kept->callback.function);
+        kept->next = flet_kept_free;
+        flet_kept_free = (int32_t)(((uint64_t)(uintptr_t)number & 0xFFFFFFFF) >> 4) - 1;
+        froglet_release(&function);
     }
 }
 
-FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
-    if (flet_failed(call) || function->kind == FROGLET_NULL)
-        return NULL;
-    if (function->kind != FROGLET_FUNCTION) {
-        flet_misfit(call, function, "function");
-        return NULL;
-    }
-    FrogletValue given = FLET_VALUE(function);
-    uint32_t index = flet_kept_count;
-    for (uint32_t k = 0; k < flet_kept_count; k++) {
-        /* The same function kept again is the same number. */
-        if (stays && flet_kept[k]->live && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
-            return flet_number_of(k, flet_kept[k]->uses);
-        if (!flet_kept[k]->live && index == flet_kept_count)
-            index = k;
-    }
-    FletLent *lent = stays ? NULL : flet_lend(call, 0);
-    if (index == flet_kept_count) {
+/* A place for one more. */
+static FletCallback *flet_place_callback(FletCall *call, FrogletValue function) {
+    int32_t index = flet_kept_free;
+    if (index < 0) {
         if (flet_kept_count == flet_kept_room) {
             uint32_t room = flet_kept_room == 0 ? 8 : flet_kept_room * 2;
-            FletKept **grown = (FletKept **)realloc(flet_kept, room * sizeof *grown);
+            FletKept **grown = room > INT32_MAX ? NULL : (FletKept **)realloc(flet_kept, room * sizeof *grown);
             if (grown != NULL) {
                 flet_kept = grown;
                 flet_kept_room = room;
@@ -784,14 +777,46 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
             froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
             return NULL;
         }
+        place->next = -1;
+        index = (int32_t)flet_kept_count;
         flet_kept[flet_kept_count++] = place;
     }
     FletKept *kept = flet_kept[index];
-    kept->callback.function = froglet_retain(given);
+    flet_kept_free = kept->next;
+    kept->callback.function = froglet_retain(function);
     kept->callback.module = FLET_MODULE(call);
     kept->uses += 1;
     kept->live = true;
-    FletCallback *number = flet_number_of(index, kept->uses);
+    return flet_number_of((uint32_t)index, kept->uses);
+}
+
+static bool flet_is_function(FletCall *call, const FletValue *value) {
+    if (flet_failed(call) || value->kind == FROGLET_NULL)
+        return false;
+    if (value->kind != FROGLET_FUNCTION)
+        flet_misfit(call, value, "function");
+    return !flet_failed(call);
+}
+
+FletCallback *flet_hold_callback(FletCall *call, const FletValue *function) {
+    return flet_is_function(call, function) ? flet_place_callback(call, FLET_VALUE(function)) : NULL;
+}
+
+void flet_release_callback(FletCallback *kept) {
+    flet_forget_callback(kept);
+}
+
+FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
+    if (!flet_is_function(call, function))
+        return NULL;
+    FrogletValue given = FLET_VALUE(function);
+    for (uint32_t k = 0; stays && k < flet_kept_count; k++) {
+        /* The same function kept again is the same number. */
+        if (flet_kept[k]->live && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
+            return flet_number_of(k, flet_kept[k]->uses);
+    }
+    FletLent *lent = stays ? NULL : flet_lend(call, 0);
+    FletCallback *number = flet_failed(call) ? NULL : flet_place_callback(call, given);
     if (lent != NULL)
         lent->callback = number;
     return number;
@@ -841,6 +866,25 @@ void flet_leave(FletCall *call, FletValue *back) {
         flet_stop(call->name, reason);
     }
     flet_end(call);
+}
+
+bool flet_take_failure(FletCall *call, FletValue *error, const char **code, const char **message) {
+    *code = *message = "";
+    flet_give_null(error);
+    /* No handler is given what a program may not catch, memory that ran out for one. */
+    if (!flet_failed(call) || !froglet_catchable(FLET_STATUS(call)))
+        return false;
+    froglet_error_value taken = froglet_catch(FLET_STATUS(call));
+    FrogletStatus boxing = FROGLET_OK;
+    flet_put(error, froglet_error_box(taken, &boxing));
+    *code = taken.code;
+    *message = taken.message != NULL ? taken.message : "";
+    return true;
+}
+
+void flet_fail_again(FletCall *call, const FletValue *error) {
+    if (!flet_failed(call))
+        fletllvm_throw(&FLET_VALUE(error), FLET_STATUS(call));
 }
 
 /* ── Libraries of the system ── */

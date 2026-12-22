@@ -32,6 +32,8 @@ typedef struct FletCall {
     void *uses[4];      /* the objects it was given, which it keeps until it ends */
     int32_t used;
 } FletCall;
+/* Rust and C# have their own copy of it: `Call` in fletllvm-foreign.rs and in Foreign/CSharpGlue.flet. */
+typedef char FletCallHasTheSizeOfItsCopies[sizeof(void *) != 8 || sizeof(FletCall) == 80 ? 1 : -1];
 
 FletCall *flet_begin(FletCall *call, void *module, void *status, const char *name);
 void flet_end(FletCall *call);
@@ -133,10 +135,20 @@ void flet_dispose_held(FletCall *call, const FletValue *value);
 typedef struct FletCallback FletCallback;
 /* `stays`: for as long as the program runs; else until the call ends. */
 FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays);
+/* The same until flet_release_callback, on the thread that gave it, for a language that knows when it no longer needs one:
+ * each call gives a number of its own. */
+FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
+void flet_release_callback(FletCallback *kept);
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
 /* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
 void flet_leave(FletCall *call, FletValue *back);
+/* What made the call fail, taken out of it, for a language whose functions may go on after a failure: `error` holds the
+ * Error, to give back with flet_drop, and its code and message last as long as it does. False when nothing failed, or when
+ * what did cannot be caught. */
+bool flet_take_failure(FletCall *call, FletValue *error, const char **code, const char **message);
+/* Fails the call with an Error that was taken. */
+void flet_fail_again(FletCall *call, const FletValue *error);
 
 /* The function `symbol` of a library of the machine, looked for once and kept in `address` (FLET3102, FLET3103): in `file`,
  * where it was when the program was built, or NULL, else where the system finds `library`. Without a call: NULL when there is

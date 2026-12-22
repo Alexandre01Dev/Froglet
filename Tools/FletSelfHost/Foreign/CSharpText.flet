@@ -1,0 +1,438 @@
+// The texts of a C# file that Froglet shows or writes again: its documentation comments, its literal values.
+import Foreign.CSharpReader.{CSharpParameter, CSharpToken, CSharpTokenKind};
+import Foreign.ForeignModel.{ForeignType, ForeignKind};
+import Diagnostics.FixTable.{splitOn};
+
+// ── Documentation ──
+
+/// A documentation comment as the editor shows it: C#'s XML in plain words and Markdown; a comment without XML as it is.
+/// `parameters`: with what it says of each.
+export fun csharpDocumentation(doc: String, parameters: Bool = true): String {
+    if (!doc.contains("<")) {
+        return doc;
+    }
+    List<String> parts = [];
+    var rest = doc;
+    List<String> throws = [];
+    while (true) {
+        Int open = rest.indexOf("<");
+        if (open < 0) {
+            break;
+        }
+        Int end = rest.indexOf(">");
+        if (end < open) {
+            break;
+        }
+        String tag = rest.substring(open + 1, end - open - 1);
+        String name = tagName(tag);
+        rest = rest.substring(end + 1);
+        String close = "</${name}>";
+        Int last = rest.indexOf(close);
+        if (tag.endsWith("/") || last < 0) {
+            continue;
+        }
+        String inside = documentationText(rest.substring(0, last));
+        rest = rest.substring(last + close.length);
+        String about = attributeOf(tag, if (name == "exception") "cref" else "name");
+        if (name == "summary" || name == "remarks" || name == "value" || name == "example") {
+            parts.add(inside);
+        } else if (name == "param" && inside != "" && parameters) {
+            parts.add("`${about}`: ${inside}");
+        } else if (name == "returns" && inside != "") {
+            parts.add("Returns: ${inside}");
+        } else if (name == "exception") {
+            throws.add("Throws `${referenceName(about)}`${if (inside == "") "" else ": " + inside}");
+        }
+    }
+    for (line in throws) {
+        parts.add(line);
+    }
+    List<String> kept = [];
+    for (part in parts) {
+        if (part != "") {
+            kept.add(part);
+        }
+    }
+    return kept.join("\n");
+}
+
+/// What the documentation of a record says of one of its parameters.
+export fun parameterDocumentation(doc: String, name: String): String {
+    String open = "<param name=\"${name}\">";
+    Int start = doc.indexOf(open);
+    if (start < 0) {
+        return "";
+    }
+    String rest = doc.substring(start + open.length);
+    Int end = rest.indexOf("</param>");
+    return if (end < 0) "" else documentationText(rest.substring(0, end));
+}
+
+fun tagName(tag: String): String {
+    var name = tag;
+    for (stop in [" ", "/", "\n"]) {
+        Int end = name.indexOf(stop);
+        if (end > 0) {
+            name = name.substring(0, end);
+        }
+    }
+    return name;
+}
+
+fun attributeOf(tag: String, name: String): String {
+    Int start = tag.indexOf(name + "=\"");
+    if (start < 0) {
+        return "";
+    }
+    String rest = tag.substring(start + name.length + 2);
+    Int end = rest.indexOf("\"");
+    return if (end < 0) "" else rest.substring(0, end);
+}
+
+/// `M:System.String.Join(System.String)` is `String.Join`, `T:System.Uri` is `Uri`; what a file writes is as written.
+fun referenceName(reference: String): String {
+    var name = reference;
+    Int parenthesis = name.indexOf("(");
+    if (parenthesis > 0) {
+        name = name.substring(0, parenthesis);
+    }
+    if (name.length < 3 || name.substring(1, 1) != ":") {
+        return name.replace("{", "<").replace("}", ">");
+    }
+    List<String> words = splitOn(name.substring(2), ".");
+    Int count = if (name.startsWith("T:")) 1 else 2;
+    var from = words.length - count;
+    if (from < 0) {
+        from = 0;
+    }
+    List<String> kept = [];
+    for (k in from..words.length) {
+        Int arguments = words[k].indexOf("`");
+        kept.add(if (arguments < 0) words[k] else words[k].substring(0, arguments));
+    }
+    return kept.join(".");
+}
+
+/// The inside of an element, its own elements as Markdown.
+fun documentationText(xml: String): String {
+    List<String> out = [];
+    var rest = xml;
+    while (true) {
+        Int open = rest.indexOf("<");
+        Int end = if (open < 0) -1 else rest.substring(open).indexOf(">");
+        if (end < 0) {
+            out.add(rest);
+            break;
+        }
+        out.add(rest.substring(0, open));
+        String tag = rest.substring(open + 1, end - 1);
+        rest = rest.substring(open + end + 1);
+        String name = tagName(tag);
+        String shown = match (name) {
+            "see" => if (tag.contains("langword")) "`${attributeOf(tag, "langword")}`" else if (tag.contains("cref")) "`${referenceName(attributeOf(tag, "cref"))}`" else "",
+            "seealso" => "`${referenceName(attributeOf(tag, "cref"))}`",
+            "paramref" => "`${attributeOf(tag, "name")}`",
+            "typeparamref" => "`${attributeOf(tag, "name")}`",
+            "c" => "`",
+            "/c" => "`",
+            "code" => "\n```\n",
+            "/code" => "\n```\n",
+            "para" => "\n",
+            "br" => "\n",
+            "item" => "\n- ",
+            _ => ""
+        };
+        out.add(shown);
+    }
+    String text = out.join("").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+    List<String> lines = [];
+    for (row in splitOn(text, "\n")) {
+        String line = row.trim();
+        if (line != "" || (lines.length > 0 && lines[lines.length - 1] != "")) {
+            lines.add(line);
+        }
+    }
+    if (lines.length > 0 && lines[lines.length - 1] == "") {
+        lines.pop();
+    }
+    return lines.join("\n");
+}
+
+// ── Values ──
+
+/// A number of C#: `1_000`, `0xFF`, `5UL`; null for one an Int does not hold, and for one that is not whole.
+export fun csharpInteger(text: String): Int? {
+    var digits = text.replace("_", "").toLower();
+    var base = 10;
+    if (digits.startsWith("0x")) {
+        base = 16;
+    } else if (digits.startsWith("0b")) {
+        base = 2;
+    }
+    if (base != 10) {
+        digits = digits.substring(2);
+    }
+    while (digits.endsWith("u") || digits.endsWith("l")) {
+        digits = digits.substring(0, digits.length - 1);
+    }
+    if (digits == "") {
+        return null;
+    }
+    var value = 0;
+    for (k in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(k, 1));
+        if (digit < 0 || digit >= base || value > (9223372036854775807 - digit) / base) {
+            return null;
+        }
+        value = value * base + digit;
+    }
+    return value;
+}
+
+/// The whole number that a constant expression gives: `1 << 3`, `Read | Write`, `-1`. `named`: the value of a name, null when
+/// it has none that is known.
+class CSharpNumber {
+    var tokens: List<CSharpToken>;
+    var at: Int = 0;
+    var named: fun(String): Int?;
+
+    init(tokens: List<CSharpToken>, named: fun(String): Int?) {
+        this.tokens = tokens;
+        this.named = named;
+    }
+
+    fun sees(text: String): Bool {
+        return this.at < this.tokens.length && this.tokens[this.at].text == text;
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.at += 1;
+            return true;
+        }
+        return false;
+    }
+
+    /// `level`: 0 for `|`, 1 `^`, 2 `&`, 3 shifts, 4 sums, 5 products.
+    fun read(level: Int): Int? {
+        if (level == 6) {
+            return this.readOne();
+        }
+        Int? first = this.read(level + 1);
+        if (first == null) {
+            return null;
+        }
+        var value = first as Int;
+        while (true) {
+            String sign = "";
+            for (candidate in [["|"], ["^"], ["&"], ["<", ">"], ["+", "-"], ["*", "/", "%"]][level]) {
+                if (this.sees(candidate)) {
+                    sign = candidate;
+                }
+            }
+            if (sign == "") {
+                return value;
+            }
+            this.at += 1;
+            if (level == 3) {
+                // `<<` and `>>` are two signs.
+                this.accepts(sign);
+            }
+            Int? other = this.read(level + 1);
+            Int? both = if (other == null) null else combineNumbers(sign, value, other);
+            if (both == null) {
+                return null;
+            }
+            value = both as Int;
+        }
+        return null;
+    }
+
+    fun readOne(): Int? {
+        if (this.accepts("-")) {
+            Int? value = this.readOne();
+            return if (value == null) null else 0 - value;
+        }
+        if (this.accepts("+")) {
+            return this.readOne();
+        }
+        if (this.accepts("~")) {
+            Int? value = this.readOne();
+            return if (value == null) null else 0 - value - 1;
+        }
+        if (this.accepts("(")) {
+            Int? value = this.read(0);
+            if (!this.accepts(")")) {
+                return null;
+            }
+            // `(int)Color.Red`
+            return if (value == null || (this.at < this.tokens.length && this.tokens[this.at].kind != CSharpTokenKind.Symbol)) this.readOne() else value;
+        }
+        if (this.at >= this.tokens.length) {
+            return null;
+        }
+        CSharpToken token = this.tokens[this.at];
+        this.at += 1;
+        if (token.kind == CSharpTokenKind.Number) {
+            return csharpInteger(token.text);
+        }
+        if (token.kind != CSharpTokenKind.Name) {
+            return null;
+        }
+        var name = token.text;
+        while (this.accepts(".") && this.at < this.tokens.length) {
+            name = "${name}.${this.tokens[this.at].text}";
+            this.at += 1;
+        }
+        return wholeOf(this.named, name);
+    }
+}
+
+fun wholeOf(named: fun(String): Int?, name: String): Int? {
+    return match (name) {
+        "int.MaxValue" => 2147483647,
+        "int.MinValue" => -2147483648,
+        "long.MaxValue" => 9223372036854775807,
+        "uint.MaxValue" => 4294967295,
+        "short.MaxValue" => 32767,
+        "byte.MaxValue" => 255,
+        _ => named(name)
+    };
+}
+
+fun combineNumbers(sign: String, left: Int, right: Int): Int? {
+    if (sign == "+" || sign == "-") {
+        return if (sign == "+") left + right else left - right;
+    }
+    if (sign == "*") {
+        return left * right;
+    }
+    if (sign == "/" || sign == "%") {
+        return if (right == 0) null else if (sign == "/") left / right else left % right;
+    }
+    if (left < 0 || right < 0) {
+        return null;
+    }
+    if (sign == "<" || sign == ">") {
+        var value = left;
+        for (step in 0..right) {
+            if (sign == "<" && value > 4611686018427387903) {
+                return null;
+            }
+            value = if (sign == "<") value * 2 else value / 2;
+        }
+        return value;
+    }
+    var value = 0;
+    var bit = 1;
+    var a = left;
+    var b = right;
+    while (a > 0 || b > 0) {
+        Bool one = a % 2 == 1;
+        Bool other = b % 2 == 1;
+        if (if (sign == "|") one || other else if (sign == "&") one && other else one != other) {
+            value += bit;
+        }
+        a = a / 2;
+        b = b / 2;
+        if (a > 0 || b > 0) {
+            bit = bit * 2;
+        }
+    }
+    return value;
+}
+
+export fun csharpWhole(tokens: List<CSharpToken>, named: fun(String): Int?): Int? {
+    CSharpNumber reader = CSharpNumber(tokens, named);
+    try {
+        Int? value = reader.read(0);
+        return if (reader.at < tokens.length) null else value;
+    } catch (e: Error) {
+        // Larger than an Int.
+        return null;
+    }
+}
+
+/// `text`, a literal of C#, as one of Froglet; null when Froglet writes no such text.
+fun textLiteral(text: String, quote: String): String? {
+    if (!text.startsWith(quote) || !text.endsWith(quote) || text.length < 2) {
+        return null;
+    }
+    String inside = text.substring(1, text.length - 2);
+    var k = 0;
+    while (k < inside.length) {
+        if (inside.substring(k, 1) == "\\") {
+            if (k + 1 >= inside.length || !"nrt\"\\'".contains(inside.substring(k + 1, 1))) {
+                return null;
+            }
+            k += 1;
+        }
+        k += 1;
+    }
+    String plain = inside.replace("\\'", "'");
+    return "\"${(if (quote == "'" && plain == "\"") "\\\"" else plain).replace("\$", "\\\$")}\"";
+}
+
+/// The value written in `tokens`, as Froglet writes one of `type`; null when it cannot: C# works it out. `named`: the tokens
+/// of a constant, by its name.
+export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fun(String): List<CSharpToken>?): String? {
+    if (type.kind == ForeignKind.Option) {
+        if (tokens.length == 1 && (tokens[0].text == "null" || tokens[0].text == "default")) {
+            return "null";
+        }
+        return csharpLiteral(tokens, type.parts[0], named);
+    }
+    if (tokens.length == 0) {
+        return null;
+    }
+    CSharpToken first = tokens[0];
+    if (first.kind == CSharpTokenKind.Name && tokens.length == 1 && first.text != "default" && first.text != "true" && first.text != "false") {
+        List<CSharpToken>? value = named(first.text);
+        return if (value == null) null else csharpLiteral(value, type, fun(name: String): List<CSharpToken>? => null);
+    }
+    Bool plain = tokens.length == 1 && first.text == "default";
+    if (type.kind == ForeignKind.Bool) {
+        return if (plain) "false" else if (tokens.length == 1 && (first.text == "true" || first.text == "false")) first.text else null;
+    }
+    if (type.kind == ForeignKind.Text) {
+        if (tokens.length == 3 && tokens[2].text == "Empty") {
+            return "\"\"";
+        }
+        return if (tokens.length != 1) null else if (first.kind == CSharpTokenKind.Char) textLiteral(first.text, "'") else
+            if (first.kind == CSharpTokenKind.Text) textLiteral(first.text, "\"") else null;
+    }
+    if (type.kind != ForeignKind.Int && type.kind != ForeignKind.Float) {
+        return null;
+    }
+    Int? whole = if (plain) 0 else csharpWhole(tokens, fun(name: String): Int? {
+        List<CSharpToken>? value = named(name);
+        return if (value == null) null else csharpWhole(value, fun(other: String): Int? => null);
+    });
+    if (type.kind == ForeignKind.Int || whole != null) {
+        return if (whole == null) null else if (type.kind == ForeignKind.Int) str(whole) else "${whole}.0";
+    }
+    String sign = if (first.text == "-") "-" else "";
+    Int at = if (sign == "") 0 else 1;
+    if (tokens.length != at + 1 || tokens[at].kind != CSharpTokenKind.Number) {
+        return null;
+    }
+    var digits = tokens[at].text.replace("_", "").toLower();
+    while (digits.endsWith("f") || digits.endsWith("d") || digits.endsWith("m")) {
+        digits = digits.substring(0, digits.length - 1);
+    }
+    if (digits.startsWith(".")) {
+        digits = "0" + digits;
+    }
+    return if (digits.startsWith("0x")) null else sign + (if (digits.contains(".") || digits.contains("e")) digits else digits + ".0");
+}
+
+/// The words of a line, apart from one another by spaces.
+export fun csharpWords(line: String): List<String> {
+    List<String> words = [];
+    for (word in splitOn(line, " ")) {
+        if (word != "") {
+            words.add(word);
+        }
+    }
+    return words;
+}
