@@ -147,9 +147,9 @@ that Go calls in C, for a C compiler. No other module is needed.
   panic. It must return: `runtime.Goexit`, which a test's `t.FailNow` calls, ends the program with a message, since the library would
   wait for ever. Nor may it wait for another goroutine that calls the library.
 - **Default values** are not Go's: the comment of the function says them.
-- **Speed**: a call takes 0.1 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 15 µs (Go 1.27, Apple M2).
-- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, commit its folder and tag it. For
-  other systems, build there and copy the folder over this one: each brings its `libscoring_<system>_<processor>.a`. `go mod vendor`
+- **Speed**: a call takes 0.1 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Go 1.27, Apple M2).
+- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, which stays when you build again, commit
+  its folder and tag it. For other systems, build there and put each `libscoring_<system>_<processor>.a` beside this one. `go mod vendor`
   keeps them.
 
 ### Swift
@@ -196,7 +196,7 @@ on macOS, with `swift build`. It has no unsafe flag, so that any package may dep
   that is not `async`.
 - **A function given to the library** runs on the thread that calls, so it may change what is around it. One that an object keeps is
   called by whoever uses that object: from several threads, make it safe for that. What it throws comes out as itself.
-- **Speed**: a call takes 0.06 µs, one that takes and gives a short text 0.35 µs, one that is given 1,000 numbers 14 µs (Swift 6.4, in
+- **Speed**: a call takes 0.07 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Swift 6.4, in
   release, Apple M2).
 - **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
@@ -284,6 +284,8 @@ each, built there. So far the packages were tried on macOS only.
 |---|---|
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
+| Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
+| Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
 | Python | one package for each system: its folder holds one library |
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.

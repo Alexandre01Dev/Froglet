@@ -970,7 +970,7 @@ export fun goPackage(library: BoundLibrary, target: BindingTarget): BindingPacka
     made.add("${own}/${name}_nocgo.go", ["//go:build !cgo", "", "package ${own}", "",
         "// The library is compiled code, which Go calls through cgo.",
         "var _ = this_package_needs_cgo_set_CGO_ENABLED_1_and_install_a_C_compiler"]);
-    made.add("${own}/go.mod", ["// Its name is a placeholder: `go mod edit -module github.com/you/${own}` gives it yours before you publish it.",
+    made.addOnce("${own}/go.mod", ["// Its name is a placeholder: `go mod edit -module github.com/you/${own}` gives it yours before you publish it, and stays.",
         "module example.com/${own}", "", "go 1.18"]);
     made.copy(target.staticFile, "${own}/lib${name}_${goPlatform(target)}.a");
     made.tryIt = ["cd <your module>", "go mod edit -replace example.com/${own}={full}/${own}", "go get example.com/${own}"];

@@ -72,3 +72,4 @@ words: formatted, and nothing for go vet to say
 360 points for Kim Gold
 the best first: [Kim Lou]
 FOUL: A frog does not jump backwards.
+built again, it is still: module github.com/you/scoring

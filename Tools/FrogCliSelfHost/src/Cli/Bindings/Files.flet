@@ -59,6 +59,8 @@ export class BindingFile {
     var text: String;
     /// The file of the library that goes there instead of a text, by its name; "" for none.
     var copyOf: String;
+    /// Written when it is not there: what the author changes stays.
+    var isOnce: Bool = false;
 
     init(path: String, text: String, copyOf: String = "") {
         this.path = path;
@@ -76,6 +78,12 @@ export class BindingPackage {
 
     fun add(path: String, lines: List<String>) {
         this.files.add(BindingFile(path, lines.join("\n") + "\n"));
+    }
+
+    /// A file that is the author's once it is there.
+    fun addOnce(path: String, lines: List<String>) {
+        this.add(path, lines);
+        this.files[this.files.length - 1].isOnce = true;
     }
 
     fun copy(library: String, path: String) {
