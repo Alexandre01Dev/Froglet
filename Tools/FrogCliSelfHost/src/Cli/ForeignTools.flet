@@ -3,7 +3,8 @@
 import Foreign.CPreprocessor.{CPlatform};
 import Hosting.FletHost.{FletHost};
 import Host.Files.{environmentVariable, listDir};
-import Host.FileSystem.{isDirectory, fileExists, combine, getFileName, isPathRooted};
+import Host.FileSystem.{isDirectory, fileExists, combine, getFileName, getDirectoryName, isPathRooted};
+import Foreign.JavaPath.{javaVersionOf};
 import Diagnostics.FixTable.{splitOn};
 include std.platform as platform;
 
@@ -93,6 +94,85 @@ export fun findRustc(): String? {
     return programIn("rustc", folders);
 }
 
+/// The file of the program `name`.
+export fun programFile(name: String): String {
+    return if (platform.name() == "windows") name + ".exe" else name;
+}
+
+/// The JDK in `folder`, or in the place that an installer gives it there; "" when there is none.
+fun jdkIn(folder: String): String {
+    for (inside in ["", "libexec/openjdk.jdk/Contents/Home", "Contents/Home"]) {
+        String home = if (inside == "") folder else combine(folder, inside);
+        // Homebrew's own folder has a `bin` of links, and nothing else of the JDK.
+        if (fileExists(combine(combine(home, "bin"), programFile("javac"))) && isDirectory(combine(home, "lib"))) {
+            return home;
+        }
+    }
+    return "";
+}
+
+/// Why javaHome found nothing, and what to do.
+export fun noJdk(): String {
+    String asked = environmentVariable("JAVA_HOME") ?? "";
+    return if (asked != "") "JAVA_HOME is ${asked}, which holds no JDK: correct it, or unset it."
+        else "no JDK was found in JAVA_HOME (not set), the `javac` of PATH, or the folders where they are installed. Install one (https://adoptium.net), or set JAVA_HOME to where it is.";
+}
+
+/// The folder of this machine's JDK, or "": JAVA_HOME, and nothing else when it is set; the `javac` of PATH, then the newest of the
+/// folders where JDKs are installed. A program looks for its Java in the same places (fletllvm-jvm.h).
+export fun javaHome(): String {
+    String asked = environmentVariable("JAVA_HOME") ?? "";
+    String home = if (asked == "") "" else jdkIn(asked);
+    if (asked != "") {
+        return home;
+    }
+    Bool windows = platform.name() == "windows";
+    for (folder in splitOn(environmentVariable("PATH") ?? "", if (windows) ";" else ":")) {
+        // A link of /usr/bin leads to a folder looked at below; on a Mac, what is there only asks to install Java.
+        if (!isPathRooted(folder) || folder == "/usr/bin" || !fileExists(combine(folder, programFile("javac")))) {
+            continue;
+        }
+        home = jdkIn(getDirectoryName(folder) ?? folder);
+        if (home != "") {
+            return home;
+        }
+    }
+    String user = environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "";
+    var newest = -1;
+    for (place in ["/opt/homebrew/opt/openjdk", "/usr/local/opt/openjdk", "/Library/Java/JavaVirtualMachines/", combine(user, "Library/Java/JavaVirtualMachines") + "/",
+            "/usr/lib/jvm/", "/usr/java/", "/opt/java/", "/home/linuxbrew/.linuxbrew/opt/openjdk", "C:/Program Files/Java/", "C:/Program Files/Eclipse Adoptium/",
+            "C:/Program Files/Microsoft/jdk", "C:/Program Files/Zulu/", "C:/Program Files/Amazon Corretto/", combine(user, ".sdkman/candidates/java") + "/", combine(user, ".jdks") + "/"]) {
+        if (windows != place.startsWith("C:") && !place.startsWith(user)) {
+            continue;
+        }
+        String parent = if (place.endsWith("/")) place.substring(0, place.length - 1) else getDirectoryName(place) ?? place;
+        String start = if (place.endsWith("/")) "" else getFileName(place);
+        if (!isDirectory(parent)) {
+            continue;
+        }
+        List<String> none = [];
+        for (entry in listDir(parent) ?? none) {
+            String name = getFileName(entry);
+            if (!name.startsWith(start) || name.startsWith(".")) {
+                continue;
+            }
+            String found = jdkIn(combine(parent, name));
+            Int version = if (found == "") -1 else javaVersionOf(found);
+            if (version > newest) {
+                newest = version;
+                home = found;
+            }
+        }
+    }
+    return home;
+}
+
+/// Where the jars of Maven dependencies are kept, laid out as a Maven repository: ~/.frog/maven.
+export fun mavenFolder(): String {
+    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? ".";
+    return combine(combine(home, ".frog"), "maven");
+}
+
 /// Has `host` read the files of other languages an import names.
 export fun claimForeignFiles(host: FletHost) {
     CPlatform machine = foreignMachine();
@@ -100,4 +180,6 @@ export fun claimForeignFiles(host: FletHost) {
     host.foreignIncludes = machine.includes;
     host.foreignPackages = machine.packages;
     host.processor = machine.processor;
+    host.findJava = javaHome;
+    host.mavenFolder = mavenFolder();
 }

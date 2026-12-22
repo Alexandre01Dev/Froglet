@@ -12,7 +12,7 @@ import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata};
-import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult, isMavenName};
 import Host.Chars.{codeUnitsOf, stringFromUtf8};
 import Host.Ordinal.{orderByOrdinal};
 import Host.FileSystem.{combine, getFullPath, fileExists};
@@ -344,6 +344,19 @@ export class FletLockedLibrary {
     }
 }
 
+/// One Java library pinned by frog.lock: `group:artifact`, its version, the SHA-256 of its jar.
+export class FletLockedJar {
+    var name: String;
+    var version: String;
+    var hash: String;
+
+    init(name: String, version: String, hash: String) {
+        this.name = name;
+        this.version = version;
+        this.hash = hash;
+    }
+}
+
 /// What reading a lock gave: the lock, or null and why.
 export class FletDependencyLockResult {
     var lock: FletDependencyLock? = null;
@@ -362,6 +375,8 @@ export class FletDependencyLock {
     var registries: Map<String, String> = {};
     /// The `tools` object as read, or null.
     var tools: LockJson? = null;
+    /// The Java libraries, ordered by name (`maven`).
+    var jars: List<FletLockedJar> = [];
 
     static fun lockPath(projectDirectory: String): String {
         return combine(projectDirectory, FletDependencyLock.fileName);
@@ -554,7 +569,43 @@ export class FletDependencyLock {
                 return "required package '${required}' is not pinned";
             }
         }
-        return this.fillTools(root.get("tools"), sources);
+        return this.fillJars(root.get("maven")) ?? this.fillTools(root.get("tools"), sources);
+    }
+
+    fun fillJars(value: LockJson?): String? {
+        if (value == null) {
+            return null;
+        }
+        if (value.kind != "object") {
+            return "'maven' must be an object";
+        }
+        for (i in 0..value.keys.length) {
+            String name = value.keys[i];
+            Int colon = name.indexOf(":");
+            LockJson? version = value.items[i].get("version");
+            LockJson? hash = value.items[i].get("sha256");
+            if (colon < 1 || !isMavenName(name.substring(0, colon)) || !isMavenName(name.substring(colon + 1))) {
+                return "invalid Maven name '${name}'";
+            }
+            if (version == null || version.kind != "string" || !isMavenName(version.text)) {
+                return "'maven:${name}' has no version";
+            }
+            if (hash == null || hash.kind != "string" || hash.text.length != 64 || !madeOf(hash.text, asciiDigits() + "abcdef")) {
+                return "'maven:${name}' has no 'sha256' of 64 hexadecimal digits";
+            }
+            this.jars.add(FletLockedJar(name, version.text, hash.text));
+        }
+        return null;
+    }
+
+    /// The jar of `name` that this lock pins, or null.
+    fun jar(name: String): FletLockedJar? {
+        for (jar in this.jars) {
+            if (jar.name == name) {
+                return jar;
+            }
+        }
+        return null;
     }
 
     fun fillRegistries(value: LockJson?, sources: Bool): String? {
@@ -852,6 +903,16 @@ export class FletDependencyLock {
         if (this.tools != null && (this.tools as LockJson).keys.length > 0) {
             FletDependencyLock.put(root, "tools", this.tools as LockJson);
         }
+        if (this.jars.length > 0) {
+            LockJson maven = LockJson("object");
+            for (jar in orderByOrdinal(this.jars, fun(jar: FletLockedJar): String => jar.name)) {
+                LockJson entry = LockJson("object");
+                FletDependencyLock.put(entry, "version", FletDependencyLock.literal("string", jar.version));
+                FletDependencyLock.put(entry, "sha256", FletDependencyLock.literal("string", jar.hash));
+                FletDependencyLock.put(maven, jar.name, entry);
+            }
+            FletDependencyLock.put(root, "maven", maven);
+        }
         List<String> parts = [];
         FletDependencyLock.write(root, "", parts);
         parts.add("\n");
@@ -1038,4 +1099,11 @@ export class FletPathDependencies {
         }
         return if (parts.length == 0) "." else parts.join("/");
     }
+}
+
+/// Where the jar of `name` is under `cache`, a folder laid out as a Maven repository.
+export fun mavenJar(cache: String, name: String, version: String): String {
+    Int colon = name.indexOf(":");
+    String artifact = name.substring(colon + 1);
+    return combine(cache, "${name.substring(0, colon).replace(".", "/")}/${artifact}/${version}/${artifact}-${version}.jar");
 }

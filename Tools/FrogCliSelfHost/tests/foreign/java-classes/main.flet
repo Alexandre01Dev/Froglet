@@ -1,0 +1,46 @@
+// Java's classes, interfaces and enums made from others.
+import Family.*
+
+Frog frog = Frog("pond", 2.0);
+print("${frog} ${frog.legs()} ${frog.where()} ${frog.jump()} ${Frog.LEGS} ${Frog.named("new")}");
+
+// A method answers with the type of the interface that declares it first; `is` finds the class again.
+Moving far = frog.moved(3.0);
+print("${far} ${far.at()} ${far is Frog} ${far is TreeFrog}");
+if (far is Frog f) { print(f.jump()); }
+
+// Two overloads of an interface are told apart by the same names in every class that has it.
+print("${frog.say(3)} ${frog.sayAny([1, 2])}");
+TreeFrog tree = TreeFrog("oak");
+print("${tree} ${tree.height()} ${tree.jump()} ${tree.moved(1.0)} ${tree.compareTo(TreeFrog("ash"))}");
+
+fun describe(one: Animal): String { return "${one.name()}: ${one.legs()} legs, ${one.at()}"; }
+print("${describe(frog)} ${describe(tree)} ${describe(animal(true))} ${describe(animal(false))}");
+print("${animal(true) is TreeFrog} ${animal(false) is TreeFrog}");
+print("${walk([frog, tree, movingStill()])} ${call(frog)} ${call(tree)}");
+
+// An object whose class is not public is known by its interface.
+Moving still = movingStill();
+print("${still} ${still.at()} ${still.where()} ${still.moved(5.0)} ${still == movingStill()} ${still == still}");
+for (one in pond()) { print("${one} ${one is Frog} ${one is Animal}"); }
+
+// Type parameters are not seen by Froglet: the interface has Any, the class its own types.
+TextBox box = TextBox("hello");
+box.put(box.open() + "!");
+Box same = box.asBox();
+print("${box.open()} ${same.open()} ${openBox(same)}");
+same.put("changed");
+print(box.open());
+try { same.put(4); } catch (e) { print("${e.code}: ${e.message}"); }
+
+print("${Tool.hammer().twice()}${Saw().use_()}${Saw().twice()}${Tool.hammer() is Saw}");
+print("${call(asNamed(Size.LARGE))} ${say(Size.SMALL, 2)}");
+
+// A class of the program is no object of Java.
+class Toy : Named {
+    fun name(): String { return "toy"; }
+    fun sayAny(what: Any): String { return ""; }
+    fun say(times: Int64): String { return ""; }
+    fun dispose() { }
+}
+try { print(call(Toy())); } catch (e) { print("${e.code}: ${e.message}"); }

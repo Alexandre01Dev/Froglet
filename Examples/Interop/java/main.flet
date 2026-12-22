@@ -1,0 +1,16 @@
+// Geometry.java is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+import Geometry.{area, SIDES, Point, Path}
+
+print("a square has ${SIDES} sides, and this one ${area(3.0, 3.0)} m²");
+
+// An object of Java, and a function of Froglet that Java calls.
+Path path = Path().to(Point(x: 0.0, y: 0.0)).to(Point(x: 3.0, y: 4.0)).to(Point(x: 3.0, y: 0.0));
+print("the path is ${path.length()} m long");
+print("its high points: ${path.those(fun(point) => point.y > 1.0)}");
+
+// An exception of Java is an Error, whose code is its class.
+try {
+    area(-1.0, 2.0);
+} catch (e) {
+    print("${e.code}: ${e.message}");
+}
