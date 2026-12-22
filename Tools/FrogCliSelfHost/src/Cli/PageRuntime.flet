@@ -366,6 +366,8 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("\"std.webgl.onContent\":(e,f)=>{\$gf(f);new MutationObserver(()=>\$gc(f)).observe(\$nn(e),{childList:true,subtree:true});return null},");
     out.add("\"std.webgl.loadBytes\":(u,m,f)=>{\$gf(f);(async()=>{const r=await fetch(u);if(!r.ok||!r.body)return null;const d=r.body.getReader(),k=[];let n=0;");
     out.add("for(;;){const p=await d.read();if(p.done)break;n+=p.value.length;if(n>Number(m)){d.cancel();return null}k.push(p.value)}");
+}
+fun pageRuntimePart3(out: List<String>) {
     out.add("const o=new Uint8Array(n);let i=0;for(const p of k){o.set(p,i);i+=p.length}return o})().catch(()=>null).then(b=>\$gc(f,b));return null},");
     out.add("\"std.webgl.imageOf\":(b,t,f)=>{\$gf(f);Promise.resolve().then(()=>createImageBitmap(new Blob([b],{type:t}))).catch(()=>null).then(i=>\$gc(f,i));return null},");
     out.add("\"std.webgl.lessMotion\":()=>matchMedia(\"(prefers-reduced-motion: reduce)\").matches,");
@@ -373,8 +375,6 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("\"std.webgl.matrixProduct\":(o,a,b)=>{\$m4(o,a,b);const t=\$mt;for(let c=0;c<16;c+=4)for(let r=0;r<4;r++)t[c+r]=a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3];o.set(t);return null},");
     out.add("\"std.webgl.matrixInverse\":(o,m)=>{\$m4(o,m);const t=\$mt,p=(a,b,c,d)=>m[a]*m[b]-m[c]*m[d],");
     out.add("a=p(0,5,1,4),b=p(0,6,2,4),c=p(0,7,3,4),d=p(1,6,2,5),e=p(1,7,3,5),f=p(2,7,3,6),g=p(8,13,9,12),h=p(8,14,10,12),i=p(8,15,11,12),j=p(9,14,10,13),k=p(9,15,11,13),l=p(10,15,11,14),q=a*l-b*k+c*j+d*i-e*h+f*g;");
-}
-fun pageRuntimePart3(out: List<String>) {
     out.add("if(!q||!Number.isFinite(q))return false;");
     out.add("t[0]=m[5]*l-m[6]*k+m[7]*j;t[1]=m[2]*k-m[1]*l-m[3]*j;t[2]=m[13]*f-m[14]*e+m[15]*d;t[3]=m[10]*e-m[9]*f-m[11]*d;");
     out.add("t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b;t[7]=m[8]*f-m[10]*c+m[11]*b;");
@@ -413,8 +413,6 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case\"join\":return o.map(\$S).join(a.length?a[0]:\"\");case\"copy\":case\"toList\":return o.slice();");
     out.add("case\"map\":return o.map(x=>a[0](x));case\"filter\":case\"where\":return o.filter(x=>\$t(a[0](x)));");
     out.add("case\"any\":return o.some(x=>\$t(a[0](x)));case\"all\":return o.every(x=>\$t(a[0](x)));");
-}
-fun pageRuntimePart3(out: List<String>) {
     out.add("case\"find\":{for(const x of o)if(\$t(a[0](x)))return x;return null}case\"forEach\":for(const x of o.slice())a[0](x);return null;");
     out.add("case\"count\":return a.length?o.filter(x=>\$t(a[0](x))).length:o.length;case\"sum\":return o.reduce((x,y)=>\$X(\"+\",x,y),0);");
     out.add("case\"sorted\":{const c=o.slice();a.length?\$lo(c,a[0]):\$lo(c);return c}case\"reversed\":return o.slice().reverse();");
@@ -490,6 +488,8 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case 17:{const y=S.pop(),x=S.pop();S.push(\$X(\"+\",x,y));break}");
     out.add("case 18:{const y=S.pop(),x=S.pop();S.push(\$X(\"-\",x,y));break}");
     out.add("case 19:{const y=S.pop(),x=S.pop();S.push(\$X(\"*\",x,y));break}");
+}
+fun pageRuntimePart4(out: List<String>) {
     out.add("case 20:{const y=S.pop(),x=S.pop();S.push(\$X(\"/\",x,y));break}");
     out.add("case 21:{const y=S.pop(),x=S.pop();S.push(\$X(\"%\",x,y));break}");
     out.add("case 22:S.push(\$N0(S.pop()));break;");
@@ -497,8 +497,6 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case 24:{const y=S.pop(),x=S.pop();S.push(\$q(x,y));break}");
     out.add("case 25:{const y=S.pop(),x=S.pop();S.push(!\$q(x,y));break}");
     out.add("case 26:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)<0);break}");
-}
-fun pageRuntimePart4(out: List<String>) {
     out.add("case 27:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)<=0);break}");
     out.add("case 28:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)>0);break}");
     out.add("case 29:{const y=S.pop(),x=S.pop();S.push(\$cmp(x,y)>=0);break}");
@@ -544,8 +542,6 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=\$fa(v[i],\"Float\");S.push(new \$R(d,v));break}");
     out.add("case 71:{const r=S.pop();S.push(new \$R(r.d,r.v.slice()));break}");
     out.add("case 72:S.push(\$sv(S.pop().v[a]));break;");
-}
-fun pageRuntimePart4(out: List<String>) {
     out.add("case 73:{const v=S.pop(),r=S.pop();S.push(\$ru(r,a,r.d.fl.includes(a)?\$fa(v,\"Float\"):v));break}");
     out.add("case 80:{const t=K[a],v=S[S.length-1];if(!\$is(v,t))\$E(\"FLET2012\",`Cannot cast a '\${\$tn(v)}' to '\${t}'.`);break}");
     out.add("case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(\$iw(c,i,v));break}");
