@@ -179,6 +179,24 @@ export fun sha256Hex(bytes: List<UInt8>): String {
     return out.join("");
 }
 
+/// The CRC-32 of `bytes`, as a zip holds it.
+export fun crc32(bytes: List<UInt8>): Int {
+    ensureTables();
+    List<Int> steps = [];
+    for (n in 0..256) {
+        var value = n;
+        for (k in 0..8) {
+            value = if (value % 2 == 1) xor32(value / 2, 3988292384) else value / 2;
+        }
+        steps.add(value);
+    }
+    var crc = 4294967295;
+    for (b in bytes) {
+        crc = xor32(crc / 256, steps[xorTable[(crc % 256) * 256 + b]]);
+    }
+    return 4294967295 - crc;
+}
+
 /// The SHA-256 of a text's UTF-8 bytes.
 export fun sha256OfText(text: String): String {
     return sha256Hex(utf8Bytes(text));

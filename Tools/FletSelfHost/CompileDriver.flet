@@ -34,6 +34,8 @@ import Css.CssReferences.{cssCheckReferences};
 export class CompiledSource {
     var module: BytecodeModule? = null;
     var diagnostics: List<Diagnostic> = [];
+    /// The header of the entry file, `target jvm`, when it names another target than the host's: nothing of it was compiled.
+    var leftOut: String? = null;
 
     init(module: BytecodeModule?, diagnostics: List<Diagnostic>) {
         this.module = module;
@@ -245,11 +247,13 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, parsed.diagnostics);
     }
 
-    DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
+    Bool isForJvm = host.buildTarget == FletBuildTarget.Jvm;
+    DefaultPlatformSelection selection = if (isForJvm) DefaultPlatformSelection.forJvm(host.platform) else DefaultPlatformSelection.forPlatform(host.platform);
     EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
     pipeline.syntaxPolicy = policy;
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
+    String? leftOut = selection.leftOut;
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
     SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
     if (entryTree.diagnostics.length > 0) {
@@ -291,7 +295,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     FletProjectManifest? manifest = settings.manifest;
     FletEdition edition = if (manifest == null) FletEdition.Gradual else manifest.edition;
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, edition);
-    compiler.selectedPlatform = selection.platform;
+    compiler.selectedPlatform = if (isForJvm) "jvm:" + selection.platform else selection.platform;
     compiler.reportProgress = compileProgress;
     compiler.bytecodeBackend = bytecodeBackend;
     compiler.syntaxPolicy = policy;
@@ -335,7 +339,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
-    return CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    compiled.leftOut = leftOut;
+    return compiled;
 }
 
 /// `diagnostics` with each of `added` placed before the first diagnostic of its file that starts after it (after the

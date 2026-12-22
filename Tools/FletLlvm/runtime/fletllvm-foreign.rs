@@ -31,6 +31,8 @@ pub struct Call {
     uses: [*mut c_void; 4],
     used: i32,
 }
+// The size fletllvm-foreign.h says.
+const _: () = assert!(size_of::<*mut c_void>() != 8 || size_of::<Call>() == 80);
 
 type Release = Option<unsafe extern "C" fn(*mut c_void)>;
 

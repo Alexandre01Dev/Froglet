@@ -10,7 +10,8 @@ import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import Cli.AnalysisSession.{defaultHost, targetWeb, replayCheck, bodyCacheFor, saveBodyCache};
+import Cli.AnalysisSession.{defaultHost, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
+import Cli.Jvm.{writeProgramJar, javaProgram, javaRelease};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -19,7 +20,7 @@ import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifes
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, ownProcessId};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -28,7 +29,7 @@ import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBui
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
+import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
 import Cli.LibBuild.{buildCLibrary};
@@ -216,6 +217,8 @@ fun loadHost(args: CliArguments): FletHost {
     String target = args.getValue("target") ?? "";
     if (host == null && target == "web") {
         targetWeb(chosen, args.command != "check");
+    } else if (host == null && target == "jvm") {
+        targetJvm(chosen);
     } else if (host == null && args.command == "check" && DefaultPlatformSelection.platformNames().contains(target)) {
         chosen.platform = target;
     }
@@ -458,6 +461,14 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (compiled.module == null && errors == 0) {
         errors = 1;
     }
+    String? leftOut = compiled.leftOut;
+    if (leftOut != null) {
+        cli.eprint("error FLET4110: '${getFileName(entryPath)}' is headed '${leftOut}', and this ${args.command} is for ${args.getValue("target") ?? "native"}: nothing of it is compiled.");
+        if (leftOut.startsWith("target ")) {
+            cli.eprint("hint: frog ${args.command} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
+        }
+        errors += 1;
+    }
     if (errors > 0) {
         cli.eprint("error: Compilation failed: ${errors} error(s)");
         if (args.command != "check") {
@@ -467,6 +478,65 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         if (format == "human") { noteCompileFailure(entryPath); }
     }
     return FrontendResult(compiled.module, host, errors);
+}
+
+/// `target jvm` at the top of the entry file is as `--target jvm` on the command line, unless the command names a target or a
+/// backend itself.
+fun readHeader(args: CliArguments, entryPath: String) {
+    if (args.getValue("target") != null || args.hasFlag("native") || args.hasFlag("llvm") || args.hasFlag("bytecode") || args.hasFlag("lib")) {
+        return;
+    }
+    FileText? text = readAllText(entryPath);
+    if (text == null || !text.text.contains("target jvm")) {
+        return;
+    }
+    for (header in SyntaxTree.parse(SourceText.fromCodes(text.text, text.codes, entryPath)).root.selectionHeaders) {
+        if (header.isTarget() && header.names.length == 1 && header.names[0].text == "jvm") {
+            args.values["target"] = "jvm";
+        }
+    }
+}
+
+/// `frog build --target jvm`, and `frog run --target jvm` with `runs`: the program as a jar, then `java -jar`.
+fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
+    Int release = javaRelease(args.getValue("java-release"));
+    if (release == 0) {
+        cli.eprint("error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.");
+        return 1;
+    }
+    FrontendResult res = compileEntry(target.entryPath, args);
+    if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    EntryFunction entry = EntryFunction(args, target.project, res.module as BytecodeModule);
+    if (entry.error != null) {
+        cli.eprint("error: ${entry.error}");
+        return 1;
+    }
+    String name = getFileNameWithoutExtension(target.entryPath);
+    String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+    String path = if (runs) combine(combine(toolchainCacheDir(), "jvm"), "${ownProcessId()}-${name}.jar") else getFullPath(args.getValue("output") ?? combine(folder, "${name}.jar"));
+    if (!writeProgramJar(res.module as BytecodeModule, res.host, entry.name, release, path)) {
+        return 1;
+    }
+    if (!runs) {
+        if (!args.hasFlag("quiet")) {
+            print("Built the Java program: ${path} (java -jar, Java ${release} or later)");
+        }
+        return 0;
+    }
+    String? java = javaProgram("java");
+    if (java == null) {
+        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
+        return 1;
+    }
+    List<String> words = ["-jar", path];
+    for (argument in args.passthrough) {
+        words.add(argument);
+    }
+    Int status = process.run(java, words);
+    process.run("/bin/rm", ["-f", path]);
+    return status;
 }
 
 fun cmdCheck(args: CliArguments): Int {
@@ -479,6 +549,7 @@ fun cmdCheck(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    readHeader(args, target.entryPath);
     if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
     var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
@@ -852,6 +923,10 @@ fun cmdBuild(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    readHeader(args, target.entryPath);
+    if (args.getValue("target") == "jvm") {
+        return jvmProgram(args, target, false);
+    }
     Bool wantBytecode = args.hasFlag("bytecode");
     // `--for python`: the library as Python expects one (Cli/Bindings/).
     Bool wantLib = args.hasFlag("lib") || args.getValue("for") != null;
@@ -1116,6 +1191,10 @@ fun cmdRun(args: CliArguments): Int {
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
         return 1;
+    }
+    readHeader(args, target.entryPath);
+    if (args.getValue("target") == "jvm") {
+        return jvmProgram(args, target, true);
     }
     String baseName = getFileNameWithoutExtension(target.entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
