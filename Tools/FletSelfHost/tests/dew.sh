@@ -90,8 +90,8 @@ if [ "$only" != parser ]; then
     grep -o '[0-9]*\.25' "$work/long.out" | wc -l | tr -d ' ' > "$work/long.got"; echo 3999 > "$work/long.want"
     check text-long "$work/long.got" "$work/long.want"
 
-    # 5. The library's text is the surface's.
-    grep "^generatedSource	graphic.shader	" "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.got"
+    # 5. The library's text is the surface's, where a backslash is written twice.
+    grep "^generatedSource	graphic.shader	" "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' | sed 's/\\\\/\\/g' > "$work/surface.got"
     check library-surface "$work/surface.got" "$root/Tools/FletSelfHost/Bundled/graphic.shader/shader.flet"
 
     # 6. What a program sees: typed classes, the places of the values, and a shader run as an ordinary function. The

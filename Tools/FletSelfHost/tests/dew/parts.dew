@@ -18,8 +18,8 @@ export fun swell(p: Vec2, wind: Wind, time: Float = 0.0): Float {
     return if (wind.force > 0.0) sum * wind.force else 0.0
 }
 
-export shader Tint(color: Color = PALE): Color {
-    return color
+export shader Tint(tone: Color = PALE): Color {
+    return tone
 }
 
 shader Bend(force: Float) {
