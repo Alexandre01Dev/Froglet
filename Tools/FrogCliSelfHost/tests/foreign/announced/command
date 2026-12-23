@@ -1,0 +1,13 @@
+run file.flet
+run line.flet
+check --no-fix none.flet
+check --no-fix wrong.flet
+check --no-fix late.flet
+run chosen.flet
+check --no-fix undecided.flet
+run decided.flet
+run older.flet
+run project/main.flet
+check --no-fix other/main.flet
+$ "$frog" check repaired.flet; cat repaired.flet; "$frog" run repaired.flet
+$ mkdir flint; cp "$FROG_REPO_ROOT/Packages/flint/interop.json" calc.c flint/; printf 'project strict {\n    include std\n    using interop.c\n    extensions = ["interop.json"]\n    features { flint.interop = [declarative] }\n}\n' > flint/project.pad; printf 'import calc.{twice}\nprint(twice(1));\n' > flint/main.flet; printf 'import calc.{twice} using interop.c;\nprint(twice(1));\n' > flint/said.flet; "$frog" check --no-fix flint/main.flet; "$frog" run flint/said.flet

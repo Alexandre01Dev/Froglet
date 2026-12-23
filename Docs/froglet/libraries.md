@@ -339,6 +339,284 @@ on macOS, with `swift build`. It has no unsafe flag, so that any package may dep
   release, Apple M2).
 - **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
+### Ruby
+
+`build/ruby/scoring/` is a gem, with its types in RBS. Nothing is compiled when it is installed:
+
+```bash
+bundle add scoring --path build/ruby/scoring
+```
+
+Without Bundler: `cd build/ruby/scoring && gem build scoring.gemspec && gem install --local scoring-*.gem`.
+
+```ruby
+require "scoring"
+include Scoring
+
+kim, lou = Card.new("Kim"), Card.new("Lou")
+puts "#{kim.add(Jump.new(distance: 120, height: 30, clean: true))} points for #{kim.player} #{kim.medal}"
+puts "the best first: #{Scoring.podium([lou, kim]).join(", ")}"
+begin
+  lou.add(Jump.new(-5, 0, false))
+rescue Scoring::Error => foul
+  puts "#{foul.code}: #{foul.message}"
+end
+```
+
+It asks for Ruby 2.6, the one of macOS, or later, and was tried with 2.6 and 4.0. It calls the library through Fiddle, which comes with
+every Ruby. Since Ruby 3.5 Fiddle is a gem that Ruby installs with itself: the gemspec asks for it, so that Bundler finds it.
+
+| Froglet | Ruby |
+|---|---|
+| `Int`, `Int8`..., `Float` | `Integer`, its range checked; `Float`, a parameter takes an `Integer` too |
+| `Bool`, `String` | `true` and `false`, a `String` in UTF-8 |
+| `T?` | `T`, or `nil` |
+| `List<T>`, `Set<T>` | `Array`, `Set`; a parameter takes any `Enumerable` |
+| `List<UInt8>` | a binary `String` |
+| `Map<K, V>` | `Hash` |
+| a record | a frozen object, as `Data` makes: `Jump.new(120, 30, true)` or by names, `with`, `to_h`, `==`, `case ... in` |
+| an enum | a symbol, `:gold`; `Medal::GOLD` is it too, and `Medal::ALL` lists them |
+| an enum that holds something | a class for each case: `Move::Run.new(2.5)`; one that holds nothing is a constant, `Move::Stop` |
+| a class, an interface | a class, a module |
+| `fun(A): B`, as the last parameter | a block, or anything that has `call` |
+| an `Error` thrown, an `Err` | `Scoring::Error`, with its `code` |
+
+- **Overloads** have a name each, with the types of their parameters: `area_float`, `Box.new_string_int`.
+- **An object** is let go of after Ruby's collector took it. `image.release!` does it at once, for what is large. Two objects are `==`
+  when they are one in the library.
+- **A block may not be left** by `break`, `throw` or `return`: that is a `LocalJumpError`. Raise an error, which comes out as itself.
+- **Threads** may all call; the others run while one is in the library. `Timeout` and `Thread#raise` wait for the end of a call, or stop
+  the block that it runs. Where a fiber waits inside such a block, no other fiber of its thread may call the library (`FLET3108`).
+  A Ractor other than the main one cannot use it.
+- **Speed**: a call takes 4 µs, one that takes and gives a short text 7 µs, one that is given 1,000 numbers 100 µs (Ruby 4.0, Apple
+  M2, busy with other work). For many small things, give the library one list.
+- **To publish it**: `gem build scoring.gemspec`, then `gem push`. The gem is for one system (`arm64-darwin`, `x86_64-linux`): build it on each,
+  RubyGems gives everybody theirs.
+
+### PHP
+
+`build/php/scoring/` is a Composer package. It is read by any program without Composer too:
+
+```bash
+composer config repositories.scoring path build/php/scoring
+composer require scoring/scoring
+```
+
+```php
+require 'build/php/scoring/autoload.php';      // with Composer: vendor/autoload.php
+
+use Scoring\{Card, Jump, ScoringException};
+use function Scoring\podium;
+
+$kim = new Card('Kim');
+echo $kim->add(new Jump(distance: 120, height: 30, clean: true)), " points for $kim->player {$kim->medal()?->name}\n";
+echo 'the best first: ', implode(', ', podium([new Card('Lou'), $kim])), "\n";
+try {
+    $kim->add(new Jump(-5, 0, false));
+} catch (ScoringException $foul) {
+    echo $foul->getCode(), ': ', $foul->getMessage(), "\n";      // FOUL: A frog does not jump backwards.
+}
+```
+
+It asks for PHP 8.1 or later (tried with 8.6), on 64 bits, with the extension FFI, which comes with PHP. (Composer was not on the machine
+where this was tried: the packages were used through `autoload.php`, which does what Composer's does.)
+
+**On a web server**, PHP keeps FFI from the pages (`ffi.enable = preload`). Have php.ini read the package when the server starts:
+
+```ini
+opcache.preload = /path/to/vendor/scoring/scoring/preload.php
+```
+
+A server that has a preload file of its own adds `require '.../scoring/preload.php';` to it. The other way is `ffi.enable = true`, which lets
+every script of that server call C.
+
+| Froglet | PHP |
+|---|---|
+| `Int`, `Float`, `Bool`, `String` | `int`, `float`, `bool`, `string` |
+| `T?` | `?T` |
+| `List<T>`, `Set<T>` | an array; a parameter takes any `iterable` |
+| `List<UInt8>` | a `string` of bytes |
+| `Map<K, V>` | an array. PHP makes the key `'12'` the number 12. For keys that an array cannot have, enums or records: an object for `foreach` and `$map[$key]`, and a parameter takes a generator |
+| a record | a class whose properties are read only: names or places, `with(height: 40)`, `==` |
+| an enum | an enum of PHP: `Medal::Gold` |
+| an enum that holds something | a class for each case: `new Move\Run(2.5)`, `instanceof` |
+| a class, an interface | a class, an interface; a field is a property, `$kim->points = 3` |
+| `fun(A): B`, as a parameter | a `callable` |
+| an `Error` thrown, an `Err` | a `ScoringException`, whose `getCode()` is the text `'FOUL'` |
+
+- **The comments** have the types of lists and maps for PHPStan, Psalm and the editors (`list<string>`).
+- **Overloads** have a name each, with the types of their parameters: `areaFloat`, `Box::newStringInt`. A name that PHP keeps gets a `_`.
+- **An object** is let go of with its last use, and `===` finds the same one again in what the library gives.
+- **From one request to the next**, the process keeps the library, and what its module's variables hold. The functions of PHP that it was
+  given end with their request: a later call of one is the error `FLET3108`.
+- **A function given to the library may throw, not `exit`.** PHP cannot leave the library in the middle: the request ends with a fatal error,
+  and in that process the next ones get an error that says so, until it starts again.
+- **Speed**: a call takes 1.2 µs, one that takes and gives a short text 2 µs, one that is given 1,000 numbers 50 µs (PHP 8.6, Apple M2,
+  busy with other work). The first call of a request takes some 0.1 ms more.
+- **For several systems**, put what each built in `src/Native_/`: `libscoring.dylib`, `libscoring.so`, `scoring.dll`.
+
+### Lua
+
+`build/lua/scoring.so` (`scoring.dll` on Windows) is a module for `require`, for Lua 5.1 to 5.5 and LuaJIT: one file for all of them. Put it
+where Lua looks for modules, or tell Lua where it is:
+
+```bash
+LUA_CPATH="build/lua/?.so;;" lua main.lua
+```
+
+```lua
+local scoring = require "scoring"
+
+local kim, lou = scoring.Card.new("Kim"), scoring.Card.new("Lou")
+print(kim:add({ distance = 120, height = 30, clean = true }) .. " points for " .. kim.player .. " " .. kim:medal())
+print("the best first: " .. table.concat(scoring.podium({ lou, kim }), ", "))
+local went, foul = pcall(lou.add, lou, { distance = -5, height = 0, clean = false })
+if not went then print(foul.code .. ": " .. foul.message) end
+```
+
+It was tried with Lua 5.5 and with LuaJIT 2.1, whose functions are those of Lua 5.1. For 5.2, 5.3 and 5.4 it was written from their manuals.
+
+| Froglet | Lua |
+|---|---|
+| `Int`, `Int8`... | an integer, its range checked |
+| `Float`, `Bool`, `String`, `List<UInt8>` | a number, a boolean, a string, a string |
+| `T?` | `T`, or `nil`. In a table, which holds no `nil`, null is `scoring.null` (the `null` of cjson) |
+| `List<T>` | a table, `{ lou, kim }` |
+| `Map<K, V>`, `Set<T>` | a table, `{ [value] = true }`; a parameter takes a list for a set too. Entries cross in the order of their keys |
+| a record | a table with its names. `scoring.Jump { ... }` says at once when a name is wrong. What the library gives has `==` and `tostring` |
+| an enum | a string, `"Gold"`; `scoring.Medal.Gold` is it too |
+| an enum that holds something | a table with a `kind`: `scoring.Move.Run(2.5)` is `{ kind = "Run", value = 2.5 }` |
+| a class | `scoring.Card.new(...)`, `card:add(...)`, `card.points = 3`; `scoring.Card.is(value)` |
+| `fun(A): B`, as a parameter | a function |
+| an `Error` thrown | an error whose value is a table: `code`, `message`, and `where` it was called |
+| an `Err` of a `Result` | `nil`, then that table: `local n, wrong = scoring.parse(text)`, or `assert(scoring.parse(text))` |
+
+- **Whole numbers are never rounded.** Lua 5.3 and later hold all of an `Int`. The numbers of LuaJIT, 5.1 and 5.2 hold 53 of its 64 bits: one that
+  does not fit is an error.
+- **An object** is let go of by Lua's collector, which does not see how much memory the library holds. For what is large, `local image <close> = ...`
+  (Lua 5.4) does it at the end of the block. The same object of the library is the same value in Lua.
+- **A function given to the library** runs in the state that gave it: called by another state, in another thread, it is the error `FLET3108`. It
+  may raise an error, which comes out as itself; it may not `coroutine.yield`.
+- **States and threads**: each `lua_State` that requires the module uses the one library of the process, one at a time. A program in C tried it with six
+  threads and a state on each.
+- **For an editor**, `build/lua/library/scoring.lua` has the types and the comments: add that folder to `workspace.library` of
+  [lua-language-server](https://luals.github.io). There is a rockspec for LuaRocks (`luarocks make`); neither was on the machine to be tried.
+- **Speed**: a call takes 0.15 µs, one that takes and gives a short text 0.6 µs, one that is given 1,000 numbers 45 µs (Apple M2, busy with other
+  work); LuaJIT is no faster at calling C this way.
+
+The other way round, Ruby, PHP and Lua make no library that Froglet could load. Run the script as a program instead:
+`process.output("ruby", ["words.rb", "ada"])`, of [std.process](../../Bundled/std.process/README.md), gives what it prints.
+
+### Zig
+
+`build/zig/scoring/` is a Zig package, with the library inside. From the folder of your own project:
+
+```bash
+zig fetch --save /path/to/build/zig/scoring
+```
+
+and in its `build.zig`, for the program `exe`:
+
+```zig
+const scoring = b.dependency("scoring", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("scoring", scoring.module("scoring"));
+```
+
+```zig
+const scoring = @import("scoring");
+
+const kim = try scoring.Card.init("Kim");
+defer kim.deinit();
+const points = try kim.add(.{ .distance = 120, .height = 30, .clean = true });   // 360
+
+const podium = try scoring.podium(gpa, &.{ lou, kim });
+defer podium.deinit();
+for (podium.value) |name| std.debug.print("{s}\n", .{name});
+
+if (kim.add(.{ .distance = -5, .height = 0, .clean = false })) |_| {} else |_| {
+    const foul = scoring.lastError();
+    std.debug.print("{s}: {s}\n", .{ foul.code, foul.message });                  // FOUL: A frog does not jump backwards.
+}
+```
+
+It was tried with Zig 0.17, on macOS. Its `build.zig.zon` asks for 0.15.1 or later: it uses nothing that is known to be newer, but was not
+run with 0.15 or 0.16.
+
+| Froglet | Zig |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `i64`, `f64`, `f32`, `i8`... |
+| `String`, `List<UInt8>` | `[]const u8` |
+| `T?`, `List<T>` | `?T`, `[]const T` |
+| `Map<K, V>`, `Set<T>` | `club.Map(K, V)`, `club.Set(T)`: the maps of Zig's library that keep their order (`std.array_hash_map`). A list of `KeyValue(K, V)` where Zig's maps do not take such a key, a `Float` for instance |
+| a record | a struct; a field that may be null is so when it is left out |
+| an enum, one that holds something | an enum; a `union(enum)`, for `switch` |
+| a class | a struct: `Card.init`, methods, `points()` and `try setPoints(3)` for its fields |
+| a class that extends another, an interface | what it has from there too, and `timed.asGame()`, `game.asTimed()`, `game.asNamed()` |
+| `fun(A): B`, as a parameter | a context and a function that takes it first: `each(names, &sum, Sum.add)`, `{}` for none |
+| an `Error` thrown, an `Err` | `error.ScoringError`; `scoring.lastError()` has its code and its message until the next call of the thread |
+
+- **What needs memory asks for an allocator.** A text or a list of numbers is yours to free. Anything larger comes as `Owned`: its `value`, and
+  a `deinit` that frees all of it.
+- **An object has one `deinit` for each time a function gave it.** `retain` gives you one more: for an object of a list that you `deinit`,
+  or one that a function of yours was given and keeps. An object used after its `deinit` is an error, never a crash; its properties, which
+  have no error to give, stop the program with a message.
+- **A function given to the library** may fail with any error, which comes out as itself: `error.NoName` stays that. `fail("CODE", "why")`
+  gives one with a code and a message. What it is given is there until it returns; an object that it returns is the library's.
+- **Any thread may call.** The library frees what it holds for a thread when that thread ends.
+- **Default values** are not Zig's: the comment of the function says them.
+- **To publish it**, commit the folder to a repository or put it in an archive, for `zig fetch --save <url>`. For other systems, build there and
+  put each library beside this one: `lib/aarch64-macos/`, `lib/x86_64-linux/`.
+
+### Nim
+
+`build/nim/scoring/` is a nimble package, with the library inside: `nimble install build/nim/scoring`, or without installing it:
+
+```bash
+nim c -r --path:build/nim/scoring/src main.nim
+```
+
+```nim
+import scoring
+
+let
+  kim = newCard("Kim")
+  lou = newCard("Lou")
+echo kim.add(Jump(distance: 120, height: 30, clean: true)), " points for ", kim.player   # 360 points for Kim
+echo "the best first: ", podium(@[lou, kim])
+try:
+  lou.add(Jump(distance: -5))
+except ScoringError as foul:
+  echo foul.code, ": ", foul.msg                                                         # FOUL: A frog does not jump backwards.
+```
+
+It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:refc`. As every Nim program, it needs a C compiler.
+
+| Froglet | Nim |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `int`, `float`, `float32`, `int8`... |
+| `T?` | `Option[T]`; an object is nil |
+| `List<T>`, `List<UInt8>` | `seq[T]`, `seq[byte]` |
+| `Map<K, V>`, `Set<T>` | `OrderedTable[K, V]`, which keeps the order of the entries as Froglet does; `HashSet[T]` |
+| a record | an `object`, compared by what it holds |
+| an enum | an enum: `Medal.gold` |
+| an enum that holds something | an object with a `kind`, for `case`: `Ending.win("Kim")` has `winValue` |
+| a class, one that extends another | a `ref object`, one of it: `game of Timed` |
+| an interface | a `ref object` too, which a class that has it becomes by itself; `named.asTimed` is nil when it is none |
+| `fun(A): B`, as a parameter | a `proc (a: A): B`, a closure too |
+| an `Error` thrown, an `Err` | a `ScoringError`, with its `code` and its `msg` |
+
+- **Overloads, default values and the names of arguments** are Nim's own: `greeting(times = 3)`.
+- **An object is let go of** once nothing uses it; `kim.close()` does it at once (`letGo`, for a class with a `close` of its own). One object of
+  the library is one of Nim's: `==`, `in` and sets find it again.
+- **What a method answers may be left**, without `discard`.
+- **Any thread may call**, but a function belongs to the thread that gave it: called from another, through an object that kept it, it is the
+  error `FLET3108`, for closures are not safe elsewhere.
+- **What a function of yours raises** comes out as itself from the call that was given it. From another call, `bell.press()` for a bell that
+  keeps the function, it is a `ClubError` whose `parent` is what was raised.
+- **With `--mm:refc`**, Nim lets go of the objects when its collector runs, and of none when a thread ends: `close` them there.
+- **To publish it**, fill in `author` and `license` in `scoring.nimble`, which stays when you build again, and commit the folder. For other systems, build
+  there and put each `scoring-<system>-<processor>.a` beside this one, in `src/scoring/private/`.
+
 ### C, and every other language
 
 `build/scoring.h` is a C header, and every language that calls C can use it: [c-abi.md](c-abi.md).
@@ -370,8 +648,9 @@ on macOS, with `swift build`. It has no unsafe flag, so that any package may dep
 - **Objects are let go of by themselves**, when your language lets go of the reference. C# can do it earlier: `using`, or
   `Dispose()`.
 - **Names follow the language**: `maxHeight` is `max_height` in Python, Rust and C++, `MaxHeight` in C#. A name that is a word
-  of the language gets a `_` (`lambda_`), or what is usual there (`@class`, `r#type`).
-- **Overloads** have a name each in Python and Rust, with the types of their parameters: `area_float`, `area_float_float`. C#
+  of the language gets a `_` (`lambda_`), or what is usual there (`@class`, `r#type`). A library that is called as a module of
+  Ruby's or Lua's own gets another name there: `json.flet` is `require "json_library"` in Ruby.
+- **Overloads** have a name each in Python, Ruby, PHP, Lua and Rust, with the types of their parameters: `area_float`, `area_float_float`. C#
   and C++ have overloads too.
 - **Defaults** (`times: Int = 1`) stay defaults, except in Rust, which has none.
 - **`///` comments** become the documentation of each language.
@@ -425,8 +704,12 @@ each, built there. So far the packages were tried on macOS only.
 | JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
+| Zig | `lib/<processor>-<system>/`: `aarch64-macos`, `x86_64-linux` |
+| Nim | `src/scoring/private/`: `scoring-macosx-arm64.a`, `scoring-linux-amd64.a` |
 | Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
-| Python | one package for each system: its folder holds one library |
+| Python, Ruby | one package for each system: its folder holds one library |
+| PHP | in `src/Native_/`, side by side: `libscoring.dylib`, `libscoring.so`, `scoring.dll` |
+| Lua | one module for each system: `scoring.so`, `scoring.dll` |
 | Java | in the jar, `scoring/native/<system>/` with its two files: `macos-arm64`, `linux-x86_64`, `windows-x86_64` |
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
@@ -468,3 +751,6 @@ const { status, stdout, stderr } = await runAsync(["one"], { input: "a text for 
 `Any`, a function that is given back or is in a list, a generic or `async` function, a parameter without a type, a `struct`. A
 function that needs one stops the build and says which (`FLETC1515`); a method of a class is left out with a warning
 (`FLETC1518`), and the package names it in a comment.
+
+A field that holds a function is written and not read: `var onRing: fun(Int): Void;` gives the class a method, `set_on_ring(...)` in Python, Rust and C++,
+`setOnRing(...)` in JavaScript, Java and Swift, `SetOnRing(...)` in C# and Go.

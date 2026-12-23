@@ -66,7 +66,7 @@ export class FletValidationPolicy {
 
     static fun supportedRules(): List<String> {
         return ["explicit-types", "no-any", "explicit-mutability", "no-ref", "unused-imports", "must-use-result",
-            "no-implicit-numeric-conversions"];
+            "no-implicit-numeric-conversions", "explicit-interop"];
     }
 
     static fun supportedSyntax(): List<String> {

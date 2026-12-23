@@ -488,7 +488,8 @@ class PythonWriter {
             }
         }
         if (function.returns != null) { letters.add("P"); }
-        return letters.join(", ");
+        // The comma makes a tuple of one letter.
+        return letters.join(", ") + (if (letters.length == 1) "," else "");
     }
 
     fun privateModule(): List<String> {

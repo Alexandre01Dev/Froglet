@@ -1,0 +1,7 @@
+const ponds = [["Kero", "Lily"], ["Moss"]];
+const near = ponds.clone();
+const far = ponds.deepClone();
+
+ponds[0].add("Zoe");
+print(near);
+print(far);

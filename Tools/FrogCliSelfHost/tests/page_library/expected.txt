@@ -1,0 +1,73 @@
+no page: 2 FLET3301 std.dom needs a page: the host attaches one with <lib>_dom_attach.
+attach: 0  
+  page: 1 node 0
+  page: 10 node 1 'box'
+  page: 30 node 10 'click'
+  page: 2 node 0
+  page: 6 node 0
+start: 0  
+  page: 129 node 5
+  page: 41 node 10 'clicked 1 at 5'
+click: 0  
+  page: 41 node 10 'late'
+timer: 0  
+  page: 5 node 0 'chat' 'got hé'
+message: 0  
+  page: 1 node 0
+  page: 10 node 1 'box'
+  page: 40 node 10
+types: box is Element, box is Node, page is Document, again text, FLET2012
+  page: 1 node 0
+  page: 11 node 1 'refused'
+  page: 11 node 1 'gone'
+  page: 11 node 1 'bound'
+  page: 10 node 1 'missing'
+refusals: FLET3305 a selector this host does not read; FLET3304 no such node; FLET3306 The page refused the call.; a selector this host does not read; null
+  page: 1 node 0
+  page: 12 node 1 '.row'
+  page: 93 node 21
+  page: 93 node 22
+  page: 93 node 23
+rows: 0  
+rows: 15
+  page: 1 node 0
+  page: 15 node 1
+  page: 47 node 2 'data-platform'
+  page: 1 node 0
+  page: 15 node 1
+  page: 47 node 2 'data-form-factor'
+  page: 190 node 0 'available' ''
+device: android true true
+  page: 180 node 0 'open' 'a detail'
+  page: 181 node 0 'work'
+  page: 182 node 0
+traced: 0  
+traced: 42
+no listener: 3 FLETC1517 The listener is not one this runtime handed the host.
+a listener never handed: 3 FLETC1517 The listener is not one this runtime handed the host.
+a negative listener: 3 FLETC1517 The listener is not one this runtime handed the host.
+a message to no listener: 3 FLETC1517 The listener is not one this runtime handed the host.
+a click without its event: 2 FLET2029 The listener takes more arguments than the page gives.
+an event where a message goes: 2 FLET2029 The listener takes more arguments than the page gives.
+a channel that is not UTF-8: 3 FLETC1517 The channel is not UTF-8 (or is NULL with a length).
+a payload cut in a character: 3 FLETC1517 The payload is not UTF-8 (or is NULL with a length).
+a channel of no address: 3 FLETC1517 The channel is not UTF-8 (or is NULL with a length).
+no runtime: 3 3 3 3
+another runtime: 3 3 3
+dispatch from inside a page call: 3
+it goes on: box is Element, box is Node, page is Document, again text, FLET2012
+forget from inside a page call: 3
+it goes on: box is Element, box is Node, page is Document, again text, FLET2012
+attach from inside a page call: 3
+it goes on: box is Element, box is Node, page is Document, again text, FLET2012
+start from inside a page call: 3
+it goes on: box is Element, box is Node, page is Document, again text, FLET2012
+forget: 0  
+forget it twice: 3 FLETC1517 The listener is not one this runtime handed the host.
+a timer let go: 3 FLETC1517 The listener is not one this runtime handed the host.
+100000 listeners, the last at or before 2100
+70000 at once: 2 FLET3306 A page script may hold 65536 listeners at most.
+click: 0  
+detach: 0  
+detached: 2 FLET3301 std.dom needs a page: the host attaches one with <lib>_dom_attach.
+alive: 0

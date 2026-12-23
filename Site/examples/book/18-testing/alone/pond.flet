@@ -1,0 +1,6 @@
+var frogs = 0;
+
+export fun arrive(): Int {
+    frogs += 1;
+    return frogs;
+}

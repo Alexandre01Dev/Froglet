@@ -1,0 +1,7 @@
+{
+    "id": "book/02-guessing-game/try-pond",
+    "exercise": {
+        "add": "print(answer(150));",
+        "prints": "out of the pond"
+    }
+}

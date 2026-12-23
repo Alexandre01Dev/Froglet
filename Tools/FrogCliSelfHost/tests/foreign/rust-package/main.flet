@@ -1,0 +1,9 @@
+import shapes.{Circle, area, cylinder, larger, unit, volume}
+import my_kit.{twice}
+import my_kit.words.{loud}
+import my_tool.{half}
+import rust "my-kit" as kit
+
+print(area(3.0), volume(2.0), Circle(2.0).area());
+print(unit(), larger(unit(), Circle(3.0)), cylinder(unit(), 2.0));
+print(twice(4), kit.twice(5), loud("hello"), half(8));

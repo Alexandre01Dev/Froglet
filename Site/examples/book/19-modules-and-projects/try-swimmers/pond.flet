@@ -1,0 +1,5 @@
+var frogs = 0;
+
+export fun jumpIn() {
+    frogs += 1;
+}

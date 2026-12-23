@@ -883,7 +883,7 @@ final class Build {
         for (String[] member : members) {
             String found = find(loader, member);
             if (found != null) {
-                System.err.println("error FLET1390: frog read `" + member[1].replace('/', '.').replace('$', '.') + "." + member[2] + "` as " + member[3] + ", and javac " +
+                System.err.println("error FLET1398: frog read `" + member[1].replace('/', '.').replace('$', '.') + "." + member[2] + "` as " + member[3] + ", and javac " +
                     found + ": tell the authors of Froglet, with the file.");
                 isRight = false;
             }

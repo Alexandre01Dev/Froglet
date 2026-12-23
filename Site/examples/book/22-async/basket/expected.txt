@@ -1,0 +1,9 @@
+Kero brings fish 1
+Kero brings fish 2
+Kero brings fish 3
+    Moss cooks fish 1
+Kero brings fish 4
+    Moss cooks fish 2
+    Moss cooks fish 3
+    Moss cooks fish 4
+the kitchen closes

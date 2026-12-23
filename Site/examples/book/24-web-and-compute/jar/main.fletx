@@ -1,0 +1,11 @@
+include std.dom;
+import main.{without};
+
+export fun App(): Node {
+    state jar = ["Zip", "Buzz", "Dot"];
+    return <main>
+        {for (fly in jar) key(fly)
+            <button onClick={fun() { jar = without(jar, fly); }}>Eat {fly}</button>}
+        {if (jar.length == 0) <p>The jar is empty. Moss goes back to sleep.</p>}
+    </main>;
+}

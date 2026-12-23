@@ -1,4 +1,6 @@
-// Tools.cs is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// Tools.cs is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.csharp;
+
 import Tools.{MostUsed, ParsePort, Counter}
 
 for (count in MostUsed("the frog saw the fly and the fly saw the frog", 3)) {

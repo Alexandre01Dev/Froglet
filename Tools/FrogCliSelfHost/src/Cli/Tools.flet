@@ -1,0 +1,50 @@
+// The programs of the machine that frog starts for itself: sh, rm, curl, cargo, a compiler. None is ever the program of that name of the
+// folder that frog is started in, which may be one just cloned: an entry of PATH that stands for that folder, `.` or an empty one (a PATH
+// that ends with `:` has one), is not looked in, by frog nor by what it starts. The program that `frog run` runs has the PATH of the user.
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{environmentVariable};
+import Host.FileSystem.{combine, fileExists, isPathRooted, separator};
+include std.process as process;
+
+var isKnown = false;
+var kept: String? = null;
+
+/// The entries of PATH that name a folder of the machine, when PATH has others too; null when all of them do.
+fun pathWithoutHere(): String? {
+    if (!isKnown) {
+        isKnown = true;
+        String path = environmentVariable("PATH") ?? "";
+        List<String> folders = splitOn(path, ":").filter(fun(folder: String): Bool => isPathRooted(folder));
+        String whole = folders.join(":");
+        kept = if (whole == path) null else whole;
+    }
+    return kept;
+}
+
+/// `program`, then its arguments, as they are started.
+fun startedAs(program: String, arguments: List<String>): List<String> {
+    List<String> words = [program];
+    if (separator() == "\\") {
+        // Windows looks for a program in the current folder before its own.
+        String own = combine(combine(environmentVariable("WINDIR") ?? "", "System32"), program + ".exe");
+        words = if (program.contains("\\") || program.contains("/") || !fileExists(own)) words else [own];
+    } else if (pathWithoutHere() != null) {
+        words = ["/usr/bin/env", "PATH=${pathWithoutHere()}", program];
+    }
+    for (word in arguments) {
+        words.add(word);
+    }
+    return words;
+}
+
+/// Runs a program of the machine: its exit code.
+export fun runTool(program: String, arguments: List<String>): Int {
+    List<String> words = startedAs(program, arguments);
+    return process.run(words[0], words[1:]);
+}
+
+/// Runs a program of the machine and gives what it prints; an Error when it fails, as std.process does.
+export fun toolOutput(program: String, arguments: List<String>): String {
+    List<String> words = startedAs(program, arguments);
+    return process.output(words[0], words[1:]);
+}

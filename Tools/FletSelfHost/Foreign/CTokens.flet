@@ -64,6 +64,9 @@ export class CTokens {
     var cpp: List<CToken> = [];
     /// For each file, the number of the one that included it, or -1.
     var includedBy: List<Int> = [];
+    /// The folders of the project where an `#include "name"` was found, other than the one of the file that has it: a C compiler looks
+    /// there only when it is told.
+    var folders: List<String> = [];
 
     init() {
     }

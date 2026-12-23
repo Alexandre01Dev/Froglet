@@ -1,0 +1,7 @@
+const stretch = (jump: Int) -> jump + 5;
+const together = (one: Int, other: Int) -> one + other;
+const croak = () -> "ribbit";
+
+print(stretch(30));
+print(together(31, 12));
+print(croak());

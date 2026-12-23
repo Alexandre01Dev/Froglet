@@ -1,0 +1,15 @@
+const secret = 42;
+var low = 1;
+var high = 100;
+var guess = 50;
+
+while (guess != secret) {
+    print("Lily says", guess);
+    if (guess < secret) {
+        low = guess + 1;
+    } else {
+        high = guess - 1;
+    }
+    guess = (low + high) / 2;
+}
+print("Moss was under", guess);

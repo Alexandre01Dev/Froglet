@@ -1,0 +1,3 @@
+include "include/maths.h" as maths;
+
+print("the source above the header:", maths.twice(21));

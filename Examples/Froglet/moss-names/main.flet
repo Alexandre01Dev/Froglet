@@ -1,0 +1,8 @@
+// frog build --target web main.flet
+include std.dom;
+import shop.{App};
+
+document.body.append(App());
+const card = document.querySelector("[data-part=card]");
+print("found by its own name:", card != null);
+print("found by the name of its style:", document.querySelector(".card, .moss-card") != null);

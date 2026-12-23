@@ -135,16 +135,17 @@ static inline int32_t froglet_lib_enter(FrogletLibRuntime *runtime, uint32_t mag
 }
 
 /*
- * What an entry point does when it returns, after every exported call: the cycles the call left are collected, the
- * caught-error stack is reset, and error-class instances kept for the failure the call reported are let go. The
- * error itself has been copied into the runtime by then, so nothing it names is freed under the caller.
+ * What an entry point does when it returns, after every exported call: the cycles the call left are collected when it
+ * is worth it (froglet_gc_after_call), the caught-error stack is reset, and error-class instances kept for the failure
+ * the call reported are let go. The error itself has been copied into the runtime by then, so nothing it names is freed
+ * under the caller.
  */
 static inline void froglet_lib_leave(void) {
     froglet_caught_count = 0;
     if (froglet_error_objects != NULL || froglet_error_objects_retired != NULL)
         froglet_error_objects_release();
     if (froglet_cycle_root_count != 0)
-        froglet_gc_at_return();
+        froglet_gc_after_call();
     /* The pressure event, if the call crossed the mark; the host's handler runs here, between calls. */
     froglet_world_safe_point();
 #ifdef FROGLET_FUEL

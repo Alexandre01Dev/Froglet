@@ -11,6 +11,8 @@ import Host.FileSystem.{getFullPath, getDirectoryName};
 export class FletProjectSettings {
     /// Whether the project's own code is held to the capabilities its manifest declares (none without a
     /// 'capabilities' line), the way it will be once installed as a package: frog publish checks this.
+    /// Whether each import of a file of another language names it on its own line (the Flint rule `explicit-interop`).
+    var explicitInterop: Bool = false;
     var holdProjectToCapabilities: Bool = false;
     /// The library packages installed for this project (frog.lock + .frog/packages).
     var installedPackages: FletInstalledPackageSet;

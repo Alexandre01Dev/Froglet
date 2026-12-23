@@ -1,0 +1,5 @@
+true
+true
+false
+Set{Kero, Lily} 2
+false

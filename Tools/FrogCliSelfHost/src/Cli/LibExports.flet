@@ -132,9 +132,12 @@ class ExportsReader {
     var glue: List<String> = [];
     /// For Java, which has overloads and waits: a function with defaults is offered without them too, and an async one is.
     var isForJava: Bool = false;
+    /// The entry is a page's application: its App, which gives a Node to `start`, does not cross to C.
+    var application: Bool;
 
-    init(text: SourceText) {
+    init(text: SourceText, application: Bool) {
         this.text = text;
+        this.application = application;
         this.result = LibExports();
     }
 
@@ -294,7 +297,7 @@ class ExportsReader {
             var symbolUsed = false;
             Int line = this.lineAt(statement.span().start);
             if (declaration is FunctionDeclarationSyntax function) {
-                if (exported) {
+                if (exported && !(this.application && function.identifier.text == "App")) {
                     String name = if ((declared.get(function.identifier.text) ?? 0) > 1) overloadName(function) else function.identifier.text;
                     LibExport entry = LibExport(name, documentation, line);
                     entry.isGeneric = function.typeParameters != null;
@@ -752,7 +755,7 @@ export fun readableIdentifier(name: String): String {
 
 /// Adds to `exports` the comments of the types that the module of `tree`, one it imports, declares; those it has stay.
 export fun readTypeComments(tree: SyntaxTree, exports: LibExports) {
-    ExportsReader reader = ExportsReader(tree.text);
+    ExportsReader reader = ExportsReader(tree.text, false);
     reader.result = exports;
     for (statement in tree.root.statements) {
         StatementSyntax declaration = unwrap(statement);
@@ -767,9 +770,9 @@ export fun readTypeComments(tree: SyntaxTree, exports: LibExports) {
     }
 }
 
-/// The exports of the module `tree` is the syntax of.
-export fun readExports(tree: SyntaxTree, isForJava: Bool = false): LibExports {
-    ExportsReader reader = ExportsReader(tree.text);
+/// The exports of the module `tree` is the syntax of. `application`: it is a page's (Cli/PageBeside.flet).
+export fun readExports(tree: SyntaxTree, isForJava: Bool = false, application: Bool = false): LibExports {
+    ExportsReader reader = ExportsReader(tree.text, application);
     reader.isForJava = isForJava;
     reader.read(tree.root.statements);
     reader.result.moduleDocumentation = reader.moduleDocumentation();

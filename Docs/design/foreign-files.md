@@ -13,6 +13,7 @@ my-game/
 ```
 
 ```froglet
+using interop.c;                        // or `using interop.c` in project.pad, or at the end of the import
 import physics.{step, Vec2, World}      // or: include physics as p;   or: include "physics.h" as p;
 
 Vec2 at = step(Vec2(x: 0.0, y: 10.0), Vec2(x: 1.0, y: 0.0), 0.5);
@@ -146,9 +147,9 @@ form chosen here, with the file's own name as the other way.
 
 Built as proposed here, on a branch; each can still be decided otherwise.
 
-1. **Consent.** `interop python` was needed in `project.pad` and at the top of each file. Now a file *of the project* needs no line, since
-   its author put it there; `forbid` and `capabilities` still refuse it; an installed package still declares `capabilities ffi`, which the
-   project grants. The old lines stay accepted.
+1. **Consent.** Decided by the author on 2026-12-23: the language is announced, `using interop.python;` above a file's imports, `using interop.python` in
+   `project.pad`, or on the line (`FLET1399` without one, which `frog check` repairs), so that a reader sees that a file is not all Froglet. `forbid` and
+   `capabilities` still refuse it; an installed package still declares `capabilities ffi`, which the project grants. `interop python`, the C# frog's line, means the same.
 2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`; and `include "physics.h" as p;`, as for a page.
    No other syntax.
 3. **C frees nothing by itself.** Safer, and as C is; the cost is a leak when a program forgets `using` or `dispose()`.

@@ -559,6 +559,10 @@ export class JavaPath {
     /// The class a full name with points stands for: `java.util.Map.Entry` is `java/util/Map$Entry`.
     fun dottedClass(written: String): String? {
         List<String> parts = splitOn(written, ".");
+        if (parts.contains("")) {
+            // Being typed: `java.util.`
+            return null;
+        }
         for (package in 0..parts.length) {
             // The shortest package whose class exists.
             String name = parts[0:(package + 1)].join("/");

@@ -1,0 +1,3 @@
+import calc.{twice}
+import more.{four}
+print(four() + twice(1));

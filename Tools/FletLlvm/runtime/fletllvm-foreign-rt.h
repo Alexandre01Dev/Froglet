@@ -97,6 +97,31 @@ void flet_say_where(FletCall *call, const char *where) {
     snprintf(flet_where_message, sizeof flet_where_message, "%s", status->message != NULL ? status->message : "");
 }
 
+/* The exit that the last SystemExit asked for, and its text. */
+static FROGLET_RT_TLS bool flet_asks_exit;
+static FROGLET_RT_TLS int32_t flet_exit;
+static FROGLET_RT_TLS char flet_exit_text[1024];
+
+void flet_say_exit(FletCall *call, int32_t exit, const char *text) {
+    char none[] = "";
+    flet_say_where(call, none);
+    flet_asks_exit = true;
+    flet_exit = exit;
+    snprintf(flet_exit_text, sizeof flet_exit_text, "%s", text != NULL ? text : "");
+}
+
+/* Whether the Error that ends the program is that one: says its text, and gives its status in `*exit`. */
+static bool flet_exits(const FrogletStatus *status, int *exit) {
+    const char *message = status->message != NULL ? status->message : "";
+    if (!flet_asks_exit || strcmp(status->code, "SystemExit") != 0 || strncmp(message, flet_where_message, sizeof flet_where_message - 1) != 0)
+        return false;
+    fflush(stdout);
+    if (flet_exit_text[0] != '\0')
+        fprintf(stderr, "%s\n", flet_exit_text);
+    *exit = (int)((uint32_t)flet_exit & 0xFF);
+    return true;
+}
+
 static void flet_show_where(const FrogletStatus *status) {
     const char *message = status->message != NULL ? status->message : "";
     if (flet_where[0] != '\0' && strncmp(message, flet_where_message, sizeof flet_where_message - 1) == 0)
@@ -456,6 +481,49 @@ bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValu
     flet_put(value, entry->value);
     *at += 1;
     return true;
+}
+
+int64_t flet_size(const FletValue *value) {
+    return value->kind == FROGLET_LIST ? froglet_as_list(FLET_VALUE(value))->count
+        : value->kind == FROGLET_SET || value->kind == FROGLET_MAP ? froglet_as_map(FLET_VALUE(value))->count : 0;
+}
+
+void flet_fail_changed(FletCall *call, const FletValue *value) {
+    flet_fail_saying(call, "FLET2005", " was given a %s that the program changed while it was read: give it a copy.",
+        value->kind == FROGLET_LIST ? "List" : value->kind == FROGLET_SET ? "Set" : "Map");
+}
+
+/* The same lists and sets as those of the program, under other addresses. */
+static const FrogletListDef flet_tuple_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletListDef flet_bytes_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletMapDef flet_frozen_def = {
+    "Set<Any>", FROGLET_MAP_ANY, FROGLET_NULL, (uint16_t)sizeof(FletLlvmSetEntry), (uint16_t)offsetof(FletLlvmSetEntry, key), 0, true
+};
+
+void flet_set_origin(FletValue *value, FletOrigin origin) {
+    if (value->kind == FROGLET_LIST && !fletllvm_holds_bytes(froglet_as_list(FLET_VALUE(value))) && (origin == FLET_FROM_TUPLE || origin == FLET_FROM_BYTES))
+        froglet_as_list(FLET_VALUE(value))->definition = origin == FLET_FROM_TUPLE ? &flet_tuple_def : &flet_bytes_def;
+    else if (value->kind == FROGLET_SET && origin == FLET_FROM_FROZEN)
+        froglet_as_map(FLET_VALUE(value))->definition = &flet_frozen_def;
+}
+
+FletOrigin flet_origin(const FletValue *value) {
+    if (value->kind == FROGLET_SET)
+        return froglet_as_map(FLET_VALUE(value))->definition == &flet_frozen_def ? FLET_FROM_FROZEN : FLET_FROM_LIST;
+    if (value->kind != FROGLET_LIST)
+        return FLET_FROM_LIST;
+    const FrogletList *list = froglet_as_list(FLET_VALUE(value));
+    if (list->definition == &flet_tuple_def)
+        return FLET_FROM_TUPLE;
+    if (fletllvm_holds_bytes(list))
+        return FLET_FROM_BYTES;
+    /* The program may have put something else in it since. */
+    bool holds_bytes = list->definition == &flet_bytes_def;
+    for (int64_t k = 0; holds_bytes && k < list->count; k++) {
+        FrogletValue item = ((const FrogletValue *)list->items)[k];
+        holds_bytes = item.kind == FROGLET_INTEGER && froglet_as_i64(item) >= 0 && froglet_as_i64(item) <= 255;
+    }
+    return holds_bytes ? FLET_FROM_BYTES : FLET_FROM_LIST;
 }
 
 /* How many functions of the program this thread's other side may call now: one of them may change a list that is lent. */
@@ -1264,9 +1332,25 @@ void flet_call_back(FletCall *call, FletCallback *number, FletValue *given, int3
     flet_put(back, flet_failed(call) ? froglet_null() : answer);
 }
 
+/* A function of the program that failed where no call of it is outside: the last use of an object of the other side is gone, or the
+ * program ends. Nothing can catch the Error: it is told, and the program goes on, as after a __del__ of Python. */
+static bool flet_told(FletCall *call) {
+    FletValue error;
+    if (!flet_take_error(call, &error))
+        return false;
+    const char *code, *message;
+    flet_error_texts(call, &error, &code, &message);
+    fflush(stdout);
+    fprintf(stderr, "%s: %s\n  '%s' called a function of the program that failed, and nothing is there to catch it: the program goes on.\n",
+        code, message, call->name);
+    fflush(stderr);
+    flet_drop(&error);
+    return true;
+}
+
 void flet_leave(FletCall *call, FletValue *back) {
     flet_drop(back);
-    if (call->outer == NULL && flet_failed(call)) {
+    if (call->outer == NULL && flet_failed(call) && !flet_told(call)) {
         FrogletStatus *status = FLET_STATUS(call);
         char reason[512];
         snprintf(reason, sizeof reason, "called a function of the program that failed, and nothing is there to catch it: %s: %s", status->code,

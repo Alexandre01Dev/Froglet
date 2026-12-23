@@ -1,0 +1,9 @@
+fun flies(days: Int): Int {
+    var total = 0;
+    for (day in 1..days + 1) {
+        total += day;
+    }
+    return total;
+}
+
+print(flies(2));

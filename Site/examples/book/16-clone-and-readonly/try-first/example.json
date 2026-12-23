@@ -1,0 +1,7 @@
+{
+    "id": "book/16-clone-and-readonly/try-first",
+    "exercise": {
+        "add": "const race = [\"Zoe\", \"Ada\"]; inOrder(race); print(race[0]);",
+        "prints": "Zoe"
+    }
+}

@@ -1,3 +1,5 @@
+using interop.c;
+
 import past.{bounds, Point}
 var box = Point(x: 0.0, y: 0.0);
 bounds(ref box);

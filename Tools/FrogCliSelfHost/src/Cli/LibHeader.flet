@@ -232,6 +232,7 @@ export fun renderHeader(lib: LibWriter): String {
     h.add("${api} int32_t ${lib.revisionSymbol}(void);");
     h.add("");
     renderMemoryHeader(lib, h);
+    if (lib.page) { renderPageHeader(lib, h); }
     for (function in lib.functions) {
         h.add("/*");
         String? documentation = function.documentation;
@@ -294,5 +295,45 @@ fun renderMemoryHeader(lib: LibWriter, h: List<String>) {
     h.add("${api} uint64_t ${lib.name}_memory_trim(${lib.runtime()} *runtime, uint64_t max_bytes);");
     h.add("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */");
     h.add("${api} ${lib.status()} ${lib.name}_memory_on_pressure(${lib.runtime()} *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);");
+    h.add("");
+}
+
+/// The functions the host of a page calls and the types they take, as the C# frog writes them.
+fun renderPageHeader(lib: LibWriter, h: List<String>) {
+    String prototype = "${lib.api()} ${lib.status()} ${lib.name}_dom_";
+    h.add("/*");
+    h.add(" * A page script (std.dom). The host attaches a function for page calls. The document id is stable");
+    h.add(" * within one export or listener invocation, so repeated reads can reuse it. `op` names the operation (Docs/froglet/dom.md lists them), `node` is the receiver's id,");
+    h.add(" * `text` and `text2` the String arguments, `other` and `number` the others (a node's id, a listener's");
+    h.add(" * index or an Int in `other`, then `number`; a Bool always in `number`, 0 or 1, -1 when left out). The host fills the result: `status` 0, or 1");
+    h.add(" * when it refuses the call, 2 for a node it does not have, 3 past a bound, with the reason in `text`; else");
+    h.add(" * `value` (an Int, a Bool, a node's id, 0 for none), `text` (has_text set; it stays the host's and must");
+    h.add(" * live until the host is called again) or `nodes`.");
+    h.add(" */");
+    h.add("#ifndef FROGLET_DOM_TYPES");
+    h.add("#define FROGLET_DOM_TYPES 1");
+    h.add("typedef struct FrogletDomCall {");
+    for (field in ["uint32_t op", "uint32_t reserved", "int64_t node", "int64_t other", "int64_t number", "const char *text",
+            "size_t text_length", "const char *text2", "size_t text2_length"]) {
+        h.add("    ${field};");
+    }
+    h.add("} FrogletDomCall;");
+    h.add("typedef struct FrogletDomResult {");
+    for (field in ["int32_t status", "int32_t has_text", "int64_t value", "const char *text", "size_t text_length",
+            "const int64_t *nodes", "size_t node_count"]) {
+        h.add("    ${field};");
+    }
+    h.add("} FrogletDomResult;");
+    h.add("typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);");
+    h.add("#endif");
+    h.add("/* Gives the runtime its page: attach before calling start. A NULL host detaches it. */");
+    h.add("${prototype}attach(${lib.runtime()} *runtime, FrogletDomHostFn host, void *context);");
+    h.add("/* Calls the listener (or timer callback) the host was handed, with the event's id (0 for a timer). */");
+    h.add("${prototype}dispatch(${lib.runtime()} *runtime, int64_t listener, int64_t event);");
+    h.add("/* Calls the onMessage listener the host was handed with a message: channel and payload, UTF-8. */");
+    h.add("${prototype}message(${lib.runtime()} *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length);");
+    h.add("/* Lets go a listener the host keeps no more (a timer that ran or was cleared, a listener removed), between two");
+    h.add(" * calls: its function is released and its index may be handed again for another. */");
+    h.add("${prototype}forget(${lib.runtime()} *runtime, int64_t listener);");
     h.add("");
 }

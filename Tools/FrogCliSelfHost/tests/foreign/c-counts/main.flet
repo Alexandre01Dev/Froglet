@@ -1,4 +1,6 @@
 // Which number counts which pointer: lists that share a count, a count of their own, and numbers that count nothing.
+using interop.c;
+
 import lists.*
 
 fun says(what: fun(): Void): Void {

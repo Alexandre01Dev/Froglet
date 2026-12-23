@@ -1,2 +1,4 @@
+using interop.c;
+
 import unsaid.{darken}
 darken([1, 2, 3, 4], 640, 480);

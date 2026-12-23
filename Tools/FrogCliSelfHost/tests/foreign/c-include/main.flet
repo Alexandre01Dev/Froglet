@@ -1,4 +1,6 @@
 // The file by its path, under a name of the program's choice. `include "physics.h";` alone brings the names as they are.
+using interop.c;
+
 include "physics.h" as p;
 
 p.Vec2 at = p.Vec2(x: 0.0, y: 100.0);

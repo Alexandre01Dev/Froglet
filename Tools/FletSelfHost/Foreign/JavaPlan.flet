@@ -2308,7 +2308,7 @@ export fun loadJavaUnit(path: JavaPath, file: String, name: String, earlier: Lis
     ForeignUnit unit = planJava(path, main ?? none, roots, name, file.replace("\\", "/"), earlier);
     if (source.classes.length == 0) {
         ForeignPlace? place = if (source.loose.length == 0) null else ForeignPlace(file, source.loose[0].line, source.loose[0].column, source.loose[0].text.length);
-        unit.module.problems.add(ForeignProblem("FLET1390", "${own}.java declares no class: put its methods in `public class ${own} { ... }`, so that others can call them.", place));
+        unit.module.problems.add(ForeignProblem("FLET1398", "${own}.java declares no class: put its methods in `public class ${own} { ... }`, so that others can call them.", place));
     }
     for (needed in path.filesNeeded(file)) {
         if (!unit.module.files.contains(needed)) {

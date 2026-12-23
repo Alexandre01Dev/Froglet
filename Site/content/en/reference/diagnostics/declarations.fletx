@@ -21,7 +21,7 @@ export fun App(): Node {
             <p>{"Two classes of the file have the same name, or two members of one class do."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them. Two methods may share a name when their parameter types differ."}</p>
             <Example id="reference/items/classes/constructor-clash"/>
-            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1403">
             <h3><code>{"FLET1403"}</code></h3>
@@ -70,7 +70,7 @@ export fun App(): Node {
             <p>{"The field is "}<code>{"private"}</code>{": only the code of its class sees it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add a method to the class that gives the value, or remove "}<code>{"private"}</code>{"."}</p>
             <Example id="reference/items/classes/private-outside"/>
-            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="book/08-classes">{"Classes and objects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/classes">{"Classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1412">
             <h3><code>{"FLET1412"}</code></h3>
@@ -78,7 +78,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"readonly"}</code>{" field is written, or lent with "}<code>{"ref"}</code>{", from outside its class."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Change it in a method of the class."}</p>
             <Example id="reference/items/classes/readonly-outside"/>
-            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="book/08-classes">{"Classes and objects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/classes">{"Classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1413">
             <h3><code>{"FLET1413"}</code></h3>
@@ -101,7 +101,7 @@ export fun App(): Node {
             <p>{"The class has no static member of this name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name. A field or a method that is not "}<code>{"static"}</code>{" is reached through an object: "}<code>{"counter.total"}</code>{"."}</p>
             <Example id="book/20-generics-and-interfaces/not-inherited"/>
-            <p>{"See "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1446">
             <h3><code>{"FLET1446"}</code></h3>
@@ -132,7 +132,7 @@ export fun App(): Node {
             <p>{"A method of an interface has a body. An interface says what a class must have, not how it does it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the body. To share code between classes, use an "}<code>{"abstract class"}</code>{"."}</p>
             <Example id="reference/items/interfaces/body"/>
-            <p>{"See "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{", "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
         </section>
         <section id="FLET1418">
             <h3><code>{"FLET1418"}</code></h3>
@@ -213,7 +213,7 @@ export fun App(): Node {
             <p>{"An "}<code>{"abstract"}</code>{" class is called as if it could be built."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Build a class that extends it, or remove "}<code>{"abstract"}</code>{"."}</p>
             <Example id="reference/items/classes/abstract-instance"/>
-            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="book/08-classes">{"Classes and objects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1430">
             <h3><code>{"FLET1430"}</code></h3>
@@ -250,7 +250,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"struct"}</code>{" extends a class, or is marked "}<code>{"abstract"}</code>{". A struct is a value that is copied, with no parent."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Use a "}<code>{"class"}</code>{", or put the shared fields in a struct that this one holds."}</p>
             <Example id="reference/items/structs/abstract"/>
-            <p>{"See "}<Xref page="reference/items/structs">{"Structs"}</Xref>{", "}<Xref page="book/07-structs">{"Structs: small values that copy"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/structs">{"Structs"}</Xref>{"."}</p>
         </section>
         <section id="FLET1437">
             <h3><code>{"FLET1437"}</code></h3>
@@ -277,7 +277,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Pass what one of them takes, or write one more for these types."}</p>
             <Example id="reference/diagnostics/flet1441/wrong"/>
             <Example id="reference/diagnostics/flet1441/fixed"/>
-            <p>{"See "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1442">
             <h3><code>{"FLET1442"}</code></h3>
@@ -286,7 +286,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Give one of them another name, or a parameter whose type cannot be confused."}</p>
             <Example id="reference/diagnostics/flet1442/wrong"/>
             <Example id="reference/diagnostics/flet1442/fixed"/>
-            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{", "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1443">
             <h3><code>{"FLET1443"}</code></h3>
@@ -304,7 +304,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Give the second one another name."}</p>
             <Example id="reference/diagnostics/flet1444/wrong"/>
             <Example id="reference/diagnostics/flet1444/fixed"/>
-            <p>{"See "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1445">
             <h3><code>{"FLET1445"}</code></h3>
@@ -352,7 +352,7 @@ export fun App(): Node {
             <p>{"An interface asks for "}<code>{"equals"}</code>{" or "}<code>{"hashCode"}</code>{". Each class decides for itself how its objects are compared."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the line from the interface."}</p>
             <Example id="reference/items/interfaces/value-hooks"/>
-            <p>{"See "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{", "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
         </section>
         <h2>{"Casts"}</h2>
         <section id="FLET1470">

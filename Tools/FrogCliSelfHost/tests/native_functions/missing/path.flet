@@ -1,0 +1,7 @@
+// expects: path.flet:6:11 Error.filePath
+print("starts");
+try {
+    throw Error("A", "b");
+} catch (e: Error) {
+    print(e.filePath);
+}

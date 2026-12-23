@@ -1,0 +1,4 @@
+List<String> pond = ["Kero", "Lily"];
+
+pond.forEach(name -> pond.add("baby " + name));
+print(pond);

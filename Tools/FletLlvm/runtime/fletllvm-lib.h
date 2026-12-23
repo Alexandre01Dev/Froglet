@@ -211,6 +211,45 @@ void fletllvm_lib_variant_of(FletLlvmModule *mod, int32_t enumeration, const Fro
 void fletllvm_lib_payload_of(FletLlvmModule *mod, int32_t enumeration, int32_t variant, int32_t at, const FrogletValue *args,
     FrogletValue *ret, FrogletStatus *status);
 
+#ifdef FLETLLVM_PAGE
+/* ── A page library (c-abi.md, "Pages"): the host's function, and what it calls ── */
+
+#ifndef FROGLET_DOM_TYPES
+#define FROGLET_DOM_TYPES 1
+typedef struct FrogletDomCall {
+    uint32_t op;
+    uint32_t reserved;
+    int64_t node;
+    int64_t other;
+    int64_t number;
+    const char *text;
+    size_t text_length;
+    const char *text2;
+    size_t text2_length;
+} FrogletDomCall;
+typedef struct FrogletDomResult {
+    int32_t status;
+    int32_t has_text;
+    int64_t value;
+    const char *text;
+    size_t text_length;
+    const int64_t *nodes;
+    size_t node_count;
+} FrogletDomResult;
+typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);
+#endif
+
+/* The page's host, for the calls that follow; NULL: none. */
+int32_t fletllvm_lib_dom_attach(uint32_t magic, void *runtime, FrogletDomHostFn host, void *context);
+/* The listener the host was handed as `listener`, called with the event `event` (0: a timer's, without one). */
+int32_t fletllvm_lib_dom_dispatch(uint32_t magic, void *runtime, int64_t listener, int64_t event);
+/* An onMessage listener, called with a channel and a payload. */
+int32_t fletllvm_lib_dom_message(uint32_t magic, void *runtime, int64_t listener, const char *channel,
+    size_t channel_length, const char *payload, size_t payload_length);
+/* A listener the host names no more: its function is released. */
+int32_t fletllvm_lib_dom_forget(uint32_t magic, void *runtime, int64_t listener);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,3 +1,5 @@
+using interop.c;
+
 import past.{position, quiet}
 var at = 0.0;
 quiet(ref at);

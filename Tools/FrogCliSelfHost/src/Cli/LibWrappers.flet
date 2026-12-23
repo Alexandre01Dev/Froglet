@@ -354,6 +354,7 @@ export fun renderSource(lib: LibWriter): String {
     c.add(" */");
     c.add("#include <string.h>");
     c.add("#define ${lib.macro}_BUILD 1");
+    if (lib.page) { c.add("#define FLETLLVM_PAGE 1"); }
     c.add("#include \"${lib.name}.h\"");
     c.add("#include \"fletllvm-lib.h\"");
     c.add("");
@@ -428,6 +429,7 @@ export fun renderSource(lib: LibWriter): String {
         c.add("}");
         c.add("");
     }
+    if (lib.page) { renderPageFunctions(lib, c); }
     for (handle in lib.handles) {
         c.add("${api} ${handle.cName} *${handle.cName}_retain(${handle.cName} *handle) {");
         c.add("    return (${handle.cName} *)fletllvm_lib_handle_retain(FLET_LIB_MAGIC, handle);");
@@ -450,4 +452,22 @@ export fun renderSource(lib: LibWriter): String {
         number += 1;
     }
     return c.join("\n") + "\n";
+}
+
+/// The functions that a page's host calls (c-abi.md, "Pages").
+fun renderPageFunctions(lib: LibWriter, c: List<String>) {
+    String prototype = "${lib.api()} ${lib.status()} ${lib.name}_dom_";
+    c.add("${prototype}attach(${lib.runtime()} *runtime, FrogletDomHostFn host, void *context) {");
+    c.add("    return fletllvm_lib_dom_attach(FLET_LIB_MAGIC, runtime, host, context);");
+    c.add("}");
+    c.add("${prototype}dispatch(${lib.runtime()} *runtime, int64_t listener, int64_t event) {");
+    c.add("    return fletllvm_lib_dom_dispatch(FLET_LIB_MAGIC, runtime, listener, event);");
+    c.add("}");
+    c.add("${prototype}message(${lib.runtime()} *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length) {");
+    c.add("    return fletllvm_lib_dom_message(FLET_LIB_MAGIC, runtime, listener, channel, channel_length, payload, payload_length);");
+    c.add("}");
+    c.add("${prototype}forget(${lib.runtime()} *runtime, int64_t listener) {");
+    c.add("    return fletllvm_lib_dom_forget(FLET_LIB_MAGIC, runtime, listener);");
+    c.add("}");
+    c.add("");
 }

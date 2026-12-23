@@ -1,0 +1,13 @@
+error FLET1290: Constructor 'Spot' has no parameter named 'x'.
+  --> main.flet:6:17
+  |
+6 | var kero = Spot(x: 3, y: 2);
+  |                 ^
+
+error FLET1290: Constructor 'Spot' has no parameter named 'y'.
+  --> main.flet:6:23
+  |
+6 | var kero = Spot(x: 3, y: 2);
+  |                       ^
+
+error: Compilation failed: 2 error(s)

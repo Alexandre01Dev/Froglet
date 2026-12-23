@@ -1,0 +1,19 @@
+$ frog run main.flet
+HELLO!
+== changed
+$ frog check main.flet
+OK main.flet
+$ frog run main.flet
+error FLET1396: csharp:Tiny.Words 1.2.0 is no longer the package that frog.lock pins: <nuget>/tiny.words/1.2.0/lib/net8.0/Tiny.Words.dll was changed on this machine. Delete the package's folder, then `frog install` downloads it again.
+exit 1
+$ frog install
+error: Not installed
+  csharp:Tiny.Words 1.2.0 is no longer the package that frog.lock pins: <nuget>/tiny.words/1.2.0/lib/net8.0/Tiny.Words.dll was changed on this machine.
+  → Delete <nuget>/tiny.words/1.2.0, then install again.
+exit 1
+$ frog install
+Installed
+  csharp:Tiny.Words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!

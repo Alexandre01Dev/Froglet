@@ -1,5 +1,5 @@
 // unsaid.h, a C file: 6 names for Froglet.
-// In a program beside it: import unsaid.{Point, where}
+// In a program beside it: import unsaid.{Point, where} using interop.c
 
 /// A place. What follows it is offered: one value, or a list.
 record Point(x: Float, y: Float)
@@ -28,9 +28,9 @@ fun load(points: List<Point>, sizes: List<Int>)
 //   node_list (unsaid.h:14): C may leave several pointers in `out`, and says to nobody who frees what they lead to: write a C function that gives them one at a time.
 //   every (unsaid.h:15): C writes in `x`, whose length is not one of the parameters but is made from them: write a C function that takes the length.
 error FLET1391: `darken` (unsaid.h:4) cannot be used from Froglet: C writes in `pixels`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
-  --> <dir>/main.flet:1:16
+  --> <dir>/main.flet:3:16
   |
-1 | import unsaid.{darken}
+3 | import unsaid.{darken}
   |                ^^^^^^
 
 error: Compilation failed: 1 error(s)

@@ -1,305 +1,131 @@
 // covers: docs-tooling.guide.getting-started
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Try};
-import site.{Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
-            You want to see a line you wrote appear on the screen. In Froglet that takes one tool, one file and one
-            line of code. This chapter presents the tool, runs the line, and then grows it into a project with a test.
+            The pond wakes up, and Kero says hello. One line of Froglet is enough for that. You can write it here, in this
+            page, and see what it does.
         </Lead>
 
-        <h2>One tool does everything</h2>
+        <h2>Say something</h2>
         <p>
-            Everything in this book goes through one command-line tool, <code>frog</code>. It creates projects, checks
-            programs, repairs some mistakes, explains the others and runs the result.
+            <code>print</code> shows what you put between its parentheses. The quotes say where the text starts and where it
+            ends, and they are not shown.
+        </p>
+        <Example id="book/01-hello/hello"/>
+        <p>
+            Put your name in the place of <code>pond</code>. What the program prints changes with it.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub. Until then, read the book for the
-            language: under each program is what it prints.
+            Froglet cannot be installed yet. The release will come on GitHub. Until then, the programs of this course
+            run in the page. Change them as you like: a button brings the first version back.
         </Note>
-        <Margin kind="new">
-            The lines that start with <code>frog</code> are typed in a terminal, a window where you type commands instead
-            of clicking. On Windows, open the Start menu and type Terminal; on macOS, open Terminal from Applications,
-            then Utilities.
-        </Margin>
+
+        <h2>One line after the other</h2>
         <p>
-            Once frog is there, two commands say so:
+            A program runs from its first line to its last. Swap two lines, and the morning happens in another order.
         </p>
-        <Code text={"frog --version\nfrog doctor"}/>
+        <Example id="book/01-hello/morning"/>
         <p>
-            <code>frog --version</code> prints one line, such as <code>frog 0.1.0-selfhost (native Froglet, zero
-            .NET)</code>. <code>frog doctor</code> lists what frog needs to make a program and where it found each thing;
-            its last line is <code>Status: OK</code> when nothing is missing. Then make an empty folder, write this line
-            in a file named <code>main.flet</code>, and run it with <code>frog run main.flet</code>:
+            <code>print</code> takes several things, separated by commas, and leaves a space between them. A number has no
+            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Lily eats 42 flies. Now put quotes
+            around <code>6 * 7</code>. It is a text, and it is shown as you wrote it.
         </p>
-        <Example id="book/01-hello/check"/>
-        <p>If the line is printed, frog works.</p>
         <p>
-            frog makes a native program out of your file before it runs it. On Windows, on an Intel or AMD processor, it
-            needs nothing else. Elsewhere it needs clang, a C compiler, which <code>frog doctor</code> looks for. Your
-            editor can show the errors as you type: there is an extension for VS Code, a plug-in for JetBrains IDEs and
-            one for Neovim (<Xref page="tools/editors/overview">Editors</Xref>).
+            The line that starts with <code>//</code> is a note for people, and the program skips it. The semicolon ends
+            an instruction. You may leave it out at the end of a line; this course nearly always writes it.
         </p>
 
-        <h2>The commands you will use every day</h2>
-        <Code text={"frog new hello      # a project in a new folder: manifest, main.flet, a module and its test\ncd hello\nfrog run            # Hello, world!\nfrog test           # 1 test passed"}/>
+        <h2>One wrong letter</h2>
+        <p>
+            This program has a mistake, on purpose.
+        </p>
+        <Example id="book/01-hello/wrong-name"/>
+        <p>
+            Froglet knows <code>print</code>. It does not know <code>Print</code>: a capital and a small letter are two
+            different letters. Write a small <code>p</code> on the second line, and the program runs.
+        </p>
+        <p>
+            Nothing was printed, not even the good morning. frog reads the whole program first, and starts it only when it
+            finds no mistake. Its message says what is wrong and on which line. The code, <Diag code="FLET1204"/>, leads to
+            a longer explanation. When there are several messages, start with the first one: the others often come from the
+            same mistake.
+        </p>
+        <Margin kind="python">
+            Python would say good morning, then stop at the second line.
+        </Margin>
+
+        <h2>On your own computer</h2>
+        <p>
+            There, a program is a file. Write it in a text editor and save it under the name <code>main.flet</code>. Then
+            open a <Term id="terminal">terminal</Term>, the window where you type commands instead of clicking: it is
+            called Terminal in the Start menu of Windows, and on a Mac it is in Applications, then Utilities. Go to the
+            folder of your file with <code>cd</code>: <code>cd pond</code> goes into the folder <code>pond</code>. Then type:
+        </p>
+        <Code text={"frog run main.flet"}/>
+        <p>
+            <code>frog</code> is the tool of Froglet, and the word after it says what you want.
+        </p>
         <table>
-            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <thead><tr><th>You type</th><th>What it does</th></tr></thead>
             <tbody>
-                <tr><td><code>{"frog new <name>"}</code></td><td>creates a project; <code>--template lib</code>, <code>game</code> or <code>web</code> start a library to publish, a game loop in the terminal, or a site served by the <code>http</code> module</td></tr>
-                <tr><td><code>frog run [file.flet]</code></td><td>runs the project, or any file on its own; <code>--il</code> and <code>--native</code> choose another <Term id="tier">tier</Term>, the default is the virtual machine (<code>--vm</code>)</td></tr>
-                <tr><td><code>frog check</code></td><td>compiles without running anything and prints every problem with the line it points at</td></tr>
-                <tr><td><code>frog test</code></td><td>runs the <code>*_test.flet</code> files: each function whose name starts with <code>test</code> is a test, and it fails by throwing</td></tr>
-                <tr><td><code>frog explain FLET1202</code></td><td>says what a diagnostic means, with a failing program and its fix</td></tr>
-                <tr><td><code>frog add json</code></td><td>adds a package to the project</td></tr>
-                <tr><td><code>frog help</code>, <code>{"frog help <command>"}</code></td><td>lists every command; details one</td></tr>
+                <tr><td><code>frog run main.flet</code></td><td>runs the program</td></tr>
+                <tr><td><code>frog check main.flet</code></td><td>looks for mistakes without running it, and repairs some of them</td></tr>
+                <tr><td><code>frog doctor</code></td><td>says whether frog has all it needs on your computer</td></tr>
+                <tr><td><code>frog help</code></td><td>lists every command</td></tr>
             </tbody>
         </table>
         <p>
-            <code>frog fmt</code> is not available: Froglet has no formatter yet. The command exists and says so; when
-            the language server gets a formatter, <code>frog fmt</code> will use the same rules. Every command is
-            documented in the <Xref page="tools/index">Toolchain</Xref> part, starting
-            with <Xref page="tools/frog/overview">frog</Xref>.
+            <code>frog check</code> writes its repairs in your file, and shows each line before and after. To see them and
+            keep the file as it is, type <code>frog check --dry-run main.flet</code>.
+        </p>
+        <p>
+            Before it runs a program, frog turns it into one that your machine understands: it compiles it. On Windows,
+            with an Intel or AMD processor, it needs nothing else for that. Elsewhere it needs clang, a C compiler,
+            and <code>frog doctor</code> looks for it.
         </p>
 
-        <h2>Hello, world</h2>
+        <h2>A folder for a project</h2>
         <p>
-            The first program prints a line. Make a folder, create a file named <code>main.flet</code> in it, and
-            write:
+            One file is enough for a small program. A larger one gets a folder of its own, a project,
+            and <code>frog new</code> makes it for you.
         </p>
-        <Example id="book/01-hello/hello"/>
-        <p>Then run it from that folder:</p>
-        <Code text={"frog run main.flet"}/>
+        <Code text={"frog new hello\ncd hello\nfrog run"}/>
         <p>
-            frog compiles the whole file, then runs it on the virtual machine. The terminal
-            shows <code>Hello, world!</code>.
+            Inside a project, <code>frog run</code> finds the program without its name. <code>frog new</code> has written
+            these two files.
         </p>
-        <ul>
-            <li>
-                <code>print</code> is a function of the standard library, the module <code>std</code>. A file run on
-                its own sees <code>std</code> without asking; in a project, the manifest says which modules every
-                file sees.
-            </li>
-            <li>
-                <code>"Hello, world!"</code> is a string literal: text between double quotes. Strings are Unicode and
-                immutable; <Xref page="book/03-values">chapter 3</Xref> covers them.
-            </li>
-            <li>
-                The statement ends at the end of the line. No semicolon is needed, and none is wrong.
-            </li>
-        </ul>
-        <Margin kind="new">
-            A program is a list of instructions that the computer follows exactly, one after the other, from the
-            first line to the last. It guesses nothing: swap two lines and the output changes with them.
-        </Margin>
-
-        <h2>No main to write</h2>
+        <Example id="book/01-hello/new-project"/>
         <p>
-            The statements at the top level of the entry file are the program: they run once, from the first line
-            to the last. A function named <code>main</code> is an ordinary function, and the virtual machine does
-            not call it:
-        </p>
-        <Example id="book/01-hello/main-is-not-special"/>
-        <Margin kind="careful">
-            The native tier differs here: <code>frog run --native</code> runs the top-level code, then calls a
-            function named <code>main</code> if the file declares one, and prints its result. On every tier, <code>frog
-            run --entry main</code> calls the function you name after the top-level code. Put the program at the
-            top level, or call <code>main()</code> yourself, and every tier behaves the same.
-        </Margin>
-
-        <h2>print shows anything</h2>
-        <p>
-            <code>print</code> takes any number of values, shows them separated by one space, and ends the line. Each
-            value is shown the way <code>str(value)</code> shows it: numbers in an invariant format, strings without
-            their quotes, lists and maps with their contents.
-        </p>
-        <Example id="book/01-hello/print"/>
-
-        <h2>Break after the operator, never before</h2>
-        <p>
-            A statement ends at a line break, before a closing brace, or at the end of the file. A semicolon also ends
-            one, which lets several statements share a line. An expression continues on the next line when the line
-            ends with a binary operator, inside the parentheses of a call (around its commas), and inside list and map
-            literals.
-        </p>
-        <Example id="book/01-hello/statements"/>
-        <p>
-            A line that <em>starts</em> with an operator does not continue the line before it: it is a statement of
-            its own. Here <code>+ 2</code> is the expression "plus two", computed and thrown away, and the
-            variable <code>total</code> stays 1:
-        </p>
-        <Example id="book/01-hello/leading-operator"/>
-
-        <h2>Nothing runs if anything is wrong</h2>
-        <p>
-            Froglet compiles before it runs. <code>frog run</code> reads the entry file and everything it imports,
-            checks it all, and runs nothing if any check fails. A program with a mistake therefore never runs halfway.
-            Misspell the function's name:
-        </p>
-        <Example id="book/01-hello/wrong-name"/>
-        <Margin kind="python">
-            Python stops at a syntax error only when it reaches it. Froglet checks the whole program first: an error
-            anywhere means no line runs, and the exit code is 1.
-        </Margin>
-        <p>
-            Each message is a <Term id="diagnostic">diagnostic</Term>: a severity, a stable code, an English
-            message, the file, line and column, and the source with the span underlined. Names are case-sensitive,
-            so <code>Print</code> is not <code>print</code>. The last line suggests the next step: <code>frog explain
-            FLET1204</code> prints the cause, the fix, and a failing and a working program.
-        </p>
-        <p>Leave out the parentheses, as some languages allow:</p>
-        <Example id="book/01-hello/no-parentheses"/>
-        <p>
-            Without parentheses, <code>print</code> is a name and the string after it is a second expression on the
-            same line, which is not allowed. Every call in Froglet has parentheses.
-        </p>
-        <Margin kind="new">
-            Read the first message first: it is usually the real mistake, and the ones after it often follow from
-            it. Look at the exact line and column, then at the line just before, where a missing quote or
-            parenthesis often hides.
-        </Margin>
-        <p>
-            <code>frog check main.flet</code> runs the same checks without running anything, and lists every problem
-            of the file. <code>frog run</code> ends with exit code 0 when the program ran, 1 when it did not compile,
-            and 2 when it failed while running. <Xref page="tools/frog/exit-codes">Exit codes</Xref> lists them.
-        </p>
-
-        <h2>The same file on every tier</h2>
-        <p>
-            The same file runs on the other <Term id="tier">tiers</Term> with one option, and prints the same line:
-        </p>
-        <Code text={"frog run main.flet --il       # typed IL, compiled by the .NET JIT\nfrog run main.flet --native   # C, built with clang or gcc (needs a C compiler)"}/>
-        <p>
-            A tier that cannot take some part of a program says why, with a code, and frog offers to run it on the
-            virtual machine. <Xref page="tools/frog/run">frog run</Xref> documents every option:
-            choosing the function to call (<code>--entry</code>), dispatching an event (<code>--invoke</code>), capping
-            the instructions the VM may run (<code>--max-instructions</code>), and imposing a port on HTTP servers.
-        </p>
-
-        <h2>A project is a folder with a manifest</h2>
-        <p>
-            A single file is enough for a script. Anything larger is a project: a folder with a manifest, several
-            modules, tests and dependencies. <code>frog new</code> creates one that already runs and already passes
-            its test.
-        </p>
-        <Code text={"frog new hello"}/>
-        <Code text={"Project 'hello' created in …/hello (template app)\n  project.pad           the manifest: name, version, dependencies\n  main.flet             the entry point, started by frog run\n  greeting.flet         a reusable function\n  greeting_test.flet    its test, run by frog test\n  README.md             how to use the project\n  .gitignore            ignores .frog/ (installed packages)\n\nNext\n  cd hello                  enter the project\n  frog run                  run it\n  frog test                 run its tests\n  frog add <package>        add a dependency"}/>
-        <p>
-            The folder must not exist yet, or be empty. The package name comes from the folder's name: folded to
-            ASCII, lower-cased, every other character replaced by an underscore, so that a
-            folder named <code>My Game-2</code> gives the package <code>my_game_2</code>. <code>frog init</code> makes
-            a project of a folder that already has files.
+            <code>project.pad</code> says what the project is called and what it uses. Keep its line <code>include
+            std</code>: <code>print</code> comes from there. In <code>main.flet</code>, the greeting is inside
+            a <Term id="function">function</Term>, and the last line calls it: without that line, nothing is printed. Functions have
+            their <Xref page="book/04-functions">chapter</Xref>; for now, you can replace all of <code>main.flet</code> with
+            your own lines.
         </p>
         <Margin kind="careful">
-            Run <code>frog new</code> and <code>frog init</code> only where there is no <code>project.pad</code> yet. The
-            frog written in Froglet replaces the one it finds, without asking.
+            Type <code>frog new</code> only for a folder that is not a project yet. If it finds
+            a <code>project.pad</code>, it replaces it without asking.
         </Margin>
-        <p>Here are the project's source files and its manifest, as <code>frog new</code> writes them:</p>
-        <Example id="book/01-hello/hello-project-hello"/>
         <p>
-            frog new also writes a <code>license</code> line in the manifest, which names the licence you publish your
-            project under; this example leaves it out.
-        </p>
-
-        <h2>frog run finds the project</h2>
-        <Code text={"cd hello\nfrog run"}/>
-        <p>
-            Without a file name, <code>frog run</code> finds the nearest <code>project.pad</code> in the current
-            folder or a parent folder, and runs the file its <code>startup</code> entry names, else the
-            project's <code>main.flet</code>. <code>frog run main.flet</code> does the same here: a file inside a
-            project is compiled with that project's manifest.
-        </p>
-        <p>
-            <code>main.flet</code> imports <code>greet</code> from <code>greeting.flet</code>. The path of an import is
-            the file's path relative to the entry file, with dots for slashes and without the extension, then the
-            names it takes: <code>import greeting.{"{greet}"}</code>. A declaration is private to its file unless it
-            is marked <code>export</code>. <Xref page="book/19-modules-and-projects">Chapter 19</Xref> covers
-            the rest.
-        </p>
-
-        <h2>A test is a function whose name starts with test</h2>
-        <Code text={"frog test"}/>
-        <Code text={"ok    greeting_test.flet › testGreet (32 ms)\n1 test passed\n  1 file · 605 ms"}/>
-        <p>
-            <code>frog test</code> runs every <code>*_test.flet</code> file of the project. In each file, every function
-            whose name starts with <code>test</code> and that takes no parameter is a test: it runs on a fresh virtual
-            machine after the file's top-level code, and fails if it throws. What a test prints is shown only when it
-            fails. The generated test throws a string when the two values differ, and
-            the <Xref page="book/18-testing">testing chapter</Xref> goes further.
-        </p>
-        <p>
-            <code>frog check</code> compiles the whole project (the entry file, every test file and all they import)
-            without running anything:
-        </p>
-        <Code text={"Everything compiles\n  2 files checked in 346 ms: main.flet, greeting_test.flet"}/>
-
-        <h2>project.pad is data, not code</h2>
-        <p>
-            Every project has one <Term id="manifest">manifest</Term>, <code>project.pad</code>, at its root. It is
-            one <code>project</code> block written in Froglet's syntax, and it is data only: strings, numbers,
-            booleans, names, lists and nested blocks. Nothing in it is executed, and it is never compiled as a
-            source module.
-        </p>
-        <ul>
-            <li><code>project hello {"{ … }"}</code>: the block, named after the package.</li>
-            <li><code>version</code>, <code>froglet</code>, <code>description</code>, <code>license</code>: what a
-                published package says about itself; <code>froglet</code> is the language version it needs.</li>
-            <li><code>include std</code>: the modules every file of the project sees without importing them.</li>
-            <li><code>startup</code>: what <code>frog run</code> starts, a file, or a block naming a file and a
-                function or an event.</li>
-            <li><code>dependencies {"{ json = \"^1.2.0\" }"}</code>: packages and the versions accepted, written
-                by <code>frog add</code>.</li>
-        </ul>
-        <p>
-            Other settings declare the capabilities the project needs, the platforms it targets, its edition, the
-            native libraries it links, and an application's window. <Xref page="tools/manifest/project-pad">project.pad</Xref> lists
-            every setting; a name it does not know is an error:
-        </p>
-        <Example id="book/01-hello/unknown-setting"/>
-        <p>
-            A block that is not data (an expression, a call) is <Diag code="FLET1522"/>, a known setting in the wrong
-            shape <Diag code="FLET1524"/>, and a manifest past its size limits <Diag code="FLET1525"/>.
-        </p>
-        <p>
-            Older projects have a manifest named <code>froglet.fletproj</code>, written one directive per line. frog
-            still reads it, with the warning <Diag code="FLET1523"/>, until 31 March 2027; <code>frog migrate</code> rewrites
-            it as a <code>project.pad</code> block, comments included. When a folder has both
-            files, <code>project.pad</code> is the one read.
-        </p>
-
-        <h2>Two mistakes a project adds</h2>
-        <p>
-            A file run on its own sees the standard library. In a project, the manifest decides: a manifest
-            without <code>include std</code> leaves even <code>print</code> undefined.
-        </p>
-        <Example id="book/01-hello/no-std"/>
-        <p>
-            The fix is the line <code>include std</code> in the project block. The second mistake is a
-            forgotten <code>export</code>:
-        </p>
-        <Example id="book/01-hello/not-exported"/>
-
-        <h2>Other templates</h2>
-        <Code text={"frog new mylib --template lib    # a library to publish, with a try-out and a test (also: --lib)\nfrog new arcade --template game  # a game loop in the terminal, its rules kept apart and tested\nfrog new site --template web     # a web site served by the http module"}/>
-        <p>
-            Every template runs with <code>frog run</code> and passes <code>frog test</code> as created. The commands
-            that manage dependencies (<code>frog add</code>, <code>remove</code>, <code>install</code>, <code>update</code>) and
-            publishing are the subject of <Xref page="book/21-frog-and-frogpkg">More about frog and frogpkg</Xref>, and
-            the page <Xref page="tools/frog/new">frog new</Xref> documents the command in full.
+            <code>frog new</code> also writes four files for the people who work with an AI
+            agent: <Xref page="tools/for-ai-agents">what they are</Xref>. Your editor can show the mistakes while you type:
+            see <Xref page="tools/editors/overview">Editors</Xref>.
         </p>
 
         <Recap>
             <ul>
-                <li>One tool does everything, <code>frog</code>; <code>frog doctor</code> says what is missing around it.</li>
-                <li><code>frog run main.flet</code> compiles the whole file, then runs its top-level statements in order.</li>
-                <li><code>print</code> shows any number of values, separated by spaces.</li>
-                <li>A statement ends at the end of a line; an expression continues after an operator, never before one.</li>
-                <li>A mistake stops the program before it starts, with a code that <code>frog explain</code> expands.</li>
-                <li><code>frog new</code> makes a project whose <code>project.pad</code> is data, with <code>include std</code> written out.</li>
+                <li><code>print</code> shows texts, between quotes, and numbers.</li>
+                <li>A program runs from its first line to its last.</li>
+                <li>frog reads all of it first. A mistake it finds there stops the program before the first line.</li>
+                <li>On your computer, <code>frog run main.flet</code> runs a file.</li>
             </ul>
-            <Try>Add a second function to <code>greeting.flet</code>, export it, call it from <code>main.flet</code>, and give it a test.</Try>
         </Recap>
+        <Exercise id="book/01-hello/try-night">
+            Moss is awake two hours a day. Add a last line that prints <code>Moss sleeps 22 hours.</code>, and let Froglet
+            work out <code>24 - 2</code>.
+        </Exercise>
     </Page>;
 }

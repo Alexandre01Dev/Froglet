@@ -1,0 +1,8 @@
+build --lib --for nim "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for nim "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-go/words.flet" -o out --quiet
+build --lib --for nim "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+$ echo '--path:"out/nim/club/src" --path:"out/nim/words/src" --path:"out/nim/names/src"' | tr ' ' '\n' > nim.cfg
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; nim_here c -r main.nim
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; ./main > orc.txt 2>&1; nim_here c -r --mm:refc --nimcache:refc main.nim > refc.txt 2>&1; diff orc.txt refc.txt && echo "the same with --mm:refc"
+build --lib --for nim "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; mkdir contest && cp "$FROG_REPO_ROOT/Examples/Interop/library/nim/main.nim" contest && nim_here c -r --path:build/nim/scoring/src contest/main.nim

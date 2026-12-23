@@ -1,0 +1,5 @@
+project race {
+    version = "0.1.0"
+    include std
+    startup = "main.flet"
+}

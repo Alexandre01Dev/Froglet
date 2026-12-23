@@ -1,0 +1,4 @@
+project quiet {
+    include std
+    forbid net
+}

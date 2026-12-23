@@ -1,0 +1,52 @@
+// std.json in a native program, as Docs/froglet/json.md says it.
+include std.json as json;
+
+fun shown(value: Json?): String {
+    return if (value == null) "null" else (value as Json).text;
+}
+
+const model = json.parse("{\"name\": \"Lily\", \"size\": 9007199254740993, \"rate\": 1.5e3, \"open\": true, \"none\": null, \"tags\": [\"a\", 2, []], \"name\": \"Pad\", \"\": 0}");
+print(shown(model.get("name")), shown(model.get("size")), shown(model.get("rate")), shown(model.get("absent")));
+print(model.keys().join("|"), model.length, model.has("none"), model.has("absent"), model.isObject, model.text == "");
+Json size = model.get("size") as Json;
+Json rate = model.get("rate") as Json;
+print(size.int, rate.int, rate.float, size.isNumber, size.isString);
+Json tags = model.get("tags") as Json;
+print(tags.length, tags.isArray, shown(tags.at(0)), shown(tags.at(1)), shown(tags.at(3)), shown(tags.at(-1)), tags.items().length);
+print((model.get("open") as Json).bool, (model.get("none") as Json).isNull, (model.get("none") as Json).bool);
+
+const odd = json.parse("\"\\u0041\\n\\\"\\\\ \\ud83d\\udc38 \\u0000|\"");
+print(odd.length, odd.text.length, odd.text.contains("A\n\"\\"), json.quote(odd.text));
+print(json.quote("tab\tand é and 🐸"));
+print(json.parse("1e400").float, json.parse("-0").float, json.parse("1e400").int, json.parse("9223372036854775808").int);
+
+for (text in ["", "[1,]", "{\"a\" 1}", "01", "\"\\x\"", "nul", "[1] 2", "\"a\nb\"", "[", "\"\\u12\""]) {
+    try {
+        json.parse(text);
+        print("read", text);
+    } catch (e: Error) {
+        print(e.code, e.message, json.tryParse(text) == null);
+    }
+}
+
+// The bounds: 256 levels, a million values.
+print(json.tryParse("[".repeat(256) + "]".repeat(256)) != null, json.tryParse("[".repeat(257) + "]".repeat(257)) == null);
+print(json.tryParse("[" + "0,".repeat(999998) + "0]") != null, json.tryParse("[" + "0,".repeat(999999) + "0]") == null);
+
+// A value keeps the document it is in; two are equal when they are the same place of the same document.
+fun first(text: String): Json {
+    return json.parse(text).items()[0];
+}
+const kept = first("[{\"deep\": [1, 2, 3]}, 5]");
+print(json.encode<Json>(kept), typeOf(kept), kept == kept, kept == first("[{\"deep\": [1, 2, 3]}, 5]"));
+Any anything = kept;
+print(anything is Json, anything is String);
+
+record Item { name: String, price: Float, note: String? }
+const items = json.decode<List<Item>>("[{\"name\": \"net\", \"price\": 3, \"extra\": 1}, {\"name\": \"pad\", \"price\": 0.5, \"note\": \"new\"}]");
+print(items.length, items[0].price, items[0].note ?? "none", items[1].note ?? "none", json.encode<List<Item>>(items));
+try {
+    json.decode<Item>("{\"name\": 3}");
+} catch (e: Error) {
+    print(e.code, e.message);
+}

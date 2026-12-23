@@ -65,7 +65,7 @@ export fun foreignPage(query: String, all: Bool): ForeignPage? {
         return ForeignPage(whyNone(answer, "${getFileName(path)} is a ${language.shown} file, which this frog does not call yet."), 1);
     }
     String file = getFileName(unit.module.path);
-    PageTitle title = PageTitle("${file}, a ${language.shown} file", if (path == getFullPath(words[0])) "In a program beside it: import ${module}.{%}" else "In a program: import ${language.name} \"${file}\" as ${module};", file);
+    PageTitle title = PageTitle("${file}, a ${language.shown} file", if (path == getFullPath(words[0])) "In a program beside it: import ${module}.{%} using interop.${language.name}" else "In a program: import ${language.name} \"${file}\" as ${module};", file);
     return ForeignPage(pageOf(unit, title, words[1:], all), 0);
 }
 

@@ -1,0 +1,2 @@
+$ for name in ant bee; do "$frog" run $name/main.flet > $name.txt 2>&1 & done; wait; cat ant.txt bee.txt; ls | grep rcgu
+$ for name in ant bee; do "$frog" run $name/main.flet 2>&1; done

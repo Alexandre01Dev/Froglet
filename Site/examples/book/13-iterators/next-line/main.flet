@@ -1,0 +1,5 @@
+List<Int> jumps = [12, 31, 40, 28];
+
+const points = jumps.filter(jump -> jump > 30)
+    .map(jump -> jump * 10);
+print(points);

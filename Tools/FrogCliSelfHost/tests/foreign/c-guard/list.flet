@@ -1,3 +1,5 @@
+using interop.c;
+
 import past.{identity}
 List<Float> one = [0.0];
 identity(one);

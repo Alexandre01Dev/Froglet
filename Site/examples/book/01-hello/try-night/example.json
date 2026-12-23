@@ -1,0 +1,7 @@
+{
+    "id": "book/01-hello/try-night",
+    "exercise": {
+        "add": "// The day is over.",
+        "prints": "Moss sleeps 22 hours."
+    }
+}
