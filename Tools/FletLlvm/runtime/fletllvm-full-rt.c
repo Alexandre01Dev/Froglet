@@ -1739,6 +1739,12 @@ bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint
     return fletllvm_values_equal(mod, a, b);
 }
 
+/* The same in a program with an equals of its own, whose failure is the =='s. */
+bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b, FrogletStatus *status) {
+    (void)mod;
+    return fletllvm_equal(fletllvm_value_of_words(payload_a, tag_a), fletllvm_value_of_words(payload_b, tag_b), status) && !froglet_failed(status);
+}
+
 /* The String of one unit below 256: one cell for each, a thread's own, whose count starts so high that it is never
  * freed. */
 typedef struct FletLlvmUnitText {
@@ -4775,16 +4781,14 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             }
         } else if (id == FLETLLVM_M_contains && argc == 1) {
             bool found = false;
-            FrogletValue *items = (FrogletValue *)list->items;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = true; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = true; break; }
             }
             froglet_move(out, froglet_from_bool(found));
         } else if (id == FLETLLVM_M_indexOf && argc == 1) {
             int64_t found = -1;
-            FrogletValue *items = (FrogletValue *)list->items;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = i; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = i; break; }
             }
             froglet_move(out, froglet_from_i64(found));
         } else if (id == FLETLLVM_M_join && (argc == 0 || argc == 1)) {
@@ -4805,12 +4809,12 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
                 froglet_move(out, froglet_null());
             }
         } else if (id == FLETLLVM_M_remove && argc == 1) {
-            FrogletValue *items = (FrogletValue *)list->items;
             int64_t found = -1;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = i; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = i; break; }
             }
-            if (found >= 0) {
+            FrogletValue *items = (FrogletValue *)list->items;
+            if (found >= 0 && found < list->count && !froglet_failed(status)) {
                 froglet_release(&items[found]);
                 memmove(&items[found], &items[found + 1], (size_t)(list->count - found - 1) * sizeof(FrogletValue));
                 list->count--;

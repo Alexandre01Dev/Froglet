@@ -757,10 +757,13 @@ class FullWriter {
     var typeCaches: List<String> = [];
     // The same for its method calls: the class each last called and its method (emitMethodCall).
     var methodCaches: List<String> = [];
+    // Whether == may run an equals of the program, which may fail (declaresEquals).
+    var ownEquals: Bool = false;
 
     init(module: Module, pool: StringPool) {
         this.module = module;
         this.pool = pool;
+        this.ownEquals = declaresEquals(module);
     }
 
     // ── Names and lines ────────────────────────────────────────────────────────────────────────────────────────
@@ -2574,7 +2577,12 @@ class FullWriter {
             this.line("br label %${join}");
             this.label(no);
         }
-        String same = this.op("call i1 @fletllvm_same(ptr %mod, i64 ${a.bits}, i64 ${a.tag}, i64 ${b.bits}, i64 ${b.tag})");
+        String words4 = "ptr %mod, i64 ${a.bits}, i64 ${a.tag}, i64 ${b.bits}, i64 ${b.tag}";
+        Bool mayFail = this.ownEquals && this.mayRunCode(a) && this.mayRunCode(b);
+        String same = this.op(if (mayFail) "call i1 @fletllvm_same_or_fail(${words4}, ptr %status)" else "call i1 @fletllvm_same(${words4})");
+        if (mayFail) {
+            this.checkStatus(false);
+        }
         found.add("[ ${same}, %${this.block} ]");
         this.line("br label %${join}");
         this.label(join);
@@ -4344,6 +4352,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare ptr @fletllvm_method_miss(ptr, i64, i64, i32, i32, ptr)");
     out.add("declare i1 @fletllvm_is_type(ptr, i64, i64, i32)");
     out.add("declare i1 @fletllvm_same(ptr, i64, i64, i64, i64)");
+    out.add("declare i1 @fletllvm_same_or_fail(ptr, i64, i64, i64, i64, ptr)");
     out.add("declare void @fletllvm_make_enum(ptr, i32, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_is_enum_variant(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_get_enum_payload(ptr, i32, ptr, ptr)");
@@ -4862,6 +4871,18 @@ fun emitProgramFailed(handlers: List<Int>, out: List<String>, symbols: List<Stri
     out.add("");
 }
 
+/// Whether a class of the program says itself what is equal to it.
+fun declaresEquals(module: Module): Bool {
+    for (definition in module.classes) {
+        for (method in definition.methods) {
+            if (method.name == "equals") {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// The program's entry, @fletllvm_program_main, and @fletllvm_program_failed for its `runtime.error` handlers; gives the
 /// indexes of the functions they may call.
 fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
@@ -5240,7 +5261,10 @@ export class FullUnits {
     // What the program's values can be (Kinds.flet).
     var facts: Facts;
 
+    var ownEquals: Bool = false;
+
     init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
+        this.ownEquals = declaresEquals(module);
         this.module = module;
         this.batch = if (funcsPerUnit < 1) 128 else funcsPerUnit;
         this.entryFuncName = entryFuncName;
@@ -5386,7 +5410,9 @@ export class FullUnits {
                 String second = operandTable(op, true);
                 String a = if (first != "" && op1 >= 0) "${first}${table.slotOf(first, op1)}" else "${op1}";
                 String b = if (second != "" && op2 >= 0) "${second}${table.slotOf(second, op2)}" else "${op2}";
-                if (op == 67) {
+                if ((op == 24 || op == 25) && this.ownEquals) {
+                    code.add("${op} equals");
+                } else if (op == 67) {
                     Int arity = enumVariantArity(this.module, op1, op2);
                     code.add("${op} ${a} ${b} a${arity}" + (if (arity == 0) " v${table.slotOf("v", firstVariant(this.module, op1))}" else ""));
                 } else if (op == 36) {

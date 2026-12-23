@@ -108,6 +108,7 @@ void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue 
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_not(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b);
+bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b, FrogletStatus *status);
 void fletllvm_op_eq(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_ne(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
