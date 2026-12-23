@@ -1,0 +1,12 @@
+project greeting {
+    include std
+    sources = "ui"
+    site    = "dist"
+    public  = "public"
+    app title "The greeting"
+    app {
+        theme-color      = "#ffffff"
+        theme-color-dark = "#000000"   // the dark scheme
+    }
+    app { window-radius = "12px", window-border = "#1d6b43" }
+}

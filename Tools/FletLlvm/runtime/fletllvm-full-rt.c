@@ -1403,6 +1403,12 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 static const FrogletRecordDef *fletllvm_result_defs = NULL;
 static int32_t fletllvm_result_def_count = 0;
 
+#ifdef FLETLLVM_PAGE
+/* A library with a page (fletllvm-dom.h): what the type of a page value is called, and whether it is of a type. */
+static const char *fletllvm_page_type_name(const FrogletValue *value);
+static bool fletllvm_page_is(const FrogletValue *value, const char *bare);
+#endif
+
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
         return true;
@@ -1433,6 +1439,10 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
 
     if (strcmp(bare, "Any") == 0)
         return true;
+#ifdef FLETLLVM_PAGE
+    if (val->kind == FROGLET_HANDLE)
+        return fletllvm_page_is(val, bare);
+#endif
     if (strncmp(bare, "Result", 6) == 0 && (bare[6] == '\0' || bare[6] == '<') && val->kind == FROGLET_ENUM &&
         fletllvm_result_defs != NULL) {
         const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
@@ -1714,6 +1724,9 @@ static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const Froglet
             }
             break;
         }
+#ifdef FLETLLVM_PAGE
+        case FROGLET_HANDLE: tn = fletllvm_page_type_name(value); break;
+#endif
         default: break;
     }
     return tn;
@@ -3322,6 +3335,10 @@ static int32_t fletllvm_json_arity(uint8_t id) {
     return id == FLETLLVM_N_json_get || id == FLETLLVM_N_json_at || id == FLETLLVM_N_json_has ? 2 : 1;
 }
 
+#ifdef FLETLLVM_PAGE
+#include "fletllvm-dom.h"
+#endif
+
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     if (native_idx < 0 || native_idx >= mod->native_count) {
@@ -3330,6 +3347,10 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     const char *name = mod->natives[native_idx];
     uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_page_call(mod, native_idx, id, args, argc, out, status))
+        return;
+#endif
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
             if (i > 0) froglet_print_space();

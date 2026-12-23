@@ -80,7 +80,15 @@ fun declaresField(mod: BytecodeModule, name: String): Bool {
     return false;
 }
 
-fun missingIn(mod: BytecodeModule, host: FletHost): List<Missing> {
+/// Whether a library's host answers this function, through the functions a page library exports (fletllvm-dom.h).
+fun isPageFunction(name: String): Bool {
+    for (module in ["std.dom.", "std.trace.", "nativesystem.", "nativeproject.", "nativeunbound."]) {
+        if (name.startsWith(module)) { return true; }
+    }
+    return false;
+}
+
+fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
     Map<String, Bool> has = {};
     const modules = runtimeFunctions();
     for (name in modules) {
@@ -98,7 +106,7 @@ fun missingIn(mod: BytecodeModule, host: FletHost): List<Missing> {
         if (instruction.opCode == OpCode.CallNative) {
             if (!functions.containsKey(operand)) {
                 String name = host.getFunction(operand).qualifiedName;
-                functions[operand] = if (has.containsKey(name)) "" else name.replace("\$", "").replace("=", "");
+                functions[operand] = if (has.containsKey(name) || (page && isPageFunction(name))) "" else name.replace("\$", "").replace("=", "");
             }
             what = functions[operand];
         } else if (instruction.opCode == OpCode.CreateCollection) {
@@ -148,11 +156,35 @@ fun reachedCode(mod: BytecodeModule, entry: String?, library: Bool): List<Bool> 
 }
 
 /// A warning for each thing the runtime does not have and the program can ask of it, at the first place that does.
-export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String?, library: Bool): List<Diagnostic> {
+export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String?): List<Diagnostic> {
+    List<Diagnostic> none = [];
+    List<Missing> missing = missingIn(mod, host, false);
+    return if (missing.length == 0) none else warningsOf(mod, missing, reachedCode(mod, entry, false));
+}
+
+/// What a library asks of what is around it.
+export class LibraryNeeds {
+    /// Its code asks a page's host: it exports the page functions (Docs/froglet/c-abi.md, "Pages").
+    var page: Bool = false;
+    var warnings: List<Diagnostic> = [];
+}
+
+export fun libraryNeeds(mod: BytecodeModule, host: FletHost): LibraryNeeds {
+    LibraryNeeds needs = LibraryNeeds();
+    List<Bool> reached = reachedCode(mod, null, true);
+    for (i in 0..mod.instructions.length) {
+        Instruction instruction = mod.instructions[i];
+        if (reached[i] && instruction.opCode == OpCode.CallNative && isPageFunction(host.getFunction(instruction.operand).qualifiedName)) {
+            needs.page = true;
+            break;
+        }
+    }
+    needs.warnings = warningsOf(mod, missingIn(mod, host, needs.page), reached);
+    return needs;
+}
+
+fun warningsOf(mod: BytecodeModule, missing: List<Missing>, reached: List<Bool>): List<Diagnostic> {
     List<Diagnostic> problems = [];
-    List<Missing> missing = missingIn(mod, host);
-    if (missing.length == 0) { return problems; }
-    List<Bool> reached = reachedCode(mod, entry, library);
     Map<String, Bool> named = {};
     for (one in missing) {
         if (!reached[one.instruction] || named.containsKey(one.what)) { continue; }
@@ -165,7 +197,8 @@ export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String
         Diagnostic problem = Diagnostic("FLETC1502", "A native program has no ${one.what}: it stops when it comes to this.", source.filePath, span, position);
         problem.severity = FletDiagnosticSeverity.Warning;
         if (one.what.startsWith("std.dom.") || one.what.startsWith("std.webgl.")) {
-            problem.help = "That is a page's: build it with `frog build --target web`, or call it from a file only the page includes.";
+            problem.help = if (one.what.startsWith("std.dom.")) "That is a page's: build it with `frog build --target web`, or as a page's library with `frog build --lib`."
+                else "That is a page's: build it with `frog build --target web`, or call it from a file only the page includes.";
         }
         problems.add(problem);
     }

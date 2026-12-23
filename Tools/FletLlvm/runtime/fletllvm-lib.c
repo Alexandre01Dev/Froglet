@@ -35,6 +35,9 @@ static void fletllvm_lib_reset_caught(void) {
 static void fletllvm_lib_release_globals(void) {
     FletLlvmModule *mod = fletllvm_lib_mod;
     fletllvm_lib_reset_caught();
+#ifdef FLETLLVM_PAGE
+    froglet_dom_release();
+#endif
     if (mod == NULL)
         return;
     for (int32_t i = 0; i < mod->global_count; i++)
@@ -141,6 +144,11 @@ void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime) {
     FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
     if (state == NULL || state->magic != magic)
         return;
+#ifdef FLETLLVM_PAGE
+    /* A call of this runtime is waiting for the host's answer: it would come back to a runtime that is gone. */
+    if (fletllvm_page_asking)
+        return;
+#endif
     if (state == froglet_lib_current) {
         froglet_lib_runtime_free(state, fletllvm_lib_release_globals);
         fletllvm_lib_free_module();
@@ -232,6 +240,13 @@ uint64_t fletllvm_lib_live_cells(void) {
 /* ── One exported call ── */
 
 FletLlvmModule *fletllvm_lib_enter(uint32_t magic, void *runtime, int32_t *outcome) {
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_page_asking) {
+        *outcome = FROGLET_LIB_MISUSE;
+        return NULL;
+    }
+    froglet_dom_document_id = 0;
+#endif
     *outcome = froglet_lib_enter((FrogletLibRuntime *)runtime, magic);
     if (*outcome != FROGLET_LIB_OK)
         return NULL;
@@ -439,6 +454,72 @@ int32_t fletllvm_lib_result(void *runtime, FrogletValue *value) {
 void fletllvm_lib_release(FrogletValue *value) {
     froglet_release(value);
 }
+
+#ifdef FLETLLVM_PAGE
+/* ── The four functions a page's host calls. Everything they are given is checked: it may be wrong ── */
+
+int32_t fletllvm_lib_dom_attach(uint32_t magic, void *runtime, FrogletDomHostFn host, void *context) {
+    int32_t outcome;
+    if (fletllvm_lib_enter(magic, runtime, &outcome) == NULL)
+        return outcome;
+    froglet_dom_host = host;
+    froglet_dom_context = host != NULL ? context : NULL;
+    return fletllvm_lib_leave(FROGLET_LIB_OK);
+}
+
+static int32_t fletllvm_lib_no_listener(void *runtime) {
+    return fletllvm_lib_leave(fletllvm_lib_misuse(runtime, "The listener is not one this runtime handed the host."));
+}
+
+int32_t fletllvm_lib_dom_dispatch(uint32_t magic, void *runtime, int64_t listener, int64_t event) {
+    int32_t outcome;
+    FrogletStatus status = FROGLET_OK;
+    FletLlvmModule *mod = fletllvm_lib_enter(magic, runtime, &outcome);
+    if (mod == NULL)
+        return outcome;
+    if (!froglet_dom_listener_held(listener))
+        return fletllvm_lib_no_listener(runtime);
+    FrogletValue argument = froglet_dom_handle(event, 3);
+    fletllvm_page_run(mod, listener, &argument, event != 0 ? 1 : 0, &status);
+    if (status.code != NULL)
+        outcome = fletllvm_lib_failed(runtime, &status);
+    return fletllvm_lib_leave(outcome);
+}
+
+int32_t fletllvm_lib_dom_message(uint32_t magic, void *runtime, int64_t listener, const char *channel,
+        size_t channel_length, const char *payload, size_t payload_length) {
+    int32_t outcome;
+    FrogletStatus status = FROGLET_OK;
+    FrogletValue given[2] = { froglet_null(), froglet_null() };
+    FletLlvmModule *mod = fletllvm_lib_enter(magic, runtime, &outcome);
+    if (mod == NULL)
+        return outcome;
+    if (!froglet_dom_listener_held(listener))
+        return fletllvm_lib_no_listener(runtime);
+    outcome = fletllvm_lib_text_in(runtime, channel, channel_length, &given[0],
+        "The channel is not UTF-8 (or is NULL with a length).");
+    if (outcome == FROGLET_LIB_OK)
+        outcome = fletllvm_lib_text_in(runtime, payload, payload_length, &given[1],
+            "The payload is not UTF-8 (or is NULL with a length).");
+    if (outcome == FROGLET_LIB_OK) {
+        fletllvm_page_run(mod, listener, given, 2, &status);
+        if (status.code != NULL)
+            outcome = fletllvm_lib_failed(runtime, &status);
+    }
+    froglet_release(&given[0]);
+    froglet_release(&given[1]);
+    return fletllvm_lib_leave(outcome);
+}
+
+int32_t fletllvm_lib_dom_forget(uint32_t magic, void *runtime, int64_t listener) {
+    int32_t outcome;
+    if (fletllvm_lib_enter(magic, runtime, &outcome) == NULL)
+        return outcome;
+    if (!froglet_dom_forget_listener(listener))
+        return fletllvm_lib_no_listener(runtime);
+    return fletllvm_lib_leave(FROGLET_LIB_OK);
+}
+#endif
 
 /* CCMEL, private to this unit. */
 #include "froglet-rt.c"
