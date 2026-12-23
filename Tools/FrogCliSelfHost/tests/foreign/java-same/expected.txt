@@ -1,0 +1,38 @@
+made 12, shown 12.00, made here 12.00
+b a 3
+a record that checks its parts: 1
+the text "a" the text "a frog" the character 'a'
+a frog
+object long int in Big text in Big only
+true 2 true 1
+42 10 8 Integer Long Integer
+a text in a box of numbers: FLET2005: 'Box.set' expects 'Int32', but received 'String'.
+-1 [1, 255] 0 -55 0 [1, one, [2, 3]]
+no byte: FLET2005: 'Zoo.sum' takes bytes, from 0 to 255 or as Java counts them from -128, and was given 256.
+a list cleared while it is given: FLET2005: 'Zoo.total' was given a List that the program changed while it was read: give it a copy.
+made 12, shown 12.00, made here 12.00
+b a 3
+a record that checks its parts: 1
+the text "a" the text "a frog" the character 'a'
+a frog
+object long int in Big text in Big only
+true 2 true 1
+42 10 8 Integer Long Integer
+a text in a box of numbers: FLET2005: 'Box.set' expects 'Int32', but received 'String'.
+-1 [1, 255] 0 -55 0 [1, one, [2, 3]]
+no byte: FLET2005: 'Zoo.sum' takes bytes, from 0 to 255 or as Java counts them from -128, and was given 256.
+a list cleared while it is given: 3
+error FLET1391: For some of what `over` takes, Java calls another method of a `Big`: `overInt` is its `over(int)`, `overString` is its `over(String)`. Call the one you mean, or `over` on a variable of the type `Shape`.
+  --> <dir>/unsure.flet:3:7
+  |
+3 | print(Big().over(1));
+  |       ^^^^^^^^^^
+
+error FLET1391: For some of what `near` takes, Java calls another method of a `Big`: `near_` is its `near(int)`. Call the one you mean, or `near` on a variable of the type `Shape`.
+  --> <dir>/unsure.flet:4:7
+  |
+4 | print(Big().near(1));
+  |       ^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,5 @@
+build --lib --for lua,php,ruby,csharp "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-one-name/twice.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_lua main.lua
+$ php main.php
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_ruby main.rb
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dotnet_run --project csharp

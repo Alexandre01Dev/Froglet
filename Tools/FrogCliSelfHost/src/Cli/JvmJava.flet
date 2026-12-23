@@ -41,6 +41,8 @@ fun classOfLetter(letter: String): String {
 /// The shapes of the values of one unit (dev/froglet/rt/Java.java says what the letters mean).
 class JavaShapes {
     var unit: ForeignUnit;
+    /// The Java class whose members are being read, or "".
+    var owner: String = "";
     /// Why the last type has no shape.
     var trouble: String = "";
 
@@ -108,9 +110,9 @@ class JavaShapes {
             },
             ForeignKind.Record => "H${binaryName(this.javaClass(type.name))};",
             ForeignKind.Enum => "H${binaryName(this.javaClass(type.name))};",
-            ForeignKind.Object => "H${binaryName(this.javaClass(type.name))};",
+            ForeignKind.Object => "${type.generic}H${binaryName(this.javaClass(type.name))};",
             ForeignKind.Function => this.functionShape(type, letter, isGiven),
-            ForeignKind.Any => "X",
+            ForeignKind.Any => if (type.generic == "") "X" else "${type.generic}${this.owner};X",
             ForeignKind.Void => "V",
             _ => this.fails("a ${type.written}")
         };
@@ -214,6 +216,7 @@ export fun planJava(module: BytecodeModule, native: Module, target: JvmTarget) {
             target.javaMethods[function.glue] = plan;
         }
         for (made in unit.module.classes) {
+            shapes.owner = made.jvm;
             for (group in [made.makers, made.methods, made.statics, made.readers, made.writers]) {
                 for (function in group) {
                     if (function.glue != "") {

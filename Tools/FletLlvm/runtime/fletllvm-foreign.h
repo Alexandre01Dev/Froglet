@@ -173,6 +173,10 @@ void flet_give_error(FletCall *call, FletValue *to, const char *code, const char
  * NULL when nothing is to be done, is called once: by dispose(), or when the last use of the instance is gone. */
 
 void flet_give_held(FletCall *call, FletValue *to, int32_t klass, void *address, void (*release)(void *address));
+/* A word beside the object that an instance holds, which the other side reads again: what a generic object of Java holds. The text is
+ * not copied. "" when there is none. */
+void flet_set_note(const FletValue *value, const char *note);
+const char *flet_note(const FletValue *value);
 /* What a constructor keeps in the instance it makes. */
 void flet_give_loose(FletCall *call, FletValue *to, void *address, void (*release)(void *address));
 /* The same for an object that only the program lets go, by dispose() or by a function of the library: the end of the last

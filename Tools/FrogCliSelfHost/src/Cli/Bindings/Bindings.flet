@@ -1,6 +1,6 @@
 // `frog build --lib --for python,csharp`: the library as each of those languages expects one, in `<out>/<language>/`. A writer
 // makes it from the library's description alone (Cli/Bindings/README.md says how one is added).
-import Cli.Bindings.Description.{BoundLibrary, readDescription};
+import Cli.Bindings.Description.{BoundLibrary, NameHabits, readDescription, separateNames, snakeCase, pascalCase};
 import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile, BindingBridge};
 import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
@@ -29,30 +29,49 @@ export class BindingLanguage {
     /// Which of the library's files its package holds.
     var isStatic: Bool;
     var write: fun(BoundLibrary, BindingTarget): BindingPackage;
+    /// What it makes of two names; null for a writer that tells them apart itself.
+    var habits: NameHabits?;
 
-    init(name: String, shown: String, isStatic: Bool, write: fun(BoundLibrary, BindingTarget): BindingPackage) {
+    init(name: String, shown: String, isStatic: Bool, write: fun(BoundLibrary, BindingTarget): BindingPackage, habits: NameHabits? = null) {
         this.name = name;
         this.shown = shown;
         this.isStatic = isStatic;
         this.write = write;
+        this.habits = habits;
     }
+}
+
+/// `max_height`. `setters`: `set_value(v)` changes a field; `views`: an object answers `as_circle()`.
+fun snakeHabits(setters: Bool, views: Bool, staticAccessors: Bool): NameHabits {
+    NameHabits habits = NameHabits(snakeCase);
+    habits.hasSetters = setters;
+    habits.hasViews = views;
+    habits.hasStaticAccessors = staticAccessors;
+    return habits;
+}
+
+/// PHP reads small letters as large ones in the name of a function.
+fun phpHabits(): NameHabits {
+    NameHabits habits = NameHabits(pascalCase);
+    habits.functions = fun(name: String): String => pascalCase(name).toLower();
+    return habits;
 }
 
 /// Every language frog writes a package for: a new one is one line here, and its file.
 fun bindingLanguages(): List<BindingLanguage> {
     return [
-        BindingLanguage("cpp", "C++", true, cppPackage),
-        BindingLanguage("csharp", "C#", false, csharpPackage),
+        BindingLanguage("cpp", "C++", true, cppPackage, snakeHabits(true, true, false)),
+        BindingLanguage("csharp", "C#", false, csharpPackage, NameHabits(pascalCase)),
         BindingLanguage("dart", "Dart and Flutter", false, dartPackage),
         BindingLanguage("go", "Go", true, goPackage),
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
-        BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
-        BindingLanguage("lua", "Lua and LuaJIT", false, luaPackage),
+        BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage, NameHabits(pascalCase)),
+        BindingLanguage("lua", "Lua and LuaJIT", false, luaPackage, snakeHabits(false, false, true)),
         BindingLanguage("nim", "Nim", true, nimPackage),
-        BindingLanguage("php", "PHP", false, phpPackage),
-        BindingLanguage("python", "Python", false, pythonPackage),
-        BindingLanguage("ruby", "Ruby", false, rubyPackage),
-        BindingLanguage("rust", "Rust", true, rustPackage),
+        BindingLanguage("php", "PHP", false, phpPackage, phpHabits()),
+        BindingLanguage("python", "Python", false, pythonPackage, snakeHabits(false, false, true)),
+        BindingLanguage("ruby", "Ruby", false, rubyPackage, snakeHabits(false, false, false)),
+        BindingLanguage("rust", "Rust", true, rustPackage, snakeHabits(true, true, false)),
         BindingLanguage("swift", "Swift", true, swiftPackage),
         BindingLanguage("zig", "Zig", true, zigPackage)
     ];
@@ -104,6 +123,11 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
         if (library == null) {
             cli.eprint("error: the library's description cannot be read back.");
             return false;
+        }
+        if (language.habits != null) {
+            for (told in separateNames(library as BoundLibrary, language.habits as NameHabits)) {
+                cli.eprint("warning FLETC1516: in ${language.shown}, ${told}. Another name in ${(library as BoundLibrary).source} gives you the choice.");
+            }
         }
         BindingPackage made = language.write(library as BoundLibrary, target);
         for (warning in made.warnings) { cli.eprint("warning ${warning}"); }

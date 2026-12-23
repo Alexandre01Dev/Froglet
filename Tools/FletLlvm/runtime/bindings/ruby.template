@@ -257,7 +257,12 @@ module @MODULE@::Native_
     def check(value, name)
       raise TypeError, "#{name} must be a Float, not #{Native_.kind_of(value)}" unless Numeric === value && value.real?
 
-      value.to_f
+      given = value.to_f
+      if @size == 4 && given.finite? && [given].pack("e").unpack1("e").infinite?
+        raise RangeError, "#{name} is #{value}, too large for a Float32"
+      end
+
+      given
     end
 
     def give(arguments, value, name)

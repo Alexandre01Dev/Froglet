@@ -419,6 +419,188 @@ export fun camelCase(name: String): String {
     return if (pascal == "") name else pascal.substring(0, 1).toLower() + pascal.substring(1);
 }
 
+// ───────────────────────────── two names that become one ─────────────────────────────
+
+/// What a language makes of a library's names, as far as two of them may become one there: `max_height` and `maxHeight` in Python,
+/// a field `value` and a method `setValue` in Rust.
+export class NameHabits {
+    /// What two names have in common when they are one there; `functions`: of the names of functions, where it is not the same.
+    var write: fun(String): String;
+    var functions: fun(String): String;
+    /// An object's fields are changed by `set_value`; those of a class are read by `get_value`, and changed by `set_value`.
+    var hasSetters: Bool = false;
+    var hasStaticAccessors: Bool = false;
+    /// An object answers `as_circle` for a class that extends its own.
+    var hasViews: Bool = false;
+
+    init(write: fun(String): String) {
+        this.write = write;
+        this.functions = write;
+    }
+}
+
+/// The names of one place, a class for one: what each is there, and whose it is.
+class NamesTaken {
+    var write: fun(String): String;
+    var owners: Map<String, String> = {};
+    var given: Map<String, String> = {};
+    var said: List<String>;
+
+    init(write: fun(String): String, said: List<String>) {
+        this.write = write;
+        this.said = said;
+    }
+
+    fun keep(written: String, owner: String) {
+        this.owners[written] = owner;
+    }
+
+    /// Gives each of `names` its own, or a second one when another has it: `max_height2`. `what`: what they name.
+    fun giveAll(names: List<String>, what: String) {
+        List<String> late = [];
+        for (name in names) {
+            String written = this.write(name);
+            if (this.given.containsKey(name) || late.contains(name)) { continue; }
+            if (this.owners.containsKey(written)) {
+                late.add(name);
+            } else {
+                this.owners[written] = "`${name}`";
+                this.given[name] = name;
+            }
+        }
+        for (name in late) {
+            var number = 2;
+            while (this.owners.containsKey(this.write("${name}${number}"))) { number += 1; }
+            this.said.add("${what} `${name}` and ${this.owners[this.write(name)]} would have one name: the first is there what `${name}${number}` would be");
+            this.owners[this.write("${name}${number}")] = "`${name}`";
+            this.given[name] = "${name}${number}";
+        }
+    }
+
+    fun nameOf(name: String): String {
+        return this.given.get(name) ?? name;
+    }
+}
+
+fun renameTypes(type: LibType, names: NamesTaken) {
+    type.name = names.nameOf(type.name);
+    for (part in type.parts) { renameTypes(part, names); }
+}
+
+fun renameValues(values: List<BoundValue>, habits: NameHabits, types: NamesTaken, what: String, said: List<String>) {
+    NamesTaken taken = NamesTaken(habits.write, said);
+    List<String> names = [];
+    for (value in values) { names.add(value.name); }
+    taken.giveAll(names, what);
+    for (value in values) {
+        value.name = taken.nameOf(value.name);
+        renameTypes(value.type, types);
+    }
+}
+
+fun renameFunction(function: BoundFunction, habits: NameHabits, types: NamesTaken, said: List<String>) {
+    renameValues(function.params, habits, types, "in `${function.name}`, the parameters", said);
+    if (function.returns != null) { renameTypes((function.returns as BoundValue).type, types); }
+}
+
+/// The names of functions, and what tells the overloads of one name from the others there: `add_Int`.
+fun renameOverloads(functions: List<BoundFunction>, taken: NamesTaken) {
+    for (function in functions) {
+        function.name = taken.nameOf(function.name);
+        if (function.overload == "") { continue; }
+        String whole = "`${function.name}` with ${function.overload}";
+        var end = function.overload;
+        var number = 2;
+        while ((taken.owners.get(taken.write("${function.name}_${end}")) ?? whole) != whole) {
+            end = "${function.overload}${number}";
+            number += 1;
+        }
+        function.overload = end;
+        taken.keep(taken.write("${function.name}_${end}"), whole);
+    }
+}
+
+/// Gives a second name to what would have that of another in a language of these habits; what was done, a sentence for each. A
+/// writer then writes the names of `library` as if they were those of its source.
+export fun separateNames(library: BoundLibrary, habits: NameHabits): List<String> {
+    List<String> said = [];
+    NamesTaken types = NamesTaken(habits.write, said);
+    types.giveAll(library.typeNames(), "the types");
+    NamesTaken functions = NamesTaken(habits.functions, said);
+    List<String> names = [];
+    for (function in library.functions) { names.add(function.name); }
+    functions.giveAll(names, "the functions");
+    renameOverloads(library.functions, functions);
+    for (function in library.functions) { renameFunction(function, habits, types, said); }
+    for (record in library.records) {
+        renameValues(record.fields, habits, types, "the fields of `${record.name}`,", said);
+        record.name = types.nameOf(record.name);
+    }
+    for (one in library.enums) {
+        NamesTaken cases = NamesTaken(habits.write, said);
+        List<String> written = [];
+        for (case in one.cases) { written.add(case.name); }
+        cases.giveAll(written, "the cases of `${one.name}`,");
+        for (case in one.cases) {
+            renameValues(case.fields, habits, types, "in `${one.name}.${case.name}`,", said);
+            case.name = cases.nameOf(case.name);
+        }
+        one.name = types.nameOf(one.name);
+    }
+    // A class after those it extends, whose names it has: what overrides one of them keeps its name.
+    Map<String, NamesTaken> members = {};
+    for (round in 0..library.classes.length) {
+        for (klass in library.classes) {
+            var isReady = !members.containsKey(klass.name);
+            for (base in klass.bases) { isReady = isReady && (members.containsKey(base) || library.boundClass(base) == null); }
+            if (isReady) { members[klass.name] = separateMembers(library, klass, habits, members, said); }
+        }
+    }
+    for (klass in library.classes) {
+        for (member in klass.members) { renameFunction(member, habits, types, said); }
+    }
+    for (klass in library.classes) {
+        klass.name = types.nameOf(klass.name);
+        List<String> bases = [];
+        for (base in klass.bases) { bases.add(types.nameOf(base)); }
+        klass.bases = bases;
+    }
+    return said;
+}
+
+fun separateMembers(library: BoundLibrary, klass: BoundClass, habits: NameHabits, known: Map<String, NamesTaken>, said: List<String>): NamesTaken {
+    NamesTaken taken = NamesTaken(habits.functions, said);
+    for (base in klass.bases) {
+        NamesTaken? above = known.get(base);
+        if (above != null) {
+            for (written in above.owners) { taken.owners[written] = above.owners[written]; }
+            for (name in above.given) { taken.given[name] = above.given[name]; }
+        }
+    }
+    List<String> fields = [];
+    List<String> methods = [];
+    for (member in klass.members) {
+        if (member.role == "get" || member.role == "set") {
+            fields.add(member.name);
+        } else if (member.role != "new" || member.name != "new") {
+            methods.add(member.name);
+        }
+    }
+    taken.giveAll(fields, "in `${klass.name}`, the fields");
+    for (member in klass.members) {
+        Bool isApart = (member.role == "get" || member.role == "set") && member.isStatic && habits.hasStaticAccessors;
+        if (isApart || (member.role == "set" && habits.hasSetters)) {
+            taken.keep(habits.functions("${member.role}_${taken.nameOf(member.name)}"), if (member.role == "set") "what changes `${member.name}`" else "what reads `${member.name}`");
+        }
+    }
+    if (habits.hasViews) {
+        for (other in library.below(klass.name)) { taken.keep(habits.functions("as_${other.name}"), "what gives the object as its `${other.name}`"); }
+    }
+    taken.giveAll(methods, "in `${klass.name}`, the methods");
+    renameOverloads(klass.members, taken);
+    return taken;
+}
+
 /// The lines of a comment.
 export fun docLines(doc: String): List<String> {
     List<String> none = [];

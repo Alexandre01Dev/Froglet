@@ -241,7 +241,8 @@ final class Native
                 'UInt32' => new Whole(0, 4294967295),
                 // Froglet holds none above the greatest Int.
                 'UInt64' => new Whole(0, \PHP_INT_MAX),
-                'Float', 'Float32', 'Float64' => new Real(),
+                'Float', 'Float64' => new Real(false),
+                'Float32' => new Real(true),
                 'Bool' => new Truth(),
                 'List<UInt8>' => new Data(),
                 '#' => new Number(),
@@ -473,9 +474,21 @@ final class Whole extends Type
 
 final class Real extends Type
 {
+    /** @param bool $isSingle whether it is a Float32 */
+    public function __construct(private readonly bool $isSingle)
+    {
+    }
+
     public function write(mixed $value, string $name): string
     {
-        return \is_float($value) || \is_int($value) ? \pack('e', $value) : throw self::wrong($name, 'a float', $value);
+        if (!\is_float($value) && !\is_int($value)) {
+            throw self::wrong($name, 'a float', $value);
+        }
+        if ($this->isSingle && \is_finite($value) && \is_infinite(\unpack('g', \pack('g', $value))[1])) {
+            throw new \ValueError("$name is $value, too large for a Float32");
+        }
+
+        return \pack('e', $value);
     }
 
     public function give(mixed $value, string $name): string
@@ -497,8 +510,8 @@ final class Real extends Type
     public function writeAll(array $values, string $name): string
     {
         foreach ($values as $value) {
-            if (!\is_float($value) && !\is_int($value)) {
-                throw self::wrong($name, 'a float', $value);
+            if ($this->isSingle || (!\is_float($value) && !\is_int($value))) {
+                $this->write($value, $name);
             }
         }
 

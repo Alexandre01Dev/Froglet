@@ -53,7 +53,7 @@ class PythonWriter {
             List<String> range = rangeOf(type);
             return if (type.name == "Int" || type.name == "Int64" || way == "read") "_l.${way}_whole" else "_l.write_within(${range[0]}, ${range[1]})";
         }
-        if (isReal(type)) { return "_l.${way}_real"; }
+        if (isReal(type)) { return if (type.name == "Float32" && way == "write") "_l.write_single" else "_l.${way}_real"; }
         if (type.name == "Bool") { return "_l.${way}_truth"; }
         if (type.name == "String") { return "_l.${way}_text"; }
         if (type.isBytes()) { return "_l.${way}_data"; }
@@ -309,7 +309,7 @@ class PythonWriter {
         if (p.cross == "struct") { return "_${upperSnakeCase(p.type.name)}.pack(_parts_of_${snakeCase(p.type.name)}(${name}), \"${name}\")"; }
         if (p.cross == "object") { return "_l.number_of(${name}, ${p.type.name}, \"${name}\"${if (p.type.isNullable) ", True" else ""})"; }
         if (p.type.name == "Bool") { return "_l.truth(${name}, \"${name}\")"; }
-        if (isReal(p.type)) { return "_l.real(${name}, \"${name}\")"; }
+        if (isReal(p.type)) { return "_l.${if (p.type.name == "Float32") "single" else "real"}(${name}, \"${name}\")"; }
         if (isWhole(p.type)) {
             List<String> range = rangeOf(p.type);
             return if (p.type.name == "Int" || p.type.name == "Int64") "_l.whole(${name}, \"${name}\")" else "_l.whole(${name}, \"${name}\", ${range[0]}, ${range[1]})";

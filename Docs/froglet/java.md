@@ -77,24 +77,28 @@ a function of the module.
 | `boolean` | `Bool` |
 | `byte`, `short`, `int`, `long` | `Int`. A number that does not fit is an error, never cut |
 | `float`, `double` | `Float` |
+| `byte[]` | `List<UInt8>`: from 0 to 255, where a `byte` alone goes from -128 to 127. An array is given with numbers of either kind |
 | `char` | `String`, of one character |
 | `String`, `CharSequence`, `char[]` | `String` |
 | `Integer`, `Double`, `Boolean`... | what the primitive is |
 | `T[]`, `List<T>`, `Collection<T>`, `Iterable<T>` | `List<T>` |
 | `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
 | `Optional<T>`, `@Nullable T` | `T?` |
-| a record | a record with the same fields |
+| a record | a record with the same fields; one whose constructor changes what it is given, or that writes its own readers or `equals`, is a class |
 | an enum | an enum with the same names; one of a library that has methods is a class, `ChronoUnit.DAYS().between(a, b)` |
 | a class, an interface | a class, an interface, with the public methods and fields |
 | an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
-| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
+| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules. See below for the box of a number |
 
 - **Lists, sets, maps, arrays and records are copied.** When Java changes a list or an array that it was given, the Froglet list has the
   change after the call: `Collections.sort(words)` sorts yours. A set or a map does not.
 - **The last argument of a method with `...`** is a list, which may be left out: `format("%d of %d", [1, 2])`.
-- **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
+- **The box of a number.** Where Java takes an `Object`, an `Int` is what the same number written in Java is: an `Integer`, or a `Long` when it is
+  too large for one; a `Float` is a `Double`. An object that a method gives as `Cache<Long, Double>` knows its types: `ponds.has(1)` asks it for
+  a `Long`. One that Froglet makes, `Cache()`, does not.
 - **A text with half of a character**, a surrogate alone, is an Error, `FLET2005`: a String holds whole characters. In a jar, whose Strings are Java's,
   it crosses as it is.
+- **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
 
 ### Null
 
@@ -124,6 +128,10 @@ For those it would confuse:
 - `max(long, long)` and `max(double, double)` differ only by the kind of number: the one with more whole numbers keeps the name, and the
   other says its types, `maxFloat`.
 - a method that takes `Object` beside others is named `printAny`.
+- of `quote(String)` and `quote(char)`, the first keeps the name, and the other is `quoteChar`.
+- a class may add `over(int)` to the `over(Object)` of the class it extends. Java then chooses by the type of the object and of what is given, and
+  Froglet does not guess: the new one is `overInt`, and `over` on an object of that class is refused (`FLET1391`), with the names to choose from. On
+  a variable of the type of the other class, `Shape shape = big;`, it is `over(Object)`, as in Java.
 
 The doc comment of a method that has another name says which one of Java it is.
 

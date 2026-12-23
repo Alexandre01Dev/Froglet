@@ -11,8 +11,8 @@ import Foreign.ForeignModel.{foreignJava, foreignMaker};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignPart};
 import Foreign.PythonBridge.{pythonBridgeName};
-import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignFunction, noConstructor, foreignC, foreignPython};
-import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignFunction, ForeignUnsure, noConstructor, foreignC, foreignPython};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint, variantOf};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
@@ -8218,6 +8218,30 @@ export class BytecodeCompiler {
         return true;
     }
 
+    /// A method that the class of an object has from another, where its own language would call a nearer one for some arguments
+    /// (ForeignUnsure): the error names them.
+    fun reportUnsureMember(classBuilder: ClassBuilder, method: MethodBuilder, name: String, span: TextSpan) {
+        ClassBuilder? above = classBuilder;
+        for (depth in 0..64) {
+            if (above == null) {
+                return;
+            }
+            ClassBuilder at = above;
+            ForeignUnit? unit = at.module.source.foreign;
+            for (unsure in if (unit == null) List<ForeignUnsure>() else unit.module.unsure) {
+                var isIt = unsure.owner == at.name && unsure.name == name && unsure.types.length == method.parameters.length;
+                for (k in 0..unsure.types.length) {
+                    isIt = isIt && method.parameters[k].type?.name() == unsure.types[k];
+                }
+                if (isIt) {
+                    this.report("FLET1391", unsure.reason, span);
+                    return;
+                }
+            }
+            above = at.baseClass;
+        }
+    }
+
     /// A value that the foreign file of an enum names, and that Froglet's enum has not: the error says why.
     fun reportLeftOutVariant(member: MemberAccessExpressionSyntax): Bool {
         String? enumName = null;
@@ -8237,6 +8261,9 @@ export class BytecodeCompiler {
     }
 
     fun compileObjectMethodCallTo(call: CallExpressionSyntax, receiver: ExpressionSyntax, classBuilder: ClassBuilder, method: MethodBuilder, methodName: String) {
+        if (classBuilder.module.source.foreign != null) {
+            this.reportUnsureMember(classBuilder, method, methodName, call.target.span());
+        }
         BindCallArgumentsResult bound = this.bindCallArguments(call, method.parameters, "Method '${classBuilder.name}.${methodName}'");
         CallExpressionSyntax boundCall = bound.value;
         Bool missing = bound.reportedMissing;
@@ -15604,13 +15631,7 @@ export class BytecodeCompiler {
         if (enumBuilder == null) {
             return null;
         }
-        var variantIndex = -1;
-        for (index in 0..enumBuilder.variants.length) {
-            if (enumBuilder.variants[index].name == variantName) {
-                variantIndex = index;
-                break;
-            }
-        }
+        Int variantIndex = enumBuilder.variantNamed(variantName);
         if (variantIndex < 0) {
             return null;
         }
@@ -15704,13 +15725,7 @@ export class BytecodeCompiler {
         if (expectedEnumType != null) {
             EnumBuilder? enumBuilder = this.tryResolveEnum(expectedEnumType);
             if (enumBuilder != null) {
-                var variantIndex = -1;
-                for (index in 0..enumBuilder.variants.length) {
-                    if (enumBuilder.variants[index].name == member.memberName.text) {
-                        variantIndex = index;
-                        break;
-                    }
-                }
+                Int variantIndex = enumBuilder.variantNamed(member.memberName.text);
                 if (variantIndex >= 0) {
                     FletEnumVariantDefinition variant = enumBuilder.variants[variantIndex];
                     if (variant.payloadTypes.length == 0) {
@@ -18215,13 +18230,7 @@ export class BytecodeCompiler {
             return null;
         }
         EnumBuilder found = enumBuilder as EnumBuilder;
-        var variantIndex = -1;
-        for (index in 0..found.variants.length) {
-            if (found.variants[index].name == pattern.variantName.text) {
-                variantIndex = index;
-                break;
-            }
-        }
+        Int variantIndex = found.variantNamed(pattern.variantName.text);
         if (variantIndex < 0) {
             return null;
         }
@@ -18361,13 +18370,7 @@ export class BytecodeCompiler {
     }
 
     fun compileEnumPatternTests(pattern: EnumVariantPatternSyntax, enumBuilder: EnumBuilder, subjectType: String?, payloadPath: List<MatchPathStep>, failures: List<Int>, span: TextSpan) {
-        var variantIndex = -1;
-        for (index in 0..enumBuilder.variants.length) {
-            if (enumBuilder.variants[index].name == pattern.variantName.text) {
-                variantIndex = index;
-                break;
-            }
-        }
+        Int variantIndex = enumBuilder.variantNamed(pattern.variantName.text);
         if (variantIndex < 0) {
             this.report("FLET1253", "Enum '${enumBuilder.name}' has no variant '${pattern.variantName.text}'.", pattern.span());
             return;
@@ -27027,6 +27030,19 @@ class EnumBuilder {
         List<String> errPayload = [FletTypeFacts.any + "?"];
         result.variants.add(FletEnumVariantDefinition("Err", errPayload));
         return result;
+    }
+
+    /// The place of the variant `name`, or of the one that `name` is another name of in the foreign file the enum is written in; -1
+    /// when it has neither.
+    fun variantNamed(name: String): Int {
+        ForeignUnit? unit = this.module.source.foreign;
+        String wanted = if (unit == null) name else variantOf(unit.module, this.name, name);
+        for (index in 0..this.variants.length) {
+            if (this.variants[index].name == wanted) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     fun addVariant(variant: EnumVariantSyntax) {

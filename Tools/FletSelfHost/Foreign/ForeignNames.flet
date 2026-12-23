@@ -44,6 +44,16 @@ fun lastWord(written: String): String {
     return written.substring(start);
 }
 
+/// The variant of the enum `enumeration` that `name` stands for: another one, whose value it has, or itself.
+export fun variantOf(module: ForeignModule, enumeration: String, name: String): String {
+    for (one in module.enums) {
+        if (one.name == enumeration) {
+            return one.aliases.get(name) ?? name;
+        }
+    }
+    return name;
+}
+
 /// Why `name`, which the file declares, is not in its module, or null when it does not declare it. `isAsked`: a name that the program
 /// asks of this module, for which a language that has more than its text says tells how it is reached.
 export fun leftOutReason(module: ForeignModule, name: String, isAsked: Bool = true): String? {
