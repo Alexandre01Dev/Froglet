@@ -46,5 +46,8 @@ void double_all(int *values, int count, void (*each)(int value, void *user), voi
 void fill_all(uint8_t *bytes, size_t count, void (*each)(int at, void *user), void *user);
 /** As zlib does: `length` says how much room there is, then how much was written. */
 int squeeze(uint8_t *dest, size_t *dest_length, const uint8_t *source, size_t source_length);
+/** In steps of eight bytes; the room has no name in common with where it is; and what is written there is said beside it. */
+int unpack_all(const uint8_t *source, int source_size, void *output, int maxout);
+int pack_into(const uint8_t *src, uint8_t *dst, int srcSize, int dstCapacity);
 void minmax(const int *values, int n, int *low, int *high);
 #endif

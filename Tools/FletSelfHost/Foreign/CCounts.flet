@@ -85,7 +85,7 @@ fun isSizeOfOne(count: String): Bool {
         return false;
     }
     return !words.any(fun(word: String): Bool => ["msg", "message", "str", "string", "text", "in", "out", "input", "output", "src", "dst", "dest", "source", "target", "body", "content", "contents",
-        "payload", "mem", "memory", "raw", "file", "json", "xml", "json", "data", "buf", "buffer", "array", "list"].contains(withoutNumber(word)));
+        "payload", "mem", "memory", "raw", "file", "json", "xml", "data", "buf", "buffer", "array", "list"].contains(withoutNumber(word)));
 }
 
 /// Whether a pointer of this name leads to the values, though an integer so called counts them: `uint8_t *bytes`, `int *items`; not
@@ -102,7 +102,7 @@ fun isContentName(name: String, isBytes: Bool): Bool {
 
 /// What an integer beside an array that C fills may also be called.
 fun isLimitName(name: String): Bool {
-    return ["max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "slots"].contains(lastWord(name));
+    return ["max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "maxout", "outmax", "slots", "space", "avail", "available"].contains(lastWord(name));
 }
 
 /// Whether a count is named after nothing in particular: `n`, `max_count`, `data_size`; not `callout_num`, `fragsize`, `outlen`.
@@ -604,7 +604,7 @@ class CCounter {
             return true;
         }
         String last = lastWord(this.name(count));
-        Bool isSaid = bytes && (last == "bytes" || last.endsWith("len") || last.endsWith("length") || last.endsWith("size") || last == "sz");
+        Bool isSaid = bytes && (last == "bytes" || last.endsWith("len") || last.endsWith("length") || last.endsWith("size") || ["sz", "capacity", "cap", "room"].contains(last) || isLimitName(this.name(count)));
         return isSaid && !pointer.factors.contains(if (number.inBody == "") number.name else number.inBody) && !pointer.factors.contains("*");
     }
 

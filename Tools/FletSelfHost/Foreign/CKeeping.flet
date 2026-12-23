@@ -377,7 +377,8 @@ class CFollower {
             this.isIndexed = true;
             // x = *points++; y = *points++;
             this.isProduct = this.isProduct || (!target.isChar && this.timesMoved(this.text(at)) > 1);
-        } else if (after == "+" && this.text(at + 2) == "=") {
+        } else if (after == "+" && this.text(at + 2) == "=" && !isRead) {
+            // Not `*length += 4;`, which adds to the value.
             this.isIndexed = true;
             this.isProduct = this.isProduct || !(this.text(at + 3) == "1" && this.text(at + 4) == ";");
         } else if ((before == "+" || before == "-") && this.text(at - 2) == before) {
@@ -1555,7 +1556,10 @@ export class CBodies {
             parameter.isIndexed = parameter.isIndexed || (there.isIndexed && same);
             if (there.isProduct && same) {
                 parameter.isProduct = true;
-                parameter.factors.add("*");
+                if (there.factors.contains("*") || called.type.parameters.any(fun(other: CParameter): Bool => other.type.kind == CKind.Int && other.inBody != "" && there.factors.contains(other.inBody))) {
+                    // board[y * size + x], where `size` may be any of the caller's numbers.
+                    parameter.factors.add("*");
+                }
             }
         }
         if (given.fields.length > 0) {

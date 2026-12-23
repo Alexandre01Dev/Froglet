@@ -56,6 +56,16 @@ int squeeze(uint8_t *dest, size_t *dest_length, const uint8_t *source, size_t so
     *dest_length = made;
     return 0;
 }
+static void copy_words(uint8_t *to, const uint8_t *from, int size) {
+    while (size >= 8) { memcpy(to, from, 8); to += 8; from += 8; size -= 8; }
+    while (size-- > 0) *to++ = *from++;
+}
+int unpack_all(const uint8_t *source, int source_size, void *output, int maxout) {
+    int size = source_size < maxout ? source_size : maxout;
+    copy_words(output, source, size);
+    return size;
+}
+int pack_into(const uint8_t *src, uint8_t *dst, int srcSize, int dstCapacity) { return unpack_all(src, srcSize, dst, dstCapacity); }
 void minmax(const int *values, int n, int *low, int *high) {
     *low = *high = n > 0 ? values[0] : 0;
     for (int i = 1; i < n; i++) { if (values[i] < *low) *low = values[i]; if (values[i] > *high) *high = values[i]; }
