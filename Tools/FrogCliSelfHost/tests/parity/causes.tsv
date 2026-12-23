@@ -22,3 +22,6 @@ process-capability-missing	FLET4202 at the start of the line, where the C# frog 
 tests/(ExternBlockTests|FrogBuildLibTests|CLibraryTests|JsonEncodeTests|TraceModuleTests|ForeignBindingsTests|UnboundModuleTests)	The program the C# test held was compiled by a host of the test's own, with other modules or another platform
 probes/FletLlvm/long-texts	A String of more than 16,384 characters stays whole in another text in a native program, where the C# virtual machine cuts it
 probes/FletLlvm/failing-equals	The C# virtual machine loses its place after an equals that failed; the new frog says what the program raised
+CBackendTests.ErrorTexts/006	A computed error code the native runtime keeps for itself (FLET9030): the C# frog's native programs say FLET9032 too, as its test expects
+FrogletLoweringTests/003	A String doubled until there is no memory left: each engine stops in its own way (the C# runner with an internal error, exit 70)
+notes/time/two-tickers	Two loops that sleep, on a machine too loaded to wake them on time
