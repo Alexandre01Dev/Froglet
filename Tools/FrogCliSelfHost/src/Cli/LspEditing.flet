@@ -1001,7 +1001,9 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
         Int nextStart = source.getLineStart(line + 1);
         edits.add(editJson(source, TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart), ""));
     }
-    String shown = if ((write as String).length > 60) (write as String).substring(0, 57) + "..." else write as String;
+    // The title is one line, even when the repair adds a line.
+    String oneLine = write.replace("\n", " ");
+    String shown = if (oneLine.length > 60) oneLine.substring(0, 57) + "..." else oneLine;
     return actionJson(if (certain) "Write `" + shown + "`" else "Write `" + shown + "` (to check)", diagnostic, uri, edits, certain);
 }
 

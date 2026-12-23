@@ -4547,7 +4547,11 @@ export class SourceModuleGraphBuilder {
             "or in project.pad for the whole project.", module, span);
         InteropLine? line = interopLine(module.syntaxTree, language.name);
         if (line != null) {
-            this.diagnostics.items[this.diagnostics.items.length - 1].help = "line ${line.line}: ${line.write.replace("\n", " ")}";
+            // Nothing else is missing: `frog fix` and `frog check` write it.
+            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+            last.write = line.write;
+            last.writeLine = line.line;
+            last.writeIsCertain = true;
         }
         // Said once a file and language: one line repairs them all.
         this.interopOf(module).add(language.name);

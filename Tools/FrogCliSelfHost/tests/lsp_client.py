@@ -996,6 +996,12 @@ def check_life(c, frog, work):
                                                                  "context": {"diagnostics": found}}).get("result") or []
     c.check("codeAction on a name that a header beside the program declares: its import, and the line that announces C", "Import 'physics.world_new'" in [a["title"] for a in actions]
             and "using interop.c;" in json.dumps(actions), (found, actions))
+    program.write("silent.flet", "import physics.{step}\nprint(1);\n")
+    found = program.client.diagnostics(program.uri("silent.flet"), program.open("silent.flet")) or []
+    actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri("silent.flet")}, "range": found[0]["range"] if found else {},
+                                                                 "context": {"diagnostics": found}}).get("result") or []
+    c.check("codeAction on an import whose language is not announced: the line that announces it, preferred", [d["code"] for d in found] == ["FLET1399"]
+            and any(a.get("isPreferred") and "using interop.c;\\nimport physics.{step}" in json.dumps(a["edit"]) for a in actions), (found, actions))
     contract = "/// The square root.\nnative fun sqrt(value: Number): Float;\nnative type Window {\n    native property title: String;\n}\n"
     program.write("math.fleti", contract)
     since = program.open("math.fleti", language="froglet-interface")

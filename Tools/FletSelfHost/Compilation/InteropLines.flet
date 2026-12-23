@@ -24,11 +24,11 @@ export fun interopLine(tree: SyntaxTree, language: String): InteropLine? {
     StatementSyntax? header = null;
     StatementSyntax? first = null;
     for (statement in tree.root.statements) {
-        if (statement is InteropDirectiveSyntax) {
-            header = statement;
-        } else if (first == null) {
+        if (!(statement is InteropDirectiveSyntax)) {
             first = statement;
+            break;
         }
+        header = statement;
     }
     StatementSyntax? beside = header ?? first;
     if (beside == null) {
@@ -36,5 +36,7 @@ export fun interopLine(tree: SyntaxTree, language: String): InteropLine? {
     }
     Int line = text.getPosition(beside.span().start).line;
     String written = text.toString().substring(text.getLineStart(line - 1), text.getLineEnd(line - 1) - text.getLineStart(line - 1)).trim();
-    return InteropLine(line, if (header == null) "${added}\n${written}" else "${written}\n${added}");
+    // An announcement that shares its line with an import has the new one above it.
+    Bool isAbove = header == null || (first != null && text.getPosition(first.span().start).line == line);
+    return InteropLine(line, if (isAbove) "${added}\n${written}" else "${written}\n${added}");
 }
