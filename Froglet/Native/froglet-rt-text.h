@@ -2820,6 +2820,22 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
                 froglet_display_leave(display);
                 return;
             }
+            if (object->klass->to_string == NULL && object->klass->boxed_fields) {
+                froglet_display_append(display, object->klass->name, (int64_t)strlen(object->klass->name));
+                froglet_display_append(display, "(", 1);
+                for (uint16_t field = 0; field < object->klass->reference_count && !display->limited; field++) {
+                    FrogletValue held;
+                    memcpy(&held, (const char *)object + object->klass->reference_offsets[field], sizeof held);
+                    if (field > 0)
+                        froglet_display_append(display, ", ", 2);
+                    if (!display->limited)
+                        froglet_display_value(display, held, depth + 2);
+                }
+                if (!display->limited)
+                    froglet_display_append(display, ")", 1);
+                froglet_display_leave(display);
+                return;
+            }
             if (object->klass->to_string == NULL) {
                 froglet_fail(display->status, "FLET9032",
                     "The native runtime does not keep the identity number an instance displays with.");

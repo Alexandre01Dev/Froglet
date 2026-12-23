@@ -21,6 +21,7 @@ import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockR
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign, foreignKey, isSameForeign};
 import Cli.PackageInstall.{ForeignInstall, isPackageHere};
+import ProjectSystem.FletVersions.{FletSemanticVersion};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
@@ -319,6 +320,19 @@ export class Installer {
                 "Point '${name}' at the folder of the package named '${name}'.");
             return null;
         }
+        FletSemanticVersion? version = FletSemanticVersion.tryParse(metadata.version ?? "");
+        if (version != null && version.prerelease != null) {
+            // `*`, what a folder dependency asks for, takes no pre-release.
+            this.outcome.refuse("No version of '${name}' satisfies this requirement:\n  • ${name} path:${folder}   ← required by ${requiredBy}\n" +
+                "The folder holds ${metadata.version}, a pre-release, which only a requirement that names one takes.",
+                "Give it a full version in ${folder}/${getFileName(path)}, or none: a folder package need not have one.", "Cannot resolve the dependencies");
+            return null;
+        }
+        if (metadata.isPack) {
+            this.outcome.refuse("'${name}' (required by ${requiredBy}) is a pack, in the folder ${folder}: a pack is installed from a registry, not from a folder.",
+                "Depend on the packages it brings, each by its own folder.");
+            return null;
+        }
         if (metadata.ownLibraries.length > 0) {
             this.outcome.refuse("${name} is a path dependency (${folder}) with native code, which frog does not build in place.",
                 "Publish it to a folder registry (frog publish --registry <folder>) and depend on that version.");
@@ -347,7 +361,6 @@ export class Installer {
             for (dependency in package.metadata.dependencies) {
                 entry.dependencies[dependency.name] = this.packages[dependency.name].version();
             }
-            entry.isPack = package.metadata.isPack;
             FletLockedLibrary? before = if (current == null) null else current.find(name);
             if (before != null && before.path == entry.path) {
                 entry.written = before.written;
@@ -372,9 +385,6 @@ export class Installer {
                     else "Package '${entry.name}' needs the '${forbid.name}' capability (${FletCapabilities.describe(forbid.name)}), which this project forbids (${forbid.origin()}).";
                 this.outcome.refuse("${what}\n  How it comes in: ${this.chainTo(entry.name)}", "Only editing line ${forbid.line} of ${forbid.fileName} lifts the ban; no option does.");
                 return;
-            }
-            if (entry.isPack) {
-                continue;
             }
             List<String> declared = [];
             for (capability in metadata.capabilities) {
@@ -411,8 +421,7 @@ export class Installer {
                 asked.add(capability);
             }
         }
-        this.checkPacks(target);
-        if (this.refused() || asks.length == 0) {
+        if (asks.length == 0) {
             return;
         }
         List<String> options = [];
@@ -424,33 +433,6 @@ export class Installer {
             asks.join("\n") + "\nfrog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n" +
             "starts. Only 'frog add' grants without asking, and it prints what it grants.",
             "If you trust ${if (one) "it" else "them"}, run the same command again with ${options.join(" ")}.", "New capabilities need your approval");
-    }
-
-    /// A pack's capabilities line bounds everything it brings, the dependencies of its members included.
-    fun checkPacks(target: FletDependencyLock) {
-        for (pack in target.packages) {
-            if (!pack.isPack) {
-                continue;
-            }
-            List<String> bound = this.packages[pack.name].metadata.capabilities;
-            List<String> brought = [pack.name];
-            var next = 0;
-            while (next < brought.length) {
-                FletPackageMetadata metadata = this.packages[brought[next]].metadata;
-                List<String> beyond = FletCapabilities.missing(metadata.capabilities, bound);
-                if (beyond.length > 0) {
-                    this.outcome.refuse("${brought[next]} ${this.packages[brought[next]].version()} wants ${beyond.join(", ")}, which the pack ${pack.name} " +
-                        "${pack.version} that brings it does not declare: ${this.chainTo(brought[next])}.", "A pack's capabilities line bounds what its packages may reach.");
-                    return;
-                }
-                for (dependency in metadata.dependencies) {
-                    if (!brought.contains(dependency.name)) {
-                        brought.add(dependency.name);
-                    }
-                }
-                next += 1;
-            }
-        }
     }
 
     /// How a package comes in: `your project → a 1.0.0 → b 1.0.0`, by the first requirement that met it.

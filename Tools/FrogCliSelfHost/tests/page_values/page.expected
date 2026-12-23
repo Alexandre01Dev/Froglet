@@ -1,0 +1,13 @@
+true true false false false
+false true true false false
+true true false false false false
+a Text for an Element FLET2005 Expected a value of type 'Element', found 'Text'.
+a cast FLET2012 Cannot cast an 'Element' to 'Text'.
+Element Text Document
+web web desktop true
+0 0 -1 false
+false false true
+std.system FLET3006 std.system: a web page cannot read the machine it runs on.
+a measure that fails BROKEN inside
+3 false
+[exit 0]

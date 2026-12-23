@@ -1,9 +1,9 @@
 // Port of Froglet/ProjectSystem/FletSyntaxSettings.cs (FROGLET_SPEC.md §15.1, "Library syntax"), with the part of
 // the C# manifest reader (FletProjectManifestLoader.Discover, FletManifestLowering) that finds a project's `syntax`
-// and `syntax.deny` entries. This compiler reads no other key of a manifest (ProjectSystem/FletProjectManifest.flet's
-// header), so the two keys are read from the manifest's tokens: in the block format, a property whose list may span
-// lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project` block; in the
-// line format, a line (`syntax.deny a b`).
+// and `syntax.deny` entries. The rest of a manifest is ProjectSystem/FletProjectManifestLoader.flet's, which leaves these
+// two keys and those below to this file. They are read from the manifest's tokens: in the block format, a property whose
+// list may span lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project`
+// block; in the line format, a line (`syntax.deny a b`).
 //
 // - The C# record FletSyntaxSetting becomes a class; Origin is a method.
 // - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), whose syntax this
@@ -18,11 +18,7 @@
 // - The dated edition of `edition` (`edition = 2026`, ProjectSystem/FletEditions.flet): a word other than `gradual` or
 //   `strict`, the rule sets this compiler does not read. A second dated edition is FLET1510; an unknown or retired one
 //   is FLET1509 (Extensions/FletSyntaxPolicy.flet's checkProjectSettings).
-// - What the project consents to of native code (FROGLET_SPEC.md §14.6.4): `native`, `forbid` and `capabilities`, given
-//   to the module graph and the bytecode compiler, which check it, as the manifest they read (`consent`). A malformed
-//   `native` authorizes nothing, and is not reported (C#'s FLET1512 and FLET1526 are not ported).
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
-import ProjectSystem.FletEdition.{FletEdition};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import ProjectSystem.FletEditions.{baseEdition, currentEdition, currentEditionOverride};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -130,15 +126,8 @@ export class FletSyntaxSettings {
     /// `capability <name> ...` lines, a later `capability <name> off` withdrawing one (FROGLET_SPEC.md §15.4.8).
     var capabilities: List<String> = [];
     /// Whether the manifest has a `capabilities` line, which holds the project's code to what it declares, as a
-    /// package is held (FROGLET_SPEC.md §15.1.2), and the names it declares.
+    /// package is held (FROGLET_SPEC.md §15.1.2).
     var declaresCapabilities: Bool = false;
-    var declaredCapabilities: List<String> = [];
-    /// The libraries the `native` lines name, which the project's `extern` declarations may load.
-    var nativeLibraries: List<String> = [];
-    /// What the `forbid` lines name: neither the project's code nor a package's may use it.
-    var forbids: List<FletForbid> = [];
-    /// The name after `project` in a block manifest, or null.
-    var projectName: String? = null;
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
@@ -187,15 +176,6 @@ export class FletSyntaxSettings {
             return "the edition of a project whose project.pad states none";
         }
         return "the current edition, which a file outside any project is in";
-    }
-
-    /// The manifest as far as it says what the project's code may use: its `native`, `forbid` and `capabilities` lines.
-    fun consent(): FletProjectManifest {
-        List<FletAutoInclude> noIncludes = [];
-        FletPackageMetadata package = FletPackageMetadata(this.projectName, null, this.declaredCapabilities, this.declaresCapabilities, this.nativeLibraries);
-        FletProjectManifest manifest = FletProjectManifest((this.source as SourceText).filePath, noIncludes, this.authorizedFeatures, null, FletEdition.Gradual, package, null);
-        manifest.forbids = FletProjectForbids(this.forbids);
-        return manifest;
     }
 
     /// The settings of a project that says nothing about syntax.
@@ -354,9 +334,6 @@ export class FletSyntaxSettings {
             }
         }
         Int entryDepth = if (blockFormat) 1 else 0;
-        if (blockFormat && tokens.length > 1 && tokens[0].text == "project" && FletSyntaxSettings.isWordToken(tokens[1])) {
-            settings.projectName = FletSyntaxSettings.joined(tokens, 1, FletSyntaxSettings.nameEnd(tokens, 1));
-        }
         var depth = 0;
         var brackets = 0;
         var atEntry = true;
@@ -423,10 +400,6 @@ export class FletSyntaxSettings {
                 index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
                 if (key == "capabilities") {
                     settings.declaresCapabilities = true;
-                    for (word in granted) {
-                        // "env?": declared, and the package works without it.
-                        settings.declaredCapabilities.add(if (word.text.endsWith("?")) word.text.substring(0, word.text.length - 1) else word.text);
-                    }
                 } else if (granted.length > 0) {
                     String name = granted[0].text;
                     if (granted.length >= 2 && !granted[1].quoted && granted[1].text == "off") {
@@ -440,24 +413,6 @@ export class FletSyntaxSettings {
                     } else {
                         settings.capabilities.add(name);
                     }
-                }
-                continue;
-            }
-            if (key == "native" || key == "forbid") {
-                Bool isProperty = keyEnd < tokens.length && tokens[keyEnd].kind == SyntaxKind.EqualsToken;
-                Int consentLine = source.getPosition(token.position).line;
-                List<ManifestWord> named = [];
-                index = FletSyntaxSettings.readWords(tokens, keyEnd, named);
-                if (key == "forbid") {
-                    FletSyntaxSettings.readForbid(settings.forbids, named, consentLine, source, fileName, blockFormat);
-                } else if (blockFormat && !isProperty) {
-                    // `native m, sqlite3`, or `native sqlite3 { ... }`, whose block the words stop at.
-                    for (word in named) {
-                        settings.nativeLibraries.add(word.text);
-                    }
-                } else if (!blockFormat && named.length > 0) {
-                    // One library a line: `native m`, or `native sqlite3 win-x64 libs/sqlite3.dll`.
-                    settings.nativeLibraries.add(named[0].text);
                 }
                 continue;
             }
@@ -490,33 +445,6 @@ export class FletSyntaxSettings {
             FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
         }
         return settings;
-    }
-
-    /// The names of a `forbid` line (FletProjectForbidsReader.ParseEntry): capabilities, or modules or packages after that
-    /// word. In the line format '#' starts a comment.
-    static fun readForbid(forbids: List<FletForbid>, words: List<ManifestWord>, line: Int, source: SourceText, fileName: String, blockFormat: Bool) {
-        List<String> names = [];
-        for (word in words) {
-            String before = source.getText(TextSpan.fromBounds(source.getLineStart(line - 1), word.span.start));
-            if (blockFormat || !before.contains("#")) {
-                names.add(word.text);
-            }
-        }
-        if (names.length == 0) {
-            return;
-        }
-        FletForbidKind kind = if (names[0] == "module") FletForbidKind.Module else if (names[0] == "package") FletForbidKind.Package else FletForbidKind.Capability;
-        var written = "forbid ";
-        if (kind != FletForbidKind.Capability) {
-            written = written + names[0] + " ";
-            names = names[1:];
-        }
-        written = written + names.join(if (blockFormat) ", " else " ");
-        for (name in names) {
-            FletForbid forbid = FletForbid(kind, name, line, written);
-            forbid.fileName = fileName;
-            forbids.add(forbid);
-        }
     }
 
     /// `features { flint.strict = [declarative], acme.twice = [] }`: each property of the block whose value is a list,

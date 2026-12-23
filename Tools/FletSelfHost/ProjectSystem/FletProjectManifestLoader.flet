@@ -4,7 +4,8 @@
 //
 // Read here: what the module graph, the bytecode compiler, the installed packages and frog install use, that is
 // `name`, `version`, `froglet`, `include`, `startup`, `edition` (gradual, strict), `sources`, `api`, `platforms`,
-// `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its `packages`.
+// `capability`, `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its
+// `packages`.
 // Every other setting C# knows is skipped, unchecked: its own reader checks it (ProjectSystem/FletSyntaxSettings.flet:
 // `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
 // nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
@@ -20,7 +21,7 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
 import Foreign.ForeignModel.{foreignRust, foreignPython};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, isPathRooted};
@@ -56,9 +57,8 @@ export class FletProjectManifestLoader {
     var registryUses: List<FletProjectDependency> = [];
     var registrySpans: List<TextSpan> = [];
     var packMembers: Int = 0;
-    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here): their names and lines.
-    var grants: List<FletManifestWord> = [];
-    var grantLines: List<Int> = [];
+    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here).
+    var requests: List<FletCapabilityRequest> = [];
 
     init(source: SourceText, tolerant: Bool) {
         this.source = source;
@@ -137,6 +137,7 @@ export class FletProjectManifestLoader {
         manifest.interop = this.interop;
         manifest.apiModules = api;
         manifest.forbids = FletProjectForbids(this.forbids);
+        manifest.capabilityRequests = this.requests;
         result.manifest = manifest;
         return result;
     }
@@ -304,28 +305,37 @@ export class FletProjectManifestLoader {
         return true;
     }
 
-    /// A `capability <name> …` line, as far as a `forbid` line may contradict it: FletSyntaxSettings reads what it grants.
+    /// A `capability <name> …` line (FletProjectPlatformsReader.ReadCapabilities). What a device capability's reason and
+    /// options may be is not checked.
     fun readGrant(entry: FletManifestEntry) {
         List<FletManifestWord> words = entry.words;
         if (words.length < 2) {
             this.report("FLET4206", "Expected 'capability <name> [\"<why the application uses it>\"] [options]'.", words[0].span);
             return;
         }
+        String name = words[1].text;
         if (words.length == 3 && words[2].text == "off" && !words[2].quoted) {
-            List<FletManifestWord> kept = [];
-            List<Int> lines = [];
-            for (i in 0..this.grants.length) {
-                if (this.grants[i].text != words[1].text) {
-                    kept.add(this.grants[i]);
-                    lines.add(this.grantLines[i]);
+            List<FletCapabilityRequest> kept = [];
+            for (request in this.requests) {
+                if (request.name != name) {
+                    kept.add(request);
                 }
             }
-            this.grants = kept;
-            this.grantLines = lines;
+            this.requests = kept;
             return;
         }
-        this.grants.add(words[1]);
-        this.grantLines.add(entry.line);
+        List<String> rest = [];
+        for (i in 2..words.length) {
+            rest.add(words[i].text);
+        }
+        for (request in this.requests) {
+            if (request.name == name) {
+                this.report("FLET4206", "'capability ${name}' is already requested by an earlier line; withdraw it with " +
+                    "'capability ${name} off' or keep one line.", words[1].span);
+                return;
+            }
+        }
+        this.requests.add(FletCapabilityRequest(name, rest, entry.line));
     }
 
     fun readInclude(entry: FletManifestEntry) {
@@ -975,12 +985,12 @@ export class FletProjectManifestLoader {
             return;
         }
         // A 'capability' line grants at run time what a 'forbid' line refuses everywhere: one of them is a mistake.
-        for (i in 0..this.grants.length) {
-            String name = this.grants[i].text;
+        for (request in this.requests) {
+            String name = request.name;
             String capability = if (name == "fs-read") FletCapabilities.fs else name;
             FletForbid? forbid = set.capability(capability);
             if (forbid != null) {
-                this.report("FLET1526", "The manifest forbids '${capability}' and line ${this.grantLines[i]} grants it ('capability ${name}'): " +
+                this.report("FLET1526", "The manifest forbids '${capability}' and line ${request.line} grants it ('capability ${name}'): " +
                     "remove one of the two.", FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
             }
         }

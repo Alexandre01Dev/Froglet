@@ -1,0 +1,87 @@
+// Types of the program called as the DOM's: a class, a record or an enum named Node, Document, Element, Text, Event or
+// DocumentFragment is the program's own wherever its name is written.
+class Node {
+    var id: Int;
+    init(id: Int) { this.id = id; }
+}
+class Leaf extends Node {
+    init(id: Int) { super(id); }
+}
+interface Document { fun title(): String; }
+class Page : Document {
+    fun title(): String { return "page"; }
+}
+record Element { tag: String }
+record Other { tag: String }
+enum Text { Empty, Words(String) }
+class Event { var name: String = "open"; }
+class DocumentFragment { var parts: List<Node> = []; }
+
+fun nodeId(node: Node): Int { return node.id; }
+fun titleOf(document: Document): String { return document.title(); }
+fun tagOf(element: Element): String { return element.tag; }
+fun lengthOf(text: Text): Int { return match (text) { Text.Words(words) => words.length, _ => 0 }; }
+fun nameOf(happened: Event): String { return happened.name; }
+fun partsOf(fragment: DocumentFragment): Int { return fragment.parts.length; }
+
+fun which(v: Any?): String {
+    List<String> names = [];
+    if (v is Node) { names.add("Node"); }
+    if (v is Leaf) { names.add("Leaf"); }
+    if (v is Document) { names.add("Document"); }
+    if (v is Element) { names.add("Element"); }
+    if (v is Other) { names.add("Other"); }
+    if (v is Text) { names.add("Text"); }
+    if (v is Event) { names.add("Event"); }
+    if (v is DocumentFragment) { names.add("DocumentFragment"); }
+    return "[${names.join(" ")}]";
+}
+
+List<Any> given = [Node(1), Leaf(2), Page(), Element(tag: "p"), Other(tag: "q"), Text.Empty, Text.Words("two"), Event(), DocumentFragment(),
+    1, "text", [Node(3)]];
+for (v in given) {
+    print(which(v), (v as? Node) != null, (v as? Document) != null, (v as? Element) != null, (v as? Text) != null, (v as? Event) != null,
+        (v as? DocumentFragment) != null);
+}
+print(which(null));
+
+fun fails(label: String, work: fun(): Any?) {
+    try { print(label, "${work()}"); } catch (e: Error) { print(label, e.code, e.message); }
+}
+
+// Typed locals and parameters, from values whose type is only known when the program runs.
+Any node = given[0];
+Any leaf = given[1];
+Any document = given[2];
+Any element = given[3];
+Any text = given[6];
+Any happened = given[7];
+Any fragment = given[8];
+fails("Node", fun(): Any? { Node typed = node; return nodeId(typed) + nodeId(leaf as Node); });
+fails("Document", fun(): Any? { Document typed = document; return titleOf(typed); });
+fails("Element", fun(): Any? { Element typed = element; return tagOf(typed); });
+fails("Text", fun(): Any? { Text typed = text; return lengthOf(typed); });
+fails("Event", fun(): Any? { Event typed = happened; return nameOf(typed); });
+fails("DocumentFragment", fun(): Any? { DocumentFragment typed = fragment; typed.parts.add(Node(4)); return partsOf(typed); });
+fails("no Node", fun(): Any? { Node typed = happened; return typed.id; });
+fails("no Element", fun(): Any? { Element typed = given[4]; return typed.tag; });
+fails("no Text", fun(): Any? => text as Event);
+fails("no Event", fun(): Any? => element as Event);
+
+// Lists of them.
+List<Node> nodes = [Node(5), Leaf(6)];
+List<Document> documents = [Page()];
+List<Element> elements = [Element(tag: "a"), Element(tag: "b")];
+List<Text> texts = [Text.Empty, Text.Words("x")];
+List<Event> events = [Event()];
+List<DocumentFragment> fragments = [DocumentFragment()];
+Any all = nodes;
+List<Node> again = all as List<Node>;
+var sum = 0;
+for (one in again) { sum += nodeId(one); }
+print(sum, titleOf(documents[0]), tagOf(elements[1]), lengthOf(texts[1]), nameOf(events[0]), partsOf(fragments[0]));
+try {
+    throw Error("CLOSED", "said");
+} catch (e: Error) {
+    print(e.code, which(e));
+}

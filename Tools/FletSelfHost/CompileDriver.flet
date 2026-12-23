@@ -241,7 +241,6 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     FletProjectSettings settings = project;
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
-        settings.manifest = settings.manifest ?? policy.settings.consent();
     }
     SyntaxTree parsed = SyntaxTree.parse(source);
     if (parsed.diagnostics.length > 0) {

@@ -31,7 +31,7 @@ import Cli.LibDescription.{describeLibrary};
 import Cli.LibHeader.{renderHeader};
 import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims, shimsOfText};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims, shellWord, shimsOfText};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -90,10 +90,6 @@ fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
     }
 }
 
-fun quoted(path: String): String {
-    return "\"${path}\"";
-}
-
 // ───────────────────────────── the tools ─────────────────────────────
 
 /// The folder a compiler says it is in (`InstalledDir:` of its version), or null.
@@ -143,20 +139,20 @@ fun isZig(tc: ToolchainPaths): Bool {
 /// /usr/bin/ar is not one: it opens a window that asks to install them.
 fun archiverOf(tc: ToolchainPaths): String? {
     if (isZig(tc)) {
-        return "${quoted(combine(compilerFolder(tc) as String, "zig"))} ar rcD";
+        return "${shellWord(combine(compilerFolder(tc) as String, "zig"))} ar rcD";
     }
     String? llvm = programIn("llvm-ar", llvmFolders(tc));
     if (llvm != null) {
-        return "${quoted(llvm as String)} rcD";
+        return "${shellWord(llvm as String)} rcD";
     }
     if (platform.name() != "macos") {
         String? system = programIn("ar", []);
-        return if (system == null) null else "${quoted(system as String)} rcD";
+        return if (system == null) null else "${shellWord(system as String)} rcD";
     }
     for (apple in ["/Library/Developer/CommandLineTools/usr/bin/ar", "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ar"]) {
         if (fileExists(apple)) {
             // Apple's has no D: this variable leaves the times out.
-            return "ZERO_AR_DATE=1 ${quoted(apple)} rc";
+            return "ZERO_AR_DATE=1 ${shellWord(apple)} rc";
         }
     }
     return null;
@@ -273,7 +269,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         compact = false;
     }
     String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
-    String includes = "-I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -I${quoted(srcDir)}";
+    String includes = "-I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -I${shellWord(srcDir)}";
     // No debug information, which zig's clang writes unless it is told not to: it holds the paths of this machine, and two
     // builds in two folders would differ.
     // The oldest macOS it runs on, too: without it that is this machine's, and whoever links the static library for an older
@@ -290,7 +286,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
     String? sources = librarySources(tc);
-    String libRtCmd = "${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""} -I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -c ${quoted(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${quoted(libRtObj)}";
+    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${shellWord(libRtObj)}";
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
@@ -298,7 +294,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
         return false;
     }
-    cmds.add("${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${quoted(bridgePath)} -o ${quoted(bridgeObj)}");
+    cmds.add("${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}");
     List<String> objects = [modObj, bridgeObj];
     // The libraries of the machine that the module's files of other languages use: linked with the shared library, and by
     // whoever links the static one.
@@ -308,14 +304,14 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
     objects.add(libRtObj);
     List<String> quotedObjects = [];
-    for (o in objects) { quotedObjects.add(quoted(o)); }
+    for (o in objects) { quotedObjects.add(shellWord(o)); }
     List<String> quotedMachine = [];
-    for (library in machine) { quotedMachine.add(" " + quoted(library)); }
+    for (library in machine) { quotedMachine.add(" " + shellWord(library)); }
     String others = quotedMachine.join("");
-    String linkInputs = if (windows) quotedObjects.join(" ") else quoted(allObj);
+    String linkInputs = if (windows) quotedObjects.join(" ") else shellWord(allObj);
     if (!windows) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
-        cmds.add("${quoted(tc.clang)}${oldest} -r -nostdlib ${quotedObjects.join(" ")} -o ${quoted(allObj)}");
+        cmds.add("${shellWord(tc.clang)}${oldest} -r -nostdlib ${quotedObjects.join(" ")} -o ${shellWord(allObj)}");
         if (!keepSymbolsInside(tc, mod, writer.publicSymbols(), mac, combine(workDir, "${name}.symbols"), allObj, cmds)) {
             cli.eprint("error: failed writing the library's files in ${outDir}");
             return false;
@@ -326,31 +322,31 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String system = if (windows || mac) "" else if (mod.externs.length > 0) " -lm -lpthread -ldl" else " -lm -lpthread";
     if (wantShared) {
         if (windows) {
-            cmds.add("${quoted(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${quoted(combine(outDir, "${name}.dll"))}");
+            cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            cmds.add("${quoted(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${quoted(combine(outDir, "lib${name}.dylib"))}");
+            cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}");
         } else {
-            cmds.add("${quoted(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${quoted(combine(outDir, "lib${name}.so"))}");
+            cmds.add("${shellWord(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${shellWord(combine(outDir, "lib${name}.so"))}");
         }
     }
     if (wantStatic) {
         String staticOut = combine(outDir, if (windows) "${name}_static.lib" else "lib${name}.a");
         if (windows) {
             String ar = tc.clang.replace("clang.exe", "llvm-ar.exe").replace("clang", "llvm-ar");
-            cmds.add("if exist ${quoted(staticOut)} del ${quoted(staticOut)}");
-            cmds.add("${quoted(ar)} rcD ${quoted(staticOut)} ${linkInputs}");
+            cmds.add("if exist ${shellWord(staticOut)} del ${shellWord(staticOut)}");
+            cmds.add("${shellWord(ar)} rcD ${shellWord(staticOut)} ${linkInputs}");
         } else {
-            cmds.add("rm -f ${quoted(staticOut)}");
-            cmds.add("${archiver} ${quoted(staticOut)} ${linkInputs}");
+            cmds.add("rm -f ${shellWord(staticOut)}");
+            cmds.add("${archiver} ${shellWord(staticOut)} ${linkInputs}");
         }
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
     // goes, whichever its two C files include.
     for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
-        cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)} >nul" else "cp ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)}");
+        cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }
-    cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.llvmRtDir)}/fletllvm-*.h ${quoted(srcDir)}");
-    cmds.add(if (windows) "copy /Y ${quoted(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.nativeRtDir)}/froglet-rt*.h ${quoted(tc.nativeRtDir)}/froglet-rt.c ${quoted(srcDir)}");
+    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
+    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
     Int rc = runBuildBatch(tc, cmds, workDir);
     if (rc != 0) {
         cli.eprint("error: library build failed with exit code ${rc}");
@@ -390,7 +386,7 @@ fun compileBridge(tc: ToolchainPaths, name: String, flags: String, bridge: Bindi
     String out = combine(workDir, "${name}.bridge");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    if (!cache.scheduleC(path, object, "${quoted(tc.clang)} -std=c11 ${flags} -fvisibility=hidden -I${quoted(tc.llvmRtDir)} -c ${quoted(path)} -o ${quoted(object)}", bridge.source, tag, cmds)) {
+    if (!cache.scheduleC(path, object, "${shellWord(tc.clang)} -std=c11 ${flags} -fvisibility=hidden -I${shellWord(tc.llvmRtDir)} -c ${shellWord(path)} -o ${shellWord(object)}", bridge.source, tag, cmds)) {
         return null;
     }
     List<String> ends = [];
@@ -406,9 +402,9 @@ fun compileBridge(tc: ToolchainPaths, name: String, flags: String, bridge: Bindi
         if (!writeAllText(shown, "{ global: ${bridge.shown.join("; ")}; local: *; };\n")) {
             return null;
         }
-        ends.add(" -Wl,--version-script=${quoted(shown)} -Wl,-z,nodelete -s");
+        ends.add(" -Wl,--version-script=${shellWord(shown)} -Wl,-z,nodelete -s");
     }
-    cmds.add("${quoted(tc.clang)} -shared ${quoted(object)} ${library}${ends.join("")}${more} -o ${quoted(out)}");
+    cmds.add("${shellWord(tc.clang)} -shared ${shellWord(object)} ${library}${ends.join("")}${more} -o ${shellWord(out)}");
     if (runBuildBatch(tc, cmds, workDir) != 0) {
         cli.eprint("error: the library's bridge (${name}) cannot be compiled.");
         return null;
@@ -434,7 +430,7 @@ fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, calle
             String path = combine(workDir, "externs.c");
             String object = combine(workDir, "externs.o");
             objects.add(object);
-            return cache.scheduleC(path, object, "${quoted(tc.clang)} -std=c11 -O2${pic} -fvisibility=hidden -ffreestanding -I${quoted(tc.llvmRtDir)} -c ${quoted(path)} -o ${quoted(object)}", externFile(mod.externs), tag, cmds);
+            return cache.scheduleC(path, object, "${shellWord(tc.clang)} -std=c11 -O2${pic} -fvisibility=hidden -ffreestanding -I${shellWord(tc.llvmRtDir)} -c ${shellWord(path)} -o ${shellWord(object)}", externFile(mod.externs), tag, cmds);
         }
     }
     return true;
@@ -462,6 +458,6 @@ fun keepSymbolsInside(tc: ToolchainPaths, mod: Module, keep: List<String>, mac: 
     // Rust's standard library comes with its LLVM bitcode, three quarters of its size, which tools of another version of LLVM
     // stumble on.
     String bitcode = if (!holdsRust(mod)) "" else if (mac) " --remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline" else " --remove-section=.llvmbc --remove-section=.llvmcmd";
-    cmds.add("${quoted(tool as String)} --keep-global-symbols=${quoted(listPath)}${bitcode} ${quoted(object)}");
+    cmds.add("${shellWord(tool as String)} --keep-global-symbols=${shellWord(listPath)}${bitcode} ${shellWord(object)}");
     return writeAllText(listPath, lines.join("\n") + "\n");
 }

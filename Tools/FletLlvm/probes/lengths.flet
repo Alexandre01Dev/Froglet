@@ -25,7 +25,8 @@ for (one in sizes) { print(one, one is Length); }
 fun doubled(length: Length): Length { return length * 2; }
 print(doubled(30%), 1fr + 2fr, 10px - 4px, 9px / 2, -3em, 2 * 1.5rem);
 Any other = 2px;
-try { print(share + (other as Length)); } catch (error: Error) { print(error.code); }
+try { print(share + (other as Length)); } catch (error: Error) { print(error.code, error.message); }
+try { print(1.5rem - (other as Length)); } catch (error: Error) { print(error.code, error.message); }
 try { print(share < (other as Length)); } catch (error: Error) { print(error.code, error.message); }
 Any number = 3;
 try { Length cast = number as Length; print(cast); } catch (error: Error) { print(error.code, error.message); }

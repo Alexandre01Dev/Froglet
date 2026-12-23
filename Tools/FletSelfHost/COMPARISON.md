@@ -140,7 +140,10 @@ Since 2026-12-22 the port reads what a project compiles against: `project.pad` i
 (ProjectSystem/FletManifestSyntax.flet and FletProjectManifestLoader.flet, whose headers say which settings are left
 out), `frog.lock` (FletDependencyLock.flet), package names (FletPackageNaming.flet) and
 FletInstalledPackageSet.Load (FletInstalledPackages.flet; FLET1730 to FLET1734, FLET1737, FLET1738, FLET1747 and
-FLET1748). The rows below that say the port reads no manifest or lock were written before.
+FLET1748). The device capabilities the whole program must ask for (FletCapabilityChecks.CheckUses, FLET4202) are
+checkRequested in SourceModuleGraph.flet, and the run-time grants (FletRuntimeGrants.FromManifest, FLET3006)
+Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet and the native runtime. The rows below that say the port reads no
+manifest or lock, or that the run-time grants are not ported, were written before.
 
 Changes on main since then, in a part ported or to be ported:
 

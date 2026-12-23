@@ -38,27 +38,49 @@ const DOMT={Element:()=>typeof Element!="undefined"?Element:null,Node:()=>typeof
 Text:()=>typeof Text!="undefined"?Text:null,DocumentFragment:()=>typeof DocumentFragment!="undefined"?DocumentFragment:null,
 Event:()=>typeof Event!="undefined"?Event:null,Document:()=>typeof Document!="undefined"?Document:null};
 
-// Whether a value is of a type named as the compiler names it; a name this runtime does not know answers true (the
-// compiler checked the program already: a check here only catches what a value of unknown type turns out to be).
+// The narrower integer types with their bounds, and the types of the language no value of a page has.
+const INTT={Int8:[-128,127],Int16:[-32768,32767],Int32:[-2147483648,2147483647],UInt8:[0,255],Byte:[0,255],UInt16:[0,65535],
+UInt32:[0,4294967295],UInt64:[0,9223372036854775807n]};
+const ABSENT=/^(Set|Deque|PriorityQueue|SortedSet|SortedMap|SlotMap|PersistentList|PersistentMap|Future|Worker|WorkerChannel|Result)(<|$)/;
+// The two types of a Result<T, E>.
+const $rt=t=>{let d=0;for(let i=7;i<t.length;i++){const c=t[i];if(c=="<"||c=="(")d++;else if(c==">"||c==")")d--;
+else if(c==","&&d==0)return[t.slice(7,i),t.slice(i+1,-1).trim()]}return["Any","Any"]};
+
+// Whether a value is of a type named as the compiler names it, as the virtual machine tells it
+// (IsRuntimeValueAssignableTo). What the value is comes first: an object is of its class and of what that extends and
+// implements, a record of the definition whose key the name starts with, an enum value of its enum. A type of the
+// program may so be called as one of the page's (a class Node, an enum Event). For any other value a name this runtime
+// does not know answers true (the compiler checked the program already: a check here only catches what a value of
+// unknown type turns out to be).
 const $is=(v,t)=>{
+if(t.startsWith("fun(")||t[0]=="("&&!t.endsWith("?")||t=="Function")return typeof v=="function";
 if(t.endsWith("?"))return v===null||$is(v,t.slice(0,-1));
-if(t=="Any")return true;
+if(t.startsWith("Optional<"))return v===null||$is(v,t.slice(9,-1));
+if(t=="Any")return v!==null;
 if(t=="Null"||t=="Void")return v===null;
-if(v===null)return t.startsWith("fun(")?false:!(t=="Int"||t=="Float"||t=="Number"||t=="String"||t=="Bool"||t.startsWith("List")||t.startsWith("Map")||t=="Element"||t=="Node"||t=="Text"||t=="Error");
-switch(t){case"Int":return $I(v);case"Float":case"Number":return $I(v)||v instanceof $F;case"String":case"Style":case"__ui.Style":return typeof v=="string";
-case"Bool":return typeof v=="boolean";case"Error":return v.e===1||v instanceof $O&&(v.c.n=="Error"||v.c.a.includes("Error"))}
-if(t.startsWith("List<")||t=="List")return Array.isArray(v);
-if(t.startsWith("Map<")||t=="Map")return v instanceof Map;
-if(t.startsWith("fun(")||t=="Function")return typeof v=="function";
-if(DOMT[t]){const k=DOMT[t]();return k?v instanceof k:true}
-if(v instanceof $R)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
-if(v instanceof $N)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
-if(v instanceof $O)return v.c.n==t||v.c.a.includes(t)||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
-if(R_NAMES.has(t)||E_NAMES.has(t)||C_NAMES.has(t))return false;
-return true};
-let R_NAMES=new Set,E_NAMES=new Set,C_NAMES=new Set;
+if(v instanceof $R)return t[0]=="\x1f"&&v.d.k==t.slice(0,t.indexOf("\x1e"));
+if(v instanceof $O)return v.c.n==t||v.c.a.includes(t);
+if(v instanceof $N)return v.d.n=="Result"&&t.startsWith("Result<")?$is(v.v[0],$rt(t)[v.d.k[v.k]=="Ok"?0:1]):v.d.n==t;
+switch(t){case"Int":case"Int64":return $I(v);case"Float":case"Float64":case"Number":return $I(v)||v instanceof $F;
+case"Float32":return $I(v)||v instanceof $F&&!(Math.abs(v.f)>3.4028234663852886e38&&Number.isFinite(v.f));
+case"Duration":case"Angle":return v instanceof $F;case"String":return typeof v=="string";case"Bool":return typeof v=="boolean";
+case"Json":return $tn(v)=="Json";case"Error":return v!==null&&v.e===1}
+if(INTT[t])return $I(v)&&v>=INTT[t][0]&&v<=INTT[t][1];
+if(/^(Read)?List(<|$)/.test(t))return Array.isArray(v);
+if(/^(Read)?Map(<|$)/.test(t))return v instanceof Map;
+const k=DOMT[t]?DOMT[t]():undefined;
+if(k)return v instanceof k;
+if(t[0]=="\x1f"||TYPES.has(t)||ABSENT.test(t))return false;
+if(t=="Style"||t=="__ui.Style")return typeof v=="string";
+return k===undefined||v!==null&&typeof v=="object"};
+// The names of the module's classes, of what they extend and implement, and of its enums.
+let TYPES=new Set;
+// A type's name as a message writes it: without the key of a record (FletTypeFacts.DisplayRuntimeTypeName).
+const $dn=t=>t.replace(/\x1f[^\x1e]*\x1e/g,"");
+// The name of a value's type: a node's or an event's own ($tn calls every node an Element).
+const $ty=v=>{if(v!==null&&typeof v=="object")for(const n of["Element","Text","DocumentFragment","Document","Event"]){const k=DOMT[n]();if(k&&v instanceof k)return n}return $tn(v)};
 // The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
-const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&(t=="Float"||t=="Float?")?new $F(Number(v)):v;
+const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&t.startsWith("Float")?new $F(Number(v)):v;
 // A value as the page writer writes it (PageWriter.flet's constantJson): a module constant, or a field's default value
 // (the value itself, as FletField.DefaultValue holds it, not a constant's index): {"F": text} a Float, {"I": text} an
 // Int past 2^53, else the JSON value.
@@ -87,6 +109,10 @@ const $nl=l=>Array.isArray(l)?l.map(x=>typeof x=="number"?x:x instanceof $F?x.f:
 const $ga=(t,v)=>{if(typeof v=="number"||typeof v=="bigint"?v<0||v>268435456:!(Array.isArray(v)||ArrayBuffer.isView(v)))$E("FLET3002",`${t.name} takes a length from 0 to 268435456, a List or another array.`);return new t(typeof v=="bigint"?Number(v):$nl(v))};
 const $mt=new Float64Array(16);
 const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
+// A page has no machine to ask: std.system, std.project and std.unbound say so beforehand (available) and a call fails.
+const $no=(m,w)=>$E("FLET3006",`std.${m}: a web page cannot ${w}.`);
+// The bytes of a List<UInt8>, for fromUtf8.
+const $by=b=>Uint8Array.from(b,(x,i)=>$I(x)&&x>=0&&x<=255?Number(x):$E("FLET2005",`fromUtf8 expects bytes from 0 to 255; element ${i} is not one.`));
 const NATIVE={
 [D+"document"]:()=>document,[D+"window"]:()=>window,[D+"console"]:()=>console,[D+"history"]:()=>history,[D+"location"]:()=>location,
 [D+"setTimeout"]:(f,d)=>$fl.timer(f,d,false),[D+"setInterval"]:(f,d)=>$fl.timer(f,d,true),
@@ -159,26 +185,32 @@ const NATIVE={
 [D+"$Location.pathname"]:l=>l.pathname,[D+"$Location.search"]:l=>l.search,[D+"$Location.hash"]:l=>l.hash,
 [D+"$Location.hash="]:(l,v)=>(l.hash=v),[D+"$Location.href"]:l=>l.href,
 [D+"$Console.log"]:(c,v)=>$fl.log(v),[D+"$Console.error"]:(c,v)=>$fl.error(v),
-// std.project in a page, as the C# frog's web build has it: a web page cannot run frog, available() says so
-// beforehand and a call fails with FLET3006 (StandardProjectModule.cs), so a window of frog's shows its notice.
-"nativeproject.available":()=>false,"nativeproject.ask":()=>$E("FLET3006","std.project: a web page cannot run frog."),
-"std.toUtf8":s=>[...new TextEncoder().encode($sa(s,"toUtf8 expects a String."))],"std.fromUtf8":b=>new TextDecoder().decode(Uint8Array.from(b,Number)),
+// std.project, std.system, std.unbound, std.memory and std.platform in a page, as the C# frog's web build has them
+// (StandardProjectModule.cs and its like): a window of frog's shows its notice, and a page measures no memory.
+"nativeproject.available":()=>false,"nativeproject.ask":()=>$no("project","run frog"),
+"nativesystem.available":()=>false,"nativesystem.ask":()=>$no("system","read the machine it runs on"),
+"nativeunbound.available":()=>false,"nativeunbound.ask":()=>$no("unbound","run unbound-electron"),
+"nativememory.collect":()=>0,"nativememory.collectFor":()=>0,"nativememory.bytes":()=>-1,"nativememory.underPressure":()=>false,
+"nativeplatform.name":()=>"web","nativeplatform.form":()=>$pf(),
+"std.trace.mark":(n,d)=>$tr.mark(n,d),"std.trace.measure":(n,f)=>$tr.measure(n,f),"std.trace.plot":(n,v)=>$tr.plot(n,v),
+"std.trace.frame":n=>$tr.frame(n),"std.trace.report":r=>$tr.report(r),
+"std.toUtf8":s=>[...new TextEncoder().encode($sa(s,"toUtf8 expects a String."))],"std.fromUtf8":b=>new TextDecoder("utf-8",{ignoreBOM:true}).decode($by(b)),
 "std.json.parse":s=>$fj.parse(s),"std.json.tryParse":s=>$fj.tryParse(s),"std.json.quote":s=>JSON.stringify(s),
 "std.json.$Json.get":(j,k)=>$fj.get($nn(j),k),"std.json.$Json.at":(j,i)=>$fj.at($nn(j),i),"std.json.$Json.has":(j,k)=>$fj.has($nn(j),k),
 "std.json.$Json.keys":j=>$fj.keys($nn(j)),"std.json.$Json.items":j=>$fj.items($nn(j)),"std.json.$Json.length":j=>$fj.length($nn(j)),
 "std.json.$Json.text":j=>$fj.text($nn(j)),"std.json.$Json.int":j=>$fj.int($nn(j)),"std.json.$Json.float":j=>$fj.float($nn(j)),"std.json.$Json.bool":j=>$fj.bool($nn(j)),
 "std.json.$Json.isNull":j=>$fj.kind($nn(j))==0,"std.json.$Json.isString":j=>$fj.kind($nn(j))==3,"std.json.$Json.isNumber":j=>$fj.kind($nn(j))==2,
 "std.json.$Json.isArray":j=>$fj.kind($nn(j))==4,"std.json.$Json.isObject":j=>$fj.kind($nn(j))==5,
-"std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$tn,
+"std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$ty,
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
 "std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
 "std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw()),
+"std.cpuCount":()=>globalThis.navigator?.hardwareConcurrency||1,
 "nativemath.sqrt":x=>$ma(Math.sqrt,x),"nativemath.sin":x=>$ma(Math.sin,x),"nativemath.cos":x=>$ma(Math.cos,x),"nativemath.tan":x=>$ma(Math.tan,x),"nativemath.exp":x=>$ma(Math.exp,x),"nativemath.log":x=>$ma(Math.log,x),"nativemath.log10":x=>$ma(Math.log10,x),"nativemath.abs":x=>$ma(Math.abs,x),"nativemath.floor":x=>$ma(Math.floor,x),"nativemath.ceil":x=>$ma(Math.ceil,x),
 "nativemath.round":x=>$ma($rn,x),"nativemath.atan2":(y,x)=>new $F(Math.atan2($fu(y),$fu(x))),
 "nativemath.hypot":(x,y)=>new $F(Math.hypot($fu(x),$fu(y))),"nativemath.pow":(x,y)=>new $F($pw($fu(x),$fu(y))),
 "nativemath.isNaN":x=>Number.isNaN($fu(x)),"nativemath.isFinite":x=>Number.isFinite($fu(x)),
-"std.fromUtf8":b=>new TextDecoder("utf-8",{ignoreBOM:true}).decode(Uint8Array.from(b,Number)),"std.toUtf8":s=>[...new TextEncoder().encode(s)],
 "std.webgl.Float32Array":v=>$ga(Float32Array,v),"std.webgl.Int32Array":v=>$ga(Int32Array,v),"std.webgl.Uint32Array":v=>$ga(Uint32Array,v),"std.webgl.Uint16Array":v=>$ga(Uint16Array,v),"std.webgl.Uint8Array":v=>$ga(Uint8Array,v),
 "std.webgl.webgl2":(c,o)=>$nn(c).getContext?c.getContext("webgl2",$gv(o??null)??undefined):null,
 "std.webgl.requestAnimationFrame":f=>{$gf(f);return requestAnimationFrame(t=>$gc(f,new $F(t)))},
@@ -212,6 +244,9 @@ for(let i=0;i<24;i+=4)if(s[i]*X+s[i+1]*Y+s[i+2]*Z+s[i+3]<k)return new $F(-1);ret
 // std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
 for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
 
+// List.resize (StandardFletModule.ListResize): cut to n elements, or `v` added until there are n.
+const $lz=(o,n,v)=>{if(!$I(n)||n<0||n>2147483591)$E("FLET3002","resize expects a length from 0 to 2147483591.");
+if(n<o.length)return $lt(o,n);if(n>o.length){while(o.length<n)o.push(v);$V(o)}return null};
 // The members of the values that are not objects of a class: String, List, Map, Int, Float and Error (the virtual
 // machine's native members of these types), found by the value's kind when the page runs. An Error is froglet-lib.js's
 // {c, m, e: 1} ($er): its code and message are c and m.
@@ -219,6 +254,7 @@ const $cmp=(a,b)=>typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<"
 const $mem=(o,n,a,prop)=>{
 if(typeof o=="string")switch(n){
 case"length":return o.length;case"isEmpty":return o.length===0;case"value":return o;
+case"utf8Length":return new TextEncoder().encode(o).length;
 case"contains":return o.includes($sa(a[0],"contains expects a String argument."));case"startsWith":return o.startsWith(a[0]);
 case"endsWith":return o.endsWith(a[0]);case"indexOf":return o.indexOf(a[0]);case"lastIndexOf":return o.lastIndexOf(a[0]);
 case"substring":return $ss(o,a[0],a[1]);case"replace":return $sr(o,a[0],a[1]);case"trim":return $st(o);
@@ -236,8 +272,8 @@ case"add":return $la(o,a[0]);case"addAll":for(const x of a[0])o.push(x);$V(o);re
 case"insert":{const i=a[0];if(typeof i!="number"||i<0||i>o.length)$E("FLET3002","insert index must be within the List bounds.");o.splice(i,0,a[1]);$V(o);return null}
 case"removeAt":return $lr(o,a[0]);case"remove":{const i=$lx(o,a[0]);if(i<0)return false;o.splice(i,1);$V(o);return true}
 case"contains":return $lc(o,a[0]);case"indexOf":return $lx(o,a[0]);case"clear":return $lk(o);case"pop":return $lp(o);
-case"truncate":return $lt(o,a[0]);case"sort":return a.length?$lo(o,a[0]):$lo(o);case"reverse":o.reverse();$V(o);return null;
-case"join":return o.map($S).join(a.length?a[0]:"");case"copy":case"toList":return o.slice();
+case"truncate":return $lt(o,a[0]);case"resize":return $lz(o,a[0],a[1]);case"sort":return a.length?$lo(o,a[0]):$lo(o);case"reverse":o.reverse();$V(o);return null;
+case"join":return o.map(x=>$sa(x,"join expects a List of Strings.")).join(a.length?$sa(a[0],"join expects a String separator."):"");case"copy":case"toList":return o.slice();
 case"map":return o.map(x=>a[0](x));case"filter":case"where":return o.filter(x=>$t(a[0](x)));
 case"any":return o.some(x=>$t(a[0](x)));case"all":return o.every(x=>$t(a[0](x)));
 case"find":{for(const x of o)if($t(a[0](x)))return x;return null}case"forEach":for(const x of o.slice())a[0](x);return null;
@@ -276,13 +312,12 @@ const map=M.ops.map(n=>{const i=OPS.indexOf(n);if(i<0)throw new Error("froglet: 
 for(let i=0;i<C.length;i+=3)C[i]=map[C[i]];
 const K=M.consts.map($kv);
 const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});
-const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2]}));
+const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
-R_NAMES=new Set(RD.map(r=>r.n));E_NAMES=new Set(ED.map(e=>e.n));
 const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
 return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],fp:f[6],rf:f[7],cell}});
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:{},s:c[4]}));
-C_NAMES=new Set(CD.flatMap(c=>[c.n,...c.a]));
+TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);
 CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
 c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:$kv(d[1]))});
 const NT=[];for(const id in M.natives){const n=M.natives[id];NT[id]=NATIVE[n]||((...a)=>$E("FLET3301",`${n} is not in the page written by this frog yet.`))}
@@ -310,7 +345,7 @@ case 9:{const i=S.pop(),c=S.pop();S.push($xr(c,i));break}
 case 10:S.push(S.pop().g());break;
 case 11:{const v=S.pop();S.pop().s(v);S.push(v);break}
 case 12:{const v=S.pop();S.pop().s(v);break}
-case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2005",`Expected a value of type '${t}', found '${$tn(v)}'.`);S[S.length-1]=$fa(v,t);break}
+case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t)&&!(v===null&&t=="Any"))$E("FLET2005",`Expected a value of type '${$dn(t)}', found '${$ty(v)}'${v instanceof $R?" (record type identity does not match)":""}.`);S[S.length-1]=$fa(v,t);break}
 case 14:S.push($is(S.pop(),K[a]));break;
 case 15:S.push($sv(S.pop()));break;
 case 16:S.push(S[S.length-1]);break;
@@ -370,7 +405,7 @@ case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=$fa(v[i
 case 71:{const r=S.pop();S.push(new $R(r.d,r.v.slice()));break}
 case 72:S.push($sv(S.pop().v[a]));break;
 case 73:{const v=S.pop(),r=S.pop();S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
-case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2012",`Cannot cast a '${$tn(v)}' to '${t}'.`);break}
+case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t)){const n=$ty(v);$E("FLET2012",v===null?`Cannot cast null to '${$dn(t)}'.`:`Cannot cast ${"AEIOU".includes(n[0])?"an":"a"} '${n}' to '${$dn(t)}'.`)}break}
 case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($iw(c,i,v));break}
 default:$E("FLET3301",`The operation ${OPS[o]} is not in the page written by this frog yet.`)}}}
 catch(x){if(!H||!H.length)throw x;const v=$te(x);let h=null;

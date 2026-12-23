@@ -459,6 +459,7 @@ static void known(Sym *y) {
         {"fletllvm_keep", BIT(M_COUNT), true},
         {"fletllvm_val_release", RESULT | BIT(M_COUNT) | BIT(M_FREED), false},
         {"fletllvm_same_text", 0, false},
+        {"fletllvm_truth", 0, false},
         {"fletllvm_math_", 0, false},
         {"fletllvm_text_has", 0, false},
         {"fletllvm_text_has_start", 0, false},

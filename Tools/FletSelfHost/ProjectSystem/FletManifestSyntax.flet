@@ -722,7 +722,13 @@ class FletManifestLowering {
             return;
         }
         if (key == "keywords") {
-            this.requireStringList(entry, "keywords = [\"weather\", \"game\"]");
+            List<FletManifestWord> words = [this.keyWord(entry)];
+            for (word in this.requireStringList(entry, "keywords = [\"weather\", \"game\"]")) {
+                words.add(word.toWord());
+            }
+            if (words.length > 1) {
+                this.add(words, (entry.value as FletManifestValue).span);
+            }
             return;
         }
         if (key == "include") {

@@ -16,7 +16,8 @@ import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
-import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest};
+import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
@@ -24,7 +25,7 @@ import Cli.PackageSearch.{runSearch};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
-import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
@@ -194,11 +195,14 @@ fun projectInstalled(args: CliArguments): Bool {
         start = if (isDirectory(full)) full else getDirectoryName(full) ?? start;
     }
     String? root = findProjectRoot(start);
+    if (root != null) {
+        warnOldManifest(root);
+    }
     return root == null || installIfNeeded(args, root as String);
 }
 
 /// The function a program starts from after its top-level code: --entry, else the one project.pad's `startup` names when
-/// it is project.pad that gave the file. `error` when the program declares no such function that takes nothing.
+/// it is project.pad that gave the file. `error` when the program cannot start from it (entryRefusal).
 class EntryFunction {
     var name: String? = null;
     var error: String? = null;
@@ -209,21 +213,9 @@ class EntryFunction {
         if (this.name == null && project != null && (given == null || isDirectory(getFullPath(given)))) {
             this.name = project.startupFunction;
         }
-        if (this.name == null) {
-            return;
+        if (this.name != null) {
+            this.error = entryRefusal(module, this.name as String);
         }
-        var found = false;
-        for (function in module.functions) {
-            FletFunction one = function;
-            if (one.name == this.name) {
-                if (one.parameters.length == 0) {
-                    return;
-                }
-                found = true;
-            }
-        }
-        this.error = if (found) "the entry function takes parameters: '${this.name}' is called without arguments."
-            else "there is no function '${this.name}' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it.";
     }
 }
 
@@ -375,6 +367,8 @@ fun checkSite(args: CliArguments, site: SiteProject): Int {
         cli.eprint("error: the site folder '${site.folder}' holds no .fletx screen.");
         return 1;
     }
+    // For the web, as `frog build` compiles them.
+    args.values["target"] = "web";
     var failed = 0;
     for (screen in screens) {
         FrontendResult res = compileEntry(screen, args);
@@ -394,7 +388,7 @@ fun checkSite(args: CliArguments, site: SiteProject): Int {
 
 /// A folder of screens, or a site: no project.pad, at least one .fletx file, or a page naming a Froglet script.
 fun isScreenFolder(dir: String): Bool {
-    if (!isDirectory(dir) || fileExists(combine(dir, "project.pad"))) {
+    if (!isDirectory(dir) || FletProjectManifest.findIn(dir) != null) {
         return false;
     }
     List<String>? entries = listDir(dir);
@@ -1167,14 +1161,18 @@ fun cmdBuild(args: CliArguments): Int {
         String outPath = cachedOut;
         EntryFunction entry = EntryFunction(args, proj, mod);
         if (entry.error != null) {
-            cli.eprint("error: ${entry.error}");
+            cli.eprint("error ${entry.error}");
             return 1;
         }
         String? entryFn = entry.name;
         Int chunks = chunksFor(args, mod.functions.length);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
-        Module native = nativeModuleOf(mod, res.host);
+        Module? made = nativeModuleOrNull(mod, res.host);
+        if (made == null) {
+            return 1;
+        }
+        Module native = made;
         if (args.hasFlag("verbose")) {
             print("  native module made in ${now() - converted}");
         }
@@ -1219,6 +1217,20 @@ fun packageProgram(args: CliArguments, proj: ProjectManifest?, program: String):
     return if (writeProgramPackages(args.getValue("for") ?? "", program, name, if (proj == null) "" else proj.description, target, args.hasFlag("quiet"))) 0 else 1;
 }
 
+/// The module the native back end reads (Cli/NativeModule.flet), or null once the `capability` lines of project.pad that
+/// cannot be granted are said.
+fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
+    try {
+        return nativeModuleOf(module, host);
+    } catch (error: Error) {
+        if (error.code != "FLET4206") {
+            throw error;
+        }
+        cli.eprint("error ${error.code}: ${error.message}");
+        return null;
+    }
+}
+
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
 /// (tests/RebuildTime.sh compares it with a build from scratch). Unset or not granted by the host: no.
 fun keepBytecodeAsked(): Bool {
@@ -1246,6 +1258,8 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     // A module with externs has no bytecode to compare with: its units are compared with those written from shares.
     Bool hasBytecode = mod.externs.length == 0;
     Module read = if (hasBytecode) readModule(writeBytecode(mod, host)) else native;
+    // Not in the bytecode.
+    read.grants = native.grants;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
@@ -1349,10 +1363,13 @@ fun cmdRun(args: CliArguments): Int {
     }
     EntryFunction entry = EntryFunction(args, target.project, res.module as BytecodeModule);
     if (entry.error != null) {
-        cli.eprint("error: ${entry.error}");
+        cli.eprint("error ${entry.error}");
         return 1;
     }
-    Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
+    Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
+    if (native == null) {
+        return 1;
+    }
     String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
@@ -1532,6 +1549,7 @@ fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
         cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
         return 1;
     }
+    warnOldManifest(root);
     return if (isInstall) runInstall(args, root as String) else runList(root as String);
 }
 
