@@ -203,12 +203,14 @@ class CFollower {
         return -1;
     }
 
-    /// The first token of the operand that ends before `at`, or the last of the one that starts after it.
+    /// The first token of the operand that ends before `at`, or the last of the one that starts after it. Brackets met from their far
+    /// side are a part of it: `(void *)0 ? text`, as NULL is written.
     fun edgeFrom(at: Int, step: Int, stops: List<String>): Int {
         var k = at;
         while (k + step >= this.start && k + step < this.end) {
             String next = this.text(k + step);
-            if (stops.contains(next)) {
+            Bool isGroup = if (step < 0) next == ")" || next == "]" else next == "(" || next == "[";
+            if (stops.contains(next) && !isGroup) {
                 return k;
             }
             k += step;

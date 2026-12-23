@@ -273,6 +273,9 @@ export class CPreprocessor {
             }
         }
         String? standard = standardHeader(name, this.platform);
+        if (standard != null && this.isMadeOfMacros(name, path)) {
+            standard = null;
+        }
         if (standard != null) {
             String shown = "<${name}>";
             if (!this.once.containsKey(shown)) {
@@ -297,6 +300,16 @@ export class CPreprocessor {
             }
             this.out.missing.add(CToken(CTokenKind.Text, name, token.file, token.line));
         }
+    }
+
+    /// Whether `name`, that the header of the system at `path` includes, is the system's own list of the macros that its headers are written
+    /// with: __DARWIN_C_LEVEL, __API_AVAILABLE, __THROW. Then the one beside it is read, not what frog knows of it.
+    fun isMadeOfMacros(name: String, path: String): Bool {
+        if (!["sys/cdefs.h", "Availability.h", "AvailabilityMacros.h", "TargetConditionals.h", "features.h"].contains(name)) {
+            return false;
+        }
+        String? real = this.inFolders(name);
+        return real != null && path.startsWith(real.substring(0, real.length - name.length));
     }
 
     fun readOnce(path: String, isSystem: Bool, isImport: Bool) {

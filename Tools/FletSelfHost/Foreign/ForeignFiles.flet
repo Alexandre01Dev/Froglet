@@ -6,9 +6,9 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
-import Foreign.CTokens.{CTokens, CToken};
+import Foreign.CTokens.{CTokens, CToken, CMacro};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
-import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, readC, givesText};
+import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.CKeeping.{readKept, settleKept};
 import Foreign.RustReader.{RustFile, readRust};
@@ -217,6 +217,14 @@ fun isInsideOfSystem(path: String): Bool {
     return getFileName(path).startsWith("_") || path.contains("/bits/") || path.contains("/xlocale/");
 }
 
+/// Takes out of the C library's headers the names that start with two underscores: C keeps them for itself, and a program names none.
+fun leaveOutReserved(declared: CDeclarations) {
+    declared.functions = declared.functions.filter(fun(each: CFunction): Bool => !each.name.startsWith("__"));
+    declared.constants = declared.constants.filter(fun(each: CConstant): Bool => !each.name.startsWith("__"));
+    declared.otherMacros = declared.otherMacros.filter(fun(each: CMacro): Bool => !each.name.startsWith("__"));
+    declared.unread = declared.unread.filter(fun(each: CUnread): Bool => !each.name.startsWith("__"));
+}
+
 /// The header that Go writes for a library (`go build -buildmode=c-shared`) says `const` nowhere: a `char *` that one of its
 /// functions takes is a text (C.GoString), not room to write in. And it declares two functions that only Go can call.
 fun readAsGo(path: String, declared: CDeclarations) {
@@ -269,6 +277,9 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
         }
     }
     Bool ofSystem = installed != null && installed.file == null && (installed.name == "c" || installed.name == "m");
+    if (ofSystem) {
+        leaveOutReserved(declared);
+    }
     List<Bool> offered = [];
     for (k in 0..declared.files.length) {
         String file = declared.files[k];
