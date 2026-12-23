@@ -811,6 +811,10 @@ class FullWriter {
     var usesCatch: Bool = false;
     var usesExit: Bool = false;
     var usesDead: Bool = false;
+    // Whether what is written reads the plain locals where they are in memory, which keeps them there: the ways out of a long
+    // function with many locals. In registers, each local would have a value to choose at each place the ways through the
+    // code meet, and clang's time grew with the square of the function.
+    var readsMemory: Bool = false;
     // The failure blocks already written, by what they do.
     var failures: Map<String, String> = {};
     // Whether the code being written is a failure's: what its own calls report waits for the next call that is checked.
@@ -2098,7 +2102,7 @@ class FullWriter {
         if (known != null) {
             return known as String;
         }
-        String word = this.op("load ${type}, ptr ${place}");
+        String word = this.op("load ${if (this.readsMemory) "volatile " else ""}${type}, ptr ${place}");
         if (this.asides == 0) {
             this.localNow[place] = word;
         }
@@ -2301,7 +2305,10 @@ class FullWriter {
             if (!typed) {
                 this.emitCommonEntry(fnName, paramCount);
             }
-            this.out.add("define ${if (this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) {");
+            // A body of thousands of lines stays one function: for a constant argument that picks one way of a long `match`,
+            // clang writes all of it at every call before it takes the rest away.
+            String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
+            this.out.add("define ${if (this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${apart}{");
         } else {
             this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) {");
         }
@@ -2324,6 +2331,7 @@ class FullWriter {
         var rank = this.chain.length;
         this.asides = 1;
         this.arrive(-1, false);
+        this.readsMemory = code.length * rank > 100000;
         while (rank >= 0) {
             if (this.exitsUsed[rank]) {
                 if (entered) {
@@ -2337,6 +2345,7 @@ class FullWriter {
             }
             rank -= 1;
         }
+        this.readsMemory = false;
         if (entered) {
             this.leave();
         }
@@ -2640,8 +2649,9 @@ class FullWriter {
             this.releaseParts(this.fromWords(this.localFlat[k], this.flatWords(k), 5, -1));
             return;
         }
-        String bits = this.op("load i64, ptr %l${k}");
-        String tag = this.op("load i64, ptr %m${k}");
+        String load = if (this.readsMemory) "load volatile" else "load";
+        String bits = this.op("${load} i64, ptr %l${k}");
+        String tag = this.op("${load} i64, ptr %m${k}");
         this.release(this.localCounted[k], bits, tag);
     }
 

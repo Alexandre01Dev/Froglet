@@ -1017,7 +1017,7 @@ static Val value(const char **p, int scope) {
     if (**p == ' ') (*p)++;
 #define IS(w) (n == (int)sizeof(w) - 1 && !memcmp(op, w, sizeof(w) - 1))
     if (IS("load")) {
-        eat(p, "atomic ");
+        if (!eat(p, "atomic ")) eat(p, "volatile ");
         int t = type(p);
         if (t < T_I8 || t > T_DBL) die("a load", q);
         need(p, ", ptr ");
