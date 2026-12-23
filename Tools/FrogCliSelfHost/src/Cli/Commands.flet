@@ -651,7 +651,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
             written.add("${name}.js (no App: no page)");
             continue;
         }
-        String? css = screenCss(built, getDirectoryName(file) ?? folder);
+        String? css = screenCss(built);
         String? sheet = null;
         if (css != null) {
             createFolder(pageDir);

@@ -513,22 +513,13 @@ export fun writeScreenPage(mod: BytecodeModule, host: FletHost, name: String, ou
     return null;
 }
 
-/// The CSS of the .moss files the module includes (its sources named `<x.moss>`), read from the screen's folder; null
-/// when it includes none.
-export fun screenCss(mod: BytecodeModule, folder: String): String? {
-    List<String> sheets = [];
-    for (source in mod.sources) {
-        String path = source.filePath;
-        if (!path.startsWith("<") || !path.endsWith(".moss>")) { continue; }
-        String file = combine(folder, path.substring(1, path.length - 2));
-        FileText? loaded = readAllText(file);
-        if (loaded == null) { continue; }
-        FileText text = loaded as FileText;
-        MossDiagnosticBag diagnostics = MossDiagnosticBag();
-        sheets.add(mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics)));
-    }
+/// The CSS of the .moss files a screen's sources include, in the order they are included; null when they include none.
+export fun screenCss(mod: BytecodeModule): String? {
+    Map<String, String> sheets = mossSheetsOf(mod);
     if (sheets.length == 0) { return null; }
-    return sheets.join("\n");
+    List<String> texts = [];
+    for (name in sheets) { texts.add(sheets[name]); }
+    return texts.join("\n");
 }
 
 /// What a page needs beside the bytecode of a program, in one block the next build finds: the style sheets of the .moss
@@ -550,7 +541,8 @@ export fun partsOfModule(mod: BytecodeModule): String? {
 
 /// The style sheets of the .moss files the module's sources include, as the C# frog writes them beside a site's page
 /// (FletPage.StyleSheetsOf): `<name>.css` for `<name>.moss`, by name, each .moss file found from the source that
-/// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too.
+/// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too. Of two files of
+/// one name, in two folders, the second is `<name>-2.css`.
 export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
     Map<String, String> sheets = {};
     Set<String> seen = Set<String>();
@@ -577,8 +569,14 @@ export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
             if (loaded == null) { continue; }
             FileText text = loaded as FileText;
             MossDiagnosticBag diagnostics = MossDiagnosticBag();
-            String name = getFileName(file);
-            sheets[name.substring(0, name.length - 5) + ".css"] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+            String name = getFileName(file).substring(0, getFileName(file).length - 5);
+            var sheet = name + ".css";
+            var next = 2;
+            while (sheets.containsKey(sheet)) {
+                sheet = name + "-" + str(next) + ".css";
+                next += 1;
+            }
+            sheets[sheet] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
         }
     }
     return sheets;

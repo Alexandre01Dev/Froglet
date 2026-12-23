@@ -2,12 +2,9 @@
 // Semantics/ResolvedStyleSheet.cs, MossSelectors.cs, MossPlatforms.cs, StyleState.cs and TokenCssNames.cs: tokens and
 // themes, breakpoints, keyframes, styles with `extends`, their condition blocks, variants and `when` combinations,
 // ancestor terms and page rules, each declaration checked against the property registry and its grammar. It reports
-// the LF11xx diagnostics with the C# messages, in the C# order, and keeps what a module needs of the result: each
-// style's variants, options and combinations, and each token's CSS text. Not kept, because only the CSS emitter
-// reads them: the markers and selectors of ancestor terms. A declaration that reads a themed token is restated
-// under the theme (MossBlockRecord.themed), as the C# does, for the CSS. The
-// declarations of each block are kept (MossBlockRecord.properties and values) for the page writer's CSS
-// (Moss/MossCss.flet).
+// the LF11xx diagnostics with the C# messages, in the C# order, and keeps what the CSS (Moss/MossCss.flet) and a module
+// need of the result. The markers and the selectors of ancestor terms are the CSS's.
+import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize, cssNumber};
 import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
@@ -106,16 +103,29 @@ export class MossCondition {
     }
 }
 
+/// ResolvedDeclaration: a property and its value, and the style that wrote it.
+export class MossResolvedDeclaration {
+    var property: MossProperty;
+    var value: MossValue;
+    var declaredIn: String;
+    /// Whether the resolver restated it under a theme (a value that reads a themed token) rather than the author
+    /// writing it in a theme block.
+    var themed: Bool;
+
+    init(property: MossProperty, value: MossValue, declaredIn: String, themed: Bool) {
+        this.property = property;
+        this.value = value;
+        this.declaredIn = declaredIn;
+        this.themed = themed;
+    }
+}
+
 /// A block of declarations: its condition, the declaration that comes first by property order (for the checks), and
-/// its declarations in the order written (for the CSS).
+/// its declarations, one a property (for the CSS).
 export class MossBlockRecord {
     var condition: MossCondition;
     var count: Int = 0;
-    var properties: List<MossProperty> = [];
-    var values: List<MossValue> = [];
-    /// For each declaration, whether the resolver restated it under a theme (a value that reads a themed token)
-    /// rather than the author writing it in a theme block (ResolvedDeclaration.Themed).
-    var themed: List<Bool> = [];
+    var declarations: List<MossResolvedDeclaration> = [];
     var firstOrder: Int = 0;
     var firstSpan: TextSpan;
 
@@ -123,16 +133,44 @@ export class MossBlockRecord {
         this.condition = condition;
         this.firstSpan = span;
     }
-}
 
-/// Where a block sets a property (its Froglet name), or -1.
-fun propertyIndex(record: MossBlockRecord, name: String): Int {
-    for (i in 0..record.properties.length) {
-        if (record.properties[i].name == name) {
-            return i;
+    /// Where the block sets a property (its Froglet name), or -1.
+    fun indexOf(name: String): Int {
+        for (i in 0..this.declarations.length) {
+            if (this.declarations[i].property.name == name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The property's declaration in the block, in place of the one there was.
+    fun put(declaration: MossResolvedDeclaration) {
+        Int at = this.indexOf(declaration.property.name);
+        if (at < 0) {
+            this.declarations.add(declaration);
+        } else {
+            this.declarations[at] = declaration;
         }
     }
-    return -1;
+
+    fun removeProperty(name: String) {
+        List<MossResolvedDeclaration> kept = [];
+        for (declaration in this.declarations) {
+            if (declaration.property.name != name) { kept.add(declaration); }
+        }
+        this.declarations = kept;
+    }
+
+    /// A whole a style writes replaces the parts a style it extends wrote for the same condition (`margin: 0` over a
+    /// parent's `margin-top`): in one block a part wins over its whole.
+    fun removeInheritedParts(whole: String, style: String) {
+        List<MossResolvedDeclaration> kept = [];
+        for (declaration in this.declarations) {
+            if (declaration.declaredIn == style || !declaration.property.refines.contains(whole)) { kept.add(declaration); }
+        }
+        this.declarations = kept;
+    }
 }
 
 // ---------------------------------------------------------------- resolved parts
@@ -222,13 +260,13 @@ export class MossResolvedCombination {
     }
 }
 
-/// ResolvedStyle, without its blocks.
+/// ResolvedStyle.
 export class MossResolvedStyle {
     var name: String = "";
     var extendsName: String? = null;
     var variants: List<MossResolvedVariant> = [];
     var combinations: List<MossResolvedCombination> = [];
-    /// The style's own blocks, by condition (for the CSS); a parent's are its parent's.
+    /// The style's blocks, by condition, with those of the styles it extends (for the CSS).
     var blocks: Map<String, MossBlockRecord> = {};
 
     init(name: String, extendsName: String?) {
@@ -262,8 +300,7 @@ export class MossResolvedFrame {
     /// Its places in the animation, in percent, and their CSS: "0%,50%".
     var offsets: List<Float> = [];
     var selector: String = "";
-    var properties: List<MossProperty> = [];
-    var values: List<MossValue> = [];
+    var declarations: List<MossResolvedDeclaration> = [];
 
     init() {
     }
@@ -279,14 +316,28 @@ export class MossResolvedKeyframes {
     }
 }
 
+/// ResolvedPageRule: the elements it is for, as CSS, the ancestors a `when in` asks for, and its blocks.
+export class MossResolvedPageRule {
+    var selectors: List<String>;
+    var ancestors: List<MossResolvedAncestor>;
+    var blocks: Map<String, MossBlockRecord>;
+
+    init(selectors: List<String>, ancestors: List<MossResolvedAncestor>, blocks: Map<String, MossBlockRecord>) {
+        this.selectors = selectors;
+        this.ancestors = ancestors;
+        this.blocks = blocks;
+    }
+}
+
 /// What resolving a sheet gives: its styles in ordinal order and its tokens in ordinal order.
 export class MossResolvedSheet {
     var styles: List<MossResolvedStyle> = [];
     var tokens: List<MossResolvedToken> = [];
-    /// Whether the sheet has a `page { }` section, and its rules: the selectors and the blocks of each (for the CSS).
+    /// The name of its file, without its folder.
+    var file: String = "";
+    /// Whether the sheet has a `page { }` section, and its rules (for the CSS).
     var hasPage: Bool = false;
-    var pageSelectors: List<List<String>> = [];
-    var pageBlocks: List<Map<String, MossBlockRecord>> = [];
+    var pageRules: List<MossResolvedPageRule> = [];
     /// The names of the breakpoints, narrowest first, and the CSS media query of each one's range.
     var breakpoints: List<String> = [];
     var breakpointMedia: List<String> = [];
@@ -373,6 +424,8 @@ class MossResolver {
         }
         this.collectThemes();
         MossResolvedSheet sheet = MossResolvedSheet();
+        sheet.file = this.file.source.filePath.replace("\\", "/");
+        while (sheet.file.contains("/")) { sheet.file = sheet.file.substring(sheet.file.indexOf("/") + 1); }
         List<String> tokenNames = [];
         for (name in this.tokenEntries) {
             tokenNames.add(name);
@@ -682,8 +735,7 @@ class MossResolver {
             MossValue? parsed = mossParseValue(property, atoms as MossAtomList, this.diagnostics, true);
             if (parsed != null) {
                 declared.add(property.name);
-                frame.properties.add(property);
-                frame.values.add(parsed as MossValue);
+                frame.declarations.add(MossResolvedDeclaration(property, parsed as MossValue, context, false));
             }
         }
     }
@@ -710,6 +762,7 @@ class MossResolver {
         this.resolving.add(name);
         List<MossResolvedVariant> variants = [];
         List<MossResolvedCombination> combinations = [];
+        MossResolvedStyle? resolvedParent = null;
         String? parentName = node.extendsName;
         if (parentName != null) {
             String parent = parentName as String;
@@ -723,7 +776,7 @@ class MossResolver {
                 this.diagnostics.report("LF1107", node.extendsSpan, "style `${parent}` does not exist", help);
             } else {
                 this.resolveStyle(parent);
-                MossResolvedStyle? resolvedParent = this.resolved.get(parent);
+                resolvedParent = this.resolved.get(parent);
                 if (resolvedParent != null) {
                     // The child inherits its parent's variants and combinations, before its own.
                     for (variant in (resolvedParent as MossResolvedStyle).variants) {
@@ -737,6 +790,14 @@ class MossResolver {
         }
         MossBodyContext context = MossBodyContext(node.name);
         Map<String, MossBlockRecord> blocks = {};
+        if (resolvedParent != null) {
+            for (key in (resolvedParent as MossResolvedStyle).blocks) {
+                MossBlockRecord inherited = (resolvedParent as MossResolvedStyle).blocks[key];
+                MossBlockRecord own = MossBlockRecord(inherited.condition, inherited.firstSpan);
+                for (declaration in inherited.declarations) { own.declarations.add(declaration); }
+                blocks[key] = own;
+            }
+        }
         this.walk(node.body, MossCondition(), blocks, context);
         this.resolveVariants(node, variants, context);
         this.resolveCombinations(node, variants, combinations, context);
@@ -902,18 +963,11 @@ class MossResolver {
                 got.firstSpan = declaration.span;
             }
             got.count += 1;
+            got.removeInheritedParts(property.name, context.styleName);
             // A theme block the author writes has the last word over what a themed token restated there.
-            Int restated = propertyIndex(got, property.name);
-            if (restated >= 0 && got.themed[restated]) {
-                got.values[restated] = value;
-                got.themed[restated] = false;
-            } else {
-                got.properties.add(property);
-                got.values.add(value);
-                got.themed.add(false);
-            }
+            got.put(MossResolvedDeclaration(property, value, context.styleName, false));
             if (own == null) {
-                this.addThemed(declaration, property, value, condition, blocks);
+                this.addThemed(declaration, property, value, condition, blocks, context);
             }
         }
         if (own == null && condition.platform == null && condition.breakpoint == null) {
@@ -937,18 +991,15 @@ class MossResolver {
                 continue;
             }
             MossBlockRecord themed = found as MossBlockRecord;
-            Int wholes = themed.properties.length;
+            Int wholes = themed.declarations.length;
             for (w in 0..wholes) {
-                if (!themed.themed[w]) {
+                MossResolvedDeclaration whole = themed.declarations[w];
+                if (!whole.themed) {
                     continue;
                 }
-                String whole = themed.properties[w].name;
-                for (p in 0..parts.properties.length) {
-                    MossProperty part = parts.properties[p];
-                    if (part.refines.contains(whole) && propertyIndex(themed, part.name) < 0) {
-                        themed.properties.add(part);
-                        themed.values.add(parts.values[p]);
-                        themed.themed.add(true);
+                for (part in parts.declarations) {
+                    if (part.property.refines.contains(whole.property.name) && themed.indexOf(part.property.name) < 0) {
+                        themed.declarations.add(MossResolvedDeclaration(part.property, part.value, part.declaredIn, true));
                     }
                 }
             }
@@ -958,7 +1009,7 @@ class MossResolver {
     /// MossResolver.AddThemed: a declaration whose value reads a themed token says a value for each theme; where the
     /// theme's value differs, the declaration is restated under the theme (`@dark`), as if written in a theme block.
     /// Inside a breakpoint or a platform block that is an error.
-    fun addThemed(declaration: DeclarationNode, property: MossProperty, value: MossValue, condition: MossCondition, blocks: Map<String, MossBlockRecord>) {
+    fun addThemed(declaration: DeclarationNode, property: MossProperty, value: MossValue, condition: MossCondition, blocks: Map<String, MossBlockRecord>, context: MossBodyContext) {
         ValueListNode? valueNode = declaration.value;
         if (valueNode == null) {
             return;
@@ -969,6 +1020,16 @@ class MossResolver {
         }
         sortOrdinal(names);
         for (theme in names) {
+            MossCondition under = condition.copy();
+            under.platform = theme;
+            String key = under.key();
+            MossBlockRecord? found = blocks.get(key);
+            if (found != null && condition.platform == null) {
+                MossBlockRecord record = found as MossBlockRecord;
+                Int previous = record.indexOf(property.name);
+                // What a themed token said in a style this one extends: this declaration replaces it, themed or not.
+                if (previous >= 0 && record.declarations[previous].themed) { record.removeProperty(property.name); }
+            }
             MossThemeScope scope = this.themes.get(theme) as MossThemeScope;
             Int reported = scope.diagnostics.count();
             MossAtomList? atoms = scope.expander.expand(valueNode as ValueListNode);
@@ -985,10 +1046,6 @@ class MossResolver {
                     "a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint " + "or a platform block, write the `@${theme}` value in a theme block of its own");
                 continue;
             }
-            MossCondition under = condition.copy();
-            under.platform = theme;
-            String key = under.key();
-            MossBlockRecord? found = blocks.get(key);
             if (found == null) {
                 MossBlockRecord made = MossBlockRecord(under, declaration.span);
                 made.firstOrder = property.order;
@@ -996,13 +1053,9 @@ class MossResolver {
                 found = made;
             }
             MossBlockRecord record = found as MossBlockRecord;
-            Int previous = propertyIndex(record, property.name);
-            if (previous < 0) {
-                record.properties.add(property);
-                record.values.add(themed as MossValue);
-                record.themed.add(true);
-            } else if (record.themed[previous]) {
-                record.values[previous] = themed as MossValue;
+            Int previous = record.indexOf(property.name);
+            if (previous < 0 || record.declarations[previous].declaredIn != context.styleName) {
+                record.put(MossResolvedDeclaration(property, themed as MossValue, context.styleName, true));
             }
         }
     }
@@ -1313,11 +1366,14 @@ class MossResolver {
 
     fun resolvePageRule(rule: PageRuleNode, sheet: MossResolvedSheet, context: MossBodyContext) {
         var pseudo = false;
+        List<String> selectors = [];
         for (selector in rule.selectors) {
             if (selector.startsWith("::")) {
                 String name = selector.substring(2, selector.length - 2);
-                if (mossElementCss(name) != null) {
+                String? css = mossElementCss(name);
+                if (css != null) {
                     pseudo = true;
+                    selectors.add(css as String);
                     continue;
                 }
                 String? suggestion = suggestBest(name, mossElementNames());
@@ -1330,10 +1386,11 @@ class MossResolver {
             } else if (selector != "*" && !isTagName(selector)) {
                 this.diagnostics.report("LF1141", rule.selectorSpan, "`${selector}` is not an element name",
                     "a page rule names elements by their tag, in lower case (`button`, `td`), `*` for every " + "element, or a pseudo-element of the page (`::scrollbar`)");
+            } else {
+                selectors.add(selector);
             }
         }
-        sheet.pageSelectors.add(rule.selectors);
-        sheet.pageBlocks.add(this.checkPageRuleBody(rule.body, pseudo, context));
+        sheet.pageRules.add(MossResolvedPageRule(selectors, [], this.checkPageRuleBody(rule.body, pseudo, context)));
         for (member in rule.body.members) {
             if (member is WhenNode whenNode) {
                 if (whenNode.terms.length > 0 || whenNode.ancestors.length == 0) {
@@ -1343,8 +1400,9 @@ class MossResolver {
                 }
                 List<MossResolvedAncestor>? given = this.readAncestors(whenNode.ancestors);
                 if (given != null) {
-                    if (this.checkAncestors(given as List<MossResolvedAncestor>, sheet, true)) {
-                        this.checkPageRuleBody(whenNode.body, pseudo, context);
+                    List<MossResolvedAncestor> ancestors = given as List<MossResolvedAncestor>;
+                    if (this.checkAncestors(ancestors, sheet, true)) {
+                        sheet.pageRules.add(MossResolvedPageRule(selectors, ancestors, this.checkPageRuleBody(whenNode.body, pseudo, context)));
                     }
                 }
             }
@@ -1421,7 +1479,7 @@ export fun stateIndex(state: String?): Int {
 }
 
 /// Whether `a` comes before `b` in OrderBlocks' order: scope, qualifier, element, state, key.
-fun blockBefore(a: MossBlockRecord, b: MossBlockRecord, breakpoints: List<String>): Bool {
+export fun blockBefore(a: MossBlockRecord, b: MossBlockRecord, breakpoints: List<String>): Bool {
     Int scopeA = blockScope(a.condition, breakpoints);
     Int scopeB = blockScope(b.condition, breakpoints);
     if (scopeA != scopeB) {

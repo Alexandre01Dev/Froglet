@@ -93,6 +93,19 @@ printf 'error LF1011\nerror LF1111\n' > "$work/other-file.want"
 check a-sheet-names-no-other-file "$work/other-file.got" "$work/other-file.want"
 printf 'style card {\n    display: flex\n}\n' > "$p/room.moss"
 
+# Two sheets of one page, of one file name and with a style of one name: two files, two classes, each with its own rule.
+mkdir -p "$p/one" "$p/two"
+printf 'style card {\n    padding: 1px\n}\n' > "$p/one/look.moss"
+printf 'style card {\n    color: red\n}\n' > "$p/two/look.moss"
+printf 'include std.dom;\ninclude std.ui;\ninclude "one/look.moss" as one;\ninclude "two/look.moss" as two;\nprint(className(one.card()));\nprint(className(two.card()));\n' > "$p/looks.flet"
+build looks.flet looks
+(cd "$p" && timeout 300 "$frog" run looks.flet) > "$work/looks.classes" 2> "$work/looks.log"
+printf '{padding:1px;}\n{color:red;}\n' | paste -d '\0' <(sed 's/^/./' "$work/looks.classes") - > "$work/looks.want"
+for sheet in look look-2; do grep -o '\.lf-[0-9a-f]*{[^}]*}' "$work/looks/$sheet.css"; done > "$work/looks.got"
+check two-sheets-of-one-name "$work/looks.got" "$work/looks.want"
+grep -o 'href="look[^"]*"' "$work/looks/index.html" > "$work/looks-links.got"; printf 'href="look-2.css"\nhref="look.css"\n' > "$work/looks-links.want"
+check two-sheets-are-linked "$work/looks-links.got" "$work/looks-links.want"
+
 # A program that imports no screen gets the page it had: no block, no link.
 printf 'include std.dom;\ndocument.body.append(document.createElement("p"));\n' > "$p/plain.flet"
 build plain.flet plain
