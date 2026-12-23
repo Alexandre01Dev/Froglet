@@ -221,7 +221,7 @@ fun cutNatives(text: String, usage: PageUsage): String {
 }
 
 /// $mem's cases kept: a run of labels goes with its body when none of its names is used, unless it is the last case
-/// of its switch (its body then holds the switch's end).
+/// of its switch (its body then holds the switch's end) or names no member (`case"":`, a Map asked by an object's key).
 fun cutMembers(text: String, usage: PageUsage): String {
     List<Int> starts = [];
     List<Int> ends = [];
@@ -243,7 +243,7 @@ fun cutMembers(text: String, usage: PageUsage): String {
         while (j + 1 < starts.length && starts[j + 1] == ends[j]) { j += 1; }
         var used = false;
         for (m in k..j + 1) {
-            if (usage.members.containsKey(names[m])) { used = true; }
+            if (names[m] == "" || usage.members.containsKey(names[m])) { used = true; }
         }
         if (!used && j + 1 < starts.length) {
             Int segmentEnd = starts[j + 1];
