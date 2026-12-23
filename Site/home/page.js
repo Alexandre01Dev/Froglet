@@ -52,14 +52,14 @@ const cadre = () => {                                                          /
   const { f, h, t, ligne } = mesures(), libre = document.documentElement.clientWidth - f.right, s = Math.max(.1, Math.min(.2, (libre - 8) / 560)), l = Math.round(f.width / s)
   for (const i of ['route', 'decor']) $(i).setAttribute('viewBox', `0 0 ${l} 800`); 
   $('route').style.clipPath = `polygon(-3000px -4000px,6000px -4000px,6000px 6000px,${f.width}px 6000px,${f.width}px ${(800 * s + 1.5).toFixed(1)}px,-3000px ${(800 * s + 1.5).toFixed(1)}px)`   // ce qui tombe passe derriere l'editeur
-  return { largeur: l, x: Math.round(l * .64), eau: Math.round((ligne - (h.top - t.top)) / s), vide: Math.round(libre / s), s }
+  return { largeur: l, x: Math.round(l * .64), eau: Math.round((ligne - (h.top - t.top)) / s), vide: Math.round(libre / s), gauche: Math.round(f.left / s), s }
 }
 let c0 = cadre()
 const mare = ligneDeau(tete, () => { const { f, t, ligne } = mesures(); return { ligne, falaise: f.right - t.left } })
 const quand = (nom, x, force) => { const px = mesures().f.left - tete.getBoundingClientRect().left + x * c0.s; if (nom === 'image') return; else if (nom === 'plouf') mare.tape(px, force); else mare.bulles(px) }
 const sc = scene($('route'), { fondDecor: $('decor'), quand, ...c0 })
 const mot = n => phrase(n < 3.6 ? 'wheel3' : n < 4.5 ? 'wheel4' : n < 7 ? 'wheel6' : n < 12 ? 'wheel10' : n < 30 ? 'wheel20' : n <= 60.5 ? 'wheel60' : 'wheelLost')
-const verdict = () => sc.basse ? phrase('wheelLow') : mot(sc.n)
+const verdict = () => sc.glisse ? phrase('wheelSlides') : sc.basse ? phrase('wheelLow') : mot(sc.n)
 const ok = $('hero').querySelector('.ok'), dureeRoue = n => n < 4.5 ? 5.6 : n < 30 ? 9 : 11.5
 const dit = f => { ok.className = f ? 'ok non' : 'ok'; ok.textContent = f || phrase('ok') }
 // la page lit le nombre tout de suite, puis le vrai compilateur dessine la roue du programme, quelle qu'elle soit
@@ -67,25 +67,42 @@ const lisNombre = t => { const m = t.match(/state\s+sides\s*=\s*(\d+)\s*;/); ret
 function roule(faire, bouge = true) { if (!faire()) return; $('verdict').textContent = verdict(); if (bouge) sc.va(dureeRoue(sc.n)) }
 const atelier = document.createElement('div'); atelier.className = 'atelier'; atelier.setAttribute('aria-hidden', 'true'); maison().append(atelier)
 function coins() {                                                             // la premiere forme que le programme dessine, en points
-  const s = atelier.querySelector('svg'), f = s?.querySelector('polygon,polyline,path,rect,circle,ellipse'); if (!f) return null; const M = s.getScreenCTM().inverse().multiply(f.getScreenCTM()), pt = q => { const r = s.createSVGPoint(); r.x = q.x; r.y = q.y; const v = r.matrixTransform(M); return [v.x, v.y] }
+  const s = atelier.querySelector('svg'), f = s?.querySelector('polygon,polyline,path,rect,circle,ellipse'); if (!f) return boite(); const M = s.getScreenCTM().inverse().multiply(f.getScreenCTM()), pt = q => { const r = s.createSVGPoint(); r.x = q.x; r.y = q.y; const v = r.matrixTransform(M); return [v.x, v.y] }
   if (f.points) return [...f.points].map(pt); const L = f.getTotalLength(), N = 120; return L ? Array.from({ length: N }, (_, i) => pt(f.getPointAtLength(L * i / N))) : null
 }
-let essaiRoue = 0
+function boite() {                                                             // une autre balise : il pousse l'element lui-meme, sur sa boite et ses coins arrondis
+  const tout = atelier.firstElementChild, vue = b => b.offsetWidth >= 1 && b.offsetHeight >= 1, transparent = c => c.backgroundColor === 'rgba(0, 0, 0, 0)' && c.backgroundImage === 'none' && !parseFloat(c.borderTopWidth)
+  let b = tout?.children.length === 1 ? tout.firstElementChild : tout; if (!b || !vue(b)) return null
+  while (b.childNodes.length === 1 && b.firstElementChild && transparent(getComputedStyle(b)) && vue(b.firstElementChild) && !(b.firstElementChild instanceof SVGElement)) b = b.firstElementChild
+  const l = b.offsetWidth, h = b.offsetHeight, c = getComputedStyle(b), P = []
+  for (const [nom, x, y, a] of [['TopLeft', 0, 0, 180], ['TopRight', l, 0, 270], ['BottomRight', l, h, 0], ['BottomLeft', 0, h, 90]]) {
+    const r = c[`border${nom}Radius`].split(' '), long = (t, d) => t.endsWith('%') ? parseFloat(t) / 100 * d : parseFloat(t) || 0, rx = Math.min(l / 2, long(r[0], l)), ry = Math.min(h / 2, long(r[1] ?? r[0], h)), N = rx > 1 && ry > 1 ? 12 : 0
+    for (let i = 0; i <= N; i++) { const t = (a + (N ? 90 * i / N : 0)) * Math.PI / 180; P.push(N ? [(x ? l - rx : rx) + rx * Math.cos(t), (y ? h - ry : ry) + ry * Math.sin(t)] : [x, y]) }
+  }
+  const copie = b.cloneNode(true), etats = x => [x, ...x.querySelectorAll('*')], cadre_ = document.createElement('div'), a = getComputedStyle(atelier); cadre_.className = 'porte'; cadre_.style.cssText = `width:${l}px;height:${h}px;font:${a.font};color:${a.color}`; Object.assign(copie.style, { margin: 0, width: l + 'px', height: h + 'px', boxSizing: 'border-box' }); if (c.display === 'inline') copie.style.display = 'inline-block'
+  if (transparent(c) && !/^(IMG|VIDEO|CANVAS|INPUT|SELECT|TEXTAREA|PROGRESS|METER)$/.test(b.tagName)) copie.style.outline = '1.5px dashed #8FB8A4'; cadre_.inert = true; etats(b).forEach((x, i) => { const y = etats(copie)[i]; if (x instanceof HTMLCanvasElement) x.width && x.height && y.getContext('2d').drawImage(x, 0, 0); else if ('value' in x && !(x instanceof HTMLButtonElement) && !(x instanceof HTMLLIElement)) y.value = x.value }); cadre_.append(copie)
+  // une petite chose sans taille ecrite (un mot, un bouton) est montree assez grande pour qu'il puisse la pousser
+  let k = 5.4; const bas = (h / 2 + .55 * Math.hypot(l, h) / 2) * k; if (bas < 230 && !b.style.width && !b.style.height && !b.hasAttribute('width')) k *= 230 / bas
+  P.boite = { noeud: cadre_, l, h, k }; return P
+}
+const couleur = f => { const c = f && getComputedStyle(f), t = f?.closest('svg') ? c.fill : c?.backgroundColor; return !t || t === 'none' || /^rgba?\(0, 0, 0/.test(t) || t.startsWith('url') ? null : t }
+let essaiRoue = 0; atelier.addEventListener('load', () => vraieRoue(), true)       // une image arrive apres
 async function vraieRoue() {
   const moi = ++essaiRoue; let r; try { r = await compile({ 'main.fletx': ed.texte, [ROUE_]: er.texte }, 'main.fletx') } catch { return } if (r.cancelled || moi !== essaiRoue) return
   const faute = r.problems.find(q => q.severity !== 'warning'); if (!r.ok) { dit(dis(faute, true)); $('verdict').textContent = ''; return }
   const x = lance_(r.module, atelier, { onProblem: q => dit(dis(q, true)) }); if (!x.ok) { dit(dis(x.problems[0], true)); return } dit(null)
-  const c = coins(), s = atelier.querySelector('svg'), v = s?.viewBox.baseVal; if (!c || !v?.width) { $('verdict').textContent = phrase('wheelNone'); return }
-  const k = 270 / 50 * 120 / v.width; if (!sc.forme(c.map(q => [q[0] * k, q[1] * k]))) { $('verdict').textContent = phrase('wheelStuck'); return } $('verdict').textContent = verdict(); sc.va(dureeRoue(sc.n))
+  const c = coins(), s = atelier.querySelector('svg'), v = s?.viewBox.baseVal, larg = c?.boite ? 648 / c.boite.k : v?.width || s?.getBoundingClientRect().width, perdu = !c && atelier.querySelector('polygon,polyline,path,rect,circle,ellipse')
+  if (!c || !larg) { $('verdict').textContent = perdu ? phrase('needsSvg', { name: `<${perdu.localName}>` }) : atelier.textContent.trim() || !atelier.querySelector('.froglet-root > *') ? phrase('wheelNone') : phrase('wheelEmpty', { name: `<${atelier.querySelector('.froglet-root > *').localName}>` }); return } sc.teinte(c.boite ? null : couleur(s.querySelector('polygon,polyline,path,rect,circle,ellipse')))
+  const k = 270 / 50 * 120 / larg; if (!sc.forme(c.map(q => [q[0] * k, q[1] * k]))) { $('verdict').textContent = phrase('wheelStuck'); return } sc.porte(...c.boite ? [c.boite.noeud, c.boite.l, c.boite.h, c.boite.k] : []); $('verdict').textContent = verdict(); sc.va(dureeRoue(sc.n))
 }
 function lis(t, bouge = true) {
   const n = lisNombre(t), simple = n >= 3 && n <= 9999 && t.replace(/sides\s*=\s*\d+/, 'sides = 4') === GABARIT && er.texte === ROUE; clearTimeout(lis.t)
-  if (!bouge) { sc.cotes(n, true); $('verdict').textContent = mot(sc.n) } else if (simple && !la()) { dit(null); lis.t = setTimeout(() => roule(() => (sc.cotes(n), true)), lis.vite ? 0 : 430) } else lis.t = setTimeout(vraieRoue, lis.vite ? 0 : 160)
+  if (!bouge) { sc.cotes(n, true); $('verdict').textContent = mot(sc.n) } else if (simple && !la()) { dit(null); lis.t = setTimeout(() => roule(() => (sc.porte(), sc.teinte(), sc.cotes(n), true)), lis.vite ? 0 : 430) } else lis.t = setTimeout(vraieRoue, lis.vite ? 0 : 160)
   lis.vite = false; if (n && bulle.isConnected) tuto(n)
 }
 const depart = +q.get('n') || 4, GABARIT = etroit ? ECRAN.replace(';\n\nexport', ';\n\n\nexport') : ECRAN
-const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte) }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
-const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
+const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte), propose: { nom: ROUE_, fichiers: () => ({ 'main.fletx': ed.texte, [ROUE_]: er.texte }) } }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
+const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, propose: { nom: 'main.fletx', fichiers: () => ({ 'main.fletx': ed.texte, [ROUE_]: er.texte }) }, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
 const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
 const ide = () => import(RIBBIT + 'ribbit-ide.js'), vraiFrog = () => import(FROGLET + 'frog-cli.js') // le meme frog dans Ribbit et dans le terminal plus bas
 const boutonsR = document.querySelectorAll('.ouvre-ribbit'); for (const b of boutonsR) b.addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
@@ -132,24 +149,24 @@ async function libreDanse(t) {                                                  
   if (r.fautes) { etatDanse(dis(r.fautes[0])); return } etatDanse(null); const mus = t.match(/show\([^)]*Music\.(\w+)/); piste.musique(mus ? mus[1] : 'Disco')
   for (const l of r.lignes.slice(0, 60)) { const m = l.match(/^(dance|drink) (?:\w+\.)?(\w+)$/); if (moi !== libre) return; if (m) await piste.fait(m[1], m[2]) }
 }
-const dd = volet($('danse'), td.code(), { change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(phrase('line', { line: x.faute[0], message: x.faute[1] })); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
+const dd = volet($('danse'), td.code(), { propose: { nom: 'main.flet', fichiers: () => ({ 'main.flet': dd.texte }) }, change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(phrase('line', { line: x.faute[0], message: x.faute[1] })); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
 $('danse').querySelector('pre').parentNode.prepend(lecture)
 dd.zone.addEventListener('click', () => {                                       // un clic sur une valeur d'enum ouvre la liste
   const v = dd.zone.value, i = dd.zone.selectionStart; if (i !== dd.zone.selectionEnd) return; const re = /\b(Music|Move|Drink)\.(\w+)/g; let m; while ((m = re.exec(v)) && !(i >= m.index && i <= m.index + m[0].length)); if (!m || v.slice(0, m.index).split('\n').pop().startsWith('import')) return
   const code = $('danse').querySelector('code'), w = document.createTreeWalker(code, 4), deb = m.index + m[1].length + 1; let n, k = 0; while ((n = w.nextNode()) && k + n.data.length <= deb) k += n.data.length; if (!n) return; const r = document.createRange(); r.selectNodeContents(n)
   menu(r.getBoundingClientRect(), ENUMS[m[1]], m[2], { titre: m[1], choisir: o => { const z = dd.zone; z.value = v.slice(0, deb) + o + v.slice(deb + m[2].length); z.selectionStart = z.selectionEnd = deb + o.length; z.dispatchEvent(new Event('input')) }, survole: m[1] === 'Music' ? null : o => { td.arrete(); piste.fait(m[1] === 'Move' ? 'dance' : 'drink', o) } })
 })
-$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }; for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
+$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }
 addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
 // ---------- les autres langages, dans les deux sens : la meme fonction, un fichier qui la donne et un programme qui s'en sert
 const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false, sens = q.get('sens') === 'out' ? 'out' : 'in'; const fil = lien($('fenetres'))
 const relie = anime => { const e = INTEROP[lg][sens]; fil.trace(mot_($('etranger').querySelector('code'), (sens === 'in' ? e.mot : 'turn') + '('), mot_($('importe').querySelector('code'), sens === 'in' ? e.mot : e.mot + '('), anime) }
 const marque = (h, m, s = 'fn') => h.replace(`<span class="${s}">${m}</span>`, `<span class="${s} relie">${m}</span>`)
 function montre(i, anime = true) {
-  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = phrase(dedans ? 'theirFile' : 'yourFroglet'); $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
+  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = phrase(!dedans ? 'yourFroglet' : e.entete ? 'withHeader' : e.prepare ? 'madeLibrary' : 'theirFile', { name: e.entete }); $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
   volet($('etranger'), dedans ? e.code : ROUE_FLET, { langue: dedans ? L.langue : 'froglet', apres: h => marque(h, dedans ? e.mot : 'turn') })
   volet($('importe'), dedans ? (faux ? e.faux : e.main) : e.code, { langue: dedans ? 'froglet' : L.langue, apres: h => dedans ? (faux ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${e.mot}<`, `{</span><span class="relie">${e.mot}</span><`) : marque(h, e.mot) })
-  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute.replace(/^Ligne (\d+) : (.*)$/s, (_, line, message) => phrase('line', { line, message })) : (!dedans && e.lance ? `$ ${e.lance}\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = phrase(trompe ? 'putBack' : 'wrong')
+  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute.replace(/^Ligne (\d+) : (.*)$/s, (_, line, message) => phrase('line', { line, message })) : (!dedans && e.lance ? `$ ${e.lance}\n` : dedans && e.prepare ? `$ ${e.prepare}\n$ frog run main.flet\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = phrase(trompe ? 'putBack' : 'wrong')
   ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(dedans ? L.nom : 'Froglet'); relie(anime)
 }
 INTEROP.forEach((L, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = L.nom; b.onclick = () => montre(i); li.append(b) })
@@ -195,10 +212,18 @@ $('corrige').onclick = async () => {
 }
 // ---------- l'IA : le vrai frog, dans un terminal de la page
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()
-const term = terminal($('terminal'), { module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h) })
-term.ecris(phrase('terminalHello'), 't-gris')
-for (const c of document.querySelectorAll('[data-commande]')) c.onclick = () => term.tape(c.dataset.commande)
+const questions = [...document.querySelectorAll('[data-commande]')]
+const term = terminal($('terminal'), {
+  module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
+  fini(cmd) { const i = questions.findIndex(q => q.dataset.commande === cmd); if (i < 0) return; questions[i].classList.add('fait'); const suite = questions.slice(i + 1).concat(questions).find(q => !q.classList.contains('fait')); term.propose(suite ? suite.dataset.commande : 'frog help') },
+})
+async function demande(q, moi = true) {                                          // le robot pose la question, frog repond
+  for (const x of questions) x.setAttribute('aria-pressed', x === q); machine.dit(q.querySelector('b').textContent); const avant = q.dataset.avant
+  if (avant && !term.disque[q.dataset.commande.replace(/^\S+ /, '')]) await term.tape(avant, moi); await term.tape(q.dataset.commande, moi)
+}
+term.propose(questions[0].dataset.commande); for (const q of questions) q.onclick = () => demande(q)
 $('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.charge({ files: term.disque, cwd: '/pond' })).catch(() => {}), { once: true })
+if (!navigator.connection?.saveData) { const guet = new IntersectionObserver(e => { if (!e[e.length - 1].isIntersecting) return; guet.disconnect(); if (!questions.some(q => q.getAttribute('aria-pressed') === 'true')) demande(questions[0], false) }, { threshold: .7 }); guet.observe($('terminal')) } // la premiere question se pose toute seule
 // ---------- les sorties : un seul fichier, quatre usages
 const lc = $('cibles'), mage = magie($('magie')); mage.fige(.9); mage.demarre(); const fil2 = lien($('fenetres2')); let cb = 0
 volet($('roueFlet'), SORTIES.wheel, { apres: h => h.replace('<span class="fn">turn</span>', '<span class="fn relie">turn</span>') })
@@ -222,7 +247,7 @@ async function joueLivre(l, texte) {                                            
   const S = []; $('resultat').textContent = ''; const dehors = page.hidden ? atelier2 : page; dehors.replaceChildren(); court = lance_(r.module, dehors, { onPrint: t => { if (moi !== lectureL || S.length > 60) return; S.push(t); $('resultat').textContent = S.join('\n') }, onProblem: p => { if (moi === lectureL) { $('resultat').hidden = false; $('resultat').textContent = [...S, dis(p)].join('\n'); $('resultat').classList.add('rouge') } } })
 }
 const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; maison().append(atelier2)
-const vl = volet($('exemple'), '', { change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
+const vl = volet($('exemple'), '', { propose: { nom: 'main.flet', fichiers: () => ({ [ouvertL?.fichier || 'main.flet']: vl.texte }), get fichier() { return ouvertL?.fichier } }, change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
 function prends(l, direct) {
   ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = phrase(l.dit); vl.mets(l.code); range(); page.replaceChildren(); $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
   if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() && !l.frog ? '' : l.sortie; $('resultat').hidden = !!l.dessin; joueLivre(l, l.code) }

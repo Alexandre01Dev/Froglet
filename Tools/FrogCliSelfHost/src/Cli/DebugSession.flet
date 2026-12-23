@@ -24,7 +24,8 @@ import Vm.Debugging.Debugger.{Debugger, DebugClient, DebugStop, DebugFrame, Debu
 import Vm.Debugging.ValueView.{ValueView, DebugVariable};
 include std.cli as cli;
 
-/// The worker's whole work: the editor's messages, one by one, until its input ends.
+/// The worker's whole work: the editor's messages, one by one, until `disconnect` or the end of its input. frog ends
+/// once its workers have, and an editor may keep the input open after `disconnect`: reading on would hold frog there.
 fun readEditor(channel: WorkerChannel<String>): Int {
     while (true) {
         String? message = readMessage();
@@ -32,9 +33,22 @@ fun readEditor(channel: WorkerChannel<String>): Int {
             channel.close();
             return 0;
         }
-        channel.sendBlocking(message as String);
+        String text = message as String;
+        channel.sendBlocking(text);
+        if (isDisconnect(text)) {
+            return 0;
+        }
     }
     return 0;
+}
+
+/// Whether a message is the last one of a session. Only a text that has the word is parsed a second time.
+fun isDisconnect(text: String): Bool {
+    if (text.indexOf("\"disconnect\"") < 0) {
+        return false;
+    }
+    JsonValue? message = parseJson(text);
+    return message != null && stringMember(message, "type") == "request" && stringMember(message, "command") == "disconnect";
 }
 
 /// What a number given to the editor stands for: a frame, a list of variables, or one variable with children.
