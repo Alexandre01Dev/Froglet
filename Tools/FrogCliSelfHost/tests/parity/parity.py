@@ -20,7 +20,8 @@ for the web, and Node runs it. The table takes a case's native answer when there
 cannot run (native code, files, threads) is only checked there, and waits for a native answer.
 
 Cases: `programs`, those a difference was once found on, kept beside this script; `site`, Site/examples/** with what example.json and expected.txt say; `examples`, each program of Examples/;
-`conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares; `tests`, the programs
+`conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares; `probes`, the
+programs kept beside what the C# virtual machine printed (Tools/FletSelfHost/tests/backends and qwen_audit, Tools/FletLlvm/probes); `tests`, the programs
 written in the C# tests. A case is the same when
 the exit code, the first diagnostic code and, for a program that ends well, the output are the C# frog's. `causes.tsv`
 beside this script names the cause of a difference by what the new frog says.
@@ -56,14 +57,14 @@ def files_of(folder):
 
 
 class Case:
-    def __init__(self, group, id, folder, entry, expected=None, exit=None, codes=None, tier="vm", skip="", platform=""):
-        self.platform = platform
+    def __init__(self, group, id, folder, entry, expected=None, exit=None, codes=None, tier="vm", skip="", platform="", known=None):
+        self.platform, self.known = platform, known
         self.group, self.id, self.folder, self.entry = group, id, folder, entry
         self.expected, self.exit, self.codes, self.tier, self.skip = expected, exit, codes, tier, skip
 
     def key(self, frog):
         h = hashlib.sha256(frog.encode())
-        for p in files_of(self.folder) if self.group != "evals" else [os.path.join(self.folder, self.entry)]:
+        for p in files_of(self.folder) if self.group not in ("evals", "probes") else [os.path.join(self.folder, self.entry)]:
             if os.path.getsize(p) < 1 << 20:
                 h.update(os.path.relpath(p, self.folder).encode() + b"\0" + open(p, "rb").read())
         return h.hexdigest()[:24]
@@ -76,9 +77,9 @@ def site():
         text = folder + "/expected.txt"
         expected = read(text) if os.path.exists(text) else j.get("expected")
         codes, exit = j.get("expectCodes") or [], j.get("expectExit", 0)
-        said = re.search(r"/diagnostics/(flet[0-9]+)/wrong$", j["id"])
-        if said and not codes and not expected and exit == 0:
-            codes, exit = [said.group(1).upper()], 1  # the page of an error code: its folder names the code
+        said = re.search(r"/diagnostics/([a-z]+[0-9]+)/(wrong|fixed)$", j["id"])
+        if said and not codes and not expected and exit == 0:  # the page of an error code: its folder names the code
+            codes, exit, expected = ([said.group(1).upper()], 1, None) if said.group(2) == "wrong" else ([], 0, None)
         yield Case("site", "site/" + j["id"], folder, "main.flet", expected, exit, codes,
                    (j.get("tiers") or ["vm"])[0], j.get("reason", "") if j.get("run") is False else "")
 
@@ -151,6 +152,20 @@ def evals():
             yield Case("evals", f"evals/{suite}/{task}", folder, entry)
 
 
+def probes():
+    """The programs kept with what the C# virtual machine printed: those of tests/backends and tests/qwen_audit, which end
+    with `[exit N]` and `[error CODE]`; and those of the native generator, whose own output is what is kept."""
+    for folder in ("FletSelfHost/tests/backends/probes", "FletSelfHost/tests/qwen_audit/cases", "FletLlvm/probes"):
+        for path in sorted(glob.glob(f"{ROOT}/Tools/{folder}/*.expected")):
+            entry = os.path.basename(path)[:-len(".expected")] + ".flet"
+            said = re.match(r"(?s)(.*?)\n?\[exit (\d+)\]\n(?:\[error (\w+)\]\n?)?$", read(path))
+            out, code, error = said.groups() if said else (read(path), 0, None)
+            known = {"exit": int(code), "codes": [error] if error else [], "stdout": out.strip("\n"), "stderr": "", "seconds": 0}
+            if folder == "FletLlvm/probes":
+                known = None
+            yield Case("probes", f"probes/{folder.split('/')[-2 if folder.count('/') > 1 else 0]}/{entry[:-5]}", os.path.dirname(path), entry, known=known)
+
+
 def tests():
     '''The programs written in the C# tests (Tests/**/*.cs, texts between """ that read as Froglet), each as a file of its own.
     What the test does with one is not known here: both frogs are given the same file and must say the same of it.'''
@@ -182,7 +197,7 @@ def programs():
         yield Case("programs", "programs/" + os.path.basename(os.path.dirname(entry)), os.path.dirname(entry), "main.flet")
 
 
-GROUPS = {"programs": programs, "site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "tests": tests}
+GROUPS = {"programs": programs, "site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "probes": probes, "tests": tests}
 
 
 def cases(names, match=""):
@@ -307,6 +322,8 @@ def saved(which, case, frog):
 
 
 def latest(which, case):
+    if which == "cs" and case.known:
+        return case.known
     p = f"{WORK}/answers/{which}/{case.id}.json"
     return json.loads(read(p)) if os.path.exists(p) else None
 
@@ -315,7 +332,7 @@ def run(args):
     path, frog = frog_of(args.frog)
     todo = []
     for c in cases(args.set.split(","), args.match):
-        if c.skip or (c.group == "platforms" and (args.frog == "cs" or (args.frog == "new" and c.platform != this_platform()))):
+        if c.skip or (c.known and args.frog == "cs") or (c.group == "platforms" and (args.frog == "cs" or (args.frog == "new" and c.platform != this_platform()))):
             continue
         a = saved(args.frog, c, frog)
         if args.checks and not (c.exit == 1 and c.codes):
@@ -364,13 +381,13 @@ def verdict(case, cs, new):
         return "waiting", "needs a machine"
     want_exit, want_codes, want_out = cs["exit"], cs["codes"][:1], cs["stdout"]
     if case.group == "site":
-        good = cs["exit"] == case.exit and set(case.codes) <= set(cs["codes"]) and (case.exit != 0 or same_text(cs["stdout"], case.expected))
+        good = cs["exit"] == case.exit and set(case.codes) <= set(cs["codes"]) and (case.exit != 0 or as_expected(case, cs))
         if not good and answers_alike(cs, new):
             return "same", ""
         if not good:
-            want_exit, want_codes, want_out = case.exit, case.codes[:1], case.expected or ""
+            want_exit, want_codes, want_out = case.exit, case.codes[:1], case.expected
     if case.group == "site" and (new["exit"] == 0) == (case.exit == 0) and (
-            set(case.codes) & set(new["codes"]) if case.codes else case.exit != 0 or same_text(new["stdout"], case.expected)):
+            set(case.codes) & set(new["codes"]) if case.codes else case.exit != 0 or case.expected is not None and as_expected(case, new)):
         return "same", ""  # what the page says: its runner allows no native code, which the C# frog itself runs
     if case.group in ("examples", "conformance", "tests") and want_exit != 0 and new["exit"] == 0:
         return "beyond", ""  # the C# frog refuses it or has not what it needs; the new one runs it
@@ -379,9 +396,14 @@ def verdict(case, cs, new):
         problems.append(f"exit {new['exit']} for {want_exit}")
     elif want_exit != 0 and want_codes and not set(want_codes) & set(new["codes"]):
         problems.append(f"{(new['codes'] or ['no code'])[0]} for {want_codes[0]}")
-    elif want_exit == 0 and not same_text(new["stdout"], want_out):
+    elif want_exit == 0 and want_out is not None and not same_text(new["stdout"], want_out):
         problems.append("another output")
     return ("differs", problems[0]) if problems else ("same", "")
+
+
+def as_expected(case, answer):
+    """Whether a site example that runs prints what its expected.txt says; one without it says nothing."""
+    return case.expected is None or same_text(answer["stdout"], case.expected)
 
 
 def answers_alike(cs, new):
@@ -395,7 +417,7 @@ def page_is_wrong(case, cs, new):
     if case.group != "site" or cs is None or new is None or not answers_alike(cs, new):
         return False
     return (cs["exit"] == 0) != (case.exit == 0) or not set(case.codes) <= set(cs["codes"]) or (
-        case.exit == 0 and not same_text(cs["stdout"], case.expected))
+        case.exit == 0 and not as_expected(case, cs))
 
 
 def same_text(a, b):
