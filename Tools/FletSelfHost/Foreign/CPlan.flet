@@ -72,6 +72,26 @@ fun isCountName(name: String): Bool {
         (words.length > 1 && ["n", "num", "nb"].contains(words[0]));
 }
 
+/// Whether an integer after an array may be how many it holds: what isCountName does not take without an array beside it.
+fun isLimitName(name: String): Bool {
+    List<String> words = smallWords(name);
+    return words.length > 0 && ["max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "slots", "width"].contains(words[words.length - 1]);
+}
+
+/// Whether the name of a pointer says that it leads to several values: `points`, `out_values`, `buffer`.
+fun seemsMany(name: String): Bool {
+    List<String> words = smallWords(name);
+    if (words.length == 0) {
+        return false;
+    }
+    String last = words[words.length - 1];
+    if (["buf", "buffer", "array", "arr", "data", "list", "vec", "vector", "table", "matrix"].contains(last)) {
+        return true;
+    }
+    return last.length > 3 && last.endsWith("s") && !last.endsWith("ss") &&
+        !["status", "pos", "bias", "axis", "radius", "alias", "flags", "focus", "basis", "analysis", "bounds", "stats", "params", "options", "settings"].contains(last);
+}
+
 fun isByteCountName(name: String): Bool {
     for (word in smallWords(name)) {
         if (["byte", "bytes", "nbyte", "nbytes"].contains(word)) {
@@ -670,7 +690,7 @@ class CPlanner {
             return this.planOutPointer(at, place, made, name, type, before, after, given);
         }
         Int counts = this.countAfter(function, at);
-        if (counts >= 0 && (target.isScalar() || target.kind == CKind.Void || (target.kind == CKind.Record && this.recordNamed(target.tagged as CRecord) != "" && target.isConst))) {
+        if (counts >= 0 && (target.isScalar() || target.kind == CKind.Void || (target.kind == CKind.Record && this.recordNamed(target.tagged as CRecord) != "" && (target.isConst || !this.isHeld(target.tagged as CRecord))))) {
             return this.planList(at, counts, place, made, name, function, before, after, given);
         }
         if (target.kind == CKind.Int && target.isChar && (target.isConst || parameter.isText)) {
@@ -698,6 +718,10 @@ class CPlanner {
             }
             String copied = this.recordNamed(record);
             Bool written = !target.isConst;
+            String many = if (written) this.troubleOfMany(function, at) else "";
+            if (many != "") {
+                return many;
+            }
             made.parameters.add(ForeignParameter(name, ForeignType(ForeignKind.Record, copied, type.written()), written));
             before.add("    ${record.spelling()} ${local};");
             if (written) {
@@ -733,6 +757,10 @@ class CPlanner {
                 given[at] = local;
                 return "";
             }
+            String many = this.troubleOfMany(function, at);
+            if (many != "") {
+                return many;
+            }
             made.parameters.add(ForeignParameter(name, scalarType(target), true));
             before.add("    FletValue v${at} = flet_load_ref(call, ${from});");
             before.add("    ${plain} ${local} = ${this.readText(target, "&v${at}")};");
@@ -764,7 +792,40 @@ class CPlanner {
             return -1;
         }
         // A size after `const char *` names its bytes: (const char *text, size_t length).
-        return if (isCountName(after.name) || (after.name == "" && after.type.isSize)) at + 1 else -1;
+        if (isCountName(after.name) || (after.name == "" && after.type.isSize)) {
+            return at + 1;
+        }
+        return if (isLimitName(after.name) && this.mayBeMany(parameters[at])) at + 1 else -1;
+    }
+
+    /// Whether the pointer `parameter`, through which C writes, may lead to several values.
+    fun mayBeMany(parameter: CParameter): Bool {
+        List<String> words = smallWords(parameter.name);
+        return seemsMany(parameter.name) || (words.length > 0 && ["out", "dst", "dest", "result"].contains(words[words.length - 1]));
+    }
+
+    /// Why the pointer `at` cannot be told from an array: C would write past the one value a program gives. "" when it can.
+    fun troubleOfMany(function: CFunction, at: Int): String {
+        List<CParameter> parameters = function.type.parameters;
+        CParameter parameter = parameters[at];
+        const how = "write `__counted_by(how_many)` in the header, or a function whose count comes after the pointer";
+        if (at > 0 && isCountName(parameters[at - 1].name) && parameters[at - 1].type.kind == CKind.Int && !this.countsAnother(function, at - 1)) {
+            return "`${parameters[at - 1].name}` may be how many `${parameter.name}` leads to, and Froglet would give one: ${how}";
+        }
+        if (at + 1 < parameters.length && parameters[at + 1].type.kind == CKind.Int && !parameters[at + 1].type.isChar && seemsMany(parameter.name)) {
+            return "`${parameter.name}` may lead to several values, and nothing says that `${parameters[at + 1].name}` is how many: ${how}";
+        }
+        return "";
+    }
+
+    /// Whether the parameter `count` is the length of a pointer before it.
+    fun countsAnother(function: CFunction, count: Int): Bool {
+        for (k in 0..count) {
+            if (function.type.parameters[k].type.kind == CKind.Pointer && this.countAfter(function, k) == count) {
+                return true;
+            }
+        }
+        return false;
     }
 
     fun planList(at: Int, counts: Int, place: Int, made: ForeignFunction, name: String, function: CFunction, before: List<String>, after: List<String>, given: List<String>): String {
@@ -791,6 +852,11 @@ class CPlanner {
             before.add("        FletValue e = flet_item(call, ${from}, (int64_t)i);");
             before.add("        flet_in_${record}(call, &e, &${local}[i]);");
             before.add("    }");
+            if (!target.isConst) {
+                after.add("        { FletValue *back = (FletValue *)flet_room(call, n${at} * sizeof(FletValue));");
+                after.add("          for (size_t i = 0; back != NULL && i < n${at}; i++) flet_out_${record}(call, &back[i], &${local}[i]);");
+                after.add("          if (back != NULL) flet_refill_list(call, ${from}, back, (int64_t)n${at}); }");
+            }
         } else {
             CType element = if (target.kind == CKind.Void) CType(CKind.Int, "UInt8") else target;
             made.parameters.add(ForeignParameter(name, foreignList(elementType(element), parameter.type.written())));

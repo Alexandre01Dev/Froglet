@@ -72,9 +72,12 @@ need, and call that.
 - **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above; else the files of its
   folder that define what it declares. Then the same for each header of the project that they include.
 - **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The
-  parameter that counts is found by its name (`count`, `n`, `len`, `size`...) or by `__counted_by`. A list whose elements C may
-  change (`int *values`) holds what C left in it after the call.
-- **`Vec2 *speed`** is written by C: pass it with `ref`. `const Vec2 *` is only read.
+  parameter that counts comes right after, and is found by its name (`count`, `n`, `len`, `size`...) or by `__counted_by`. A list whose
+  elements C may change (`int *values`, `Vec2 *points`) holds what C left in it after the call: `int load(Vec2 *points, int capacity)` fills
+  the list you give, which says how many it may write.
+- **`Vec2 *speed`**, alone, is one value that C writes: pass it with `ref`. `const Vec2 *` is only read. When the names say that it may be several
+  and not how many (`int n, double *x`, or `Vec2 *points, int stride`), the function is left out (`FLET1391`): C would write past the one value
+  you give. Say the length with `__counted_by`, or write a small function that takes it after the pointer.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, when the C function's name says that it is kept (`on_`, `set_`, `register_`...).
 - **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
