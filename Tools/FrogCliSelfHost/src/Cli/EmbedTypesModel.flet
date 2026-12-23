@@ -233,6 +233,8 @@ export class TypedProgram {
         for (function in description.application) { this.application.add(this.functionOf(function, this.names.given)); }
         Names styles = Names("${this.names.words} base_ page ${this.typed}Style");
         for (style in description.styles) {
+            // A token the page does not follow is not one to set.
+            if (!style.live) { continue; }
             this.styles.add(TypedOption(style.name, styles.give(cased(style.name, this.names.member))));
             this.styleValues.add(plainText(style.value));
         }
