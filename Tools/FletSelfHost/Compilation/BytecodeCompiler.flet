@@ -6,6 +6,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
+import Foreign.ForeignModel.{foreignJava};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
@@ -3441,7 +3442,10 @@ export class BytecodeCompiler {
         TypeReferenceSyntax? rightReturnType = right.returnType;
         String leftReturnName = if (leftReturnType != null) leftReturnType.name() else FletTypeFacts.any;
         String rightReturnName = if (rightReturnType != null) rightReturnType.name() else FletTypeFacts.any;
-        if (left.parameters.length != right.parameters.length || !BytecodeCompiler.haveMatchingTypeNames(left.declaringType.module, leftReturnName, right.declaringType.module, rightReturnName)) {
+        // Java lets a method answer with a more precise type than the one it overrides: the classes that frog writes for it are as
+        // they are there (Foreign/JavaPlan.flet).
+        Bool isJava = BytecodeCompiler.isWrittenFor(left, foreignJava) && BytecodeCompiler.isWrittenFor(right, foreignJava);
+        if (left.parameters.length != right.parameters.length || (!isJava && !BytecodeCompiler.haveMatchingTypeNames(left.declaringType.module, leftReturnName, right.declaringType.module, rightReturnName))) {
             return false;
         }
 
@@ -3458,6 +3462,12 @@ export class BytecodeCompiler {
         }
 
         return true;
+    }
+
+    /// Whether frog wrote the class of `method` for a file or a class of `language`.
+    static fun isWrittenFor(method: MethodBuilder, language: String): Bool {
+        ForeignUnit? unit = method.declaringType.module.source.foreign;
+        return unit != null && unit.language() == language;
     }
 
     static fun haveMatchingTypeNames(leftModule: ModuleState, leftTypeName: String, rightModule: ModuleState, rightTypeName: String): Bool {

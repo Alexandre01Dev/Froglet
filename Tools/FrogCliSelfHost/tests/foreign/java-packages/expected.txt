@@ -2,3 +2,4 @@
 [Item(book, 1000), Item(book, 500)] [book, book]
 120 1500 2400 [Item(book, 1000)]
 IllegalArgumentException: gift costs -1
+tales at 30 30 true tales at 15 true

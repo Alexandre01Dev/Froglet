@@ -57,12 +57,19 @@ export class JavaTools {
 
     /// The command that compiles them when nothing did: the same text whether it is done already.
     fun prepare(): String {
+        Bool isWindows = separator() == "\\";
+        // Two builds may come here at once: each compiles in a folder of its own, and host.jar, which says that all is there, is
+        // put in its place last.
+        String place = if (isWindows) this.folder else "\$made";
         String makes = "${jdkProgram(this.home, "javac")} ${if (this.version < 9) "-source 8 -target 8" else "--release 8"} -Xlint:-options -encoding UTF-8 " +
-            "-d ${quotedPath(this.folder)} ${quotedPath(this.helper)} && ${this.command("Build")} --host ${quotedPath(this.host)}";
-        if (separator() == "\\") {
-            return "(if not exist ${quotedPath(this.folder)} mkdir ${quotedPath(this.folder)}) && (if not exist ${quotedPath(this.host)} (${makes}))";
+            "-d ${quotedPath(place)} ${quotedPath(this.helper)} && ${this.command("Build").replace(this.folder, place)} --host ${quotedPath(place + "/host.jar")}";
+        String folder = quotedPath(this.folder);
+        if (isWindows) {
+            return "(if not exist ${folder} mkdir ${folder}) && (if not exist ${quotedPath(this.host)} (${makes}))";
         }
-        return "{ [ -f ${quotedPath(this.host)} ] || { mkdir -p ${quotedPath(this.folder)} && ${makes}; }; }";
+        String moves = "{ [ -d ${quotedPath(this.folder + "/dev")} ] || mv \"\$made/dev\" ${quotedPath(this.folder + "/dev")}; } && " +
+            "mv -f \"\$made/host.jar.loader\" ${folder} && mv -f \"\$made/host.jar\" ${folder} && rm -rf \"\$made\"";
+        return "{ [ -f ${quotedPath(this.host)} ] || { mkdir -p ${folder} && made=\$(mktemp -d ${quotedPath(this.folder + "/making.XXXXXX")}) && ${makes} && ${moves}; }; }";
     }
 }
 

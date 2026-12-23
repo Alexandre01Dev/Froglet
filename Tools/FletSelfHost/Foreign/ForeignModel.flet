@@ -226,6 +226,8 @@ export class ForeignFunction {
     var result: ForeignType;
     /// Its type parameters, which its types name.
     var variables: List<String> = [];
+    /// Whether the class its class is made from has it, and it answers with a more precise type.
+    var isOverride: Bool = false;
     var doc: String = "";
     var place: ForeignPlace?;
     /// The C function of the shim that makes the call.
