@@ -3,7 +3,7 @@
 Hello grenouille 🐸 é!
 0 2 cba 1 3
 3 3.5
-text, list of 2, bool, two, any Long, any Double, any Lent
+text, list of 2, bool, two, any Integer, any Double, any Lent
 3 0
 [1, 2, 3]
 [fly, frog, pond]
@@ -23,7 +23,7 @@ the hole is 1
 false false
 true true
 true false
-0: 5 java.lang.Long
+0: 5 java.lang.Integer
 1: five java.lang.String
 2: 5.5 java.lang.Double
 3: [1, two, [3]] dev.froglet.host.Host$Lent
@@ -69,7 +69,7 @@ FLET2005: 'Shapes.next' takes a char, and was given a character that Java writes
 FLET2005: 'Shapes.next' takes a char, a text of one character.
 FLET2005: 'Tasks.divide' expects 'Int32', but received 'String'.
 FLET2005: 'Shapes.total' expects 'Int32', but received 5000000000, outside its range.
-ClassCastException: class java.lang.Long cannot be cast to class java.lang.String (java.lang.Long and java.lang.String are in module java.base of loader 'bootstrap')
+ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')
 FLET2005: 'Shapes.typeOf' was given a 'Function', which Java does not know: numbers, texts, Bool, lists, sets, maps and the types of its own modules cross.
 open true closed 0
 closed 1 1
