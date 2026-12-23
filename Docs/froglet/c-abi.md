@@ -495,7 +495,9 @@ makes the library, and the page that uses it:
   The files of the project's public folder (`public = "public"`) go to the site as they are, except what is hidden (a
   name that starts with a dot, `.well-known` apart) and what a link takes from outside that folder; the build names what
   it leaves out. More than 32 folders one in the other are refused. Both folders are inside the project: anything else
-  is `FLET1526`.
+  is `FLET1526`. **On Windows links are not looked for**: the site is given what one leads to, and the build says so
+  (this path was tried on macOS only, never on Windows). Elsewhere `/usr/bin/perl` says where a link leads: without it, a
+  public folder that holds links is refused, and one that holds none is copied.
 - `project.pad` gives the title and the colors: `app title`, `app theme-color`, `app theme-color-dark`, `app window-radius`,
   `app window-border` and its variants, one line each or in an `app { … }` block.
 

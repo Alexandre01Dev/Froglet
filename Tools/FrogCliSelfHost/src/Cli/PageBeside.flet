@@ -11,6 +11,7 @@ import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDec
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
+import Cli.NativeToolchain.{isWindowsHost};
 import Cli.PageWriter.{mossSheetsOf, templatesHtml, templatesOfModule};
 import Cli.ProjectManifest.{ProjectManifest};
 
@@ -258,27 +259,39 @@ const linkProgram = [
     "&& substr(\$to, length \$public) !~ m{/\\.(?!well-known(/|\\z))}",
     "&& index(\"\$site/\", \"\$to/\") != 0 && index(\"\$to/\", \"\$site/\") != 0 ? 'i' : 'o' }"];
 
-/// The copy of a public folder to the site.
+/// Where there is no perl: "1" when the public folder is in the project once every link is followed, else "0".
+const placeScript = "a=\$(cd -P -- \"\$1\" && pwd) && b=\$(cd -P -- \"\$2\" && pwd) && case \"\$b/\" in \"\$a\"/*) echo 1;; *) echo 0;; esac";
+
+/// The copy of a public folder to the site. On Windows links are not looked for: `dir /a:l` would take the folder's name in
+/// the text of a command, where `&` and `%` have a meaning, it fails alike when it finds none and when it cannot look, and
+/// it may list the files a cloud folder keeps elsewhere as links.
 export class PublicCopy {
     var project: String;
     var from: String;
     var site: String;
+    var windows: Bool;
+    var perl: String = "/usr/bin/perl";
     /// Whether the public folder holds a link: one that holds none is not asked about each file.
     var links: Bool = false;
     /// What the site is not given, and which of it an earlier build left there.
     var left: List<String> = [];
     var stale: List<String> = [];
 
-    init(project: String, from: String, site: String) {
+    init(project: String, from: String, site: String, windows: Bool) {
         this.project = project;
-        this.from = if (from.endsWith("/")) from.substring(0, from.length - 1) else from;
+        this.from = getDirectoryName(combine(from, "x")) ?? from; // (Without a separator at its end, written as `site` is.)
         this.site = site;
+        this.windows = windows;
     }
 
     /// What the program says of the paths; "" when it cannot be started.
     fun linksOf(paths: List<String>): String {
-        List<String> arguments = ["-i", "/usr/bin/perl", "-MCwd=abs_path", "-e", linkProgram.join(" "), "--", this.project, this.from, this.site];
+        List<String> arguments = ["-i", this.perl, "-MCwd=abs_path", "-e", linkProgram.join(" "), "--", this.project, this.from, this.site];
         for (path in paths) { arguments.add(path); }
+        return this.said(arguments);
+    }
+
+    fun said(arguments: List<String>): String {
         try {
             return process.output("/usr/bin/env", arguments);
         } catch (e: Error) {
@@ -295,13 +308,18 @@ export class PublicCopy {
     /// Null, or what went wrong.
     fun run(): String? {
         if (!createFolder(this.site)) { return "cannot create the folder '${this.site}'."; }
-        String said = this.linksOf([]);
+        if (this.windows) { return this.folder(this.from, this.site, 0, false); }
+        Bool asked = fileExists(this.perl);
+        String said = if (asked) this.linksOf([]) else this.said(["-i", "/bin/sh", "-c", placeScript, "sh", this.project, this.from]).trim();
         if (said == "0") { return "the public folder '${this.from}' is a link that leaves the project."; }
         if (said != "1") { return "cannot look for links in the public folder '${this.from}'."; }
         try {
             this.links = process.output("/usr/bin/find", [this.from + "/", "-type", "l"]) != "";
         } catch (e: Error) {
             this.links = true;
+        }
+        if (this.links && !asked) {
+            return "the public folder '${this.from}' holds links, or cannot be searched, and ${this.perl}, which says where a link leads, is not there: install perl, or take the links away.";
         }
         return this.folder(this.from, this.site, 0, false);
     }
@@ -346,6 +364,9 @@ export class PublicCopy {
     }
 
     fun tell(quiet: Bool) {
+        if (!quiet && this.windows) {
+            print("  on Windows, links are not looked for in the public folder: the site is given what one leads to");
+        }
         if (!quiet && this.left.length > 0) {
             Int shown = if (this.left.length > 8) 8 else this.left.length;
             String more = if (this.left.length > shown) " and ${this.left.length - shown} more" else "";
@@ -359,7 +380,7 @@ export class PublicCopy {
 export fun writePageBeside(place: PagePlace, mod: BytecodeModule, quiet: Bool): String? {
     if (!createFolder(place.folder())) { return "cannot create the folder '${place.folder()}'."; }
     if (place.publicFolder != null) {
-        PublicCopy copy = PublicCopy(place.project, place.publicFolder as String, place.folder());
+        PublicCopy copy = PublicCopy(place.project, place.publicFolder as String, place.folder(), isWindowsHost());
         String? problem = copy.run();
         if (problem != null) { return problem; }
         copy.tell(quiet);
