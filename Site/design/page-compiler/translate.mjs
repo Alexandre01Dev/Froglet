@@ -443,7 +443,7 @@ M.funcs.forEach((f) => { for (let i = f[1]; i < endOf.get(f[1]); i++) if (["Crea
 const field = (d) => (d[2] === 1 ? "[]" : d[2] === 2 ? "new Map" : d[2] > 2 ? `$qz(${d[2] - 3})` : constant(d[1]).t);
 const classes = M.classes.map((c) => `{n:${quote(c[0])},a:${JSON.stringify(c[1])},fn:${JSON.stringify(c[2].map((d) => d[0]))},m:{__proto__:null${Object.entries(c[3]).map(([k, f]) => `,${id(k) ?? quote(k)}:f${f}`).join("")}},s:${c[4]},cp:${c[4] && changed.has(c[0]) ? 1 : 0}}`);
 const news = M.classes.map((c, x) => `const n${x}=()=>new $O(C[${x}],[${c[2].map(field).join(",")}]);`);
-const called = (option("--call") ?? "pageAddFile,pageRemoveFile,pageCompile,pageKeepBodies,pageSystem").split(",").map((name) => { const f = M.funcs.findIndex((g) => g[0] === name); if (f < 0) throw new Error("translate.mjs: no function " + name); return `${name}:f${f}`; });
+const called = (option("--call") ?? "pageAddFile,pageRemoveFile,pageCompile,pageAsk,pageKeepBodies,pageSystem").split(",").map((name) => { const f = M.funcs.findIndex((g) => g[0] === name); if (f < 0) throw new Error("translate.mjs: no function " + name); return `${name}:f${f}`; });
 
 let runtime = readFileSync(runtimePath, "utf8");
 const swap = (from, to) => { if (!runtime.includes(from)) throw new Error("translate.mjs: not in the runtime: " + from.slice(0, 80)); runtime = runtime.replace(from, () => to); };
