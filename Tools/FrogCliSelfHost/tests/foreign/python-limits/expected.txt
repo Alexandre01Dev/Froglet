@@ -11,7 +11,7 @@ endless: RecursionError: 'endless' has a value that holds itself, or that is nes
 a List in itself: RecursionError: 'deep' has a value that holds itself, or that is nested too deep.
 200000 true  0
 3 3
-a?b
+surrogate: FLET2005: 'surrogate' gave a text that is not valid Unicode, as Python reads a file name of other bytes: give the bytes, with os.fsencode().
 null 3 null
 0
 42

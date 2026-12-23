@@ -1,0 +1,14 @@
+include std.dom;
+import main.{result};
+
+fun Jump(name: String, cm: Int): Node {
+    return <li><strong>{name}</strong> {result(cm)}</li>;
+}
+
+export fun App(): Node {
+    return <ul>
+        <Jump name="Kero" cm={215}/>
+        <Jump name="Lily" cm={180}/>
+        <Jump name="Moss" cm={0}/>
+    </ul>;
+}

@@ -1,4 +1,6 @@
 // An object of Rust calls the program when it is let go, and the program adds to the very collection that lets it go.
+using interop.rust;
+
 import thing.{Thing}
 
 fun quiet(name: String) { }

@@ -20,6 +20,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import Host.Chars.{codeUnitsOf, stringFromUtf8};
 import Host.JsonEscapes.{jsonQuoted};
 import Host.Ordinal.{orderByOrdinal};
+import Foreign.ForeignModel.{foreignRust};
 import Host.FileSystem.{combine, getFullPath, fileExists};
 
 /// A JSON value of a lock: `kind` is object, array, string, number, true, false or null; an object keeps its keys in
@@ -455,6 +456,9 @@ export class FletDependencyLock {
         }
         FletDependencyLock lock = FletDependencyLock();
         String? error = lock.fill(root);
+        if (error == null) {
+            error = FletDependencyLock.writtenTwice(root) ?? FletDependencyLock.unknownField(root);
+        }
         if (error != null) {
             result.error = error as String;
             return result;
@@ -471,6 +475,57 @@ export class FletDependencyLock {
                 return key;
             }
             seen.add(key);
+        }
+        return null;
+    }
+
+    /// A field written twice anywhere in the lock: one reader takes the first and another the last.
+    static fun writtenTwice(value: LockJson): String? {
+        String? twice = if (value.kind == "object") FletDependencyLock.repeatedKey(value) else null;
+        if (twice != null) {
+            return "'${twice}' is written twice in one place";
+        }
+        for (item in value.items) {
+            String? deeper = FletDependencyLock.writtenTwice(item);
+            if (deeper != null) {
+                return deeper;
+            }
+        }
+        return null;
+    }
+
+    /// A field that no frog writes: it says something that this one would not do. The names of `requires`, `packages` and their like are not fields.
+    static fun unknownField(root: LockJson): String? {
+        String? wrong = FletDependencyLock.fieldBeside(root, "it", ["formatVersion", "registries", "requires", "packages", "aliases", "tools", "foreign"]);
+        LockJson? packages = root.get("packages");
+        LockJson? foreign = root.get("foreign");
+        LockJson? pinned = if (foreign == null) null else foreign.get("packages");
+        LockJson? tools = root.get("tools");
+        for (i in 0..(packages?.items?.length ?? 0)) {
+            LockJson entry = (packages as LockJson).items[i];
+            wrong = wrong ?? FletDependencyLock.fieldBeside(entry, "'${(packages as LockJson).keys[i]}'", ["version", "integrity", "froglet", "capabilities", "dependencies", "natives",
+                "cargoAllowed", "source", "commit", "signer", "registry", "path", "aiSkills", "kind"]);
+            for (native in entry.get("natives")?.items ?? List<LockJson>()) {
+                wrong = wrong ?? FletDependencyLock.fieldBeside(native, "a native file of '${(packages as LockJson).keys[i]}'", ["library", "platform", "url", "sha256"]);
+            }
+        }
+        if (foreign != null) {
+            wrong = wrong ?? FletDependencyLock.fieldBeside(foreign, "'foreign'", ["requires", "packages"]);
+        }
+        for (i in 0..(pinned?.items?.length ?? 0)) {
+            wrong = wrong ?? FletDependencyLock.fieldBeside((pinned as LockJson).items[i], "'${(pinned as LockJson).keys[i]}'", ["hash", "files", "needs"]);
+        }
+        for (tool in tools?.items ?? List<LockJson>()) {
+            wrong = wrong ?? FletDependencyLock.unknownField(tool);
+        }
+        return wrong;
+    }
+
+    static fun fieldBeside(value: LockJson, shown: String, known: List<String>): String? {
+        for (key in value.keys) {
+            if (!known.contains(key)) {
+                return "${shown} has the field '${key}', which this frog does not know";
+            }
         }
         return null;
     }
@@ -612,7 +667,14 @@ export class FletDependencyLock {
     fun unpinnedForeign(): String? {
         Set<String> names = Set<String>();
         Set<String> versions = Set<String>();
+        Map<String, String> known = {};
         for (package in this.foreign) {
+            // A program may have two versions of a crate, and one of any other package.
+            String plain = foreignKey(package.language, plainForeignName(package.language, package.name)) + (if (package.language == foreignRust) " ${package.version}" else "");
+            if (known.containsKey(plain)) {
+                return "'${known[plain]}' and '${package.key()}' pin one package twice";
+            }
+            known[plain] = package.key();
             names.add(foreignKey(package.language, plainForeignName(package.language, package.name)));
             versions.add("${package.language}:${package.name} ${package.version}");
         }

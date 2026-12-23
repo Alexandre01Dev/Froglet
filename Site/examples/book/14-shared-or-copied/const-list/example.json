@@ -1,0 +1,7 @@
+{
+    "id": "book/14-shared-or-copied/const-list",
+    "expectCodes": [
+        "FLET1206"
+    ],
+    "expectExit": 1
+}

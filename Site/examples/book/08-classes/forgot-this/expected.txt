@@ -1,0 +1,9 @@
+error FLET1202: Undefined name 'jumps'.
+  --> main.flet:5:9
+  |
+5 |         jumps += 1;
+  |         ^^^^^
+  = help: 'jumps' is a field of Frog: a method reaches it as this.jumps.
+  = write: this.jumps += 1;
+
+error: Compilation failed: 1 error(s)

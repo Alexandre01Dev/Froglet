@@ -67,3 +67,19 @@ export fun readMessage(): String? {
 export fun writeMessage(json: String) {
     cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
 }
+
+/// Whether a short message has `value` under `key` ("method": "exit"), read without parsing the JSON. A string value in JSON
+/// escapes its quotes, so the key in quotes can only be a key. What a reader looks at to stop after the last message: another
+/// read would wait for an editor that keeps its end open.
+export fun isNamed(body: String, key: String, value: String): Bool {
+    String quoted = "\"" + key + "\"";
+    Int found = if (body.length > 400) -1 else body.indexOf(quoted);
+    if (found < 0) {
+        return false;
+    }
+    var at = found + quoted.length;
+    while (at < body.length && " \t\r\n:".contains(body.substring(at, 1))) {
+        at += 1;
+    }
+    return body.substring(at).startsWith("\"" + value + "\"");
+}

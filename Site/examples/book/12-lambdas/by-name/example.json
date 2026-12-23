@@ -1,0 +1,7 @@
+{
+    "id": "book/12-lambdas/by-name",
+    "expectCodes": [
+        "FLET1403"
+    ],
+    "expectExit": 1
+}

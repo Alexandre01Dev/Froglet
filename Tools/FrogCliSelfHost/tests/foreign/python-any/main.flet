@@ -1,3 +1,5 @@
+using interop.python;
+
 import loose.*
 
 // A method, an attribute, an index, a call, a loop: found by name when the program runs.

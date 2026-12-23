@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Hostile.*
 
 fun attempt(name: String, call: fun(): Any) {

@@ -1,0 +1,15 @@
+fun lines(text: String): List<String> {
+    List<String> found = [];
+    var rest = text;
+    while (rest.contains("\n")) {
+        const end = rest.indexOf("\n");
+        found.add(rest.substring(0, end));
+        rest = rest.substring(end + 1);
+    }
+    found.add(rest);
+    return found;
+}
+
+const diary = lines("Rain all day.\nA frog sang.\nMoss slept.");
+print(diary.length, "lines");
+print(diary[1]);

@@ -1,0 +1,3 @@
+run main.flet
+run modules.flet
+check --no-fix left-out.flet

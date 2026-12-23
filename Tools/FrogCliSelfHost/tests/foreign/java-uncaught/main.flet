@@ -1,4 +1,6 @@
 // An exception that nothing catches says which line of the Java file it comes from.
+using interop.java;
+
 import Parser.{number};
 
 print(number(" 42 "));

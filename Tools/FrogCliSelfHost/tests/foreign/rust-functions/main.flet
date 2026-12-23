@@ -1,3 +1,5 @@
+using interop.rust;
+
 include calls as c;
 import calls.{File, Button, Thing, Lock}
 

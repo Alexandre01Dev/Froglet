@@ -1,106 +1,150 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas"]}>
         <Lead>
-            You have written this loop a hundred times: walk a list, keep some of the items, turn each one into
-            something else, add them up. Froglet lets you say what you want and writes the loop for you, with the
-            speed of the loop you would have written by hand.
+            Take Kero's jumps, keep the long ones, count ten points per centimeter, add it all up. That is how you would tell
+            a friend. With a loop you also have to say how to walk through the list and where to keep the total. In Froglet
+            you can write it almost as you say it.
         </Lead>
 
-        <h2>A loop you already know</h2>
+        <h2>Keep, turn, add</h2>
         <p>
-            Scores above three, multiplied by ten, added together. First as a loop, then described as a chain of
-            words. Read the chain left to right: keep, turn, add.
+            This program counts the points twice: first with the loop you know, then in one line. Read the last line from
+            left to right.
         </p>
-        <Example id="book/13-iterators/chain"/>
-        <Margin kind="kotlin">
-            No <code>.iter()</code> or <code>.stream()</code> step: the words live on the collection itself, as in
-            Kotlin. <code>xs.map(f)</code> gives a list, as it does almost everywhere.
+        <Example id="book/13-iterators/same-loop"/>
+        <p>
+            <code>filter</code> keeps the jumps for which its <Xref page="book/12-lambdas">lambda</Xref> answers
+            true, <code>map</code> turns each one into something else, <code>sum</code> adds them up. Such a line is called a
+            chain. The list knows what it holds, so <code>jump</code> needs no type. Take <code>filter(…)</code> out, and every
+            jump counts.
+        </p>
+
+        <h2>Break a long line</h2>
+        <p>
+            A chain soon gets long, and one would like to go to the next line before a dot. frog refuses.
+        </p>
+        <Example id="book/13-iterators/next-line"/>
+        <p>
+            For frog, the chain ends with the line, and the dot that starts the next one announces a case of an enum. Keep the
+            first half under a name, with <code>{"const long = jumps.filter(jump -> jump > 30);"}</code>, then
+            write <code>{"const points = long.map(jump -> jump * 10);"}</code>.
+        </p>
+
+        <h2>End with a question</h2>
+        <p>
+            The last word says what you want to know: how many, is there one, are they all, which is the first, which is the
+            longest.
+        </p>
+        <Example id="book/13-iterators/answers"/>
+        <p>
+            <code>find</code> may find nothing, and an empty list has no longest jump. Both then
+            give <Xref page="book/10-null-and-optional">null</Xref>, and frog asks you to think of it: <code>?? 0</code> is the
+            answer for that case. Ask <code>find</code> for a jump over 100, and you get the 0.
+        </p>
+        <p>
+            Without such a word at the end, a chain gives a list. <code>{"jumps.map(jump -> jump * 10)"}</code> is a new list,
+            and <code>jumps</code> stays as it was.
+        </p>
+        <Margin kind="rust">
+            There is no <code>.iter()</code> to begin with, and <code>.collect()</code> at the end is optional.
         </Margin>
+
+        <h2>One jump at a time</h2>
         <p>
-            <code>s -&gt; s &gt; 3</code> is a lambda from the <Xref page="book/12-lambdas">previous chapter</Xref>: a small function with one parameter, <code>s</code>, whose value is <code>s &gt; 3</code>. In a chain you never write the parameter's type:
-            it is the type of what flows, here an <code>Int</code>.
+            Does <code>map</code> go through the whole list before <code>find</code> begins? Let it say what it measures.
+        </p>
+        <Example id="book/13-iterators/stops-early"/>
+        <p>
+            Each jump goes through the whole chain before the next one starts, and <code>find</code> stops at the first
+            that fits. The other two are never measured. frog makes one loop of the chain, and builds no list between
+            two words. Write <code>max()</code> in place of <code>find(…)</code>: to know the longest, all four have to
+            be measured.
         </p>
 
-        <h2>Nothing runs until the end</h2>
+        <h2>Two values in each step</h2>
         <p>
-            <code>filter</code> and <code>map</code> do no work on their own. The chain runs when it reaches a
-            word that wants an answer, such as <code>sum</code>, <code>count</code>, <code>find</code> or <code>collect</code>. Then the compiler turns the whole chain into one plain loop: no list in between,
-            no function call per item. A chain that ends without such a word gives a list.
+            <code>enumerate</code> adds the place of each item, counted from 0. A map gives its key and its value. The next
+            lambda then has two parameters.
         </p>
-        <Example id="book/13-iterators/terminals"/>
-        <Margin kind="hood">
-            A chain is a compile-time form. There is no iterator object at run time: the compiler writes the bytecode
-            of the loop you would have written, so the VM, IL, native C and the web run it unchanged.
-        </Margin>
-
-        <h2>The words</h2>
-        <table>
-            <thead><tr><th>Adapters, lazy</th><th>What flows out</th></tr></thead>
-            <tbody>
-                <tr><td><code>map(f)</code></td><td><code>f(x)</code> for each step</td></tr>
-                <tr><td><code>filter(p)</code></td><td>the steps where <code>p</code> is true</td></tr>
-                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code> steps; all but them</td></tr>
-                <tr><td><code>takeWhile(p)</code>, <code>skipWhile(p)</code></td><td>up to, or from, the first step where <code>p</code> is false</td></tr>
-                <tr><td><code>enumerate()</code></td><td>two values: the index and the item</td></tr>
-                <tr><td><code>zip(other)</code></td><td>two values, one from each; stops at the shorter</td></tr>
-                <tr><td><code>flatMap(f)</code></td><td>every item of the list <code>f</code> returns</td></tr>
-            </tbody>
-        </table>
-        <table>
-            <thead><tr><th>Terminals, which run the chain</th><th>Result</th></tr></thead>
-            <tbody>
-                <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>a <code>List</code> (a <code>Map</code> for two values), a <code>Set</code></td></tr>
-                <tr><td><code>sum()</code>, <code>count()</code></td><td>a number; <code>0</code> when empty; a <code>Float</code> sum adds in eight lanes, in a fixed order (below)</td></tr>
-                <tr><td><code>min()</code>, <code>max()</code>, <code>reduce(f)</code></td><td><code>T?</code>: null when empty</td></tr>
-                <tr><td><code>fold(init, f)</code></td><td>the type of <code>init</code></td></tr>
-                <tr><td><code>any(p)</code>, <code>all(p)</code>, <code>find(p)</code></td><td><code>Bool</code>, <code>Bool</code>, <code>T?</code>; they stop early</td></tr>
-                <tr><td><code>forEach(f)</code></td><td>nothing: <code>f</code> runs for each step</td></tr>
-            </tbody>
-        </table>
+        <Example id="book/13-iterators/two-values"/>
         <p>
-            A <code>Map</code> flows two values, its key and its value, as <code>for (key, value in map)</code> does. <code>range(start, end)</code> counts without building a list.
-        </p>
-        <p>
-            Adding Floats in another order can give another Float, so the order of a <code>Float</code> <code>sum()</code> is
-            part of the language: the k-th value goes to lane k mod 8, each lane adds its values in turn, and the lanes
-            meet as ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). Every backend and every processor gives the same bits, and
-            native code adds eight values at a time instead of waiting on each addition. A loop you write yourself adds
-            in the order you wrote.
+            Moss caught nothing, so he is not in the second line. Print the number of flies beside each name,
+            with <code>{"\"\${name} \${caught}\""}</code>.
         </p>
 
-        <h2>Changing a list in place</h2>
+        <h2>Carry something along</h2>
         <p>
-            A chain never touches its source. When you do want to change the list itself, say so with a word that
-            changes it: <code>retain</code> keeps the items that pass, <code>replaceAll</code> rewrites each one, and <code>forEach(ref e -&gt; …)</code> changes each struct where it lives. None of them allocates.
+            Sometimes no word answers your question. <code>fold</code> takes a value to start with, and hands it from one item
+            to the next. The lambda receives what came so far and the item, and gives back what goes on to the next one.
+        </p>
+        <Example id="book/13-iterators/fold"/>
+        <p>
+            The first line starts with <code>"pond"</code> and gets longer with each frog. The second starts with 0 and counts
+            letters. Start it with 100, and the answer is 112.
+        </p>
+
+        <h2>Change the list itself</h2>
+        <p>
+            A chain leaves its list alone. Two words change it on purpose: <code>retain</code> keeps only the items that fit
+            and throws the others away, <code>replaceAll</code> puts a new value in the place of each one.
         </p>
         <Example id="book/13-iterators/in-place"/>
         <p>
-            The <code>ref</code> in front of <code>e</code> is the <code>ref</code> of <Xref page="book/15-ref">chapter 15</Xref>: it is written where the change happens, so you can see it.
+            They work on a list, straight after its name. After <code>filter</code> or another word of a chain, they are
+            refused (<Diag code="FLET1352"/>). And as in a <code>for</code>, a lambda cannot add to the list that is
+            being walked through (<Diag code="FLET2504"/>).
         </p>
 
-        <h2>Not while you walk it</h2>
+        <h2>All the words</h2>
+        <p>These stand in the middle of a chain. Each hands something to the next word.</p>
+        <table>
+            <thead><tr><th>Word</th><th>What goes on</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(f)</code></td><td>what <code>f</code> gives for each item</td></tr>
+                <tr><td><code>filter(f)</code></td><td>the items for which <code>f</code> is true</td></tr>
+                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code> items; all but them</td></tr>
+                <tr><td><code>takeWhile(f)</code>, <code>skipWhile(f)</code></td><td>the items before the first for which <code>f</code> is false; that one and all after it</td></tr>
+                <tr><td><code>enumerate()</code></td><td>two values: the place and the item</td></tr>
+                <tr><td><code>zip(other)</code></td><td>two values, one from each list, until the shorter one ends</td></tr>
+                <tr><td><code>flatMap(f)</code></td><td><code>f</code> gives a list for each item; all their items, one after the other</td></tr>
+            </tbody>
+        </table>
+        <p>These end it.</p>
+        <table>
+            <thead><tr><th>Word</th><th>Answer</th></tr></thead>
+            <tbody>
+                <tr><td><code>sum()</code>, <code>count()</code></td><td>a number, 0 when there is nothing</td></tr>
+                <tr><td><code>min()</code>, <code>max()</code>, <code>find(f)</code></td><td>an item, or null</td></tr>
+                <tr><td><code>any(f)</code>, <code>all(f)</code></td><td>true or false</td></tr>
+                <tr><td><code>fold(start, f)</code></td><td>the value carried along</td></tr>
+                <tr><td><code>reduce(f)</code></td><td>the same, starting with the first item; null when there is none</td></tr>
+                <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>a list (a map when there are two values in each step), a list, a set</td></tr>
+                <tr><td><code>forEach(f)</code></td><td>nothing; <code>f</code> runs for each item</td></tr>
+            </tbody>
+        </table>
         <p>
-            A lambda that adds to or removes from the list being walked is refused at run time, as the body of a <code>for</code> loop would be: <Diag code="FLET2504"/>.
+            A chain starts from a list, a map, a set or a <code>range(1, 5)</code>, which counts from 1 to 4. With
+            a <code>Float</code>, <code>sum</code> adds in an order of its own, the same everywhere, so its last digits may differ
+            from those of a loop that you write. The page on <Xref page="reference/expressions/iterators">iterator
+            chains</Xref> has the details.
         </p>
-        <Example id="book/13-iterators/changed-source"/>
-        <Margin kind="careful">
-            <code>retain</code> and <code>replaceAll</code> work on the list itself, so they come straight after
-            it: <code>xs.filter(p).retain(q)</code> is refused.
-        </Margin>
 
         <Recap>
             <ul>
-                <li>A chain says what to keep and what to compute; the compiler writes the loop.</li>
-                <li>Nothing runs before a word that wants an answer: <code>sum</code>, <code>find</code>, <code>collect</code>.</li>
-                <li>No list is built in between, and no iterator object exists at run time.</li>
-                <li>To change the list itself: <code>retain</code>, <code>replaceAll</code>, <code>forEach(ref …)</code>.</li>
+                <li>A chain says what to keep, what to make of it and what you want to know.</li>
+                <li>Each item goes through the whole chain before the next one starts.</li>
+                <li><code>find</code>, <code>min</code> and <code>max</code> may answer null.</li>
+                <li>To change the list itself: <code>retain</code> and <code>replaceAll</code>.</li>
+                <li>To break a long chain, keep its first half in a <code>const</code>.</li>
             </ul>
-            <Try>Count the words longer than five letters in a sentence, in one line.</Try>
         </Recap>
+        <Exercise id="book/13-iterators/try-points">
+            The judge gives points only to jumps over 30, one for each centimeter above. A jump of 35 gets 5, a jump of 8 gets
+            nothing. <code>points</code> adds up every centimeter: put the right words before <code>sum</code>.
+        </Exercise>
     </Page>;
 }

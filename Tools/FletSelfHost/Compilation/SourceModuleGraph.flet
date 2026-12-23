@@ -35,11 +35,13 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Compilation.InteropLines.{InteropLine, interopLine};
+import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
-import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
-import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint, offeredNames};
+import Diagnostics.FixTable.{Tok, tokenize, solid};
+import Foreign.ForeignFiles.{ownRustFile, foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, JavaArchives, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
@@ -61,7 +63,7 @@ import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletDependencyLock.{mavenJar};
-import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign};
+import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign, isSameForeign};
 import Foreign.ForeignPackages.{missingForeign};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader};
 import ProjectSystem.FletProjectManifest.{FletProjectDependency, FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
@@ -165,6 +167,8 @@ export class SourceModule {
     var cssAliasOrder: List<String> = [];
     /// The file of another language this module stands for (Foreign/ForeignUnit.flet), or null.
     var foreign: ForeignUnit? = null;
+    /// The languages whose files it may import: those that it announces (`using interop.c;`) and those of its project. Null until asked.
+    var interop: Set<String>? = null;
     /// The files of other languages it names: by their alias, or by their path when their names come without one.
     var foreignNamed: Map<String, ForeignUnit> = {};
     /// ValidationSyntaxTree: the module as its file reads, before any synthesized glue, which the project's validation
@@ -1201,6 +1205,8 @@ class OfferedAgain {
 }
 
 export class SourceModuleGraphBuilder {
+    /// The language that the import being resolved names (`using interop.c`).
+    var askedReader: String? = null;
     var languages: List<WorkbenchLanguageEntry>? = null;
     var languagePackages: List<FletInstalledPackage> = [];
     /// The signatures of the modules compared for a provider, by path (checkSubstitution).
@@ -1549,7 +1555,7 @@ export class SourceModuleGraphBuilder {
         for (statement in module.syntaxTree.root.statements) {
             if (statement is InteropDirectiveSyntax header) {
                 if (pastHeaders) {
-                    this.report("FLET1873", "'interop ${header.language.text}' heads a file: move it above the file's first import, " +
+                    this.report("FLET1873", "'${header.shown()}' heads a file: move it above the file's first import, " +
                         "include or declaration.", module, header.span());
                 } else {
                     this.knownLanguage(module, header.language.text, header.language.span());
@@ -1614,7 +1620,7 @@ export class SourceModuleGraphBuilder {
             for (start in [folder, this.sourceRoot ?? folder]) {
                 String candidate = getFullPath(combine(start, written));
                 // A package reads the files it brought, and no other.
-                if (path == null && fileExists(candidate) && (package == null || candidate.startsWith(getFullPath(package.rootDirectory)))) {
+                if (path == null && fileExists(candidate) && (package == null || SourceModuleGraphBuilder.isInside(package.rootDirectory, candidate))) {
                     path = candidate;
                 }
             }
@@ -1630,11 +1636,21 @@ export class SourceModuleGraphBuilder {
                 return;
             }
         }
+        if (!isFile && language.name == foreignRust && !this.asksForCrate(written)) {
+            String folder = getDirectoryName(getFullPath(module.syntaxTree.text.filePath)) ?? "";
+            path = ownRustFile(written, [folder, this.sourceRoot ?? folder]);
+        }
         SourceModule? target = if (path == null) this.loadForeignName(module, language, written, place, package)
             else this.loadForeignPath(path as String, module, place, written, package, library);
         if (target != null) {
             this.addModuleExports(module, foreign.span(), alias, target, importedNames);
         }
+    }
+
+    /// Whether project.pad asks a registry for the crate that `written`, `regex` or `regex::bytes`, is of: it is then not a folder of the project.
+    fun asksForCrate(written: String): Bool {
+        String crate = if (written.contains("::")) written.substring(0, written.indexOf("::")) else written;
+        return this.projectSettings.installedPackages.foreignAsked.packages.any(fun(asked: FletForeignDependency): Bool => asked.language == foreignRust && isSameForeign(foreignRust, asked.name, crate));
     }
 
     /// `import java "java.util.UUID"` names the class itself, as an import from a module does. A class without objects,
@@ -1950,8 +1966,10 @@ export class SourceModuleGraphBuilder {
                 return;
             }
 
+            this.askedReader = importValue.readerName();
             LocateModuleResult? located = this.tryLocateModule(module, moduleSegments, importValue.span(), SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, moduleSegments.length));
-            if (located == null) {
+            this.askedReader = null;
+            if (located == null || !this.checkAnnounced(located.path, module, importValue.span(), importValue.readerName())) {
                 return;
             }
             target = this.loadImportedModule(located.path, module, importValue, located.owner);
@@ -2201,8 +2219,10 @@ export class SourceModuleGraphBuilder {
             for (segment in includeValue.pathSegments) {
                 includeSegments.add(segment.text);
             }
+            this.askedReader = includeValue.readerName();
             LocateModuleResult? located = this.tryLocateModule(module, includeSegments, includeValue.span(), SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeSegments.length));
-            if (located == null) {
+            this.askedReader = null;
+            if (located == null || !this.checkAnnounced(located.path, module, includeValue.span(), includeValue.readerName())) {
                 return;
             }
             target = this.loadIncludedModule(located.path, module, includeValue, located.owner);
@@ -2413,10 +2433,18 @@ export class SourceModuleGraphBuilder {
         // A library's private includes use its own languages: the consuming project needs its public API only.
         FletSyntaxSettings? settings = this.languageOwner(module, includingPath, fullPath);
         Bool external = owner == null && settings != null && !SourceModuleGraphBuilder.isInside(this.ownRoot(), fullPath);
-        String? reader = includeValue.readerName();
+        var reader = includeValue.readerName();
         if (reader != null && !dataLanguages().contains(reader as String)) {
-            this.report("FLET1763", "Unknown data language '${reader as String}'. Expected a reader such as interop.yaml.", module, includeValue.span());
-            return;
+            if (foreignReader(reader) == null) {
+                this.report("FLET1763", "Unknown language '${reader as String}'. Expected one that is called, such as interop.c, or one of data, such as interop.yaml.", module, includeValue.span());
+                return;
+            }
+            if (!this.checkAnnounced(fullPath, module, includeValue.span(), reader)) {
+                return;
+            }
+            reader = null;
+        } else if (reader == null) {
+            this.checkAnnounced(fullPath, module, includeValue.span(), null);
         }
         // The data language the include names (`include "items.csv" using interop.csv as items;`), else the language the
         // project gives the extension.
@@ -4311,19 +4339,19 @@ export class SourceModuleGraphBuilder {
         return missing != null;
     }
 
-    /// The packages of NuGet that frog.lock pins, as the build names them.
+    /// The packages of NuGet that frog.lock pins, as the build names them: `Name@1.2.3@sha512:...`.
     fun nugetPins(): List<String> {
         List<String> pins = [];
         for (package in this.projectSettings.installedPackages.foreign) {
             if (package.language == foreignCSharp) {
-                pins.add("${package.name}@${package.version}");
+                pins.add("${package.name}@${package.version}@${package.hash}");
             }
         }
         return pins;
     }
 
-    /// Tells the build of `unit` what its language may use of the packages that frog.lock pins: where the lock is, for a crate
-    /// (Cli/ForeignRust.flet), the names and versions for a C# file (Cli/ForeignCSharp.flet). A program's jars are told by javaClasses.
+    /// Tells the build of `unit` what its language may use of the packages that frog.lock pins: where the lock is, for a crate and for Python
+    /// (Cli/ForeignRust.flet, ForeignPython.flet), what is pinned for a C# file (Cli/ForeignCSharp.flet). A program's jars are told by javaClasses.
     fun notePackages(unit: ForeignUnit?) {
         String? project = this.projectSettings.projectDirectory;
         if (unit == null || project == null) {
@@ -4331,6 +4359,10 @@ export class SourceModuleGraphBuilder {
         }
         if (unit.language() == foreignRust) {
             unit.needs = ["project ${project}"];
+        } else if (unit.language() == foreignPython) {
+            if (unit.needs.length == 3) {
+                unit.needs.add("project ${project}");
+            }
         } else if (unit.language() == foreignCSharp) {
             List<String> needs = this.nugetPins();
             for (need in unit.needs) {
@@ -4431,12 +4463,95 @@ export class SourceModuleGraphBuilder {
         }
         List<String> found = foreignFilesFor(stem);
         if (found.length > 1) {
+            found = this.announcedAmong(found, module);
+        }
+        if (found.length > 1) {
             ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;
-            this.report("FLET1394", "Two files stand for this module: ${getFileName(found[0])} and ${getFileName(found[1])}. Say which one: " +
-                "import ${first.name} \"${getFileName(found[0])}\" as ${getFileNameWithoutExtension(found[0])}.", module, pathSpan);
+            this.report("FLET1394", "Two files stand for this module: ${getFileName(found[0])} and ${getFileName(found[1])}. Say which one at the end of the line: " +
+                "using interop.${first.name}.", module, pathSpan);
             this.ambiguousFiles.add(found[0]);
         }
         return this.refusedForCase(if (found.length == 0) stem else found[0], found.length > 0, module, pathSpan) ?? (if (found.length == 0) null else found[0]);
+    }
+
+    /// Of files that all stand for a module, the one whose language this import names, else the one whose language its file or its
+    /// project announces; all of them when that leaves none or several.
+    fun announcedAmong(found: List<String>, module: SourceModule): List<String> {
+        ForeignLanguage? asked = foreignReader(this.askedReader);
+        List<String> said = [];
+        for (path in found) {
+            ForeignLanguage? language = foreignLanguageOf(path);
+            if (language != null && (if (asked == null) this.interopOf(module).contains(language.name) else asked.name == language.name)) {
+                said.add(path);
+            }
+        }
+        return if (said.length == 1) said else found;
+    }
+
+    /// The languages whose files `module` may import without saying so on the line: `using interop.c;` above its imports, for
+    /// itself alone, and `using interop.c` in the project.pad it comes from.
+    fun interopOf(module: SourceModule): Set<String> {
+        Set<String>? known = module.interop;
+        if (known != null) {
+            return known;
+        }
+        Set<String> made = Set<String>();
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is InteropDirectiveSyntax header) {
+                made.add(header.language.text);
+            }
+        }
+        FletInstalledPackage? package = module.package;
+        FletProjectManifest? manifest = if (package != null) package.manifest else this.projectSettings.manifest;
+        if (manifest != null) {
+            for (language in manifest.interop) {
+                made.add(language);
+            }
+        }
+        module.interop = made;
+        return made;
+    }
+
+    /// Whether `module` may read the file `path` as it asks. A file of another language is announced, so that who reads the program
+    /// sees that it is not all Froglet: on the line, above the imports or in project.pad (FLET1399 otherwise, and the file is read
+    /// all the same, so that the rest is checked).
+    fun checkAnnounced(path: String, module: SourceModule, span: TextSpan, reader: String?): Bool {
+        if (!this.host.foreignProvider) {
+            return true;
+        }
+        ForeignLanguage? language = foreignLanguageOf(path);
+        if (reader != null) {
+            ForeignLanguage? asked = foreignReader(reader);
+            if (asked == null) {
+                this.report("FLET1763", "Unknown language '${reader}'. Expected one that is called, such as interop.c.", module, span);
+                return false;
+            }
+            if (language == null || language.name != asked.name) {
+                this.report("FLET1399", "`${getFileName(path)}` is ${if (language == null) "not a ${asked.shown} file" else "a ${language.shown} file, not a ${asked.shown} one"}: " +
+                    (if (language == null) "leave out `using ${reader}`." else "using interop.${language.name}."), module, span);
+                return false;
+            }
+            return true;
+        }
+        if (language == null || module.foreign != null || this.generatedModules.contains(module.sourceIndex)) {
+            return true;
+        }
+        if (this.projectSettings.explicitInterop && module.validationTree != null) {
+            this.report("FLINT1007", "`${getFileName(path)}` is a ${language.shown} file: this project asks that the line says so, `using interop.${language.name}` at its end.", module, span);
+            return true;
+        }
+        if (this.interopOf(module).contains(language.name)) {
+            return true;
+        }
+        this.report("FLET1399", "`${getFileName(path)}` is a ${language.shown} file: say so above the imports of this file, `using interop.${language.name};`, " +
+            "or in project.pad for the whole project.", module, span);
+        InteropLine? line = interopLine(module.syntaxTree, language.name);
+        if (line != null) {
+            this.diagnostics.items[this.diagnostics.items.length - 1].help = "line ${line.line}: ${line.write.replace("\n", " ")}";
+        }
+        // Said once a file and language: one line repairs them all.
+        this.interopOf(module).add(language.name);
+        return true;
     }
 
     /// `import wheel.{turn}` beside Wheel.java: a Mac and Windows would open the file all the same, and Linux would find none. On

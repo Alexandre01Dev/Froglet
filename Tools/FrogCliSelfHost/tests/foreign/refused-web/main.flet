@@ -1,2 +1,4 @@
+using interop.c;
+
 import work.{squares}
 print(squares(3));

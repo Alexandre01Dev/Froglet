@@ -1,0 +1,20 @@
+import std.actors.{spawn, send};
+
+enum Wish { Put(Int), Eat(Int) }
+
+async fun keep(flies: Int, wish: Wish): Int {
+    const left = match (wish) {
+        .Put(count) => flies + count,
+        .Eat(count) => flies - count,
+    };
+    print("in the jar:", left);
+    return left;
+}
+
+fun afternoon() {
+    const moss = spawn(name: "Moss", initial: 0, handle: keep);
+    await send(moss, Wish.Put(5));
+    await send(moss, Wish.Eat(2));
+}
+
+afternoon().detach();

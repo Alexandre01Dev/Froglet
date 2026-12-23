@@ -43,6 +43,9 @@ peak_of() {
     # peak_of <program>: prints the most memory it held, in MB; what it prints goes to $work/said
     if [ -n "${WINDIR:-}" ]; then
         powershell -NoProfile -Command "\$i = New-Object Diagnostics.ProcessStartInfo '$(cygpath -w "$1")'; \$i.UseShellExecute = \$false; \$i.RedirectStandardOutput = \$true; \$p = [Diagnostics.Process]::Start(\$i); \$null = \$p.Handle; \$most = 0; while (-not \$p.WaitForExit(20)) { \$p.Refresh(); try { \$most = [Math]::Max(\$most, \$p.PeakWorkingSet64) } catch {} }; [IO.File]::WriteAllText('$(cygpath -w "$work/said")', \$p.StandardOutput.ReadToEnd()); [int](\$most / 1MB)" | tr -d '\r'
+    elif [ "$(uname)" = Darwin ]; then
+        /usr/bin/time -l -o "$work/peak" "$1" > "$work/said"
+        echo $(( $(awk '/maximum resident set size/ { print $1 }' "$work/peak") / 1048576 ))
     else
         /usr/bin/time -f %M -o "$work/peak" "$1" > "$work/said"
         echo $(( $(tail -n 1 "$work/peak") / 1024 ))

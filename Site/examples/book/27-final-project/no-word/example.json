@@ -1,0 +1,7 @@
+{
+    "id": "book/27-final-project/no-word",
+    "expectCodes": [
+        "FLET2501"
+    ],
+    "expectExit": 2
+}

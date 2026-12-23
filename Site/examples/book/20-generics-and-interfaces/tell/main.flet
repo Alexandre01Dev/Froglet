@@ -1,0 +1,15 @@
+fun tell(jump: Int): String {
+    return "a jump of ${jump} cm";
+}
+
+fun tell(name: String): String {
+    return "a frog called ${name}";
+}
+
+fun tell(name: String, jump: Int): String {
+    return "${name} jumped ${jump} cm";
+}
+
+print(tell(180));
+print(tell("Lily"));
+print(tell("Lily", 180));

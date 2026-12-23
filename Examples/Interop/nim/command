@@ -1,0 +1,2 @@
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; nim_here c --app:lib -d:release greet.nim
+run main.flet

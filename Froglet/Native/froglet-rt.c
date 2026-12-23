@@ -305,6 +305,8 @@ struct FrogletWorld {
     /* How many cells the last collection's trial deletion walked (marked gray): its cost, which froglet_gc_adapt
      * weighs against the candidates it lets in before the next one. */
     uint64_t gc_last_walked;
+    /* What the world held when a collection last left no candidate waiting (froglet_gc_after_call). */
+    uint64_t gc_bytes_after;
     bool gc_adaptive;
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
@@ -2356,6 +2358,8 @@ finished:
     froglet_nodes_trim(world, &world->dying, FROGLET_GC_RESERVE_ENTRIES / 4u);
     froglet_nodes_trim(world, &world->spare, FROGLET_GC_RESERVE_ENTRIES);
     froglet_cycle_root_count = world->roots.count;
+    if (world->roots.count == 0)
+        world->gc_bytes_after = world->bytes;
     FROGLET_TRACE_COLLECTION_END();
     world->collecting = false;
     return freed;
@@ -2396,6 +2400,35 @@ FROGLET_RT_API void froglet_gc_at_return(void) {
         froglet_collect_some(world, SIZE_MAX);
     else
         froglet_gc_step(world->gc_budget_ns);
+}
+
+/* A walk of this many cells is cheap enough for every call: at most that, and each return collects. */
+#ifndef FROGLET_GC_CALL_WALK
+#define FROGLET_GC_CALL_WALK 4096u
+#endif
+/* What a world may grow by between two collections at a return, beside a quarter of what it holds. */
+#ifndef FROGLET_GC_CALL_GROWTH
+#define FROGLET_GC_CALL_GROWTH (1u << 20)
+#endif
+
+/*
+ * A library is called again and again (a page's clicks, timers and pictures), and one candidate a call leaves may reach
+ * everything the library keeps: collecting at each return walked the whole of it each time. So a world whose last
+ * collection walked much waits for the threshold of froglet_cycle_candidate, at least a candidate for every two cells
+ * walked, or until it grew by a quarter and FROGLET_GC_CALL_GROWTH, which bounds the garbage that waits: in a world with
+ * a quota, by half of the room left at most. What is left when the calls stop is for the host's <lib>_memory_collect.
+ */
+FROGLET_RT_API void froglet_gc_after_call(void) {
+    FrogletWorld *world = froglet_world_now;
+    if (world == NULL)
+        return;
+    uint64_t kept = world->gc_bytes_after;
+    uint64_t grown = world->bytes > kept ? world->bytes - kept : 0;
+    uint64_t may_grow = kept / 4u + FROGLET_GC_CALL_GROWTH;
+    if (world->quota != 0 && (kept >= world->quota || (world->quota - kept) / 2u < may_grow))
+        may_grow = kept >= world->quota ? 0 : (world->quota - kept) / 2u;
+    if (world->gc_last_walked <= FROGLET_GC_CALL_WALK || grown >= may_grow)
+        froglet_gc_at_return();
 }
 
 FROGLET_RT_API int64_t froglet_memory_collect(void) {

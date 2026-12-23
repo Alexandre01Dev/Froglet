@@ -22,9 +22,9 @@ import Diagnostics.FixTable.{splitOn};
 import Foreign.ForeignFiles.{isSharedLibrary};
 import Cli.CliArgs.{CliArguments};
 import Cli.BuildStamp.{frogSourceStamp, emitterSourceStamp};
+import Cli.Tools.{runTool, toolOutput};
 include std.fs as fs;
 include std.cli as cli;
-include std.process as process;
 include std.platform as platform;
 
 /// FROG_NO_CACHE=1: no cache of the native build is read or written (this one, the LLVM objects, the runtime objects).
@@ -68,7 +68,7 @@ fun executableDigest(): String? {
     }
     try {
         // The shell's parent is this frog: process.output starts the program directly.
-        String out = process.output("sh", ["-c", digestScript()]).trim();
+        String out = toolOutput("sh", ["-c", digestScript()]).trim();
         identity = firstDigest(out);
     } catch (e: Error) {
         identity = null;
@@ -339,9 +339,9 @@ export fun copyFile(from: String, to: String, small: Bool): Bool {
             // cmd reads a / as the start of a switch: its paths with backslashes only.
             String source = from.replace("/", "\\");
             String copied = temporary.replace("/", "\\");
-            process.output("cmd", ["/d", "/c", "copy", "/y", "/b", source, copied, "&&", "move", "/y", copied, to.replace("/", "\\")]);
+            toolOutput("cmd", ["/d", "/c", "copy", "/y", "/b", source, copied, "&&", "move", "/y", copied, to.replace("/", "\\")]);
         } else {
-            if (process.run("cp", ["-f", from, temporary]) != 0 || process.run("mv", ["-f", temporary, to]) != 0) {
+            if (runTool("cp", ["-f", from, temporary]) != 0 || runTool("mv", ["-f", temporary, to]) != 0) {
                 return false;
             }
         }

@@ -1,0 +1,9 @@
+fun count(jumps: List<Int>, test: fun(Int): Bool): Int {
+    var total = 0;
+    for (jump in jumps) {
+        if (test(jump)) { total += 1; }
+    }
+    return total;
+}
+
+print(count([210, 180, 40], jump -> jump > 100));

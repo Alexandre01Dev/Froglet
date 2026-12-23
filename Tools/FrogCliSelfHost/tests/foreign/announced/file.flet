@@ -1,0 +1,6 @@
+using interop.c;
+using interop.rust;
+
+import calc.{twice}
+import calc2.{thrice}
+print(twice(4) + thrice(1));

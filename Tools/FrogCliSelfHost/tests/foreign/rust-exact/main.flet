@@ -1,3 +1,5 @@
+using interop.rust;
+
 include exact as e;
 import exact.{Config, Event}
 

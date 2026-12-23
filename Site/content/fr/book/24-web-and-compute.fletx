@@ -1,0 +1,153 @@
+// from: 7808cc90
+include std.dom;
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
+        <Lead>
+            Lily compte les mouches qu’elle mange. Sur une feuille, elle barre l’ancien nombre et écrit le nouveau, à
+            chaque fois. Une page web doit faire la même chose après chaque clic. En Froglet, vous dites une seule fois
+            ce que la page montre, et elle barre et réécrit toute seule.
+        </Lead>
+
+        <h2>Un bouton qui compte</h2>
+        <p>
+            Appuyez sur <strong>Lancer</strong> : la page de ce programme apparaît sous le code. Cliquez ensuite sur son
+            bouton. La page est écrite dans <code>main.fletx</code>. L’autre
+            fichier, <code>main.flet</code>, sait seulement dire « 1 fly » ou « 2 flies ».
+        </p>
+        <Example id="book/24-web-and-compute/lunch"/>
+        <p>
+            Un fichier <code>.fletx</code>, c’est du Froglet avec une chose en plus : une fonction peut rendre un
+            morceau de page, écrit avec des balises comme en HTML. Son type est <code>Node</code>. Entre accolades, on
+            revient à Froglet : <code>{"{label(flies)}"}</code> met à cet endroit le résultat de la fonction.
+        </p>
+        <p>
+            La fonction nommée <code>App</code> est la page elle-même. Grâce au mot <code>export</code> placé devant,
+            frog la trouve. Sans ce mot, aucune page n’est écrite (<Diag code="FLET1936"/>). Changez le titre, ou les
+            mots du bouton, et relancez.
+        </p>
+
+        <h2>La page suit un état</h2>
+        <p>
+            Dans ce programme, <code>flies</code> est un <Term id="state">état</Term>, « state » en anglais. La page
+            surveille ses états, et réécrit chaque endroit qui en montre un. Voici la même page avec une variable
+            ordinaire. Cliquez plusieurs fois sur le bouton.
+        </p>
+        <Example id="book/24-web-and-compute/stuck"/>
+        <p>
+            Rien ne bouge. La variable change bien, mais personne n’a dit à la page de la surveiller.
+            Dans <code>main.fletx</code>, écrivez <code>state flies = 0;</code> à la place
+            de <code>var flies: Int = 0;</code>, et le compte monte.
+        </p>
+
+        <h2>Montrer ce qui est là</h2>
+        <p>
+            Entre accolades, un <code>if</code> ne montre quelque chose que si sa condition est vraie, et
+            un <code>for</code> montre quelque chose pour chaque élément d’une liste. Il y a trois mouches dans ce
+            bocal. Mangez-les toutes.
+        </p>
+        <Example id="book/24-web-and-compute/jar"/>
+        <p>
+            <code>key(fly)</code> dit à quoi on reconnaît chaque élément. Quand une mouche s’en va, la page enlève son
+            bouton et ne touche pas aux autres. Toutes les clés doivent être différentes : avec deux mouches du même
+            nom, il faudrait se servir d’un numéro.
+        </p>
+        <Margin kind="careful">
+            Donnez à l’état une nouvelle liste, comme le fait ici <code>without</code>. Si vous
+            appelez <code>jar.add("Fizz")</code>, la liste change et la page ne le voit pas.
+        </Margin>
+
+        <h2>Une balise à vous</h2>
+        <p>
+            Trois grenouilles ont sauté, et chacune a droit à la même ligne au tableau. Écrivez cette ligne une seule
+            fois, dans une fonction qui rend un <code>Node</code>, et servez-vous de son nom comme d’une balise. Une
+            telle fonction s’appelle un <Term id="component">composant</Term>.
+        </p>
+        <Example id="book/24-web-and-compute/race"/>
+        <p>
+            Ce que vous écrivez dans la balise, ce sont les arguments de la fonction, avec leur nom. Ils sont vérifiés
+            comme les autres : avec <code>cm="far"</code>, frog refuse le programme (<Diag code="FLET1216"/>). Ajoutez
+            une ligne pour une quatrième grenouille.
+        </p>
+        <Margin kind="js">
+            Cela ressemble à React. Ici, le corps de <code>App</code> s’exécute une seule fois ; ensuite, seuls les
+            endroits qui montrent un état sont réécrits. Il n’y a donc pas de hooks, et pas de dépendances d’effet à
+            énumérer.
+        </Margin>
+
+        <h2>Garder les règles hors de la page</h2>
+        <p>
+            Tous ces programmes ont deux fichiers. La page est dans l’un, les règles sur les mouches et les sauts sont
+            dans l’autre. Ce second fichier ne sait rien des boutons : un <Xref page="book/18-testing">test</Xref> peut
+            le vérifier sans ouvrir de page. Celui-ci se met dans <code>main_test.flet</code> :
+        </p>
+        <Code text={"import main.{label};\n\nfun testOneFly() {\n    assert(label(1) == \"1 fly\", \"got \${label(1)}\");\n}"}/>
+        <Code text={"frog test\nok    main_test.flet › testOneFly (9 ms)\n1 test passed\n  1 file · 889 ms"}/>
+
+        <h2>Fabriquer les fichiers de la page</h2>
+        <p>
+            Sur votre propre machine, frog écrit la page sous forme de fichiers que tous les navigateurs savent lire :
+        </p>
+        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <p>
+            <code>main.html</code> est la page, <code>main.js</code> votre programme, et <code>froglet-vm.js</code> la
+            petite machine qui le fait tourner. Mettez ces fichiers sur n’importe quel serveur web. Si vous
+            ouvrez <code>main.html</code> d’un double-clic, la page reste vide, car un navigateur ne charge pas ce genre
+            de script depuis votre disque.
+        </p>
+        <p>
+            Pour les couleurs et les tailles, une page peut inclure une feuille de style écrite
+            en <Xref page="web/moss">MOSS</Xref>.
+        </p>
+
+        <h2>Quand la page existe déjà</h2>
+        <p>
+            Quelqu’un a peut-être écrit le HTML avant vous. Laissez-le comme il est, et mettez-y le nom de votre
+            programme :
+        </p>
+        <Code text={"<p id=\"count\">0 flies</p>\n<button id=\"catch\">Catch a fly</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <p>
+            Le programme cherche les éléments par leur <code>id</code> et les modifie. Sa
+            fonction <code>start</code> est appelée quand la page est prête.
+        </p>
+        <Code text={"include std.dom;\n\nvar flies = 0;\n\nexport fun start() {\n    document.getElementById(\"catch\").addEventListener(\"click\", fun() {\n        flies += 1;\n        document.getElementById(\"count\").textContent = \"\${flies} flies\";\n    });\n}"}/>
+        <p>
+            Dans le dossier de cette page, <code>frog build --target web .</code> écrit le tout
+            dans <code>build/web</code>. Ici, personne ne surveille <code>flies</code> : c’est le programme qui écrit
+            lui-même le nouveau texte. Il y a d’autres programmes de ce genre dans <Xref page="notes/dom">Le DOM</Xref>.
+        </p>
+
+        <h2>Ce qu’une page ne peut pas faire</h2>
+        <p>
+            Une page tourne dans le navigateur de quelqu’un d’autre, et ce navigateur la tient à l’écart de la machine.
+            Un programme qui inclut <code>std.fs</code>, pour lire des fichiers, est refusé quand vous le construisez
+            pour le web :
+        </p>
+        <Code text={"frog build --target web main.flet\nerror FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.\n  --> main.flet:1:9\n  |\n1 | include std.fs as fs;\n  |         ^^^^^^"}/>
+        <p>
+            C’est pareil pour lancer un autre programme avec <code>std.process</code>, et
+            pour <Xref page="book/25-calling-c">appeler du C</Xref>.
+            Les <Xref page="book/23-workers-and-actors">workers</Xref> ne marchent pas encore dans une page non plus, et
+            rien ne vous le dit à la construction : le programme s’arrête avec <Diag code="FLET3301"/> quand il arrive à
+            cette ligne. Essayez donc tous les boutons avant de donner la page à quelqu’un.
+        </p>
+        <Note>
+            Le frog de cette page est plus récent que celui de la branche main de Froglet. Celui-là construit une page
+            qui inclut <code>std.fs</code>, et c’est la page qui s’arrête ensuite, avec <Diag code="FLET3301"/>.
+        </Note>
+
+        <Recap>
+            <ul>
+                <li>Dans un fichier <code>.fletx</code>, une fonction peut rendre un morceau de page. La fonction <code>App</code>, exportée, est la page entière.</li>
+                <li>La page suit un <code>state</code>. Elle ne suit pas une <code>var</code>.</li>
+                <li>Une fonction qui rend un <code>Node</code> peut servir de balise.</li>
+                <li><code>frog build --target web</code> écrit les fichiers, et un serveur web les montre.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/24-web-and-compute/try-words">
+            Lily a mangé une mouche, et cette page dirait « 1 flies ». Réparez <code>label</code> pour qu’une seule
+            mouche donne <code>1 fly</code>, sans rien changer pour les autres nombres.
+        </Exercise>
+    </Page>;
+}

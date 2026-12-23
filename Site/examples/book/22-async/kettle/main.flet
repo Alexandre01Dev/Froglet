@@ -1,0 +1,13 @@
+fun makeTea(): String {
+    print("Moss puts the kettle on");
+    await sleep(1s);
+    return "mint tea";
+}
+
+fun afternoon() {
+    const tea = await makeTea();
+    print("Moss drinks his ${tea}");
+}
+
+afternoon().detach();
+print("Lily catches a fly");

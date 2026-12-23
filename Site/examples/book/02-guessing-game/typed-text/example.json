@@ -1,0 +1,7 @@
+{
+    "id": "book/02-guessing-game/typed-text",
+    "expectCodes": [
+        "FLET1216"
+    ],
+    "expectExit": 1
+}

@@ -12,8 +12,13 @@ export fn greet(name: [*:0]const u8) [*:0]const u8 {
 
 /// The nth number of Fibonacci.
 export fn fib(n: i64) i64 {
-    var pair: [2]i64 = .{ 0, 1 };
+    var a: i64 = 0;
+    var b: i64 = 1;
     var left = n;
-    while (left > 0) : (left -= 1) pair = .{ pair[1], pair[0] +% pair[1] };
-    return pair[0];
+    while (left > 0) : (left -= 1) {
+        const next = a +% b;
+        a = b;
+        b = next;
+    }
+    return a;
 }

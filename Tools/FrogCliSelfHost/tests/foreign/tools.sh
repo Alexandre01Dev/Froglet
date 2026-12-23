@@ -83,6 +83,7 @@ go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its heade
 swift_here() { # <build|run> <arguments>: SwiftPM in this folder, without the network, quiet but for warnings and errors
     local verb=$1; shift
     if [ -z "${without_apple:-}" ]; then
+        newest_swift
         swift "$verb" --disable-automatic-resolution -q "$@"
         return
     fi
@@ -102,7 +103,16 @@ swift_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its he
         without_xcode
         linker=(-use-ld="$(ls /opt/homebrew/opt/lld*/bin/ld64.lld | tail -1)")
     fi
+    [ -n "${without_apple:-}" ] || newest_swift
     ${without_apple:+never_xcrun} swiftc -parse-as-library -emit-library -emit-clang-header-path "lib$1.h" "$2" -o "lib$1.$ending" ${linker[@]+"${linker[@]}"} 2>&1 | grep -v '^ld64.lld: warning'
+}
+
+newest_swift() { # puts Homebrew's Swift first when the one of Apple's tools is older than 6.3, which first had @c
+    local own; own=$(ls -d /opt/homebrew/opt/swift/Swift-*.xctoolchain/usr/bin 2> /dev/null | tail -1)
+    if [ -n "$own" ] && ! swift --version 2> /dev/null | grep -qE 'version (6\.([3-9]|[1-9][0-9])|[7-9])'; then
+        PATH="$own:$PATH"
+        export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
+    fi
 }
 
 never_xcrun() { # <command>, which may start none of the empty shells that open a dialog to ask for Apple's tools
@@ -162,7 +172,7 @@ kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the librar
 }
 
 every_ruby() { # <arguments>: runs them with each Ruby of this machine, and prints once what they all print. macOS has 2.6, Homebrew one of its own.
-    with_every "$(command -v ruby)" /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -- -w "$@"
+    with_every "$(command -v ruby)" /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -- -w -E UTF-8 "$@"
 }
 
 every_lua() { # <arguments>: the same with each Lua, and LuaJIT

@@ -1,0 +1,7 @@
+{
+    "id": "book/13-iterators/babies",
+    "expectCodes": [
+        "FLET2504"
+    ],
+    "expectExit": 2
+}

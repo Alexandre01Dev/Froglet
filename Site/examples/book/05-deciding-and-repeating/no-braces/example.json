@@ -1,1 +1,7 @@
-{ "id": "book/05-deciding-and-repeating/no-braces", "expectCodes": ["FLET1110"], "expectExit": 1 }
+{
+    "id": "book/05-deciding-and-repeating/no-braces",
+    "expectCodes": [
+        "FLET1110"
+    ],
+    "expectExit": 1
+}

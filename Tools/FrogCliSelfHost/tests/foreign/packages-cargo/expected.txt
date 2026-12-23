@@ -33,6 +33,9 @@ asked for by a Cargo.toml of the project:
 1 direct dependency, 1 indirect
 $ frog run main.flet
 HELLO!
+== a program that is called as the tool that compiles its crates
+$ frog run cargo.flet
+HELLO!
 == its Cargo.toml asks for more than frog.lock pins
 $ frog run main.flet
 error FLET1733: text's Cargo.toml asks for built, which is not on this machine: `frog install` pins and downloads what it needs.

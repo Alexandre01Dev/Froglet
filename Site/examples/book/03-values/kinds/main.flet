@@ -1,0 +1,6 @@
+const frog = "Kero";
+const flies = 7;
+const meters = 2.5;
+const wet = true;
+
+print(frog, flies, meters, wet);

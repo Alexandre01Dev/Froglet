@@ -47,7 +47,7 @@ fun isValueOption(name: String): Bool {
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
            name == "allow-capability" || name == "max-seconds" || name == "for" ||
            name == "java-release" || name == "java-package" || name == "class" ||
-           name == "allow-build" || name == "features";
+           name == "allow-build" || name == "features" || name == "page";
 }
 
 fun takesValue(command: String, name: String): Bool {

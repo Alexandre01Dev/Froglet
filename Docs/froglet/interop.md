@@ -1,8 +1,8 @@
 # Files of other languages in a Froglet program
 
-Put a file in C, C++, Rust, Python, Java or C# beside your program and call what is in it. There is nothing to declare, no line to add to
-`project.pad`, and no binding to generate: frog reads the file, checks your calls against it, compiles it with your program and
-keeps the result until something changes.
+Put a file in C, C++, Rust, Python, Java or C# beside your program, say which language it is in, and call what it holds. No function to declare
+and no binding to generate: frog reads the file, checks your calls against it, compiles it with your program and keeps the result until
+something changes.
 
 ```text
 my-game/
@@ -12,6 +12,8 @@ my-game/
 ```
 
 ```froglet
+using interop.c;
+
 import physics.{step, mean, Vec2, GRAVITY}
 
 Vec2 at = Vec2(x: 0.0, y: 100.0);
@@ -26,6 +28,21 @@ C, C++ and Rust are on this page, with what is the same for all. [Python](python
 theirs. What is on crates.io, PyPI, Maven Central and NuGet is one command away, `frog add rust regex`: see [packages of other
 languages](foreign-packages.md). To write in Froglet a library that other languages use, see [libraries](libraries.md).
 
+## Saying which language
+
+Who opens a Froglet file sees at once that it is not all Froglet. The languages are `c` (C++ behind a header too), `rust`, `python`, `java` and
+`csharp`, and one of these says it:
+
+| You write | Where | It holds for |
+|---|---|---|
+| `using interop.c;` | above the imports of a file | that file, and no other |
+| `using interop.c` | in `project.pad` | every file of the project |
+| `import physics.{step} using interop.c;` | on the line, `include "physics.h" using interop.c as p;` too | that line |
+
+Without any, `FLET1399` gives the line to write, and `frog check` and `frog fix` write it for you; so does the editor. A name that has its language before it needs
+no more: `import python "math"`. A project that wants it on every line has the Flint rule `explicit-interop`
+([Packages/flint](../../Packages/flint/README.md)).
+
 ## Naming the file
 
 | You write | You get |
@@ -34,7 +51,7 @@ languages](foreign-packages.md). To write in Froglet a library that other langua
 | `include physics;` | every name, as it is: `step(...)` |
 | `include physics as p;` | every name, behind yours: `p.step(...)` |
 | `include "csrc/physics.h" as p;` | the same, for a file you name by its path |
-| `import c "physics.h" as p` | the same, when a `physics.rs` is there too and frog has to be told which one |
+| `import physics.{step} using interop.c;` | that one, when a `physics.rs` is there too and the file announces both languages; `import c "physics.h" as p` says it too |
 | `import c "sqlite3.h" as sqlite` | what is not a file of yours, by the name its language gives it: a library of the machine by its header, `import rust "regex" as regex`, `import python "math"`, `import java "java.util.UUID"`, `import csharp "System.Text.StringBuilder"` |
 
 `import physics` looks for `physics.flet`, then `physics.dew`, then a file of another language with that name.
@@ -126,6 +143,8 @@ go build -buildmode=c-shared -o libgreet.dylib greet.go
 ```
 
 ```froglet
+using interop.c;
+
 import libgreet.{Greet, Fib}
 
 print(Greet("ada") ?? "");
@@ -135,6 +154,13 @@ In Swift, from 6.3, where `@c` before a function gives it the name and the types
 
 ```bash
 swiftc -parse-as-library -emit-library -emit-clang-header-path libgreet.h greet.swift -o libgreet.dylib
+```
+
+Zig and Nim give the functions, and a few lines of C the header, `libgreet.h` (`Examples/Interop/zig/`, `Examples/Interop/nim/`):
+
+```bash
+zig build-lib -dynamic -O ReleaseSafe --name greet greet.zig        # export fn fib(n: i64) i64
+nim c --app:lib -d:release greet.nim                                # proc fib(n: int64): int64 {.exportc, dynlib, cdecl.}
 ```
 
 A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
@@ -170,8 +196,9 @@ A file of your project needs no permission: you put it there. `forbid ffi` in `p
 `capabilities` line has to list `ffi`. An installed package that brings one must declare `capabilities ffi`, which you grant when you add
 it. `frog audit` lists every foreign file that the program uses.
 
-Opening a folder in an editor and `frog check` read these files and start nothing. `frog build`, `run` and `test` run the C compiler
-and `rustc`.
+Opening a folder in an editor and `frog check` read these files and start nothing. A check writes nothing in the project but the certain
+repairs of `.flet` files that it prints (`--no-fix` turns them off); a `frog.lock` that is missing or out of date is left as it is.
+`frog build`, `run` and `test` run the C compiler and `rustc`.
 
 ## Limits
 

@@ -1,0 +1,7 @@
+{
+    "id": "book/24-web-and-compute/try-words",
+    "exercise": {
+        "add": "print(label(3), label(1));",
+        "prints": "3 flies 1 fly"
+    }
+}

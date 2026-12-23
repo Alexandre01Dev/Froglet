@@ -1,0 +1,7 @@
+{
+    "id": "book/13-iterators/next-line",
+    "expectCodes": [
+        "FLET1253"
+    ],
+    "expectExit": 1
+}

@@ -272,8 +272,10 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("if(k instanceof \$R||k instanceof \$N)return\"\\0r\"+(k.d.k&&typeof k.d.k==\"string\"?k.d.k:k.d.n)+\"\\0\"+(k instanceof \$N?k.k:\"\")+\"\\0\"+p(k.v);");
     out.add("if(k instanceof \$O)return k.c.m.equals||k.c.m.hashCode?\$ho(k):k.c.s?\"\\0o\"+k.c.n+\"\\0\"+p(k.f):k;");
     out.add("return k instanceof \$Q&&k.q[1]==\"e\"?\"\\0\"+k.q+\"\\0\"+(k.q==\"PersistentList\"?p(k.l):[...k.k.values()].map(p).sort().join(\"\\0\\0\")):k};");
-    out.add("const ASKED=new Set;const \$hc=(o,n,...a)=>{const k=n+\$oid(o);if(ASKED.has(k))\$E(\"FLET2601\",`Value method '\${o.c.n}.\${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};");
-    out.add("const OK=new Map;const \$ho=k=>{const h=k.c.n+\"\\0\"+(k.c.m.hashCode?\$S(\$hc(k,\"hashCode\")):\"\"),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>\$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};");
+    out.add("const ASKED=new Set;");
+    out.add("const \$hc=(o,n,...a)=>{const k=n+\$oid(o);if(ASKED.has(k))\$E(\"FLET2601\",`Value method '\${o.c.n}.\${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};");
+    out.add("const OK=new Map;");
+    out.add("const \$ho=k=>{const h=k.c.n+\"\\0\"+(k.c.m.hashCode?\$S(\$hc(k,\"hashCode\")):\"\"),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>\$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};");
     out.add("const OID=new WeakMap;let oid=0;const \$oid=o=>{if(!OID.has(o))OID.set(o,++oid);return OID.get(o)};");
     out.add("const \$qv=c=>{c.v++;c.s=null};");
     out.add("const KEYS=new Map,GONE=new FinalizationRegistry(h=>{const r=KEYS.get(h);if(r&&!r.deref())KEYS.delete(h)});");
@@ -284,7 +286,8 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("const \$hf=h=>{h^=h>>>16;h=Math.imul(h,0x85EBCA6B);h^=h>>>13;h=Math.imul(h,0xC2B2AE35);return(h^h>>>16)>>>0};");
     out.add("const \$hm=(a,n)=>(a^n+0x9E3779B9+(a<<6)+(a>>>2))>>>0;");
     out.add("const \$ht=s=>{let h=2166136261;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h=Math.imul(Math.imul(h^c&255,16777619)^c>>>8,16777619)}return \$hf(h)};");
-    out.add("const UNITS=[\"px\",\"em\",\"rem\",\"vw\",\"vh\",\"%\",\"fr\"],HB=new DataView(new ArrayBuffer(8));");
+    out.add("const UNITS=[\"px\",\"em\",\"rem\",\"vw\",\"vh\",\"%\",\"fr\"];");
+    out.add("const HB=new DataView(new ArrayBuffer(8));");
     out.add("const \$hn=f=>{if(!f)return 0;HB.setFloat64(0,f);return((Number.isNaN(f)?0:HB.getInt32(4))^HB.getInt32(0)&(Number.isNaN(f)?0x7FF00000:-1))>>>0};");
     out.add("const \$hs=(k,l)=>l.reduce((h,x)=>\$hm(h,\$hv(x)),\$hf(0x51ED270B+k));");
     out.add("const \$hv=k=>{if(k===null)return 0;const f=\$fn(k);if(f!==undefined)return \$hn(f);if(typeof k==\"string\")return \$ht(k);if(typeof k==\"boolean\")return \$hm(\$hf(0x51ED270B+1),k?1:0);");
@@ -363,11 +366,11 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("return cycle?o+\"...\"+z:q==\"SortedMap\"?\$dl(c,o,c.l.map((k,i)=>[k,c.x[i]]),z,d,pair):q==\"PersistentMap\"?\$dl(c,o,\$pe(c),z,d,pair):q==\"PriorityQueue\"?\$dl(c,o,c.l.slice().sort((a,b)=>a[1]-b[1]||a[2]-b[2]),z,d,pair):\$dl(c,o,\$qs(c),z,d)};");
     out.add("class \$W{constructor(){this.r=null;this.w=[];this.t=0}}");
     out.add("const \$wc=(f,r)=>{f.r=r;for(const g of f.w)\$wt(g,r);if(r.k==1&&!f.w.length)\$wu(f);f.w=[]};");
+}
+fun pageRuntimePart3(out: List<String>) {
     out.add("let SLEEPS=0;const LOST=[];const \$wu=f=>{LOST.push(f);setTimeout(\$wl)};");
     out.add("const \$wl=()=>{if(!SLEEPS)for(const f of LOST.splice(0))if(!f.o){const m=\"A Future failed and nothing awaited it: \"+\$msg(f.r.v[0]);console.error(\"froglet: FLET2032: \"+m);const e=new Error(m);e.code=\"FLET2032\";throw e}};");
     out.add("const \$wt=(g,r)=>queueMicrotask(()=>{try{g(r)}catch(x){console.error(\"froglet: \"+\$msg(\$te(x)));throw x}});");
-}
-fun pageRuntimePart3(out: List<String>) {
     out.add("let RESULT={n:\"Result\",k:[\"Ok\",\"Err\"]};");
     out.add("const \$wd=(ok,v)=>new \$N(RESULT,ok?0:1,[v]);");
     out.add("const \$wa=(f,g)=>{if(!(f instanceof \$W))\$E(\"FLET2033\",`await and then need a Future, but found \${\$tn(f)}.`);f.o=true;if(f.r)\$wt(g,f.r);else f.w.push(g);return null};");
@@ -402,7 +405,7 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("const \$ga=(t,v)=>{if(typeof v==\"number\"||typeof v==\"bigint\"?v<0||v>268435456:!(Array.isArray(v)||ArrayBuffer.isView(v)))\$E(\"FLET3002\",`\${t.name} takes a length from 0 to 268435456, a List or another array.`);return new t(typeof v==\"bigint\"?Number(v):\$nl(v))};");
     out.add("const \$mt=new Float64Array(16);");
     out.add("const \$m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)\$E(\"FLET3002\",\"A matrix is a Float32Array of 16 numbers.\")};");
-    out.add("const \$al=(c,n)=>{const l=c instanceof \$Q?QF.s(c):Array.isArray(c)?c:\$E(\"FLET3002\",`\${n} expects a collection of numbers, but received '\${\$ty(c)}'.`);for(const x of l)if(\$fn(x)===undefined)\$E(\"FLET3002\",`\${n} expects a collection of numbers, but it holds a '\${\$ty(x)}'.`);return l.length?l:\$E(\"FLET2507\",`\${n}() requires a non-empty collection.`)};");
+    out.add("const \$al=(c,n)=>{const l=c instanceof \$Q?QF.s(c):Array.isArray(c)?c:\$E(\"FLET3002\",`\${n} with one argument expects a List, Set or Deque of numbers, but received '\${\$ty(c)}'.`);for(const x of l)if(\$fn(x)===undefined)\$E(\"FLET3002\",`\${n} expects a collection of numbers, but it holds a '\${\$ty(x)}'.`);return l.length?l:\$E(\"FLET2507\",`\${n}() requires a non-empty collection.`)};");
     out.add("const \$nb=(a,b,n)=>{for(const x of[a,b])if(\$fn(x)===undefined)\$E(\"FLET3002\",`\${n} expects numbers, but received '\${\$ty(x)}'.`)};");
     out.add("const \$no=(m,w)=>\$E(\"FLET3006\",`std.\${m}: a web page cannot \${w}.`);");
     out.add("const \$by=b=>Uint8Array.from(b,(x,i)=>\$I(x)&&x>=0&&x<=255?Number(x):\$E(\"FLET2005\",`fromUtf8 expects bytes from 0 to 255; element \${i} is not one.`));");
@@ -485,11 +488,11 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("\"nativememory.collect\":()=>0,\"nativememory.collectFor\":()=>0,\"nativememory.bytes\":()=>-1,\"nativememory.underPressure\":()=>false,");
     out.add("\"nativeplatform.name\":()=>\"web\",\"nativeplatform.form\":()=>\$pf(),");
     out.add("\"std.trace.mark\":(n,d)=>\$tr.mark(n,d),\"std.trace.measure\":(n,f)=>\$tr.measure(n,f),\"std.trace.plot\":(n,v)=>\$tr.plot(n,v),");
+}
+fun pageRuntimePart4(out: List<String>) {
     out.add("\"std.trace.frame\":n=>\$tr.frame(n),\"std.trace.report\":r=>\$tr.report(r),");
     out.add("\"std.toUtf8\":s=>[...new TextEncoder().encode(\$sa(s,\"toUtf8 expects a String.\"))],\"std.fromUtf8\":b=>new TextDecoder(\"utf-8\",{ignoreBOM:true}).decode(\$by(b)),");
     out.add("\"std.json.parse\":s=>\$fj.parse(s),\"std.json.tryParse\":s=>\$fj.tryParse(s),\"std.json.quote\":s=>JSON.stringify(s),");
-}
-fun pageRuntimePart4(out: List<String>) {
     out.add("\"std.json.\$Json.get\":(j,k)=>\$fj.get(\$nn(j),k),\"std.json.\$Json.at\":(j,i)=>\$fj.at(\$nn(j),i),\"std.json.\$Json.has\":(j,k)=>\$fj.has(\$nn(j),k),");
     out.add("\"std.json.\$Json.keys\":j=>\$fj.keys(\$nn(j)),\"std.json.\$Json.items\":j=>\$fj.items(\$nn(j)),\"std.json.\$Json.length\":j=>\$fj.length(\$nn(j)),");
     out.add("\"std.json.\$Json.text\":j=>\$fj.text(\$nn(j)),\"std.json.\$Json.int\":j=>\$fj.int(\$nn(j)),\"std.json.\$Json.float\":j=>\$fj.float(\$nn(j)),\"std.json.\$Json.bool\":j=>\$fj.bool(\$nn(j)),");
@@ -607,11 +610,11 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("const ED=M.enums.map(e=>({n:e[0],k:e[1]}));");
     out.add("RESULT=ED.find(e=>e.n==\"Result\")||RESULT;");
     out.add("const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;");
+}
+fun pageRuntimePart5(out: List<String>) {
     out.add("return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],cell}});");
     out.add("const TY=M.types.map(t=>({t,ok:t==\"Int\"||t==\"Int64\"?\$I:t==\"String\"?v=>typeof v==\"string\":t==\"Bool\"?v=>typeof v==\"boolean\":v=>\$is(v,t),f:t.startsWith(\"Float\")}));");
     out.add("const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));");
-}
-fun pageRuntimePart5(out: List<String>) {
     out.add("TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);");
     out.add("CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}");
     out.add("c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[2]>2?NATIVE[\"froglet.collection\"](d[2]-3):\$kv(d[1]))});");

@@ -1,0 +1,5 @@
+project kero.trip {
+    version = "0.1.0"
+    include std
+    dependencies { moss.bag { path = "bag" } }
+}

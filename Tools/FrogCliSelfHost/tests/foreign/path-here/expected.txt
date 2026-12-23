@@ -1,0 +1,52 @@
+== read, when the machine's own programs write their names: nothing is started
+$ frog check main.flet
+   nothing of these names was started
+$ frog check --no-fix main.flet
+   nothing of these names was started
+$ frog doc physics.h
+   nothing of these names was started
+$ frog audit
+   nothing of these names was started
+$ frog list
+   nothing of these names was started
+$ frog fix --dry-run main.flet
+   nothing of these names was started
+$ frog lsp
+"id":2,"result":{"contents"
+   nothing of these names was started
+== built, with a PATH that ends with :
+$ frog check main.flet
+OK main.flet
+   nothing of these names was started
+$ frog install
+Already up to date
+  1 package, all up to date
+   nothing of these names was started
+$ frog build --native main.flet -o app
+Built native executable: <dir>/clone/app
+   nothing of these names was started
+4
+== built, with . at the end of PATH
+$ frog check main.flet
+OK main.flet
+   nothing of these names was started
+$ frog install
+Already up to date
+  1 package, all up to date
+   nothing of these names was started
+$ frog build --native main.flet -o app
+Built native executable: <dir>/clone/app
+   nothing of these names was started
+4
+== built, with . before all
+$ frog check main.flet
+OK main.flet
+   nothing of these names was started
+$ frog install
+Already up to date
+  1 package, all up to date
+   nothing of these names was started
+$ frog build --native main.flet -o app
+Built native executable: <dir>/clone/app
+   nothing of these names was started
+4

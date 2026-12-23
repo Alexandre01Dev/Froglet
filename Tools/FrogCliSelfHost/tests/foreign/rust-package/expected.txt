@@ -1,0 +1,19 @@
+9 8 12
+a circle of 3.0 27 6
+8 10 HELLO 4
+27 A B
+error FLET1306: Module 'shapes' does not export 'hidden'.
+  --> <dir>/left-out.flet:1:16
+  |
+1 | import shapes.{hidden, solid}
+  |                ^^^^^^
+  = help: All that it offers: frog doc shapes/src/lib.rs.
+
+error FLET1391: `solid` (lib.rs:3) cannot be used from Froglet: it is a module of the crate: import shapes.solid.{...}.
+  --> <dir>/left-out.flet:1:24
+  |
+1 | import shapes.{hidden, solid}
+  |                        ^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,11 @@
+python leaves
+number: status 3
+a reason
+text: status 1
+before
+zero: status 0
+python leaves
+SystemExit: 3
+OWN: 3
+caught: status 2
+the test: status 1

@@ -1,4 +1,6 @@
 // The Java file is a module: in a jar its methods are called directly, and its classes, compiled by javac, are beside the program's.
+using interop.java;
+
 import Pond.*
 
 print(DEPTH, add(2, 3), greet("🐸 é"), "${find("")} ${find("abc")}");
