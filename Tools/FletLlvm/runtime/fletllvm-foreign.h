@@ -31,6 +31,7 @@ typedef struct FletCall {
     struct FletCall *outer;
     void *uses[4];      /* the objects it was given, which it keeps until it ends */
     int32_t used;
+    int32_t stays;      /* the texts read now are for C to keep */
 } FletCall;
 /* Rust and C# have their own copy of it: `Call` in fletllvm-foreign.rs and in Foreign/CSharpGlue.flet. */
 typedef char FletCallHasTheSizeOfItsCopies[sizeof(void *) != 8 || sizeof(FletCall) == 80 ? 1 : -1];
@@ -58,6 +59,10 @@ void flet_check_guard(FletCall *call, const void *guard, const char *parameter);
 #define FLET_ONE(TYPE, NAME) struct { TYPE value; unsigned char guard[FLET_GUARD]; } NAME; flet_set_guard(NAME.guard)
 /* Several, in memory of the call; flet_check_items looks at their guard. */
 void *flet_items(FletCall *call, size_t count, size_t size);
+/* What C keeps after the call: a copy that stays for as long as the program runs, once for each content; or one that C frees with
+ * `free`. NULL for NULL. */
+void *flet_stay(FletCall *call, const void *data, size_t size);
+void *flet_give_away(FletCall *call, const void *data, size_t size);
 void flet_check_items(FletCall *call, const void *items, size_t size, const char *parameter);
 
 /* ── Values read. One that is not of the type asked for fails the call (FLET2005). ── */
@@ -143,6 +148,10 @@ void flet_give_real(FletValue *to, double value);
 /* NULL is null. The text is copied. */
 void flet_give_text(FletCall *call, FletValue *to, const char *text);
 void flet_give_bytes(FletCall *call, FletValue *to, const char *text, size_t length);
+/* `length` bytes, or up to the zero when it is negative. */
+void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length);
+/* Fails when C gives NULL where its header says _Nonnull (FLET3111). */
+void flet_not_null(FletCall *call, const void *given);
 void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size);
 void flet_give_address(FletValue *to, const void *address);
 /* These take the values they are given. */
@@ -219,7 +228,33 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
  * its own. */
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
 void flet_forget(FletCallback *kept);
+/* For a C function that keeps a function and has no `void *` to hand back: C is given another function of the shim for each, whose
+ * number is its slot. The slot of `kept`, taken once; none left fails (FLET2005). */
+#define FLET_SLOTS 64
+int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept);
+#define FLET_EIGHT(X, A, B, C, D, E, F, G, H) X(A) X(B) X(C) X(D) X(E) X(F) X(G) X(H)
+#define FLET_EACH_SLOT(X) FLET_EIGHT(X, 0, 1, 2, 3, 4, 5, 6, 7) FLET_EIGHT(X, 8, 9, 10, 11, 12, 13, 14, 15) \
+    FLET_EIGHT(X, 16, 17, 18, 19, 20, 21, 22, 23) FLET_EIGHT(X, 24, 25, 26, 27, 28, 29, 30, 31) \
+    FLET_EIGHT(X, 32, 33, 34, 35, 36, 37, 38, 39) FLET_EIGHT(X, 40, 41, 42, 43, 44, 45, 46, 47) \
+    FLET_EIGHT(X, 48, 49, 50, 51, 52, 53, 54, 55) FLET_EIGHT(X, 56, 57, 58, 59, 60, 61, 62, 63)
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
+
+/* What frog read of a C file without a compiler, which the compiler is asked about: where they differ, the program is not built. */
+#define FLET_DIFFERS ", and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise"
+#define FLET_READS_INTEGER(NAME, VALUE) _Static_assert((long long)(NAME) == VALUE, "frog reads '" #NAME "' as " #VALUE FLET_DIFFERS);
+#define FLET_READS_REAL(NAME, VALUE) _Static_assert((double)(NAME) == VALUE, "frog reads '" #NAME "' as " #VALUE FLET_DIFFERS);
+#define FLET_READS_TEXT(NAME, VALUE) _Static_assert(__builtin_strcmp(NAME, VALUE) == 0, "frog reads '" #NAME "' as another text" FLET_DIFFERS);
+/* A name of a scalar type: how wide it is, whether it has a sign, whether it holds 0.5. -1 is not asked. */
+#define FLET_READS_ALIAS(TYPE, SIZE, SIGNED, REAL) _Static_assert(sizeof(TYPE) == SIZE && (SIGNED < 0 || ((TYPE)-1 < 0) == SIGNED) && \
+    (REAL < 0 || ((TYPE)0.5 != 0) == REAL), "frog reads '" #TYPE "' as another type" FLET_DIFFERS);
+/* The fields of a struct follow each other, with nothing between them but what places the next one. */
+#define FLET_END(TYPE, FIELD) (__builtin_offsetof(TYPE, FIELD) + sizeof(((TYPE *)0)->FIELD))
+#define FLET_READS_FIELD(TYPE, FIELD, START) _Static_assert(__builtin_offsetof(TYPE, FIELD) - (START) < __alignof__(((TYPE *)0)->FIELD), \
+    "frog reads '" #TYPE "' with nothing before '" #FIELD "'" FLET_DIFFERS);
+#define FLET_READS_TYPE(TYPE, FIELD, WRITTEN) _Static_assert(__builtin_types_compatible_p(__typeof__(((TYPE *)0)->FIELD), WRITTEN), \
+    "frog reads '" #FIELD "' of '" #TYPE "' as another type" FLET_DIFFERS);
+#define FLET_READS_ALL(TYPE, LAST) _Static_assert(sizeof(TYPE) - FLET_END(TYPE, LAST) < __alignof__(TYPE), \
+    "frog reads '" #TYPE "' with nothing after '" #LAST "'" FLET_DIFFERS);
 /* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
 void flet_leave(FletCall *call, FletValue *back);

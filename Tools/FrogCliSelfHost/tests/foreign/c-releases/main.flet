@@ -1,0 +1,26 @@
+// Which function lets an object go: `seat_free`, `log_close`; not `seat_is_free`, nor `door_close`, since a door that is shut is still a door.
+using interop.c;
+
+import seats.*
+
+fun sit(): Void {
+    using Seat seat = seat_new(4) ?? throw Error("no seat") {
+        print("free ${seat_is_free(seat)}");
+        seat_take(seat);
+        print("free ${seat_is_free(seat)}, may be freed ${seat_can_free(seat)}, row ${seat_row(seat)}, ${seats_alive()} alive");
+    }
+}
+sit();
+print("${seats_alive()} alive");
+Door door = door_new() ?? throw Error("no door");
+door_open(door);
+door_close(door);
+print("open ${door_is_open(door)}");
+Log log = log_open("frogs") ?? throw Error("no log");
+log_close(log);
+print("${logs_open()} logs");
+try {
+    log_close(log);
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}

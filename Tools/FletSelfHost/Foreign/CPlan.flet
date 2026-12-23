@@ -4,9 +4,10 @@
 //
 // The rules are `frog bind`'s (FROGLET_SPEC.md §14.6.8), and more: a struct crosses by pointer too, a struct may hold
 // structs, texts and arrays, and a function pointer takes a Froglet function.
-import Foreign.CReader.{functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
+import Foreign.CReader.{cName, integerText, widthNamed, functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
 import Foreign.CTokens.{CMacro};
-import Foreign.CCounts.{CCounts, CRole, countsOf, isCountName, isOutName, seemsMany, smallWords, wordsOf};
+import Foreign.CCounts.{CCounts, CRole, countsOf, isCountName, isLengthBeside, isOutName, isTextLength, seemsMany, smallWords, wordsOf};
+import Foreign.CKeeping.{keptNowhere, keptStored};
 import Foreign.ForeignUnit.{ForeignLibrary, ForeignPart};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignC};
 import Host.Chars.{codeUnitsOf};
@@ -46,22 +47,45 @@ fun isByteCountName(name: String): Bool {
     return false;
 }
 
-/// Whether `function` lets a `record` go: a word that says so, followed by nothing but the record's own words.
-fun isReleaseName(function: String, record: String): Bool {
+/// Whether the name `function` says that it lets a `record` go: `free`, `destroy`, `close`..., followed by nothing but the record's own words. Not
+/// `seat_is_free`. "close" is said apart, "" for no.
+fun releaseWord(function: String, record: String): String {
     List<String> words = smallWords(function);
     List<String> own = smallWords(record);
     var k = words.length - 1;
     while (k >= 0) {
         for (word in ["close", "free", "destroy", "finalize", "release", "delete", "unref", "dispose"]) {
             if (words[k].endsWith(word)) {
-                return true;
+                return if (k > 0 && ["is", "has", "can", "try"].contains(words[k - 1])) "" else word;
             }
         }
         Bool version = words[k].startsWith("v") && words[k].length < 4;
         if (!own.contains(words[k]) && !version) {
-            return false;
+            return "";
         }
         k -= 1;
+    }
+    return "";
+}
+
+/// Whether `function` frees a text of C and does nothing else: `void greet_free(char *text)`, `void free_string(char *)`.
+fun freesText(function: CFunction): Bool {
+    if (function.type.parameters.length != 1 || (function.type.target as CType).kind != CKind.Void) {
+        return false;
+    }
+    CType given = function.type.parameters[0].type;
+    CType target = if (given.kind == CKind.Pointer) given.target as CType else given;
+    if (target.kind == CKind.Pointer) {
+        target = target.target as CType;
+    }
+    if (!target.isChar) {
+        return false;
+    }
+    List<String> words = smallWords(function.name);
+    for (k in 0..words.length) {
+        if (words[k].endsWith("free") || (!target.isConst && ["destroy", "release", "dispose"].contains(words[k]))) {
+            return k == 0 || !["is", "has", "can", "try"].contains(words[k - 1]);
+        }
     }
     return false;
 }
@@ -110,6 +134,24 @@ export class CPlan {
     init(module: ForeignModule) {
         this.module = module;
     }
+}
+
+/// The most bytes of a struct that the shim keeps in a local.
+const mostOnStack = 16384;
+
+/// How many bytes a struct has, about.
+fun sizeOfRecord(record: CRecord): Int {
+    var size = 0;
+    for (field in record.fields) {
+        var type = field.type;
+        var count = 1;
+        while (type.kind == CKind.Array) {
+            count = min(count, mostOnStack) * max(min(type.count, mostOnStack), 1);
+            type = type.target as CType;
+        }
+        size += count * (if (type.kind == CKind.Record) sizeOfRecord(type.tagged as CRecord) else 8);
+    }
+    return size;
 }
 
 /// The `void *` that a function given to C takes back, or -1.
@@ -161,8 +203,20 @@ class CPlanner {
     var lent: Set<String>;
     var taken: Set<String>;
     var serial: Int = 0;
-    /// Of the function being planned: what counts each of its pointers.
+    /// Of the function being planned: what counts each of its pointers; for a pointer that C is given for good, the parameter that takes the
+    /// function that frees it; and the parameter where it leaves the length of what it gives, or -1.
     var counts: CCounts;
+    var frees: Map<Int, Int> = {};
+    var lengthAt: Int;
+    /// The names of types that the functions kept use, and the scalar type frog takes each for.
+    var aliases: Map<String, CType> = {};
+    /// The constants kept, as the C compiler is asked about them.
+    var asked: List<String> = [];
+    /// What the calls of that function need before them, and what they put back after: its callbacks.
+    var beside: List<String> = [];
+    var putBack: List<String> = [];
+    /// The functions that free a text of C.
+    var freers: List<CFunction> = [];
 
     init(declared: CDeclarations, module: ForeignModule, prefix: String, offered: List<Bool>, library: ForeignLibrary?) {
         this.declared = declared;
@@ -175,6 +229,12 @@ class CPlanner {
         this.lent = Set<String>();
         this.taken = Set<String>();
         this.counts = CCounts();
+        this.lengthAt = -1;
+        for (function in declared.functions) {
+            if (freesText(function)) {
+                this.freers.add(function);
+            }
+        }
     }
 
     fun placeOf(file: Int, line: Int, name: String): ForeignPlace {
@@ -192,7 +252,7 @@ class CPlanner {
         this.findClasses(definedOnly);
         for (constant in this.declared.constants) {
             if (this.offered[constant.file]) {
-                this.keepConstant(constant.name, constant.type, constant.literal, constant.doc, constant.file, constant.line);
+                this.keepConstant(constant.name, constant.type, constant.literal, constant.written, constant.doc, constant.file, constant.line);
             }
         }
         for (enumeration in this.declared.enums) {
@@ -204,7 +264,7 @@ class CPlanner {
                 if (number == null) {
                     this.leaveOut(value.name, "Froglet does not compute its value", enumeration.file, value.line);
                 } else {
-                    this.keepConstant(value.name, "Int", str(number), value.doc, enumeration.file, value.line);
+                    this.keepConstant(value.name, "Int", str(number), integerText(number), value.doc, enumeration.file, value.line);
                 }
             }
         }
@@ -242,7 +302,7 @@ class CPlanner {
         return this.plan;
     }
 
-    fun keepConstant(name: String, type: String, literal: String, doc: String, file: Int, line: Int) {
+    fun keepConstant(name: String, type: String, literal: String, written: String, doc: String, file: Int, line: Int) {
         if (this.taken.contains(name)) {
             return;
         }
@@ -255,6 +315,7 @@ class CPlanner {
             this.leaveOut(name, "Froglet does not write the smallest Int as a number", file, line);
             return;
         }
+        this.asked.add("FLET_READS_${if (type == "String") "TEXT" else if (type == "Float") "REAL" else "INTEGER"}(${name}, ${written})");
         ForeignConstant constant = ForeignConstant(name, type, literal, this.placeOf(file, line, name));
         constant.doc = doc;
         this.module.constants.add(constant);
@@ -268,17 +329,43 @@ class CPlanner {
             if (!this.offered[function.file] || function.type.parameters.length != 1) {
                 continue;
             }
-            CType given = function.type.parameters[0].type;
-            CRecord? record = this.pointedRecord(given);
-            if (record != null && isReleaseName(function.name, record.shownName())) {
+            CRecord? record = this.pointedRecord(function.type.parameters[0].type);
+            if (record != null && this.letsGo(function, record)) {
                 String key = record.spelling();
-                // The one with the shortest name when several say so: `sqlite3_close` before `sqlite3_close_v2`.
+                // The one with the shortest name when several say so: `sqlite3_close` before `sqlite3_close_v2`. `close` after all the others.
                 String? known = this.closers.get(key);
-                if (known == null || function.name.length < known.length) {
+                Bool closes = releaseWord(function.name, record.shownName()) == "close";
+                Bool knownCloses = known != null && releaseWord(known, record.shownName()) == "close";
+                if (known == null || (closes == knownCloses && function.name.length < known.length) || (knownCloses && !closes)) {
                     this.closers[key] = function.name;
                 }
             }
         }
+    }
+
+    /// Whether `function` lets go of the `record` it takes: by its name, and because it may write there and gives nothing but a code.
+    fun letsGo(function: CFunction, record: CRecord): Bool {
+        CType result = function.type.target as CType;
+        String word = releaseWord(function.name, record.shownName());
+        if (word == "" || ![CKind.Void, CKind.Int, CKind.Enum].contains(result.kind) || (function.type.parameters[0].type.target as CType).isConst) {
+            return false;
+        }
+        if (word != "close") {
+            return true;
+        }
+        // A door that a function opens is still there once closed; a file that one gives is not. And what has a `free` is let go by it.
+        for (other in this.declared.functions) {
+            List<CParameter> parameters = other.type.parameters;
+            CRecord? taken = if (parameters.length == 0 || other.name == function.name) null else this.pointedRecord(parameters[0].type);
+            if (taken == null || taken.spelling() != record.spelling()) {
+                continue;
+            }
+            String does = if (parameters.length == 1) releaseWord(other.name, record.shownName()) else "";
+            if ((does != "" && does != "close") || (smallWords(other.name).contains("open") && !smallWords(other.name).contains("is"))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     fun pointedRecord(type: CType): CRecord? {
@@ -476,13 +563,17 @@ class CPlanner {
                 out.add("${indent}flet_give_characters(call, ${to}, ${from}, sizeof ${from});");
                 return;
             }
+            if (element.isScalar()) {
+                out.add("${indent}flet_give_numbers(call, ${to}, ${lentLetter(element)}, ${from}, ${type.count});");
+                return;
+            }
             Int k = this.nextNumber();
             out.add("${indent}{");
-            out.add("${indent}    FletValue all${k}[${type.count}];");
-            out.add("${indent}    for (int i${k} = 0; i${k} < ${type.count}; i${k}++) {");
+            out.add("${indent}    FletValue *all${k} = (FletValue *)flet_room(call, ${type.count} * sizeof(FletValue));");
+            out.add("${indent}    for (int i${k} = 0; all${k} != NULL && i${k} < ${type.count}; i${k}++) {");
             this.giveFrom(element, "${from}[i${k}]", "&all${k}[i${k}]", out, indent + "        ");
             out.add("${indent}    }");
-            out.add("${indent}    flet_give_list(call, ${to}, all${k}, ${type.count});");
+            out.add("${indent}    flet_give_list(call, ${to}, all${k}, all${k} == NULL ? 0 : ${type.count});");
             out.add("${indent}}");
         } else if (type.kind == CKind.Bool) {
             out.add("${indent}flet_give_bool(${to}, ${from});");
@@ -516,13 +607,22 @@ class CPlanner {
         out.add("static void flet_out_${name}(FletCall *call, FletValue *to, const ${spelling} *from) {");
         out.add("    FletValue fields[${record.fields.length}];");
         for (k in 0..record.fields.length) {
-            this.giveFrom(record.fields[k].type, "from->${record.fields[k].name}", "&fields[${k}]", out, "    ");
+            CField field = record.fields[k];
+            CField? next = if (k + 1 < record.fields.length) record.fields[k + 1] else null;
+            Bool isText = field.type.kind == CKind.Pointer && (field.type.target as CType).isChar;
+            if (isText && next != null && next.type.kind == CKind.Int && !next.type.isChar && isLengthBeside(next.name, next.type.isSize, field.name)) {
+                // const char *data; size_t length;
+                out.add("    flet_give_text_of(call, &fields[${k}], from->${field.name}, (int64_t)from->${next.name});");
+            } else {
+                this.giveFrom(field.type, "from->${field.name}", "&fields[${k}]", out, "    ");
+            }
         }
         out.add("    flet_give_record(call, to, ${this.prefix}_records[${this.plan.recordNames.length - 1}], fields, ${record.fields.length});");
         out.add("}");
         for (line in out) {
             this.helpers.add(line);
         }
+        this.askFields(record);
     }
 
     // ── Functions ──
@@ -540,10 +640,14 @@ class CPlanner {
             this.leaveOut(function.name, "it does not say the types of its parameters before its body", function.file, function.line);
             return;
         }
+        if (freesText(function)) {
+            this.leaveOut(function.name, "it frees a text that C gave, and Froglet has its own copy of it: there is nothing to free", function.file, function.line);
+            return;
+        }
         List<CParameter> parameters = function.type.parameters;
         CRecord? released = if (parameters.length == 1) this.pointedRecord(parameters[0].type) else null;
         // `engine_free(engine)` leaves nothing in the instance it is given.
-        Bool letsGo = released != null && this.closers.get(released.spelling()) != null && isReleaseName(function.name, released.shownName());
+        Bool letsGo = released != null && this.closers.get(released.spelling()) != null && this.letsGo(function, released);
         ForeignFunction made = ForeignFunction(function.name, function.name, ForeignType(ForeignKind.Void), this.placeOf(function.file, function.line, function.name));
         made.doc = function.doc;
         made.glue = "${this.prefix}_${function.name}";
@@ -560,9 +664,14 @@ class CPlanner {
         for (k in 0..parameters.length) {
             contexts[k] = this.contextOf(parameters, k, contexts);
         }
-        this.counts = this.findCounts(function.name, parameters, contexts);
-        if (this.counts.trouble != "") {
-            this.leaveOut(function.name, this.counts.trouble, function.file, function.line);
+        List<String> none = [];
+        List<String> nothing = [];
+        this.beside = none;
+        this.putBack = nothing;
+        this.counts = this.findCounts(function, contexts);
+        String keeps = this.troubleOfKept(parameters);
+        if (this.counts.trouble != "" || keeps != "") {
+            this.leaveOut(function.name, if (this.counts.trouble != "") this.counts.trouble else keeps, function.file, function.line);
             return;
         }
         for (k in 0..parameters.length) {
@@ -570,7 +679,14 @@ class CPlanner {
                 given[contexts[k]] = "(void *)k${k}";
             } else if (this.counts.counts(k)) {
                 given[k] = "a${k}";
+            } else if (k == this.lengthAt) {
+                String type = (parameters[k].type.target as CType).written();
+                before.add("    ${type} a${k} = 0;");
+                given[k] = "&a${k}";
             }
+        }
+        for (at in this.frees) {
+            given[this.frees[at]] = "free";
         }
         Set<String> names = Set();
         var at = 0;
@@ -611,10 +727,17 @@ class CPlanner {
         if (function.isCpp) {
             out.add(guardHeader(function, guard) + ";");
         }
+        for (parameter in parameters) {
+            this.noteAliases(parameter.type);
+        }
+        this.noteAliases(result);
         if (parameters.length > 0) {
             // Read here without a compiler: the compiler holds it to what it reads.
             out.add("_Static_assert(__builtin_types_compatible_p(__typeof__(&${function.name}), ${functionTypeText(function.type, "*")}), " +
                 "\"frog read '${function.name}' as another function than this compiler: its types depend on an #if frog decides otherwise\");");
+        }
+        for (line in this.beside) {
+            out.add(line);
         }
         out.add("void ${made.glue}(void *module, const FletValue *args, FletValue *result, void *status) {");
         out.add("    FletCall state, *call = flet_begin(&state, module, status, \"${function.name}\");");
@@ -648,6 +771,9 @@ class CPlanner {
             out.add(line);
         }
         out.add("    }");
+        for (line in this.putBack) {
+            out.add(line);
+        }
         out.add("    flet_end(call);");
         out.add("}");
         ForeignPart part = ForeignPart(made.glue, out.join("\n"));
@@ -695,7 +821,8 @@ class CPlanner {
         return if (!this.isHeld(record) || (target.isConst && seemsMany(parameter.name, target, record.shownName()))) CRole.Values else CRole.Other;
     }
 
-    fun findCounts(function: String, parameters: List<CParameter>, contexts: List<Int>): CCounts {
+    fun findCounts(function: CFunction, contexts: List<Int>): CCounts {
+        List<CParameter> parameters = function.type.parameters;
         List<CRole> roles = [];
         List<String> records = [];
         for (k in 0..parameters.length) {
@@ -703,7 +830,83 @@ class CPlanner {
             CRecord? record = this.pointedRecord(parameters[k].type);
             records.add(if (record == null) "" else record.shownName());
         }
-        return countsOf(function, parameters, roles, records);
+        Map<Int, Int> owned = this.findFreed(parameters, roles, contexts);
+        this.lengthAt = this.findLength(function, roles);
+        if (this.lengthAt >= 0) {
+            roles[this.lengthAt] = CRole.Other;
+        }
+        return countsOf(function.name, parameters, roles, records, owned);
+    }
+
+    /// `const char *text, int length, void (*destroy)(void *)`: C has the text for good, and frees it with that function, which is ours. Gives the
+    /// lengths of those pointers.
+    fun findFreed(parameters: List<CParameter>, roles: List<CRole>, contexts: List<Int>): Map<Int, Int> {
+        Map<Int, Int> none = {};
+        Map<Int, Int> lengths = {};
+        this.frees = none;
+        for (at in 1..parameters.length) {
+            if (!this.isFunction(parameters[at]) || contexts[at] >= 0) {
+                continue;
+            }
+            CType called = parameters[at].type.target as CType;
+            Bool frees = called.parameters.length == 1 && contextIn(called) == 0 && (called.target as CType).kind == CKind.Void;
+            for (word in smallWords(parameters[at].name)) {
+                frees = frees && ["free", "destroy", "release", "delete", "destructor", "dtor", "cleanup", "dispose", "del", "x"].contains(word);
+            }
+            Int pointer = if (roles[at - 1] == CRole.Integer && at > 1) at - 2 else at - 1;
+            CType target = if (parameters[pointer].type.kind == CKind.Pointer) parameters[pointer].type.target as CType else CType(CKind.Void);
+            Bool isLent = roles[pointer] == CRole.Text || (roles[pointer] == CRole.Values && target.isConst && target.kind != CKind.Record && pointer < at - 1);
+            for (k in 0..pointer) {
+                // Another `void *` may be what C frees.
+                CType type = parameters[k].type;
+                frees = frees && !(roles[k] == CRole.Values && (type.target as CType).kind == CKind.Void);
+            }
+            if (frees && isLent) {
+                this.frees[pointer] = at;
+                if (pointer < at - 1) {
+                    lengths[pointer] = at - 1;
+                }
+            }
+        }
+        return lengths;
+    }
+
+    /// `const char *name_of(int k, size_t *length)`: where the length of what the function gives is left, or -1.
+    fun findLength(function: CFunction, roles: List<CRole>): Int {
+        CType result = function.type.target as CType;
+        if (result.kind != CKind.Pointer || !(result.target as CType).isScalar()) {
+            return -1;
+        }
+        List<CParameter> parameters = function.type.parameters;
+        Bool isText = (result.target as CType).isChar;
+        var found = -1;
+        for (k in 0..parameters.length) {
+            if (roles[k] != CRole.Values || (parameters[k].type.target as CType).isConst) {
+                continue;
+            }
+            CType target = parameters[k].type.target as CType;
+            String name = parameters[k].name.replace("out_", "").replace("_out", "");
+            Bool isLength = target.kind == CKind.Int && !target.isChar && target.name != "UInt8" && !parameters[k].isArray &&
+                (if (isText) isTextLength(name, "") || (target.isSize && name == "size") else isCountName(name));
+            if (!isLength) {
+                // C fills something else: the length may be that one's.
+                return -1;
+            }
+            found = if (found < 0) k else parameters.length;
+        }
+        return if (found < parameters.length) found else -1;
+    }
+
+    /// Why what C keeps cannot be given: it would write later in what is only a copy.
+    fun troubleOfKept(parameters: List<CParameter>): String {
+        for (k in 0..parameters.length) {
+            CRole role = this.roleOf(parameters[k]);
+            Bool isList = role == CRole.Pointers || (role == CRole.Values && ((parameters[k].type.target as CType).kind != CKind.Void || this.counts.countOf[k] >= 0));
+            if (parameters[k].kept == keptStored && isList && isFilled(parameters[k])) {
+                return "C keeps `${frogletName(parameters[k].name, k)}` after the call, and may write in it later, where Froglet gives a copy: say `const` when C only reads it, or write a C function that keeps a copy of its own";
+            }
+        }
+        return "";
     }
 
     /// The parameter `at`: its Froglet type, and what the shim does with argument `place`. The reason when it cannot cross.
@@ -726,7 +929,9 @@ class CPlanner {
             }
             made.parameters.add(ForeignParameter(name, ForeignType(ForeignKind.Record, record, type.written())));
             before.add("    ${(type.tagged as CRecord).spelling()} ${local};");
+            this.stay(parameter, true, before);
             this.readInto(type, from, local, before, "    ");
+            this.stay(parameter, false, before);
             given[at] = local;
             return "";
         }
@@ -745,15 +950,19 @@ class CPlanner {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.parameters.add(ForeignParameter(name, if (type.isNullable) foreignOption(text) else text));
             before.add("    size_t n${at};");
+            this.stay(parameter, true, before);
             before.add("    ${if (target.isConst) "const char *" else "char *"}${local} = ${if (target.isConst) "" else "(char *)"}flet_to_bytes(call, ${from}, &n${at});");
-            given[at] = local;
+            this.stay(parameter, false, before);
+            given[at] = if (this.frees.containsKey(at)) "(void *)flet_give_away(call, ${local}, n${at} + 1)" else local;
             return "";
         }
         if (isText) {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.parameters.add(ForeignParameter(name, if (type.isNonNull) text else foreignOption(text)));
+            this.stay(parameter, true, before);
             before.add("    ${if (target.isConst) "const char *" else "char *"}${local} = ${if (target.isConst) "" else "(char *)"}flet_to_text(call, ${from});");
-            given[at] = local;
+            this.stay(parameter, false, before);
+            given[at] = if (this.frees.containsKey(at)) "(void *)flet_give_away(call, ${local}, ${local} == NULL ? 0 : strlen(${local}) + 1)" else local;
             return "";
         }
         Bool isRecord = target.kind == CKind.Record && (counted >= 0 || !this.isHeld(target.tagged as CRecord));
@@ -780,10 +989,27 @@ class CPlanner {
             }
             String copied = this.recordNamed(record);
             made.parameters.add(ForeignParameter(name, ForeignType(ForeignKind.Record, copied, type.written()), !target.isConst));
+            if (sizeOfRecord(record) > mostOnStack) {
+                // A picture of some megabytes is not for the stack.
+                before.add("    ${record.spelling()} *${local} = (${record.spelling()} *)flet_items(call, 1, sizeof(${record.spelling()}));");
+                before.add("    FletValue v${at} = ${if (target.isConst) "flet_hold_value" else "flet_load_ref"}(${if (target.isConst) "" else "call, "}${from});");
+                this.stay(parameter, true, before);
+                before.add("    if (${local} != NULL) flet_in_${copied}(call, &v${at}, ${local});");
+                this.stay(parameter, false, before);
+                before.add("    flet_drop(&v${at});");
+                given[at] = if (parameter.kept == keptStored) "(void *)flet_stay(call, ${local}, sizeof *${local})" else local;
+                if (!target.isConst) {
+                    after.add("        flet_check_items(call, ${local}, sizeof *${local}, \"${name}\");");
+                    after.add("        { FletValue back; flet_out_${copied}(call, &back, ${local}); flet_store_ref(call, ${from}, &back); }");
+                }
+                return "";
+            }
             if (target.isConst) {
                 before.add("    ${record.spelling()} ${local};");
+                this.stay(parameter, true, before);
                 before.add("    flet_in_${copied}(call, ${from}, &${local});");
-                given[at] = "&${local}";
+                this.stay(parameter, false, before);
+                given[at] = if (parameter.kept == keptStored) "(void *)flet_stay(call, &${local}, sizeof ${local})" else "&${local}";
                 return "";
             }
             before.add("    FLET_ONE(${record.spelling()}, ${local});");
@@ -826,6 +1052,7 @@ class CPlanner {
             this.startItems(at, from, spelling, parameter, before);
             before.add("        flet_in_${record}(call, &e, &${local}[i]);");
             before.add("    }");
+            this.endItems(at, spelling, 0, parameter, before);
             if (!target.isConst) {
                 after.add("        flet_check_items(call, ${local}, ${count} * sizeof *${local}, \"${name}\");");
                 after.add("        for (size_t i = 0; !flet_failed(call) && i < ${count}; i++) {");
@@ -843,6 +1070,12 @@ class CPlanner {
         Bool isOwn = this.counts.countOf[at] >= 0 && this.counts.sharing(at) == 1;
         before.add("    size_t ${count};");
         before.add("    ${plain} *${local} = (${plain} *)${if (target.isConst || isOwn) "flet_lend_numbers" else "flet_lend_written"}(call, ${from}, ${lentLetter(element)}, ${if (parameter.count > 0) parameter.count else -1}, &${count});");
+        if (parameter.kept == keptStored) {
+            before.add("    ${local} = (${plain} *)flet_stay(call, ${local}, ${count}${if (target.kind == CKind.Void) "" else " * sizeof *${local}"});");
+        }
+        if (this.frees.containsKey(at)) {
+            given[at] = "flet_give_away(call, ${local}, ${count}${if (target.kind == CKind.Void) "" else " * sizeof *${local}"})";
+        }
         if (!target.isConst) {
             after.add("        flet_take_written(call, ${from}, ${lentLetter(element)}, ${local}, ${count}, \"${name}\");");
         }
@@ -856,8 +1089,24 @@ class CPlanner {
             before.add("    flet_has_count(call, ${from}, ${parameter.count});");
         }
         before.add("    ${element} *a${at} = (${element} *)flet_items(call, n${at}, sizeof(${element}));");
+        this.stay(parameter, true, before);
         before.add("    for (size_t i = 0; !flet_failed(call) && i < n${at}; i++) {");
         before.add("        FletValue e = flet_item(call, ${from}, (int64_t)i);");
+    }
+
+    /// Its end. `more`: the elements after the last one that C reads too.
+    fun endItems(at: Int, element: String, more: Int, parameter: CParameter, before: List<String>) {
+        this.stay(parameter, false, before);
+        if (parameter.kept == keptStored) {
+            before.add("    a${at} = (${element} *)flet_stay(call, a${at}, (n${at} + ${more}) * sizeof *a${at});");
+        }
+    }
+
+    /// Around what is made for a parameter that C keeps: the texts made between the two stay.
+    fun stay(parameter: CParameter, starts: Bool, before: List<String>) {
+        if (parameter.kept != keptNowhere) {
+            before.add("    call->stays = ${if (starts) 1 else 0};");
+        }
     }
 
     /// The integers that count lists, each the length of its lists, which is one; and the room of the lists that C fills.
@@ -925,6 +1174,7 @@ class CPlanner {
             this.startItems(at, from, "const void *", parameter, before);
             before.add("        ${local}[i] = ${if (isObject) "flet_to_held(call, &e, ${this.prefix}_classes[${this.numberOf(this.plan.classNames, element.name)}])" else "flet_to_text(call, &e)"};");
             before.add("    }");
+            this.endItems(at, "const void *", 1, parameter, before);
             given[at] = "(void *)${local}";
             return "";
         }
@@ -1007,7 +1257,8 @@ class CPlanner {
     }
 
     /// A function pointer takes a Froglet function. The pointer C is given is a function of the shim, which finds the
-    /// Froglet one through the `void *` C hands back to it, or, when C has none, where the last call left it.
+    /// Froglet one through the `void *` C hands back to it. When C has none, it is the one of the call that runs now; or, for a C function
+    /// that keeps it, the one of a slot: C is given another function of the shim for each that it keeps.
     fun planCallback(function: CFunction, at: Int, place: Int, made: ForeignFunction, name: String, handed: Int, before: List<String>, given: List<String>): String {
         CType pointer = function.type.parameters[at].type;
         CType called = pointer.target as CType;
@@ -1021,10 +1272,28 @@ class CPlanner {
         List<String> takes = [];
         List<String> body = [];
         var passed = 0;
+        var paired = -1;
         for (k in 0..called.parameters.length) {
+            if (k == paired) {
+                continue;
+            }
             CType type = called.parameters[k].type;
             takes.add(declared(type, "p${k}"));
             if (k == context) {
+                continue;
+            }
+            // `const char *data, size_t size`: one text, or one list, of that length.
+            CParameter? length = if (k + 1 < called.parameters.length && k + 1 != context) called.parameters[k + 1] else null;
+            CType given = if (type.kind == CKind.Pointer) type.target as CType else type;
+            if (length != null && length.type.kind == CKind.Int && !length.type.isChar && type.kind == CKind.Pointer && given.isConst &&
+                    (given.isScalar() || given.kind == CKind.Void) && (isLengthBeside(length.name, length.type.isSize, called.parameters[k].name) || (!given.isChar && isCountName(length.name)))) {
+                CType element = if (given.kind == CKind.Void) CType(CKind.Int, "UInt8") else given;
+                shown.parts.add(if (given.isChar) foreignOption(ForeignType(ForeignKind.Text, "", type.written())) else foreignList(elementType(element), type.written()));
+                body.add(if (given.isChar) "    flet_give_text_of(call, &given[${passed}], p${k}, (int64_t)p${k + 1});"
+                    else "    flet_give_numbers(call, &given[${passed}], ${lentLetter(element)}, p${k}, p${k} == NULL || (int64_t)p${k + 1} < 0 ? 0 : (size_t)p${k + 1});");
+                passed += 1;
+                paired = k + 1;
+                takes.add(declared(length.type, "p${k + 1}"));
                 continue;
             }
             ForeignType? crossing = this.callbackType(type);
@@ -1033,11 +1302,15 @@ class CPlanner {
             }
             shown.parts.add(crossing);
             CRecord? held = this.pointedRecord(type);
+            String className = if (crossing.kind == ForeignKind.Option) crossing.parts[0].name else crossing.name;
+            if (type.isNonNull) {
+                body.add("    flet_not_null(call, p${k});");
+            }
             if (held != null && this.isHeld(held)) {
-                String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, crossing.name)}]";
+                String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, className)}]";
                 body.add("    flet_give_held(call, &given[${passed}], ${table}, (void *)p${k}, NULL);");
             } else if (held != null) {
-                body.add("    flet_out_${crossing.name}(call, &given[${passed}], p${k});");
+                body.add("    if (p${k} == NULL) flet_give_null(&given[${passed}]); else flet_out_${className}(call, &given[${passed}], p${k});");
             } else {
                 this.giveFrom(type, "p${k}", "&given[${passed}]", body, "    ");
             }
@@ -1048,13 +1321,19 @@ class CPlanner {
             return "its parameter `${name}` is a function that gives ${described(result)}";
         }
         shown.parts.add(if (result.kind == CKind.Void) ForeignType(ForeignKind.Void) else scalarType(result));
-        List<String> out = this.helpers;
-        if (context < 0) {
-            out.add("static _Thread_local FletCallback *${helper}_last = NULL;");
-        }
+        List<String> out = this.beside;
+        Bool stays = staysAfter(function.name) || function.type.parameters[at].kept == keptStored;
         String returned = result.written().replace("const ", "");
-        out.add("static ${returned} ${helper}(${if (takes.length == 0) "void" else takes.join(", ")}) {");
-        out.add("    FletCallback *kept = ${if (context < 0) "${helper}_last" else "(FletCallback *)p${context}"};");
+        String gives = if (result.kind == CKind.Void) "" else "return ";
+        String all = if (takes.length == 0) "void" else takes.join(", ");
+        List<String> passes = [];
+        for (k in 0..called.parameters.length) {
+            passes.add(", p${k}");
+        }
+        out.add("static ${returned} ${helper}${if (context < 0) "_call(FletCallback *kept${if (takes.length == 0) "" else ", "}${takes.join(", ")}" else "(${all}"}) {");
+        if (context >= 0) {
+            out.add("    FletCallback *kept = (FletCallback *)p${context};");
+        }
         out.add("    FletCall state, *call = flet_enter(kept, &state, \"${function.name}\");");
         out.add("    FletValue given[${max(passed, 1)}], back;");
         for (line in body) {
@@ -1070,11 +1349,23 @@ class CPlanner {
         }
         out.add("}");
         made.parameters.add(ForeignParameter(name, if (pointer.isNullable) foreignOption(shown) else shown));
-        before.add("    FletCallback *k${at} = flet_keep_callback(call, &args[${place}], ${if (staysAfter(function.name)) "true" else "false"});");
-        if (context < 0) {
-            before.add("    ${helper}_last = k${at};");
-        }
+        before.add("    FletCallback *k${at} = flet_keep_callback(call, &args[${place}], ${if (stays) "true" else "false"});");
         given[at] = "k${at} == NULL ? NULL : ${helper}";
+        if (context < 0 && stays) {
+            out.add("static FletCallback *${helper}_kept[FLET_SLOTS];");
+            out.add("#define ${helper}_AT(N) static ${returned} ${helper}_at##N(${all}) { ${gives}${helper}_call(${helper}_kept[N]${passes.join("")}); }");
+            out.add("FLET_EACH_SLOT(${helper}_AT)");
+            out.add("#define ${helper}_NAME(N) ${helper}_at##N,");
+            out.add("static ${returned} (*const ${helper}_all[])(${all}) = { FLET_EACH_SLOT(${helper}_NAME) };");
+            before.add("    int s${at} = flet_take_slot(call, ${helper}_kept, k${at});");
+            given[at] = "k${at} == NULL ? NULL : ${helper}_all[s${at}]";
+        } else if (context < 0) {
+            out.add("static _Thread_local FletCallback *${helper}_now = NULL;");
+            out.add("static ${returned} ${helper}(${all}) { ${gives}${helper}_call(${helper}_now${passes.join("")}); }");
+            before.add("    FletCallback *was${at} = ${helper}_now;");
+            before.add("    ${helper}_now = k${at};");
+            this.putBack.add("    ${helper}_now = was${at};");
+        }
         return "";
     }
 
@@ -1096,8 +1387,9 @@ class CPlanner {
         }
         if (target.kind == CKind.Record) {
             CRecord record = target.tagged as CRecord;
-            return if (this.isHeld(record)) ForeignType(ForeignKind.Object, this.classNamed(record), type.written())
+            ForeignType crossing = if (this.isHeld(record)) ForeignType(ForeignKind.Object, this.classNamed(record), type.written())
                 else ForeignType(ForeignKind.Record, this.recordNamed(record), type.written());
+            return if (type.isNonNull) crossing else foreignOption(crossing);
         }
         return if (target.kind == CKind.Void) foreignOption(ForeignType(ForeignKind.Address, "", type.written())) else null;
     }
@@ -1124,13 +1416,25 @@ class CPlanner {
             return "it gives ${described(type)}";
         }
         CType target = type.target as CType;
-        if (target.kind == CKind.Int && (target.isChar || (target.name == "UInt8" && target.isConst))) {
+        if (type.isNonNull) {
+            gives.add("        flet_not_null(call, given);");
+        }
+        // `const unsigned char *sqlite3_column_text`; bytes when it is a `uint8_t` or has a length.
+        Bool isUnsignedText = target.name == "UInt8" && target.isConst && !target.isByte && this.lengthAt < 0;
+        if (target.isChar || isUnsignedText) {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.result = if (type.isNonNull) text else foreignOption(text);
-            gives.add("        flet_give_text(call, result, (const char *)given);");
-            if (!target.isConst && function.releasedBy != "") {
-                gives.add("        ${this.releaserOf(function.releasedBy, "char")}((void *)given);");
+            gives.add(if (this.lengthAt >= 0) "        flet_give_text_of(call, result, (const char *)given, (int64_t)a${this.lengthAt});" else "        flet_give_text(call, result, (const char *)given);");
+            String release = if (target.isConst) "" else this.releaserOfText(function);
+            if (release != "") {
+                gives.add("        ${this.releaserOf(release, "char")}((void *)given);");
             }
+            return "";
+        }
+        if (target.isScalar() && this.lengthAt >= 0) {
+            ForeignType list = foreignList(elementType(target), type.written());
+            made.result = if (type.isNonNull) list else foreignOption(list);
+            gives.add("        if (given == NULL) flet_give_null(result); else flet_give_numbers(call, result, ${lentLetter(target)}, given, (int64_t)a${this.lengthAt} < 0 ? 0 : (size_t)a${this.lengthAt});");
             return "";
         }
         if (target.kind == CKind.Record) {
@@ -1147,13 +1451,93 @@ class CPlanner {
                 return "";
             }
             String copied = this.recordNamed(record);
-            made.result = foreignOption(ForeignType(ForeignKind.Record, copied, type.written()));
+            ForeignType copy = ForeignType(ForeignKind.Record, copied, type.written());
+            made.result = if (type.isNonNull) copy else foreignOption(copy);
             gives.add("        if (given == NULL) flet_give_null(result); else flet_out_${copied}(call, result, given);");
             return "";
         }
         made.result = foreignOption(ForeignType(ForeignKind.Address, "", type.written()));
         gives.add("        flet_give_address(result, (void *)given);");
         return "";
+    }
+
+    /// The function that frees the text `function` gives, or "": what the header or the body says; else the one of its header that frees texts, `greet_free` for
+    /// `greet_hello`, unless the body shows that the text stays C's.
+    fun releaserOfText(function: CFunction): String {
+        if (function.givesItsOwn && function.releasedBy == "") {
+            return "";
+        }
+        var found = "";
+        for (freer in this.freers) {
+            CType given = freer.type.parameters[0].type;
+            if (given.kind != CKind.Pointer || (given.target as CType).kind == CKind.Pointer || (given.target as CType).isConst || freer.file != function.file) {
+                continue;
+            }
+            // Its words before `free`, `greet`, start the name; the others say no more than that it is a text.
+            List<String> words = smallWords(function.name);
+            var place = 0;
+            var isIts = true;
+            for (word in smallWords(freer.name)) {
+                if (word.endsWith("free") || ["destroy", "release", "dispose", "text", "string", "str", "s"].contains(word)) {
+                    continue;
+                }
+                isIts = isIts && place < words.length && words[place] == word;
+                place += 1;
+            }
+            if (isIts) {
+                found = if (found == "") freer.name else "?";
+            }
+        }
+        if (found == "" || found == "?" || (function.releasedBy != "" && function.releasedBy != "free")) {
+            return function.releasedBy;
+        }
+        return found;
+    }
+
+    /// Notes each name of a type that `type` is written with.
+    fun noteAliases(type: CType) {
+        if (type.isScalar() && type.alias != "" && widthNamed(type.alias) == "" && !this.aliases.containsKey(type.alias)) {
+            this.aliases[type.alias] = type;
+        } else if (type.kind == CKind.Pointer || type.kind == CKind.Array) {
+            this.noteAliases(type.target as CType);
+        } else if (type.kind == CKind.Function) {
+            this.noteAliases(type.target as CType);
+            for (parameter in type.parameters) {
+                this.noteAliases(parameter.type);
+            }
+        }
+    }
+
+    /// The lines that ask the C compiler whether the record has the fields that were read, each in its place.
+    fun askFields(record: CRecord) {
+        String name = record.spelling();
+        // `struct tm` has more fields than frog knows by heart.
+        if (record.isUnion || record.fields.length == 0 || this.declared.files[record.file].startsWith("<")) {
+            return;
+        }
+        var before = "";
+        for (field in record.fields) {
+            if (field.isBits || field.name == "") {
+                return;
+            }
+        }
+        for (field in record.fields) {
+            this.noteAliases(field.type);
+            var held = field.type;
+            while (held.kind == CKind.Array) {
+                held = held.target as CType;
+            }
+            // A struct without a name has no type to write.
+            Bool isGrid = field.type.kind == CKind.Array && (field.type.target as CType).kind == CKind.Array;
+            Bool shown = !isGrid && held.isScalar() && !(held.kind == CKind.Enum && held.alias == "" && (held.enumeration as CEnum).spelling() == "enum ");
+            this.asked.add("FLET_READS_FIELD(${name}, ${field.name}, ${if (before == "") "0" else "FLET_END(${name}, ${before})"})" +
+                (if (shown) " FLET_READS_TYPE(${name}, ${field.name}, ${declared(field.type, "").trim()})" else ""));
+            before = field.name;
+        }
+        CType last = record.fields[record.fields.length - 1].type;
+        if (last.kind != CKind.Array || last.count > 0) {
+            this.asked.add("FLET_READS_ALL(${name}, ${before})");
+        }
     }
 
     fun writeShim() {
@@ -1169,6 +1553,15 @@ class CPlanner {
             }
         }
         for (line in this.helpers) {
+            out.add(line);
+        }
+        for (alias in this.aliases) {
+            CType type = this.aliases[alias];
+            Bool isPlain = type.kind != CKind.Enum && !type.isChar;
+            out.add("FLET_READS_ALIAS(${alias}, ${widthOf(type)}, ${if (isPlain) (if (type.kind == CKind.Bool || type.name.startsWith("U") || type.name == "CULong") "0" else "1") else "-1"}, " +
+                "${if (isPlain) (if (type.kind == CKind.Bool || type.kind == CKind.Float) "1" else "0") else "-1"})");
+        }
+        for (line in this.asked) {
             out.add(line);
         }
         this.plan.shim = out.join("\n") + "\n";
@@ -1206,6 +1599,11 @@ export fun guardStart(header: String): String {
         "    const char *code = name != nullptr ? name : type;\n" +
         "    for (const char *at = code; *at != '\\0' && *at != '<'; at++)\n        if (at[0] == ':' && at[1] == ':') code = at + 2;\n" +
         "    flet_fail(call, code, message);\n    std::free(name);\n}\n";
+}
+
+/// How many bytes a value of the scalar `type` has, as C writes it.
+fun widthOf(type: CType): String {
+    return if (type.kind == CKind.Bool) "1" else "sizeof(${cName(type.name)})";
 }
 
 /// A C type and a name, as C declares it.

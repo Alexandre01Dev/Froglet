@@ -13,6 +13,7 @@ size_t read_all(void *to, size_t size, size_t count);
 int split(const char *line, char **out, int max);
 void node_list(struct Node **out, int count);
 void every(double *x __attribute__((counted_by(2 * n))), int n);
+void paint(int color, uint8_t *data);
 
 /** A place. What follows it is offered: one value, or a list. */
 typedef struct { double x, y; } Point;
@@ -21,3 +22,5 @@ void shout(char *text);
 double trace(const double *m, int rows, int columns);
 void matrix(float m[16]);
 void load(Point *points, int *sizes, int count);
+void mark(int *items, const Point *points, int count);
+void spread(Point *points);

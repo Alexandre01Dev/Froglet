@@ -10,6 +10,7 @@ import Foreign.CTokens.{CTokens, CToken};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
+import Foreign.CKeeping.{readKept, settleKept};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
@@ -281,7 +282,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
             library = ForeignLibrary(libraryName(file), file);
         }
     }
-    List<String> sources = if (library == null) readOwners(declared, platform) else List<String>();
+    List<String> sources = if (library == null) readOwners(declared, tokens, platform) else List<String>();
     Bool hasCpp = library == null && noteCpp(declared, platform);
     CPlan plan = planC(declared, path, prefix, offered, alone, library);
     ForeignModule module = plan.module;
@@ -358,18 +359,23 @@ fun noteCpp(declared: CDeclarations, platform: CPlatform): Bool {
     return found;
 }
 
-/// Says of each function of a header that gives a `char *` whether the project's source shows that it is the caller's to free,
-/// and gives the sources it read.
-fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
+/// Says of each function of a header what the project's source shows: whether a `char *` that it gives is the caller's to free, and which
+/// parameters it keeps. Gives the sources it read.
+fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): List<String> {
     List<String> sources = [];
-    for (k in 0..declared.files.length) {
-        List<CFunction> asked = [];
-        for (function in declared.functions) {
-            if (function.file == k && !declared.system[k] && !function.isDefined && function.releasedBy == "" && givesText(function.type)) {
-                asked.add(function);
-            }
+    Map<String, CFunction> bodies = {};
+    readKept(declared, tokens.tokens);
+    for (function in declared.functions) {
+        if (function.isDefined) {
+            bodies[function.name] = function;
         }
-        if (asked.length == 0) {
+    }
+    for (k in 0..declared.files.length) {
+        var asked = false;
+        for (function in declared.functions) {
+            asked = asked || (function.file == k && !declared.system[k] && !function.isDefined);
+        }
+        if (!asked) {
             continue;
         }
         for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
@@ -378,13 +384,28 @@ fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
                 continue;
             }
             sources.add(source);
-            for (defined in readC(preprocessC(source, platform, [getDirectoryName(declared.files[k]) ?? ""]), platform.shortLong()).functions) {
-                for (function in asked) {
-                    if (defined.isDefined && defined.name == function.name) {
-                        function.releasedBy = defined.releasedBy;
-                    }
+            CTokens read = preprocessC(source, platform, [getDirectoryName(declared.files[k]) ?? ""]);
+            CDeclarations defined = readC(read, platform.shortLong());
+            readKept(defined, read.tokens);
+            for (function in defined.functions) {
+                if (function.isDefined) {
+                    bodies[function.name] = function;
                 }
             }
+        }
+    }
+    settleKept(bodies);
+    for (function in declared.functions) {
+        CFunction? body = bodies.get(function.name);
+        if (body == null || function.isDefined || declared.system[function.file]) {
+            continue;
+        }
+        function.givesItsOwn = body.givesItsOwn;
+        if (function.releasedBy == "") {
+            function.releasedBy = body.releasedBy;
+        }
+        for (k in 0..min(function.type.parameters.length, body.type.parameters.length)) {
+            function.type.parameters[k].kept = body.type.parameters[k].kept;
         }
     }
     return sources;

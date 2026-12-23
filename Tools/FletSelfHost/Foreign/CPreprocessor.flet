@@ -6,6 +6,7 @@
 // The headers of the C library are known here by what they declare that a signature can name (standardHeader): size_t,
 // FILE, time_t. Another header of the system is read in the folders of `CPlatform.includes`.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, readCTokens};
+import Foreign.CMacros.{CMacros};
 import Foreign.CReader.{conditionHolds};
 import Host.Files.{readAllText, listDir, FileText};
 import Host.Chars.{codeUnitsOf};
@@ -63,9 +64,6 @@ export fun headerIn(name: String, platform: CPlatform): String? {
 const mostDepth = 100;
 const mostFiles = 4000;
 const mostTokens = 4000000;
-/// What macros may give, all together: past it they stay as written. Forty lines can ask for a million million words.
-const mostReplaced = 1000000;
-
 class CCondition {
     /// The lines are read here; a branch was read already; the lines around the `#if` are read.
     var reads: Bool;
@@ -89,7 +87,7 @@ export class CPreprocessor {
     /// The number of the file being read, or -1.
     var reading: Int;
     var filesRead: Int = 0;
-    var replaced: Int = 0;
+    var macros: CMacros;
     /// The folders where `#include "name"` is looked for last: those of the headers whose source is being read.
     var headerFolders: List<String> = [];
 
@@ -97,6 +95,7 @@ export class CPreprocessor {
         this.platform = platform;
         this.reading = -1;
         this.out = CTokens();
+        this.macros = CMacros(this.out);
         Int own = this.fileNumber("<built-in>", true);
         for (line in builtInMacros(platform)) {
             CToken token = CToken(CTokenKind.Directive, line, own, 0);
@@ -151,7 +150,7 @@ export class CPreprocessor {
                 at += 1;
                 continue;
             }
-            at = this.expandAt(tokens, at, hidden, this.out.tokens);
+            at = this.macros.expandAt(tokens, at, hidden, this.out.tokens);
         }
         this.reading = includer;
         this.depth -= 1;
@@ -250,7 +249,7 @@ export class CPreprocessor {
         var written = text;
         if (!written.startsWith("\"") && !written.startsWith("<")) {
             // #include HEADER_NAME
-            List<CToken> named = this.expanded(readCTokens(written, token.file));
+            List<CToken> named = this.macros.expanded(readCTokens(written, token.file));
             List<String> parts = [];
             for (part in named) {
                 parts.add(part.text);
@@ -366,7 +365,7 @@ export class CPreprocessor {
                     end += 1;
                 }
                 // CReader reads `_Nonnull`, which a header that Swift writes defines away for who says no.
-                var yes = word.text == "__has_feature" && asked.join("") == "nullability";
+                var yes = (word.text == "__has_feature" && asked.join("") == "nullability") || (word.text == "__has_builtin" && asked.join("").startsWith("__builtin_"));
                 if (word.text.startsWith("__has_include")) {
                     String name = asked.join("").replace("\"", "").replace("<", "").replace(">", "");
                     yes = this.besideFile(path, name) != null || standardHeader(name, this.platform) != null || this.inFolders(name) != null;
@@ -380,7 +379,7 @@ export class CPreprocessor {
         }
         known.add(tokens[tokens.length - 1]);
         List<CToken> plain = [];
-        for (word in this.expanded(known)) {
+        for (word in this.macros.expanded(known)) {
             // A name that is no macro is 0.
             plain.add(if (word.kind == CTokenKind.Name && word.text != "true" && word.text != "false")
                 CToken(CTokenKind.Number, "0", token.file, token.line) else word);
@@ -389,161 +388,6 @@ export class CPreprocessor {
         return conditionHolds(plain, this.platform.shortLong());
     }
 
-    // ── Macros ──
-
-    /// `tokens`, which end with an End, after their macros; without the End.
-    fun expanded(tokens: List<CToken>): List<CToken> {
-        List<String> none = [];
-        return this.expandedWithin(tokens, none);
-    }
-
-    fun expandedWithin(tokens: List<CToken>, hidden: List<String>): List<CToken> {
-        List<CToken> out = [];
-        var at = 0;
-        while (at < tokens.length && tokens[at].kind != CTokenKind.End) {
-            at = this.expandAt(tokens, at, hidden, out);
-        }
-        return out;
-    }
-
-    /// Adds the token at `at` to `out`, or what the macro it names stands for; where the next one is. `hidden`: the macros
-    /// being replaced, which are not replaced again.
-    fun expandAt(tokens: List<CToken>, at: Int, hidden: List<String>, out: List<CToken>): Int {
-        CToken token = tokens[at];
-        CMacro? macro = if (token.kind == CTokenKind.Name) this.out.macros.get(token.text) else null;
-        if (macro == null || hidden.contains(token.text) || hidden.length > 64 || this.replaced > mostReplaced) {
-            out.add(token);
-            return at + 1;
-        }
-        var next = at + 1;
-        List<List<CToken>> given = [];
-        if (macro.takesParameters) {
-            if (next >= tokens.length || tokens[next].text != "(") {
-                out.add(token);
-                return next;
-            }
-            next += 1;
-            var open = 0;
-            List<CToken> one = [];
-            while (next < tokens.length && tokens[next].kind != CTokenKind.End) {
-                CToken part = tokens[next];
-                next += 1;
-                if (part.kind == CTokenKind.Directive) {
-                    continue;
-                }
-                if (part.kind == CTokenKind.Symbol) {
-                    if (part.text == "(" || part.text == "{" || part.text == "[") {
-                        open += 1;
-                    } else if (part.text == ")" || part.text == "}" || part.text == "]") {
-                        if (open == 0) {
-                            break;
-                        }
-                        open -= 1;
-                    } else if (part.text == "," && open == 0 && !(macro.isVariadic && given.length + 1 >= macro.parameters.length)) {
-                        given.add(one);
-                        List<CToken> fresh = [];
-                        one = fresh;
-                        continue;
-                    }
-                }
-                one.add(part);
-            }
-            given.add(one);
-        }
-        List<CToken> body = this.substituted(macro, given, token, hidden);
-        hidden.add(token.text);
-        Int before = out.length;
-        this.replaced += body.length;
-        var k = 0;
-        while (k < body.length) {
-            k = this.expandAt(body, k, hidden, out);
-        }
-        hidden.pop();
-        if (out.length > before) {
-            // What is written at the macro's place: its comment, and the one beside its last bracket.
-            if (token.doc != "" && out[before].doc == "") {
-                out[before].doc = token.doc;
-            }
-            if (tokens[next - 1].beside != "") {
-                out[out.length - 1].beside = tokens[next - 1].beside;
-            }
-        } else if (token.doc != "" && next < tokens.length && tokens[next].doc == "") {
-            // A macro of nothing before a declaration: `API int f(void);`.
-            tokens[next].doc = token.doc;
-        }
-        return next;
-    }
-
-    /// The body of `macro` with what it was given in place of its parameters, at the place of `site`, inside the macros `hidden`.
-    fun substituted(macro: CMacro, given: List<List<CToken>>, site: CToken, hidden: List<String>): List<CToken> {
-        List<CToken> out = [];
-        List<CToken> body = macro.body;
-        var at = 0;
-        while (at < body.length) {
-            CToken token = body[at];
-            Int parameter = if (token.kind == CTokenKind.Name) macro.parameters.indexOf(token.text) else -1;
-            if (token.text == "#" && at + 1 < body.length && macro.parameters.contains(body[at + 1].text)) {
-                Int named = macro.parameters.indexOf(body[at + 1].text);
-                List<String> words = [];
-                if (named < given.length) {
-                    for (word in given[named]) {
-                        words.add(word.text);
-                    }
-                }
-                out.add(CToken(CTokenKind.Text, "\"${words.join(" ").replace("\\", "\\\\").replace("\"", "\\\"")}\"", site.file, site.line));
-                at += 1 + 1;
-                continue;
-            }
-            // a ## b: `##` is read as two `#`.
-            Bool pastes = at + 3 <= body.length - 1 && body[at + 1].text == "#" && body[at + 2].text == "#" && body[at + 2].touches;
-            List<CToken> parts = [];
-            if (parameter >= 0) {
-                if (parameter < given.length) {
-                    if (pastes) {
-                        parts = given[parameter][:];
-                    } else {
-                        List<CToken> argument = given[parameter][:];
-                        argument.add(CToken(CTokenKind.End, "", site.file, site.line));
-                        parts = this.expandedWithin(argument, hidden);
-                    }
-                }
-            } else {
-                parts.add(token);
-            }
-            while (at + 3 <= body.length - 1 && body[at + 1].text == "#" && body[at + 2].text == "#" && body[at + 2].touches) {
-                CToken right = body[at + 3];
-                Int named = if (right.kind == CTokenKind.Name) macro.parameters.indexOf(right.text) else -1;
-                List<CToken> others = [];
-                if (named >= 0) {
-                    if (named < given.length) {
-                        others = given[named][:];
-                    }
-                } else {
-                    others.add(right);
-                }
-                if (parts.length > 0 && others.length > 0) {
-                    CToken last = parts.pop();
-                    CToken joined = CToken(last.kind, last.text + others[0].text, site.file, site.line);
-                    parts.add(joined);
-                    for (k in 1..others.length) {
-                        parts.add(others[k]);
-                    }
-                } else {
-                    for (other in others) {
-                        parts.add(other);
-                    }
-                }
-                at += 3;
-            }
-            for (part in parts) {
-                CToken placed = CToken(part.kind, part.text, site.file, site.line);
-                placed.touches = part.touches;
-                out.add(placed);
-            }
-            at += 1;
-        }
-        return out;
-    }
 }
 
 fun firstName(text: String): String {
@@ -562,9 +406,11 @@ fun builtInMacros(platform: CPlatform): List<String> {
     List<String> lines = ["__STDC__ 1", "__STDC_VERSION__ 201710L", "__STDC_HOSTED__ 1", "__clang__ 1", "__clang_major__ 20", "__clang_minor__ 0",
         "__GNUC__ 4", "__GNUC_MINOR__ 2", "__GNUC_PATCHLEVEL__ 1", "__CHAR_BIT__ 8", "__SIZEOF_POINTER__ 8", "__SIZEOF_SIZE_T__ 8", "__SIZEOF_INT__ 4",
         "__INT_MAX__ 2147483647", "__ORDER_LITTLE_ENDIAN__ 1234", "__ORDER_BIG_ENDIAN__ 4321", "__BYTE_ORDER__ 1234", "__LITTLE_ENDIAN__ 1",
+        "__SIZEOF_SHORT__ 2", "__SIZEOF_LONG_LONG__ 8", "__SIZEOF_INT128__ 16", "__SIZEOF_FLOAT__ 4", "__SIZEOF_DOUBLE__ 8", "__SIZEOF_PTRDIFF_T__ 8",
+        "__SCHAR_MAX__ 127", "__SHRT_MAX__ 32767", "__LONG_LONG_MAX__ 9223372036854775807LL", "__llvm__ 1", "__OPTIMIZE__ 1", "__GNUC_STDC_INLINE__ 1",
         "__func__ \"\"", "__FROGLET__ 1"];
     if (platform.system == "windows") {
-        for (line in ["_WIN32 1", "_WIN64 1", "__SIZEOF_LONG__ 4", "__cdecl", "__stdcall", "__fastcall"]) {
+        for (line in ["_WIN32 1", "_WIN64 1", "__SIZEOF_LONG__ 4", "__LONG_MAX__ 2147483647L", "__SIZEOF_WCHAR_T__ 2", "__cdecl", "__stdcall", "__fastcall"]) {
             lines.add(line);
         }
         lines.add(if (platform.processor == "aarch64") "_M_ARM64 1" else "_M_X64 100");
@@ -572,6 +418,8 @@ fun builtInMacros(platform: CPlatform): List<String> {
         lines.add("__LP64__ 1");
         lines.add("_LP64 1");
         lines.add("__SIZEOF_LONG__ 8");
+        lines.add("__LONG_MAX__ 9223372036854775807L");
+        lines.add("__SIZEOF_WCHAR_T__ 4");
         if (platform.system == "macos") {
             for (line in ["__APPLE__ 1", "__MACH__ 1", "__APPLE_CC__ 6000", "TARGET_OS_MAC 1", "TARGET_OS_OSX 1", "TARGET_OS_IPHONE 0"]) {
                 lines.add(line);
@@ -623,6 +471,11 @@ fun standardHeader(name: String, platform: CPlatform): String? {
     String time = if (platform.shortLong()) "typedef long long time_t;\ntypedef long clock_t;\n" else if (platform.system == "macos")
         "typedef long time_t;\ntypedef unsigned long clock_t;\n" else "typedef long time_t;\ntypedef long clock_t;\n";
     String zero = "#define NULL ((void *)0)\n";
+    Bool isWindows = platform.system == "windows";
+    Bool isLinux = platform.system == "linux";
+    String wide = "typedef ${if (isWindows) "unsigned short" else if (isLinux && platform.processor == "aarch64") "unsigned int" else "int"} wchar_t;\n";
+    String wideWord = "typedef ${if (isWindows) "unsigned short" else if (isLinux) "unsigned int" else "int"} wint_t;\n";
+    String places = if (isWindows) "typedef long off_t;\ntypedef long long pid_t;\n" else "typedef long long off_t;\ntypedef int pid_t;\n";
     String integers = "typedef signed char int8_t;\ntypedef short int16_t;\ntypedef int int32_t;\ntypedef long long int64_t;\n" +
         "typedef unsigned char uint8_t;\ntypedef unsigned short uint16_t;\ntypedef unsigned int uint32_t;\ntypedef unsigned long long uint64_t;\n" +
         "typedef long long intptr_t;\ntypedef unsigned long long uintptr_t;\ntypedef long long intmax_t;\ntypedef unsigned long long uintmax_t;\n" +
@@ -635,30 +488,30 @@ fun standardHeader(name: String, platform: CPlatform): String? {
     return match (name) {
         "stdint.h" => integers,
         "inttypes.h" => integers,
-        "stddef.h" => size + zero + "typedef ${if (platform.shortLong()) "long long" else "long"} ptrdiff_t;\ntypedef ${if (platform.system == "windows") "unsigned short" else "int"} wchar_t;\n",
+        "stddef.h" => size + zero + "typedef ${if (platform.shortLong()) "long long" else "long"} ptrdiff_t;\n" + wide,
         "stdbool.h" => "#define bool _Bool\n#define true 1\n#define false 0\n",
         "stdarg.h" => "typedef __builtin_va_list va_list;\n",
         "limits.h" => "#define CHAR_BIT 8\n#define INT_MAX 2147483647\n#define INT_MIN (-2147483647 - 1)\n#define UINT_MAX 4294967295U\n#define SHRT_MAX 32767\n" +
             "#define SCHAR_MAX 127\n#define UCHAR_MAX 255\n#define CHAR_MAX 127\n#define USHRT_MAX 65535\n#define LLONG_MAX 9223372036854775807LL\n" +
             "#define ULONG_MAX ${if (platform.shortLong()) "4294967295UL" else "18446744073709551615UL"}\n#define ULLONG_MAX 18446744073709551615ULL\n" +
             "#define LLONG_MIN (-9223372036854775807LL - 1)\n#define LONG_MIN (-LONG_MAX - 1)\n#define SHRT_MIN (-32768)\n#define SCHAR_MIN (-128)\n#define CHAR_MIN (-128)\n" +
-            "#define LONG_MAX ${if (platform.shortLong()) "2147483647L" else "9223372036854775807L"}\n#define PATH_MAX ${if (platform.system == "linux") "4096" else "1024"}\n",
+            "#define LONG_MAX ${if (platform.shortLong()) "2147483647L" else "9223372036854775807L"}\n#define PATH_MAX ${if (isWindows) "260" else if (isLinux) "4096" else "1024"}\n",
         "float.h" => "#define FLT_EPSILON 1.1920929e-7F\n#define DBL_EPSILON 2.2204460492503131e-16\n#define FLT_MAX 3.40282347e+38F\n#define DBL_MAX 1.7976931348623157e+308\n",
         "math.h" => "#define M_PI 3.14159265358979323846\n#define M_E 2.71828182845904523536\ntypedef float float_t;\ntypedef double double_t;\n",
-        "stdio.h" => size + zero + "typedef struct __FILE FILE;\ntypedef long long fpos_t;\n#define EOF (-1)\n#define SEEK_SET 0\n#define SEEK_CUR 1\n#define SEEK_END 2\n#define BUFSIZ 1024\n",
-        "stdlib.h" => size + zero + "#define EXIT_SUCCESS 0\n#define EXIT_FAILURE 1\n#define RAND_MAX 2147483647\n",
+        "stdio.h" => size + zero + "typedef struct __FILE FILE;\ntypedef ${if (isLinux) "struct __fpos_t" else "long long"} fpos_t;\n#define EOF (-1)\n#define SEEK_SET 0\n#define SEEK_CUR 1\n#define SEEK_END 2\n#define BUFSIZ ${if (isWindows) "512" else if (isLinux) "8192" else "1024"}\n",
+        "stdlib.h" => size + zero + "#define EXIT_SUCCESS 0\n#define EXIT_FAILURE 1\n#define RAND_MAX ${if (isWindows) "32767" else "2147483647"}\n",
         "string.h" => size + zero,
         "strings.h" => size + zero,
         "memory.h" => size + zero,
         "malloc.h" => size + zero,
-        "wchar.h" => size + zero + "typedef int wchar_t;\ntypedef int wint_t;\n",
-        "wctype.h" => "typedef int wint_t;\n",
+        "wchar.h" => size + zero + wide + wideWord,
+        "wctype.h" => wideWord,
         "time.h" => size + zero + time + "struct tm { int tm_sec; int tm_min; int tm_hour; int tm_mday; int tm_mon; int tm_year; int tm_wday; int tm_yday; int tm_isdst; };\n" +
             "struct timespec { time_t tv_sec; long tv_nsec; };\n",
         "sys/time.h" => time + "struct timeval { time_t tv_sec; ${if (platform.system == "macos") "int" else "long"} tv_usec; };\n",
-        "sys/types.h" => size + signed + time + "typedef long long off_t;\ntypedef int pid_t;\ntypedef unsigned int uid_t;\ntypedef unsigned int gid_t;\n" +
-            "typedef unsigned ${if (platform.system == "macos") "short" else "int"} mode_t;\ntypedef unsigned char u_char;\ntypedef unsigned short u_short;\ntypedef unsigned int u_int;\ntypedef unsigned long u_long;\n",
-        "unistd.h" => size + signed + zero + "typedef long long off_t;\ntypedef int pid_t;\n#define STDIN_FILENO 0\n#define STDOUT_FILENO 1\n#define STDERR_FILENO 2\n",
+        "sys/types.h" => size + signed + time + places + "typedef unsigned int uid_t;\ntypedef unsigned int gid_t;\n" +
+            "typedef unsigned ${if (isLinux) "int" else "short"} mode_t;\ntypedef unsigned char u_char;\ntypedef unsigned short u_short;\ntypedef unsigned int u_int;\ntypedef unsigned long u_long;\n",
+        "unistd.h" => size + signed + zero + places + "#define STDIN_FILENO 0\n#define STDOUT_FILENO 1\n#define STDERR_FILENO 2\n",
         "signal.h" => "typedef int sig_atomic_t;\n#define SIGINT 2\n#define SIGTERM 15\n",
         "assert.h" => "#define assert(x) ((void)0)\n#define static_assert _Static_assert\n",
         "stdalign.h" => "#define alignas _Alignas\n#define alignof _Alignof\n",
