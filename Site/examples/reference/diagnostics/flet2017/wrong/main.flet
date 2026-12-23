@@ -1,0 +1,9 @@
+import std.contracts.* with syntax;
+
+fun half(n: Int): Int
+    ensures result * 2 == n
+{
+    return n / 2;
+}
+print(half(4));
+print(half(5));

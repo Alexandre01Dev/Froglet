@@ -1,2 +1,0 @@
-each gets 25
-error: cannot share between 0 people

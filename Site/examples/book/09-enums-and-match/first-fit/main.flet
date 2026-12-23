@@ -1,0 +1,13 @@
+enum Weather { Sun, Rain(Int), Storm }
+
+fun clothes(weather: Weather): String {
+    return match (weather) {
+        .Rain(0) => "nothing, it stopped",
+        .Rain(mm) => "boots, for ${mm} mm",
+        _ => "a hat",
+    };
+}
+
+print(clothes(Weather.Rain(0)));
+print(clothes(Weather.Rain(7)));
+print(clothes(Weather.Sun));

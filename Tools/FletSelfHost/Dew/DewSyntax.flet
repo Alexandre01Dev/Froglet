@@ -188,6 +188,9 @@ export class DewDef {
     var span: TextSpan;
     var file: DewFile;
     var exported: Bool = false;
+    /// For a function of a Slang file: the file, and what is before and after its name in the function that calls it.
+    var slangOf: String = "";
+    var slangCall: List<String> = [];
     var doc: String = "";
     var parameters: List<DewParameter> = [];
     var resultName: DewTypeName? = null;
@@ -306,6 +309,11 @@ export class DewGlslDef {
     }
 }
 
+/// The name a function of a Slang file has in the merged program: its own may be a name of the program too.
+export fun dewSlangName(def: DewDef): String {
+    return "dewSlang_${def.id}_${def.name}";
+}
+
 export class DewFile {
     var path: String;
     var source: SourceText;
@@ -323,6 +331,8 @@ export class DewFile {
     var bound: Bool = false;
     /// What an error kept out of the file: its uses say nothing more.
     var broken: Set<String>;
+    /// Of a Slang file: the functions DEW cannot call, and why.
+    var why: Map<String, String> = {};
 
     init(path: String, source: SourceText) {
         this.broken = Set<String>();

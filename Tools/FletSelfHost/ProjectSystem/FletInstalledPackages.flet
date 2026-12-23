@@ -13,6 +13,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, combineAll, fileExists, getFullPath, getDirectoryName};
 
@@ -29,6 +30,8 @@ export class FletInstalledPackage {
     var manifest: FletProjectManifest;
     /// What the package's code may reach: the capabilities frog.lock grants it.
     var grantedCapabilities: List<String> = [];
+    /// Its manifest says that it has Slang files: `dew { slang = [its name] }`.
+    var usesSlang: Bool = false;
 
     init(name: String, version: String, rootDirectory: String, dependencies: List<String>, manifest: FletProjectManifest, grantedCapabilities: List<String>? = null) {
         this.name = name;
@@ -89,6 +92,12 @@ export class FletInstalledPackageSet {
             return 2;
         }
         return if (segments.length >= 1 && this.byName.containsKey(segments[0])) 1 else 0;
+    }
+
+    /// The package a module path names, or null.
+    fun ownerOf(segments: List<String>): FletInstalledPackage? {
+        Int consumed = this.importedSegments(segments);
+        return if (consumed == 0) null else this.tryGet(if (consumed == 2) segments[0] + "." + segments[1] else segments[0]);
     }
 
     /// Whether code that declares `declared` may import `name`: a package it declares, or one that a pack it declares
@@ -263,6 +272,9 @@ export class FletInstalledPackageSet {
         for (dependency in metadata.dependencies) {
             dependencies.add(lock.canonical(dependency.name));
         }
-        return FletInstalledPackage(locked.name, locked.version, getFullPath(root), dependencies, manifest, locked.capabilities);
+        FletInstalledPackage package = FletInstalledPackage(locked.name, locked.version, getFullPath(root), dependencies, manifest, locked.capabilities);
+        SourceText? text = manifest.source;
+        package.usesSlang = text != null && FletSyntaxSettings.parse(text, DiagnosticBag()).slangAllowed.contains(locked.name);
+        return package;
     }
 }

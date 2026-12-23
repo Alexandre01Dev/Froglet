@@ -284,6 +284,19 @@ export class ExternParameter {
     }
 }
 
+/// What a project.pad says of a native library: its folder, its file's name, and the library's file for each platform.
+export class ExternPlace {
+    var folder: String;
+    var manifest: String;
+    var files: Map<String, String>;
+
+    init(folder: String, manifest: String, files: Map<String, String>) {
+        this.folder = folder;
+        this.manifest = manifest;
+        this.files = files;
+    }
+}
+
 /// A function of a native library that the module calls (CallExtern). It is not in the bytecode file format: only a
 /// module made in memory has any (Tools/FrogCliSelfHost/src/Cli/NativeModule.flet).
 export class ExternDef {
@@ -303,6 +316,8 @@ export class ExternDef {
     /// record's fields between braces.
     var returns: String;
     var parameters: String;
+    /// Where the project says the library is; null: it is looked for by its name.
+    var place: ExternPlace? = null;
     var takes: List<ExternParameter> = [];
     /// The record it gives, or -1.
     var record: Int;

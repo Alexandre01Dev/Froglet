@@ -1,0 +1,3 @@
+@allow(FLET1961, reason: "a test") extern "m" {
+    fun cos(x: Float): Float;
+}

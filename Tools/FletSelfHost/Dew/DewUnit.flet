@@ -1,0 +1,124 @@
+// The direction of a surface is one long already in the pixel stage: the program starts from normalize(dewNormal). A
+// piece that writes normalize(normal) to be sure asks for the same work a second time, on every pixel. It is taken away
+// when nothing in the program gives `normal` another value.
+import Dew.DewLanguage.{DewType, DewTypeKind};
+import Dew.DewProgram.{IrOp, IrExpr, IrVariable, IrDo, IrStatement, IrFunction, IrStage, IrProgram};
+
+/// `unit` is the program's own normalize for a direction, when it has one.
+export fun dewUnitOnce(program: IrProgram, unit: IrFunction?) {
+    if (unit == null) {
+        return;
+    }
+    const pixel = program.pixel;
+    const once = Once(unit);
+    List<IrFunction> all = pixel.functions[:];
+    all.add(pixel.main);
+    for (function in all) {
+        once.look(function.body);
+    }
+    // One surface is made, where the program starts. The others are copies of it.
+    if (once.changed || once.made != 1) {
+        return;
+    }
+    once.count = 0;
+    for (function in all) {
+        once.rewrite(function.body);
+    }
+    if (once.count == 0) {
+        List<IrFunction> kept = [];
+        for (function in pixel.functions) {
+            if (function != unit) {
+                kept.add(function);
+            }
+        }
+        pixel.functions = kept;
+    }
+}
+
+class Once {
+    var unit: IrFunction;
+    /// Something may give a surface another direction.
+    var changed: Bool = false;
+    var made: Int = 0;
+    /// The calls of `unit` that stay.
+    var count: Int = 0;
+
+    init(unit: IrFunction) {
+        this.unit = unit;
+    }
+
+    fun look(statements: List<IrStatement>) {
+        for (statement in statements) {
+            // The words of GLSL are not read here: it may write anywhere.
+            this.changed = this.changed || statement.kind == IrDo.Glsl || writesNormal(statement.target);
+            for (expr in [statement.target, statement.value, statement.end]) {
+                if (expr != null) {
+                    this.lookIn(expr as IrExpr);
+                }
+            }
+            this.look(statement.body);
+            this.look(statement.other);
+        }
+    }
+
+    fun lookIn(expr: IrExpr) {
+        if (expr.op == IrOp.Make && expr.type.kind == DewTypeKind.Struct && expr.type.name == "DewSurface") {
+            this.made += 1;
+        }
+        IrFunction? called = expr.function;
+        for (i in 0..expr.args.length) {
+            if (called != null && expr.op == IrOp.Invoke) {
+                IrVariable parameter = called.parameters[i];
+                if (parameter.changed && writesNormal(expr.args[i])) {
+                    this.changed = true;
+                }
+            }
+            this.lookIn(expr.args[i]);
+        }
+    }
+
+    fun rewrite(statements: List<IrStatement>) {
+        for (statement in statements) {
+            for (expr in [statement.target, statement.value, statement.end]) {
+                if (expr != null) {
+                    this.rewriteIn(expr as IrExpr);
+                }
+            }
+            this.rewrite(statement.body);
+            this.rewrite(statement.other);
+        }
+    }
+
+    fun rewriteIn(expr: IrExpr) {
+        for (arg in expr.args) {
+            this.rewriteIn(arg);
+        }
+        if (expr.op != IrOp.Invoke || expr.function != this.unit) {
+            return;
+        }
+        const arg = expr.args[0];
+        if (!isNormal(arg)) {
+            this.count += 1;
+            return;
+        }
+        expr.op = arg.op;
+        expr.text = arg.text;
+        expr.args = arg.args;
+        expr.function = null;
+    }
+}
+
+fun isNormal(expr: IrExpr): Bool {
+    return expr.op == IrOp.Field && expr.text == "normal" && expr.args[0].type.name == "DewSurface";
+}
+
+/// Whether `place` is the direction of a surface, or a part of it.
+fun writesNormal(place: IrExpr?): Bool {
+    if (place == null) {
+        return false;
+    }
+    if (isNormal(place)) {
+        return true;
+    }
+    return (place.op == IrOp.Part || place.op == IrOp.At || place.op == IrOp.Field) && writesNormal(place.args[0]);
+}

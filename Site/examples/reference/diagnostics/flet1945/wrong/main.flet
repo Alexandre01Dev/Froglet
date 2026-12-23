@@ -1,0 +1,2 @@
+import view.{Total};
+print("ready");

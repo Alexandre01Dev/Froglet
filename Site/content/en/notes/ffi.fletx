@@ -66,12 +66,12 @@ export fun App(): Node {
             Every rule of the declaration (handles, <code>free</code>, <code>ref</code>, records, constants) and
             each diagnostic is in <Xref page="reference/items/extern">extern blocks</Xref>. The repository's
             folders <code>interop</code> and <code>c_library</code> wrap real libraries (SQLite, zlib, curl) in
-            Disposable classes and Result-returning functions, and call Froglet from C, Python and Rust;
-            the Cookbook's <Xref page="notes/call-c">Call a C library</Xref> walks through them. They need the
+            Disposable classes and Result-returning functions, and call Froglet from C, Python and
+            Rust. <Xref page="notes/call-c">Call a C library</Xref> walks through them. They need the
             libraries installed, so they are not run here.
         </p>
         <p>
-            More: <Xref page="book/25-calling-c">Calling C</Xref> in the Book; <Xref page="reference/items/extern">extern blocks</Xref> in the Reference; <Xref page="notes/call-c">Call a C library</Xref> and <Xref page="notes/expose-c">Expose Froglet to C</Xref> in the Cookbook.
+            More: <Xref page="book/25-calling-c">Calling C</Xref> in the Book; <Xref page="reference/items/extern">extern blocks</Xref> in the Reference; <Xref page="notes/call-c">Call a C library</Xref> and <Xref page="notes/expose-c">Expose Froglet to C</Xref>.
         </p>
     </Page>;
 }

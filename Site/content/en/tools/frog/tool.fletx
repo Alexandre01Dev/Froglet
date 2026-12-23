@@ -1,102 +1,97 @@
 // covers: packages.tool-commands
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/packages"]}>
         <p>
-            Tool commands let a package ship commands, such as a formatter or a code generator, that you install for
-            your whole account or that a project runs at the version its lock pins. They are on
-            the <code>feat/tool-commands</code> branch: neither the frog of main nor the frog this site is built with
-            has <code>frog tool</code> or <code>frog x</code>, and both answer that the command is
-            unknown. <Xref page="security/tool-commands">Tool commands and security</Xref> explains why the design is
-            as it is.
+            Only the frog written in C# has these commands. They let a package ship commands of its own, such as a
+            formatter or a code generator, that you install for your whole account or that a project runs at the version
+            its lock pins. <Xref page="security/tool-commands">Tool commands and security</Xref> explains why the design
+            is as it is.
         </p>
 
-        <Upcoming branch="feat/tool-commands">
-            <h2>Synopsis</h2>
-            <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
+        <h2>Synopsis</h2>
+        <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
 
-            <h2>What a package declares</h2>
-            <p>
-                A package names its commands, and the function each one runs, in its manifest; a command's function
-                is <code>{"fun main(args: List<String>): Int"}</code>, whose result is the exit code. It also says,
-                with its sandbox, which folders and variables its capabilities reach:
-            </p>
-            <Code text={"project alice.fmt {\n    commands {\n        fmt = main\n        fmt-check { function = check.main, description = \"Fails when a file is not formatted\" }\n    }\n    sandbox { fs = [cwd], env = [\"NO_COLOR\", \"FROG_*\"] }\n}"}/>
-            <ul>
-                <li>A command's name is lowercase letters, digits and <code>-</code>, starting with a letter, at most
-                    32 characters; it cannot start with <code>frog</code> or <code>froglet</code> nor be a Windows
-                    device name.</li>
-                <li>The sandbox's folders are words: <code>cwd</code> (the folder the command runs
-                    in), <code>project</code>, <code>data</code> (the tool's own) and <code>temp</code>.</li>
-            </ul>
+        <h2>What a package declares</h2>
+        <p>
+            A package names its commands, and the function each one runs, in its manifest; a command's function
+            is <code>{"fun main(args: List<String>): Int"}</code>, whose result is the exit code. It also says,
+            with its sandbox, which folders and variables its capabilities reach:
+        </p>
+        <Code text={"project alice.fmt {\n    commands {\n        fmt = main\n        fmt-check { function = check.main, description = \"Fails when a file is not formatted\" }\n    }\n    sandbox { fs = [cwd], env = [\"NO_COLOR\", \"FROG_*\"] }\n}"}/>
+        <ul>
+            <li>A command's name is lowercase letters, digits and <code>-</code>, starting with a letter, at most
+                32 characters; it cannot start with <code>frog</code> or <code>froglet</code> nor be a Windows
+                device name.</li>
+            <li>The sandbox's folders are words: <code>cwd</code> (the folder the command runs
+                in), <code>project</code>, <code>data</code> (the tool's own) and <code>temp</code>.</li>
+        </ul>
 
-            <h2>frog tool install</h2>
-            <p>
-                Installs a package's commands for your account, as <code>npm i -g</code> does. Each tool gets its own
-                environment, <code>~/.frog/tools/package</code> with its own <code>frog.lock</code>, and each command
-                a small launcher in <code>~/.frog/bin</code>: a shell script on Linux and macOS, a hard link to frog
-                on Windows (no <code>.cmd</code> nor <code>.ps1</code>). Nothing of the package runs while it
-                installs.
-            </p>
-            <ul>
-                <li>Before anything is in place, frog shows the commands it adds and what they may reach when you run
-                    them: capabilities narrowed by the sandbox to folders, endpoints and variables. On a terminal it
-                    asks; elsewhere <code>--allow-capability c</code> must name each capability.</li>
-                <li>No tool may start programs: a tool that wants <code>process</code> is refused.</li>
-                <li>A native tool (<code>ffi</code>) runs with your rights: frog lists its native files and asks once
-                    more, at install or at its first run, and again whenever they change. Off a terminal,
-                    only <code>--allow-native-tool package</code> accepts it.</li>
-                <li>A command named like a program on your <code>PATH</code>, a shell builtin or another tool's
-                    command is refused, with the list; <code>--as fmt=afmt</code> installs it under another name.
-                    There is no option to force it.</li>
-                <li>The 24-hour wait, signatures and checksums apply as for libraries.</li>
-            </ul>
+        <h2>frog tool install</h2>
+        <p>
+            Installs a package's commands for your account, as <code>npm i -g</code> does. Each tool gets its own
+            environment, <code>~/.frog/tools/package</code> with its own <code>frog.lock</code>, and each command
+            a small launcher in <code>~/.frog/bin</code>: a shell script on Linux and macOS, a hard link to frog
+            on Windows (no <code>.cmd</code> nor <code>.ps1</code>). Nothing of the package runs while it
+            installs.
+        </p>
+        <ul>
+            <li>Before anything is in place, frog shows the commands it adds and what they may reach when you run
+                them: capabilities narrowed by the sandbox to folders, endpoints and variables. On a terminal it
+                asks; elsewhere <code>--allow-capability c</code> must name each capability.</li>
+            <li>No tool may start programs: a tool that wants <code>process</code> is refused.</li>
+            <li>A native tool (<code>ffi</code>) runs with your rights: frog lists its native files and asks once
+                more, at install or at its first run, and again whenever they change. Off a terminal,
+                only <code>--allow-native-tool package</code> accepts it.</li>
+            <li>A command named like a program on your <code>PATH</code>, a shell builtin or another tool's
+                command is refused, with the list; <code>--as fmt=afmt</code> installs it under another name.
+                There is no option to force it.</li>
+            <li>The 24-hour wait, signatures and checksums apply as for libraries.</li>
+        </ul>
 
-            <h2>The other actions</h2>
-            <table>
-                <thead><tr><th>Action</th><th>What it does</th></tr></thead>
-                <tbody>
-                    <tr><td><code>update [package…]</code></td><td>moves tools to their newest versions, asking again when a version wants more; <code>--frozen</code> fails instead</td></tr>
-                    <tr><td><code>uninstall package</code></td><td>removes a tool and its commands; <code>--shim name</code> removes one bare name</td></tr>
-                    <tr><td><code>list [--json]</code></td><td>the tools installed, their commands and what they may use</td></tr>
-                    <tr><td><code>relink [--prune]</code></td><td>writes every tool's launchers again; <code>--prune</code> drops bare names nothing uses</td></tr>
-                    <tr><td><code>which name</code></td><td>what typing that command here runs, and why</td></tr>
-                </tbody>
-            </table>
+        <h2>The other actions</h2>
+        <table>
+            <thead><tr><th>Action</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>update [package…]</code></td><td>moves tools to their newest versions, asking again when a version wants more; <code>--frozen</code> fails instead</td></tr>
+                <tr><td><code>uninstall package</code></td><td>removes a tool and its commands; <code>--shim name</code> removes one bare name</td></tr>
+                <tr><td><code>list [--json]</code></td><td>the tools installed, their commands and what they may use</td></tr>
+                <tr><td><code>relink [--prune]</code></td><td>writes every tool's launchers again; <code>--prune</code> drops bare names nothing uses</td></tr>
+                <tr><td><code>which name</code></td><td>what typing that command here runs, and why</td></tr>
+            </tbody>
+        </table>
 
-            <h2>frog x</h2>
-            <p>
-                A project declares the tools it uses, and runs them at the version <code>frog.lock</code> pins:
-            </p>
-            <Code text={"project app {\n    tools { alice.fmt = \"^1.4\" }\n}"}/>
-            <Code text={"frog install\nfrog x fmt --check src"}/>
-            <ul>
-                <li>Every word after the command is the command's.</li>
-                <li><code>frog x</code> also runs a command of a package the project depends on.</li>
-                <li>A tool the lock does not pin yet needs <code>frog install</code>: <code>frog x</code> never picks
-                    a version itself.</li>
-                <li>When two packages have the same command, the package names it: <code>frog x
-                    alice.fmt:fmt</code>. <code>frog x --list</code> lists the commands.</li>
-                <li>A tool that declares <code>json-errors</code> gets frog's refusals as JSON when its arguments
-                    hold <code>--json</code>.</li>
-            </ul>
-            <p>
-                Tool commands run on the VM or the IL tier, inside Froglet's sandbox, with only the capabilities shown
-                and accepted.
-            </p>
+        <h2>frog x</h2>
+        <p>
+            A project declares the tools it uses, and runs them at the version <code>frog.lock</code> pins:
+        </p>
+        <Code text={"project app {\n    tools { alice.fmt = \"^1.4\" }\n}"}/>
+        <Code text={"frog install\nfrog x fmt --check src"}/>
+        <ul>
+            <li>Every word after the command is the command's.</li>
+            <li><code>frog x</code> also runs a command of a package the project depends on.</li>
+            <li>A tool the lock does not pin yet needs <code>frog install</code>: <code>frog x</code> never picks
+                a version itself.</li>
+            <li>When two packages have the same command, the package names it: <code>frog x
+                alice.fmt:fmt</code>. <code>frog x --list</code> lists the commands.</li>
+            <li>A tool that declares <code>json-errors</code> gets frog's refusals as JSON when its arguments
+                hold <code>--json</code>.</li>
+        </ul>
+        <p>
+            Tool commands run on the VM or the IL tier, inside Froglet's sandbox, with only the capabilities shown
+            and accepted.
+        </p>
 
-            <h2>Exit codes</h2>
-            <p>
-                <code>frog x</code> and a launcher return the command's own exit code. <code>frog tool</code> returns
-                0 when done, 1 when an install is refused (a capability not accepted, <code>process</code>, a name
-                taken) or fails, and 64 for a wrong command line.
-            </p>
-        </Upcoming>
+        <h2>Exit codes</h2>
+        <p>
+            <code>frog x</code> and a launcher return the command's own exit code. <code>frog tool</code> returns
+            0 when done, 1 when an install is refused (a capability not accepted, <code>process</code>, a name
+            taken) or fails, and 64 for a wrong command line.
+        </p>
         <Note>
-            Today, <code>frog tool</code> and <code>frog x</code> are usage errors, exit code
-            64: <code>unknown command 'tool'.</code>
+            The frog written in Froglet answers <code>unknown command 'tool'.</code> with exit code 2.
         </Note>
     </Page>;
 }

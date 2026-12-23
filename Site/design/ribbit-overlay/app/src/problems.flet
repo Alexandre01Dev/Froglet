@@ -1,0 +1,82 @@
+/// The problems of the page's compiler, in Ribbit's words: `compile(files)` of froglet-page.js gives
+/// { file, line, column, length, code, message, severity }, line and column from 1, with `help` when it has advice and
+/// `write` when it knows the line as it should be.
+include std.json as json;
+include frogengine.ribbit.core.text as tx;
+import frogengine.ribbit.core.buffer.{Pos, Range};
+import frogengine.ribbit.core.editor.{EditorModel};
+import frogengine.ribbit.lang.providers.{Features, Diagnostic, LanguageProvider, CodeAction, WorkspaceEdit, TextEdit};
+import talk.{textOf, numberOf, flagOf, itemsOf};
+
+/// The compiler's word on a document replaces what Ribbit finds by itself (its unmatched brackets), once it has one.
+export class PageFeatures extends Features {
+    var hasCompiler: Bool = false;
+
+    init() { super(); }
+
+    override fun publish(uri: String, list: List<Diagnostic>) {
+        if (!this.hasCompiler) { super.publish(uri, list); }
+    }
+
+    fun compiled(uri: String, list: List<Diagnostic>) {
+        this.hasCompiler = true;
+        super.publish(uri, list);
+    }
+}
+
+/// A line as the compiler would write it.
+export record Fix { uri: String, line: Int, text: String, certain: Bool }
+
+/// The corrections of the compiler, as quick fixes (Ctrl+.).
+export class FrogProvider extends LanguageProvider {
+    var fixes: List<Fix> = [];
+
+    init() { super("frog"); }
+
+    override fun handles(model: EditorModel): Bool { return model.languageId == "froglet"; }
+
+    override fun codeActions(model: EditorModel, range: Range, diagnostics: List<Diagnostic>, done: fun(List<CodeAction>): Void) {
+        var out: List<CodeAction> = [];
+        for (f in this.fixes) {
+            if (f.uri != model.uri || f.line < range.start.line || f.line > range.end.line || f.line >= model.lineCount()) { continue; }
+            const whole = Range(start: Pos(line: f.line, col: 0), end: Pos(line: f.line, col: model.line(f.line).length));
+            var changes: Map<String, List<TextEdit>> = {};
+            changes.set(f.uri, [TextEdit(range: whole, newText: f.text)]);
+            out.add(CodeAction(title: f.text.trim(), kind: "frog", hasEdit: true, edit: WorkspaceEdit(changes: changes), command: "", commandArgs: "", preferred: f.certain));
+        }
+        done(out);
+    }
+}
+
+/// The problems of each file, in the order of `paths`, and the corrections that go with them.
+export record Found { lists: List<List<Diagnostic>>, fixes: List<Fix> }
+
+export fun problemsOf(o: Json, paths: List<String>, models: List<EditorModel>): Found {
+    var lists: List<List<Diagnostic>> = [];
+    var fixes: List<Fix> = [];
+    for (p in paths) {
+        var none: List<Diagnostic> = [];
+        lists.add(none);
+    }
+    for (p in itemsOf(o, "problems")) {
+        const at = paths.indexOf(textOf(p, "file"));
+        if (at < 0) { continue; }
+        const m = models[at];
+        // The text may have changed since the compiler read it.
+        const line = within(numberOf(p, "line") - 1, m.lineCount() - 1);
+        const size = m.line(line).length;
+        const from = within(numberOf(p, "column") - 1, size);
+        const to = within(from + numberOf(p, "length"), size);
+        var message = textOf(p, "message");
+        const help = textOf(p, "help");
+        if (help != "") { message = message + " " + help; }
+        lists[at].add(Diagnostic(range: Range(start: Pos(line: line, col: from), end: Pos(line: line, col: to)),
+            severity: if (textOf(p, "severity") == "warning") 2 else 1, message: message, code: "", source: textOf(p, "code")));
+        if (textOf(p, "write") != "" && !flagOf(p, "joinsNext")) {
+            fixes.add(Fix(uri: m.uri, line: line, text: textOf(p, "write"), certain: flagOf(p, "certain")));
+        }
+    }
+    return Found(lists: lists, fixes: fixes);
+}
+
+fun within(n: Int, last: Int): Int { return if (n < 0) 0 else if (n > last) last else n; }

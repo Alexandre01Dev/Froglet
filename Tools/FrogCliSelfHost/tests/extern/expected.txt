@@ -1,0 +1,19 @@
+42 -9007199254740993 4294967295 42
+false true 0.5 0.5 3
+Hello, Ada null Hello, 🐸 freed 2
+café �
+0.75 4 0
+[3, 4, 1]
+[0, -10, -20] [4294967295, 4294967294] [0, 0.5, 1]
+[1065353216, 3221225472]
+7 open 1
+open 0
+3
+199999
+out of range: FLET2005 Extern function 'tools_add': the argument 'a' does not fit Int32.
+negative: FLET2005 Extern function 'tools_twice': the argument 'value' does not fit UInt64.
+too large: FLET2003 A native library returned a UInt64 past what an Int holds.
+zero in text: FLET2005 A String holding U+0000 cannot be a C string, which ends there: pass its bytes as a list.
+null text: FLET3105 Extern function 'tools_label' returned NULL, where its declaration promises a String.
+null pointer: FLET3105 Extern function 'tools_nothing' returned NULL, where its declaration promises a Pointer.
+freed 2

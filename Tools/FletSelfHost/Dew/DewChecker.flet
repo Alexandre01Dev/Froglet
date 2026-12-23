@@ -6,11 +6,15 @@ import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseInt};
 import Moss.MossText.{suggestBest};
 import Diagnostics.FixTable.{splitOn};
-import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewTarget, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewSlot, dewNone, dewUnknown, dewArrayOf, dewVectorOf, dewNamedType, dewSameType, dewSharedNamed, dewSharedValues, dewSurfaceFields, dewBuiltinNamed, dewBuiltins, dewMaker, dewReadyNames, dewConditionNames, dewUseWords, dewBlends, dewMaxDepth, dewMaxUses, dewMaxTurns, dewMaxUnroll, dewStageName, dewExtension, dewIsFrogletName};
+import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewTarget, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewSlot, dewNone, dewUnknown, dewArrayOf, dewVectorOf, dewNamedType, dewSameType, dewSharedNamed, dewSharedValues, dewSurfaceFields, dewBuiltinNamed, dewBuiltins, dewMaker, dewReadyNames, dewConditionNames, dewUseWords, dewBlends, dewMaxDepth, dewMaxUses, dewMaxTurns, dewMaxUnroll, dewStageName, dewExtension, dewIsFrogletName, dewTargetName};
 import Dew.DewLexer.{dewGlslWords, DewGlslWord};
 import Dew.DewParser.{dewParse};
 import Dew.DewNames.{dewCheckNames};
 import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewCheckState, DewImport, DewStructDef, DewConstDef, DewGlslDef, DewParameter, DewTypeName, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind};
+import Dew.DewSlangFile.{dewSlangFile, dewSlangMade, DewSlangMade, DewSlangTools, slangExtension};
+import Dew.DewProgram.{IrProgram};
+import Dew.DewLayout.{DewLayout};
+
 
 /// Where the files of a compilation come from. The module graph of the compiler and `frog dew` each have their own.
 export class DewLoader {
@@ -26,28 +30,16 @@ export class DewLoader {
         return null;
     }
 
-    /// The words that name the file at `path` in the import of a Froglet module, from the root of its project; null when
-    /// there are none, or when they could name another file.
-    fun wordsOf(path: String): List<String>? {
-        List<String> parts = splitOn(path.replace("\\", "/"), "/");
-        String file = parts[parts.length - 1];
-        parts[parts.length - 1] = file.substring(0, file.length - dewExtension.length);
-        List<String> words = [];
-        for (at in 1..parts.length) {
-            words = parts[parts.length - at:];
-            if (!dewIsFrogletName(words[0])) {
-                return null;
-            }
-            // Asked from a folder that is not there: only what is found from the root counts.
-            if (this.locate(words, path + "/none") == path) {
-                // A Froglet file of that name comes first. And Froglet reads a package from its `sources` folder, where
-                // DEW does not.
-                SourceText? pad = this.read(parts[:parts.length - at].join("/") + "/project.pad");
-                Bool moved = pad != null && pad.toString().contains("sources");
-                return if (moved || this.read(parts.join("/") + ".flet") != null) null else words;
-            }
-        }
-        return null;
+    /// The user's Slang compiler, null where none may be started; why the Slang file at `path` may not be imported, or
+    /// ""; and the folder the files it imports itself stay in.
+    var slang: DewSlangTools? = null;
+
+    fun slangRefusal(path: String): String {
+        return "Slang files are not read here";
+    }
+
+    fun rootOf(path: String): String {
+        return "";
     }
 }
 
@@ -103,7 +95,14 @@ export class DewCompilation {
             String? target = this.loader.locate(line.segments, path);
             if (target != null && !this.byPath.containsKey(target)) {
                 SourceText? text = this.loader.read(target);
-                if (text != null) {
+                String refusal = if (target.endsWith(slangExtension)) this.loader.slangRefusal(target) else "";
+                if (refusal != "") {
+                    this.problems.error("FLET1390", "${line.segments.join(".")} is not imported: ${refusal}.", source, line.span);
+                } else if (text != null && target.endsWith(slangExtension)) {
+                    DewFile foreign = dewSlangFile(target, text);
+                    this.files.add(foreign);
+                    this.byPath[target] = foreign;
+                } else if (text != null) {
                     this.load(target, text);
                 }
             }
@@ -111,9 +110,36 @@ export class DewCompilation {
         return file;
     }
 
+    /// The program made by way of Slang for `target`, an error at `def` when it could not be; null for a program that
+    /// calls no Slang file.
+    fun bySlang(program: IrProgram, layout: DewLayout, target: DewTarget, def: DewDef): DewSlangMade? {
+        if (program.foreign.length == 0) {
+            return null;
+        }
+        List<String> roots = [];
+        List<String> calls = [];
+        for (each in program.foreign) {
+            String root = this.loader.rootOf(each.slangOf);
+            if (!roots.contains(root)) {
+                roots.add(root);
+            }
+            calls.add("${each.name} of ${each.file.shortName()}");
+        }
+        DewSlangMade made = dewSlangMade(program, layout, target, def.file.shortName(), this.loader.slang, roots);
+        if (made.error != "") {
+            this.problems.error("FLET1390", "${program.name} calls ${calls.join(", ")}, and it could not be made for ${dewTargetName(target)}: ${made.error}.", def.file.source, def.span);
+        }
+        return made;
+    }
+
     fun declareNames(file: DewFile) {
         Set<String> taken = Set<String>();
         for (def in file.defs) {
+            if (def.slangOf != "") {
+                // Its names are its own, those that DEW has too among them.
+                def.id = this.nextId();
+                continue;
+            }
             if (this.takeName(file, taken, def.name, def.span)) {
                 def.id = this.nextId();
                 file.defNames[def.name] = def;
@@ -177,6 +203,12 @@ export class DewCompilation {
                 continue;
             }
             DewFile? target = this.byPath.get(path);
+            if (target == null && path.endsWith(slangExtension) && this.problems.hasErrors()) {
+                for (alias in line.aliases) {
+                    file.broken.add(alias);
+                }
+                continue;
+            }
             if (target == null) {
                 this.problems.error("FLET1381", "Unable to read '${path}'.", file.source, line.span);
                 continue;
@@ -192,6 +224,12 @@ export class DewCompilation {
         String alias = line.aliases[i];
         if (file.defNames.containsKey(alias) || file.structNames.containsKey(alias) || file.constNames.containsKey(alias)) {
             this.problems.error("FLET1381", "'${alias}' is already declared in this file: write ${name} as another name.", file.source, line.spans[i]);
+            return;
+        }
+        String? why = target.why.get(name);
+        if (why != null) {
+            file.broken.add(alias);
+            this.problems.error("FLET1390", "DEW cannot call ${name} of ${module}: ${why}. It calls a public function that takes and gives float, int, bool, float2 to float4, float3x3 or float4x4.", file.source, line.spans[i]);
             return;
         }
         for (def in target.defs) {
@@ -415,6 +453,14 @@ export class DewChecker {
     fun run() {
         DewDef def = this.def;
         if (def.state != DewCheckState.New) {
+            return;
+        }
+        if (def.slangOf != "") {
+            def.state = DewCheckState.Done;
+            def.result = this.all.typeOf(def.resultName as DewTypeName, this.file);
+            for (parameter in def.parameters) {
+                parameter.variable = this.declare(parameter.name, DewVariableKind.Parameter, this.all.typeOf(parameter.typeName, this.file), parameter.span);
+            }
             return;
         }
         def.state = DewCheckState.Checking;

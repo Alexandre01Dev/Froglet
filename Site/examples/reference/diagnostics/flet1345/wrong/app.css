@@ -1,0 +1,3 @@
+.badge { color: red; }
+.badge[data-tone="green"] { color: green; }
+.badge[data-tone="amber"] { color: orange; }

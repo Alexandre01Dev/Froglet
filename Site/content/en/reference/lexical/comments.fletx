@@ -1,31 +1,6 @@
 // covers: lang.lexical.comments
 include std.dom;
-import site.{Page, Example, Code, Note, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/lexical/tokens"]}>
@@ -47,7 +22,7 @@ export fun App(): Node {
         <ul>
             <li><code>/*</code> starts a comment that ends at the first <code>*/</code>, on the same line or a later one.</li>
             <li>Block comments do not nest: a <code>/*</code> inside one is text, and the first <code>*/</code> closes it.</li>
-            <li>A block comment never closed is {diag("FLET1005")}, reported where it starts.</li>
+            <li>A block comment never closed is <Diag code="FLET1005"/>, reported where it starts.</li>
             <li>The line breaks inside a block comment are skipped with it: a block comment that spans lines does not
                 end the statement before it.</li>
         </ul>

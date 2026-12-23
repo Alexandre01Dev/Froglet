@@ -1,0 +1,3 @@
+export shader Dim() {
+    pixel { color = picture(uv) * 0.5 }
+}

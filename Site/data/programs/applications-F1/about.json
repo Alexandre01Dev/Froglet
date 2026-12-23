@@ -1,0 +1,56 @@
+{
+ "id": "applications-F1",
+ "about": "One too many: 9223372036854775807 + 1.",
+ "files": [
+  {
+   "file": "overflow.flet",
+   "language": "froglet",
+   "command": "frog run overflow.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "FLET2003: Integer arithmetic overflow.",
+   "exit": 2
+  },
+  {
+   "file": "overflow.kt",
+   "language": "kotlin",
+   "command": "kotlinc overflow.kt -include-runtime -d program.jar && java -jar program.jar",
+   "version": "2.5.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  },
+  {
+   "file": "overflow.cs",
+   "language": "csharp",
+   "command": "dotnet run overflow.cs",
+   "version": ".NET SDK 10.0.405",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  },
+  {
+   "file": "Overflow.java",
+   "language": "java",
+   "command": "java Overflow.java",
+   "version": "JDK 27.0.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  },
+  {
+   "file": "overflow.dart",
+   "language": "dart",
+   "command": "dart run overflow.dart",
+   "version": "3.14.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  }
+ ]
+}

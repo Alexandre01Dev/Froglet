@@ -20,7 +20,7 @@ import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Cli.RuntimeGrants.{programGrants};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternPlace, ExternParameter};
 import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
@@ -150,7 +150,11 @@ fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: L
     if (isLibraryPath(function.library)) {
         out.file = if (isPathRooted(function.library)) function.library else getFullPath(if (folder == null) function.library else combine(folder as String, function.library));
     } else if (function.library != "c" && function.library != "m") {
-        out.folder = folder;
+        if (function.libraryFiles.length > 0 || (function.fromPackage && function.libraryManifest != "")) {
+            out.place = ExternPlace(function.libraryFolder, function.libraryManifest, function.libraryFiles);
+        } else {
+            out.folder = folder;
+        }
     }
     List<String> texts = [function.name, function.library, function.symbol, function.freeSymbol ?? "", out.file ?? "", out.folder ?? "", out.returns, out.parameters];
     List<String> records = [str(out.record)];

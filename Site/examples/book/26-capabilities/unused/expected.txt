@@ -1,1 +1,6 @@
+warning FLET4203: 'capability microphone' is requested, but no module the programs use reaches audio input: remove the line, or it will be shown to users and stores for nothing.
+  --> project.pad:3:16
+  |
+3 |     capability microphone "Record voice notes."
+  |                ^^^^^^^^^^
 this program never touches the microphone

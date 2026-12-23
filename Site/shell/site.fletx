@@ -1,192 +1,98 @@
-// The parts every page of the documentation is made of. A page is a .fletx file under content/<language>/ that
-// exports App() and returns <Page>…</Page> (the home page returns its own cover); its title, level, part and
-// neighbours come from coverage/pages.tsv and coverage/parts.tsv through the module tools/build.mjs writes for that
-// page (gen/current.flet, in its staging copy), so a title is written once.
+// What a page is written with. A page is a .fletx file under content/<language>/ that exports App() and returns
+// <Page>…</Page> (the home page returns its <Cover>). tools/build.mjs compiles it, runs it once and writes what it draws
+// into the page's HTML: nothing of this file runs in a reader's browser. What surrounds the text (the top bar, the rail,
+// the title, the footer) is in frame.fletx, and the blocks of code are in bloc.fletx: this file only says where they go.
+//
+// There is no text here. The words that a component adds to a page are texts of the interface, one file for each language
+// in Site/locales/: <Words id="recap.title"/> says which, and data-label="recap.title" does for an aria-label.
 include std.dom;
 include "docs.moss" as s;
-import gen.current.{pageId, pageTitle, pageLevel, titleOf, diagPage};
-import gen.current.{exampleFiles, exampleText, exampleExpected, exampleRunsOff, exampleReason};
-import gen.current.{exampleBrowserReason, exampleStdin};
-import frogengine.ribbit.ui.codeblock.{CodeBlockOptions, CodeBlockView};
-import frogengine.ribbit.core.coderun.{CodeFile};
-import gen.current.{section, railKicker, railPages, railLabel, headings, headingId};
-import gen.current.{chapterKicker, prevPage, nextPage, prevHint, nextHint, readTime};
-import gen.current.{partNumerals, partTitle, partBlurb, partChapters, chapterNumber, chapterBranch, shortTitle};
 
-// The way from this page back to the language's root folder: "" for "index", "../" for "book/13-iterators".
-fun toRoot(): String {
-    var rest: String = pageId();
-    var prefix: String = "";
-    var slash: Int = rest.indexOf("/");
-    while (slash >= 0) {
-        prefix = prefix + "../";
-        rest = rest.substring(slash + 1);
-        slash = rest.indexOf("/");
-    }
-    return prefix;
+// A text of Site/locales/, in the language of the page's own words: "recap.title", or a title of coverage/ such as
+// "page/glossary". name takes the place of {name} in it. The build puts the text there, and stops when it has no such key.
+export fun Words(id: String, name: String? = null): Node {
+    return <span data-words={id} data-name={name}></span>;
 }
 
-// The address of another page of the site, relative to this one (the build checks that it exists).
+// The address of another page of the site: "page:" and its id. The build writes the way from one page to the other in its
+// place, once it has checked that the page is there, and the section too when a "#section" follows.
 export fun href(page: String): String {
-    return toRoot() + page + ".html";
+    return "page:" + page;
 }
 
-// The prerequisites a page gives, none when it gives none. (A parameter's default must be a constant, and an empty
-// list literal is a List<Any>, which a List<String> parameter refuses: hence List<String>? and null.)
-fun needed(needs: List<String>?): List<String> {
-    if (needs == null) {
-        var none: List<String> = [];
-        return none;
-    }
-    return needs;
-}
-
-// The reading bar under the top of the page: how far down the page the reader is. It follows the window's scroll.
-fun followReading() {
-    window.addEventListener("scroll", fun(e: Event) {
-        var bar = document.getElementById("reading-progress");
-        var root = document.documentElement;
-        if (bar == null || root == null) {
-            return;
-        }
-        var room: Int = root.offsetHeight - window.innerHeight;
-        var done: Int = 100;
-        if (room > 0) {
-            done = root.scrollTop * 100 / room;
-        }
-        bar.style.setProperty("width", "${done}%");
-    });
-}
-
-// The site's top: the brand, the three doors (and std, frog), the search box.
-export fun TopBar(): Node {
-    return <header class={s.topbar}>
-        <div class={s.topbarInner}>
-            <a class={s.brand} href={href("index")} aria-label="Froglet, home"><span class={s.brandMark}></span>Froglet</a>
-            <nav class={s.doors} aria-label="Main">
-                <a class={s.door(current: section() == "book")} href={href("book/index")}>The Book</a>
-                <a class={s.door(current: section() == "notes")} href={href("notes/index")}>Field Notes</a>
-                <a class={s.door(current: section() == "reference")} href={href("reference/index")}>Reference</a>
-                <a class={s.door(current: section() == "std")} href={href("std/index")}>std</a>
-                <a class={s.door(current: section() == "tools")} href={href("tools/index")}>The frog tool</a>
-            </nav>
-            <div class={s.spacer}></div>
-            <form class={s.search} role="search" action={href("search")} method="get">
-                <input class={s.searchInput} type="search" name="q" placeholder="Search the book, std, error codes" aria-label="Search"/>
-            </form>
-            <details class={s.menu}>
-                <summary class={s.menuButton}>Menu</summary>
-                <nav class={s.menuList} aria-label="Main">
-                    <a class={s.menuLink(current: section() == "book")} href={href("book/index")}>The Book</a>
-                    <a class={s.menuLink(current: section() == "notes")} href={href("notes/index")}>Field Notes</a>
-                    <a class={s.menuLink(current: section() == "reference")} href={href("reference/index")}>Reference</a>
-                    <a class={s.menuLink(current: section() == "std")} href={href("std/index")}>std</a>
-                    <a class={s.menuLink(current: section() == "tools")} href={href("tools/index")}>The frog tool</a>
-                </nav>
-            </details>
-            <span class={s.version}>v0.1 · main</span>
-        </div>
-    </header>;
-}
-
-export fun Footer(): Node {
-    return <footer class={s.footer}>
-        <span>Every example on this site is run when the site is built.</span>
-        <span>Written in Froglet. <a href={href("glossary")}>Glossary</a></span>
-    </footer>;
-}
-
-// A whole page: the reading bar, the top, the rail (the part's pages and this page's sections), the title, the
-// level and prerequisites, the text, the margin column and the way to the previous and next page.
-// upcoming names the branch a whole chapter waits on (its badge under the title).
+// A whole page: its text, the pages to read first (needs) and the branch a whole chapter waits on (upcoming, a badge
+// under the title). The title, the level and the neighbours come from coverage/pages.tsv: frame.fletx shows them.
 export fun Page(children: List<Node>, needs: List<String>? = null, upcoming: String? = null): Node {
-    followReading();
-    return <div>
-        <div class={s.progress} aria-hidden="true"><div class={s.progressBar} id="reading-progress"></div></div>
-        <TopBar/>
-        <div class={s.frame}>
-            <nav class={s.rail} aria-label="Pages of this part">
-                <div class={s.railInner}>
-                    <p class={s.kicker}>{railKicker()}</p>
-                    <ol class={s.railList}>
-                        {for (page in railPages()) key(page) <li><a class={s.railLink(current: page == pageId())} href={href(page)} aria-current={if (page == pageId()) "page" else null}>{railLabel(page)}</a></li>}
-                    </ol>
-                    {if (headings().length > 0) <p class={s.kicker}>On this page</p>}
-                    {if (headings().length > 0) <ol class={s.onPage}>{for (h in headings()) key(h) <li><a class={s.onPageLink} href={"#" + headingId(h)}>{h}</a></li>}</ol>}
-                </div>
-            </nav>
-            <main class={s.column}>
-                <article class={s.article}>
-                    {if (chapterKicker() != "") <p class={s.chapterKicker}>{chapterKicker()}</p>}
-                    <h1 class={s.title}>{pageTitle()}</h1>
-                    <p class={s.meta}>
-                        {if (upcoming != null) <span class={s.badge(tone: BadgeTone.upcoming)}>Upcoming · {upcoming}</span>}
-                        <span class={s.badge}>{pageLevel()}</span>
-                        <span>{readTime()}</span>
-                        {for (need in needed(needs)) key(need) <a class={s.needLink} href={href(need)}>You need: {titleOf(need)}</a>}
-                    </p>
-                    <div>{children}</div>
-                    <nav class={s.turn} aria-label="Turn the page">
-                        {if (prevPage() != "") <a class={s.turnLink} href={href(prevPage())} rel="prev"><span class={s.turnHint}>{prevHint()}</span><span class={s.turnTitle}>{railLabel(prevPage())}</span></a>}
-                        {if (nextPage() != "") <a class={s.turnLink(next: true)} href={href(nextPage())} rel="next"><span class={s.turnHint}>{nextHint()}</span><span class={s.turnTitle}>{railLabel(nextPage())}</span></a>}
-                    </nav>
-                </article>
-            </main>
-            <div class={s.margins} aria-hidden="true"></div>
-        </div>
-        <Footer/>
-    </div>;
+    const first: List<String>? = needs;
+    return <div data-page="text" data-needs={if (first != null) first.join(" ") else null} data-upcoming={upcoming}>{children}</div>;
 }
 
-// A chapter's first paragraph, its first letter a drop cap.
+// A chapter's first paragraph, a little larger than the others.
 export fun Lead(children: List<Node>): Node {
-    return <p class={s.lead} data-dropcap="">{children}</p>;
+    return <p class={s.lead}>{children}</p>;
 }
 
-// The label a margin note carries, by kind.
-fun marginLabel(kind: String): String {
-    if (kind == "rust") { return "Coming from Rust"; }
-    if (kind == "python") { return "Coming from Python"; }
-    if (kind == "js") { return "Coming from JavaScript"; }
-    if (kind == "csharp") { return "Coming from C#"; }
-    if (kind == "cpp") { return "Coming from C++"; }
-    if (kind == "kotlin") { return "Coming from Kotlin"; }
-    if (kind == "hood") { return "Under the hood"; }
-    if (kind == "careful") { return "Careful"; }
-    if (kind == "style") { return "Style"; }
-    if (kind == "new") { return "New to programming"; }
-    return "Note";
+// The language that a margin note speaks to, or "".
+fun comingFrom(kind: String): String {
+    if (kind == "rust") { return "Rust"; }
+    if (kind == "python") { return "Python"; }
+    if (kind == "js") { return "JavaScript"; }
+    if (kind == "csharp") { return "C#"; }
+    if (kind == "cpp") { return "C++"; }
+    if (kind == "kotlin") { return "Kotlin"; }
+    return "";
 }
 
-// A note in the margin, beside the paragraph it follows (under it on a narrow screen). kind: rust, python, js,
-// csharp, cpp, kotlin (Coming from …), hood (Under the hood), careful, style, new (New to programming).
+// The label that a margin note carries, by kind.
+fun marginWords(kind: String): String {
+    if (comingFrom(kind) != "") { return "margin.from"; }
+    for (known in ["hood", "careful", "style", "new"]) { if (kind == known) { return "margin." + kind; } }
+    return "margin.note";
+}
+
+// A note beside the text, under the paragraph it follows. kind: rust, python, js, csharp, cpp, kotlin (Coming from …),
+// hood (Under the hood), careful, style, new (New to programming).
 export fun Margin(kind: String, children: List<Node>): Node {
-    return <aside class={s.margin(tone: if (kind == "careful") MarginTone.careful else MarginTone.note)} aria-label={marginLabel(kind)}>
-        <p class={s.marginLabel(tone: if (kind == "careful") MarginLabelTone.careful else MarginLabelTone.note)}>{marginLabel(kind)}</p>
-        <div class={s.marginBody}>{children}</div>
+    return <aside class={s.note(tone: if (kind == "careful") NoteTone.careful else NoteTone.note)} data-label={marginWords(kind)} data-name={comingFrom(kind)}>
+        <p class={s.noteLabel(tone: if (kind == "careful") NoteLabelTone.careful else NoteLabelTone.note)}><Words id={marginWords(kind)} name={comingFrom(kind)}/></p>
+        <div class={s.noteBody}>{children}</div>
     </aside>;
 }
 
 // The end of a chapter: what the reader now knows (a list) and one exercise (<Try>).
 export fun Recap(children: List<Node>): Node {
-    return <section class={s.recap} aria-label="What you now know">
-        <h2 class={s.recapTitle}>What you now know</h2>
+    return <section class={s.recap} data-label="recap.title">
+        <h2 class={s.recapTitle}><Words id="recap.title"/></h2>
         <div class={s.recapBody}>{children}</div>
     </section>;
 }
 
 export fun Try(children: List<Node>): Node {
-    return <p class={s.tryIt}><strong class={s.tryLabel}>Try it. </strong>{children}</p>;
+    return <p class={s.tryIt}><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>;
 }
 
-// A link to another page.
+// An exercise that checks itself, in the place of a <Try>: the reader starts from the program of examples/<id>/, whose
+// example.json says what is added to it and what it must then print ("exercise": { "add": "…", "prints": "…" }). The frog
+// beside it waits, wonders, and jumps when it is right (web/bloc.js).
+export fun Exercise(id: String, children: List<Node>): Node {
+    return <section class={s.exercise} data-exercise="">
+        <div class={s.exerciseAsk}>
+            <p><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>
+            <p class={s.exerciseSays} data-exercise-says="" aria-live="polite"><Words id="exercise.wait"/></p>
+        </div>
+        <div class={s.exerciseFrog} data-exercise-frog="" aria-hidden="true"></div>
+        <div class={s.exerciseCode}><Example id={id}/></div>
+    </section>;
+}
+
+// A link to another page. When that page is planned but not written yet, the build shows the words without the link.
 export fun Xref(page: String, children: List<Node>): Node {
     return <a href={href(page)}>{children}</a>;
 }
 
 // A diagnostic code, linked to where the diagnostics reference explains it (the build checks the code exists).
 export fun Diag(code: String): Node {
-    return <a href={href(diagPage(code)) + "#" + code}><code>{code}</code></a>;
+    return <a href={"diag:" + code}><code>{code}</code></a>;
 }
 
 // A word of the glossary.
@@ -199,140 +105,78 @@ export fun Note(children: List<Node>): Node {
 }
 
 export fun Warning(children: List<Node>): Node {
-    return <aside class={s.callout(tone: CalloutTone.warning)}><strong class={s.calloutLabel}>Careful. </strong>{children}</aside>;
+    return <aside class={s.callout(tone: CalloutTone.warning)}><strong class={s.calloutLabel}><Words id="warning.label"/>{" "}</strong>{children}</aside>;
 }
 
 // A feature pushed on a branch that main does not have yet (status branch:<name> in the coverage matrix).
 export fun Upcoming(branch: String, children: List<Node>): Node {
     return <aside class={s.callout(tone: CalloutTone.upcoming)}>
-        <span class={s.badge(tone: BadgeTone.upcoming)}>Upcoming · {branch}</span> Not in a release yet. {children}
+        <span class={s.badge(tone: BadgeTone.upcoming)}><Words id="badge.upcoming"/>{" · " + branch}</span> <Words id="upcoming.note"/> {children}
     </aside>;
 }
 
 // Decided or designed, with no code yet.
 export fun Planned(children: List<Node>): Node {
     return <aside class={s.callout(tone: CalloutTone.upcoming)}>
-        <span class={s.badge(tone: BadgeTone.planned)}>Planned</span> {children}
+        <span class={s.badge(tone: BadgeTone.planned)}><Words id="badge.planned"/></span> {children}
     </aside>;
 }
 
-// Code on a page is Ribbit's <CodeBlock> (frogengine.ribbit, docs/INTEGRATION.md § 11 of the ribbit repository): a
-// <pre> coloured by Ribbit's tokenizer, that a click, Enter or "Edit" turns into Ribbit's editor; "Reset" puts the
-// page's code back. Its markup is the code runner's (figure[data-coderun="2"], pre[data-file], pre[data-expected]),
-// and "Run" sends the files on the page's channel coderun: where the page is served with a runner, the output comes
-// back under the code; elsewhere the block keeps the expected output, which the site's build checked by running it.
-// The block sets its colours inline ("doc": paper, ink, green); the dark theme overrides them in fonts/fonts.css.
-fun options(id: String, files: List<CodeFile>, expected: String): CodeBlockOptions {
-    const o = CodeBlockOptions();
-    o.id = id;
-    o.files = files;
-    o.expected = expected;
-    o.locale = "en";
-    o.theme = "doc";
-    // The first Run downloads and starts the runner (web/coderun.js, about 3 MB), which a block's warm-up starts early.
-    o.runTimeoutMs = 15000;
-    return o;
+// A runnable example: the folder examples/<id>/ (main.flet, other files as tabs, example.json). The build puts the block
+// that bloc.fletx draws here.
+export fun Example(id: String): Node {
+    return <figure data-example={id}></figure>;
 }
 
-// A runnable example: the folder examples/<id>/ (main.flet, other files as tabs, example.json).
-export fun Example(id: String): Node {
-    var files: List<CodeFile> = [];
-    for (file in exampleFiles(id)) {
-        files.add(CodeFile(name: file, text: exampleText(id, file)));
-    }
-    const o = options(id, files, exampleExpected(id));
-    o.stdin = exampleStdin(id);
-    if (exampleRunsOff(id) != null) {
-        o.run = false;
-        o.reason = exampleReason(id) ?? "";
-    } else if (exampleBrowserReason(id) != null) {
-        // The build ran it with frog; the runner in the page cannot (std.json, a capability, a worker, C...).
-        o.run = false;
-        o.reason = exampleBrowserReason(id) ?? "";
-    }
-    return CodeBlockView(o).root;
+// The same example, that a reader can also see and change as nodes, as in Tadpole (home/noeuds.js). For a small program: enums,
+// values and print.
+export fun Nodes(id: String): Node {
+    return <div data-nodes=""><Example id={id}/></div>;
+}
+
+// An example whose output is danced by the frog beside it: each line it prints is a step (Jump, Spin, Split, Wave, Moonwalk or
+// Robot). It has its nodes too.
+export fun Dance(id: String): Node {
+    return <div class={s.stage} data-nodes="" data-scene="dance">
+        <Example id={id}/>
+        <div class={s.stagePlace} data-scene-place="" aria-hidden="true"></div>
+    </div>;
+}
+
+// A program the reader can use in the page: the screen of examples/<example>/app.fletx, whose code <Example> can show beside
+// it. The build draws it as it starts, and the browser runs it from there when it comes into view (web/live.js). This is
+// the way for a page to have a button that does something: the page's own program does not run in the browser.
+export fun Live(example: String): Node {
+    return <div data-live={example}></div>;
 }
 
 // Code shown but not run: a command line, a manifest, a fragment. Its text is a string, written with a backslash n. A command
 // (it starts with frog, $ or >) is plain text; anything else is coloured as Froglet.
 export fun Code(text: String): Node {
-    const o = options("", [CodeFile(name: "main.flet", text: text)], "");
-    o.run = false;
-    const t = text.trim();
-    if (t.startsWith("frog ") || t.startsWith("$ ") || t.startsWith("> ") || t.startsWith("dotnet ") || t.startsWith("git ")) {
-        o.language = "plaintext";
-    }
-    return CodeBlockView(o).root;
+    return <figure data-code={text}></figure>;
 }
 
-// ---- the home page: the book's cover
+// How to install Froglet. Until the day of the release it says that nothing can be installed yet; from that day on it has
+// the command for each system. All of it comes from one setting (tools/settings.json, release), and the build refuses an
+// install command that a page writes by hand.
+export fun Install(): Node {
+    return <div data-fill="drawInstall"></div>;
+}
 
-// The contents of the Book, part by part, each chapter with its number and, for one that waits on a branch, the
-// Upcoming badge.
+// The search, in the page itself: its field, and the results under it. It is the one that opens in a window elsewhere.
+export fun SearchHere(): Node {
+    return <div data-fill="drawSearch"></div>;
+}
+
+// ---- the home page
+
+// The home page: its sections, whose drawings and small editors are the scripts of Site/home. The build gives this page their
+// style sheet, their texts and their entry (tools/build.mjs, facts.home).
+export fun Home(children: List<Node>): Node {
+    return <div class="home" data-page="cover" data-home="">{children}</div>;
+}
+
+// The contents of the course, part by part: frame.fletx draws them, from coverage/parts.tsv.
 export fun BookContents(): Node {
-    return <div class={s.partsGrid} data-plain-links="">
-        {for (n in partNumerals()) key(n) <div class={s.part}>
-            <div class={s.partHead}>
-                <span class={s.numeral}>{n}</span>
-                <div>
-                    <h3 class={s.partTitle}>{partTitle(n)}</h3>
-                    <p class={s.partBlurb}>{partBlurb(n)}</p>
-                </div>
-            </div>
-            <ol class={s.tocList}>
-                {for (c in partChapters(n)) key(c) <li><a class={s.tocRow} href={href(c)}>
-                    <span class={s.tocNumber}>{chapterNumber(c)}</span>
-                    <span class={s.tocTitle}>{shortTitle(c)}</span>
-                    {if (chapterBranch(c) != "") <span class={s.badge(tone: BadgeTone.upcoming)}>Upcoming</span>}
-                </a></li>}
-            </ol>
-        </div>}
-    </div>;
-}
-
-// The cover: the top bar, a title, the first example, the contents and the three doors. title is the big line,
-// accent the italic line under it; the example is the page's <Example>.
-export fun Cover(title: String, accent: String, example: String, children: List<Node>): Node {
-    return <div>
-        <TopBar/>
-        <section class={s.hero}>
-            <div class={s.heroText}>
-                <p class={s.kicker}>The Froglet Book</p>
-                <h1 class={s.heroTitle}>{title}<em class={s.heroAccent}>{accent}</em></h1>
-                <div class={s.heroLede}>{children}</div>
-                <div class={s.actions} data-plain-links="">
-                    <a class={s.primary} href={href("book/01-hello")}>Start reading at Chapter 1 →</a>
-                    <a class={s.secondary} href={href("notes/index")}>I already code: Field Notes</a>
-                </div>
-            </div>
-            <div class={s.heroExample}><Example id={example}/></div>
-        </section>
-        <section class={s.contents} aria-labelledby="contents">
-            <div class={s.contentsHead}>
-                <h2 class={s.contentsTitle} id="contents">Contents</h2>
-                <p class={s.contentsNote}>Twenty-seven chapters in eight parts. <a href={href("book/index")}>About the Book</a></p>
-            </div>
-            <BookContents/>
-        </section>
-        <section class={s.doorsBand} aria-label="Three ways in">
-            <div class={s.doorsInner}>
-                <div class={s.doorCard}>
-                    <p class={s.doorKicker}>Read in order</p>
-                    <h3 class={s.doorTitle}><a href={href("book/index")}>The Book</a></h3>
-                    <p class={s.doorText}>Twenty-seven chapters, from your first program to calling C. Each chapter ends with what you now know and one exercise.</p>
-                </div>
-                <div class={s.doorCard}>
-                    <p class={s.doorKicker}>Dip in</p>
-                    <h3 class={s.doorTitle}><a href={href("notes/index")}>Field Notes</a></h3>
-                    <p class={s.doorText}>Short programs that do one thing: read a file, parse JSON, serve HTTP, time a loop. Copy, run, adapt.</p>
-                </div>
-                <div class={s.doorCard}>
-                    <p class={s.doorKicker}>Look it up</p>
-                    <h3 class={s.doorTitle}><a href={href("reference/index")}>Reference</a></h3>
-                    <p class={s.doorText}>Every rule of the language, the standard library, every error code with its fix, and the frog command.</p>
-                </div>
-            </div>
-        </section>
-        <Footer/>
-    </div>;
+    return <div data-fill="drawBookContents"></div>;
 }

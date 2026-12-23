@@ -1,0 +1,107 @@
+// from: d704e694
+include std.dom;
+import site.{Page, Lead, Example, Dance, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/08-classes"]}>
+        <Lead>
+            Un pas de danse est un saut, une pirouette ou un grand écart. Un seul à la fois, et rien d’autre. Cette petite
+            liste, vous l’avez déjà en tête. Un enum l’écrit une fois pour toutes, et frog vérifie ensuite que vous n’oubliez
+            aucun cas.
+        </Lead>
+
+        <h2>Écrire la liste</h2>
+        <p>
+            On écrit <code>enum</code>, un nom, puis les cas entre accolades. Pour en choisir un, on passe par le nom de la
+            liste : <code>Move.Spin</code>.
+        </p>
+        <Dance id="book/09-enums-and-match/dance"/>
+        <p>
+            Changez <code>Spin</code> pour un autre pas, dans le code ou dans les nœuds. Un nom qui n’est pas dans la liste
+            est refusé avant même que le programme démarre. Dans les messages d’erreur, un cas s’appelle
+            une <Term id="variant">variante</Term>, « variant » en anglais.
+        </p>
+
+        <h2>Un cas peut porter des valeurs</h2>
+        <p>
+            Quand il pleut, on veut savoir combien. On met le type de la valeur entre parenthèses après le cas, et on donne la
+            valeur quand on choisit ce cas.
+        </p>
+        <Example id="book/09-enums-and-match/weather"/>
+        <p>
+            Deux valeurs sont égales quand c’est le même cas, avec la même chose dedans : <code>Rain(12)</code> n’est
+            pas <code>Rain(3)</code>. Un cas peut porter plusieurs valeurs, séparées par des virgules. S’il leur faut des
+            noms, on y met un <Xref page="book/06-records">record</Xref>.
+        </p>
+
+        <h2>Ne rien oublier</h2>
+        <p>
+            Un <code>match</code> choisit la ligne du bon cas, et sort la valeur que ce cas porte. Celui-ci oublie un cas,
+            exprès.
+        </p>
+        <Example id="book/09-enums-and-match/forgotten"/>
+        <p>
+            Ajoutez <code>{".Storm => \"under a leaf\","}</code> après la pluie, et l’erreur disparaît.
+        </p>
+        <Note>
+            <strong>Pourquoi c’est utile.</strong> Le jour où vous ajoutez un cas à la liste, frog vous montre tous les
+            endroits du programme qui doivent le connaître.
+        </Note>
+        <p>
+            Ces lignes disent <code>.Sun</code>, pas <code>Weather.Sun</code>. Là où Froglet sait déjà qu’on parle de la
+            météo, le point suffit. Il ne le sait pas dans <code>var today = .Sun</code>, qui est donc
+            refusé (<Diag code="FLET1253"/>).
+        </p>
+        <Margin kind="js">
+            C’est ce que fait une union de types d’objets en TypeScript. Chaque membre devient un cas, avec ses valeurs.
+        </Margin>
+
+        <h2>La première ligne qui convient</h2>
+        <p>
+            Entre les parenthèses, un nom prend la valeur, et une valeur doit être égale. Les lignes sont essayées de haut en
+            bas, et la première qui convient gagne. <code>_</code> prend tout le reste.
+        </p>
+        <Example id="book/09-enums-and-match/first-fit"/>
+        <p>
+            La ligne la plus précise passe donc en premier. Dans l’autre ordre, <code>.Rain(0)</code> ne servirait jamais, et
+            frog le dit (<Diag code="FLET1255"/>). Gardez <code>_</code> pour les fois où vous le voulez vraiment : avec lui,
+            frog ne peut plus vous signaler un cas oublié.
+        </p>
+
+        <h2>Agir selon le cas</h2>
+        <p>
+            Un <code>match</code> peut aussi agir. À droite de la flèche, on met alors un appel, ou un bloc entre accolades.
+        </p>
+        <Example id="book/09-enums-and-match/script"/>
+
+        <h2>Ce qu’un enum laisse de côté</h2>
+        <p>
+            Un enum n’a ni méthodes ni ordre. Ce que vous voulez savoir de ses cas va dans une fonction avec
+            un <code>match</code>, comme <code>plan</code> plus haut. Ses valeurs ne changent jamais : elles peuvent servir de
+            clés dans un dictionnaire.
+        </p>
+        <p>
+            Un <code>match</code> sait aussi ouvrir <Xref page="reference/patterns">des records et des types</Xref>, et
+            s’occuper de <Xref page="book/10-null-and-optional">null</Xref>. Un enum peut prendre
+            un <Xref page="reference/items/enums">type à remplir</Xref>, pour un arbre par exemple. Et vous en croiserez deux
+            cas bien connus dans le <Xref page="book/17-errors">chapitre sur les erreurs</Xref> : <code>Ok</code> et <code>Err</code>.
+        </p>
+        <Margin kind="rust">
+            Vous connaissez déjà tout cela. Deux différences : un <code>match</code> n’a ni garde ni <code>|</code> entre les
+            motifs, et <code>{"Option<T>"}</code> s’écrit <code>T?</code>.
+        </Margin>
+
+        <Recap>
+            <ul>
+                <li>Un <code>enum</code> est une liste de cas. Une valeur en est toujours un, et un seul.</li>
+                <li>Un cas peut porter des valeurs : <code>Rain(12)</code>.</li>
+                <li>Un <code>match</code> traite tous les cas, et frog le vérifie.</li>
+                <li>La première ligne qui convient gagne : les plus précises d’abord.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/09-enums-and-match/try-snow">
+            Moss préfère dormir. Ajoutez un cas <code>Snow</code> à la liste, et la ligne du <code>match</code> qui
+            répond <code>"stay in bed"</code>.
+        </Exercise>
+    </Page>;
+}

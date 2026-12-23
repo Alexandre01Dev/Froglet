@@ -1,0 +1,4 @@
+include std.dom;
+state wide = true;
+store { dark }
+export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }

@@ -1,0 +1,198 @@
+// The Froglet compiler as a page calls it: a text in, the module froglet-vm.js runs out. Built for the web like any
+// other program (build.sh), it is itself a module of froglet-vm.js; the page (or its Worker) calls the functions below by
+// name, through the `call` the runtime gives:
+//
+//   call("pageAddFile", "/main.flet", text)    a file of the program: the entry, a module it imports, a .moss, a .css
+//   call("pageRemoveFile", "/main.flet")
+//   call("pageCompile", "/main.flet")          the answer, as JSON text (see pageCompile)
+//   call("pageKeepBodies", false)              compile every module again each time (they are kept by default)
+//   call("pageSystem", "linux")                a program for a system, not for a page (see system)
+//
+// It is what `frog build --target web` does between reading the entry and writing the files (Cli/Commands.flet,
+// compileEntry, then Cli/PageWriter.flet, moduleJson), with the files in a map (Host/Files.flet).
+import Host.Files.{addFile, removeFile, readAllText, FileText};
+import Host.FileSystem.{getDirectoryName};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Hosting.FletHost.{FletHost, FletBuildTarget};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletDebugInfo.{FletDebugInfo, FletSequencePoint};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setBodyCache};
+import Compilation.BodyRecords.{BodyCache};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.PageWriter.{moduleJson, instructionPlaces, templatesOfModule, screenCss, jsonText};
+import Cli.PageShake.{PageUsage};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Hints.{withHints, spellTokenKinds};
+import Diagnostics.MossHints.{withMossHints};
+
+FletHost? hostOfPage = null;
+
+/// The host of a page's program, read once: Cli/AnalysisSession.flet's defaultHost and targetWeb (which read files and the
+/// environment too, so they are written here again), and the flags of Cli/Commands.flet's loadHost for `--target web`.
+fun pageHost(): FletHost {
+    FletHost? known = hostOfPage;
+    if (known != null) {
+        return known;
+    }
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    if (system != "") {
+        host.platform = system;
+        host.mossProvider = true;
+        host.htmlProvider = true;
+        host.cssProvider = true;
+        hostOfPage = host;
+        return host;
+    }
+    host.platform = "web";
+    host.buildTarget = FletBuildTarget.Web;
+    host.leavesOutAbsentModules = true;
+    String? source = host.generatedSources.get("std.platform");
+    if (source != null) {
+        var web = source.replace("target(): String { return \"native\"; }", "target(): String { return \"web\"; }");
+        web = web.replace("isNative(): Bool { return true; }", "isNative(): Bool { return false; }");
+        web = web.replace("isWeb(): Bool { return false; }", "isWeb(): Bool { return true; }");
+        web = web.replace("name(): String { return host.name(); }", "name(): String { return \"web\"; }");
+        host.generatedSources["std.platform"] = web;
+    }
+    host.mossProvider = true;
+    host.htmlProvider = true;
+    host.cssProvider = true;
+    host.isForPage = true;
+    hostOfPage = host;
+    return host;
+}
+
+/// "" for a page's program. A system's name (linux) compiles a program that has files, processes and a terminal, for
+/// whoever gives them to it: this frog's own command line (cli/), which runs in a page over a disk held in memory.
+var system = "";
+
+fun pageSystem(name: String): Void {
+    system = name;
+    hostOfPage = null;
+}
+
+/// The function bodies of the last compile (Compilation/BodyRecords.flet), which the next one replays for each module that
+/// did not change, the standard library's first of all. Null before the first compile, or when the page asks for none.
+BodyCache? bodies = BodyCache("page");
+
+fun pageKeepBodies(on: Bool): Void {
+    bodies = if (on) BodyCache("page") else null;
+}
+
+fun readSource(path: String): SourceText? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
+    }
+    return SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path);
+}
+
+fun pageAddFile(path: String, text: String): Void {
+    addFile(path, text);
+}
+
+fun pageRemoveFile(path: String): Void {
+    removeFile(path);
+}
+
+/// One diagnostic: {"severity", "code", "message", "file", "line", "column", "length", "help", "write", "certain",
+/// "joinsNext"}. `write` is the line as Froglet wants it, when a hint knows it; `certain` says that `frog fix` would
+/// write it by itself.
+fun diagnosticJson(d: Diagnostic): String {
+    String severity = str(d.severity);
+    List<String> fields = [];
+    fields.add("\"severity\":" + (if (severity.endsWith("Error")) "\"error\"" else "\"warning\""));
+    fields.add("\"code\":" + jsonText(d.code));
+    fields.add("\"message\":" + jsonText(spellTokenKinds(d.message)));
+    fields.add("\"file\":" + jsonText(d.filePath));
+    fields.add("\"line\":" + str(d.position.line));
+    fields.add("\"column\":" + str(d.position.column));
+    fields.add("\"length\":" + str(d.span.length));
+    String? help = d.help;
+    if (help != null) { fields.add("\"help\":" + jsonText(help as String)); }
+    String? write = d.write;
+    if (write != null) {
+        fields.add("\"write\":" + jsonText(write as String));
+        fields.add("\"certain\":" + (if (d.writeIsCertain) "true" else "false"));
+        fields.add("\"joinsNext\":" + (if (d.writeJoinsNext) "true" else "false"));
+    }
+    return "{" + fields.join(",") + "}";
+}
+
+/// Where the statements of the program's own files are in the module just written: {"files": [path], "at": [instruction,
+/// file, line, column, ...]}, in the order of the instructions, so that an error while running has its line. The files the
+/// compiler writes itself (the standard library, `<generated:...>`) are left out.
+fun linesJson(mod: BytecodeModule): String {
+    List<Int> places = instructionPlaces();
+    List<String> files = [];
+    Map<Int, Int> indexOf = {};
+    List<String> at = [];
+    for (point in mod.debugInfo.sequencePoints) {
+        FletSequencePoint one = point;
+        if (one.instruction + 1 >= places.length || places[one.instruction + 1] == places[one.instruction]) { continue; }
+        String path = mod.sources[one.sourceIndex].filePath;
+        if (path.startsWith("<")) { continue; }
+        if (!indexOf.containsKey(one.sourceIndex)) {
+            indexOf[one.sourceIndex] = files.length;
+            files.add(jsonText(path));
+        }
+        at.add("${places[one.instruction]},${indexOf[one.sourceIndex]},${one.line},${one.column}");
+    }
+    return "{\"files\":[" + files.join(",") + "],\"at\":[" + at.join(",") + "]}";
+}
+
+/// Compiles the program whose entry is `path`: {"module": <what froglet-vm.js's run takes, or null>, "screen": <whether
+/// it shows an App>, "templates": {id: html}, "css": <the style of its .moss files>, "lines": <linesJson>, "diagnostics":
+/// [...], "times": [...]}.
+fun pageCompile(path: String): String {
+    FletHost host = pageHost();
+    SourceText? read = readSource(path);
+    if (read == null) {
+        return "{\"module\":null,\"diagnostics\":[{\"severity\":\"error\",\"code\":\"\",\"message\":" + jsonText("There is no file " + path + ".") + ",\"file\":" + jsonText(path) + ",\"line\":1,\"column\":1,\"length\":0}]}";
+    }
+    setBodyCache(bodies);
+    CompiledSource compiled = compileSource(read as SourceText, host);
+    setBodyCache(null);
+    var errors = 0;
+    for (d in compiled.diagnostics) {
+        if (str(d.severity).endsWith("Error")) { errors += 1; }
+    }
+    List<Diagnostic> shown = compiled.diagnostics;
+    if (shown.length > 0) {
+        shown = withMossHints(withHints(shown, fun(file: String): SourceText? => readSource(file)), fun(file: String): SourceText? => readSource(file));
+    }
+    List<String> diagnostics = [];
+    for (d in shown) { diagnostics.add(diagnosticJson(d)); }
+    List<String> times = [];
+    for (t in lastPhaseTimes()) { times.add(jsonText(t)); }
+    String module = "null";
+    List<String> templates = [];
+    String css = "";
+    String lines = "null";
+    Bool screen = false;
+    BytecodeModule? built = compiled.module;
+    if (built != null && errors == 0) {
+        BytecodeModule mod = built as BytecodeModule;
+        screen = path.endsWith(".fletx");
+        module = moduleJson(mod, host, screen, PageUsage(false));
+        lines = linesJson(mod);
+        Map<String, String> found = templatesOfModule(mod);
+        for (id in found) { templates.add(jsonText(id) + ":" + jsonText(found[id])); }
+        css = screenCss(mod, getDirectoryName(path) ?? "/") ?? "";
+    }
+    return "{\"module\":" + module + ",\"screen\":" + (if (screen) "true" else "false") + ",\"templates\":{" + templates.join(",") +
+        "},\"css\":" + jsonText(css) + ",\"lines\":" + lines + ",\"diagnostics\":[" + diagnostics.join(",") + "],\"times\":[" + times.join(",") + "]}";
+}
+
+// The top-level code of a program is all that a page runs, and what it does not reach is left out of the module
+// (Cli/PageWriter.flet, reachedFunctions): these names are here so that the functions above are kept.
+var never = false;
+if (never) {
+    pageAddFile("", "");
+    pageRemoveFile("");
+    pageKeepBodies(false);
+    pageSystem("");
+    print(pageCompile(""));
+}

@@ -1,0 +1,3 @@
+event scored(points: Int);
+on scored(points: Int) { return points; }
+emit scored(3);

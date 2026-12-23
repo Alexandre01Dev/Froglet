@@ -2,7 +2,7 @@
 // covers: toolchain-cli.version toolchain-cli.output-modes toolchain-cli.interactive-questions toolchain-cli.showcase
 // covers: toolchain-cli.frogletcli-alias tools.frogletcli
 include std.dom;
-import site.{Page, Code, Note, Warning, Upcoming, Term, Xref};
+import site.{Page, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/01-hello"]}>
@@ -55,32 +55,26 @@ export fun App(): Node {
             eye; <code>--showcase-frames</code> prints the frames one after the other instead of animating them. It
             is for the people who work on <code>frog</code> itself.
         </p>
-        <Upcoming branch="claude/frog-bind-96f1ad">
-            <code>frog bind</code> turns C and C++ headers into a package skeleton: <Xref page="tools/frog/bind">frog bind</Xref>.
-        </Upcoming>
-        <Upcoming branch="feat/tool-commands">
-            <code>frog tool install</code>, <code>update</code>, <code>uninstall</code>, <code>list</code>, <code>relink</code>, <code>which</code> and <code>frog x</code> run the command-line tools packages provide: <Xref page="tools/frog/tool">frog tool</Xref>.
-        </Upcoming>
-        <Upcoming branch="feat/project-creator">
-            <code>frog config</code> (also <code>frog project</code>) reads and changes a project's settings,
-            and <code>frog new</code> asks its questions: <Xref page="tools/frog/new">frog new</Xref>.
-        </Upcoming>
-        <Upcoming branch="feat/coderun">
-            <code>frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]</code> runs
-            runnable examples as a documentation page runs them, and fails when one prints something else.
-        </Upcoming>
-        <Upcoming branch="feat/frog-facts">
-            <code>frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]</code> lists what a project's files
-            declare, include and use, as the compiler resolves it, for tools that draw how a project is linked.
-        </Upcoming>
-        <Upcoming branch="feat/private-deps">
-            <code>frog login [url]</code> and <code>frog logout [url]</code> store and remove your token for one
-            registry: <Xref page="tools/frog/registry">frog registry</Xref>.
-        </Upcoming>
-        <Upcoming branch="feat/std-packages">
-            <code>frog bundled list [--json]</code> lists the packages that ship with Froglet
-            (<code>std.*</code>, <code>froglet.*</code>); <code>frog add std.x</code> explains one instead of adding it.
-        </Upcoming>
+        <p>
+            The frog written in C# has these too. The one written in Froglet knows none of them,
+            except <code>facts</code>, which prints eight counts of the compiled module there:
+        </p>
+        <ul>
+            <li><code>frog bind</code> turns C and C++ headers into a package
+                skeleton (<Xref page="tools/frog/bind">frog bind</Xref>).</li>
+            <li><code>frog tool</code> and <code>frog x</code> install and run the commands that packages
+                provide (<Xref page="tools/frog/tool">frog tool</Xref>).</li>
+            <li><code>frog config</code>, or <code>frog project</code>, reads and changes a project's
+                settings (<Xref page="tools/frog/new">frog new</Xref>).</li>
+            <li><code>frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]</code> runs
+                runnable examples as a documentation page runs them, and fails when one prints something else.</li>
+            <li><code>frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]</code> lists what a project's files
+                declare, include and use, as the compiler resolves it, for tools that draw how a project is linked.</li>
+            <li><code>frog login [url]</code> and <code>frog logout [url]</code> store and remove your token for one
+                registry (<Xref page="tools/frog/registry">frog registry</Xref>).</li>
+            <li><code>frog bundled list [--json]</code> lists the packages that ship with Froglet
+                (<code>std.*</code>, <code>froglet.*</code>); <code>frog add std.x</code> explains one instead of adding it.</li>
+        </ul>
 
         <h2>Options and arguments</h2>
         <p>

@@ -1,0 +1,6 @@
+include std.dom;
+
+export fun App(): Node {
+    const prices = {"pond": 3, "lily": 5};
+    return <p>{prices}</p>;
+}

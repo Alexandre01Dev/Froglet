@@ -1,6 +1,6 @@
 // covers: toolchain-cli.mcp toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai tools.frog-mcp-server
 include std.dom;
-import site.{Page, Code, Warning, Upcoming, Xref};
+import site.{Page, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/check"]}>
@@ -116,11 +116,11 @@ export fun App(): Node {
             written or current, 1 when one cannot be written, 64 for a wrong command line.
         </p>
 
-        <Upcoming branch="feat/ai-skills">
-            Packages may ship skills of their own, text only, checked when published, shown before use, and off until
-            a project enables them: <code>frog ai
-            list</code>, <code>show</code>, <code>enable</code>, <code>disable</code> and <code>export</code> manage
-            them. <Xref page="tools/packages/overview">Packages</Xref> describes the protections.
-        </Upcoming>
+        <h2>Skills that packages bring</h2>
+        <p>
+            A package may ship skills of its own: text only, checked when it is published, shown before use, and off until
+            a project enables it. <code>frog ai list</code>, <code>show</code>, <code>enable</code>, <code>disable</code> and <code>export</code> manage
+            them, in the frog written in C# only.
+        </p>
     </Page>;
 }

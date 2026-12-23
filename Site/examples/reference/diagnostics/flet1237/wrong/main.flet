@@ -1,0 +1,5 @@
+try {
+    print("work");
+} catch (ref e: Error) {
+    print(e.message);
+}

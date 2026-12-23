@@ -1,76 +1,75 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Code, Upcoming, Xref};
+import site.{Page, Example, Diag, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/errors", "notes/json"]}>
-        <Upcoming branch="feat/caps-grants">
-            Every program of this page uses <code>std.fs</code> or <code>std.env</code>, which exist only on that
-            branch. In the 0.1.0 release, <code>include std.fs</code> looks for a file <code>std/fs.flet</code> in
-            the project and fails with <Diag code="FLET1302"/>. The outputs shown are runs of the branch's <code>frog run</code>.
-        </Upcoming>
         <p>
-            A program reads and writes files, and reads environment variables, only where its
-            manifest <code>project.pad</code> grants it. Each example below is a small project: its <code>project.pad</code> is shown beside <code>main.flet</code>, with the files it reads.
+            Programs that read and write files, and read environment variables. Each one is a small
+            project: <code>project.pad</code> is shown beside <code>main.flet</code>, with the files that the program
+            reads.
         </p>
 
         <h2>Writing and reading</h2>
         <Example id="notes/files/write-read"/>
         <p>
-            The line <code>capability fs "saves"</code> lets the program read and write in the
-            folder <code>saves</code> and below. The function <code>writeText</code> replaces the whole file, in
-            UTF-8; <code>readText</code> reads it whole; <code>list</code> gives the names in a folder, sorted.
-            A relative path starts at the folder of <code>project.pad</code>, wherever the program was started.
+            The line <code>capability fs "saves"</code> asks for the folder <code>saves</code> and what is below it. The
+            function <code>writeText</code> replaces the whole file, in UTF-8; <code>readText</code> reads it
+            whole; <code>list</code> gives the names in a folder, sorted. A relative path starts in the folder where
+            the program was started.
         </p>
 
         <h2>A file that is not there</h2>
         <Example id="notes/files/missing-file"/>
         <p>
-            Reading a missing file throws <Diag code="FLET3005"/>, whose message carries the system's reason.
-            The function <code>exists</code> asks first. A write creates the file but not its folder: the
-            folder <code>saves</code> must exist.
+            Reading a missing file throws <Diag code="FLET3005"/>. Its message, <code>File cannot be read.</code>, does
+            not say which file: name it in a message of your own. The function <code>exists</code> asks first. A
+            write makes the file but not its folder: when it may be missing, call <code>fs.createFolder("saves")</code> first.
+        </p>
+        <Example id="notes/files/bad-path"/>
+        <p>
+            An empty path, or one that holds a NUL character, is <Diag code="FLET3002"/>.
         </p>
 
         <h2>A settings file</h2>
         <Example id="notes/files/json-config"/>
         <p>
-            The line <code>capability fs-read "config"</code> grants reading only. The text goes straight
-            to <code>json.decode</code>.
+            The line <code>capability fs-read "config"</code> asks for reading only. The text goes straight
+            to <code>json.decode</code>. Today this program needs the frog written in C#: natively <code>std.json</code> does
+            not answer yet, and the program stops there with <Diag code="FLET3001"/>.
         </p>
 
-        <h2>Grants are checked when the program runs</h2>
-        <Example id="notes/files/read-only-oops"/>
+        <h2>What the lines hold back</h2>
         <p>
-            Reading the folder works; writing to it is <Diag code="FLET3006"/>, and the message names the line that
-            would allow it.
+            A program that includes <code>std.fs</code> without its line in <code>project.pad</code> does not compile:
         </p>
         <Example id="notes/files/no-grant-oops"/>
+        <Warning>
+            That is all the frog written in Froglet checks today. Once compiled, a native program reads and writes
+            every file that the person who runs it can, whatever the folders of the line. A file that belongs to no
+            project is not checked at all.
+        </Warning>
         <p>
-            Without a <code>capability</code> line, no file can even be tested. A file run outside any project has
-            no grant either.
+            The frog written in C# holds a program to its lines while it runs. Here it lets the program read the folder,
+            and stops it when it writes there. The message names the line that would allow it. Built with the frog
+            written in Froglet, the same program changes the file without a word.
         </p>
-        <Example id="notes/files/bad-path"/>
-        <p>
-            An empty path, or one holding a NUL character, is <Diag code="FLET3002"/>.
-        </p>
+        <Example id="notes/files/read-only-oops"/>
 
         <h2>Environment variables</h2>
         <Example id="notes/files/env"/>
+        <Code text={"FROG_COLOR=green frog run main.flet\ngreen"}/>
         <p>
-            The line <code>capability env "FROG_*"</code> grants the variables whose names start
-            with <code>FROG_</code>. The function <code>get</code> answers null for a granted variable that is
-            not set, and refuses any other name with <Diag code="FLET3006"/>, set or not, so a program cannot learn
-            which variables exist.
+            The line <code>capability env "FROG_*"</code> asks for the variables whose names start
+            with <code>FROG_</code>. The frog written in C# refuses any other name with <Diag code="FLET3006"/>, set or
+            not. A native program can read them all.
         </p>
-        <Code text={"FROG_COLOR=green frog run main.flet\ngreen\nFLET3006 the variable 'PATH' is not among those granted (FROG_*): add it to the 'capability env' line of project.pad."}/>
 
         <p>
-            Until the branch is merged, a program reaches files through its host, or through the C library with
-            an <Xref page="notes/ffi">extern block</Xref>. Every function, limit and grant is
-            in <Xref page="std/fs">std.fs and std.env</Xref>.
-        </p>
-        <p>
-            More: <Xref page="book/27-final-project">An I/O project</Xref> and <Xref page="book/26-capabilities">Capabilities</Xref> in the Book; <Xref page="std/fs">std.fs and std.env</Xref>; <Xref page="notes/working-with-files">Read, write and walk files</Xref> in the Cookbook.
+            More: <Xref page="notes/working-with-files">read line by line, save between runs, walk a
+            folder</Xref>; <Xref page="std/fs">std.fs and std.env</Xref>, every function and every
+            limit; <Xref page="book/26-capabilities">Capabilities</Xref> and <Xref page="book/27-final-project">a
+            command-line tool</Xref> in the Book.
         </p>
     </Page>;
 }

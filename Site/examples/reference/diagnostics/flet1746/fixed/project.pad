@@ -1,5 +1,0 @@
-project {
-    include std
-    extensions = ["froglet-package.json"]
-    features { acme.twice = [] }
-}

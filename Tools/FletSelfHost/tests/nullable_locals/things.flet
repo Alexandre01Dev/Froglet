@@ -1,0 +1,41 @@
+// A constant made from something that may be absent keeps its type: a field, an element of a map, the result of a
+// call, for a class, a record and an enum. `kids` and `weight` are members of no page and no host.
+export class Thing {
+    var parent: Thing? = null;
+    var kids: List<Thing> = [];
+    var name: String = "";
+
+    init(name: String) { this.name = name; }
+
+    fun leave() {
+        const parent = this.parent;
+        if (parent == null) {
+            return;
+        }
+        const others = parent.kids;
+        for (i in 0..others.length) {
+            if (others[i] == this) {
+                others.removeAt(i);
+                break;
+            }
+        }
+        this.parent = null;
+    }
+
+    /// How many are above.
+    fun depth(): Int {
+        const up = this.parent;
+        return if (up == null) 0 else up.depth() + 1;
+    }
+}
+
+export record Stone { weight: Int }
+
+export enum Mood { Calm, Loud(Int) }
+
+export fun find(all: List<Thing>, name: String): Thing? {
+    for (one in all) {
+        if (one.name == name) { return one; }
+    }
+    return null;
+}

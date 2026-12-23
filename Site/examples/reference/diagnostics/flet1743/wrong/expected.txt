@@ -1,7 +1,0 @@
-error FLET1743: Package file 'froglet-package.json' is invalid: feature name 'Acme.Twice' must be a dotted lower-case name such as 'vendor.feature' ([a-z0-9_] segments)
-  --> main.flet:1:1
-  |
-1 | use Acme.Twice;
-  | ^
-error: Compilation failed: 1 error
-  → frog explain FLET1743 shows why, with an example and its fix.

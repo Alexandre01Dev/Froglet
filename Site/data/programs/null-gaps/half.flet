@@ -1,0 +1,2 @@
+fun half(n: Int): Int { if (n % 2 == 0) { return n / 2; } }
+print(half(3));

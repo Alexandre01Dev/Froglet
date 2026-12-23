@@ -1,3 +1,0 @@
-Node(Leaf(3), Node(Leaf(4), Empty))
-7
-Empty

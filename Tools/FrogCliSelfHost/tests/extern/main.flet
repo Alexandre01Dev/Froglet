@@ -1,0 +1,60 @@
+import acme.tools.*;
+extern "c" fun copyBits(ref to: List<UInt32>, ref from: List<Float32>, bytes: UInt64) as "memcpy"
+extern "m" fun root(x: Float): Float as "sqrt"
+
+fun tell(what: String, act: fun(): String): Void {
+    try {
+        print("${what}: ${act()}");
+    } catch (e: Error) {
+        print("${what}: ${e.code} ${e.message}");
+    }
+}
+
+print("${tools_add(40, 2)} ${tools_negate(9007199254740993)} ${tools_next(4294967294)} ${tools_twice(21)}");
+print("${tools_not(true)} ${tools_not(false)} ${tools_tenth(5.0)} ${tools_third(1.5)} ${root(9.0)}");
+print("${tools_greet("Ada")} ${tools_greet(null)} ${tools_greet("🐸")} freed ${tools_freed()}");
+print(tools_label(1));
+
+List<Float32> some = [0.5, 0.25];
+List<Float> more = [1.5, 2.0, 0.5];
+List<Float> none = [];
+print("${tools_sum32(some)} ${tools_sum64(more)} ${tools_sum64(none)}");
+tools_scale(more);
+print("${more}");
+List<Int32> steps = [0, 0, 0];
+List<UInt32> bits = [0, 0];
+List<Float32> waves = [0.0, 0.0, 0.0];
+tools_steps(ref steps, steps.length);
+tools_bits(ref bits, bits.length);
+tools_waves(ref waves, waves.length);
+print("${steps} ${bits} ${waves}");
+List<Float32> one = [1.0, -2.0];
+copyBits(ref bits, ref one, 8);
+print("${bits}");
+
+Pointer box = tools_open(7);
+print("${tools_read(box)} open ${tools_opened()}");
+tools_close(box);
+print("open ${tools_opened()}");
+
+// An extern is a function like any other.
+fun(Int32, Int32): Int32 add = tools_add;
+print("${add(1, 2)}");
+var total = 0;
+for (i in 0..200000) {
+    total = tools_add(total, i % 3);
+}
+print("${total}");
+
+List<UInt8> zero = [0];
+tell("out of range", fun(): String => "${tools_add(big(2147483648), 1)}");
+tell("negative", fun(): String => "${tools_twice(big(-1))}");
+tell("too large", fun(): String => "${tools_large()}");
+tell("zero in text", fun(): String => "${tools_greet("a" + fromUtf8(zero) + "b")}");
+tell("null text", fun(): String => tools_label(0));
+tell("null pointer", fun(): String => "${tools_read(tools_nothing())}");
+print("freed ${tools_freed()}");
+
+fun big(value: Int): Int {
+    return value;
+}

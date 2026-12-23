@@ -1,0 +1,20 @@
+entry	part	title	pages
+Front	front	Front pages	index install compare/ benchmarks enterprise search 404
+Learn	book	The Book	book/
+Learn	notes	Field Notes	notes/
+Language	reference	Reference	reference/
+Language	diagnostics	Error codes	reference/diagnostics/
+Library	std	The standard library	std/
+Library	canon	Canon	canon/
+Tools	tools	The frog tool	tools/
+Guides	web	The web	web/
+Guides	shaders	Shaders	shaders/
+Guides	ffi	Other languages	ffi/
+Guides	platforms	Platforms	platforms/
+Guides	security	Security	security/
+Guides	workbench	Your own syntax	workbench/
+Guides	perf	Speed and memory	perf/
+Inside Froglet	backends	Backends	backends/
+Inside Froglet	internals	How Froglet works	internals/
+Inside Froglet	history	How Froglet was made	selfhost/ history/ changelog/
+Inside Froglet	about	Contributing, and words	contributing glossary

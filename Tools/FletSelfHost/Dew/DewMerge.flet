@@ -9,9 +9,10 @@ import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseInt};
 import Dew.DewLanguage.{DewEngine, DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewLimits, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewNone, dewVectorOf, dewSharedNamed, dewSurfaceFields, dewStageName, dewMaxDepth};
 import Text.SourceText.{SourceText};
-import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
+import Dew.DewSyntax.{dewSlangName, DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewInPlace.{dewInPlace};
+import Dew.DewUnit.{dewUnitOnce};
 import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke, numberedName};
 
 /// Names the shading languages keep: a DEW name that is one of them gets a `_` at its end in the program.
@@ -119,12 +120,14 @@ export fun dewMerge(all: DewCompilation, def: DewDef, limits: DewLimits): List<I
             merge.pass = pass;
             programs.add(merge.runNamed(if (count == 1) def.name else "${def.name}_${pass + 1}"));
             dewInPlace(merge.program, merge.taken);
+            dewUnitOnce(merge.program, merge.unitOfPixels);
         }
         return programs;
     }
     Merge merge = Merge(all, def, limits);
     programs.add(merge.runNamed(def.name));
     dewInPlace(merge.program, merge.taken);
+    dewUnitOnce(merge.program, merge.unitOfPixels);
     return programs;
 }
 
@@ -282,6 +285,8 @@ class Merge {
     var empty: Set<Int>;
     var values: Map<Int, IrFunction> = {};
     var helpers: Map<String, IrFunction> = {};
+    /// dewUnit3 of the pixel stage, when a piece asks for it (DewUnit.flet).
+    var unitOfPixels: IrFunction? = null;
     var constants: Map<Int, IrVariable> = {};
     var textures: Map<Int, IrVariable> = {};
     var attributes: Map<String, IrVariable> = {};
@@ -665,6 +670,9 @@ class Merge {
         made.body.add(back);
         this.helpers["unit${size}"] = made;
         this.stage.functions.add(made);
+        if (size == 3 && this.stage.stage == DewStage.Pixel) {
+            this.unitOfPixels = made;
+        }
         return made;
     }
 
@@ -777,10 +785,30 @@ class Merge {
             frame.known[variable.id] = irVariable(made);
         }
         frame.statements(def.statements);
+        if (def.slangOf != "") {
+            this.foreign(def, function);
+        }
         this.chain.removeAt(this.chain.length - 1);
         this.values[def.id] = function;
         this.stage.functions.add(function);
         return function;
+    }
+
+    /// A function of a Slang file: its body hands its values over. There a matrix is held by its rows, and here by its
+    /// columns.
+    fun foreign(def: DewDef, function: IrFunction) {
+        List<IrExpr> args = [];
+        for (parameter in function.parameters) {
+            IrExpr value = irVariable(parameter);
+            args.add(if (parameter.type.isMatrix()) irCall("transpose", parameter.type, [value]) else value);
+        }
+        IrExpr result = irCall(dewSlangName(def), def.result, args);
+        IrStatement back = IrStatement(IrDo.Return);
+        back.value = if (def.result.isMatrix()) irCall("transpose", def.result, [result]) else result;
+        function.body.add(back);
+        if (!this.program.foreign.contains(def)) {
+            this.program.foreign.add(def);
+        }
     }
 
     fun valueName(def: DewDef): String {
@@ -1697,6 +1725,13 @@ class Frame {
         made.text = statement.text;
         made.file = this.file.shortName();
         made.line = this.file.line(statement.textAt);
+        made.source = this.file.source;
+        made.span = statement.span;
+        for (def in this.file.defs) {
+            if (def.glslBlocks.contains(statement)) {
+                made.piece = def.name;
+            }
+        }
         for (word, name in this.merge.fileGlsl(this.file)) {
             if (word != name) {
                 made.words.add(IrWord(word, IrExpr(IrOp.Given, dewNone(), name, [])));

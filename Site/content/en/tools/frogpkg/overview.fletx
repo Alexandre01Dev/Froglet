@@ -1,7 +1,7 @@
 // covers: registry.frogpkg registry.frogpkg.published registry.frogpkg.ui-fletx-moss registry.overview
 // covers: registry.site-design registry.site-in-froglet
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Term, Xref};
+import site.{Page, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
@@ -9,7 +9,8 @@ export fun App(): Node {
             frogpkg is Froglet's hosted <Term id="registry">registry</Term> and its site, the way crates.io and
             docs.rs are Rust's: people search and read packages on the site, <code>frog</code> installs them, and
             every published version gets its documentation. It is one program, <code>frogpkg</code>, a C# server on
-            ASP.NET Core. It never runs package code.
+            ASP.NET Core. It never runs package code. Of the two programs called <code>frog</code>, only the one written
+            in C# speaks to a registry.
         </p>
 
         <h2>What it gives</h2>
@@ -33,7 +34,7 @@ export fun App(): Node {
             the same against either; frogpkg adds the accounts, signatures, site, documentation and storage that
             grow from one small machine to many.
         </p>
-        <Code text={"dotnet build Froglet.Registry/Froglet.Registry.csproj -c Release\nfrogpkg admin user add alice                                # prints a one-time password\nfrogpkg admin token add alice --scopes publish,yank,keys    # prints a token, once\nfrogpkg serve\nfrogpkg on http://127.0.0.1:8790/ · store sqlite:… · blobs file:frogpkg-data/blobs\nCtrl+C to stop."}/>
+        <Code text={"frogpkg admin user add alice                                # prints a one-time password\nfrogpkg admin token add alice --scopes publish,yank,keys    # prints a token, once\nfrogpkg serve\nfrogpkg on http://127.0.0.1:8790/ · store sqlite:… · blobs file:frogpkg-data/blobs\nCtrl+C to stop."}/>
         <p>
             It listens on the loopback address only unless told otherwise. <code>frogpkg help</code>, or no command,
             prints the usage; an unknown command exits with 64, and a wrong argument prints <code>error:
@@ -43,13 +44,14 @@ export fun App(): Node {
 
         <h2>The site</h2>
         <p>
-            The site is rendered on the server, without a framework, a CDN, or any outside font or script. Its look
+            The site is written in Froglet. Each page is a <code>.fletx</code> component, drawn on the server, with one
+            MOSS style sheet for all of them, and no framework, CDN, or outside font or script. Its look
             is a set of design tokens (type, an 8 px space grid, radii, neutrals with frog green as the only accent,
             syntax colours) shared with the documentation tool's theme; light by default, dark through the system's
             setting or the reader's toggle, readable down to 360 px wide, with reduced motion respected. Froglet
             code is coloured on the server by the compiler's own lexer. Two small scripts only enrich the pages
-            (copy buttons, the theme toggle, <code>/</code> and Ctrl+K to search): every page works without them,
-            and the content security policy allows only the site's own files.
+            (copy buttons, the theme toggle, <code>/</code> and Ctrl+K to search, suggestions under the search box):
+            every page works without them, and the content security policy allows only the site's own files.
         </p>
 
         <h2>Packages on it</h2>
@@ -64,21 +66,8 @@ export fun App(): Node {
             names</Xref>).
         </p>
 
-        <Upcoming branch="feat/frogpkg-ui">
-            <p>
-                The site is rewritten in Froglet: each page a <code>.fletx</code> component rendered on the server,
-                styled by one <code>site.moss</code> sheet, under the same strict content security policy. The first
-                phase reproduces every screen exactly (80 screens at 1280 and 390 pixels wide, light, dark and dark
-                by the system's setting). The second adds suggestions under the search boxes as one types
-                (<code>GET /search/suggest?q=</code>, the first 8 hits) and fixes the header's search field; owner
-                avatars, colouring of every language the registry shows, richer pages and tabs per version come
-                after. It is a large real site in .fletx and MOSS, and a reference for
-                one (site mode).
-            </p>
-        </Upcoming>
         <Note>
-            This part describes frogpkg from its sources; frogpkg is built separately from frog
-            (<code>dotnet build</code>), and its outputs on these pages are quoted from them.
+            frogpkg is not published yet. This part describes it from its sources, and quotes its outputs from them.
         </Note>
     </Page>;
 }

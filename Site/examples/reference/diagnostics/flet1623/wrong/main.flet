@@ -1,0 +1,6 @@
+class Door {
+    var open: fun(): Void;
+    init(open: fun(): Void) { this.open = open; }
+}
+const door = Door(fun() { print("open"); });
+const copy = door.deepClone();

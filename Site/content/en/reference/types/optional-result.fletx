@@ -24,8 +24,7 @@ export fun App(): Node {
                 The payload is checked against the expected Result (<Diag code="FLET1215"/>); without one, its type
                 is inferred.</li>
             <li>A Result is read with <code>match</code>, whose patterns are <code>Ok(x)</code> and <code>Err(e)</code>, or <code>Result.Ok(x)</code> and <code>Result.Err(e)</code>. A
-                match must cover both, or have <code>_</code> (<Diag code="FLET1254"/>;
-                <Xref page="reference/patterns">Patterns</Xref>).</li>
+                match must cover both, or have <code>_</code> (<Diag code="FLET1254"/>; <Xref page="reference/patterns">Patterns</Xref>).</li>
             <li>It is a value: equal variants with equal payloads are <code>==</code>. It displays as <code>Ok(2)</code>, <code>Err(odd)</code>,
                 and <code>typeOf</code> gives <code>Result</code>: the type arguments are erased.</li>
             <li>It is covariant: a <code>{"Result<Int, String>"}</code> is a <code>{"Result<Number, Any>"}</code>.</li>

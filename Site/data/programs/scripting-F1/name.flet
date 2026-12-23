@@ -1,0 +1,7 @@
+fun nick(id: Int): String? {
+    if (id == 1) { return "Kero"; }
+    return null;
+}
+
+print("looking for number 2");
+print(nick(2).length);

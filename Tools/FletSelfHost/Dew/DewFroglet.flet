@@ -6,16 +6,24 @@ import Dew.DewChecker.{DewCompilation, DewLoader};
 import Dew.DewProgram.{IrExpr, IrOp, IrProgram, IrFunction, IrUniform, IrTexture, IrVarying, IrStage, IrVariable};
 import Dew.DewMerge.{dewMerge, dewConstantOf, dewFunctions};
 import Dew.DewNames.{dewIsSeen, dewLibraryNames};
-import Dew.DewProcessor.{DewProcessor, dewMatrixHelpers};
+import Dew.DewProcessor.{DewProcessor, dewMatrixHelpers, dewOnlyOnCard};
 import Dew.DewFlow.{dewFlow};
 import Dew.DewFold.{dewFold, dewNumberText};
 import Dew.DewLayout.{DewLayout, DewPlace, dewBytes, dewFieldPlaces};
 import Dew.DewGlsl.{dewGlsl};
-import Dew.DewSpirv.{dewSpirv};
+import Dew.DewSpirv.{dewSpirv, dewGlslFor, dewGlslStays};
+import Text.TextSpan.{TextSpan};
+import Dew.DewSlang.{slangName};
+import Dew.DewSlangFile.{DewSlangMade};
 
-export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool): String {
+/// `homes` is given the files whose structs the module takes, each under the name its text imports it by.
+export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool, homes: Map<String, String>): String {
     FrogletWriter writer = FrogletWriter(all, file, limits, forPage);
-    return writer.write();
+    String text = writer.write();
+    for (i in 0..writer.homes.length) {
+        homes["${dewHome}${i}"] = writer.homes[i].path;
+    }
+    return text;
 }
 
 fun frogletType(type: DewType): String {
@@ -25,6 +33,9 @@ fun frogletType(type: DewType): String {
         _ => type.name
     };
 }
+
+/// What the module of a .dew file calls the first file it takes a struct from, but for its number.
+export const dewHome = "dewFile";
 
 fun quoted(text: String): String {
     return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "") + "\"";
@@ -52,10 +63,15 @@ class FrogletWriter {
     /// A page takes no SPIR-V: it would download it for nothing.
     var forPage: Bool;
     var lines: List<String> = [];
+    /// The structs the module takes or gives. Each is one class, in the module of the file that has it, so that a value
+    /// goes from the shader of one file to that of another.
     var structs: List<DewType> = [];
     var processor: DewProcessor;
     /// How many names of its own the function being written has.
     var kept: Int = 0;
+    var homes: List<DewFile> = [];
+    /// What is imported from each of `homes`.
+    var taken: List<List<String>> = [];
 
     init(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool) {
         this.forPage = forPage;
@@ -85,12 +101,12 @@ class FrogletWriter {
             }
         }
         for (type in this.structs) {
-            List<String>? words = this.homeOf(type);
-            if (words == null) {
+            if (this.homeOf(type) == this.file) {
                 this.structOf(type);
-            } else {
-                this.lines[1] = this.lines[1] + "\nimport ${words.join(".")}.{${type.name}};";
             }
+        }
+        for (i in 0..this.homes.length) {
+            this.lines[1] = this.lines[1] + "\nimport ${dewHome}${i}.{${this.taken[i].join(", ")}};";
         }
         return this.lines.join("\n") + "\n";
     }
@@ -277,46 +293,48 @@ class FrogletWriter {
             for (field in type.fields) {
                 this.useStruct(field.type);
             }
+            DewFile home = this.homeOf(type);
+            if (this.structs.any(fun(each: DewType): Bool => each.name == type.name) || (home != this.file && this.file.defs.any(fun(def: DewDef): Bool => def.exported && def.name == type.name))) {
+                this.all.problems.error("FLET1381", "'${type.name}' is a struct of ${home.shortName()}, and something else of that name is exported here: Froglet knows one class of a name in a file. Give one of them another name.", this.file.source, this.placeOf(type));
+            }
             this.structs.add(type);
+            if (home != this.file) {
+                if (!this.homes.contains(home)) {
+                    List<String> none = [];
+                    this.homes.add(home);
+                    this.taken.add(none);
+                }
+                this.taken[this.homes.indexOf(home)].add(type.name);
+            }
         }
     }
 
-    /// The module of the .dew file this one takes `type` from: one struct is one class, and both modules can be included.
-    /// Null when the class is written here, for a struct of this file or a file that cannot be imported from Froglet.
-    fun homeOf(type: DewType): List<String>? {
-        for (line in this.file.imports) {
-            String? path = this.all.loader.locate(line.segments, this.file.path);
-            DewFile? home = if (path == null) null else this.all.byPath.get(path);
-            if (home == null || home == this.file) {
-                continue;
+    /// Where the file declares or imports a struct; its start when it has it by way of another.
+    fun placeOf(type: DewType): TextSpan {
+        for (each in this.file.structs) {
+            if (each.type == type) {
+                return each.span;
             }
-            for (def in home.structs) {
-                List<DewFile> seen = [];
-                // Two Froglet modules cannot import each other.
-                if (def.type == type && !this.reachesThis(home, seen)) {
-                    return this.all.loader.wordsOf(home.path);
+        }
+        for (line in this.file.imports) {
+            for (i in 0..line.names.length) {
+                if (this.file.structNames.get(line.aliases[i])?.type == type) {
+                    return line.spans[i];
                 }
             }
         }
-        return null;
+        return TextSpan.fromBounds(0, 0);
     }
 
-    fun reachesThis(from: DewFile, seen: List<DewFile>): Bool {
-        if (from == this.file) {
-            return true;
-        }
-        if (seen.contains(from)) {
-            return false;
-        }
-        seen.add(from);
-        for (line in from.imports) {
-            String? path = this.all.loader.locate(line.segments, from.path);
-            DewFile? next = if (path == null) null else this.all.byPath.get(path);
-            if (next != null && this.reachesThis(next, seen)) {
-                return true;
+    fun homeOf(type: DewType): DewFile {
+        for (file in this.all.files) {
+            for (each in file.structs) {
+                if (each.type == type) {
+                    return file;
+                }
             }
         }
-        return false;
+        return this.file;
     }
 
     fun structOf(type: DewType) {
@@ -344,6 +362,9 @@ class FrogletWriter {
         List<DewLayout> layouts = [];
         for (program in programs) {
             dewFlow(program, this.all.problems);
+            if (!this.forPage || this.limits.named.length > 0) {
+                dewGlslStays(program, this.limits.named, this.all.problems);
+            }
             layouts.add(DewLayout(program));
         }
         String cache = "dewPassesOf${def.name}";
@@ -355,7 +376,7 @@ class FrogletWriter {
         this.line("    }");
         this.line("    List<Program> passes = [];");
         for (i in 0..programs.length) {
-            this.program(programs[i], layouts[i], i);
+            this.program(programs[i], layouts[i], i, def);
         }
         this.line("    ${cache}Made = passes;");
         this.line("    return passes;");
@@ -363,15 +384,19 @@ class FrogletWriter {
         this.classOf(def, programs, layouts, cache);
     }
 
-    fun program(program: IrProgram, layout: DewLayout, index: Int) {
+    fun program(program: IrProgram, layout: DewLayout, index: Int, def: DewDef) {
         String name = "p${index}";
+        DewSlangMade? web = this.all.bySlang(program, layout, DewTarget.Web, def);
+        String webVertex = web?.vertex ?? dewGlsl(program, program.vertex, DewTarget.Web, layout);
+        String webPixel = web?.pixel ?? dewGlsl(program, program.pixel, DewTarget.Web, layout);
         this.line("    const ${name} = Program(${quoted(program.name)});");
         // Added with +, never inside ${...}: a displayed value stops at 16 KiB.
-        this.line("    ${name}.webVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.Web, layout)) + ";");
-        this.line("    ${name}.webPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.Web, layout)) + ";");
+        this.line("    ${name}.webVertex = " + quoted(webVertex) + ";");
+        this.line("    ${name}.webPixel = " + quoted(webPixel) + ";");
         if (program.hasExceptions) {
-            this.line("    ${name}.openGlVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.OpenGl, layout)) + ";");
-            this.line("    ${name}.openGlPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
+            DewSlangMade? desktop = this.all.bySlang(program, layout, DewTarget.OpenGl, def);
+            this.line("    ${name}.openGlVertex = " + quoted(desktop?.vertex ?? dewGlsl(program, program.vertex, DewTarget.OpenGl, layout)) + ";");
+            this.line("    ${name}.openGlPixel = " + quoted(desktop?.pixel ?? dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
         }
         this.line("    ${name}.block = \"Dew\";");
         DewEngine? engine = program.engine;
@@ -393,7 +418,7 @@ class FrogletWriter {
                     path = each.path;
                 }
             }
-            this.line("    ${name}.textures.add(TextureSlot(${quoted(texture.name)}, ${layout.textureBinding(texture)}, ${quoted(path)}));");
+            this.line("    ${name}.textures.add(TextureSlot(${quoted(if (web == null) texture.name else slangName(texture.name))}, ${layout.textureBinding(texture)}, ${quoted(path)}));");
         }
         for (attribute in layout.attributes) {
             this.line("    ${name}.attributes.add(Attribute(${quoted(attribute.name)}, ${attribute.type.size()}, ${layout.attributePlace(attribute)}));");
@@ -401,20 +426,24 @@ class FrogletWriter {
         if (program.picture != null) {
             this.line("    ${name}.readsPicture = true;");
         }
-        if (!this.forPage && !program.hasGlsl) {
-            this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan");
+        if (!this.forPage) {
+            // Without an exception, the words of one target are the words of them all.
+            this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan", if (program.hasExceptions) this.all.bySlang(program, layout, DewTarget.Vulkan, def) else web);
             if (program.hasExceptions) {
-                this.spirv(program, layout, name, DewTarget.Metal, "Metal");
-                this.spirv(program, layout, name, DewTarget.D3d11, "Direct3d11");
-                this.spirv(program, layout, name, DewTarget.D3d12, "Direct3d12");
+                this.spirv(program, layout, name, DewTarget.Metal, "Metal", this.all.bySlang(program, layout, DewTarget.Metal, def));
+                this.spirv(program, layout, name, DewTarget.D3d11, "Direct3d11", this.all.bySlang(program, layout, DewTarget.D3d11, def));
+                this.spirv(program, layout, name, DewTarget.D3d12, "Direct3d12", this.all.bySlang(program, layout, DewTarget.D3d12, def));
             }
         }
         this.line("    passes.add(${name});");
     }
 
-    fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String) {
-        String vertex = wordsText(dewSpirv(program, program.vertex, target, layout));
-        String pixel = wordsText(dewSpirv(program, program.pixel, target, layout));
+    fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String, made: DewSlangMade?) {
+        if (dewGlslFor(program, target) != null) {
+            return;
+        }
+        String vertex = wordsText(made?.vertexWords ?? dewSpirv(program, program.vertex, target, layout));
+        String pixel = wordsText(made?.pixelWords ?? dewSpirv(program, program.pixel, target, layout));
         this.line("    ${name}.spirv.add(spirvOfText(Target.${targetName}, \"" + vertex + "\", \"" + pixel + "\"));");
     }
 

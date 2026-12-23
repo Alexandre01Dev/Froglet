@@ -1,14 +1,15 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Diag, Note, Upcoming, Xref};
+import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/http"]}>
         <p>
             Recipes for a server written with the module <code>http</code>, brought in with <code>include
             http;</code>. Its members, the requests it refuses on its own and its limits are
-            in <Xref page="std/http">std.http</Xref>; it runs on the virtual machine and typed IL. Each server below
-            was started with <code>frog run</code> on this machine and asked with curl; the output under each is
+            in <Xref page="std/http">std.http</Xref>. Only the frog written in C# has it: with the one written in Froglet,
+            a server stops at <code>HttpServer()</code> with <Diag code="FLET3001"/>. Each server below
+            was started with <code>frog run</code> and asked with curl; the output under each is
             what the program printed, and the session under it what the server answered. While it
             runs, <code>frog run</code> also writes one line per request, such as <code>{"POST /notes -> 201 (0.5 ms)"}</code>, and it stops cleanly on Ctrl+C.
         </p>
@@ -64,10 +65,10 @@ export fun App(): Node {
             The server binds 127.0.0.1, this machine only. <code>listen(8080, "0.0.0.0")</code> opens it to the
             network; put a reverse proxy with TLS in front of it before exposing it.
         </p>
-        <Upcoming branch="feat/caps-grants">
-            <code>listen</code> checks the address against the application's <code>capability net</code> line, such
-            as <code>capability net localhost:8090</code>, and fails with <Diag code="FLET3006"/> outside it.
-        </Upcoming>
+        <p>
+            In a project, <code>listen</code> checks the address against the <code>capability net</code> line, such
+            as <code>capability net "localhost:8090"</code>, and fails with <Diag code="FLET3006"/> outside it.
+        </p>
 
         <Note>
             The server side of the Book's final project is a larger example

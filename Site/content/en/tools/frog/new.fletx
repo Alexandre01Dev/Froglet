@@ -2,7 +2,7 @@
 // covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
 // covers: toolchain-cli.project-window
 include std.dom;
-import site.{Page, Example, Code, Note, Upcoming, Planned, Term, Xref};
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
@@ -10,6 +10,19 @@ export fun App(): Node {
             Three commands make projects: <code>frog new</code> creates one in a new folder, <code>frog init</code> makes
             one of a folder that exists, and <code>frog new language</code> adds a language package that editors
             serve. The book's <Xref page="book/01-hello">Hello, project</Xref> walks through the first.
+        </p>
+        <Warning>
+            Run <code>frog new</code> and <code>frog init</code> only where there is no <code>project.pad</code> yet. The
+            frog written in Froglet replaces the one it finds, without asking: its version, its capabilities, its
+            dependencies and its comments are lost. <code>main.flet</code> is kept. <code>frog init</code> also ignores
+            the name of a folder: <code>frog init other</code> writes in the current one. The frog written in C# refuses
+            a folder that holds a project.
+        </Warning>
+        <p>
+            The rest of this page shows the frog written in C#, which asks more questions and writes more files. The one
+            written in Froglet writes <code>project.pad</code>, a <code>main.flet</code> and four files for AI
+            agents (<Xref page="tools/for-ai-agents">for AI agents</Xref>). It has no <code>frog new language</code>: that
+            makes a project named <code>language</code>.
         </p>
 
         <h2>frog new</h2>
@@ -65,6 +78,7 @@ export fun App(): Node {
         <Code text={"// project.pad — the manifest of 'hello' (Docs/MANIFEST.md).\nproject hello {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"A Froglet program\"\n    license     = \"MIT\"\n\n    // Native modules available in every file.\n    include std\n\n    // What 'frog run' starts.\n    startup = \"main.flet\"\n\n    // Dependencies, added by 'frog add <package>':\n    dependencies { }\n}"}/>
 
         <h3>When it refuses</h3>
+        <p>The frog written in C# says why, and writes nothing:</p>
         <Code text={"frog new hello\nerror: Failed\n  The folder '…/hello' already exists and is not empty.\n  → It already holds a Froglet project: cd hello && frog run\n\nfrog new x --template foo\nerror: Invalid command\n  unknown template 'foo'. Templates: app, lib, game, web.\n  → Help: frog help new\n\nfrog new\nerror: Invalid command\n  give the project a name: frog new hello  (or frog new hello --template web)\n  → Help: frog help new"}/>
         <p>
             A name that is a file, or a folder that is not empty, is refused with exit code 1; the hint
@@ -73,10 +87,14 @@ export fun App(): Node {
         </p>
 
         <h2>frog init</h2>
+        <Warning>
+            With the frog written in Froglet, <code>frog init</code> in a folder that holds
+            a <code>project.pad</code> replaces it. Look first.
+        </Warning>
         <Code text={"frog init [folder] [--template app|lib|game|web]"}/>
         <p>
             Makes a project of the current folder, or of the folder named (created when it does not exist).
-            What it writes depends on what is there:
+            What the frog written in C# writes depends on what is there:
         </p>
         <ul>
             <li>A folder that already holds <code>.flet</code> files gains only a manifest and
@@ -111,33 +129,32 @@ export fun App(): Node {
             and <Xref page="tools/frog/lower">frog lower</Xref>).
         </p>
 
-        <Upcoming branch="feat/project-creator">
-            <p>
-                <code>frog new</code> asks its questions when it has no name and runs in a terminal: the name, the
-                kind (<code>app</code>, <code>lib</code>, <code>game</code>, <code>site</code>, <code>language</code>), where it runs,
-                a window, the platforms, what it forbids, its licence and its first packages. Enter takes each
-                default, and at the end it prints the command line that makes the same project. Every question is
-                also an option, for scripts:
-            </p>
-            <Code text={"frog new [<name>] [--kind app|lib|game|site|language] [options…]\n  --targets vm,il,native,web   where it runs (vm by default; web for a site)\n  --ui                         a window: ui/app.fletx and its MOSS styles\n  --platforms desktop,mobile   the platforms it ships on (this machine's by default)\n  --forbid net,process         what neither it nor its dependencies may use\n  --license <spdx> | none      MIT by default\n  --description \"…\"            one sentence\n  --dep <package>[@range]      a package to add with frog add (repeatable)\n  --extension .ext             a language package's file extension\n  --wizard                     ask the questions even with a name or no terminal\n  --json                       print what was made as JSON\n  --from-json                  read the answers as JSON on stdin (the project window's form)\n  --gui                        ask them in the project window instead"}/>
-            <p>
-                <code>frog config</code> (also <code>frog project</code>) then reads and changes the settings of the
-                project, advanced ones included, keeping the comments and layout written by hand:
-            </p>
-            <Code text={"frog config list [--advanced] [--json]\nfrog config set license Apache-2.0\nfrog config set targets vm,native\nfrog config add forbid net        frog config remove forbid net\nfrog config add dependencies json@^1.2.0   (runs frog add: its checks apply)\nfrog config add languages toy     (runs frog new language's template)\nfrog config unset platforms\nfrog config apply < changes.json  (the window's changes, applied together)\nfrog config schema --json         every setting, its choices and its help\nfrog config --gui                 the project window"}/>
-            <p>
-                A setting this frog does not know is hidden, shown with <code>"available": false</code> in JSON, and
-                refused on write. The manifest gains a <code>targets</code> line that the compiler reads.
-            </p>
-        </Upcoming>
-        <Planned>
-            The project window (<code>frog config --gui</code>, <code>frog new --gui</code>) is to be written
-            in <code>.fletx</code> and MOSS, with a new grant that lets it run only the frog it was
-            started with, with fixed arguments (<code>config list|apply --json</code>, <code>new --from-json</code>).
-        </Planned>
+        <h2>The questions, and changing the answers</h2>
+        <p>
+            Without a name, in a terminal, <code>frog new</code> asks its questions one by one: the name, the
+            kind (<code>app</code>, <code>lib</code>, <code>game</code>, <code>site</code>, <code>pack</code>, <code>language</code>), where it runs,
+            a window, the platforms, what it forbids, its licence and its first packages. Enter takes each
+            default, and at the end it prints the command line that makes the same project. Every question is
+            also an option, for scripts:
+        </p>
+        <Code text={"frog new [<name>] [--kind app|lib|game|site|pack|language] [options…]\n  --targets vm,il,native,web   where it runs (vm by default; web for a site)\n  --ui                         a window: ui/app.fletx and its MOSS styles\n  --platforms desktop,mobile   the platforms it ships on (this machine's by default)\n  --forbid net,process         what neither it nor its dependencies may use\n  --license <spdx> | none      MIT by default\n  --description \"…\"            one sentence\n  --dep owner.name[@range]     a package to add with frog add (repeatable)\n  --extension .ext             a language package's file extension\n  --wizard                     ask the questions even with a name or no terminal\n  --json                       print what was made as JSON\n  --from-json                  read the answers as JSON on stdin (the project window's form)\n  --gui                        ask them in the project window instead"}/>
+        <p>
+            <code>frog config</code> (also <code>frog project</code>) then reads and changes the settings of the
+            project, advanced ones included, keeping the comments and layout written by hand:
+        </p>
+        <Code text={"frog config list [--advanced] [--json]\nfrog config set license Apache-2.0\nfrog config set targets vm,native\nfrog config add forbid net        frog config remove forbid net\nfrog config add dependencies json@^1.2.0   (runs frog add: its checks apply)\nfrog config add languages toy     (runs frog new language's template)\nfrog config unset platforms\nfrog config apply < changes.json  (the window's changes, applied together)\nfrog config schema --json         every setting, its choices and its help\nfrog config --gui                 the project window"}/>
+        <p>
+            A setting that this frog does not read is shown with <code>"available": false</code> in JSON, and is refused
+            on write.
+        </p>
+        <p>
+            With <code>--gui</code>, <code>frog new</code> and <code>frog config</code> open the project window, written
+            in <code>.fletx</code> and MOSS. It needs FrogLight, a part that <code>frog setup</code> installs. Without
+            it, frog says so and asks the same questions in the terminal.
+        </p>
         <Note>
-            Exit codes: 0 when the project was written, 1 when it was refused (the folder, the manifest already
-            there), 64 for a wrong command line.
+            Exit codes of the frog written in C#: 0 when the project was written, 1 when it was refused (the folder, the
+            manifest already there), 64 for a wrong command line.
         </Note>
     </Page>;
 }

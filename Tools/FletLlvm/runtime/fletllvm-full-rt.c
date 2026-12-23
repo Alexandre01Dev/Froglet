@@ -5407,6 +5407,22 @@ static void *fletllvm_symbol_of(const FletLlvmExtern *function, void *library, c
 #endif
 }
 
+/* Whether what was loaded for a library the project places is the file it gives: DYLD_LIBRARY_PATH and LD_LIBRARY_PATH make
+ * dlopen take another of the same name. */
+static bool fletllvm_is_given(const FletLlvmExtern *function, void *address) {
+#ifdef _WIN32
+    (void)function;
+    (void)address;
+    return true;
+#else
+    Dl_info info;
+    char *loaded = dladdr(address, &info) != 0 && info.dli_fname != NULL ? realpath(info.dli_fname, NULL) : NULL;
+    bool same = loaded != NULL && strcmp(loaded, function->file) == 0;
+    free(loaded);
+    return same;
+#endif
+}
+
 /* Looks up the function, and the one that releases its String; NULL when one is missing, FLET3103. */
 static void *fletllvm_bind_extern(FletLlvmExtern *function, FrogletStatus *status) {
     void *library = fletllvm_library_of(function, status);
@@ -5416,6 +5432,11 @@ static void *fletllvm_bind_extern(FletLlvmExtern *function, FrogletStatus *statu
     if (address == NULL) {
         fletllvm_fail_extern(status, "FLET3103", function, ": Native library '%s' does not export a symbol named '%s'.",
             function->library, function->symbol);
+        return NULL;
+    }
+    if (function->given && !fletllvm_is_given(function, address)) {
+        fletllvm_fail_extern(status, "FLET3102", function, ": Native library '%s' could not be loaded: another file than '%s' came in its place.",
+            function->library, function->file);
         return NULL;
     }
     if (function->release != NULL) {

@@ -256,6 +256,6 @@ class ExternWriter {
             this.lines.add("static const FletLlvmParameter ${definition.handle}_takes[] = { ${takes.join(", ")} };");
         }
         texts.add(if (takes.length > 0) "${definition.handle}_takes" else "NULL");
-        this.lines.add("FletLlvmExtern ${definition.handle} = { ${texts.join(", ")}, ${definition.record}, ${call}, NULL, NULL };");
+        this.lines.add("FletLlvmExtern ${definition.handle} = { ${texts.join(", ")}, ${definition.record}, ${call}, NULL, NULL, ${definition.place != null} };");
     }
 }

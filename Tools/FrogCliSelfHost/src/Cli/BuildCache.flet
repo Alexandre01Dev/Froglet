@@ -39,8 +39,23 @@ export fun cachesDisabled(): Bool {
 var identityKnown = false;
 var identity: String? = null;
 
-/// The SHA-256 of the running frog's executable, in hexadecimal; null when it cannot be known. A native frog finds its
-/// executable through /proc (Linux); on Windows, none (no shell is started for it).
+/// Prints the SHA-256 of the program that started this shell, or nothing. Linux names it in /proc. A Mac's lsof does,
+/// with its file number: a file put at the same place since (a frog rebuilt while it runs) is not that program.
+fun digestScript(): String {
+    return [
+        "exe=\$(readlink /proc/\$PPID/exe 2>/dev/null)",
+        "if [ -z \"\$exe\" ]; then",
+        "said=\$(/usr/sbin/lsof -a -p \$PPID -d txt -Fin 2>/dev/null | sed -n 3,4p)",
+        "exe=\$(echo \"\$said\" | sed -n 's/^n//p')",
+        "[ \"\$(/usr/bin/stat -f %i \"\$exe\" 2>/dev/null)\" = \"\$(echo \"\$said\" | sed -n 's/^i//p')\" ] || exit 0",
+        "fi",
+        "[ -f \"\$exe\" ] || exit 0",
+        "if command -v sha256sum > /dev/null 2>&1; then sha256sum \"\$exe\"; else shasum -a 256 \"\$exe\"; fi",
+    ].join("\n");
+}
+
+/// The SHA-256 of the running frog's executable, in hexadecimal; null when it cannot be known. On Windows, none (no
+/// shell is started for it).
 fun executableDigest(): String? {
     if (identityKnown) {
         return identity;
@@ -51,7 +66,7 @@ fun executableDigest(): String? {
     }
     try {
         // The shell's parent is this frog: process.output starts the program directly.
-        String out = process.output("sh", ["-c", "exe=\$(readlink /proc/\$PPID/exe) && [ -f \"\$exe\" ] && sha256sum \"\$exe\""]).trim();
+        String out = process.output("sh", ["-c", digestScript()]).trim();
         identity = firstDigest(out);
     } catch (e: Error) {
         identity = null;

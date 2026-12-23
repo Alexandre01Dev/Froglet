@@ -1,0 +1,213 @@
+// A `const` whose type, `Thing?`, is worked out and not written, given in each place where a Thing is needed: once with
+// a Thing ("a"), once with a null ("x"). Each is accepted with a warning, and the null is an error when the program runs.
+// A literal, a list and a map take the null, as they take any value whose type is not known; and a page takes it
+// everywhere, until a member of it is read (places.web.txt).
+interface Named { fun title(): String; }
+class Thing : Named {
+    var name: String;
+    var next: Thing? = null;
+    init(name: String) { this.name = name; }
+    fun title(): String { return this.name; }
+}
+record Pair { left: Thing, right: Thing }
+record Spot { x: Int, y: Int }
+enum Holder { Empty, With(Thing) }
+type Meter = Float
+class Box { var held: Thing; init(held: Thing) { this.held = held; } }
+record Slot<T> { value: T }
+fun find(name: String): Thing? { return if (name == "x") null else Thing(name); }
+fun spot(ok: Bool): Spot? { return if (ok) Spot(x: 1, y: 2) else null; }
+fun far(ok: Bool): Meter? { return if (ok) Meter(2.5) else null; }
+fun nameOf(one: Named): String { return "title given"; }
+fun take(one: Thing): String { return "taken"; }
+fun over(one: Thing): String { return "thing"; }
+fun over(one: Pair): String { return "pair"; }
+fun keep<T>(one: T): T { return one; }
+fun useMap(all: Map<String, Thing>): Int { return all.length; }
+const other = Thing("other");
+fun returnsPlain(n: String): Thing { const f = find(n); return f; }
+fun returnsIf(n: String): Thing { const f = find(n); return if (n != "") f else other; }
+fun returnsMatch(n: String): Thing { const f = find(n); return match (n) { "" => other, _ => f }; }
+fun tell(name: String, go: fun(String): String) {
+    var said = "";
+    for (n in ["a", "x"]) {
+        try {
+            said += " " + go(n);
+        } catch (error: Error) {
+            said += " refused";
+        }
+    }
+    print(name + ":" + said);
+}
+tell("return", fun(n: String): String {
+    const r = returnsPlain(n);
+    return "passed";
+});
+tell("return if", fun(n: String): String {
+    const r = returnsIf(n);
+    return "passed";
+});
+tell("return match", fun(n: String): String {
+    const r = returnsMatch(n);
+    return "passed";
+});
+tell("typed const", fun(n: String): String {
+    const f = find(n);
+    const t: Thing = f;
+    return "passed";
+});
+tell("assign", fun(n: String): String {
+    const f = find(n);
+    var t: Thing = other;
+    t = f;
+    return "passed";
+});
+tell("assign if", fun(n: String): String {
+    const f = find(n);
+    var t: Thing = other;
+    t = if (n != "") f else other;
+    return "passed";
+});
+tell("field", fun(n: String): String {
+    const f = find(n);
+    const b = Box(other);
+    b.held = f;
+    return "passed";
+});
+tell("map literal", fun(n: String): String {
+    const f = find(n);
+    const m: Map<String, Thing> = {"a": f};
+    return "passed";
+});
+tell("list literal", fun(n: String): String {
+    const f = find(n);
+    const l: List<Thing> = [f, other];
+    return "passed";
+});
+tell("list index", fun(n: String): String {
+    const f = find(n);
+    const l: List<Thing> = [other];
+    l[0] = f;
+    return "passed";
+});
+tell("list add", fun(n: String): String {
+    const f = find(n);
+    const l: List<Thing> = [other];
+    l.add(f);
+    return "passed";
+});
+tell("map set", fun(n: String): String {
+    const f = find(n);
+    const m: Map<String, Thing> = {};
+    m.set("a", f);
+    return "passed";
+});
+tell("map index", fun(n: String): String {
+    const f = find(n);
+    const m: Map<String, Thing> = {};
+    m["a"] = f;
+    return "passed";
+});
+tell("record", fun(n: String): String {
+    const f = find(n);
+    const p = Pair(left: f, right: other);
+    return "passed";
+});
+tell("record with", fun(n: String): String {
+    const f = find(n);
+    const p = Pair(left: other, right: other) with { left: f };
+    return "passed";
+});
+tell("enum", fun(n: String): String {
+    const f = find(n);
+    const h = Holder.With(f);
+    return "passed";
+});
+tell("lambda", fun(n: String): String {
+    const f = find(n);
+    const g: fun(): Thing = fun(): Thing { return f; };
+    const r = g();
+    return "passed";
+});
+tell("arrow", fun(n: String): String {
+    const f = find(n);
+    const g: fun(): Thing = fun(): Thing => f;
+    const r = g();
+    return "passed";
+});
+tell("call lambda", fun(n: String): String {
+    const f = find(n);
+    const g: fun(Thing): String = fun(t: Thing): String { return "passed"; };
+    return g(f);
+});
+tell("argument", fun(n: String): String {
+    const f = find(n);
+    return take(f);
+});
+tell("named", fun(n: String): String {
+    const f = find(n);
+    return take(one: f);
+});
+tell("parens", fun(n: String): String {
+    const f = find(n);
+    return take((f));
+});
+tell("interface", fun(n: String): String {
+    const f = find(n);
+    return nameOf(f);
+});
+tell("construct", fun(n: String): String {
+    const f = find(n);
+    const b = Box(f);
+    return "passed";
+});
+tell("overload", fun(n: String): String {
+    const f = find(n);
+    return over(f);
+});
+tell("generic", fun(n: String): String {
+    const f = find(n);
+    const g: Thing = keep(f);
+    return "passed";
+});
+tell("generic record", fun(n: String): String {
+    const f = find(n);
+    const g: Slot<Thing> = Slot(value: f);
+    return "passed";
+});
+tell("map argument", fun(n: String): String {
+    const f = find(n);
+    return "${useMap({"a": f})}";
+});
+tell("member", fun(n: String): String {
+    const f = find(n);
+    return f.name;
+});
+tell("member set", fun(n: String): String {
+    const f = find(n);
+    f.name = "b";
+    return "passed";
+});
+tell("method", fun(n: String): String {
+    const f = find(n);
+    return f.title();
+});
+tell("record member", fun(n: String): String {
+    const s = spot(n == "a");
+    return "${s.x}";
+});
+tell("newtype", fun(n: String): String {
+    const m = far(n == "a");
+    return "${m.value}";
+});
+tell("newtype typed", fun(n: String): String {
+    const m = far(n == "a");
+    const k: Meter = m;
+    return "passed";
+});
+tell("map get", fun(n: String): String {
+    const all: Map<String, Thing> = {"a": other};
+    const one = all.get(n);
+    const two: Thing = one;
+    return "passed";
+});

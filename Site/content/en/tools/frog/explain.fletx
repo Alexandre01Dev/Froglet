@@ -1,6 +1,6 @@
 // covers: toolchain-cli.explain toolchain-cli.frog-explain
 include std.dom;
-import site.{Page, Example, Code, Note, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/check"]}>
@@ -53,8 +53,7 @@ export fun App(): Node {
         </p>
         <Code text={"frog explain\n\nCodes explained by hand · frog explain <code> for one of them\n\n  Characters, numbers and strings\n    FLET1001  The file contains a character Froglet does not use, such as a b…\n    FLET1004  A string was opened with \" but never closed on the same line.\n    FLET1005  A /* comment was opened but never closed, so the rest of the fi…\n\n  Syntax\n    FLET1101  Two statements, members or fields follow each other without a s…\n…\n  Budgets and real-time rules\n    FLET5001  The program ran more instructions than its budget allows. frog …\n    FLET5002  The program nested its calls until the thread's stack was nearl…\n\n  53 codes explained by hand, 51 with examples; every one of the 501 codes Froglet emits has an explanation."}/>
         <p>
-            The counts are those of the frog this site is built with, on <code>feat/fletx-moss</code>. On main, frog
-            emits 483 codes. They cover the compiler (<code>FLET</code>), the runtime, the C backend
+            This list is the one of the frog written in C#. It covers the compiler (<code>FLET</code>), the runtime, the C backend
             (<code>FLETC</code>) and the IL tier (<code>FLETIL</code>). The web backend's <code>FLETJS</code> codes
             are not in the list yet: <Xref page="reference/diagnostics/web">web diagnostics</Xref> lists them.
         </p>
@@ -94,10 +93,10 @@ export fun App(): Node {
                 <tr><td>64</td><td>what was given does not look like a code, or more than one code</td></tr>
             </tbody>
         </table>
-        <Upcoming branch="feat/caps-fletmod">
-            The codes of game mods, <code>FLET6001</code> to <code>FLET6028</code>, come with that branch and are
-            explained the same way.
-        </Upcoming>
+        <p>
+            The codes of game mods, <code>FLET6001</code> to <code>FLET6031</code>, are explained the same way
+            (<Xref page="reference/diagnostics/mods">mod diagnostics</Xref>).
+        </p>
         <Note>
             The MCP server's <code>frog_explain</code> tool returns it to an AI agent
             (<Xref page="tools/frog/mcp">frog mcp</Xref>).

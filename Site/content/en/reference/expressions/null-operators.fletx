@@ -61,7 +61,7 @@ export fun App(): Node {
         <Example id="reference/expressions/null-operators/assign-if-null-wrong"/>
         <Warning>
             On a field or a list or map element (<code>this.item ??= v</code>, <code>map[key] ??= v</code>) the
-            compiler stops with an internal error instead of a diagnostic, on 0.1.0 as on the branches. Write the test
+            compiler stops with an internal error instead of a diagnostic. Write the test
             out: <code>{"if (this.item == null) { this.item = v }"}</code>.
         </Warning>
 
