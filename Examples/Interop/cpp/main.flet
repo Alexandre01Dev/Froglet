@@ -1,4 +1,6 @@
-// words.h and words.cpp are beside this file: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// words.h and words.cpp are beside this file; the next line says that there is C behind the module. Run it with `frog run main.flet`.
+using interop.c;
+
 import words.{Bag, bag_new, bag_add, bag_count, bag_join}
 
 using Bag bag = bag_new() ?? throw Error("no memory") {

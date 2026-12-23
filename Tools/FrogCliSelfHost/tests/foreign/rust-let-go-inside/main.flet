@@ -1,4 +1,6 @@
 // An object of Rust calls the program when it is let go, and the program adds to the very collection that lets it go.
+using interop.rust;
+
 import thing.{Thing}
 
 fun quiet(name: String) { }
@@ -13,11 +15,11 @@ fun fill() {
 fill();
 things.truncate(1);
 print("${things.length} things, then ${things[1]?.name()}");
-things.resize(51);
+things.resize(51, Thing("fill", quiet));
 print(things.length);
 things[0] = Thing("another", quiet);
 print("${things.length} things, the first is ${things[0]?.name()}");
-things.remove(things[0]);
+things.removeAt(0);
 print(things.length);
 
 Map<String, Thing> open = {};

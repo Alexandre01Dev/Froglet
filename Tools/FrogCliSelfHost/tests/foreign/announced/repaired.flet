@@ -1,0 +1,5 @@
+// What follows is in two languages, and says neither.
+import calc.{twice}
+import calc2.{thrice}
+
+print(twice(4) + thrice(1));

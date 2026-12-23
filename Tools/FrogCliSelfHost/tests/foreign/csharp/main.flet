@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Values.*
 
 print("constants ${Limit} ${Half} ${Billion} ${Tiny} ${Huge_() > Billion} ${Quote}${Largest} ${Built()}");

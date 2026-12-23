@@ -1,4 +1,6 @@
 // Java files in the folders of their packages: each is a module, and the types one shares with another are the same types.
+using interop.java;
+
 import com.acme.shop.Cart.{Cart, of};
 import com.acme.shop.Item.{Item, reduced};
 import com.acme.tax.Rate.{Rate, added};

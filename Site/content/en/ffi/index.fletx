@@ -15,7 +15,7 @@ export fun App(): Node {
         <h2>Calling native libraries from Froglet</h2>
         <ul>
             <li><Xref page="ffi/foreign-files">Files of other languages</Xref> — a C, C++, Rust, Python, Java or C# file beside a
-                program is a module, with nothing to declare. Start here.</li>
+                program is a module, once the program says which language it is in. Start here.</li>
             <li><Xref page="ffi/foreign-packages">Packages of other languages</Xref> — a crate, a module of PyPI, a library of
                 Maven or of NuGet, found and added by <code>frog</code>.</li>
             <li><Xref page="ffi/extern-blocks">extern blocks</Xref> — grouping a library's functions, constants and

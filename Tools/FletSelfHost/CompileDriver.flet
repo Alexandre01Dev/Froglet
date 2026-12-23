@@ -345,6 +345,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, projectDiagnostics.toArray());
     }
     FletProjectSettings settings = project;
+    settings.explicitInterop = validation.has("explicit-interop");
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
         // The `features` lines, read with the syntax lists: a `use` in a module is held to them. A feature no descriptor

@@ -1,4 +1,6 @@
-// words.rs is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// words.rs is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.rust;
+
 import words.{most_used, first_number}
 
 for (count in most_used("the frog saw the fly and the fly saw the frog", 3)) {

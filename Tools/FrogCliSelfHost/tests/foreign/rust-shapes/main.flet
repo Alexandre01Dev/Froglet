@@ -1,3 +1,5 @@
+using interop.rust;
+
 import wide.*
 
 print("${LIMIT} ${NAME} ${RATIO} ${ON} ${TINY}");

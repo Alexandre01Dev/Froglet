@@ -5,7 +5,7 @@
 | a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
 | a Froglet module in a Java or Kotlin program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
 | the same module, compiled for the machine | `frog build --lib --for java scoring.flet` | `build/java/scoring.jar`, which holds a native library: [libraries.md](libraries.md#java-and-kotlin) |
-| Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
+| Java in a Froglet program | `using interop.java;`, then `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
 
 The jars of `--target jvm` hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
 Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
@@ -36,6 +36,8 @@ public class Words {
 
 ```froglet
 // main.flet
+using interop.java;
+
 import Words.{greet, longest}
 
 print(greet("frog"));                      // hello frog
@@ -359,6 +361,8 @@ What [Calling Java from a Froglet program](#calling-java-from-a-froglet-program)
 the same natively and as a jar:
 
 ```froglet
+using interop.java;
+
 import Pond.{greet, Frog}                       // Pond.java, beside this file
 import java "java.time.LocalDate" as dates
 

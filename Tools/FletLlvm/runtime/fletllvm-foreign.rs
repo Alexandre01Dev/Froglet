@@ -10,7 +10,10 @@ use std::cell::{Ref, RefCell, RefMut};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::{c_char, c_void, CString};
 use std::hash::Hash;
+use std::io::Write;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -73,10 +76,13 @@ unsafe extern "C" {
     fn flet_give_held(call: *mut Call, to: *mut Value, class: i32, address: *mut c_void, release: Release);
     fn flet_give_loose(call: *mut Call, to: *mut Value, address: *mut c_void, release: Release);
     fn flet_to_held(call: *mut Call, value: *const Value, class: i32) -> *mut c_void;
-    fn flet_keep_callback(call: *mut Call, function: *const Value, stays: bool) -> *mut c_void;
+    fn flet_hold_callback(call: *mut Call, function: *const Value) -> *mut c_void;
+    fn flet_forget(kept: *mut c_void);
     fn flet_enter(kept: *mut c_void, call: *mut Call, name: *const c_char) -> *mut Call;
     fn flet_call_back(call: *mut Call, kept: *mut c_void, given: *mut Value, count: i32, back: *mut Value);
     fn flet_leave(call: *mut Call, back: *mut Value);
+    fn flet_take_error(call: *mut Call, error: *mut Value) -> bool;
+    fn flet_throw(call: *mut Call, error: *mut Value);
 }
 
 /// The call failed: its status says how.
@@ -108,10 +114,24 @@ pub fn null() -> Value {
     value
 }
 
-/// Runs one function of the shim: `body` reads the arguments, calls, and gives the result.
-pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, body: impl FnOnce(&Here) -> Taken<Value>) {
+/// Whether a file of the program writes parts of lines, with `print!`: Rust holds them back until their line ends.
+static PRINTS: AtomicBool = AtomicBool::new(false);
+
+/// What Rust printed comes out before what the program prints next. A file that holds the lock of its output for ever has no `print!`.
+fn show() {
+    if PRINTS.load(Ordering::Relaxed) {
+        let _ = std::io::stdout().flush();
+    }
+}
+
+/// Runs one function of the shim: `body` reads the arguments, calls, and gives the result. `prints`: its file has `print!`.
+pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, prints: bool, body: impl FnOnce(&Here) -> Taken<Value>) {
     let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
     quiet();
+    forget_left();
+    if prints {
+        PRINTS.store(true, Ordering::Relaxed);
+    }
     let here = Here(unsafe { flet_begin(&mut state, module, status, name.as_ptr()) });
     match catch_unwind(AssertUnwindSafe(|| body(&here))) {
         Ok(Ok(value)) => unsafe { *result = value },
@@ -123,6 +143,7 @@ pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &
             unsafe { flet_give_null(result) };
         }
     }
+    show();
     unsafe { flet_end(&mut state) };
 }
 
@@ -157,6 +178,28 @@ fn quiet() {
 
 pub trait Take: Sized {
     fn take(here: &Here, value: &Value) -> Taken<Self>;
+
+    /// What a function of the program that failed gives to a cleanup that Rust runs while it leaves a call: nothing may stop it.
+    fn blank() -> Option<Self> {
+        None
+    }
+}
+
+/// What a function that gives nothing gives.
+impl Take for () {
+    fn take(_: &Here, _: &Value) -> Taken<Self> {
+        Ok(())
+    }
+
+    fn blank() -> Option<Self> {
+        Some(())
+    }
+}
+
+macro_rules! blanks {
+    () => {
+        fn blank() -> Option<Self> { Some(Self::default()) }
+    };
 }
 
 macro_rules! integers {
@@ -166,6 +209,7 @@ macro_rules! integers {
                 let taken = unsafe { flet_to_int(here.0, value, $letter as c_char) };
                 here.after(taken as $type)
             }
+            blanks!();
         }
     )*};
 }
@@ -176,6 +220,7 @@ impl Take for f64 {
         let taken = unsafe { flet_to_real(here.0, value) };
         here.after(taken)
     }
+    blanks!();
 }
 
 impl Take for f32 {
@@ -183,6 +228,7 @@ impl Take for f32 {
         let taken = unsafe { flet_to_single(here.0, value) };
         here.after(taken)
     }
+    blanks!();
 }
 
 impl Take for bool {
@@ -190,6 +236,7 @@ impl Take for bool {
         let taken = unsafe { flet_to_bool(here.0, value) };
         here.after(taken)
     }
+    blanks!();
 }
 
 impl Take for String {
@@ -203,6 +250,7 @@ impl Take for String {
         // The runtime writes well-formed UTF-8.
         Ok(String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes, length) }).into_owned())
     }
+    blanks!();
 }
 
 impl Take for char {
@@ -214,17 +262,26 @@ impl Take for char {
             _ => Err(here.fail("FLET2005", "a text of one character is taken here.")),
         }
     }
+    blanks!();
 }
 
 impl<T: Take> Take for Option<T> {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         if unsafe { flet_is_null(value) } { Ok(None) } else { T::take(here, value).map(Some) }
     }
+
+    fn blank() -> Option<Self> {
+        Some(None)
+    }
 }
 
 impl<T: Take> Take for Box<T> {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         T::take(here, value).map(Box::new)
+    }
+
+    fn blank() -> Option<Self> {
+        T::blank().map(Box::new)
     }
 }
 
@@ -239,11 +296,19 @@ impl<T: Take> Take for Vec<T> {
         }
         Ok(items)
     }
+
+    fn blank() -> Option<Self> {
+        Some(Vec::new())
+    }
 }
 
 impl<T: Take> Take for VecDeque<T> {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         Vec::take(here, value).map(VecDeque::from)
+    }
+
+    fn blank() -> Option<Self> {
+        Some(VecDeque::new())
     }
 }
 
@@ -269,6 +334,7 @@ impl<K: Take + Eq + Hash, V: Take> Take for HashMap<K, V> {
         entries(here, value, |key, held| { map.insert(key, held); })?;
         Ok(map)
     }
+    blanks!();
 }
 
 impl<K: Take + Ord, V: Take> Take for BTreeMap<K, V> {
@@ -277,6 +343,7 @@ impl<K: Take + Ord, V: Take> Take for BTreeMap<K, V> {
         entries(here, value, |key, held| { map.insert(key, held); })?;
         Ok(map)
     }
+    blanks!();
 }
 
 fn members<T: Take>(here: &Here, value: &Value) -> Taken<Vec<T>> {
@@ -291,12 +358,14 @@ impl<T: Take + Eq + Hash> Take for HashSet<T> {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         members(here, value).map(|items| items.into_iter().collect())
     }
+    blanks!();
 }
 
 impl<T: Take + Ord> Take for BTreeSet<T> {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         members(here, value).map(|items| items.into_iter().collect())
     }
+    blanks!();
 }
 
 /// A record of the program, when it is the one numbered `record`.
@@ -419,11 +488,16 @@ impl Take for std::path::PathBuf {
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         String::take(here, value).map(std::path::PathBuf::from)
     }
+    blanks!();
 }
 
 impl Give for &std::path::Path {
     fn give(self, here: &Here) -> Value {
-        self.to_string_lossy().give(here)
+        // The names of files are bytes to some systems: another text would name another file.
+        self.to_str().map_or_else(|| {
+            here.fail("FLET2005", "a path that is not UTF-8 was given, which no String holds: give its bytes, as a Vec<u8>.");
+            null()
+        }, |text| text.give(here))
     }
 }
 
@@ -604,6 +678,7 @@ pub type Slot<T> = RefCell<Option<T>>;
 
 unsafe extern "C" fn let_go<T>(address: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(address as *mut Slot<T>) })));
+    show();
 }
 
 pub fn hold<T>(here: &Here, class: i32, object: T) -> Value {
@@ -655,9 +730,52 @@ fn gone(here: &Here) -> Failed {
 
 // ── Functions of the program ──
 
-#[derive(Clone, Copy)]
-pub struct Callback {
+/// A function of the program, kept until Rust drops what holds it.
+struct Kept {
     kept: *mut c_void,
+    home: usize,
+}
+
+thread_local! { static HOME: u8 = const { 0 }; }
+
+/// What tells the threads that run from one another.
+fn home() -> usize {
+    HOME.with(|here| std::ptr::from_ref(here) as usize)
+}
+
+/// The functions that a thread which is not theirs dropped, each with its own: they go at the next call of that one.
+static LEFT: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+static HAS_LEFT: AtomicBool = AtomicBool::new(false);
+
+fn forget_left() {
+    if !HAS_LEFT.load(Ordering::Relaxed) {
+        return;
+    }
+    let own: Vec<usize> = LEFT.lock().map_or_else(|_| Vec::new(), |mut left| {
+        let own = left.iter().filter(|each| each.0 == home()).map(|each| each.1).collect();
+        left.retain(|each| each.0 != home());
+        HAS_LEFT.store(!left.is_empty(), Ordering::Relaxed);
+        own
+    });
+    for kept in own {
+        unsafe { flet_forget(kept as *mut c_void) };
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if self.home == home() {
+            unsafe { flet_forget(self.kept) };
+        } else if let Ok(mut left) = LEFT.lock() {
+            left.push((self.home, self.kept as usize));
+            HAS_LEFT.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Callback {
+    held: Arc<Kept>,
     name: *const c_char,
 }
 
@@ -665,29 +783,52 @@ pub struct Callback {
 unsafe impl Send for Callback {}
 unsafe impl Sync for Callback {}
 
-pub fn keep(here: &Here, value: &Value, stays: bool) -> Taken<Callback> {
-    let kept = unsafe { flet_keep_callback(here.0, value, stays) };
+pub fn keep(here: &Here, value: &Value) -> Taken<Callback> {
+    let kept = unsafe { flet_hold_callback(here.0, value) };
     here.after(())?;
     if kept.is_null() {
         return Err(here.fail("FLET2005", "null was given where Rust takes a function."));
     }
-    Ok(Callback { kept, name: unsafe { (*here.0).name } })
+    Ok(Callback { held: Arc::new(Kept { kept, home: home() }), name: unsafe { (*here.0).name } })
 }
 
 impl Callback {
     /// Calls the program's function with what `given` makes, and reads what it returns. When it fails, the Rust code that
     /// called is left at once, and the program's failure goes on.
-    pub fn call<R>(&self, given: impl FnOnce(&Here) -> Vec<Value>, read: impl FnOnce(&Here, &Value) -> Taken<R>) -> R {
+    ///
+    /// Rust runs its cleanups, the `drop` of a guard for one, while it leaves a call that failed. A function of the program that one of
+    /// them calls runs too, the first failure put aside; when it fails in its turn, it is answered with a blank, since Rust ends the
+    /// process on a second panic, and its failure is the one that goes on, as that of a `finally` is.
+    pub fn call<R: Take>(&self, given: impl FnOnce(&Here) -> Vec<Value>) -> R {
         let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
-        let here = Here(unsafe { flet_enter(self.kept, &mut state, self.name) });
+        show();
+        let kept = self.held.kept;
+        let here = Here(unsafe { flet_enter(kept, &mut state, self.name) });
+        let (mut before, mut back) = (null(), null());
+        let had_failed = unsafe { flet_take_error(here.0, &mut before) };
         let mut values = given(&here);
-        let mut back = null();
-        unsafe { flet_call_back(here.0, self.kept, values.as_mut_ptr(), values.len() as i32, &mut back) };
-        let answer = here.after(()).and_then(|()| read(&here, &back));
+        unsafe { flet_call_back(here.0, kept, values.as_mut_ptr(), values.len() as i32, &mut back) };
+        let answer = here.after(()).and_then(|()| R::take(&here, &back));
+        if had_failed {
+            // Its last word stays, when it has one: this takes `before`, whatever comes of it.
+            unsafe { flet_throw(here.0, &mut before) };
+        }
+        // Without a call outside, an object is being let go: the runtime says what failed, and there is nothing to leave.
+        let is_alone = state.outer.is_null();
         unsafe { flet_leave(here.0, &mut back) };
         match answer {
             Ok(answer) => answer,
+            Err(Failed) if is_alone || std::thread::panicking() => R::blank().unwrap_or_else(|| self.stop()),
             Err(Failed) => resume_unwind(Box::new(Stopped)),
         }
+    }
+
+    fn stop<R>(&self) -> R {
+        if !std::thread::panicking() {
+            resume_unwind(Box::new(Stopped));
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(self.name) }.to_string_lossy();
+        eprintln!("FLET3108: '{name}' called a function of the program while it was left because of a failure, and that function failed too: Rust needs what it gives.");
+        std::process::abort();
     }
 }

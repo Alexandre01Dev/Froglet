@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Anything.*
 
 print(Kind(null), Kind(1), Kind(1.5), Kind("text"), Kind(true));

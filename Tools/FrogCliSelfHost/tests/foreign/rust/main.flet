@@ -1,3 +1,5 @@
+using interop.rust;
+
 import geometry.*
 
 print("a square has ${SIDES} sides");

@@ -1,3 +1,5 @@
+using interop.c;
+
 import notes.*
 
 Notes notes = notes_open(":memory:") ?? throw Error("no notes");

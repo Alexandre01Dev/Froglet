@@ -1,0 +1,4 @@
+import calc.{twice} using interop.c;
+include calc2 using interop.rust as more;
+include "calc.c" using interop.c as again;
+print("${twice(4)} ${more.thrice(1)} ${again.twice(1)}");

@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Busy.{Call, Exit}
 include std.cli as cli
 

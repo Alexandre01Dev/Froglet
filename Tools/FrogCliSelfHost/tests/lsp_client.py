@@ -660,7 +660,10 @@ CLIB = """export extern "c" {
 export extern "m" fun power(base: Float, exponent: Float = 2.0): Float as "pow"
 """
 
-MODULES_MAIN = """import physics.{step, Vec2, GRAVITY}
+MODULES_MAIN = """using interop.c;
+using interop.rust;
+
+import physics.{step, Vec2, GRAVITY}
 import words.{most_used}
 import util.{increase, Shape, Place, LIMIT}
 include clib as c
@@ -922,7 +925,7 @@ def check_modules(c, frog, work):
 
 def check_life(c, frog, work):
     """Files edited, saved, made and removed under an open program, and the errors of the files of other languages."""
-    main = "import physics.{step, Vec2}\nimport util.{increase}\n\nvar speed = Vec2(x: 0.0, y: 0.0);\nprint(step(speed, ref speed, 0.5).x);\nprint(increase(1));\n"
+    main = "using interop.c;\n\nimport physics.{step, Vec2}\nimport util.{increase}\n\nvar speed = Vec2(x: 0.0, y: 0.0);\nprint(step(speed, ref speed, 0.5).x);\nprint(increase(1));\n"
     program = Program(frog, work, "life", {"physics.h": PHYSICS, "util.flet": UTIL, "main.flet": main})
     d = program.errors("main.flet", program.open("main.flet"))
     c.check("the program that is open: no diagnostic", d == [], d)
@@ -970,15 +973,15 @@ def check_life(c, frog, work):
     # Errors of a header, in it and at the import.
     program.write("odd.h", '#include "nowhere.h"\nint known(int a);\nint log_all(const char *format, ...);\n')
     program.write("odd.flet.txt", "")
-    program.write("uses.flet", "import odd.{known, log_all}\nimport odd.{Known}\nprint(known(1));\n")
+    program.write("uses.flet", "using interop.c;\nimport odd.{known, log_all}\nimport odd.{Known}\nprint(known(1));\n")
     since = program.open("uses.flet")
     found = program.client.diagnostics(program.uri("uses.flet"), since) or []
     c.check("a header that includes a missing one: said at the import, and in the header",
-            any(d["code"] == "FLET1397" and d["range"]["start"] == {"line": 0, "character": 7} and "odd.h:1" in d["message"]
+            any(d["code"] == "FLET1397" and d["range"]["start"] == {"line": 1, "character": 7} and "odd.h:1" in d["message"]
                 and d["relatedInformation"][0]["location"]["uri"].endswith("odd.h") for d in found)
             and program.errors("odd.h", since) == ["FLET1397"], found)
     left_out = next((d for d in found if d["code"] == "FLET1391"), {})
-    c.check("a name that cannot be used: the error on the name, with the place where C declares it", left_out.get("range", {}).get("start") == {"line": 0, "character": 19}
+    c.check("a name that cannot be used: the error on the name, with the place where C declares it", left_out.get("range", {}).get("start") == {"line": 1, "character": 19}
             and left_out["relatedInformation"][0]["location"]["range"]["start"] == {"line": 2, "character": 4}, left_out)
     other_case = next((d for d in found if d["code"] == "FLET1306"), {})
     c.check("a name in another case: the help says the right one", "`known`" in other_case.get("message", "") and "import odd.{known};" not in other_case, other_case)
@@ -991,7 +994,8 @@ def check_life(c, frog, work):
     found = program.client.diagnostics(program.uri("wants.flet"), program.open("wants.flet")) or []
     actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri("wants.flet")}, "range": found[0]["range"] if found else {},
                                                                  "context": {"diagnostics": found}}).get("result") or []
-    c.check("codeAction on a name that a header beside the program declares: its import", "Import 'physics.world_new'" in [a["title"] for a in actions], (found, actions))
+    c.check("codeAction on a name that a header beside the program declares: its import, and the line that announces C", "Import 'physics.world_new'" in [a["title"] for a in actions]
+            and "using interop.c;" in json.dumps(actions), (found, actions))
     contract = "/// The square root.\nnative fun sqrt(value: Number): Float;\nnative type Window {\n    native property title: String;\n}\n"
     program.write("math.fleti", contract)
     since = program.open("math.fleti", language="froglet-interface")
@@ -1016,7 +1020,7 @@ def check_languages(c, frog, work):
     for language, (file, function, text) in SQUARES.items():
         module = file.split(".")[0]
         program = Program(frog, work, "square in " + language.replace("#", "sharp"),
-                          {file: text, "main.flet": "import %s.{%s}\n\nprint(%s(4.0));\n" % (module, function, function)})
+                          {file: text, "main.flet": "using interop.%s;\n\nimport %s.{%s}\n\nprint(%s(4.0));\n" % (language.lower().replace("#", "sharp"), module, function, function)})
         said = subprocess.run([frog, "doc", file], cwd=program.folder, env=server_env(work), capture_output=True, text=True).stdout
         if "does not call yet" in said:
             print("     skip %s: this frog does not call it" % language)
@@ -1104,7 +1108,10 @@ def check_named(c, frog, work):
         c.check("%s: an edit of the program takes less than 150 ms of the processor" % language, said == [[]] * 12 and used < 150, (said, used))
 
 
-RENAMED_MAIN = """import physics.{step, Vec2, GRAVITY}
+RENAMED_MAIN = """using interop.c;
+using interop.rust;
+
+import physics.{step, Vec2, GRAVITY}
 import words.{most_used}
 import util.{increase, Shape, Place, LIMIT}
 include clib as c
@@ -1200,7 +1207,7 @@ def check_long_header(c, frog, work):
                  "int holder_%d_add(Holder%d *holder, Thing%d thing, double weight);" % (count, count, count), "Holder%d *holder_%d_new(void);" % (count, count),
                  "void holder_%d_free(Holder%d *holder);" % (count, count), "enum Mode%d { MODE%d_ON, MODE%d_OFF = 7 };" % (count, count, count), ""]
         count += 1
-    main = 'import big.{make_thing_3, LIMIT_4}\n\nprint(make_thing_3(1, "a").x);\nprint(LIMIT_4);\n'
+    main = 'using interop.c;\n\nimport big.{make_thing_3, LIMIT_4}\n\nprint(make_thing_3(1, "a").x);\nprint(LIMIT_4);\n'
     files = {"big.h": "\n".join(rows) + "\n", "main.flet": main}
 
     def server(edits):

@@ -1,4 +1,6 @@
-// Geometry.java is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// Geometry.java is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.java;
+
 import Geometry.{area, SIDES, Point, Path}
 
 print("a square has ${SIDES} sides, and this one ${area(3.0, 3.0)} m²");

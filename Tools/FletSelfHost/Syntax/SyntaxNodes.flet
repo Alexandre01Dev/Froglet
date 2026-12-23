@@ -125,6 +125,7 @@ export abstract class StatementSyntax extends SyntaxNode {
 export abstract class ExpressionSyntax extends SyntaxNode {
 }
 
+/// `using interop.c`, or `interop python` as the C# frog writes it: a language whose files this file imports.
 export class InteropDirectiveSyntax extends StatementSyntax {
     var interopWord: SyntaxToken;
     var language: SyntaxToken;
@@ -132,6 +133,11 @@ export class InteropDirectiveSyntax extends StatementSyntax {
     init(word: SyntaxToken, language: SyntaxToken) {
         this.interopWord = word;
         this.language = language;
+    }
+
+    /// As it is written.
+    fun shown(): String {
+        return if (this.interopWord.text == "using") "using interop.${this.language.text}" else "interop ${this.language.text}";
     }
 
     override fun kind(): SyntaxKind { return SyntaxKind.InteropDirective; }
@@ -307,6 +313,9 @@ export class ImportDeclarationSyntax extends StatementSyntax {
     var commaTokens: List<SyntaxToken>;
     var closeBraceToken: SyntaxToken?;
     var starToken: SyntaxToken?;
+    /// `import calc.{twice} using interop.c`: the language of the file that is imported.
+    var usingKeyword: SyntaxToken? = null;
+    var readerTokens: List<SyntaxToken> = [];
     /// CCMEL's `import M.a as b` and `import M.{a as b}` (Syntax/CcmelLanguage.flet): the local name of each renamed
     /// symbol, by the name the module exports.
     var renames: Map<String, String> = {};
@@ -332,6 +341,10 @@ export class ImportDeclarationSyntax extends StatementSyntax {
         return this.starToken != null;
     }
 
+    fun readerName(): String? {
+        return if (this.usingKeyword == null) null else joinTokenTexts("", this.readerTokens);
+    }
+
     fun qualifiedName(): String {
         return joinTokenTexts(".", this.pathSegments);
     }
@@ -352,13 +365,14 @@ export class ImportDeclarationSyntax extends StatementSyntax {
     }
 
     override fun span(): TextSpan {
-        Int end = tokenEnd(this.syntaxKeyword) ?? tokenEnd(this.closeBraceToken) ?? tokenEnd(this.starToken) ??
+        SyntaxToken? reader = if (this.readerTokens.length > 0) this.readerTokens[this.readerTokens.length - 1] else null;
+        Int end = tokenEnd(this.syntaxKeyword) ?? tokenEnd(reader) ?? tokenEnd(this.closeBraceToken) ?? tokenEnd(this.starToken) ??
             (if (this.pathSegments.length == 0) this.importKeyword.span().end() else this.pathSegments[this.pathSegments.length - 1].span().end());
         return TextSpan.fromBounds(this.importKeyword.span().start, end);
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("ImportKeyword", this.importKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("OpenBraceToken", this.openBraceToken), property("ImportedNames", this.importedNames), property("CommaTokens", this.commaTokens), property("CloseBraceToken", this.closeBraceToken), property("StarToken", this.starToken), property("IsGrouped", this.isGrouped()), property("IsWildcard", this.isWildcard()), property("QualifiedName", this.qualifiedName()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("ImportedName", this.importedName()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword)];
+        return [property("ImportKeyword", this.importKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("OpenBraceToken", this.openBraceToken), property("ImportedNames", this.importedNames), property("CommaTokens", this.commaTokens), property("CloseBraceToken", this.closeBraceToken), property("StarToken", this.starToken), property("IsGrouped", this.isGrouped()), property("IsWildcard", this.isWildcard()), property("QualifiedName", this.qualifiedName()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("ImportedName", this.importedName()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword), property("UsingKeyword", this.usingKeyword), property("ReaderTokens", this.readerTokens), property("ReaderName", this.readerName())];
     }
 
     /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).

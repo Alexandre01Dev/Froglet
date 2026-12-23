@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import csharp "System.Text.StringBuilder"
 import csharp "System.Text.RegularExpressions.Regex"
 import csharp "System.Text.RegularExpressions.Match" as Found
