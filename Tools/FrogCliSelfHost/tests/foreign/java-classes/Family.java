@@ -37,6 +37,11 @@ public class Family {
         public static final int LEGS = 4;
         public static Frog named(String name) { return new Frog(name, 0); }
     }
+    /** Answers with a class that is not public: its method is the interface's. */
+    public static class Rock implements Moving {
+        @Override public Still moved(double by) { return new Still(); }
+        @Override public double at() { return -1; }
+    }
     public static class TreeFrog extends Frog implements Comparable<TreeFrog>, Named {
         public TreeFrog(String name) { super(name, 10); }
         @Override public TreeFrog moved(double by) { return new TreeFrog(name() + "'"); }

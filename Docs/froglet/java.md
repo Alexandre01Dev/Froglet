@@ -108,7 +108,7 @@ An argument is held to the same rule: null is refused by the compiler where the 
 
 Names are Java's, with a `_` after one that is a word of Froglet (`in_`). A field `name` is read by `name()` and written by
 `setName(value)`. A constant that is a number, a text or a Bool is a constant: `Frog.LEGS`. Any other, `Locale.FRANCE()`, is read by a
-function, and so is a negative number in a class, `Integer.MIN_VALUE()`.
+function, and so is a negative number in a class that has objects, `Year.MIN_VALUE()`.
 
 Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
 For those it would confuse:
@@ -135,10 +135,8 @@ print(text);                               // frog and 42
 - `dispose()` lets it go at once. On an object that is `AutoCloseable`, it closes it; without that call, it is never closed.
 - **Classes made from others** are so in Froglet: `Ring extends Circle`, `Circle : Shape`. What Java gives as a `Shape` is a `Circle` when it is one: `if (shape is Circle
   circle)`.
-- A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
-  `Frog` says `Frog`; `as Frog` gives it back.
-- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is the
-  second of two interfaces whose methods of one name differ.
+- An interface whose methods take a type parameter that the class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is
+  the second of two interfaces whose methods of one name differ.
 - A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
 
 ### Functions given to Java
