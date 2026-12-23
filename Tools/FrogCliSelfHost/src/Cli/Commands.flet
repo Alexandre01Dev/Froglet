@@ -25,7 +25,7 @@ import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -883,12 +883,13 @@ fun cmdBuild(args: CliArguments): Int {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
-        // The screens' templates, for whoever puts the program in a page. (Not kept: a build reused gives one file.)
-        const templates = templatesOfModule(mod);
-        if (templates.length > 0) {
+        // The screens' style sheets and templates, for whoever puts the program in a page. (Not kept: a build reused gives
+        // one file.)
+        String? parts = partsOfModule(mod);
+        if (parts != null) {
             const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
             const written = if (parent == null) beside else combine(parent as String, beside);
-            if (!writeAllText(written, templatesHtml(templates))) {
+            if (!writeAllText(written, parts)) {
                 cli.eprint("error: cannot write '${written}'.");
                 return 1;
             }
