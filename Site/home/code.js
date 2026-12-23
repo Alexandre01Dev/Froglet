@@ -1,5 +1,6 @@
 // Le code dans une page : la coloration de chaque langage, et le petit editeur de Ribbit
 import { phrase } from './mots.js'
+import { charge } from './vrai.js'
 export const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
 const L = {
@@ -31,13 +32,19 @@ export function teinte(txt, l) {
     return o + ech(t.slice(i))
   })
 }
+function endroit(code, ou, fin) {                                                // le rectangle d'un caractere du code
+  const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT), r = document.createRange(); let i = 0; ou = Math.max(0, Math.min(ou, fin - 1))
+  for (let n = w.nextNode(); n; n = w.nextNode()) { if (ou < i + n.data.length) { r.setStart(n, ou - i); r.setEnd(n, ou - i + 1); return r.getClientRects()[0] } i += n.data.length }
+}
 // ---------- un volet de Ribbit : numeros, couleurs, et le texte qu'on modifie
-export function volet(el, texte, { langue = el.dataset.langue, change, apres = h => h } = {}) {
+export function volet(el, texte, { langue = el.dataset.langue, change, propose, apres = h => h } = {}) {
   el.innerHTML = '<div class="num" aria-hidden="true"></div><div class="defile"><div style="position:relative;width:max-content;min-width:100%"><pre><code></code></pre></div></div>'
   const code = el.querySelector('code'), num = el.querySelector('.num'), pre = code.parentNode.parentNode; let zone
   const peins = t => { code.innerHTML = apres(teinte(t, langue)) + (t.endsWith('\n') ? ' ' : ''); num.textContent = t.split('\n').map((_, i) => i + 1).join('\n') }
   if (el.hasAttribute('data-modifiable')) {
     zone = document.createElement('textarea'); zone.spellcheck = false; zone.autocapitalize = 'off'; zone.setAttribute('aria-label', phrase('editable')); pre.append(zone)
+    if (propose && langue === 'froglet') zone.addEventListener('focus', () => import('./choix.js').then(({ suggestions }) => suggestions(zone, {   // les propositions du compilateur, comme dans un editeur
+      words: { choices: phrase('choices') }, ask: async (quoi, ou) => { const nom = propose.fichier || propose.nom; return (await charge()).ask(quoi, propose.fichiers(), nom, ou) }, place: ou => endroit(code, ou, zone.value.length) || zone.getBoundingClientRect() })).catch(() => {}), { once: true })
     zone.oninput = () => { peins(zone.value); change?.(zone.value) }
     zone.onkeydown = e => {                                                    // haut et bas changent le nombre sous le curseur
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return

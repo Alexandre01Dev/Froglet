@@ -16,6 +16,14 @@ export const INTEROP = [
    "origine": "public static double turn(double radius)",
    "faute": "Ligne 3 : Argument for parameter 'radius' expects 'Float', but received 'String'.",
    "mot": "turn"
+  },
+  "out": {
+   "fichier": "Main.java",
+   "code": "import static wheel.Wheel.turn;\n\nvoid main() {\n    IO.println(\"One turn: %.2f m\".formatted(turn(0.3)));\n}",
+   "commande": "frog build --lib --for java wheel.flet",
+   "lance": "java -cp build/java/wheel.jar Main.java",
+   "sortie": "One turn: 1.88 m",
+   "mot": "turn"
   }
  },
  {
@@ -32,6 +40,14 @@ export const INTEROP = [
    "doc": "How far a wheel goes in one turn.",
    "origine": "pub fn turn(radius: f64) -> f64",
    "faute": "Ligne 3 : Argument for parameter 'radius' expects 'Float', but received 'String'.",
+   "mot": "turn"
+  },
+  "out": {
+   "fichier": "src/main.rs",
+   "code": "fn main() -> Result<(), wheel::Error> {\n    println!(\"One turn: {:.2} m\", wheel::turn(0.3)?);\n    Ok(())\n}",
+   "commande": "frog build --lib --for rust wheel.flet",
+   "lance": "cargo run --quiet",
+   "sortie": "One turn: 1.88 m",
    "mot": "turn"
   }
  },
@@ -53,8 +69,23 @@ export const INTEROP = [
   },
   "out": {
    "fichier": "main.py",
-   "code": "from wheel import turn\n\nprint(f\"One turn: {turn(0.35):.2f} m\")",
-   "sortie": "One turn: 2.20 m",
+   "code": "from wheel import turn\n\nprint(f\"One turn: {turn(0.3):.2f} m\")",
+   "commande": "frog build --lib --for python wheel.flet",
+   "lance": "PYTHONPATH=build/python python3 main.py",
+   "sortie": "One turn: 1.88 m",
+   "mot": "turn"
+  }
+ },
+ {
+  "cle": "javascript",
+  "nom": "JavaScript",
+  "langue": "js",
+  "out": {
+   "fichier": "main.mjs",
+   "code": "import { turn } from \"wheel\";\n\nconsole.log(`One turn: ${turn(0.3).toFixed(2)} m`);",
+   "commande": "frog build --lib --for javascript wheel.flet",
+   "lance": "npm install ./build/javascript/wheel && node main.mjs",
+   "sortie": "One turn: 1.88 m",
    "mot": "turn"
   }
  },
@@ -72,6 +103,14 @@ export const INTEROP = [
    "doc": "How far a wheel goes in one turn.",
    "origine": "public static double Turn(double radius) => 2 * Math.PI * radius;",
    "faute": "Ligne 3 : Argument for parameter 'radius' expects 'Float', but received 'String'.",
+   "mot": "Turn"
+  },
+  "out": {
+   "fichier": "ride/Program.cs",
+   "code": "using static Wheel.WheelLibrary;\n\nConsole.WriteLine($\"One turn: {Turn(0.3):F2} m\");",
+   "commande": "frog build --lib --for csharp wheel.flet",
+   "lance": "dotnet run --project ride",
+   "sortie": "One turn: 1.88 m",
    "mot": "Turn"
   }
  },
@@ -93,9 +132,80 @@ export const INTEROP = [
   },
   "out": {
    "fichier": "main.c",
-   "code": "#include <stdio.h>\n#include \"wheel.h\"\n\nint main(void) {\n    wheel_runtime *froglet;\n    double meters;\n    wheel_runtime_create(&froglet);\n    wheel_turn(froglet, 0.35, &meters);\n    printf(\"One turn: %.2f m\\n\", meters);\n}",
-   "sortie": "One turn: 2.20 m",
+   "code": "#include <stdio.h>\n#include \"wheel.h\"\n\nint main(void) {\n    wheel_runtime *froglet;\n    double meters;\n    wheel_runtime_create(&froglet);\n    wheel_turn(froglet, 0.3, &meters);\n    printf(\"One turn: %.2f m\\n\", meters);\n}",
+   "commande": "frog build --lib wheel.flet",
+   "lance": "cc main.c -Ibuild build/libwheel.a -o main && ./main",
+   "sortie": "One turn: 1.88 m",
    "mot": "wheel_turn"
+  }
+ },
+ {
+  "cle": "cpp",
+  "nom": "C++",
+  "langue": "c",
+  "in": {
+   "fichier": "wheel.cpp",
+   "code": "#include <cmath>\nextern \"C\" {\n#include \"wheel.h\"\n}\n\ndouble turn(double radius) {\n    return 2 * M_PI * radius;\n}",
+   "main": "import wheel.{turn}\n\nprint(turn(0.3));",
+   "sortie": "1.8849555921538759",
+   "signature": "turn(radius: Float): Float",
+   "doc": "How far a wheel rolls in one turn.",
+   "mot": "turn",
+   "entete": "wheel.h"
+  },
+  "out": {
+   "fichier": "main.cpp",
+   "code": "#include \"wheel.hpp\"\n#include <cstdio>\n\nint main() {\n    std::printf(\"One turn: %.2f m\\n\", wheel::turn(0.3));\n}",
+   "commande": "frog build --lib --for cpp wheel.flet",
+   "lance": "c++ -std=c++17 -Ibuild/cpp/include main.cpp build/cpp/lib/libwheel.a -o main && ./main",
+   "sortie": "One turn: 1.88 m",
+   "mot": "turn"
+  }
+ },
+ {
+  "cle": "go",
+  "nom": "Go",
+  "langue": "go",
+  "in": {
+   "fichier": "wheel.go",
+   "code": "package main\n\nimport (\"C\"; \"math\")\n\n// How far a wheel rolls in one turn.\n//export turn\nfunc turn(radius float64) float64 { return 2 * math.Pi * radius }\nfunc main() {}",
+   "main": "import libwheel.{turn}\n\nprint(turn(0.3));",
+   "sortie": "1.8849555921538759",
+   "signature": "turn(radius: Float): Float",
+   "doc": "How far a wheel rolls in one turn.",
+   "mot": "turn",
+   "prepare": "go build -buildmode=c-shared -o libwheel.dylib wheel.go"
+  },
+  "out": {
+   "fichier": "main.go",
+   "code": "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/wheel\"\n)\n\nfunc main() {\n\tmeters, _ := wheel.Turn(0.3)\n\tfmt.Printf(\"One turn: %.2f m\\n\", meters)\n}",
+   "commande": "frog build --lib --for go wheel.flet",
+   "lance": "go run .",
+   "sortie": "One turn: 1.88 m",
+   "mot": "Turn"
+  }
+ },
+ {
+  "cle": "swift",
+  "nom": "Swift",
+  "langue": "swift",
+  "in": {
+   "fichier": "wheel.swift",
+   "code": "/// How far a wheel rolls in one turn.\n@c public func turn(_ radius: Double) -> Double {\n    2 * .pi * radius\n}",
+   "main": "import libwheel.{turn}\n\nprint(turn(0.3));",
+   "sortie": "1.8849555921538759",
+   "signature": "turn(radius: Float): Float",
+   "doc": "How far a wheel rolls in one turn.",
+   "mot": "turn",
+   "prepare": "swiftc -parse-as-library -emit-library -emit-clang-header-path libwheel.h wheel.swift -o libwheel.dylib"
+  },
+  "out": {
+   "fichier": "Sources/Ride/main.swift",
+   "code": "import Wheel\n\nlet meters = try turn(radius: 0.3)\nprint(\"One turn: \\((meters * 100).rounded() / 100) m\")",
+   "commande": "frog build --lib --for swift wheel.flet",
+   "lance": "swift run --quiet",
+   "sortie": "One turn: 1.88 m",
+   "mot": "turn"
   }
  }
 ]

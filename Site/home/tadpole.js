@@ -1,7 +1,7 @@
 // Tadpole en petit : le meme programme en code et en noeuds. Chaque geste sur un noeud reecrit le code, chaque ligne de code redessine les noeuds.
 import { phrase } from './mots.js'
 import { lisse } from './marche.js'
-import { menu } from './menu.js'
+import { menu, palette, fermeMenu } from './menu.js'
 const NS = 'http://www.w3.org/2000/svg', { sin, cos, max, min, hypot, atan2, PI } = Math
 const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }
 const div = (c, p, h = '') => { const e = document.createElement('div'); e.className = c; e.innerHTML = h; p?.append(e); return e }
@@ -27,7 +27,7 @@ export function lis(t, avant) {                                                 
 }
 export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
   const plan = div('plan', toile); let Z = 1
-  const fils = el('svg', plan, { class: 'fils', 'aria-hidden': 'true' }), gFils = el('g', fils), provisoire = el('path', fils, { class: 'fil provisoire' }), gTetards = el('g', fils)
+  const fils = el('svg', plan, { class: 'fils', 'aria-hidden': 'true' }), gFils = el('g', fils), provisoire = el('path', fils, { class: 'fil provisoire' }), gTetards = el('g', fils), plus = {}, COMBLE = 6
   let m = { musique: 'Disco', test: 'Disco', alors: [pas('dance', 'Spin'), pas('dance', 'Split')], sinon: [pas('dance', 'Wave'), pas('drink')] }, noeuds = new Map(), place = {}, W = 0, H = 0, bas = false, course = 0, chemins = {}
   const pose = (id, x, y) => { place[id] = [x, y]; noeuds.get(id).style.transform = `translate(${x}px,${y}px)` }
   // ---------- les noeuds
@@ -39,35 +39,45 @@ export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
     const c = fais('si', 'n-si', '<i class="broche-e"></i><b>if</b><label><span>music ==</span><button type="button" class="choix"></button></label><p>true<i class="broche-s" data-de="alors"></i></p><p>false<i class="broche-s" data-de="sinon"></i></p>'); choix(c, '.choix', 'Music', () => m.test, v => { m.test = v })
     for (const b of ['alors', 'sinon']) for (const p of m[b]) {
       const d = PAS[p.f], n = fais(p.id, 'n-pas', `<i class="broche-e"></i><b>${p.f}</b><label><span>${d.pin}</span><button type="button" class="choix"></button></label><button type="button" class="ote" aria-label="${phrase('remove', { name: p.f })}">×</button><i class="broche-s" data-de="${p.id}"></i>`), vif = () => [...m.alors, ...m.sinon].find(q => q.id === p.id) || p
-      choix(n, '.choix', d.type, () => vif().a, v => { vif().a = v }); n.querySelector('.ote').onclick = () => { for (const q of ['alors', 'sinon']) m[q] = m[q].filter(x => x.id !== p.id); maj() }
+      n.dataset.f = p.f; choix(n, '.choix', d.type, () => vif().a, v => { vif().a = v }); n.querySelector('.ote').onclick = () => { for (const q of ['alors', 'sinon']) m[q] = m[q].filter(x => x.id !== p.id); maj() }
     }
   }
+  for (const b of ['alors', 'sinon']) { const x = plus[b] = document.createElement('button'); x.type = 'button'; x.className = 'plus'; x.textContent = '+'; x.setAttribute('aria-label', phrase('addStep')); x.onclick = () => propose(dernier(b), x.getBoundingClientRect()); plan.append(x) }
+  const dernier = b => m[b].length ? String(m[b][m[b].length - 1].id) : b, porteurDe = q => q === 'alors' || q === 'sinon' ? 'si' : +q
   const actif = () => m.musique === m.test ? 'alors' : 'sinon'
   // ---------- ou ils se posent : de gauche a droite, ou de haut en bas sur un telephone
   function range() {
     const R = toile.clientWidth; bas = R < 560; toile.classList.toggle('bas', bas); const k = max(1, m.alors.length, m.sinon.length)
-    if (bas) { Z = 1; W = R; const c = (W - 14) / 2; pose('entree', 0, 0); pose('si', W - noeuds.get('si').offsetWidth, 26); for (const [b, X] of [['alors', 0], ['sinon', c + 14]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = c + 'px'; pose(p.id, X, 178 + i * 104) }); H = 178 + k * 104 + 54 }
-    else { const l = 142, lp = 156, g = 28, tout = l * 2 + k * lp + (k + 1) * g; Z = min(1, R / tout); W = R / Z; H = 372; const g1 = min(60, (W - l * 2 - k * lp) / (k + 1)); for (const [b, Y] of [['alors', 14], ['sinon', 196]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = lp + 'px'; pose(p.id, l * 2 + g1 * 2 + i * (lp + g1), Y) }); pose('entree', 0, 104); pose('si', l + g1, 84) }
+    if (bas) { Z = 1; W = R; const c = (W - 14) / 2; pose('entree', 0, 0); pose('si', W - noeuds.get('si').offsetWidth, 26); for (const [b, X] of [['alors', 0], ['sinon', c + 14]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = c + 'px'; pose(p.id, X, 178 + i * 104) }); H = 178 + k * 104 + 74 }
+    else { const l = 142, lp = 156, g = 28, tout = l * 2 + k * lp + (k + 1) * g + 52; Z = min(1, R / tout); W = R / Z; H = 372; const g1 = min(60, (W - 52 - l * 2 - k * lp) / (k + 1)); for (const [b, Y] of [['alors', 14], ['sinon', 196]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = lp + 'px'; pose(p.id, l * 2 + g1 * 2 + i * (lp + g1), Y) }); pose('entree', 0, 104); pose('si', l + g1, 84) }
     plan.style.cssText = `width:${W}px;height:${H}px;transform:scale(${Z})`
     toile.style.height = H * Z + 'px'; fils.setAttribute('viewBox', `0 0 ${W} ${H}`); trace()
   }
-  const bout = (id, q) => { const n = noeuds.get(id), p = q ? n.querySelector(`.broche-s[data-de="${q}"]`) : n.querySelector('.broche-e'), a = p.getBoundingClientRect(), r = plan.getBoundingClientRect(); return [(a.left - r.left + a.width / 2) / Z, (a.top - r.top + a.height / 2) / Z] }
+  const bout = (id, q) => { const n = noeuds.get(id) || noeuds.get(+id), p = q ? n.querySelector(`.broche-s[data-de="${q}"]`) : n.querySelector('.broche-e'), a = p.getBoundingClientRect(), r = plan.getBoundingClientRect(); return [(a.left - r.left + a.width / 2) / Z, (a.top - r.top + a.height / 2) / Z] }
   const courbe = ([a, b], [c, d]) => { if (bas) { const k = max(26, Math.abs(d - b) * .5); return `M${a},${b}C${a},${b + k} ${c},${d - k} ${c},${d}` } const k = max(30, Math.abs(c - a) * .5); return `M${a},${b}C${a + k},${b} ${c - k},${d} ${c},${d}` }
   function trace() {
     gFils.replaceChildren(); chemins = {}; const lie = (de, q, a) => { const p = el('path', gFils, { class: 'fil', d: courbe(bout(de, q), bout(a)) }); chemins[q + '>' + a] = p; return p }
-    lie('entree', 'entree', 'si'); for (const b of ['alors', 'sinon']) { let de = 'si', q = b; for (const p of m[b]) { const f = lie(de, q, p.id); if (b !== actif()) f.classList.add('dort'); de = p.id; q = String(p.id) } }
+    lie('entree', 'entree', 'si'); for (const b of ['alors', 'sinon']) { let de = 'si', q = b; for (const p of m[b]) { const f = lie(de, q, p.id); if (b !== actif()) f.classList.add('dort'); de = p.id; q = String(p.id) }
+      const x = plus[b], [px, py] = bout(de, q), fin = bas ? [px, py + 30] : [px + 36, py]; x.hidden = m[b].length >= COMBLE; x.style.transform = `translate(${fin[0]}px,${fin[1]}px)`; if (!x.hidden) el('path', gFils, { class: 'fil amorce' + (b !== actif() ? ' dort' : ''), d: `M${px},${py}L${bas ? px : px + 24},${bas ? py + 18 : py}` }); x.classList.toggle('dort', b !== actif()) }
     for (const b of ['alors', 'sinon']) for (const p of m[b]) noeuds.get(p.id).classList.toggle('dort', b !== actif())
   }
   // ---------- chaque geste reecrit le code
   let minuteur; const arrete = () => { course++; clearTimeout(minuteur); joue(null); ligne(0); tet.but = null; for (const n of noeuds.values()) n.classList.remove('actif') }
   function maj(attente = 260) { monte(); range(); change(ecris(m)); clearTimeout(minuteur); minuteur = setTimeout(lance, attente) }
+  function insere(p, q) { if (q === 'alors' || q === 'sinon') m[q].unshift(p); else for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => String(x.id) === q); if (i >= 0) { m[b].splice(i + 1, 0, p); break } } }
+  function propose(q, r) {                                                       // le menu des noeuds, au bout du fil q : le fil reste tire jusqu'a lui
+    const n = porteurDe(q), a = bout(n, q), pr = plan.getBoundingClientRect(), c = [(r.left - pr.left) / Z, ((r.top + r.bottom) / 2 - pr.top) / Z]; toile.classList.add('choisit')
+    palette(r, Object.entries(PAS).map(([nom, d]) => ({ nom, broche: d.pin, valeurs: ENUMS[d.type] })), {
+      titre: phrase('addStep'), cherche: phrase('findNode'), survole: (f, v) => { arrete(); joue(f, v) }, ferme: fini => { provisoire.removeAttribute('d'); toile.classList.remove('choisit'); if (!fini) arrete() },
+      choisir: (f, v) => { const p = pas(f, v); insere(p, q); maj(); noeuds.get(p.id)?.classList.add('neuf') },
+    }); provisoire.setAttribute('d', courbe(a, c))
+  }
   function apres(id, q) {                                                       // poser le noeud id juste apres la sortie q
-    let p; for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => x.id === id); if (i >= 0) p = m[b].splice(i, 1)[0] } if (!p) return
-    if (q === 'alors' || q === 'sinon') m[q].unshift(p); else for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => String(x.id) === q); if (i >= 0) { m[b].splice(i + 1, 0, p); break } }
+    let p; for (const b of ['alors', 'sinon']) { const i = m[b].findIndex(x => x.id === id); if (i >= 0) p = m[b].splice(i, 1)[0] } if (!p) return; insere(p, q)
   }
   toile.addEventListener('pointerdown', ev => {
     const s = ev.target.closest('.broche-s'), n = ev.target.closest('.noeud'); if (ev.target.closest('button,input') || !n) return; ev.preventDefault(); const r = plan.getBoundingClientRect()
-    if (s && s.dataset.de !== 'entree') { const q = s.dataset.de, a = bout(n.dataset.id, q); let vise = null; const bouge = e => { const p = [(e.clientX - r.left) / Z, (e.clientY - r.top) / Z]; provisoire.setAttribute('d', courbe(a, p)); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('.n-pas'); if (vise !== c) { vise?.classList.remove('vise'); vise = c && c.dataset.id !== q ? c : null; vise?.classList.add('vise') } }; const fin = () => { removeEventListener('pointermove', bouge); provisoire.removeAttribute('d'); if (vise) { vise.classList.remove('vise'); apres(+vise.dataset.id, q); maj() } }; addEventListener('pointermove', bouge); addEventListener('pointerup', fin, { once: true }) }
+    if (s && s.dataset.de !== 'entree') { const q = s.dataset.de, a = bout(n.dataset.id, q); let vise = null; fermeMenu(); const bouge = e => { const p = [(e.clientX - r.left) / Z, (e.clientY - r.top) / Z]; provisoire.setAttribute('d', courbe(a, p)); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('.n-pas'); if (vise !== c) { vise?.classList.remove('vise'); vise = c && c.dataset.id !== q ? c : null; vise?.classList.add('vise') } }; const fin = e => { removeEventListener('pointermove', bouge); removeEventListener('pointerup', fin); removeEventListener('pointercancel', fin); provisoire.removeAttribute('d'); toile.classList.remove('tire'); if (vise) { vise.classList.remove('vise'); apres(+vise.dataset.id, q); maj() } else if (e.type === 'pointerup' && [...m.alors, ...m.sinon].length < COMBLE * 2) { const c = hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < 6 ? s.getBoundingClientRect() : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }; propose(q, c) } }; toile.classList.add('tire'); addEventListener('pointermove', bouge); addEventListener('pointerup', fin); addEventListener('pointercancel', fin) }
     else { const id = isNaN(+n.dataset.id) ? n.dataset.id : +n.dataset.id, [x, y] = place[id], dx = ev.clientX, dy = ev.clientY; n.classList.add('tenu'); const bouge = e => { pose(id, max(0, min(W - n.offsetWidth, x + (e.clientX - dx) / Z)), max(0, min(H - n.offsetHeight, y + (e.clientY - dy) / Z))); trace() }; addEventListener('pointermove', bouge); addEventListener('pointerup', () => { removeEventListener('pointermove', bouge); n.classList.remove('tenu') }, { once: true }) }
   })
   // ---------- le tetard : c'est lui qui porte l'execution, de noeud en noeud
@@ -89,5 +99,5 @@ export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
   let avant = 0, vu = false, tourne = false, deja = false; const boucle = q => { if (!vu) { tourne = false; return } nage(min(.034, (q - avant) / 1000 || .016)); avant = q; requestAnimationFrame(boucle) }
   monte(); range(); nage(.016)
   new IntersectionObserver(e => { const x = e[e.length - 1]; vu = x.isIntersecting; if (vu && !tourne && !calme) { tourne = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } if (x.intersectionRatio > .6 && !deja) { deja = true; setTimeout(lance, 500) } }, { threshold: [0, .6] }).observe(toile)
-  return { code: () => ecris(m), range, lance, ajoute(f) { m[actif()].push(pas(f)); maj() }, arrete: () => arrete(), libre(v) { toile.classList.toggle('libre', v) }, recoit(t) { const x = lis(t, m); if (x.faute || x.libre) return x; m = x; monte(); range(); clearTimeout(minuteur); minuteur = setTimeout(lance, 800); return null } }
+  return { code: () => ecris(m), range, lance, arrete: () => arrete(), libre(v) { toile.classList.toggle('libre', v) }, recoit(t) { const x = lis(t, m); if (x.faute || x.libre) return x; m = x; monte(); range(); clearTimeout(minuteur); minuteur = setTimeout(lance, 800); return null } }
 }

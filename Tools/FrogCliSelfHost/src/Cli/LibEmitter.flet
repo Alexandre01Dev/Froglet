@@ -1550,11 +1550,16 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         }
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
-    // goes, whichever its two C files include.
+    // goes, whichever its two C files include, but a page's to a library without one.
     for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
         cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }
     cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
+    if (!needs.page) {
+        for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h"]) {
+            cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(combine(srcDir, header))}");
+        }
+    }
     cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
     Int rc = runBuildBatch(tc, cmds, workDir);
     if (rc != 0) {
