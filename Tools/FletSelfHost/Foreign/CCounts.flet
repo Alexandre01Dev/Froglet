@@ -446,7 +446,7 @@ class CCounter {
                 String start = lastWord(this.name(at));
                 String end = lastWord(this.name(k));
                 Bool named = k == at + 1 && ((start == "begin" && end == "end") || (start == "first" && end == "last" && this.roles[at] == CRole.Values));
-                if (this.found.trouble == "" && (this.parameters[at].endsAt == this.name(k) || named) && this.name(k) != "") {
+                if (this.found.trouble == "" && (this.parameters[at].endsAt == k || named)) {
                     this.found.trouble = "${this.shown(k)} is where what ${this.shown(at)} leads to ends, in the same memory, and Froglet gives C a copy of each: " +
                         "write a C function that takes one pointer and a length";
                 }

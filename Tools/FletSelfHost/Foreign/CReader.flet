@@ -159,6 +159,8 @@ export class CParameter {
     var isNonNull: Bool = false;
     /// A `char *` that is only read, though its type does not say so.
     var isText: Bool = false;
+    /// Its name in the body of the function, which may not be the one of the header.
+    var inBody: String = "";
     /// What the body of the function shows (Foreign/CKeeping.flet): whether C keeps it after the function returns, and the calls that the
     /// body gives it to.
     var kept: Int = 0;
@@ -168,8 +170,8 @@ export class CParameter {
     /// C takes more than the first value that it leads to; and a place in it is a product, `m[i * n + j]`, so `n` is not how many there are.
     var isIndexed: Bool = false;
     var isProduct: Bool = false;
-    /// `last` of `(const int *first, const int *last)`: the pointer that it is compared with.
-    var endsAt: String = "";
+    /// The place of `last` in `(const int *first, const int *last)`, the pointer that it is compared with; or -1.
+    var endsAt: Int;
     /// What the function gives may be it again; and the parameters by which it is left: `*slot = text`.
     var isGivenBack: Bool = false;
     var leavesIn: List<Int> = [];
@@ -178,6 +180,7 @@ export class CParameter {
         this.name = name;
         this.type = type;
         this.count = -1;
+        this.endsAt = -1;
     }
 }
 
@@ -604,6 +607,9 @@ export class CReader {
                     this.skipBrackets();
                     function.bodyStart = body;
                     function.bodyEnd = this.at - 1;
+                    for (k in 0..min(function.type.parameters.length, declarator.type.parameters.length)) {
+                        function.type.parameters[k].inBody = declarator.type.parameters[k].name;
+                    }
                     if (givesText(function.type)) {
                         function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>());
                         if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
