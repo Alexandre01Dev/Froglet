@@ -1,0 +1,206 @@
+// What a program asks of the runtime of native code (Tools/FletLlvm/runtime/fletllvm-full-rt.c) and that it does not
+// have, said when the program is built: the call stops the program, maybe long after it started. A warning and not an
+// error: a program runs as long as it does not come to the call, and may catch its failure.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletClass.{FletClass, FletField, FletFieldDefaultKind};
+import Bytecode.FletFunction.{FletFunction, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Ccmel.BytecodeWriter.{valueKindNames};
+import Cli.LibExports.{gluePrefix};
+import Cli.PageWriter.{lastName, reachedFunctions};
+
+/// The functions the runtime has, by the module and the name (`$Json.get`: a member of Json). As in the runtime's
+/// FLETLLVM_NATIVE_NAMES, which tests/NativeNames.sh compares with this list.
+fun runtimeFunctions(): Map<String, List<String>> {
+    return {
+        "std": ["print", "String", "str", "len", "abs", "min", "max", "fromCharCode", "Int", "Float", "Bool", "assert",
+            "panic", "Error", "typeOf", "clamp", "range", "cpuCount", "Worker", "WorkerChannel", "Set", "sleep", "now",
+            "toUtf8", "fromUtf8"],
+        "std.json": ["parse", "tryParse", "quote", "\$Json.get", "\$Json.at", "\$Json.has", "\$Json.keys", "\$Json.items",
+            "\$Json.length", "\$Json.text", "\$Json.int", "\$Json.float", "\$Json.bool", "\$Json.isNull", "\$Json.isString",
+            "\$Json.isNumber", "\$Json.isArray", "\$Json.isObject"],
+        "std.trace": ["mark", "measure", "__measureBegin", "__measureEnd", "plot", "frame", "report"],
+        "std.cli": ["args", "eprint", "readLine", "readAll", "readText", "writeText", "isTerminal", "frogPath"],
+        "std.env": ["get"],
+        "std.fs": ["readText", "writeText", "exists", "list", "readBytes", "writeBytes", "createFolder"],
+        "std.process": ["run", "output"],
+        "std.platform": ["name"],
+        "nativemath": ["sqrt", "sin", "cos", "tan", "atan2", "exp", "log", "log10", "pow", "hypot", "abs", "floor", "ceil",
+            "round", "isNaN", "isFinite"],
+        "nativememory": ["collect", "collectFor", "bytes", "underPressure"],
+        "nativeplatform": ["name", "form"],
+        "nativesystem": ["available", "ask"],
+        "nativeproject": ["available", "ask"],
+        "nativeunbound": ["available", "ask"]
+    };
+}
+
+/// Something the runtime does not have: how to name it, and the instruction that asks for it.
+class Missing {
+    var what: String;
+    var instruction: Int;
+
+    init(what: String, instruction: Int) {
+        this.what = what;
+        this.instruction = instruction;
+    }
+}
+
+/// A field of a class or of one of its bases that starts as a collection the runtime does not have.
+fun missingField(mod: BytecodeModule, start: Int): String? {
+    var id = start;
+    var guard = 0;
+    while (id >= 0 && id < mod.classes.length && guard < 64) {
+        FletClass owner = mod.classes[id];
+        for (field in owner.fields) {
+            if (field.defaultKind == FletFieldDefaultKind.EmptySlotMap) { return "SlotMap (the field '${field.name}' of '${owner.name}')"; }
+            if (field.defaultValue.kind == FletValueKind.PersistentMap) { return "PersistentMap (the field '${field.name}' of '${owner.name}')"; }
+        }
+        id = owner.baseClassId ?? -1;
+        guard += 1;
+    }
+    return null;
+}
+
+/// Whether the program declares a field of this name: a read of it by name may then be of that field.
+fun declaresField(mod: BytecodeModule, name: String): Bool {
+    for (owner in mod.classes) {
+        for (field in owner.fields) { if (field.name == name) { return true; } }
+    }
+    for (owner in mod.records) {
+        for (field in owner.fields) { if (field.name == name) { return true; } }
+    }
+    return false;
+}
+
+/// Whether a library's host answers this function, through the functions a page library exports (fletllvm-dom.h).
+fun isPageFunction(name: String): Bool {
+    for (module in ["std.dom.", "std.trace.", "nativesystem.", "nativeproject.", "nativeunbound."]) {
+        if (name.startsWith(module)) { return true; }
+    }
+    return false;
+}
+
+fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
+    Map<String, Bool> has = {};
+    const modules = runtimeFunctions();
+    for (name in modules) {
+        for (function in modules[name]) { has["${name}.${function}"] = true; }
+    }
+    // What each native function or class is called when the runtime lacks it, "" when it does not: asked once.
+    Map<Int, String> functions = {};
+    Map<Int, String> classes = {};
+    List<Missing> missing = [];
+    List<String> kinds = valueKindNames();
+    for (i in 0..mod.instructions.length) {
+        Instruction instruction = mod.instructions[i];
+        Int operand = instruction.operand;
+        String? what = null;
+        if (instruction.opCode == OpCode.CallNative) {
+            if (!functions.containsKey(operand)) {
+                String name = host.getFunction(operand).qualifiedName;
+                functions[operand] = if (has.containsKey(name) || (page && isPageFunction(name))) "" else name.replace("\$", "").replace("=", "");
+            }
+            what = functions[operand];
+        } else if (instruction.opCode == OpCode.CreateCollection) {
+            if (kinds[operand] == "PersistentMap" || kinds[operand] == "SlotMap") { what = kinds[operand]; }
+        } else if (instruction.opCode == OpCode.CreateObject) {
+            if (!classes.containsKey(operand)) { classes[operand] = missingField(mod, operand) ?? ""; }
+            what = classes[operand];
+        } else if (instruction.opCode == OpCode.GetNativeProperty && operand >= 0 && operand < mod.constants.length) {
+            if (mod.constants[operand].stringValue == "filePath" && !declaresField(mod, "filePath")) { what = "Error.filePath"; }
+        }
+        if (what != null && what != "") { missing.add(Missing(what as String, i)); }
+    }
+    return missing;
+}
+
+/// Whether the program can run each instruction: its top-level code, and the functions that reaches (reachedFunctions)
+/// from `entry`, from the handlers of events and, in a library, from the functions it exports.
+fun reachedCode(mod: BytecodeModule, entry: String?, library: Bool): List<Bool> {
+    List<String> ops = [];
+    for (instruction in mod.instructions) { ops.add(lastName(str(instruction.opCode))); }
+    List<Int> starts = [];
+    for (function in mod.functions) { starts.add(function.entryPoint); }
+    starts.sort();
+    // Where the code of the function that starts at each place ends.
+    Map<Int, Int> endOf = {};
+    for (k in 0..starts.length) {
+        endOf[starts[k]] = if (k + 1 < starts.length) starts[k + 1] else mod.instructions.length;
+    }
+    List<Int> ends = [];
+    List<Int> roots = [];
+    for (id in 0..mod.functions.length) {
+        ends.add(endOf[mod.functions[id].entryPoint]);
+        String name = mod.functions[id].name;
+        if ((entry != null && name == entry) || (library && name.startsWith(gluePrefix()))) { roots.add(id); }
+    }
+    for (handler in mod.eventHandlers) { roots.add(handler.functionId); }
+    Int first = if (starts.length > 0) starts[0] else mod.instructions.length;
+    List<Bool> reached = reachedFunctions(mod, ops, first, ends, roots, endOf.length != starts.length);
+    List<Bool> code = [];
+    for (i in 0..mod.instructions.length) { code.add(i < first); }
+    for (id in 0..mod.functions.length) {
+        if (reached[id]) {
+            for (i in mod.functions[id].entryPoint..ends[id]) { code[i] = true; }
+        }
+    }
+    return code;
+}
+
+/// A warning for each thing the runtime does not have and the program can ask of it, at the first place that does.
+export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String?): List<Diagnostic> {
+    List<Diagnostic> none = [];
+    List<Missing> missing = missingIn(mod, host, false);
+    return if (missing.length == 0) none else warningsOf(mod, missing, reachedCode(mod, entry, false));
+}
+
+/// What a library asks of what is around it.
+export class LibraryNeeds {
+    /// Its code asks a page's host: it exports the page functions (Docs/froglet/c-abi.md, "Pages").
+    var page: Bool = false;
+    var warnings: List<Diagnostic> = [];
+}
+
+export fun libraryNeeds(mod: BytecodeModule, host: FletHost): LibraryNeeds {
+    LibraryNeeds needs = LibraryNeeds();
+    List<Bool> reached = reachedCode(mod, null, true);
+    for (i in 0..mod.instructions.length) {
+        Instruction instruction = mod.instructions[i];
+        if (reached[i] && instruction.opCode == OpCode.CallNative && isPageFunction(host.getFunction(instruction.operand).qualifiedName)) {
+            needs.page = true;
+            break;
+        }
+    }
+    needs.warnings = warningsOf(mod, missingIn(mod, host, needs.page), reached);
+    return needs;
+}
+
+fun warningsOf(mod: BytecodeModule, missing: List<Missing>, reached: List<Bool>): List<Diagnostic> {
+    List<Diagnostic> problems = [];
+    Map<String, Bool> named = {};
+    for (one in missing) {
+        if (!reached[one.instruction] || named.containsKey(one.what)) { continue; }
+        named[one.what] = true;
+        Instruction instruction = mod.instructions[one.instruction];
+        if (instruction.sourceIndex < 0 || instruction.sourceIndex >= mod.sources.length) { continue; }
+        SourceText source = mod.sources[instruction.sourceIndex];
+        TextSpan span = instruction.span;
+        TextPosition position = source.getPosition(if (span.start < 0) 0 else min(span.start, source.length()));
+        Diagnostic problem = Diagnostic("FLETC1502", "A native program has no ${one.what}: it stops when it comes to this.", source.filePath, span, position);
+        problem.severity = FletDiagnosticSeverity.Warning;
+        if (one.what.startsWith("std.dom.") || one.what.startsWith("std.webgl.")) {
+            problem.help = if (one.what.startsWith("std.dom.")) "That is a page's: build it with `frog build --target web`, or as a page's library with `frog build --lib`."
+                else "That is a page's: build it with `frog build --target web`, or call it from a file only the page includes.";
+        }
+        problems.add(problem);
+    }
+    return problems;
+}

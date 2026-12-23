@@ -1,0 +1,15 @@
+// std.trace in a program nobody measures: its phases run, and nothing is told.
+include std.trace as trace;
+
+fun work(): Int {
+    Int total = 0;
+    trace.measure("count", fun() {
+        for (i in 0..10) { total += i; }
+    });
+    return total;
+}
+
+trace.mark("start", "a detail");
+trace.plot("frogs", 3);
+trace.frame();
+print(work(), trace.report("slow"));

@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# PageLibrary.sh <frog> <work folder> [a frog of before]: a page built as a C library (frog build --lib of a file that
+# asks std.dom), as Docs/froglet/c-abi.md says, "Pages". A small host in C (page_library/host.c) drives one through its
+# four page functions, then calls them in each wrong way. The page written beside an application, a page someone wrote,
+# which keeps its text, and what a library without a page keeps: nothing of this. With a frog of before, that is
+# compared byte for byte. Prints one line a check.
+set -u
+[ $# -ge 2 ] || { echo "usage: PageLibrary.sh <frog> <work folder> [a frog of before]" >&2; exit 2; }
+frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+before=${3:-}
+[ -z "$before" ] || before=$(cd "$(dirname "$before")" && pwd)/$(basename "$before")
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+mkdir -p "$2" && work=$(cd "$2" && pwd)
+[ -z "$(ls -A "$work")" ] || { echo "PageLibrary.sh: $work is not empty" >&2; exit 2; }
+export FROG_REPO_ROOT=$root HOME=$work
+cp -R "$here"/page_library/. "$work/"
+cd "$work" || exit 1
+cc=${CC:-clang}
+
+all=0 bad=0
+pass() { all=$((all + 1)); echo "ok    $1"; }
+fail() { all=$((all + 1)); bad=$((bad + 1)); echo "FAIL  $1"; [ -z "${2:-}" ] || head -20 "$2"; }
+check() { # check <what> <file shown when it fails> <command...>
+    what=$1 shown=$2; shift 2
+    if "$@" > /dev/null 2>&1; then pass "$what"; else fail "$what" "$shown"; fi
+}
+functions() { sed -n 's/^PAGE_API .* \**\([a-z_]*\)(.*/\1/p' "$1" | sort; }
+
+"$frog" build --lib page.flet --shared -o lib > lib.txt 2>&1
+check "a file that asks std.dom is built as a library, with no warning" lib.txt eval '[ -s lib/page.h ] && ! grep -q warning lib.txt'
+check "its header has the four functions of a page and their types" lib/page.h \
+    eval '[ "$(grep -c "page_dom_\(attach\|dispatch\|message\|forget\)(page_runtime" lib/page.h)" = 4 ] && grep -q FrogletDomHostFn lib/page.h'
+
+# The sources it leaves build it elsewhere: here with the cells counted, and the checkers of memory and of what C leaves undefined.
+sources="lib/src/page.ll lib/src/page_lib.c lib/src/fletllvm-lib.c host.c"
+flags="-Ilib/src -DFLETLLVM_PAGE=1 -DFROGLET_STANDALONE=1 -DFROGLET_TRACK_ALLOCATIONS -Wno-override-module -lm"
+$cc -O1 $sources $flags -fsanitize=address,undefined -fno-sanitize-recover=undefined -o driven > driven.txt 2>&1
+./driven > driven.out 2> driven.err
+if diff expected.txt driven.out > driven.diff && [ ! -s driven.err ]; then pass "a host drives it, and each wrong call is refused"
+else fail "a host drives it, and each wrong call is refused" driven.diff; head -20 driven.txt driven.err; fi
+
+# The compiler's std.dom and the runtime's table name the same members (bind and list are written in Froglet).
+sed 's/\\\$/$/g' "$root/Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet" |
+    grep -o 'std\.dom\\t[^\\]*\\tstd\.dom\.[^\\]*' | sed 's/.*tstd\.dom\.//' |
+    grep -vxE 'bind|list' | sort -u > compiler.names
+sed -n 's/^{"\([^"]*\)".*/\1/p' "$root/Tools/FletLlvm/runtime/fletllvm-dom-members.h" | sort -u > runtime.names
+check "the runtime has each member of std.dom the compiler knows" names.diff eval '[ -s compiler.names ] && diff compiler.names runtime.names > names.diff'
+
+# An application: its page and its sheet in the site folder, its library where a host looks for it, under its name.
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+check "an application gets its page, its sheet and a library of its name" site.txt \
+    eval '[ -s site/dist/app.html ] && [ -s site/dist/app.css ] && [ -s site/dist/.lily/froglet/app.h ]'
+page=site/dist/app.html
+check "the page has the project's title and colors, the sheet, the templates and the script" "$page" eval '
+    grep -q "<title>The greeting</title>" $page && grep -q -- "--lf-window-radius:12px;--lf-window-border:#1d6b43" $page &&
+    grep -q "href=\"app.css\"" $page && [ "$(grep -c theme-color $page)" = 2 ] &&
+    grep -q "<template id=\"fx-" $page && grep -q "<script type=\"application/froglet\" src=\"app.fletx\">" $page'
+check "the site has the files of the public folder, and the page names its manifest" "$page" eval '
+    cmp site/public/manifest.json site/dist/manifest.json && cmp site/public/icons/leaf.svg site/dist/icons/leaf.svg &&
+    grep -q "<link rel=\"manifest\" href=\"manifest.json\">" $page'
+check "App does not cross to C, start does" site/dist/.lily/froglet/app.h \
+    eval 'grep -q "app_start(app_runtime" site/dist/.lily/froglet/app.h && ! grep -q "app_App" site/dist/.lily/froglet/app.h'
+cp "$page" first.html
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+check "built again, the page is the same" "$page" cmp first.html "$page"
+cp written.html "$page"
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+sed '/^<!--fletx-templates-->$/,/^<!--\/fletx-templates-->$/d' "$page" > kept.html
+check "a page someone wrote gets the templates before its script, and keeps its text" "$page" \
+    eval 'cmp written.html kept.html && grep -B1 "application/froglet" $page | grep -q "/fletx-templates"'
+cp "$page" merged.html
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+check "and once, however often it is built" "$page" cmp merged.html "$page"
+( cd site && "$frog" build --lib ui/other.fletx --shared ) > other.txt 2>&1
+check "other.native.fletx is built for other.fletx, whose page it is" other.txt \
+    eval 'grep -q Natively site/dist/other.html && ! grep -q Another site/dist/other.html && grep -q "src=\"other.fletx\"" site/dist/other.html'
+
+# A project writes in its own folder only.
+for line in 'site = "../out"' 'public = "/etc"' 'site = "."'; do
+    printf 'project escapes {\n    include std\n    %s\n}\n' "$line" > site/ui/project.pad
+    ( cd site/ui && "$frog" build --lib app.fletx --shared ) > escape.txt 2>&1
+    code=$?
+    check "a project whose folder is outside is refused: $line" escape.txt eval '[ $code != 0 ] && grep -q FLET1526 escape.txt && [ ! -e site/out ]'
+done
+rm site/ui/project.pad
+
+# A page of the network is bytecode, run by the page runner: this path takes files only, and nothing is fetched.
+for address in flet://example.test/app.fletx flets://example.test/app.fletx https://example.test/app.fletx; do
+    "$frog" build --lib "$address" --shared -o net > net.txt 2>&1
+    code=$?
+    check "$address is not built: it is no file" net.txt eval '[ $code != 0 ] && grep -q "file not found" net.txt && [ ! -e net ]'
+done
+for line in 'include "flet://example.test/part.fletx" as part;' 'import "flet://example.test/part.fletx" as part;'; do
+    printf 'include std.dom;\n%s\nexport fun App(): Node { return <p>x</p>; }\n' "$line" > net.fletx
+    "$frog" build --lib net.fletx --shared -o net > net.txt 2>&1
+    code=$?
+    check "nor does a local page take a part of itself from there (${line%% *})" net.txt eval '[ $code != 0 ] && [ ! -e net ]'
+done
+
+# A library without a page has nothing of this.
+"$frog" build --lib plain.flet -o plain > plain.txt 2>&1
+check "a library without a page has none of it" plain.txt \
+    eval '[ -s plain/plain.h ] && ! grep -qi "_dom_\|FrogletDom" plain/plain.h && ! grep -q PAGE plain/src/plain_lib.c && [ ! -e plain/src/fletllvm-dom.h ]'
+if [ -n "$before" ]; then
+    "$before" build --lib plain.flet --shared -o old > old.txt 2>&1
+    check "and is what the frog of before made" old.txt eval 'cmp plain/plain.h old/plain.h && cmp plain/src/plain_lib.c old/src/plain_lib.c && cmp plain/src/plain.ll old/src/plain.ll'
+fi
+
+echo "$((all - bad)) of $all checks passed"
+[ "$bad" -eq 0 ]

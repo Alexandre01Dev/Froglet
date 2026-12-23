@@ -199,7 +199,8 @@ Measured on 23 December 2026 (Apple M1 Pro, macOS 27.0, the host of `Tools/FrogC
 library that keeps 200,000 things is called 20,001 times, and each call leaves twenty cycles of two things, or one of
 5,000. Before: 20,001 collections, 1,569 thousand million instructions, 102 s. Now: 94 collections, 9.0 thousand
 million instructions, 0.55 s. It held 13.8 MB before the calls and 18.3 MB at most; with a quota that left it 0.4 MB,
-14.0 MB at most.
+14.0 MB at most. The garbage does not add up over a long life: 200,000 calls that each leave one cycle of two things
+hold 18.3 MB at most too (4 collections), and 528 bytes at most in a library that keeps nothing (one at each return).
 
 **It never stops the process.** Its root buffer (and a spare), marking stack, garbage list and dying queue are
 reserved when the world opens (1024, 1024, 256, 256 entries of 16 bytes: 40 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on

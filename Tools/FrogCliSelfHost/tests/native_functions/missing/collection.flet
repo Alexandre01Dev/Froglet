@@ -1,0 +1,4 @@
+// expects: collection.flet:3:14 PersistentMap
+print("starts");
+const kept = PersistentMap<String, Int>();
+print(kept.length);

@@ -1,0 +1,13 @@
+// A String may hold U+0000: the runtime reads its length, and never stops at that unit.
+List<UInt8> zero = [0];
+const text = "a" + fromUtf8(zero) + "é";
+print(text.length, toUtf8(text), text.utf8Length, fromUtf8(toUtf8(text)) == text);
+print(toUtf8(""), toUtf8("🐸"));
+
+const numbers = PersistentList<Int>([3, 1, 4]);
+print(numbers.last, numbers.contains(4), numbers.contains(5), PersistentList<String>(["a", "b"]).contains("b"));
+try {
+    print(PersistentList<Int>([]).last);
+} catch (e: Error) {
+    print(e.code);
+}
