@@ -752,6 +752,8 @@ export class BytecodeCompiler {
     var compiledChains: List<ChainPlan> = [];
     /// Declared in BytecodeCompiler.IfExpressions.cs; the constructor sets it.
     var edition: FletEdition;
+    /// What usesWebgl found, once the modules are bound.
+    var webglUsed: Bool? = null;
 
     init(sourceGraph: SourceModuleGraph, host: FletHost, edition: FletEdition) {
         this.checkingMethods = Set<Int>();
@@ -8655,11 +8657,28 @@ export class BytecodeCompiler {
     fun getMemberCandidates(name: String, kind: NativeMemberKind): List<NativeMemberDescriptor> {
         List<NativeMemberDescriptor> result = [];
         for (member in this.host.getMemberCandidates(name)) {
-            if (member.kind == kind) {
+            if (member.kind == kind && (member.moduleName != "std.webgl" || this.usesWebgl())) {
                 result.add(member);
             }
         }
         return result;
+    }
+
+    /// Whether a module of the program brings in std.webgl. Its members have everyday names (size, name, type): a
+    /// program without it reads `x.size` as a name that no type has, whatever x is.
+    fun usesWebgl(): Bool {
+        if (this.webglUsed != null) {
+            return this.webglUsed as Bool;
+        }
+        Bool used = false;
+        for (index in this.modules) {
+            ModuleState module = this.modules[index];
+            for (key in module.nativeFunctions) {
+                used = used || module.nativeFunctions[key].moduleName == "std.webgl";
+            }
+        }
+        this.webglUsed = used;
+        return used;
     }
 
     fun getMemberCandidatesForReceiver(name: String, kind: NativeMemberKind, receiver: ExpressionSyntax): List<NativeMemberDescriptor> {
@@ -8681,8 +8700,7 @@ export class BytecodeCompiler {
     fun reportMissingMember(memberName: String, kind: NativeMemberKind, memberAccess: MemberAccessExpressionSyntax) {
         String displayKind = if (kind == NativeMemberKind.Property) "property" else "method";
         String receiverType = this.inferExpressionType(memberAccess.receiver);
-        // std.webgl's names (size, name, type…) are a page's: they do not change what every program is told.
-        Bool memberExists = this.getMemberCandidates(memberName, kind).any(fun(member: NativeMemberDescriptor): Bool => member.moduleName != "std.webgl");
+        Bool memberExists = this.getMemberCandidates(memberName, kind).length > 0;
         if (receiverType != FletTypeFacts.any && memberExists) {
             this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
             this.noteReceiver("FLET1218", memberAccess, receiverType, kind == NativeMemberKind.Method);

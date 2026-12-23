@@ -32,7 +32,7 @@ mkdir -p "$app/inner"
 printf 'project words {\n    version = "1.0.0"\n    include std\n}\n' > "$app/project.pad"
 echo 'import words.{length}; print(length("frog"));' > "$app/main.flet"
 echo 'export fun length(word: String): Int { return word.length; }' > "$app/words.flet"
-echo 'import words.{length}; fun testLength() { assert(length("tad") == 3); }' > "$app/inner/words_test.flet"
+echo 'import words.{length}; fun testLength() { assert(length("tad") == 3); }' > "$app/words_test.flet"
 expect "a project's entries" 0 "OK " 3 "$app" check
 expect "one file of it" 0 "OK " 1 "$app" check main.flet
 expect "two files" 0 "OK " 2 "$app" check main.flet words.flet

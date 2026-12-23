@@ -3651,6 +3651,24 @@ fun fieldAt(t: TokenView, k: Int): List<String>? {
     return [name, if (eq - 1 > at) t.span(at, eq - 2) else ""];
 }
 
+/// The last token of the field value that starts at token k: a class written on one line has more after it.
+fun fieldValueLast(t: TokenView, k: Int): Int {
+    Int end = t.lineLast(k);
+    Int depth = 0;
+    for (i in k..end + 1) {
+        SyntaxKind kind = t.kind(i);
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        }
+        if (i > k && (depth < 0 || depth == 0 && kind == SyntaxKind.SemicolonToken)) {
+            return i - 1;
+        }
+    }
+    return end;
+}
+
 /// The hint for FLET1405 at token k, the start of a field's default.
 fun fieldDefaultHint(t: TokenView, k: Int): Hint? {
     List<String>? field = fieldAt(t, k);
@@ -3660,7 +3678,7 @@ fun fieldDefaultHint(t: TokenView, k: Int): Hint? {
     String name = field[0];
     String type = field[1];
     Int eq = k - 1;
-    Int last = lastBeforeSemicolon(t, k);
+    Int last = fieldValueLast(t, k);
     // An empty collection built by a call: List<Int>(), ArrayList<String>(), mutableListOf(), HashMap()...
     String? collection = factoryCollection(t.word(k));
     var j = k + 1;

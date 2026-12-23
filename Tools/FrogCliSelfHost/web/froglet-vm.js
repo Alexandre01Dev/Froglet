@@ -261,7 +261,7 @@ const $mt=new Float64Array(16);
 const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
 // The values min and max choose from.
 const $al=(c,n)=>{const l=c instanceof $Q?QF.s(c):Array.isArray(c)?c:$E("FLET3002",`${n} with one argument expects a List, Set or Deque of numbers, but received '${$ty(c)}'.`);for(const x of l)if($fn(x)===undefined)$E("FLET3002",`${n} expects a collection of numbers, but it holds a '${$ty(x)}'.`);return l.length?l:$E("FLET2507",`${n}() requires a non-empty collection.`)};
-const $nb=(a,b,n)=>{for(const x of[a,b])if($fn(x)===undefined)$E("FLET3002",`${n} expects numbers, but received '${$ty(x)}'.`)};
+const $nb=(a,b,n)=>{if($fn(a)===undefined||$fn(b)===undefined)$E("FLET3002",`${n} expects two numbers or one List, Set or Deque of numbers, but received '${$ty(a)}' and '${$ty(b)}'.`)};
 // A page has no machine to ask: std.system, std.project and std.unbound say so beforehand (available) and a call fails.
 const $no=(m,w)=>$E("FLET3006",`std.${m}: a web page cannot ${w}.`);
 // The bytes of a List<UInt8>, for fromUtf8.

@@ -30,7 +30,9 @@ echo '{"type":"module"}' > "$work/new/package.json"
 { grep -v '^//' "$root/Froglet.Js/Web/froglet-lib.js"; grep -v '^//' "$root/Tools/FrogCliSelfHost/web/froglet-vm.js"; } |
     node -e 'let t = require("fs").readFileSync(0, "utf8"), n = 0;
 t = t.replace(/"nativeproject\.available":.*?"run frog"\),/, () => { n++; return "\"nativeproject.available\":()=>true,\"nativeproject.ask\":(v,a)=>globalThis.$bridge(a),"; });
-if (n != 1) throw new Error("froglet-vm.js has another nativeproject"); process.stdout.write(t);' > "$work/new/froglet-vm.js"
+// The bridge answers lists and null through functions of std.project that return a String.
+t = t.replace("if(F.rt<0)return v;", () => { n++; return "if(F.rt<0||/^(ask|pickFolder|call)$/.test(F.n))return v;"; });
+if (n != 2) throw new Error("froglet-vm.js has another nativeproject, or checks a result elsewhere"); process.stdout.write(t);' > "$work/new/froglet-vm.js"
 rm -rf "$work/out"; mv "$work/new" "$work/out"
 { grep -v '^//' "$root/Froglet.Js/Web/froglet-lib.js"; grep -v '^//' "$root/Tools/FrogCliSelfHost/web/froglet-vm.js"; } > "$work/runtime.js"
 cp "$here/frog.mjs" "$work/frog.mjs"

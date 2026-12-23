@@ -82,6 +82,11 @@ f "$work/p" new site2 --template lilyframe --no-agent-files > "$work/site2.log" 
 check template-no-agent-files "--no-agent-files with --template wrote an agent file" \
     bash -c "[ -f '$work/p/site2/project.pad' ] && [ ! -e '$work/p/site2/AGENTS.md' ] && [ ! -e '$work/p/site2/.claude' ] && [ ! -e '$work/p/site2/.mcp.json' ]"
 
+# change <file> <text> <by>: its first place (BSD sed has no -i without a suffix, and no 0,/x/).
+change() {
+    node -e 'const fs = require("fs"), [file, text, by] = process.argv.slice(1); fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(text, () => by));' "$@"
+}
+
 # The hook.
 mkdir -p "$site/tools"
 printf 'fn main() { println!("hi"); }\n' > "$site/tools/rust.flet"
@@ -109,7 +114,7 @@ printf 'fn x() {}\n' > "$site/node_modules/x/a.flet"
 hook "$site" "$site/node_modules/x/a.flet" nm
 check hook-node-modules "a file under node_modules was acted on" bash -c "[ ! -s '$work/nm.out' ]"
 cp "$site/ui/app.moss" "$work/app.moss"
-sed -i '0,/font-size/s/font-size/font-siz/' "$site/ui/app.moss"
+change "$site/ui/app.moss" font-size font-siz
 hook "$site" "$site/ui/app.moss" moss
 check hook-moss "a style mistake is not reported through its screen: $(json_field "$work/moss.out" reason | head -3 | tr '\n' ' ')" \
     bash -c "node -e 'console.log(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).reason||\"\")' '$work/moss.out' | grep -q '^ui/app.moss:[0-9]*:[0-9]* LF'"
@@ -121,7 +126,8 @@ rm -rf "$site/tools" "$site/node_modules"
 
 # frog build reports, never rewrites.
 cp "$site/ui/app.fletx" "$work/app.fletx"
-sed -i 's/state clicks = 0;/state clicks = 0;\n    let label = "Hop";/' "$site/ui/app.fletx"
+change "$site/ui/app.fletx" 'state clicks = 0;' 'state clicks = 0;
+    let label = "Hop";'
 cp "$site/ui/app.fletx" "$work/app.fletx.broken"
 FROG_FORMAT=agent f "$site" build > "$work/broken-agent.log" 2>&1
 code=$?
