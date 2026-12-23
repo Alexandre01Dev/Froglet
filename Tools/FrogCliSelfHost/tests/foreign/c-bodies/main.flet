@@ -45,5 +45,14 @@ print("${squeeze(room, [7, 8, 9, 10])} ${room}");
 List<Int> data = [];
 for (k in 0..1000000) { data.add(k % 251); }
 var sum = 0;
-for (k in 0..300) { sum = checksum(data); }
-print("${sum} ${megabytes() < 200}");
+var runs = 0;
+var marks = 0;
+for (k in 0..300) {
+    sum = checksum(data);
+    runs = count_runs(data);
+    marks = count_marks(data);
+}
+print("${sum} ${runs} ${marks} ${megabytes() < 200}");
+keep_linked(made("a text in a list of links"));
+stir();
+print("${linked()}");

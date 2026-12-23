@@ -149,6 +149,8 @@ export class CGiven {
     /// of the body, with its place.
     var outside: Set<Int>;
     var passed: Map<Int, Int> = {};
+    /// Those of them that lead inside what the parameter leads to: `&state->inner`.
+    var inside: Set<Int>;
     /// What it lets go would be the caller's: more than an address that C gave.
     var isItself: Bool = false;
 
@@ -158,6 +160,7 @@ export class CGiven {
         this.origins = Set<String>();
         this.fields = Set<String>();
         this.outside = Set<Int>();
+        this.inside = Set<Int>();
     }
 }
 
@@ -324,6 +327,8 @@ export class CFunction {
     var releasedBy: String = "";
     /// Its body shows that the text it gives stays its own.
     var givesItsOwn: Bool = false;
+    /// The place of the parameter that the body gives back, `return state;`, or -1.
+    var givesBack: Int;
     /// Where its body is in the tokens read; 0 when it is not there.
     var bodyStart: Int = 0;
     var bodyEnd: Int = 0;
@@ -331,6 +336,7 @@ export class CFunction {
     var isOldStyle: Bool = false;
 
     init(name: String, type: CType, file: Int, line: Int) {
+        this.givesBack = -1;
         this.name = name;
         this.type = type;
         this.file = file;

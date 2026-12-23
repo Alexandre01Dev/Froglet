@@ -42,7 +42,13 @@ void fib(int n, long *out);
 int text_size(const char *path, int *size);
 int squeeze(uint8_t *dest, size_t dest_size, const uint8_t *src, size_t src_size);
 uint32_t checksum(const uint8_t *data, size_t size);
+/* A state of its own, which functions fill through other names of it, and a block that is made and freed. */
+int count_runs(const uint8_t *data, int size);
+int count_marks(const uint8_t *data, int size);
 long megabytes(void);
+/* Not so when what is made stays in a list by one of its fields. */
+int keep_linked(const char *text);
+const char *linked(void);
 typedef struct Style {
     const char *name;
     int size;

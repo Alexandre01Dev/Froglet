@@ -271,3 +271,59 @@ void node_add(const char *name) {
 static void box_free(void *block) { if (block) free((size_t *)block - 2); }
 void eat_boxed(char *text) { box_free(text); }
 int length_before(const char *text) { return text[-1]; }
+
+/* As lz4 does: the state is a variable of count_runs, which others know by other names. */
+struct inner { const uint8_t *spots[4]; const uint8_t *from; int found; };
+typedef union { char room[256]; struct inner inner; } State;
+
+static State *state_init(void *memory, size_t size) {
+    if (memory == NULL || size < sizeof(State)) return NULL;
+    memset(memory, 0, sizeof(State));
+    return (State *)memory;
+}
+static void put_place(const uint8_t *place, int at, void *table) {
+    const uint8_t **spots = (const uint8_t **)table;
+    spots[at] = place;
+}
+static int runs_with(void *memory, const uint8_t *data, int size) {
+    struct inner *const state = &state_init(memory, sizeof(State))->inner;
+    const uint8_t *base = data - state->found;
+    state->from = data;
+    for (int i = 1; i < size; i++) {
+        put_place(base + i, i & 3, state->spots);
+        if (data[i] < data[i - 1]) state->found++;
+    }
+    return state->found + 1;
+}
+int count_runs(const uint8_t *data, int size) {
+    State state;
+    State *const it = &state;
+    return size > 0 ? runs_with(it, data, size) : 0;
+}
+
+/* As miniz does. */
+static void marks_open(struct inner *state, const uint8_t *data) { state->from = data; state->found = 0; }
+int count_marks(const uint8_t *data, int size) {
+    struct inner *state = (struct inner *)malloc(sizeof(struct inner));
+    int found;
+    if (!state) return -1;
+    marks_open(state, data);
+    for (int i = 0; i < size; i++) state->found += state->from[i] == 7;
+    found = state->found;
+    free(state);
+    return found;
+}
+
+struct link { struct link *next; };
+struct linked_text { const char *text; struct link link; };
+static struct link *links;
+static void link_push(struct link *link) { link->next = links; links = link; }
+int keep_linked(const char *text) {
+    struct linked_text *item = malloc(sizeof *item);
+    if (!item) return 0;
+    item->text = text;
+    if (!text[0]) { free(item); return 0; }
+    link_push(&item->link);
+    return 1;
+}
+const char *linked(void) { return links ? ((struct linked_text *)((char *)links - offsetof(struct linked_text, link)))->text : NULL; }

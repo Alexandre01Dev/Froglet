@@ -3,7 +3,7 @@
 // memory, and a wrong no has C read memory that is gone.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, smallWords};
 import Foreign.CReader.{CDeclarations, CField, CFunction, CGiven, CKind, CLeft, CParameter, CRecord, CType, CTypedef, isTypeWord};
-import Foreign.COwnership.{closeOf, givesItsOwn, givesNewBlock, openOf, startsStatement};
+import Foreign.COwnership.{closeOf, givesItsOwn, givesNewBlock, isAllocation, isNull, openOf, pastCasts, startsStatement};
 
 /// Of CParameter.kept: C does not keep it; it is given to a function whose body was not read; it is stored.
 export const keptNowhere = 0;
@@ -201,6 +201,27 @@ fun addParts(parts: Set<String>, origins: Set<String>, of: Set<String>) {
     }
 }
 
+/// Where a pointer of a body leads: into a variable of the body, which is gone with it, into what a parameter leads to, or elsewhere, for all that shows.
+class CPlace {
+    var own: String = "";
+    var parameter: Int;
+    /// In a struct or an array that is a part of it.
+    var isInside: Bool = false;
+
+    init() {
+        this.parameter = -1;
+    }
+
+    fun isKnown(): Bool {
+        return this.own != "" || this.parameter >= 0;
+    }
+
+    /// The field where `field` is, for who sees the whole.
+    fun fieldOf(field: String): String {
+        return if (this.isInside) "*" else field;
+    }
+}
+
 /// Follows one parameter through the body of its function.
 class CFollower {
     var tokens: List<CToken>;
@@ -231,6 +252,8 @@ class CFollower {
     var leavesIn: List<Int> = [];
     /// `{ .text = text }`: the field was just said.
     var isNamed: Bool = false;
+    /// Where each pointer of the body leads, once it was asked.
+    var aliases: Map<String, CPlace> = {};
 
     init(bodies: CBodies, unit: CUnit, function: CFunction, own: CParameter) {
         this.bodies = bodies;
@@ -442,9 +465,17 @@ class CFollower {
         return true;
     }
 
-    /// `text[-1]`, `text - header`, at the name `at`: C reads what comes before the parameter.
-    fun notePart(at: Int, now: CHeld) {
-        this.isPart = this.isPart || (!now.isWrapped() && now.origins.contains("") && this.text(at) == this.own.inBody && this.isStill());
+    /// `text[-1]`, `text - sizeof(struct Header)`, at the name `at`: C reads what comes before the parameter, when what is taken away, at `by`, is a size that
+    /// never changes. `source - start` is how a place is told from a number, and `values - 1` how the first value is called values[1].
+    fun notePart(at: Int, now: CHeld, by: Int) {
+        var size = by;
+        while (this.text(size) == "(") {
+            Int close = closeOf(this.tokens, size, this.end);
+            size = if (this.startsType(size + 1)) close + 1 else size + 1;
+        }
+        Bool isIndex = this.text(by - 2) == "[";
+        Bool isFixed = this.text(size) == "sizeof" || (size < this.end && this.tokens[size].kind == CTokenKind.Number && (isIndex || this.text(size) != "1"));
+        this.isPart = this.isPart || (isFixed && !now.isWrapped() && now.origins.contains("") && this.text(at) == this.own.inBody && this.isStill());
     }
 
     /// Whether what is taken away at `at`, after a `-`, is a pointer: `end - text` is a number.
@@ -563,7 +594,7 @@ class CFollower {
             String after = this.text(to + 1);
             if (after == "[") {
                 if (this.text(to + 2) == "-") {
-                    this.notePart(at, now);
+                    this.notePart(at, now, to + 3);
                 }
                 now.open();
                 to = closeOf(this.tokens, to + 1, this.end);
@@ -604,7 +635,7 @@ class CFollower {
                 return;
             } else if (before == "+" || after == "+" || after == "-") {
                 if (after == "-") {
-                    this.notePart(at, now);
+                    this.notePart(at, now, to + 2);
                 }
                 now.isMoved = !now.isWrapped();
                 List<String> stops = ["(", ")", ",", ";", "?", ":", "=", "{", "}", "[", "]", "return", "==", "!=", "<", ">", "<=", ">=", "&&", "||"];
@@ -707,10 +738,12 @@ class CFollower {
             } else if (this.text(at) == ")" || this.text(at - 1) == "->") {
                 last = if (last == "") this.text(at) else last;
                 Int place = if (this.text(at) == ")") -1 else this.parameterAt(at - 2);
+                Bool isFreed = (!isIndexed && this.unit.frees(last, null) && !now.isWrapped() && this.isItself(now.type)) || this.unit.freesPart(now);
+                Bool isLocal = place < 0 && this.text(at) != ")" && ![".", "->", ")", "]"].contains(this.text(at - 3)) && this.tokens[at - 2].kind == CTokenKind.Name;
                 if (place >= 0) {
                     this.leftIn.add(CLeft(place, this.text(at)));
-                    this.isFreedLater = this.isFreedLater || (!isIndexed && this.unit.frees(last, null) && !now.isWrapped() && this.isItself(now.type)) || this.unit.freesPart(now);
-                } else {
+                    this.isFreedLater = this.isFreedLater || isFreed;
+                } else if (!isLocal || !this.leaveThrough(this.text(at - 2), this.text(at), now, isFreed)) {
                     this.store(last, now, isIndexed);
                 }
                 return -1;
@@ -751,6 +784,9 @@ class CFollower {
             }
         }
         Bool through = isPlace || (!declares && isIndexed && (if (field == "") this.locals.get(name) ?? false else indexed != "" && !this.unit.isArrayField(indexed)));
+        if (through && !isPlace && field == "" && this.locals.containsKey(name) && this.leaveThrough(name, "[", now, false)) {
+            return -1;
+        }
         if (!isOwn || through) {
             this.store(if (last == "") name else last, now, isIndexed);
             return -1;
@@ -846,6 +882,148 @@ class CFollower {
         Bool pointed = this.text(from) == "&";
         String name = if (to - from == (if (pointed) 2 else 1)) this.text(to - 1) else "";
         return if (this.locals.containsKey(name) && (pointed || !(this.locals.get(name) ?? true))) name else "";
+    }
+
+    /// Where the pointer from `start` to `stop` leads: `&stream`, `state`, `state->table`, `&init(state)->inner`.
+    fun placeOf(start: Int, stop: Int, depth: Int): CPlace {
+        CPlace nowhere = CPlace();
+        List<Int> whole = this.bare(start, stop);
+        Bool pointed = this.text(whole[0]) == "&";
+        List<Int> value = if (pointed) this.bare(whole[0] + 1, whole[1]) else whole;
+        var at = value[0];
+        if (depth > 4 || at >= value[1] || at >= this.end || this.tokens[at].kind != CTokenKind.Name) {
+            return nowhere;
+        }
+        CPlace place = CPlace();
+        var isPointer = true;
+        var isRoot = true;
+        String name = this.text(at);
+        if (this.text(at + 1) == "(") {
+            // What a function gives back of what it is given.
+            CFunction? called = this.bodies.find(this.unit, name);
+            List<Int> starts = this.argumentsOf(at + 1);
+            if (called == null || called.givesBack < 0 || called.givesBack + 1 >= starts.length) {
+                return nowhere;
+            }
+            place = this.placeOf(starts[called.givesBack], starts[called.givesBack + 1] - 1, depth + 1);
+            isRoot = false;
+            at = closeOf(this.tokens, at + 1, this.end) + 1;
+        } else {
+            isPointer = this.locals.get(name) ?? true;
+            if (this.locals.containsKey(name) && (!isPointer || (pointed && at + 1 == value[1]))) {
+                place.own = name;
+                isPointer = false;
+            } else {
+                place = this.aliasOf(name, depth + 1);
+            }
+            at += 1;
+        }
+        if (!place.isKnown()) {
+            return nowhere;
+        }
+        // An array leads to its first value.
+        var isArray = !isPointer;
+        while (at < value[1]) {
+            String sign = this.text(at);
+            if ((sign == "->" && isPointer) || (sign == "." && !isPointer)) {
+                isArray = this.unit.isArrayField(this.text(at + 1));
+                at += 2;
+            } else if (sign == "[" && (isPointer || isArray)) {
+                isArray = false;
+                at = closeOf(this.tokens, at, this.end) + 1;
+            } else {
+                return nowhere;
+            }
+            isPointer = false;
+            isRoot = false;
+            place.isInside = true;
+        }
+        Bool isPlace = if (pointed) !isPointer else isPointer || isArray;
+        return if (isPlace || (isRoot && place.own == name)) place else nowhere;
+    }
+
+    /// Where the pointer `name`, a parameter or a variable of the body, leads each time that something is written in it.
+    fun aliasOf(name: String, depth: Int): CPlace {
+        CPlace? known = this.aliases.get(name);
+        if (known == null) {
+            // `node = node->next` asks again: nobody knows.
+            this.aliases[name] = CPlace();
+            this.aliases[name] = this.readAlias(name, depth);
+        }
+        CPlace found = this.aliases[name];
+        CPlace copy = CPlace();
+        copy.own = found.own;
+        copy.parameter = found.parameter;
+        copy.isInside = found.isInside;
+        return copy;
+    }
+
+    fun readAlias(name: String, depth: Int): CPlace {
+        CPlace nowhere = CPlace();
+        CPlace found = CPlace();
+        for (k in 0..this.parameters.length) {
+            if (!this.locals.containsKey(name) && this.parameters[k].inBody == name && this.parameters[k].type.kind == CKind.Pointer) {
+                found.parameter = k;
+            }
+        }
+        if (!found.isKnown() && !this.locals.containsKey(name)) {
+            // A variable of the file may lead anywhere before the call.
+            return nowhere;
+        }
+        for (k in this.start..this.end) {
+            if (this.text(k) != name || this.tokens[k].kind != CTokenKind.Name || [".", "->"].contains(this.text(k - 1))) {
+                continue;
+            }
+            if (this.text(k - 1) == "&" && this.isUnary(k - 1) && ![".", "->", "["].contains(this.text(k + 1))) {
+                // open_state(&state) may write in it.
+                return nowhere;
+            }
+            Bool declares = this.startsType(this.edgeFrom(k, -1, [";", "{", "}", "("]));
+            if (this.text(k + 1) != "=" || (!declares && this.isPlace(k)) || isNull(this.tokens[pastCasts(this.tokens, k + 2, this.end)])) {
+                continue;
+            }
+            Int stop = this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1;
+            CPlace place = this.placeOf(k + 2, stop, depth);
+            if (!place.isKnown() && this.isScratch(name, k + 2)) {
+                place.own = name;
+            }
+            if (!place.isKnown() || (found.isKnown() && (found.own != place.own || found.parameter != place.parameter))) {
+                return nowhere;
+            }
+            found.own = place.own;
+            found.parameter = place.parameter;
+            found.isInside = found.isInside || place.isInside;
+        }
+        return found;
+    }
+
+    /// Whether the variable `name` takes, at `at`, a block that the body makes and frees, and leads nobody inside: `&item->link` may stay in a list.
+    fun isScratch(name: String, at: Int): Bool {
+        if (!isAllocation(this.tokens, pastCasts(this.tokens, at, this.end), this.end, Set<String>())) {
+            return false;
+        }
+        var isFreed = false;
+        for (k in this.start..this.end) {
+            if (this.text(k) == name && this.tokens[k].kind == CTokenKind.Name && ![".", "->"].contains(this.text(k - 1))) {
+                if (this.text(k - 1) == "&" && this.isUnary(k - 1)) {
+                    return false;
+                }
+                isFreed = isFreed || (this.text(k + 1) == ")" && this.text(k - 1) == "(" && this.text(k - 2) == "free");
+            }
+        }
+        return isFreed;
+    }
+
+    /// `now` is stored in what the pointer `name` of the body leads to, in its field `field`, "[" for an array. Whether that is known.
+    fun leaveThrough(name: String, field: String, now: CHeld, isFreed: Bool): Bool {
+        CPlace place = this.aliasOf(name, 0);
+        if (place.own != "") {
+            this.holdIn(place.own, place.fieldOf(field), now);
+        } else if (place.parameter >= 0) {
+            this.leftIn.add(CLeft(place.parameter, if (field == "[") "*" else place.fieldOf(field)));
+            this.isFreedLater = this.isFreedLater || isFreed;
+        }
+        return place.isKnown();
     }
 
     /// Whether the body calls `name` with NULL first, as strtok is to go on.
@@ -946,7 +1124,13 @@ class CFollower {
             // replace(&title, text), reader_open(&reader, text): what the function may leave there.
             String own = this.ownPlace(starts[k], starts[k + 1] - 1);
             List<Int> bare = this.bare(starts[k], starts[k + 1] - 1);
-            Int passed = if (bare[1] - bare[0] == 1 && ![".", "->"].contains(this.text(bare[0] - 1))) this.parameterAt(bare[0]) else -1;
+            var passed = if (bare[1] - bare[0] == 1 && ![".", "->"].contains(this.text(bare[0] - 1))) this.parameterAt(bare[0]) else -1;
+            CPlace into = if (own == "" && passed < 0) this.placeOf(starts[k], starts[k + 1] - 1, 0) else CPlace();
+            if (into.parameter >= 0) {
+                passed = into.parameter;
+                given.inside.add(k);
+            }
+            own = if (own == "") into.own else own;
             if (own == "") {
                 if (passed >= 0) {
                     given.passed[k] = passed;
@@ -958,11 +1142,11 @@ class CFollower {
             } else if (there != null) {
                 for (left in there.leftIn) {
                     if (left.place == k) {
-                        this.holdIn(own, left.field, now);
+                        this.holdIn(own, into.fieldOf(left.field), now);
                     }
                 }
                 if (there.leavesIn.contains(k)) {
-                    this.holdIn(own, "", now);
+                    this.holdIn(own, if (into.isKnown()) "*" else "", now);
                 }
             }
         }
@@ -1000,12 +1184,14 @@ class CFollower {
         }
         given.isItself = given.isItself || this.isItself(now.type);
         if (now.isWrapped()) {
-            String own = this.ownPlace(starts[place], starts[place + 1] - 1);
+            String plain = this.ownPlace(starts[place], starts[place + 1] - 1);
+            String own = if (plain == "") this.placeOf(starts[place], starts[place + 1] - 1, 0).own else plain;
             for (field in now.fields) {
                 given.fields.add(field);
             }
             given.isLocal = given.isLocal && own != "";
-            given.isEnded = given.isEnded && this.ends(own);
+            List<Int> named = this.bare(starts[place], starts[place + 1] - 1);
+            given.isEnded = given.isEnded && (this.ends(own) || (plain == "" && own != "" && this.ends(this.text(named[0]))));
         } else {
             given.isWhole = true;
             given.isMoved = given.isMoved || now.isMoved;
@@ -1249,9 +1435,13 @@ export class CBodies {
         }
         for (unit in this.units) {
             for (function in unit.declared.functions) {
-                for (parameter in function.type.parameters) {
+                List<CParameter> parameters = function.type.parameters;
+                for (k in 0..parameters.length) {
+                    CParameter parameter = parameters[k];
                     if (function.isRead) {
-                        parameter.kept = if (parameter.keptOf.length > 0 || parameter.leftIn.length > 0) keptStored else if (parameter.isGivenUnread) keptPerhaps else keptNowhere;
+                        // span->start = span->end; keeps nothing that is not there already.
+                        Bool isLeft = parameter.leftIn.any(fun(left: CLeft): Bool => left.place != k);
+                        parameter.kept = if (parameter.keptOf.length > 0 || isLeft) keptStored else if (parameter.isGivenUnread) keptPerhaps else keptNowhere;
                         parameter.isFreed = parameter.isFreed || parameter.freedOf.length > 0;
                     }
                 }
@@ -1267,6 +1457,7 @@ export class CBodies {
             if (!hasBody(function) || unit.declared.system[function.file]) {
                 continue;
             }
+            function.givesBack = givenBackBy(tokens, function);
             for (parameter in function.type.parameters) {
                 parameter.isOne = parameter.type.kind == CKind.Pointer && parameter.inBody != "" && takesOne(tokens, function, parameter.inBody);
             }
@@ -1355,7 +1546,8 @@ export class CBodies {
             if (given.isItself && !isPart) {
                 addParts(parameter.freedOf, given.origins, there.freedOf);
             }
-            parameter.isPart = parameter.isPart || isPart || (there.isPart && given.origins.contains(""));
+            // `limit - sizeof(word)` is still in the block when `limit` is a place inside it.
+            parameter.isPart = parameter.isPart || isPart || (there.isPart && !given.isMoved && given.origins.contains(""));
             CType mine = leadsTo(parameter.type);
             CType its = leadsTo(there.type);
             // fft((Complex *)samples), too.
@@ -1407,15 +1599,17 @@ export class CBodies {
         if (place == null) {
             return;
         }
-        if (left.field == "") {
+        Bool isInside = given.inside.contains(left.place);
+        if (left.field == "" && !isInside) {
             if (!parameter.leavesIn.contains(place)) {
                 parameter.leavesIn.add(place);
             }
             return;
         }
+        String field = if (isInside) "*" else left.field;
         parameter.isFreed = parameter.isFreed || isFreedLater;
-        if (!parameter.leftIn.any(fun(known: CLeft): Bool => known.place == place && known.field == left.field)) {
-            parameter.leftIn.add(CLeft(place, left.field));
+        if (!parameter.leftIn.any(fun(known: CLeft): Bool => known.place == place && known.field == field)) {
+            parameter.leftIn.add(CLeft(place, field));
         }
     }
 
@@ -1456,6 +1650,35 @@ export class CBodies {
             }
         }
     }
+}
+
+/// The place of the parameter that `function` gives back, `return (State *)buffer;`, on every way out but those that give NULL; or -1.
+fun givenBackBy(tokens: List<CToken>, function: CFunction): Int {
+    var found = -1;
+    for (k in function.bodyStart..function.bodyEnd) {
+        if (tokens[k].kind != CTokenKind.Name || tokens[k].text != "return") {
+            continue;
+        }
+        Int first = pastCasts(tokens, k + 1, function.bodyEnd);
+        if (isNull(tokens[first])) {
+            continue;
+        }
+        List<CParameter> parameters = function.type.parameters;
+        for (place in 0..parameters.length) {
+            if (tokens[first + 1].text == ";" && parameters[place].inBody == tokens[first].text && parameters[place].type.kind == CKind.Pointer) {
+                first = -1;
+                if (found >= 0 && found != place) {
+                    return -1;
+                }
+                found = place;
+                break;
+            }
+        }
+        if (first >= 0) {
+            return -1;
+        }
+    }
+    return found;
 }
 
 /// Adds to `parameter` what `follower` found. Whether a caller has to see more of its function.

@@ -13,12 +13,12 @@ fun isWriter(name: String): Bool {
         "puts"].contains(name);
 }
 
-fun isNull(token: CToken): Bool {
+export fun isNull(token: CToken): Bool {
     return token.text == "NULL" || token.text == "0" || token.text == "nullptr";
 }
 
 /// Past the casts and the brackets that start an expression: `(char *)malloc(n)`. NULL is a cast of 0 in some headers.
-fun pastCasts(tokens: List<CToken>, start: Int, end: Int): Int {
+export fun pastCasts(tokens: List<CToken>, start: Int, end: Int): Int {
     var at = start;
     while (at < end && tokens[at].text == "(") {
         var close = at + 1;
@@ -126,7 +126,7 @@ export fun givesNewBlock(tokens: List<CToken>, start: Int, end: Int, makers: Set
 }
 
 /// Whether a call of an allocator starts at `at` and is all of the value: `;` or `,` follows it.
-fun isAllocation(tokens: List<CToken>, at: Int, end: Int, makers: Set<String>): Bool {
+export fun isAllocation(tokens: List<CToken>, at: Int, end: Int, makers: Set<String>): Bool {
     if (!isAllocator(tokens[at].text, makers) || at + 1 >= end || tokens[at + 1].text != "(") {
         return false;
     }

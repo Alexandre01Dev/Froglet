@@ -44,7 +44,8 @@ export class CMacros {
     fun expandAt(tokens: List<CToken>, at: Int, hidden: List<String>, out: List<CToken>): Int {
         CToken token = tokens[at];
         CMacro? macro = if (token.kind == CTokenKind.Name) this.source.macros.get(token.text) else null;
-        if (macro == null || hidden.contains(token.text) || hidden.length > 64 || this.replaced > mostReplaced) {
+        // NULL stays what it is called: `((void *)0)`, `0` and `__null` say less to who reads a body.
+        if (macro == null || token.text == "NULL" || hidden.contains(token.text) || hidden.length > 64 || this.replaced > mostReplaced) {
             out.add(token);
             return at + 1;
         }
