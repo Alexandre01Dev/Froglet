@@ -63,11 +63,16 @@ export class JavaTools {
         return words;
     }
 
-    /// The command of a build that runs its class `name`.
-    fun command(name: String): String {
+    /// The command of a build that runs its class `name`; `made`: the word of a shell for the folder its classes are in, when not
+    /// where they are kept.
+    fun command(name: String, made: String = ""): String {
         List<String> written = [quotedPath(this.java())];
         for (word in this.words(name)) {
-            written.add(if (word.startsWith(this.folder)) quotedPath(word) else word);
+            if (!word.startsWith(this.folder)) {
+                written.add(word);
+            } else {
+                written.add(if (made == "") quotedPath(word) else made + quotedPath(word.substring(this.folder.length)));
+            }
         }
         return written.join(" ");
     }
@@ -75,18 +80,19 @@ export class JavaTools {
     /// The command that compiles them when nothing did: the same text whether it is done already.
     fun prepare(): String {
         Bool isWindows = separator() == "\\";
+        String folder = quotedPath(this.folder);
         // Two builds may come here at once: each compiles in a folder of its own, and host.jar, which says that all is there, is
         // put in its place last.
-        String place = if (isWindows) this.folder else "\$made";
+        String made = if (isWindows) "" else "\"\$made\"";
+        String host = if (isWindows) quotedPath(this.host) else "\"\$made/host.jar\"";
         String makes = "${jdkProgram(this.home, "javac")} ${if (this.version < 9) "-source 8 -target 8" else "--release 8"} -Xlint:-options -encoding UTF-8 " +
-            "-d ${quotedPath(place)} ${quotedPath(this.helper)} && ${this.command("Build").replace(this.folder, place)} --host ${quotedPath(place + "/host.jar")}";
-        String folder = quotedPath(this.folder);
+            "-d ${if (isWindows) folder else made} ${quotedPath(this.helper)} && ${this.command("Build", made)} --host ${host}";
         if (isWindows) {
-            return "(if not exist ${folder} mkdir ${folder}) && (if not exist ${quotedPath(this.host)} (${makes}))";
+            return "(if not exist ${folder} mkdir ${folder}) && (if not exist ${host} (${makes}))";
         }
-        String moves = "{ [ -d ${quotedPath(this.folder + "/dev")} ] || mv \"\$made/dev\" ${quotedPath(this.folder + "/dev")}; } && " +
-            "mv -f \"\$made/host.jar.loader\" ${folder} && mv -f \"\$made/host.jar\" ${folder} && rm -rf \"\$made\"";
-        return "{ [ -f ${quotedPath(this.host)} ] || { mkdir -p ${folder} && made=\$(mktemp -d ${quotedPath(this.folder + "/making.XXXXXX")}) && ${makes} && ${moves}; }; }";
+        String classes = quotedPath(combine(this.folder, "dev"));
+        String moves = "{ [ -d ${classes} ] || mv \"\$made/dev\" ${classes}; } && mv -f \"\$made/host.jar.loader\" ${folder} && mv -f ${host} ${folder} && rm -rf ${made}";
+        return "{ [ -f ${quotedPath(this.host)} ] || { mkdir -p ${folder} && made=\$(mktemp -d ${quotedPath(combine(this.folder, "making.XXXXXX"))}) && ${makes} && ${moves}; }; }";
     }
 }
 
