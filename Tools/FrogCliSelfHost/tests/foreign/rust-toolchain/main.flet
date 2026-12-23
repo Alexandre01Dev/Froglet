@@ -1,3 +1,5 @@
+using interop.rust;
+
 import tools.{twice}
 
 print(twice(21));

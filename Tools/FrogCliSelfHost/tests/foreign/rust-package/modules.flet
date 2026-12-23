@@ -1,3 +1,5 @@
+using interop.rust;
+
 import shapes.solid.{volume}
 import rust "my-kit::words" as words
 include "my-kit/src/words.rs" as again;
