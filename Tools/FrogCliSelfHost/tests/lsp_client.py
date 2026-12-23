@@ -585,6 +585,7 @@ def run_checks(frog, repo, work):
     check_modules(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
+    check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
     check_long_header(c, frog, work)
@@ -1051,6 +1052,30 @@ def children_time():
     """What the programs started here, and ended, took of the processor, in ms (0 on Windows, which does not tell)."""
     now = os.times()
     return (now.children_user + now.children_system) * 1000
+
+
+def check_unfinished(c, frog, work):
+    """An import being typed, one letter after the other: the server lives and says something of each text."""
+    whole = 'import %s "java.util.UUID" as x\n'
+    for language in ("java", "csharp", "python", "rust", "c"):
+        line = whole % language
+        program = Program(frog, work, "unfinished " + language, {"main.flet": "print(1);\n"})
+        program.open("main.flet")
+        answered = []
+        try:
+            for end in (len("import ") + len(language) + 2, line.index("java.") + 5, line.index("util") + 5, len(line) - 1):
+                for closing in ("", '"'):
+                    since = program.edit("main.flet", line[:end] + closing + "\nprint(1);\n")
+                    program.errors("main.flet", since)
+                    answered.append(end)
+            alive = program.hover("main.flet", "print") is not None
+        except Exception as error:
+            alive, answered = False, answered + [repr(error)[:200]]
+        c.check("import %s being typed never ends the server" % language, alive and len(answered) == 8, answered)
+        try:
+            program.client.stop()
+        except Exception:
+            pass
 
 
 def check_named(c, frog, work):
