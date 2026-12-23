@@ -38,7 +38,7 @@ class Letting {
     /// Whether it stores an element in the list that is each parameter.
     var writes: List<Bool> = [];
     /// The functions that were looked at with what this one did then.
-    var callers: List<Int> = [];
+    var callers: Map<Int, Bool> = {};
 }
 
 class Frames {
@@ -60,8 +60,13 @@ class Frames {
     var showsByMethod: Bool = false;
 
     var known: List<Letting?> = [];
-    var queue: List<Int> = [];
+    /// The functions to look at, again when what one they call does has changed; the functions each calls.
     var waiting: List<Bool> = [];
+    var callees: List<List<Int>> = [];
+    /// The methods each name can be, once looked for (targetsOf).
+    var methodsOf: Map<Int, List<Int>> = {};
+    /// The instructions of each function that make something, once looked for.
+    var makings: List<List<Int>?> = [];
     var comparesByMethod: Bool = false;
 
     // The function being looked at. A source is a parameter, by its number, or one more than all of them for the first
@@ -84,26 +89,48 @@ class Frames {
     var disturbed: List<Bool> = [];
     var owned: List<Bool> = [];
     var noting: Bool = false;
-    /// The jumps that lead to each instruction of the function, and whether it has a try.
-    var jumpsTo: Map<Int, List<Int>> = {};
-    var tries: Bool = false;
+    /// The instructions of the function that begin a block, and how much each can change (levelHere): 3 for the store of a
+    /// plain local, which lets go of what the local held when it keeps a count.
+    var leaders: List<Bool> = [];
+    var changes: List<Int> = [];
+    /// Whether each source is on the operand stack where the instruction that makes it runs again; what is on it where a
+    /// captured variable is made anew.
+    var above: List<Bool> = [];
+    var stackAt: Map<Int, List<Int>> = {};
+    /// The locals each source may be in; for each local, the instructions that load it and those that make it anew.
+    var holders: List<List<Int>> = [];
+    var loads: List<List<Int>> = [];
+    var renewed: List<List<Int>> = [];
+    /// The jumps that lead to each instruction: the first (firstJump, by offset), then the one after each (nextJump); what
+    /// the function's tries go to; the MakeClosure instructions.
+    var firstJump: List<Int> = [];
+    var nextJump: List<Int> = [];
+    var jumpFrom: List<Int> = [];
+    var handlers: List<Int> = [];
+    var closures: List<Int> = [];
+    /// Where each local is still to be read (liveOf), and the instructions already seen for the local being asked, by its mark.
+    var lives: List<List<Int>?> = [];
+    var marks: List<Int> = [];
+    // What a value from elsewhere is: borrowed from where it is, or with a count of its own. No list of sources is changed
+    // once it is made.
+    var lent: List<Int>;
+    var owns: List<Int>;
     var stacks: Map<Int, List<List<Int>>> = {};
     var stack: List<List<Int>> = [];
     var again: Bool = false;
-    // The instruction being run; one to look at the operand stack before (onStackAt), for a source, and whether it is there.
+    // The instruction being run.
     var at: Int = 0;
-    var watched: Int;
-    var watchedSource: Int = 0;
-    var seen: Bool = false;
 
     init(module: Module, kinds: Kinds, ends: List<Int>) {
         this.module = module;
         this.kinds = kinds;
         this.ends = ends;
-        this.watched = -1;
+        this.lent = [-1];
+        this.owns = [-1, -3];
         for (f in module.functions) {
             this.known.add(null);
             this.waiting.add(false);
+            this.makings.add(null);
         }
         for (c in module.classes) {
             for (method in c.methods) {
@@ -243,7 +270,9 @@ class Frames {
         List<Int> todo = [];
         for (f in 0..module.functions.length) {
             List<Int> none = [];
+            List<Int> noCallees = [];
             callers.add(none);
+            this.callees.add(noCallees);
             this.levels.add(2);
         }
         for (f in 0..module.functions.length) {
@@ -266,8 +295,11 @@ class Frames {
                     level = 0;
                 }
                 for (g in targets) {
-                    if (!callers[g].contains(f)) {
+                    // Those of one function come one after the other.
+                    Int count = callers[g].length;
+                    if (count == 0 || callers[g][count - 1] != f) {
                         callers[g].add(f);
+                        this.callees[f].add(g);
                     }
                 }
             }
@@ -295,13 +327,12 @@ class Frames {
         return if (op == 33) [this.module.operands[ip]] else if (op == 34) this.targetsOf(ip, this.module.operands[ip], 0) else this.calleesOf(ip);
     }
 
-    /// The level of instruction `ip` of the function being looked at, a call's being that of what it reaches, and a store of
-    /// a local that keeps a count (not one of `free`) being 0: what it held may be all that another local's came from.
-    fun levelHere(ip: Int, free: List<Bool>): Int {
+    /// The level of instruction `ip` of the function being looked at, a call's being that of what it reaches; 3 for a store
+    /// of a plain local, which is 0 when the local keeps a count: what it held may be all that another local's came from.
+    fun levelHere(ip: Int): Int {
         Int op = this.module.ops[ip];
-        Int a = this.module.operands[ip];
         if (op == 4) {
-            return if (free[a] || !this.plain[a] || !this.countedIn(ip)) 2 else 0;
+            return if (this.plain[this.module.operands[ip]] && this.countedIn(ip)) 3 else 2;
         }
         if (op == 65) {
             return 0;
@@ -327,30 +358,85 @@ class Frames {
     /// Finds what stays, in every function that makes something that could.
     fun find() {
         this.findLevels();
-        List<Int> makers = [];
-        for (f in 0..this.module.functions.length) {
-            if (this.kinds.reached[f] && this.makes(f)) {
-                makers.add(f);
+        List<Int> order = this.calleesFirst();
+        for (f in order) {
+            if (this.kinds.reached[f]) {
                 this.ask(f);
             }
         }
-        var next = 0;
-        while (next < this.queue.length) {
-            Int f = this.queue[next];
-            next += 1;
-            this.waiting[f] = false;
-            this.look(f);
+        var again = true;
+        while (again) {
+            again = false;
+            for (f in order) {
+                if (this.waiting[f]) {
+                    this.waiting[f] = false;
+                    this.look(f);
+                    again = true;
+                }
+            }
         }
-        for (f in makers) {
-            this.look(f);
-            this.settle(f);
+        for (f in order) {
+            if (this.kinds.reached[f] && this.makes(f)) {
+                this.look(f);
+                this.settle(f);
+            }
         }
+    }
+
+    /// Every function, after those it calls, but where they call one another.
+    fun calleesFirst(): List<Int> {
+        List<Int> order = [];
+        List<Int> asked = [];
+        for (f in this.callees) {
+            asked.add(-1);
+        }
+        for (root in 0..this.callees.length) {
+            if (asked[root] >= 0) {
+                continue;
+            }
+            asked[root] = 0;
+            List<Int> path = [root];
+            while (path.length > 0) {
+                Int f = path[path.length - 1];
+                if (asked[f] == this.callees[f].length) {
+                    order.add(f);
+                    path.pop();
+                    continue;
+                }
+                Int g = this.callees[f][asked[f]];
+                asked[f] += 1;
+                if (asked[g] < 0) {
+                    asked[g] = 0;
+                    path.add(g);
+                }
+            }
+        }
+        return order;
+    }
+
+    /// The instructions of function `f` that make something the frame could hold (couldStay).
+    fun makingsOf(f: Int): List<Int> {
+        List<Int>? known = this.makings[f];
+        if (known != null) {
+            return known as List<Int>;
+        }
+        List<Int> found = [];
+        for (ip in this.module.functions[f].entryPoint..this.ends[f]) {
+            if (this.couldStay(ip)) {
+                found.add(ip);
+            }
+        }
+        this.makings[f] = found;
+        return found;
     }
 
     /// Whether the code of function `f` makes something that could stay, or keeps in a local what may be borrowed.
     fun makes(f: Int): Bool {
+        if (this.makingsOf(f).length > 0) {
+            return true;
+        }
         for (ip in this.module.functions[f].entryPoint..this.ends[f]) {
-            if (this.couldStay(ip) || (this.module.ops[ip] == 4 && this.kinds.kinds[ip] > 0 && this.countedIn(ip))) {
+            if (this.module.ops[ip] == 4 && this.kinds.kinds[ip] > 0 && this.countedIn(ip)) {
                 return true;
             }
         }
@@ -559,10 +645,7 @@ class Frames {
     }
 
     fun wait(f: Int) {
-        if (!this.waiting[f]) {
-            this.waiting[f] = true;
-            this.queue.add(f);
-        }
+        this.waiting[f] = true;
     }
 
     /// Follows the parameters of function `f`, and what it makes, through its code.
@@ -593,11 +676,9 @@ class Frames {
         this.owned = noOwned;
         Map<Int, List<List<Int>>> noStacks = {};
         this.stacks = noStacks;
-        for (ip in this.start..this.end) {
-            if (this.couldStay(ip)) {
-                this.madeAt[ip] = this.made.length;
-                this.made.add(ip);
-            }
+        for (ip in this.makingsOf(f)) {
+            this.madeAt[ip] = this.made.length;
+            this.made.add(ip);
         }
         for (s in 0..this.parameters + this.made.length) {
             this.left.add(false);
@@ -619,6 +700,7 @@ class Frames {
             this.held.add(sources);
             this.owned.add(false);
         }
+        this.findLeaders();
         this.again = true;
         while (this.again) {
             this.again = false;
@@ -651,8 +733,7 @@ class Frames {
         }
     }
 
-    /// Runs the code once over the sources each value can be.
-    fun pass() {
+    fun findLeaders() {
         Module module = this.module;
         List<Bool> leaders = [];
         for (ip in this.start..this.end) {
@@ -670,6 +751,13 @@ class Frames {
                 leaders[ip + 1 - this.start] = true;
             }
         }
+        this.leaders = leaders;
+    }
+
+    /// Runs the code once over the sources each value can be.
+    fun pass() {
+        Module module = this.module;
+        List<Bool> leaders = this.leaders;
         List<List<Int>> none = [];
         this.stack = none;
         var open = true;
@@ -697,7 +785,10 @@ class Frames {
                 continue;
             }
             this.at = ip;
-            if (this.noting && this.levelHere(ip, this.owned) < 2) {
+            if (this.noting) {
+                this.noteStack(ip);
+            }
+            if (this.noting && this.changes[ip - this.start] != 2) {
                 // What a StoreLocal stores is not changed by what the local held.
                 for (d in 0..this.stack.length - (if (module.ops[ip] == 4) 1 else 0)) {
                     for (s in this.stack[d]) {
@@ -705,11 +796,6 @@ class Frames {
                             this.disturbed[s] = true;
                         }
                     }
-                }
-            }
-            if (ip == this.watched) {
-                for (sources in this.stack) {
-                    this.seen = this.seen || sources.contains(this.watchedSource);
                 }
             }
             open = this.step(ip, module.ops[ip], module.operands[ip], module.operands2[ip]);
@@ -748,6 +834,13 @@ class Frames {
         if (a.length == 0) {
             return b;
         }
+        var same = true;
+        for (s in b) {
+            same = same && a.contains(s);
+        }
+        if (same) {
+            return a;
+        }
         List<Int> all = [];
         for (s in a) {
             all.add(s);
@@ -780,9 +873,8 @@ class Frames {
 
     /// Runs one instruction; false when the code after it is not reached from it.
     fun step(ip: Int, op: Int, a: Int, b: Int): Bool {
-        // Something else, borrowed from where it is; or made, with a count of its own.
-        List<Int> lent = [-1];
-        List<Int> none = [-1, -3];
+        List<Int> lent = this.lent;
+        List<Int> none = this.owns;
         if (op == 3) {
             this.push(if (this.plain[a]) this.held[a] else lent);
             return true;
@@ -1034,6 +1126,10 @@ class Frames {
             found.add(target as Int);
             return found;
         }
+        List<Int>? known = this.methodsOf.get(name);
+        if (known != null) {
+            return known as List<Int>;
+        }
         List<Int>? named = this.kinds.methodsByName.get(this.module.constants[name].text);
         if (named != null) {
             List<Int> methods = named as List<Int>;
@@ -1045,6 +1141,7 @@ class Frames {
                 m += 2;
             }
         }
+        this.methodsOf[name] = found;
         return found;
     }
 
@@ -1054,8 +1151,18 @@ class Frames {
         for (k in 0..count) {
             arguments.add(this.pop());
         }
+        List<Int> other = this.owns;
+        var any = false;
+        for (sources in arguments) {
+            for (s in sources) {
+                any = any || s >= 0;
+            }
+        }
+        if (!any) {
+            this.push(other);
+            return;
+        }
         List<Int> result = [];
-        List<Int> other = [-1, -3];
         for (f in targets) {
             if (this.module.functions[f].parameters.length != count) {
                 for (sources in arguments) {
@@ -1064,23 +1171,11 @@ class Frames {
                 result = this.either(result, other);
                 continue;
             }
-            var any = false;
-            for (sources in arguments) {
-                for (s in sources) {
-                    any = any || s >= 0;
-                }
-            }
-            if (!any) {
-                result = this.either(result, other);
-                continue;
-            }
             Letting letting = this.ask(f);
             if (letting.other) {
                 result = this.either(result, other);
             }
-            if (!letting.callers.contains(this.current)) {
-                letting.callers.add(this.current);
-            }
+            letting.callers[this.current] = true;
             for (p in 0..count) {
                 List<Int> sources = arguments[count - 1 - p];
                 if (letting.leaves[p]) {
@@ -1126,67 +1221,178 @@ class Frames {
         return this.kinds.lists[ip] >= 0 && (text == "contains" || text == "indexOf") && !this.comparesByMethod;
     }
 
-    /// For each instruction of the function being looked at, whether some way from it reads local `k` before storing it.
-    fun liveAt(k: Int): List<Bool> {
+    /// Notes what is on the operand stack before instruction `ip`, for what is asked of it later (stillHeld).
+    fun noteStack(ip: Int) {
+        Int? made = this.madeAt.get(ip);
+        if (made != null) {
+            Int source = this.parameters + (made as Int);
+            for (sources in this.stack) {
+                if (sources.contains(source)) {
+                    this.above[source] = true;
+                }
+            }
+        }
+        if (this.module.ops[ip] == 65) {
+            List<Int> all = [];
+            for (sources in this.stack) {
+                for (s in sources) {
+                    all.add(s);
+                }
+            }
+            this.stackAt[ip] = all;
+        }
+    }
+
+    /// Goes once through the code of the function being looked at, for the questions settle asks of it.
+    fun index() {
         List<Int> ops = this.module.ops;
         List<Int> operands = this.module.operands;
-        List<Bool> live = [];
-        List<Int> todo = [];
-        for (ip in this.start..this.end + 1) {
-            live.add(false);
+        List<Int> changes = [];
+        List<Int> firstJump = [];
+        List<Int> nextJump = [];
+        List<Int> jumpFrom = [];
+        List<Int> handlers = [];
+        List<Int> closures = [];
+        List<Int> marks = [];
+        List<List<Int>> loads = [];
+        List<List<Int>> renewed = [];
+        List<List<Int>?> lives = [];
+        List<List<Int>> holders = [];
+        List<Bool> above = [];
+        Map<Int, List<Int>> stackAt = {};
+        for (k in 0..this.held.length) {
+            List<Int> noLoads = [];
+            List<Int> noRenewed = [];
+            loads.add(noLoads);
+            renewed.add(noRenewed);
+            lives.add(null);
         }
         for (ip in this.start..this.end) {
-            if (ops[ip] == 3 && operands[ip] == k && this.kinds.kinds[ip] > 0) {
-                live[ip - this.start] = true;
-                todo.add(ip);
+            changes.add(if (this.kinds.kinds[ip] == 0) 2 else this.levelHere(ip));
+            firstJump.add(-1);
+            marks.add(-1);
+        }
+        firstJump.add(-1);
+        marks.add(-1);
+        for (ip in this.start..this.end) {
+            Int op = ops[ip];
+            if (op == 65) {
+                renewed[operands[ip]].add(ip);
             }
+            if (this.kinds.kinds[ip] == 0) {
+                continue;
+            }
+            if (op == 3) {
+                loads[operands[ip]].add(ip);
+            }
+            if (op == 60) {
+                closures.add(ip);
+            }
+            if (op == 31 || op == 32 || op == 50) {
+                Int target = operands[ip];
+                if (target >= this.start && target <= this.end) {
+                    nextJump.add(firstJump[target - this.start]);
+                    firstJump[target - this.start] = jumpFrom.length;
+                    jumpFrom.add(ip);
+                }
+                if (op == 50) {
+                    handlers.add(target);
+                }
+            }
+        }
+        for (s in 0..this.parameters + this.made.length) {
+            List<Int> nowhere = [];
+            holders.add(nowhere);
+            above.add(false);
+        }
+        for (k in 0..this.held.length) {
+            for (s in this.held[k]) {
+                if (s >= 0) {
+                    holders[s].add(k);
+                }
+            }
+        }
+        this.changes = changes;
+        this.firstJump = firstJump;
+        this.nextJump = nextJump;
+        this.jumpFrom = jumpFrom;
+        this.handlers = handlers;
+        this.closures = closures;
+        this.marks = marks;
+        this.loads = loads;
+        this.renewed = renewed;
+        this.lives = lives;
+        this.holders = holders;
+        this.above = above;
+        this.stackAt = stackAt;
+    }
+
+    /// Where the function being looked at has local `k` still to be read: the first and the last instruction of each row of
+    /// instructions from which some way loads it before storing it.
+    fun liveOf(k: Int): List<Int> {
+        List<Int>? known = this.lives[k];
+        if (known != null) {
+            return known as List<Int>;
+        }
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        List<Int> marks = this.marks;
+        List<Int> rows = [];
+        List<Int> todo = [];
+        for (ip in this.loads[k]) {
+            todo.add(ip);
         }
         while (todo.length > 0) {
-            Int ip = todo.pop();
-            Int before = ip - 1;
-            if (before >= this.start && !live[before - this.start]) {
-                Int op = ops[before];
-                if (op != 31 && op != 53 && op != 56 && op != 58 && !(op == 4 && operands[before] == k)) {
-                    live[before - this.start] = true;
-                    todo.add(before);
-                }
+            Int last = todo.pop();
+            if (marks[last - this.start] == k) {
+                continue;
             }
-            List<Int>? jumps = this.jumpsTo.get(ip);
-            if (jumps != null) {
-                for (from in jumps as List<Int>) {
-                    if (!live[from - this.start]) {
-                        live[from - this.start] = true;
+            Int first = last;
+            while (true) {
+                marks[first - this.start] = k;
+                Int jump = this.firstJump[first - this.start];
+                while (jump >= 0) {
+                    Int from = this.jumpFrom[jump];
+                    if (marks[from - this.start] != k) {
                         todo.add(from);
                     }
+                    jump = this.nextJump[jump];
                 }
+                Int before = first - 1;
+                if (before < this.start || marks[before - this.start] == k) {
+                    break;
+                }
+                Int op = ops[before];
+                if (op == 31 || op == 53 || op == 56 || op == 58 || (op == 4 && operands[before] == k)) {
+                    break;
+                }
+                first = before;
+            }
+            rows.add(first);
+            rows.add(last);
+        }
+        this.lives[k] = rows;
+        return rows;
+    }
+
+    /// Whether some way from instruction `ip` loads local `k` before storing it.
+    fun isLive(k: Int, ip: Int): Bool {
+        List<Int> rows = this.liveOf(k);
+        for (r in 0..rows.length / 2) {
+            if (rows[2 * r] <= ip && ip <= rows[2 * r + 1]) {
+                return true;
             }
         }
-        return live;
+        return false;
     }
 
     /// Which of the things function `f`, just looked at, makes stay in its frame.
     fun settle(f: Int) {
+        this.index();
         // What is on the operand stack while something may change: noted once more over the whole code.
         this.noting = true;
         this.pass();
         this.noting = false;
-        Map<Int, List<Int>> jumps = {};
-        this.jumpsTo = jumps;
-        this.tries = false;
-        for (ip in this.start..this.end) {
-            Int op = this.module.ops[ip];
-            if ((op == 31 || op == 32 || op == 50) && this.kinds.kinds[ip] > 0) {
-                Int target = this.module.operands[ip];
-                List<Int>? known = jumps.get(target);
-                if (known == null) {
-                    List<Int> only = [ip];
-                    jumps[target] = only;
-                } else {
-                    (known as List<Int>).add(ip);
-                }
-                this.tries = this.tries || op == 50;
-            }
-        }
         List<Int> closures = [];
         var texts = 0;
         for (i in 0..this.made.length) {
@@ -1245,29 +1451,23 @@ class Frames {
     /// Whether a slice, the source `s`, can be read in the list it is of: nothing changes a list, or lets go of one, while
     /// the slice is still to be read, and it is not written itself.
     fun undisturbed(s: Int): Bool {
-        if (this.written[s] || this.disturbed[s] || this.tries) {
+        if (this.written[s] || this.disturbed[s] || this.handlers.length > 0) {
             return false;
         }
-        List<Bool> none = [];
-        for (k in 0..this.held.length) {
-            none.add(false);
-        }
-        for (k in 0..this.held.length) {
-            if (!this.held[k].contains(s)) {
-                continue;
-            }
+        for (k in this.holders[s]) {
             if (k < this.parameters || !this.plain[k]) {
                 return false;
             }
-            // Its own local keeps no count of it.
-            none[k] = true;
-            List<Bool> live = this.liveAt(k);
-            for (ip in this.start..this.end) {
-                if (live[ip + 1 - this.start] && this.kinds.kinds[ip] > 0 && this.levelHere(ip, none) < 2) {
-                    return false;
+            List<Int> rows = this.liveOf(k);
+            for (r in 0..rows.length / 2) {
+                for (ip in (if (rows[2 * r] > this.start) rows[2 * r] - 1 else this.start)..rows[2 * r + 1]) {
+                    // Its own local keeps no count of it.
+                    Int change = this.changes[ip - this.start];
+                    if (change < 2 || (change == 3 && this.module.operands[ip] != k)) {
+                        return false;
+                    }
                 }
             }
-            none[k] = false;
         }
         return true;
     }
@@ -1276,7 +1476,6 @@ class Frames {
     fun settleLocals() {
         List<Bool> free = [];
         List<Int> way = [];
-        List<List<Bool>?> lives = [];
         for (k in 0..this.held.length) {
             var kept = this.plain[k] && k >= this.parameters && this.held[k].length > 0;
             var lent = kept && !this.owned[k];
@@ -1287,31 +1486,39 @@ class Frames {
             }
             way.add(if (kept) 1 else if (lent) 2 else 0);
             free.add(kept || lent);
-            lives.add(null);
+        }
+        for (k in 0..way.length) {
+            for (target in this.handlers) {
+                if (way[k] == 2 && this.isLive(k, target)) {
+                    // Anything in between may have failed.
+                    way[k] = 0;
+                    free[k] = false;
+                }
+            }
         }
         // What is borrowed is so while nothing may let go of it: the stores of the locals that then keep a count may.
-        var again = true;
+        var again = way.contains(2);
         while (again) {
             again = false;
+            // How many instructions before each may let go of something.
+            List<Int> before = [0];
+            var count = 0;
+            for (ip in this.start..this.end) {
+                Int change = this.changes[ip - this.start];
+                if (change == 0 || (change == 3 && !free[this.module.operands[ip]])) {
+                    count += 1;
+                }
+                before.add(count);
+            }
             for (k in 0..way.length) {
                 if (way[k] != 2) {
                     continue;
                 }
-                List<Bool>? known = lives[k];
-                List<Bool> live = known ?? this.liveAt(k);
-                lives[k] = live;
+                List<Int> rows = this.liveOf(k);
                 var holds = true;
-                for (ip in this.start..this.end) {
-                    Int op = this.module.ops[ip];
-                    if (this.kinds.kinds[ip] == 0 || !holds) {
-                        continue;
-                    }
-                    if (op == 50 && live[this.module.operands[ip] - this.start]) {
-                        // Anything in between may have failed.
-                        holds = false;
-                    } else if (live[ip + 1 - this.start] && this.levelHere(ip, free) == 0) {
-                        holds = false;
-                    }
+                for (r in 0..rows.length / 2) {
+                    Int from = if (rows[2 * r] > this.start) rows[2 * r] - 1 else this.start;
+                    holds = holds && before[rows[2 * r + 1] - this.start] == before[from - this.start];
                 }
                 if (!holds) {
                     way[k] = 0;
@@ -1330,16 +1537,7 @@ class Frames {
     /// Whether the cell of local `k` can stay while the function values `staying` do.
     fun cellStays(k: Int, staying: Map<Int, Bool>): Bool {
         Module module = this.module;
-        List<Int> fresh = [];
-        for (ip in this.start..this.end) {
-            if (module.ops[ip] == 65 && module.operands[ip] == k) {
-                fresh.add(ip);
-            }
-        }
-        for (ip in this.start..this.end) {
-            if (module.ops[ip] != 60 || this.kinds.kinds[ip] == 0) {
-                continue;
-            }
+        for (ip in this.closures) {
             Int g = module.operands[ip];
             List<Capture> captures = module.functions[g].captures;
             for (i in 0..captures.length) {
@@ -1350,8 +1548,9 @@ class Frames {
                     return false;
                 }
                 // A cell that serves again must not be one a function value made before still reads.
-                for (at in fresh) {
-                    if (this.stillHeld(this.parameters + (this.madeAt[ip]), at)) {
+                for (at in this.renewed[k]) {
+                    Int source = this.parameters + (this.madeAt[ip]);
+                    if ((this.stackAt.get(at) ?? this.lent).contains(source) || this.inLocal(source, at)) {
                         return false;
                     }
                 }
@@ -1374,67 +1573,20 @@ class Frames {
         return false;
     }
 
-    /// Whether, where instruction `at` is about to run, something can still read what the source `s` was before: a local
-    /// that is read again before it is stored, or the operand stack.
+    /// Whether, where the instruction `at` that makes source `s` is about to run, something can still read what it made
+    /// before: a local that is read again before it is stored, or the operand stack.
     fun stillHeld(s: Int, at: Int): Bool {
-        List<Int> locals = [];
-        for (k in 0..this.held.length) {
-            if (this.held[k].contains(s)) {
-                locals.add(k);
-            }
-        }
-        for (k in locals) {
-            if (this.readFrom(at, k)) {
+        return this.above[s] || this.inLocal(s, at);
+    }
+
+    /// Whether a local that may hold source `s` is read again after instruction `at` before it is stored.
+    fun inLocal(s: Int, at: Int): Bool {
+        for (k in this.holders[s]) {
+            if (this.isLive(k, at)) {
                 return true;
             }
         }
-        return this.onStackAt(at, s);
-    }
-
-    /// Whether some way from instruction `from` loads local `k` before storing it.
-    fun readFrom(from: Int, k: Int): Bool {
-        List<Int> ops = this.module.ops;
-        List<Int> operands = this.module.operands;
-        List<Bool> seen = [];
-        for (ip in this.start..this.end) {
-            seen.add(false);
-        }
-        List<Int> todo = [from];
-        while (todo.length > 0) {
-            var ip = todo.pop();
-            while (ip >= this.start && ip < this.end && !seen[ip - this.start]) {
-                seen[ip - this.start] = true;
-                Int op = ops[ip];
-                if (op == 3 && operands[ip] == k) {
-                    return true;
-                }
-                if (op == 4 && operands[ip] == k) {
-                    break;
-                }
-                if (op == 31) {
-                    ip = operands[ip];
-                    continue;
-                }
-                if (op == 32 || op == 50) {
-                    todo.add(operands[ip]);
-                }
-                if (op == 53 || op == 56 || op == 58) {
-                    break;
-                }
-                ip += 1;
-            }
-        }
         return false;
-    }
-
-    /// Whether the operand stack can hold source `s` when instruction `at` runs.
-    fun onStackAt(at: Int, s: Int): Bool {
-        this.watched = at;
-        this.watchedSource = s;
-        this.seen = false;
-        this.pass();
-        this.watched = -1;
-        return this.seen;
     }
 }
 

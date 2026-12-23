@@ -3442,9 +3442,14 @@ export class Kinds {
     fun settle() {
         Module module = this.module;
         Map<String, Bool> named = {};
+        // The choices of each method name, number of arguments and class of the receiver, looked for once.
+        Map<String, List<Int>> looked = {};
         for (ip in 0..module.ops.length) {
             if (module.ops[ip] == 34 && this.kinds[ip] > 0 && this.flags[ip] == 0) {
-                List<Int> found = this.choicesOf(ip);
+                Int receiver = this.receiverAt.get(ip) ?? 0;
+                String asked = "${module.operands[ip]} ${module.operands2[ip]} ${if (receiver % 32 == 9) receiver / 64 else 0}";
+                List<Int> found = looked.get(asked) ?? this.choicesOf(ip);
+                looked[asked] = found;
                 if (found.length > 0) {
                     this.choices[ip] = found;
                 } else {
@@ -4350,17 +4355,19 @@ export fun originsOf(module: Module, fresh: Map<Int, Bool>): List<List<Int>> {
         owner.add(-1);
     }
     Map<Int, Int> at = {};
+    List<Int> starts = [];
     for (f in 0..module.functions.length) {
         at[module.functions[f].entryPoint] = f;
+        starts.add(module.functions[f].entryPoint);
     }
-    var maker = -1;
+    starts.sort();
+    var next = 0;
     for (ip in 0..module.ops.length) {
-        Int? begins = at.get(ip);
-        if (begins != null) {
-            maker = begins as Int;
-        }
         if (module.ops[ip] == 60 && module.operands[ip] >= 0 && module.operands[ip] < owner.length) {
-            owner[module.operands[ip]] = maker;
+            while (next < starts.length && starts[next] <= ip) {
+                next += 1;
+            }
+            owner[module.operands[ip]] = if (next == 0) -1 else at[starts[next - 1]];
         }
     }
     var changed = true;

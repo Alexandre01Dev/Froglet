@@ -7518,9 +7518,10 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     w.know(facts);
     List<Int> emptyCaps = [];
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
+    List<Int> ends = functionRegionEnds(module);
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
-        w.emitBody("flet_fn_${fi}", fi, f.entryPoint, regionEnd(module, f.entryPoint), f.localCount, f.parameters.length, f.capturedLocals);
+        w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
     }
     List<String> initOut = [];
     emitModuleInit(module, pool, initOut, null, facts);
