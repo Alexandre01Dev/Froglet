@@ -178,7 +178,7 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
         packages.add("${one.name} ${one.version} ${one.rootDirectory} ${one.grantedCapabilities.join(",")}\n${if (text == null) "" else text.toString()}");
     }
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
-        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}\n" +
+        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks} ${bytecodeBackend}\n" +
         "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}";
 }
 
