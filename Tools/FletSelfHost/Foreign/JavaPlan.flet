@@ -23,6 +23,7 @@ import Foreign.JavaPath.{JavaPath, descriptorOf, outerJavaName};
 import Foreign.JavaReader.{JavaSource, JavaToken};
 import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, parameterText, symbolText, foreignJava};
 import Foreign.ForeignModuleText.{foreignModuleText};
+import Foreign.ForeignNeeds.{missingClasses};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Diagnostics.FixTable.{splitOn};
@@ -2309,6 +2310,9 @@ export fun loadJavaUnit(path: JavaPath, file: String, name: String, earlier: Lis
     if (source.classes.length == 0) {
         ForeignPlace? place = if (source.loose.length == 0) null else ForeignPlace(file, source.loose[0].line, source.loose[0].column, source.loose[0].text.length);
         unit.module.problems.add(ForeignProblem("FLET1390", "${own}.java declares no class: put its methods in `public class ${own} { ... }`, so that others can call them.", place));
+    }
+    for (problem in missingClasses(path, source)) {
+        unit.module.problems.add(problem);
     }
     for (needed in path.filesNeeded(file)) {
         if (!unit.module.files.contains(needed)) {

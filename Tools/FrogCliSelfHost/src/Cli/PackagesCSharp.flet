@@ -51,7 +51,7 @@ fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonVa
         settings.add(word);
     }
     if (runApart(job.folder, "env", settings) != 0) {
-        job.refuse("NuGet did not install ${job.asked[0].key()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+        job.refuse("NuGet did not install ${job.shown()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
         return null;
     }
     FileText? text = readAllText(lock);

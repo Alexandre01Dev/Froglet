@@ -48,6 +48,17 @@ export class PackageJob {
         }
     }
 
+    /// The packages that the tool is started for, in a message: those that nothing pins yet, or that are to be newer; else the first of the project's.
+    fun shown(): String {
+        List<String> names = [];
+        for (dependency in this.asked) {
+            if (PackageJob.versionIn(this.pinned, this.language, dependency.name) == null || (this.isFresh(dependency.name) && !this.fresh.contains("*"))) {
+                names.add(dependency.key());
+            }
+        }
+        return if (names.length > 0) names.join(", ") else if (this.asked.length > 0) this.asked[0].key() else this.language;
+    }
+
     fun isFresh(name: String): Bool {
         for (fresh in this.fresh) {
             if (fresh == "*" || isSameForeign(this.language, fresh, name)) {

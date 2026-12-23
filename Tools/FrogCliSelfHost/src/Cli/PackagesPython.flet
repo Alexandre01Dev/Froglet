@@ -93,7 +93,7 @@ fun pipRequirement(dependency: FletForeignDependency): String {
 
 /// Has pip choose the versions, when it may, and put the packages in the project's environment.
 export fun installPython(job: PackageJob) {
-    String shown = if (job.asked.length > 0) job.asked[0].key() else "python";
+    String shown = job.shown();
     if (separator() == "\\") {
         if (job.asked.length > 0) {
             job.refuse("${shown} cannot be installed on Windows yet.");
@@ -187,7 +187,7 @@ fun choosePackages(job: PackageJob, place: String, python: String) {
     // What is pinned may stand in the way of what is asked now: chosen again without it.
     if ((kept.length == 0 || runPip(job, place, python, first) != 0) && runPip(job, place, python, words) != 0) {
         job.refuse("pip did not choose the packages that ${asked.join(", ")} takes: what it says is above.", if (job.isOffline) "Without --offline, pip asks the index."
-            else "When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.");
+            else "When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.");
         return;
     }
     FileText? text = readAllText(report);

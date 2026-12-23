@@ -2,7 +2,7 @@
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 
@@ -10,7 +10,7 @@ no project.pad, no frog.lock:
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 
@@ -28,7 +28,7 @@ locked: "python:small-numbers 0.3.0" "python:tiny-words 1.1.0"
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 

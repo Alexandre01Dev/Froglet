@@ -82,6 +82,17 @@ export fun modulesOf(home: PythonHome, package: FletLockedForeign): List<String>
     return modules;
 }
 
+/// The modules of the package that `home` has under the name `name`, `yaml` for `PyYAML`; none when it has no such package.
+export fun modulesOfPackage(home: PythonHome, name: String): List<String> {
+    for (one in packagesIn(home)) {
+        Int space = one.indexOf(" ");
+        if (isSameForeign(foreignPython, one.substring(0, space), name)) {
+            return modulesOf(home, FletLockedForeign(foreignPython, one.substring(0, space), one.substring(space + 1)));
+        }
+    }
+    return List<String>();
+}
+
 /// The first of the packages asked for that is pinned and that `home`, the Python of the project, does not have; null when it has all.
 export fun missingPackage(home: PythonHome?, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
     if (asked.length == 0) {
