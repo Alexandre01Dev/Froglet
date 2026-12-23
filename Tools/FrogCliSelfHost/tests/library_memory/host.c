@@ -41,8 +41,10 @@ int main(void) {
     if (page_runtime_create(&runtime) != 0)
         return 1;
     many("small", 1000, 3, 2);
+    many("small-long", 200000, 1, 2);
     page_keep(runtime, 200000);
     many("large", 10000, 20, 2);
+    many("large-long", 200000, 1, 2);
     many("click", 1, 1, 5000);
     FrogletWorldConfig config;
     memset(&config, 0, sizeof config);

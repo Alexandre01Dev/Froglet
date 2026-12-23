@@ -38,8 +38,13 @@ check "a library that keeps little is collected as each of 1,000 calls returns" 
 check "one that keeps 200,000 things is not walked for each of 10,000 calls" "collections >= 1 && collections <= 10" large
 check "it holds a quarter and 1 MiB at most beside what it keeps" "most <= before * 1.25 + 1048576 + 65536" large
 check "every cycle of the 10,000 calls is freed in the end" "freed == 400000 && rested - before < 65536" large
+check "200,000 calls that each leave a cycle: 1 KiB more at most for one that keeps little" \
+    "most - before < 1024 && freed == 400000" small-long
+check "and a quarter and 1 MiB at most for one that keeps much, all freed in the end" \
+    "most <= before * 1.25 + 1048576 + 65536 && freed == 400000 && rested - before < 65536" large-long
 check "a click that leaves a cycle of 5,000 things is not walked for" "collections == 0 && most > before" click
 check "and gives it back when the host collects at rest" "freed == 5000 && rested <= before + 1024" click
 check "with a quota, what waits takes half of the room left at most" "most <= before + 200000 + 1024 && freed == 400000" quota
+sed 's/^/      /' "$work/said.txt"
 echo "$((all - bad)) of $all checks passed"
 [ "$bad" -eq 0 ]
