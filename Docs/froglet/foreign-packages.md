@@ -131,7 +131,7 @@ versions, else the error names them.
   is missing is an error, `FLET1733`, and says `frog install`. A build has cargo compile the crates, offline.
 - **What `frog.lock` pins is what a program is built with.** An archive with another hash is refused, whoever gives it. cargo, NuGet and pip then unpack it in folders
   where anything may write: frog notes the hash of each file of a package there, in `~/.frog/held`, and `frog build`, `run` and `test` refuse a package where one
-  has changed since (`FLET1396`); `frog install` puts it back, or says which folder to delete. A jar is read whole each time.
+  has changed since (`FLET1396`), but for the `.pyc` that Python writes beside its files; `frog install` puts it back, or says which folder to delete. A jar is read whole each time.
   - A crate that was on the machine before is compared with its archive. A NuGet package that was there before is noted as it is found.
   - Python reads the project's `.venv` when a program runs: it is looked at when the program is built, not each time it starts. A package that a `.venv` had
     before frog filled it, whatever it says it is, is installed again. What else such a folder holds is not frog's: it runs with the program, as the project's code does.
