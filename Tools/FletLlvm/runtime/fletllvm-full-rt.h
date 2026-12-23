@@ -78,6 +78,7 @@ void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name);
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count);
+void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key);
 void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name);
 
@@ -115,6 +116,7 @@ void fletllvm_op_gt(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_to_bool(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_is_truthy(const FrogletValue *a);
+bool fletllvm_truth(uint64_t payload, uint64_t tag);
 
 /* ── Type checks, casts, throw/catch ─────────────────────────────────────────────────────────────────────── */
 
@@ -257,6 +259,7 @@ void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatu
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
 int64_t fletllvm_chosen_entry(int64_t count);
+void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status);
 FletLlvmModule *fletllvm_module_alloc(void);
 
 #ifdef __cplusplus

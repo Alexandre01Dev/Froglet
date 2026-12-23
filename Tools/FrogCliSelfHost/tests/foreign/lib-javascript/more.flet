@@ -149,5 +149,9 @@ export class Odd {
 export fun require(module: Int, exports: Int): Int { return module + exports; }
 export fun mod(a: Int, b: Int): Int { return a % b; }
 export fun then_(): Int { return 3; }
+/// The names that index.cjs has for itself.
+export fun mine(call: List<Int>, task: List<Box>, objects: List<Int>, putPair: Pair, out: List<String>, value: Int?, name: String?, library: Map<String, Int>): Int {
+    return call.length + task.length * 10 + objects.length * 100 + putPair.a * 1000 + out.length * 10000 + (value ?? 0) * 100000 + (name ?? "").length * 1000000 + library.length * 10000000;
+}
 /// @deprecated is no tag here, and */ ends nothing.
 export fun delete_(typeof_: Int): Int { return typeof_; }

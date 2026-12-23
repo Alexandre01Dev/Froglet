@@ -1,7 +1,7 @@
 // The step of a program's C# files: one assembly, made by the compiler of the .NET SDK from the files, their glue and what the
 // glue is written with, then put inside the program by the C that starts .NET (Tools/FletLlvm/runtime/fletllvm-dotnet.h).
 import Llvm.Bytecode.Module.{ShimDef};
-import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.ForeignStep.{ForeignStep, answerPath, quotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.DotnetPackages.{packageLibraries};
 import Foreign.CSharpGlue.{csharpSupport};
@@ -170,7 +170,7 @@ export fun dotnetLibraries(asked: List<String>): List<String> {
 /// What the compiler is told, a line each: as the SDK does for a C# file run alone, but for the kind of what it makes.
 fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sources: List<String>): List<String> {
     List<String> lines = ["/nologo", "/nostdlib+", "/target:library", "/unsafe+", "/nullable:enable", "/optimize+", "/deterministic+", "/debug:embedded", "/warn:0", "/utf8output",
-        "/fullpaths", "/preferreduilang:en", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${quotedPath(library)}"];
+        "/fullpaths", "/preferreduilang:en", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${answerPath(library)}"];
     List<String> none = [];
     List<String> names = [];
     for (entry in listDir(sdk.references) ?? none) {
@@ -180,13 +180,13 @@ fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sourc
     }
     names.sort();
     for (name in names) {
-        lines.add("/reference:${quotedPath(combine(sdk.references, name))}");
+        lines.add("/reference:${answerPath(combine(sdk.references, name))}");
     }
     for (package in packages) {
-        lines.add("/reference:${quotedPath(package)}");
+        lines.add("/reference:${answerPath(package)}");
     }
     for (source in sources) {
-        lines.add(quotedPath(source));
+        lines.add(answerPath(source));
     }
     return lines;
 }

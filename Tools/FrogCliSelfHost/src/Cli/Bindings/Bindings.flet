@@ -13,7 +13,7 @@ import Cli.Bindings.Swift.{swiftPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, writeAllBytes, createFolder};
-import Host.FileSystem.{combine, currentDirectory, getDirectoryName, getFullPath};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getFullPath};
 include std.cli as cli;
 
 export class BindingLanguage {
@@ -114,6 +114,7 @@ export fun writePackage(made: BindingPackage, outDir: String, name: String, what
     String folder = combine(outDir, name);
     for (file in made.files) {
         String path = combine(folder, file.path);
+        if (file.isOnce && fileExists(path)) { continue; }
         createFolder(getDirectoryName(path) ?? folder);
         // A program stays one: its bit is copied with it.
         Bool written = if (file.data != null) writeAllBytes(path, file.data as List<UInt8>) else if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false);

@@ -1,0 +1,9 @@
+Size(3, 2) Size(3, 2) Size(3, 2) 10
+Size(3, 2) [Size(3, 2), Size(1, 0.5)] [Size(3, 2), 1, a] Empty()
+Room(hall, Size(9, 2), [Size(4, 4.25), wide], null) Size(3, 2)
+12 EUR [3 EUR] Offer(Size(3, 2), 1 EUR) Sized(Size(3, 2)) Dot
+{Size(3, 2): Room(hall, Size(9, 2), [Size(4, 4.25), wide], null)} Set{Size(3, 2)} 1
+PersistentMap{Size(3, 2): 6} PersistentList[Size(3, 2), null]
+Room(hall, Size(9, 2), [Size(4, 4.25), wide, [...]], null)
+Room(yard, Size(3, 2), [Room(yard, Size(3, 2), [...], null)], null)
+of Size(3, 2)

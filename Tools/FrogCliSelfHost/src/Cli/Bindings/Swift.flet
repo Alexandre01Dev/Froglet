@@ -926,6 +926,6 @@ export fun swiftPackage(library: BoundLibrary, target: BindingTarget): BindingPa
         made.add("${own}/${own}Native.xcframework/Info.plist", frameworkFile(target));
         made.copy(target.staticFile, "${own}/${own}Native.xcframework/macos-${if (target.processor == "arm64") "arm64" else "x86_64"}/${target.staticFile}");
     }
-    made.tryIt = ["in the Package.swift of your program: .package(path: \"{full}/${own}\"), and \"${own}\" where its target says what it depends on"];
+    made.tryIt = ["cd <your package>", "swift package add-dependency --type path {full}/${own}", "swift package add-target-dependency ${own} <your target> --package ${own}"];
     return made;
 }

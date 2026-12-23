@@ -375,6 +375,9 @@ export class Module {
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];
+    /// What the program may reach of the files and the environment when it runs, as fletllvm_program_grants reads it; null
+    /// for everything. Not in a bytecode file: whoever builds the program says it.
+    var grants: String? = null;
 }
 
 fun hasBit(flags: Int, bit: Int): Bool {

@@ -136,12 +136,13 @@ clock.OnTick(fun(now: Int) { print(now); });
 ```
 
 A method that gives a `Task` is waited for. When C# has functions of the program, the method runs on .NET's threads and calls
-them on the program's, one at a time, so that progress and events arrive while the program waits. To go on meanwhile, call it
-in a worker.
+them on the program's, one at a time, so that progress and events arrive while the program waits:
 
 ```froglet
 Download("https://example.org", fun(percent: Int) { print("${percent}%"); });
 ```
+
+To go on meanwhile, call it in a worker.
 
 Any other method must call from the thread it was called on: from another, the call is refused with `FLET3108`, as an
 exception that C# sees. A timer that calls a function of the program while it is not waiting ends the program so, as any
@@ -231,6 +232,7 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - Not carried: generic methods and classes, `Span<T>`, pointers, arrays of several dimensions, methods that give a function,
   operators. `import` of such a name says why.
 - An `IEnumerable<T>` is read to its end: one that has none never comes back.
+- A function added to an event stays there as long as the object: there is no `-=`.
 - All the C# files of a program are one assembly: two classes of one name need two namespaces.
 - A `.csproj` is not read. A file whose code starts at its top, without a class, is not a module.
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.

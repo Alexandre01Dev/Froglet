@@ -105,7 +105,7 @@ export class ScriptTypes extends ScriptShape {
             if (found != null && found.isInterface) { interfaces.add(pascalCase(base)); }
         }
         this.commentText(klass.doc, "", []);
-        this.out.add("export declare ${if (klass.isInterface) "abstract " else ""}class ${name}${if (above == null) "" else " extends ${pascalCase((above as BoundClass).name)}"}${if (interfaces.length == 0) "" else " implements ${interfaces.join(", ")}"} {");
+        this.out.add("export declare ${if (klass.isInterface) "abstract " else ""}class ${name}${if (above == null) "" else " extends ${pascalCase(above.name)}"}${if (interfaces.length == 0) "" else " implements ${interfaces.join(", ")}"} {");
         // Then no other object can stand for one. An interface that has it could not be implemented.
         if (above == null && !klass.isInterface) { this.out.add("    #private;"); }
         List<BoundFunction> members = this.membersWritten(klass);

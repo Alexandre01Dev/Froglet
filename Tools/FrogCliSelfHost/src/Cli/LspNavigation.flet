@@ -20,6 +20,7 @@ import Compilation.DewFiles.{DewFiles};
 import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult};
 import Css.CssModule.{cssLoadModule, CssModuleResult};
 import Moss.MossModule.{mossLoadModule, MossModuleResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -486,7 +487,7 @@ export fun projectRootOf(path: String): String {
     String? folder = start;
     while (folder != null) {
         String here = folder as String;
-        if (fileExists(combine(here, "project.pad"))) {
+        if (FletProjectManifest.findIn(here) != null) {
             return here;
         }
         List<String>? names = listDir(here);

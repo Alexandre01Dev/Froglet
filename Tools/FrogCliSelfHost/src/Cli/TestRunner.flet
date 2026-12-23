@@ -8,8 +8,9 @@
 // Each file is compiled and built once, into a program that holds all its tests (FullEmitter's entries, `#1,2,3`), and
 // that program is started once per test, told which one to run (FROGLET_ENTRY): every test runs after the file's
 // top-level code, in a process of its own, so that no test sees another's state and a crash or an endless loop hides no
-// other test. Where C# bounds a test by a number of instructions, a native test is bounded by a time (on Windows, none).
-// It runs in its project's folder, against which the C# machine resolves the paths of std.fs.
+// other test. A test has passed when its program says that it ran it to its end (fletllvm_failure_mark), not when that
+// program ends with 0. Where C# bounds a test by a number of instructions, a native test is bounded by a time (on
+// Windows, none). It runs in its project's folder, against which the C# machine resolves the paths of std.fs.
 //
 // A run in which no test ran is a failure (exit code 1): the C# frog ends with 0 when it finds no test file.
 import Host.Files.{listDir};
@@ -24,7 +25,7 @@ import Cli.Contracts.{runCaptured, CapturedRun};
 import Cli.Install.{installIfNeeded};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
-import Cli.ProjectManifest.{findProjectRoot};
+import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletDependencyLock.{FletPathDependencies};
 include std.cli as cli;
@@ -50,30 +51,40 @@ export fun isTestFunctionName(name: String): Bool {
 }
 
 /// The symbolic links under `folder`, in the folders searched for tests: one to a folder is not followed, for it may lead
-/// back above itself. Empty on Windows, whose frog has no way to ask.
+/// back above itself. `folder` may be a link itself (-H). Empty on Windows, whose frog has no way to ask.
 fun linksUnder(folder: String): Set<String> {
     Set<String> links = Set<String>();
     if (isWindowsHost()) {
         return links;
     }
     try {
-        List<String> skipped = ["(", "-name", ".*", "-o", "-name", "bin", "-o", "-name", "obj", "-o", "-name", "node_modules", ")", "-prune"];
-        List<String> arguments = [folder, "-mindepth", "1"];
-        for (word in skipped) {
+        // find ends with 1 for one folder it may not read, and has printed the others' links.
+        List<String> arguments = ["-c", "find -H \"\$@\" 2> /dev/null; true", "sh", folder, "-mindepth", "1"];
+        for (word in ["(", "-name", ".*", "-o", "-name", "bin", "-o", "-name", "obj", "-o", "-name", "node_modules", ")", "-prune"]) {
             arguments.add(word);
         }
-        for (word in ["-o", "-type", "l", "-print"]) {
+        for (word in ["-o", "-type", "l", "-print0"]) {
             arguments.add(word);
         }
-        for (line in splitOn(process.output("find", arguments), "\n")) {
-            if (line.length > 0) {
-                links.add(getFullPath(line));
+        List<UInt8> end = [0];
+        for (path in splitOn(process.output("sh", arguments), fromUtf8(end))) {
+            if (path.length > 0) {
+                links.add(getFullPath(path));
             }
         }
     } catch (error: Error) {
-        // Without find, every folder is searched.
+        // Without sh, every folder is searched.
     }
     return links;
+}
+
+/// Removes the folders of `workDir` that a frog which has ended left there (`run-<process id>`, stopped before it had
+/// removed its own).
+fun removeEndedRuns(workDir: String) {
+    if (!isWindowsHost()) {
+        process.run("sh", ["-c", "for run in \"\$1\"/run-*; do id=\${run##*/run-}; case \$id in *[!0-9]*) continue ;; esac; " +
+            "kill -0 \"\$id\" 2> /dev/null || rm -rf \"\$run\"; done", "sh", workDir]);
+    }
 }
 
 /// Every test file under `folder`, sorted by path (FrogTestRunner.Discover). Hidden folders (.frog, .git), build output
@@ -171,6 +182,13 @@ fun shownLines(text: String): List<String> {
     return lines;
 }
 
+/// Removes the folder of this frog's own program and outputs. On Windows it stays for the next run, which writes over it.
+fun removeOwn(folder: String) {
+    if (!isWindowsHost()) {
+        process.run("rm", ["-rf", folder]);
+    }
+}
+
 class TestRun {
     var maxSeconds: Int;
     var filter: String?;
@@ -196,15 +214,15 @@ class TestRun {
         List<String> none = [];
         CapturedRun run = runCaptured(program, none, ["FROGLET_ENTRY=${entry} ${this.maxSeconds}"], workDir, folder);
         Duration elapsed = now() - start;
-        if (run.error == null && run.status == 0) {
+        // The runtime writes a mark last on standard error, and after it the failure when there is one, with an exit code of
+        // its own (fletllvm_failure_mark); what comes before is the test's own.
+        List<UInt8> separator = [30];
+        Int mark = lastIndexOf(run.errors, fromUtf8(separator));
+        if (run.error == null && run.status == 0 && mark >= 0) {
             this.passed += 1;
             print("ok    ${shown} (${shownTime(elapsed)})");
             return;
         }
-        // The runtime writes the failure last on standard error, after a mark (fletllvm_failure_mark); what comes before
-        // it is the test's own.
-        List<UInt8> separator = [30];
-        Int mark = lastIndexOf(run.errors, fromUtf8(separator));
         List<String> printed = shownLines(run.output);
         for (line in shownLines(if (mark < 0) run.errors else run.errors.substring(0, mark))) {
             printed.add(line);
@@ -212,10 +230,11 @@ class TestRun {
         var why = "";
         if (run.error != null) {
             why = "the test program could not be started: ${run.error}";
-        } else if (mark >= 0) {
+        } else if (mark >= 0 && run.errors.substring(mark + 1).trim().length > 0) {
             why = shownLines(run.errors.substring(mark + 1)).join("\n      ");
         } else {
-            why = if (run.status > 128) "the test crashed (signal ${run.status - 128})" else "the test ended the program with exit code ${run.status}";
+            why = if (run.status > 128) "the test crashed (signal ${run.status - 128})"
+                else "the program ended with exit code ${run.status} before the test did";
         }
         this.fail(shown, why);
         if (printed.length > 0) {
@@ -286,6 +305,7 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         String? root = findProjectRoot(getDirectoryName(file) ?? ".");
         if (root != null && !installed.contains(root)) {
             installed.add(root);
+            warnOldManifest(root);
             if (!installIfNeeded(args, root)) {
                 return 1;
             }
@@ -297,7 +317,8 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
     }
     Duration start = now();
     TestRun run = TestRun(seconds as Int, args.getValue("filter"));
-    // What the tests print goes to files of this frog alone: another one may be testing the same file.
+    // The program, and what its tests print, are in a folder of this frog alone: another one may be testing the same file,
+    // or another text of it.
     String ownFolder = "run-" + ownProcessId();
     for (file in files) {
         String shownFile = FletPathDependencies.relative(current, current, file);
@@ -320,7 +341,9 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         }
         String name = getFileNameWithoutExtension(file);
         String workDir = workFolder(tc, "test", name, file);
-        String program = combine(workDir, name + (if (isWindowsHost()) ".exe" else ""));
+        removeEndedRuns(workDir);
+        String own = combine(workDir, ownFolder);
+        String program = combine(own, name + (if (isWindowsHost()) ".exe" else ""));
         // Every test of the file, whatever the filter keeps, so that the program stays the same.
         List<String> entries = [];
         for (test in declared) {
@@ -337,24 +360,22 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
             run.brokenFiles += 1;
             run.failed += 1;
             print("FAIL  ${shownFile} does not build");
+            removeOwn(own);
             continue;
         }
         run.filesRun += 1;
         String folder = findProjectRoot(getDirectoryName(file) ?? ".") ?? current;
-        String outputs = combine(workDir, ownFolder);
         if (topLevel) {
-            run.runTest(program, -1, "${shownFile} › (top-level code)", outputs, folder);
+            run.runTest(program, -1, "${shownFile} › (top-level code)", own, folder);
         }
         for (test in tests) {
             for (entry in 0..declared.length) {
                 if (declared[entry].index == test.index) {
-                    run.runTest(program, entry, "${shownFile} › ${test.name}", outputs, folder);
+                    run.runTest(program, entry, "${shownFile} › ${test.name}", own, folder);
                 }
             }
         }
-        if (!isWindowsHost()) {
-            process.run("rm", ["-rf", outputs]);
-        }
+        removeOwn(own);
     }
 
     Int total = run.passed + run.failed;

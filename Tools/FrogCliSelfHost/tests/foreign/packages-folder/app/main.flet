@@ -1,0 +1,3 @@
+import loud.{greet}
+
+print(greet("frog"));

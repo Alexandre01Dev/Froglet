@@ -128,7 +128,7 @@ void *flet_room(FletCall *call, size_t size) {
 /* The virtual machine's message for a value that is not of its contract. */
 static void flet_misfit(FletCall *call, const FletValue *value, const char *type) {
     flet_fail_saying(call, "FLET2005", " expects '%s', but received '%s'.", type,
-        fletllvm_shown_name(fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value))));
+        fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value)));
 }
 
 static void flet_drop_all(FletValue *values, int64_t count) {
@@ -184,6 +184,14 @@ bool flet_to_bool(FletCall *call, const FletValue *value) {
     return froglet_as_bool(given);
 }
 
+/* A String's UTF-8 and its length, U+0000 included; NULL when out of memory. */
+static char *flet_utf8_of(FrogletValue text, size_t *length) {
+    const FrogletString *cells = froglet_as_text(text);
+    char *utf8 = froglet_text_to_cstr(cells);
+    *length = utf8 == NULL ? 0 : (size_t)fletllvm_utf8_length(cells, 0, cells->length, NULL);
+    return utf8;
+}
+
 const char *flet_to_bytes(FletCall *call, const FletValue *value, size_t *length) {
     FrogletValue given = FLET_VALUE(value);
     *length = 0;
@@ -194,7 +202,7 @@ const char *flet_to_bytes(FletCall *call, const FletValue *value, size_t *length
         return NULL;
     }
     size_t size = 0;
-    char *text = fletllvm_utf8_of(given, &size);
+    char *text = flet_utf8_of(given, &size);
     char *lent = text == NULL ? NULL : (char *)flet_room(call, size + 1);
     if (lent != NULL) {
         memcpy(lent, text, size);
@@ -297,7 +305,7 @@ bool flet_extends(FletCall *call, int32_t klass, int32_t base) {
 }
 
 const char *flet_type_name(FletCall *call, const FletValue *value) {
-    return fletllvm_shown_name(fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value)));
+    return fletllvm_runtime_type_name(FLET_MODULE(call), &FLET_VALUE(value));
 }
 
 bool flet_is_record(FletCall *call, const FletValue *value, int32_t record) {
@@ -307,7 +315,7 @@ bool flet_is_record(FletCall *call, const FletValue *value, int32_t record) {
     FrogletValue given = FLET_VALUE(value);
     if (record < 0 || record >= module->record_count || given.kind != FROGLET_RECORD ||
             froglet_as_record(given)->header.definition != &module->records[record].rt_def) {
-        flet_misfit(call, value, record >= 0 && record < module->record_count ? fletllvm_shown_name(module->records[record].name) : "record");
+        flet_misfit(call, value, record >= 0 && record < module->record_count ? module->records[record].name : "record");
         return false;
     }
     return true;
@@ -383,7 +391,7 @@ int32_t flet_is_variant(FletCall *call, const FletValue *value, int32_t enumerat
         if (definition >= of->variant_defs && definition < of->variant_defs + of->variant_count)
             return (int32_t)(definition - of->variant_defs);
     }
-    flet_misfit(call, value, enumeration >= 0 && enumeration < module->enum_count ? fletllvm_shown_name(module->enums[enumeration].name) : "enum");
+    flet_misfit(call, value, enumeration >= 0 && enumeration < module->enum_count ? module->enums[enumeration].name : "enum");
     return -1;
 }
 
@@ -661,7 +669,7 @@ static FrogletValue *flet_held_field(FletCall *call, const FletValue *value, int
     while (klass >= 0 && found != NULL && found != &module->classes[klass])
         found = found->base_id >= 0 && found->base_id < module->class_count ? &module->classes[found->base_id] : NULL;
     if (found == NULL) {
-        flet_misfit(call, value, klass >= 0 && klass < module->class_count ? fletllvm_shown_name(module->classes[klass].name) : "object");
+        flet_misfit(call, value, klass >= 0 && klass < module->class_count ? module->classes[klass].name : "object");
         return NULL;
     }
     return &((FletLlvmObjectCell *)(void *)froglet_as_object(given))->fields[0];
@@ -684,7 +692,7 @@ void *flet_to_held(FletCall *call, const FletValue *value, int32_t klass) {
     FletHeld *held = flet_held_of(field);
     if (held == NULL || held->address == NULL) {
         flet_fail_saying(call, "FLET3107", " was given a '%s' that holds nothing: it was disposed, or never filled.",
-            fletllvm_shown_name(FLET_MODULE(call)->classes[klass].name));
+            FLET_MODULE(call)->classes[klass].name);
         return NULL;
     }
     FletLent *more = NULL;

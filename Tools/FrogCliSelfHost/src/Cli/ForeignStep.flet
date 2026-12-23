@@ -2,6 +2,7 @@
 // what comes out. A step runs again when its text, its command or one of its inputs has changed.
 import Host.Files.{readAllText, FileText};
 import Diagnostics.FixTable.{splitOn};
+include std.platform as platform;
 
 export class ForeignStep {
     /// The file the text is written to, and the one the command makes.
@@ -29,8 +30,13 @@ export class ForeignStep {
     }
 }
 
-/// `path` as a command line writes it.
+/// `path` as one word of a build command, as shellWord of Cli/NativeToolchain.flet writes it: sh runs nothing that a file's name holds.
 export fun quotedPath(path: String): String {
+    return if (platform.name() == "windows") "\"${path}\"" else "'" + path.replace("'", "'\\''") + "'";
+}
+
+/// `path` as a line of a file of options, which no shell reads.
+export fun answerPath(path: String): String {
     return "\"${path}\"";
 }
 

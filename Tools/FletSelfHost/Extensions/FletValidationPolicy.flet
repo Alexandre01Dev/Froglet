@@ -15,7 +15,7 @@
 // `incompatibleFeatures`, the syntaxes and annotations beyond whether a feature declares any, the limits of
 // FletPackageLimits (FLET1740 to FLET1742, FLET1744), links inside the project. A document System.Text.Json refuses is
 // refused here too (FLET1701), with this reader's words after "invalid JSON: ". The JSON reader is the compiler's own:
-// its native runtimes bind no std.json.
+// the runtimes that run it do not all bind std.json.
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Hosting.FletHost.{FletHost};

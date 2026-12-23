@@ -11,7 +11,7 @@
 // move. `--list` prints the editions and their changes. The C# frog's `frog migrate` (the manifest's line format, the
 // owner names) is not ported here.
 import Host.Files.{readAllText, writeAllText, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, currentDirectory, lastIndexOf};
+import Host.FileSystem.{isDirectory, getFullPath, getDirectoryName, combine, currentDirectory, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Hosting.FletHost.{FletHost};
@@ -23,7 +23,8 @@ import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import ProjectSystem.FletEditions.{FletEditionInfo, FletEditionChange, editions, editionChanges, findEdition, currentEdition, baseEdition, editionIndex, editionNames, changesBetween, setEditionOverride};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Cli.CliArgs.{CliArguments};
-import Cli.ProjectManifest.{findProjectRoot};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 
 /// The rounds of rewriting before a migration is refused as not converging.
 fun maxMigrateRounds(): Int {
@@ -98,7 +99,7 @@ fun refusedForm(message: String): String {
 /// The project's own source files under `dir`, sorted: .flet and .fletx, not in a hidden folder, a build output or a
 /// folder with a project.pad of its own, and not saying they are generated.
 fun collectOwnSources(dir: String, root: String, out: List<String>) {
-    if (dir != root && fileExists(combine(dir, "project.pad"))) {
+    if (dir != root && FletProjectManifest.findIn(dir) != null) {
         return;
     }
     List<String>? entries = listDir(dir);
@@ -327,7 +328,8 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
         return 1;
     }
     String root = found as String;
-    String manifestPath = combine(root, "project.pad");
+    String manifestPath = FletProjectManifest.pathIn(root);
+    warnOldManifest(root);
     FileText? manifestRead = readAllText(manifestPath);
     if (manifestRead == null) {
         print("error: cannot read ${manifestPath}.");

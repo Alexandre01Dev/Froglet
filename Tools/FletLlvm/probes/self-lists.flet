@@ -1,0 +1,55 @@
+// A collection put in itself, or in one that it holds: what its elements are is found all the same (Ir/Kinds.flet), and
+// the program is made and run.
+class Node {
+    var kids: List<Node> = [];
+}
+
+fun inItself(): Int {
+    List<Any> loop = [1];
+    loop.add(loop);
+    var same = 0;
+    for (item in loop) {
+        if (item == loop) { same += 1; }
+    }
+    return loop.length * 10 + same;
+}
+
+fun nested(depth: Int): Int {
+    List<Any> node = [];
+    for (i in 0..depth) {
+        List<Any> outer = [];
+        outer.add(node);
+        node = outer;
+    }
+    return node.length;
+}
+
+fun grown(): Int {
+    List<Any> tree = [];
+    var at = tree;
+    for (i in 0..5) {
+        List<Any> next = [i];
+        at.add(next);
+        at = next;
+    }
+    return tree.length;
+}
+
+fun byName(): Int {
+    Map<String, Any> node = {};
+    node["self"] = node;
+    node["one"] = 1;
+    return node.length;
+}
+
+fun eachOther(): Int {
+    List<List<Any>> all = [];
+    List<Any> one = [];
+    all.add(one);
+    one.add(all);
+    Node a = Node();
+    a.kids.add(a);
+    return all.length + a.kids[0].kids.length;
+}
+
+print(inItself(), nested(5), grown(), byName(), eachOther());

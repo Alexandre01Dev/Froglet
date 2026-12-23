@@ -2,8 +2,11 @@
 // the installer trusts (ProjectSystem/FletProjectManifestLoader.flet, Cli/Install.flet).
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
+import Text.SourceText.{SourceText};
 import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath};
+import Host.FileSystem.{getDirectoryName, getFileName, getFullPath};
+include std.cli as cli;
 
 export class ProjectDependency {
     var name: String;
@@ -174,14 +177,13 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
     return m;
 }
 
-/// Walks upward from `startDir` looking for `project.pad`.
+/// Walks upward from `startDir` looking for a manifest: `project.pad`, or the name it had before (FletProjectManifest.findIn).
 export fun findProjectRoot(startDir: String): String? {
     var dir: String? = getFullPath(startDir);
     var guard = 0;
     while (dir != null && guard < 64) {
         String current = dir as String;
-        String candidate = combine(current, "project.pad");
-        if (fileExists(candidate)) {
+        if (FletProjectManifest.findIn(current) != null) {
             return current;
         }
         String? parent = getDirectoryName(current);
@@ -195,7 +197,7 @@ export fun findProjectRoot(startDir: String): String? {
 }
 
 export fun loadProjectManifest(rootDir: String): ProjectManifest? {
-    String path = combine(rootDir, "project.pad");
+    String path = FletProjectManifest.pathIn(rootDir);
     FileText? ft = readAllText(path);
     if (ft == null) {
         return null;
@@ -208,5 +210,45 @@ export fun loadProjectManifest(rootDir: String): ProjectManifest? {
         shown.startupFile = startup.filePath;
         shown.startupFunction = if (startup.kind == "function") startup.target else null;
     }
+    // The line format writes `name weather`.
+    if (shown.name.length == 0 && manifest != null) {
+        shown.name = manifest.package.name ?? "";
+    }
     return shown;
+}
+
+/// Why the manifest at `path` is of the old kind, written in the line format, or named froglet.fletproj, or both (FLET1523,
+/// FletManifestMigration.LegacyWarning); null for a project block in project.pad. This frog's `frog migrate` moves a
+/// project between editions and converts no manifest.
+fun oldManifest(path: String): String? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
+    }
+    SourceText source = SourceText.fromCodes(file.text, file.codes, path);
+    Bool lines = !FletManifestSyntax.isEmpty(source) && !FletManifestSyntax.isBlock(source);
+    String name = getFileName(path);
+    Bool oldName = name == FletProjectManifest.legacyFileName;
+    if (!lines && !oldName) {
+        return null;
+    }
+    String what = if (lines && oldName) "is the old manifest: its name and its line format are read until 2027-03-31. Write it as a project block in "
+        else if (lines) "is written in the line format, which is read until 2027-03-31. Write it as a project block in "
+        else "is the manifest's old name, read until 2027-03-31. Rename it ";
+    return "${name} ${what}${FletProjectManifest.defaultFileName} (Docs/MANIFEST.md).";
+}
+
+Set<String> warnedManifests = Set<String>();
+
+/// Says once that the manifest of the project whose root is `root` is of the old kind.
+export fun warnOldManifest(root: String) {
+    String path = FletProjectManifest.pathIn(root);
+    if (warnedManifests.contains(path)) {
+        return;
+    }
+    warnedManifests.add(path);
+    String? old = oldManifest(path);
+    if (old != null) {
+        cli.eprint("warning FLET1523: ${old}");
+    }
 }

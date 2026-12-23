@@ -17613,14 +17613,16 @@ export class BytecodeCompiler {
             FletEnumVariantDefinition armVariant = variant as FletEnumVariantDefinition;
             this.validateNestedPatterns(variantPattern, armEnum, armVariant, subjectType);
             String patternKey = BytecodeCompiler.getPatternKey(armEnum, variantPattern);
-            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(variantIndex)) {
+            // An open subject may be matched by several enums: a variant is covered in its own (C# goes by its rank alone).
+            Int coverage = armEnum.id * 65536 + variantIndex;
+            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(coverage)) {
                 this.report("FLET1255", "Enum variant '${armEnum.name}.${armVariant.name}' is matched more than once or " + "is unreachable after a covering arm.", arm.span());
             }
             if (variantPattern.payloadPatterns.length != armVariant.payloadTypes.length) {
                 this.report("FLET1256", "Pattern '${armVariant.name}' expects ${armVariant.payloadTypes.length} payload pattern(s), " + "but received ${variantPattern.payloadPatterns.length}.", arm.span());
             }
             if (this.patternCoversWholeVariant(variantPattern, armEnum, armVariant, subjectType)) {
-                coveredVariants.add(variantIndex);
+                coveredVariants.add(coverage);
             }
         }
 
@@ -17642,7 +17644,7 @@ export class BytecodeCompiler {
                 List<String> missing = [];
                 EnumBuilder missingEnum = subjectEnumBuilder as EnumBuilder;
                 for (index in 0..missingEnum.variants.length) {
-                    if (!coveredVariants.contains(index)) {
+                    if (!coveredVariants.contains(missingEnum.id * 65536 + index)) {
                         missing.add(missingEnum.variants[index].name);
                     }
                 }
@@ -17783,12 +17785,9 @@ export class BytecodeCompiler {
                     EnumBuilder? bindingEnum = bindingFound.enumBuilder;
                     FletEnumVariantDefinition? bindingVariant = bindingFound.variant;
                     if (bindingEnum != null && bindingVariant != null) {
+                        // C# tests an open subject's pattern here once more, with jumps it never patches: the value has just
+                        // passed the same tests, and a native program has no place for such a jump.
                         bound = true;
-                        if (!unconditional && !hasEnum) {
-                            List<MatchPathStep> testPath = [];
-                            List<Int> discardedFailures = [];
-                            this.compileEnumPatternTests(bindingPattern, bindingEnum as EnumBuilder, subjectType, testPath, discardedFailures, arm.span());
-                        }
                         List<MatchPathStep> bindPath = [];
                         this.bindEnumPattern(bindingPattern, bindingEnum as EnumBuilder, bindingVariant as FletEnumVariantDefinition, subjectType, bindPath, arm.span());
                     }

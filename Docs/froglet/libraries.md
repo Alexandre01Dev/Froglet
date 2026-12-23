@@ -1,4 +1,4 @@
-# A Froglet library for Python, C#, Rust, C++, Java and Kotlin
+# A Froglet library for other languages
 
 Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their
 names, their package manager. The programs of this page are in `Examples/Interop/library/`.
@@ -89,8 +89,9 @@ try {
 }
 ```
 
-TypeScript and the editors know its types, its overloads and its comments. It is for Node 18 or later (tried with 22 and 24), and
-Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun should, which was not tried.
+Its types, its overloads and the comments of the Froglet file are there for TypeScript, which was tried with 6.0, and for the
+editors. It is for Node 18 or later (tried with 22 and 24), and Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with
+2.9). The same programs give the same answers in Bun 1.5.
 
 | Froglet | JavaScript |
 |---|---|
@@ -117,7 +118,8 @@ Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun shoul
 - **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
   keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
   Node 24), or `kim.dispose()`, does it at once: do so for what is large.
-- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work. A class of yours may extend one of
+  the library's, which goes on calling its own methods, not those that yours redefines.
 - **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
   `FLET3108`. It may not be `async`: the library does not wait for a promise.
 - **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post
@@ -158,109 +160,6 @@ c++ -std=c++17 -Ibuild/cpp/include main.cpp build/cpp/lib/libscoring.a -o main  
 scoring::Card kim("Kim");
 std::cout << kim.add({120, 30, true}) << "\n";
 ```
-
-### Go
-
-`build/go/scoring/` is a Go module, with the library inside. From the folder of your own module:
-
-```bash
-go mod edit -replace example.com/scoring=/path/to/build/go/scoring
-go get example.com/scoring
-```
-
-```go
-import "example.com/scoring"
-
-kim, err := scoring.NewCard("Kim")
-if err != nil {
-	return err
-}
-defer kim.Close()
-points, err := kim.Add(scoring.Jump{Distance: 120, Height: 30, Clean: true})   // 360
-
-_, err = kim.Add(scoring.Jump{Distance: -5})
-var foul *scoring.Error
-if errors.As(err, &foul) {
-	fmt.Println(foul.Code)                                                     // FOUL
-}
-```
-
-It asks for Go 1.18 or later (it was tried with 1.27, and calls nothing of Go's library that is newer than 1.18) and, as everything
-that Go calls in C, for a C compiler. No other module is needed.
-
-| Froglet | Go |
-|---|---|
-| `Int`, `Float`, `Float32`, `Int8`... | `int64`, `float64`, `float32`, `int8`... |
-| `String`, `Bool`, `List<UInt8>` | `string`, `bool`, `[]byte` |
-| `Int?`, `String?`, a record or an enum and `?` | a pointer, nil for null. `scoring.Ptr(int64(3))` makes one; from Go 1.26, `new(int64(3))` too |
-| `List<T>`, `List<T>?` | `[]T`; nil is an empty list, or null where null may be |
-| `Map<K, V>`, `Set<T>` | `map[K]V`, `map[T]bool`. Entries cross in the order of their keys, not in Go's random one |
-| a record | a struct |
-| an enum `Medal` | a type with `MedalGold`, `MedalSilver`..., which prints its name |
-| an enum that holds something | an interface, and a struct for each case, for `switch move := move.(type)` |
-| a class | a struct behind a pointer: `NewCard`, methods, `Player()` and `SetPoints(3)` for its fields |
-| a class that extends another | a struct that embeds it: give `&timed.Game` where a `*Game` is asked, and ask `game.AsTimed()` |
-| an interface | an interface, which only objects of the library implement |
-| `fun(A): B`, as a parameter | `func(A) (B, error)` |
-| an `Error` thrown, an `Err` | the last result, a `*scoring.Error`: `errors.Is(err, &scoring.Error{Code: "FOUL"})` |
-
-- **Every call gives an error**, but a property: `Player()` of a card that was closed panics, as a nil pointer does.
-- **`Close()`** lets go of an object at once. Without it, Go's collector does, when it runs: it does not see the memory of the
-  library, so close what is large.
-- **Any goroutine may call.** One is in the library at a time, and the others wait as they do for a mutex, without a thread each.
-- **A function given to the library** returns its error, which comes out as itself: `errors.Is(err, io.EOF)` holds. So does a
-  panic. It must return: `runtime.Goexit`, which a test's `t.FailNow` calls, ends the program with a message, since the library would
-  wait for ever. Nor may it wait for another goroutine that calls the library.
-- **Default values** are not Go's: the comment of the function says them.
-- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, commit its folder and tag it. For
-  other systems, build there and copy the folder over this one: each brings its `libscoring_<system>_<processor>.a`. `go mod vendor`
-  keeps them.
-
-### Swift
-
-`build/swift/Scoring/` is a Swift package, with the library inside. In the `Package.swift` of your program:
-
-```swift
-let package = Package(
-    name: "Contest",
-    dependencies: [.package(path: "build/swift/Scoring")],
-    targets: [.executableTarget(name: "Contest", dependencies: ["Scoring"])]
-)
-```
-
-```swift
-import Scoring
-
-let kim = try Card(player: "Kim")
-print(try kim.add(jump: Jump(distance: 120, height: 30, clean: true)), "points for", kim.player)   // 360 points for Kim
-do {
-    try kim.add(jump: Jump(distance: -5, height: 0, clean: false))
-} catch let foul as ScoringError where foul.code == "FOUL" {
-    print(foul)
-}
-```
-
-It asks for Swift 5.9 or later, on macOS; on Linux for 6.2, the first whose packages take a static library there. It was tried with 6.4
-on macOS, with `swift build`. It has no unsafe flag, so that any package may depend on it.
-
-| Froglet | Swift |
-|---|---|
-| `Int`, `Float`, `Float32`, `Int8`... | `Int`, `Double`, `Float`, `Int8`... |
-| `T?`, `List<T>`, `Map<K, V>`, `Set<T>` | `T?`, `[T]`, `[K: V]`, `Set<T>` |
-| a record | a struct, `Hashable` and `Sendable` |
-| an enum, one that holds something | an enum: `.gold`, `.win("Kim")`, for `switch` |
-| a class, one that extends another | a class, its subclass: `game as? Timed` |
-| an interface | a protocol, which only objects of the library may be given as |
-| `fun(A): B`, as a parameter | `(A) throws -> B`, after the call too: `try each(names: names) { $0.count }` |
-| an `Error` thrown, an `Err` | `throws`, a `ScoringError` with its `code` |
-
-- **Arguments have the names of the Froglet parameters**, `podium(cards: [lou, kim])`, and overloads and default values are Swift's own.
-- **An object is let go of with its last use**, as every object of Swift, whatever thread that is on.
-- **Any thread or task may call**; one is in the library at a time. What takes long blocks the thread of its task, as any function
-  that is not `async`.
-- **A function given to the library** runs on the thread that calls, so it may change what is around it. One that an object keeps is
-  called by whoever uses that object: from several threads, make it safe for that. What it throws comes out as itself.
-- **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
 ### Java and Kotlin
 
@@ -332,6 +231,112 @@ val prize = when (kim.medal()) {
 
 The other way, a Froglet program uses a library written in Kotlin as one written in Java: `frog add java <group>:<artifact>`, then
 `import java "pond.Frog"` ([java.md](java.md#java-libraries)).
+
+### Go
+
+`build/go/scoring/` is a Go module, with the library inside. From the folder of your own module:
+
+```bash
+go mod edit -replace example.com/scoring=/path/to/build/go/scoring
+go get example.com/scoring
+```
+
+```go
+import "example.com/scoring"
+
+kim, err := scoring.NewCard("Kim")
+if err != nil {
+	return err
+}
+defer kim.Close()
+points, err := kim.Add(scoring.Jump{Distance: 120, Height: 30, Clean: true})   // 360
+
+_, err = kim.Add(scoring.Jump{Distance: -5})
+var foul *scoring.Error
+if errors.As(err, &foul) {
+	fmt.Println(foul.Code)                                                     // FOUL
+}
+```
+
+It asks for Go 1.18 or later (it was tried with 1.27, and calls nothing of Go's library that is newer than 1.18) and, as everything
+that Go calls in C, for a C compiler. No other module is needed.
+
+| Froglet | Go |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `int64`, `float64`, `float32`, `int8`... |
+| `String`, `Bool`, `List<UInt8>` | `string`, `bool`, `[]byte` |
+| `Int?`, `String?`, a record or an enum and `?` | a pointer, nil for null. A package that is given some has `Ptr` to make one: `club.Ptr(int64(3))` |
+| `List<T>`, `List<T>?` | `[]T`; nil is an empty list, or null where null may be |
+| `Map<K, V>`, `Set<T>` | `map[K]V`, `map[T]bool`. Entries cross in the order of their keys, not in Go's random one |
+| a record | a struct |
+| an enum `Medal` | a type with `MedalGold`, `MedalSilver`..., which prints its name |
+| an enum that holds something | an interface, and a struct for each case, for `switch move := move.(type)` |
+| a class | a struct behind a pointer: `NewCard`, methods, `Player()` and `SetPoints(3)` for its fields |
+| a class that extends another | a struct that embeds it: give `&timed.Game` where a `*Game` is asked, and ask `game.AsTimed()` |
+| an interface | an interface, which only objects of the library implement |
+| `fun(A): B`, as a parameter | `func(A) (B, error)` |
+| an `Error` thrown, an `Err` | the last result, a `*scoring.Error`: `errors.Is(err, &scoring.Error{Code: "FOUL"})` |
+
+- **Every call gives an error**, but a property: `Player()` of a card that was closed panics, as a nil pointer does.
+- **`Close()`** lets go of an object at once. Without it, Go's collector does, when it runs: it does not see the memory of the
+  library, so close what is large.
+- **Any goroutine may call.** One is in the library at a time, and the others wait as they do for a mutex, without a thread each.
+- **A function given to the library** returns its error, which comes out as itself: `errors.Is(err, io.EOF)` holds. So does a
+  panic. It must return: `runtime.Goexit`, which a test's `t.FailNow` calls, ends the program with a message, since the library would
+  wait for ever. Nor may it wait for another goroutine that calls the library.
+- **Default values** are not Go's: the comment of the function says them.
+- **Speed**: a call takes 0.1 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Go 1.27, Apple M2).
+- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, which stays when you build again, commit
+  its folder and tag it. For other systems, build there and put each `libscoring_<system>_<processor>.a` beside this one. `go mod vendor`
+  keeps them.
+
+### Swift
+
+`build/swift/Scoring/` is a Swift package, with the library inside. From the folder of your own package:
+
+```bash
+swift package add-dependency --type path /path/to/build/swift/Scoring
+swift package add-target-dependency Scoring Contest --package Scoring     # Contest: your target
+```
+
+Before Swift 6, write it in `Package.swift`: `.package(path: "/path/to/build/swift/Scoring")` in the `dependencies` of the package,
+`"Scoring"` in those of the target.
+
+```swift
+import Scoring
+
+let kim = try Card(player: "Kim")
+print(try kim.add(jump: Jump(distance: 120, height: 30, clean: true)), "points for", kim.player)   // 360 points for Kim
+do {
+    try kim.add(jump: Jump(distance: -5, height: 0, clean: false))
+} catch let foul as ScoringError where foul.code == "FOUL" {
+    print(foul)
+}
+```
+
+It asks for Swift 5.9 or later, on macOS; on Linux for 6.2, the first whose packages take a static library there. It was tried with 6.4
+on macOS, with `swift build`. It has no unsafe flag, so that any package may depend on it.
+
+| Froglet | Swift |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `Int`, `Double`, `Float`, `Int8`... |
+| `T?`, `List<T>`, `Map<K, V>`, `Set<T>` | `T?`, `[T]`, `[K: V]`, `Set<T>` |
+| a record | a struct, `Hashable` and `Sendable` |
+| an enum, one that holds something | an enum: `.gold`, `.win("Kim")`, for `switch` |
+| a class, one that extends another | a class, its subclass: `game as? Timed` |
+| an interface | a protocol, which only objects of the library may be given as |
+| `fun(A): B`, as a parameter | `(A) throws -> B`, after the call too: `try each(names: names) { $0.count }` |
+| an `Error` thrown, an `Err` | `throws`, a `ScoringError` with its `code` |
+
+- **Arguments have the names of the Froglet parameters**, `podium(cards: [lou, kim])`, and overloads and default values are Swift's own.
+- **An object is let go of with its last use**, as every object of Swift, whatever thread that is on.
+- **Any thread or task may call**; one is in the library at a time. What takes long blocks the thread of its task, as any function
+  that is not `async`.
+- **A function given to the library** runs on the thread that calls, so it may change what is around it. One that an object keeps is
+  called by whoever uses that object: from several threads, make it safe for that. What it throws comes out as itself.
+- **Speed**: a call takes 0.07 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Swift 6.4, in
+  release, Apple M2).
+- **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
 ### C, and every other language
 
@@ -418,6 +423,8 @@ each, built there. So far the packages were tried on macOS only.
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
 | JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
+| Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
+| Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
 | Python | one package for each system: its folder holds one library |
 | Java | in the jar, `scoring/native/<system>/` with its two files: `macos-arm64`, `linux-x86_64`, `windows-x86_64` |
 

@@ -1,0 +1,42 @@
+// What `is`, `as` and a declared type accept, for every kind of value a page has and every type it may name.
+interface Named { fun name(): String; }
+class Animal { var legs: Int = 4; }
+class Dog extends Animal { fun name(): String { return "dog"; } }
+class Cat : Named { fun name(): String { return "cat"; } }
+record Point { x: Int, y: Int }
+record Pixel { x: Int, y: Int }
+enum Shape { Dot, Box(Int) }
+fun check(label: String, v: Any?) {
+    print(label, v is Int, v is Float, v is Number, v is String, v is Bool, v is List<Int>, v is Map<String, Int>, v is UInt8, v is Int8, v is UInt64,
+        v is Float32, v is Named, v is Animal, v is Dog, v is Cat, v is Result<Int, String>, v is Any, v is Error);
+    print(label, v is Point, v is Pixel, v is Shape, v is Int64, v is Float64, v is UInt16, v is Int32, v is Result<String, Int>, v is Duration, v is List, v is Map, v is Set<Int>);
+}
+check("1", 1); check("300", 300); check("-1", -1); check("1.5", 1.5); check("big", 9007199254740993); check("s", "s"); check("true", true);
+check("null", null); check("list", [1]);
+Map<String, Int> m = {"a": 1};
+check("map", m); check("dog", Dog()); check("cat", Cat()); check("point", Point(x: 1, y: 2)); check("shape", Shape.Box(1));
+Result<Int, String> ok = Ok(1);
+check("ok", ok);
+Result<Int, String> err = Err("e");
+check("err", err);
+check("error", Error("X", "y"));
+fun f(n: Int): Int { return n; }
+Any g = f;
+print(g is fun(Int): Int, g is Int, 3 is fun(): Int);
+fun fails(label: String, work: fun(): Any?) {
+    try { print(label, "${work()}"); } catch (e: Error) { print(label, e.code, e.message); }
+}
+Any p = Point(x: 1, y: 2);
+Any none = 3;
+fails("record", fun(): Any? { Pixel q = p; return q.x; });
+fails("cast record", fun(): Any? => p as Pixel);
+fails("cast int", fun(): Any? => none as Point);
+fails("class", fun(): Any? { Dog q = p; return 1; });
+fails("byte", fun(): Any? { Any n = 300; UInt8 b = n; return b; });
+fails("float", fun(): Any? { Any n = 7; Float b = n; return b / 2; });
+fails("float32", fun(): Any? { Any n = 7; Float32 b = n; return b / 2; });
+fails("float64", fun(): Any? { Any n = 7; Float64 b = n; return b / 2; });
+Any? nil = null;
+fails("null to a class", fun(): Any? { Dog q = nil as Any; return 1; });
+fails("cast null", fun(): Any? => nil as Dog);
+fails("as?", fun(): Any? => (p as? Pixel) == null);

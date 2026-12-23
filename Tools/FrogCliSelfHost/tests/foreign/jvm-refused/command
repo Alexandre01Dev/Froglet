@@ -10,3 +10,4 @@ build --lib --target jvm --java-package com.acme.new unused.flet; echo "status $
 build --target jvm --engine embedded unused.flet; echo "status $?"
 check --no-fix java.flet; echo "status $?"
 run descriptor.flet; echo "status $?"
+build --target jvm newer.flet; echo "status $?"

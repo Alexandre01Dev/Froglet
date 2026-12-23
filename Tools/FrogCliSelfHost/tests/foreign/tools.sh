@@ -105,8 +105,8 @@ swift_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its he
     ${without_apple:+never_xcrun} swiftc -parse-as-library -emit-library -emit-clang-header-path "lib$1.h" "$2" -o "lib$1.$ending" ${linker[@]+"${linker[@]}"} 2>&1 | grep -v '^ld64.lld: warning'
 }
 
-never_xcrun() { # <command>: it opens a dialog that asks to install Apple's tools
-    sandbox-exec -p '(version 1) (allow default) (deny process-exec* (literal "/usr/bin/xcrun"))' "$@"
+never_xcrun() { # <command>, which may start none of the empty shells that open a dialog to ask for Apple's tools
+    sandbox-exec -p '(version 1) (allow default) (deny process-exec* (regex #"^/usr/bin/(xcrun|clang|swift|swiftc|ld|ar|libtool|ranlib|strip|dsymutil|install_name_tool|lipo|otool|nm|vtool)$"))' "$@"
 }
 
 without_xcode() { # Swift from Homebrew on a Mac without Apple's tools: an SDK for Swift's own library and C, of zig's macOS headers

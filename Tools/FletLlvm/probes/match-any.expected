@@ -1,0 +1,23 @@
+red | red | 3 | true false true false
+green | other | 3 | true false false false
+mixed 1 and 2 | other | 3 | true false false false
+mixed 3 4 | other | 3 | true false false false
+no color | other | 1 | false false false false
+no color | other | 2 | false false false false
+no color | exact 7 | 3 | false false false false
+no color | other | 3 | false true false false
+no color | a red light | 3 | false true false true
+no color | other | 3 | false false false false
+no color | a node on red | 3 | false false false false
+no color | a node on a leaf and 2 | 3 | false false false false
+no color | other | 3 | false false false false
+no color | three | 3 | false false false false
+no color | other | 3 | false false false false
+no color | a text | 3 | false false false false
+no color | other | 3 | false false false false
+no color | other | 3 | false false false false
+no color | other | 3 | false false false false
+no color | other | 3 | false false false false
+no color | other | 3 | false false false false
+no color none red another
+false true Red Green Color Light

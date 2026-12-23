@@ -1,0 +1,3 @@
+import rust "tiny-words" as tiny
+
+print(tiny.shout("hello"));
