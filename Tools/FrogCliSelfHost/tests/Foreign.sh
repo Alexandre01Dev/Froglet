@@ -56,7 +56,8 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
         coursier) [ -f "$FROG_COURSIER" ] ;;
         java8) [ -x "${JAVA8_HOME:-/nowhere}/bin/java" ] ;;
         network) [ "${FOREIGN_NETWORK:-}" = 1 ] ;;
-        *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" 2> /dev/null | grep -q . ;;
+        *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" \
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/$1" 2> /dev/null | grep -q . ;;
         *) return 1 ;;
     esac
 }

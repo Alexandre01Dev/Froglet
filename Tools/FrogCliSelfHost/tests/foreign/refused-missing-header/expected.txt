@@ -4,11 +4,5 @@ error FLET1302: 'nowhere.h' is not beside this file, nor a header of a library t
 1 | import c "nowhere.h" as nowhere
   |          ^^^^^^^^^^^
 
-error FLET1302: 'stdio.h' is a header of the C library, whose functions a program declares one by one: extern "c" fun puts(text: String): Int32;
-  --> <dir>/main.flet:2:10
-  |
-2 | import c "stdio.h" as stdio
-  |          ^^^^^^^^^
-
-error: Compilation failed: 2 error(s)
+error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

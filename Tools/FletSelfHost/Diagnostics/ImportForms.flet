@@ -146,7 +146,7 @@ fun fromC(line: String, file: String): ImportForm? {
         Int end = rest.indexOf(">");
         String name = if (end < 2) "" else rest.substring(1, end - 1);
         if (!name.endsWith(".h") || ["stdio.h", "stdlib.h", "string.h", "math.h", "stdint.h", "stdbool.h", "stddef.h", "ctype.h", "time.h", "assert.h", "errno.h"].contains(name)) {
-            return ImportForm("The header of C's own library is not read: declare the function you need, extern \"c\" fun puts(text: String): Int32;, or use Froglet's std.");
+            return ImportForm("print and std.math need no header; for a function of the C library that Froglet does not have: import c \"math.h\" as cmath.");
         }
         String alias = lastName(name.substring(0, name.length - 2));
         return ImportForm("The header of an installed library is named by its language, and used behind a name: ${alias}.function(...).", "import c \"${name}\" as ${alias}");

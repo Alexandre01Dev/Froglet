@@ -128,11 +128,13 @@ need, and call that.
   Nor does anything watch a `List<UInt8>` that has a count of its own, `int read(uint8_t *to, size_t size)`: C is given the list itself, without a copy.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
 - **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
-  copy that stays: of a text, one however often you give it; of a list or a struct, one for each call, which takes memory in a loop. Of a
+  copy that stays for as long as the program runs, one however often you give the same: values that change at each call take memory each time. Of a
   library without its source, frog knows only what the header says: a pointer with the function that frees it (`void (*)(void *)`, as in
   `sqlite3_bind_text`) is a block of C's own, and that parameter disappears.
+  A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy.
 - **A pointer and a length that C gives** make one value too: `const char *first_line(size_t *length)`, a function that takes `const char *part, size_t length`,
   a struct with `const char *name; size_t name_length;`. Bytes without a length (`const uint8_t *`) are a `Pointer?`, never a text.
+  A `const unsigned char *` without a length is a text, as SQLite means it: say `const uint8_t *` for bytes.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
   kept (`on_`, `set_`, `register_`...) or its source shows it. Without a `void *user`, a C function can keep 64 of them: one more is an error (`FLET2005`).
@@ -149,15 +151,22 @@ need, and call that.
   ```
 
   What lets it go is a function that takes it alone and whose name says so: `world_free`, `world_destroy`; not `world_is_free`. `world_close` is
-  one only when there is no `free` and nothing opens the same object again. `world.dispose()` and `world_free(world)` do it too. Afterwards the instance holds nothing, and using it is an error
-  (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
-  `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
+  one only when there is no `free` and nothing opens the same object again. `world.dispose()` and `world_free(world)` do it too. Afterwards the
+  instance holds nothing, and using it is an error (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who
+  frees it, frog does it after the last use. Clang knows this attribute since its version 21, and Apple's 17 refuses it, so show it to frog only:
+
+  ```c
+  #ifdef __FROGLET__
+  __attribute__((malloc(world_free, 1)))
+  #endif
+  World *world_new(void);
+  ```
 - **A `char *` that a function gives** is copied. It is freed too when that is sure: the header says it is yours (`__attribute__((malloc))`), the
   source shows a block from `malloc` or `strdup` that is returned and put nowhere else, or the header has a function for it: `greet_free(char *)`
   frees what `greet_hello` gives, and your program has nothing to call. Otherwise it is not: a function that gives you memory without
   saying it leaks, as it does from C.
-- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`: one that gives NULL all the same is an
-  error (`FLET3111`). A text that a function
+- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`: one that gives
+  NULL all the same is an error (`FLET3111`). A text that a function
   takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
   so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
   yours, `static inline int work_alone(int hours) { return work(NULL, hours); }`, and import that.
@@ -167,8 +176,9 @@ need, and call that.
   is 24. frog reads a header without a C compiler. When the program is built, the compiler is asked about each constant, struct and type that frog
   read: where they differ, because of an `#if` for one, the build stops and names it.
 - **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
-  library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The header of the C library
-  itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
+  library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The headers of
+  the C library are read the same way, `import c "math.h" as math`, then `math.round(3.4)`; a function that takes any number of arguments, such as
+  `printf`, is left out. Where no C compiler has brought these headers, declare the function you need: `extern "c" fun puts(text: String): Int32;`.
 - **A header that wants a macro first** (`FLET1393`): write one of yours that defines it and includes the other, and import yours.
 
   ```c

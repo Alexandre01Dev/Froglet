@@ -50,7 +50,7 @@ One pipeline for every language. Only the first and the third steps know which o
 2. **Write the module** (`ForeignModel.flet`, `ForeignModuleText.flet`). What was read becomes ordinary Froglet source, which
    the compiler checks and the editor reads as any other, with the place of every name in the foreign file.
 3. **Write the shim** (`<Language>Plan.flet`). A small file in the foreign language, or in C, that includes the real file and
-   makes the calls. The foreign compiler therefore checks everything step 1 read: for C, one exact type assertion per function.
+   makes the calls. The foreign compiler therefore checks the functions step 1 read: for C, one exact type assertion for each. Constants and the fields of a struct are not checked.
 4. **Build**. The shim and the file are compiled with the program, and kept until one of them changes. C and Rust are linked
    in. The Python, JVM and .NET runtimes are loaded by the first call that needs them.
 
