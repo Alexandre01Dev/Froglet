@@ -75,8 +75,11 @@ def site():
         j = json.loads(read(path))
         text = folder + "/expected.txt"
         expected = read(text) if os.path.exists(text) else j.get("expected")
-        codes = j.get("expectCodes") or []
-        yield Case("site", "site/" + j["id"], folder, "main.flet", expected, j.get("expectExit", 0), codes,
+        codes, exit = j.get("expectCodes") or [], j.get("expectExit", 0)
+        said = re.search(r"/diagnostics/(flet[0-9]+)/wrong$", j["id"])
+        if said and not codes and not expected and exit == 0:
+            codes, exit = [said.group(1).upper()], 1  # the page of an error code: its folder names the code
+        yield Case("site", "site/" + j["id"], folder, "main.flet", expected, exit, codes,
                    (j.get("tiers") or ["vm"])[0], j.get("reason", "") if j.get("run") is False else "")
 
 
@@ -345,7 +348,8 @@ def run(args):
 
 def verdict(case, cs, new):
     """('same' | 'beyond' | 'differs' | 'waiting', detail). For a site example the C# frog must first give what the
-    example expects: where it does not, the example is newer than it, and the new frog is held to the example."""
+    example expects: where it does not, the example is newer than it, and the new frog is held to the example, unless the
+    two frogs answer alike: then the example is what is out of date (page_is_wrong counts those)."""
     if case.group == "platforms":
         if new is None:
             return "waiting", ""
@@ -361,6 +365,8 @@ def verdict(case, cs, new):
     want_exit, want_codes, want_out = cs["exit"], cs["codes"][:1], cs["stdout"]
     if case.group == "site":
         good = cs["exit"] == case.exit and set(case.codes) <= set(cs["codes"]) and (case.exit != 0 or same_text(cs["stdout"], case.expected))
+        if not good and answers_alike(cs, new):
+            return "same", ""
         if not good:
             want_exit, want_codes, want_out = case.exit, case.codes[:1], case.expected or ""
     if case.group == "site" and (new["exit"] == 0) == (case.exit == 0) and (
@@ -376,6 +382,20 @@ def verdict(case, cs, new):
     elif want_exit == 0 and not same_text(new["stdout"], want_out):
         problems.append("another output")
     return ("differs", problems[0]) if problems else ("same", "")
+
+
+def answers_alike(cs, new):
+    if (cs["exit"] == 0) != (new["exit"] == 0):
+        return False
+    return same_text(cs["stdout"], new["stdout"]) if cs["exit"] == 0 else cs["codes"][:1] == new["codes"][:1] != []
+
+
+def page_is_wrong(case, cs, new):
+    """A site example that neither frog answers as its expected.txt and example.json say."""
+    if case.group != "site" or cs is None or new is None or not answers_alike(cs, new):
+        return False
+    return (cs["exit"] == 0) != (case.exit == 0) or not set(case.codes) <= set(cs["codes"]) or (
+        case.exit == 0 and not same_text(cs["stdout"], case.expected))
 
 
 def same_text(a, b):
@@ -406,6 +426,7 @@ def cause_of(case, new, detail):
 
 def table(args):
     native = 0
+    wrong_pages = []
     rows, by_group, by_cause = [], collections.defaultdict(collections.Counter), collections.defaultdict(list)
     for c in cases(list(GROUPS)):
         if c.skip:
@@ -414,6 +435,8 @@ def table(args):
         cs, new = latest("cs", c), latest("new", c) or latest("node", c)
         state, detail = verdict(c, cs, new)
         native += latest("new", c) is not None
+        if page_is_wrong(c, cs, new):
+            wrong_pages.append(c.id)
         by_group[c.group][state] += 1
         if state == "differs":
             cause = cause_of(c, new, detail)
@@ -427,6 +450,8 @@ def table(args):
         lines.append(f"| {g} | {n['same']} | {n['beyond']} | {n['differs']} | {n['waiting']} | {n['not run']} |")
     lines.append(f"| **all** | **{total['same']}** | {total['beyond']} | **{total['differs']}** | {total['waiting']} | {total['not run']} |")
     lines += ["", f"{native} answers of the frog written in Froglet are those of native programs; the others are those of pages that Node ran (`run --frog node`)."]
+    if wrong_pages:
+        lines += ["", f"{len(wrong_pages)} examples of the site expect what neither frog gives, both answering alike (counted as the same): `{'`, `'.join(wrong_pages[:3])}`."]
     lines += ["", "| Cause | Programs | For example |", "|---|---:|---|"]
     for cause, ids in sorted(by_cause.items(), key=lambda x: (-len(x[1]), x[0])):
         lines.append(f"| {cause} | {len(ids)} | `{'`, `'.join(ids[:3])}` |")

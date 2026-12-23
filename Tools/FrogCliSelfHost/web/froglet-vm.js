@@ -480,6 +480,11 @@ return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],cell}});
 // The types of the arguments and the results, each as the test of a value and whether an Int becomes a Float there.
 const TY=M.types.map(t=>({t,ok:t=="Int"||t=="Int64"?$I:t=="String"?v=>typeof v=="string":t=="Bool"?v=>typeof v=="boolean":v=>$is(v,t),f:t.startsWith("Float")}));
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));
+// The fields of `r`, an object of class `b`, and the values of `r`, a record `b`: another one's are refused, as the
+// virtual machine does, not read at the wrong place.
+const $of=(r,b)=>{if(!(r instanceof $O))$E("FLET2401","Field access requires a Froglet object.");const c=r.c,w=CD[b];
+if(c!==w&&c.k!==b){if(w&&!c.a.includes(w.n))$E("FLET2401",`Invalid field access for class '${c.n}'.`);c.k=b}return r.f};
+const $rv=(r,b)=>r instanceof $R&&(r.d===RD[b]||!RD[b])?r:$E("FLET2005",`Expected record '${RD[b]?RD[b].n:"?"}'.`);
 TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);
 CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
 c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[2]>2?NATIVE["froglet.collection"](d[2]-3):$kv(d[1]))});
@@ -533,8 +538,8 @@ case 34:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));b
 case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:r);break}
 case 36:S.push(new $O(CD[a]));break;
 case 37:{const m=S.pop(),c=a==2?S.pop():"FLET4000";S.push($er(c,m));break}
-case 38:S.push(S.pop().f[a]);break;
-case 39:case 40:{const v=S.pop(),r=S.pop();r.f[a]=v;S.push(v);break}
+case 38:S.push($of(S.pop(),b)[a]);break;
+case 39:case 40:{const v=S.pop(),r=S.pop();$of(r,b)[a]=v;S.push(v);break}
 case 41:S.push(S.splice(S.length-a,a));break;
 case 42:{const v=S.splice(S.length-2*a,2*a),m=new Map;for(let i=0;i<v.length;i+=2)m.set($kc(v[i]),v[i+1]);S.push(m);break}
 case 43:{const i=S.pop(),c=S.pop();S.push(c instanceof $Q?QF.g(c,i):c instanceof Map?$my(c,i):typeof c=="string"?(()=>{const j=$ix(c.length,i);return j<0?$E("FLET2501","String index must be an Int within bounds."):c[j]})():$gi(c,i));break}
@@ -565,9 +570,9 @@ case 67:{const d=ED[a],n=M.enums[a][2][b];S.push(n?new $N(d,b,S.splice(S.length-
 case 68:{const v=S.pop();S.push(v instanceof $N&&v.d===ED[a]&&v.k===b);break}
 case 69:S.push($np(S.pop(),a));break;
 case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=$fa(v[i],"Float");S.push(new $R(d,v));break}
-case 71:{const r=S.pop();S.push(new $R(r.d,r.v.slice()));break}
-case 72:S.push($sv(S.pop().v[a]));break;
-case 73:{const v=S.pop(),r=S.pop();S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
+case 71:{const r=$rv(S.pop(),a);S.push(new $R(r.d,r.v.slice()));break}
+case 72:S.push($sv($rv(S.pop(),b).v[a]));break;
+case 73:{const v=S.pop(),r=$rv(S.pop(),b);S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
 case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t)){const n=$ty(v);$E("FLET2012",v===null?`Cannot cast null to '${$dn(t)}'.`:`Cannot cast ${"AEIOU".includes(n[0])?"an":"a"} '${n}' to '${$dn(t)}'.`)}break}
 case 75:{const c=$qz(a-17);if(b==1){const s=S.pop();if(s instanceof $Q&&s.q==c.q){S.push(s);break}if(a==20)c.l=Array.isArray(s)?s.slice():s instanceof $Q&&(s.q=="Set"||s.q=="Deque")?$qs(s).slice():$E("FLET2503",`A PersistentList cannot be built from a value of type '${$tq(s)}'.`);else if(s instanceof Map)for(const[k,x]of s)c.k.set($hk(k),[k,x]);else $E("FLET2503",`A PersistentMap cannot be built from a value of type '${$tq(s)}'.`)}S.push(c);break}
 case 76:S.push(new $W);break;

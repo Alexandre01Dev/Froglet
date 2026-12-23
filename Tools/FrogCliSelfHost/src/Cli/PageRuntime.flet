@@ -615,6 +615,9 @@ fun pageRuntimePart5(out: List<String>) {
     out.add("return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],cell}});");
     out.add("const TY=M.types.map(t=>({t,ok:t==\"Int\"||t==\"Int64\"?\$I:t==\"String\"?v=>typeof v==\"string\":t==\"Bool\"?v=>typeof v==\"boolean\":v=>\$is(v,t),f:t.startsWith(\"Float\")}));");
     out.add("const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));");
+    out.add("const \$of=(r,b)=>{if(!(r instanceof \$O))\$E(\"FLET2401\",\"Field access requires a Froglet object.\");const c=r.c,w=CD[b];");
+    out.add("if(c!==w&&c.k!==b){if(w&&!c.a.includes(w.n))\$E(\"FLET2401\",`Invalid field access for class '\${c.n}'.`);c.k=b}return r.f};");
+    out.add("const \$rv=(r,b)=>r instanceof \$R&&(r.d===RD[b]||!RD[b])?r:\$E(\"FLET2005\",`Expected record '\${RD[b]?RD[b].n:\"?\"}'.`);");
     out.add("TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);");
     out.add("CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}");
     out.add("c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[2]>2?NATIVE[\"froglet.collection\"](d[2]-3):\$kv(d[1]))});");
@@ -668,8 +671,8 @@ fun pageRuntimePart5(out: List<String>) {
     out.add("case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:r);break}");
     out.add("case 36:S.push(new \$O(CD[a]));break;");
     out.add("case 37:{const m=S.pop(),c=a==2?S.pop():\"FLET4000\";S.push(\$er(c,m));break}");
-    out.add("case 38:S.push(S.pop().f[a]);break;");
-    out.add("case 39:case 40:{const v=S.pop(),r=S.pop();r.f[a]=v;S.push(v);break}");
+    out.add("case 38:S.push(\$of(S.pop(),b)[a]);break;");
+    out.add("case 39:case 40:{const v=S.pop(),r=S.pop();\$of(r,b)[a]=v;S.push(v);break}");
     out.add("case 41:S.push(S.splice(S.length-a,a));break;");
     out.add("case 42:{const v=S.splice(S.length-2*a,2*a),m=new Map;for(let i=0;i<v.length;i+=2)m.set(\$kc(v[i]),v[i+1]);S.push(m);break}");
     out.add("case 43:{const i=S.pop(),c=S.pop();S.push(c instanceof \$Q?QF.g(c,i):c instanceof Map?\$my(c,i):typeof c==\"string\"?(()=>{const j=\$ix(c.length,i);return j<0?\$E(\"FLET2501\",\"String index must be an Int within bounds.\"):c[j]})():\$gi(c,i));break}");
@@ -700,9 +703,9 @@ fun pageRuntimePart5(out: List<String>) {
     out.add("case 68:{const v=S.pop();S.push(v instanceof \$N&&v.d===ED[a]&&v.k===b);break}");
     out.add("case 69:S.push(\$np(S.pop(),a));break;");
     out.add("case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=\$fa(v[i],\"Float\");S.push(new \$R(d,v));break}");
-    out.add("case 71:{const r=S.pop();S.push(new \$R(r.d,r.v.slice()));break}");
-    out.add("case 72:S.push(\$sv(S.pop().v[a]));break;");
-    out.add("case 73:{const v=S.pop(),r=S.pop();S.push(\$ru(r,a,r.d.fl.includes(a)?\$fa(v,\"Float\"):v));break}");
+    out.add("case 71:{const r=\$rv(S.pop(),a);S.push(new \$R(r.d,r.v.slice()));break}");
+    out.add("case 72:S.push(\$sv(\$rv(S.pop(),b).v[a]));break;");
+    out.add("case 73:{const v=S.pop(),r=\$rv(S.pop(),b);S.push(\$ru(r,a,r.d.fl.includes(a)?\$fa(v,\"Float\"):v));break}");
     out.add("case 80:{const t=K[a],v=S[S.length-1];if(!\$is(v,t)){const n=\$ty(v);\$E(\"FLET2012\",v===null?`Cannot cast null to '\${\$dn(t)}'.`:`Cannot cast \${\"AEIOU\".includes(n[0])?\"an\":\"a\"} '\${n}' to '\${\$dn(t)}'.`)}break}");
     out.add("case 75:{const c=\$qz(a-17);if(b==1){const s=S.pop();if(s instanceof \$Q&&s.q==c.q){S.push(s);break}if(a==20)c.l=Array.isArray(s)?s.slice():s instanceof \$Q&&(s.q==\"Set\"||s.q==\"Deque\")?\$qs(s).slice():\$E(\"FLET2503\",`A PersistentList cannot be built from a value of type '\${\$tq(s)}'.`);else if(s instanceof Map)for(const[k,x]of s)c.k.set(\$hk(k),[k,x]);else \$E(\"FLET2503\",`A PersistentMap cannot be built from a value of type '\${\$tq(s)}'.`)}S.push(c);break}");
     out.add("case 76:S.push(new \$W);break;");
