@@ -3,7 +3,8 @@ MachineLimits.sh. One process runs one thing, so that a crash is seen by the she
 
     host.py limits <libfletvm_embed> <guest.fletbc> <thread stack in KB>
     host.py free <libfletvm_embed> <guest.fletbc>
-    host.py mutate <libfletvm_embed> <file.fletbc> <first seed> <count> <work folder>
+    host.py run <libfletvm_embed> <file.fletbc>      (what its top level prints)
+    host.py mutate <libfletvm_embed or libfletvm_dom> <file.fletbc> <first seed> <count> <work folder>
     host.py forged <libfletvm_embed> <folder of forge.py's files>
     host.py page <libfletvm_dom> <page.fletbc>...
     host.py pair <libfletvm_dom> <keeping.fletbc> <work folder>
@@ -117,9 +118,9 @@ def on_thread(kilobytes, work):
 
 
 ENDLESS = ["spin", "spinCounting", "spinInFor", "spinOnCalls", "spinOnMembers", "spinOnConcat", "spinInCatch",
-           "spinCaught", "spinInHash", "spinInSort", "spinInNatives"]
+           "spinCaught", "spinInHash", "spinInSort", "spinInNatives", "spinInNames"]
 BOUNDLESS = ["growList", "growMap", "doubleText", "repeatText", "padText", "joinTexts", "replaceText", "chainObjects",
-             "keep"]
+             "readMore", "keep"]
 BOTTOMLESS = ["recurse", "recurseInSort", "recurseInHash", "compareDeep"]
 
 
@@ -212,14 +213,44 @@ def mutated(data, random_source):
     return data
 
 
+def run_functions(library, path):
+    """The guest's functions called in the module of `path`: how many failed and answered, or None when it is refused."""
+    module = library.call("load", path)
+    if module == 0:
+        return None
+    failed = ran = 0
+    for name in ENDLESS[:4] + BOUNDLESS[:3] + ["recurse", "recurseInSort", "deep", "showDeep", "mistake", "good", "speak"]:
+        function = library.call("lookup", module, name)
+        if function >= 0 and library.call("invoke", module, function) == 0:
+            failed += 1
+        else:
+            ran += 1
+    library.call("unload", module, answer=None)
+    return failed, ran
+
+
+def run_page(library, path):
+    """The same for a page: its start, then messages to it."""
+    try:
+        page = Page(library, path)
+    except Refused:
+        return None
+    except RuntimeError:
+        return 1, 0
+    if page.listener == 0:
+        return 0, 1
+    answers = [page.send_to("a", "one"), page.send_to("a", "two"), page.send_to("spin", "")]
+    return answers.count(False), answers.count(True) + 1
+
+
 def mutate(library_path, file_path, first, count, folder):
     library = Library(library_path)
+    run = run_page if library.name == "fletvm_dom" else run_functions
     library.call("limits", 20000, 24 << 20, answer=None)
     library.call("sandbox", answer=None)
     with open(file_path, "rb") as file:
         good = file.read()
     marker = os.path.join(folder, "seed")
-    names = ENDLESS[:4] + BOUNDLESS[:3] + ["recurse", "recurseInSort", "deep", "showDeep", "mistake", "good", "speak"]
     refused = failed = ran = 0
     for seed in range(first, first + count):
         with open(marker, "w") as file:
@@ -228,20 +259,15 @@ def mutate(library_path, file_path, first, count, folder):
         with open(path, "wb") as file:
             file.write(mutated(good, random.Random(seed)))
         start = time.monotonic()
-        module = library.call("load", path)
-        if module == 0:
-            refused += 1
-        else:
-            for name in names:
-                try:
-                    function = library.call("lookup", module, name)
-                    if function >= 0 and library.call("invoke", module, function) == 0:
-                        failed += 1
-                    else:
-                        ran += 1
-                except RuntimeError as error:
-                    print(f"WRONG seed {seed} {name}: {error}")
-            library.call("unload", module, answer=None)
+        try:
+            calls = run(library, path)
+            if calls is None:
+                refused += 1
+            else:
+                failed += calls[0]
+                ran += calls[1]
+        except RuntimeError as error:
+            print(f"WRONG seed {seed}: {error}")
         seconds = time.monotonic() - start
         if seconds > 20:
             print(f"WRONG seed {seed}: {seconds:.0f} s")
@@ -296,6 +322,10 @@ HOST = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(DomCall), ctypes.P
 SEND, ON_MESSAGE = 5, 6
 
 
+class Refused(RuntimeError):
+    """A page the runner did not open."""
+
+
 class Page:
     """A page opened in a library of its own, attached to a host that keeps what it sends."""
 
@@ -305,7 +335,7 @@ class Page:
         self.host = HOST(self.answer)
         said = self.library.call("open", page_path, answer=Text)
         if said:
-            raise RuntimeError(said)
+            raise Refused(said)
         self.library.raw("dom_attach", self.library.runtime, self.host, None)
         self.library.call("start", answer=None)
 
@@ -317,12 +347,15 @@ class Page:
             self.heard.append(ctypes.string_at(asked.text2, asked.text2_length).decode())
         result.contents.value = 1
 
+    def send_to(self, channel, payload):
+        """A message to the page: whether it took it."""
+        return self.library.raw("dom_message", self.library.runtime, ctypes.c_int64(self.listener),
+                                channel.encode(), ctypes.c_size_t(len(channel)),
+                                payload.encode(), ctypes.c_size_t(len(payload))) == 0
+
     def tell(self, channel, payload):
-        """A message to the page: the last thing it answered, or its failure."""
-        status = self.library.raw("dom_message", self.library.runtime, ctypes.c_int64(self.listener),
-                                  channel.encode(), ctypes.c_size_t(len(channel)),
-                                  payload.encode(), ctypes.c_size_t(len(payload)))
-        return self.library.last_error() if status != 0 else self.heard[-1]
+        """The last thing the page answered to a message, or its failure."""
+        return self.heard[-1] if self.send_to(channel, payload) else self.library.last_error()
 
 
 def copies(library_path, folder, count):
@@ -402,6 +435,8 @@ if __name__ == "__main__":
         limits(rest[0], rest[1], int(rest[2]))
     elif what == "free":
         free(*rest)
+    elif what == "run":
+        Guest(Library(rest[0]), rest[1])
     elif what == "mutate":
         mutate(rest[0], rest[1], int(rest[2]), int(rest[3]), rest[4])
     elif what == "forged":

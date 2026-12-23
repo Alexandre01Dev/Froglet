@@ -893,6 +893,11 @@ export class FletVirtualMachine {
         return !this.sandboxed && this.maxSteps == 0 && this.maxMemory == 0;
     }
 
+    /// Whether a limit is set, so that a native has to say what it walks.
+    fun isLimited(): Bool {
+        return this.maxSteps > 0 || this.maxMemory > 0;
+    }
+
     /// A new call of the host: its steps and its memory start here.
     fun beginCall() {
         this.stepsSpent = 0;
@@ -8140,6 +8145,11 @@ export class FletVirtualMachine {
         }
         if (value is FletLengthUnit unit) {
             return context.append(lengthUnitText(unit.unit));
+        }
+        if (value is FletHostValue hostValue) {
+            if (hostValue.typeName == "Json") {
+                return context.append("<Json>");
+            }
         }
         return context.append("<value>");
     }

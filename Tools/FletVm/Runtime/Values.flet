@@ -1308,13 +1308,15 @@ export class FletHostValue {
     var length: Int = 0;
     /// What it holds that a program may read by name.
     var fields: List<Any?>? = null;
+    /// The value of this machine's own library it stands for (a Json), which says by itself what it is equal to.
+    var held: Any? = null;
 
     init(typeName: String) {
         this.typeName = typeName;
     }
 
     fun names(other: FletHostValue): Bool {
-        return this.id == other.id && this.kind == other.kind && this.owner == other.owner && this.era == other.era && this.more == other.more && this.link == other.link && this.typeName == other.typeName;
+        return this.id == other.id && this.kind == other.kind && this.owner == other.owner && this.era == other.era && this.more == other.more && this.link == other.link && this.typeName == other.typeName && this.held == other.held;
     }
 }
 

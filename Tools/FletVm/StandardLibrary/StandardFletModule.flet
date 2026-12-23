@@ -3,6 +3,7 @@
 // assert, the clock (now, sleep) and the members of String, List, Map and Error. What C# registers beside these (the
 // workers, the other collections, toFixed, utf8Length, List.resize and truncate) is refused: resolveFunction and resolveMember
 // answer -2, and the machine stops with FLETVM02 (COMPARISON.md lists them).
+import StandardLibrary.JsonCalls.{jsonFunctionId, callJson};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletClosure, FletRuntimeError, isOrderableKey, areKeysComparable};
 import Runtime.FletTypeFacts.{typeNameOf};
@@ -345,7 +346,12 @@ export class StandardFletModule : IFletHostModule {
     }
 
     fun resolveFunction(qualifiedName: String): Int {
-        return functionId(qualifiedName);
+        Int id = functionId(qualifiedName);
+        if (id >= 0) {
+            return id;
+        }
+        Int json = jsonFunctionId(qualifiedName);
+        return if (json >= 0) json else id;
     }
 
     fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
@@ -580,7 +586,12 @@ export class StandardFletModule : IFletHostModule {
             30 => { return fmath.round(floatOf(arguments[0])); }
             31 => { return fmath.isNaN(floatOf(arguments[0])); }
             32 => { return fmath.isFinite(floatOf(arguments[0])); }
-            _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
+            _ => {
+                if (id <= 50) {
+                    return callJson(vm, id, arguments);
+                }
+                return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine.");
+            }
         }
     }
 

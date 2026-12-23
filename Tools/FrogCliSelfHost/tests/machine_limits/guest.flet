@@ -1,4 +1,6 @@
 // What a stranger's program does to its host: each function is called by host.py, under a limit, and `good` after each.
+include std.json as json;
+
 export fun good(): Int {
     return 42;
 }
@@ -107,6 +109,18 @@ export fun spinInSort(): Int {
 }
 
 /// Few turns, each of them long: the natives count too.
+export fun spinInNames(): Int {
+    var names = "\"a\":0";
+    for (index in 0..12) {
+        names = "${names},${names}";
+    }
+    const read = json.parse("{${names}}");
+    while (true) {
+        read.has("b");
+    }
+    return 0;
+}
+
 export fun spinInNatives(): Int {
     String text = "abcdefgh".repeat(100000);
     var found = 0;
@@ -119,6 +133,15 @@ export fun spinInNatives(): Int {
 }
 
 // ── No measure ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export fun readMore(): Int {
+    var numbers = "0,0";
+    while (true) {
+        numbers = "${numbers},${numbers}";
+        json.parse("[${numbers}]").items();
+    }
+    return 0;
+}
 
 export fun growList(): Int {
     List<Int> list = [];
