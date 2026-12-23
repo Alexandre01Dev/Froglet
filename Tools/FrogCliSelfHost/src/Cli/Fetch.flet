@@ -10,7 +10,7 @@ import Host.FileSystem.{combine, separator, fileExists};
 import Host.Chars.{utf8Bytes, codeUnitsOf, stringFromUtf8};
 import Foreign.CTokens.{wholeNumber};
 import Cli.Json.{JsonValue, parseJson};
-include std.process as process;
+import Cli.Tools.{runTool, toolOutput};
 include std.env as env;
 
 /// One address asked, and what it gave.
@@ -78,13 +78,13 @@ export fun fetchAll(urls: List<String>): List<Answer> {
     }
     Bool windows = separator() == "\\";
     try {
-        String folder = if (windows) combine(env.get("TEMP") ?? ".", "frog-fetch") else process.output("mktemp", ["-d"]).trim();
+        String folder = if (windows) combine(env.get("TEMP") ?? ".", "frog-fetch") else toolOutput("mktemp", ["-d"]).trim();
         createFolder(folder);
         if (windows) {
             for (k in 0..urls.length) {
                 String proto = if (urls[k].startsWith("https:")) "=https" else "=http";
                 answers[k].status = 200;
-                if (process.run("curl", ["--proto", proto, "--proto-redir", proto, "--location", "--max-redirs", "3", "--connect-timeout", "10", "--max-time", "${longestAnswer}",
+                if (runTool("curl", ["--proto", proto, "--proto-redir", proto, "--location", "--max-redirs", "3", "--connect-timeout", "10", "--max-time", "${longestAnswer}",
                         "--max-filesize", "${largestAnswer}000", "--silent", "--show-error", "--fail", "--user-agent", "frog", "--output", combine(folder, "${k}"), urls[k]]) != 0) {
                     answers[k].problem = "it did not answer";
                 }
@@ -94,7 +94,7 @@ export fun fetchAll(urls: List<String>): List<Answer> {
             for (url in urls) {
                 arguments.add(url);
             }
-            process.run("sh", arguments);
+            runTool("sh", arguments);
             for (k in 0..urls.length) {
                 noteAnswer(answers[k], fetchedText(combine(folder, "${k}.exit")), fetchedText(combine(folder, "${k}.status")), fetchedText(combine(folder, "${k}.error")));
             }
@@ -106,7 +106,7 @@ export fun fetchAll(urls: List<String>): List<Answer> {
                 answers[k].problem = "its answer is not text";
             }
         }
-        process.run(if (windows) "cmd" else "rm", if (windows) ["/d", "/c", "rmdir", "/s", "/q", folder] else ["-rf", folder]);
+        runTool(if (windows) "cmd" else "rm", if (windows) ["/d", "/c", "rmdir", "/s", "/q", folder] else ["-rf", folder]);
     } catch (error: Error) {
         for (answer in answers) {
             answer.problem = if (answer.text == "") "curl, which asks it, could not be started" else answer.problem;

@@ -16,8 +16,8 @@ import Foreign.PythonHome.{findPython, environmentIn, environmentBase, PythonHom
 import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
 import Host.FileSystem.{combine, fileExists, getFileName, getFullPath, separator};
+import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
-include std.process as process;
 
 /// What starts pip for the environment that is its first argument, given to `python -I -S -c` of the installation that the environment was made
 /// with: a folder just cloned may bring an environment, whose python, .pth files and pip are its author's, and none of them runs. In a
@@ -115,7 +115,7 @@ export fun installPython(job: PackageJob) {
         // Without pip: the one that comes with Python fills it.
         if (runApart(job.folder, home.executable, ["-I", "-m", "venv", "--without-pip", place]) != 0) {
             job.refuse("${home.executable} did not make the environment ${place}: what it says is above.");
-            process.run("rm", ["-rf", place]);
+            runTool("rm", ["-rf", place]);
             return;
         }
         String ignored = combine(place, ".gitignore");
@@ -125,7 +125,7 @@ export fun installPython(job: PackageJob) {
         }
         job.notes.add(".venv, made with Python 3.${home.minor}, holds it. git ignores this folder: `frog install` makes it again on another machine.");
         try {
-            process.output(home.executable, ["-I", "-c", "import pyexpat"]);
+            toolOutput(home.executable, ["-I", "-c", "import pyexpat"]);
         } catch (error: Error) {
             job.notes.add("This Python 3.${home.minor} cannot load its XML parser, pyexpat: what reads XML in it fails. `brew reinstall python@3.${home.minor}`, or an update of macOS, repairs it.");
         }
@@ -148,7 +148,7 @@ export fun installPython(job: PackageJob) {
         dropPackages(job, place, python);
     } else if (isNew) {
         // No environment that lacks what was asked for is left behind.
-        process.run("rm", ["-rf", place]);
+        runTool("rm", ["-rf", place]);
     }
 }
 

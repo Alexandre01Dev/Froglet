@@ -28,8 +28,8 @@ import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import Host.FileSystem.{combine, getFullPath, getFileName, fileExists, isDirectory, separator};
 import Host.Ordinal.{orderByOrdinal};
 import Cli.CliArgs.{CliArguments};
+import Cli.Tools.{runTool};
 include std.cli as cli;
-include std.process as process;
 
 /// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
 export class InstallOutcome {
@@ -531,7 +531,7 @@ export class Installer {
         String path = FletDependencyLock.lockPath(this.projectDirectory);
         if (separator() == "/" && writeAllText(path + ".tmp", text)) {
             try {
-                if (process.run("mv", ["-f", path + ".tmp", path]) == 0) {
+                if (runTool("mv", ["-f", path + ".tmp", path]) == 0) {
                     return;
                 }
             } catch (error: Error) {

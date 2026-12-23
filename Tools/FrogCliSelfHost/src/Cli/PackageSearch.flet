@@ -14,8 +14,8 @@ import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, fo
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, environmentVariable};
 import Host.FileSystem.{combine, fileExists, isDirectory};
+import Cli.Tools.{toolOutput};
 include std.cli as cli;
-include std.process as process;
 include std.platform as platform;
 
 class FoundPackage {
@@ -94,7 +94,7 @@ class LanguageSearch {
             for (word in words) {
                 arguments.add(word);
             }
-            for (line in splitOn(process.output("apt-cache", arguments), "\n")) {
+            for (line in splitOn(toolOutput("apt-cache", arguments), "\n")) {
                 Int dash = line.indexOf(" - ");
                 if (dash > 0 && line.substring(0, dash).endsWith("-dev") && this.found.length < this.most) {
                     FoundPackage library = FoundPackage(line.substring(0, dash), "");

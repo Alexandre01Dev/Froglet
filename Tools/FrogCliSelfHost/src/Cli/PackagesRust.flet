@@ -12,7 +12,7 @@ import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir, environmentVariable};
 import Host.FileSystem.{combine, fileExists, isDirectory, getFileName, getDirectoryName, separator};
 import Host.System.{hostSystem};
-include std.process as process;
+import Cli.Tools.{toolOutput};
 
 /// The name of the crate that a program's Rust files are compiled in.
 export const foreignCrate = "froglet_foreign";
@@ -199,7 +199,7 @@ fun lacksAppleTools(): Bool {
 /// The machine rustc compiles for, `aarch64-apple-darwin`: only its crates are downloaded.
 fun rustTarget(rustc: String): String? {
     try {
-        for (line in splitOn(process.output(rustc, ["-vV"]), "\n")) {
+        for (line in splitOn(toolOutput(rustc, ["-vV"]), "\n")) {
             if (line.startsWith("host: ")) {
                 return line.substring(6).trim();
             }

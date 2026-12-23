@@ -70,6 +70,7 @@ import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
+import Cli.Tools.{toolOutput};
 include std.cli as cli;
 include std.process as process;
 
@@ -1583,7 +1584,7 @@ fun cmdDiagnose(args: CliArguments): Int {
     print("  llvm-rt:   ${tc.llvmRtDir}");
     print("  cache:     ${tc.cacheDir}");
     try {
-        String ver = process.output(tc.clang, ["--version"]).trim();
+        String ver = toolOutput(tc.clang, ["--version"]).trim();
         Int nl = ver.indexOf("\n");
         String first = if (nl >= 0) ver.substring(0, nl).trim() else ver;
         print("  version:   ${first}");
