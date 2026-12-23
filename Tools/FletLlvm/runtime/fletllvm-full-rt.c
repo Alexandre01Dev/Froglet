@@ -2971,7 +2971,9 @@ static int32_t fletllvm_method_function(FletLlvmModule *mod, const FletLlvmClass
 }
 
 /* Runs one of an instance's own methods for the C runtime's hooks (display, ==, a map's hash). */
-static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, const FrogletValue *other, FrogletStatus *status) {
+/* `running`: the bit of FrogletObject.hooks that says this hook of the object runs. A hook that comes back to its own
+ * object is refused, as the virtual machine refuses it; displaying it is "<cycle>" (froglet_display_value). */
+static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, uint8_t running, const FrogletValue *other, FrogletStatus *status) {
     FletLlvmModule *mod = fletllvm_active_mod;
     FletLlvmClassDesc *cls = mod != NULL && self.kind == FROGLET_OBJECT ? fletllvm_class_of(((FrogletObject *)self.payload.reference)->klass) : NULL;
     int32_t fn = cls != NULL ? fletllvm_method_function(mod, cls, name, other != NULL ? 2 : 1) : -1;
@@ -2980,29 +2982,36 @@ static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, const
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return result;
     }
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & running) {
+        fletllvm_fail_saying(status, FROGLET_HOOK_RECURSION, "Value method '%s.%s' called itself recursively.", cls->name, name);
+        return result;
+    }
     /* Held for the call, as fletllvm_closure_trampoline holds its arguments. */
     FrogletValue args[2] = { froglet_retain(self), other != NULL ? froglet_retain(*other) : froglet_null() };
+    object->hooks |= running;
     mod->funcs[fn].fn(mod, NULL, args, other != NULL ? 2 : 1, &result, status);
+    object->hooks &= (uint8_t)~running;
     froglet_release(&args[0]);
     froglet_release(&args[1]);
     return result;
 }
 
 static FrogletValue fletllvm_hook_to_string(FrogletValue self, FrogletStatus *status) {
-    return fletllvm_run_hook(self, "toString", NULL, status);
+    return fletllvm_run_hook(self, "toString", 2, NULL, status);
 }
 
 static bool fletllvm_hook_equals(FrogletValue self, FrogletValue other, FrogletStatus *status) {
     if (other.kind != FROGLET_OBJECT)
         return false;
-    FrogletValue result = fletllvm_run_hook(self, "equals", &other, status);
+    FrogletValue result = fletllvm_run_hook(self, "equals", 1, &other, status);
     bool equal = result.kind == FROGLET_BOOL && froglet_as_bool(result);
     froglet_release(&result);
     return equal;
 }
 
 static int64_t fletllvm_hook_hash_code(FrogletValue self, FrogletStatus *status) {
-    FrogletValue result = fletllvm_run_hook(self, "hashCode", NULL, status);
+    FrogletValue result = fletllvm_run_hook(self, "hashCode", 4, NULL, status);
     int64_t code = result.kind == FROGLET_INTEGER ? froglet_as_i64(result) : 0;
     froglet_release(&result);
     return code;
@@ -4939,8 +4948,9 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
         FrogletPriorityQueue *queue = froglet_as_queue(*receiver);
         const FrogletQueueDef *definition = queue->definition;
-        if (argc == 2 && id == FLETLLVM_M_push && (args[1].kind == FROGLET_INTEGER || args[1].kind == FROGLET_FLOAT)) {
-            double priority = args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1]);
+        if (argc == 2 && id == FLETLLVM_M_push) {
+            double priority = args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1])
+                : args[1].kind == FROGLET_FLOAT ? froglet_as_f64(args[1]) : NAN;
             if (froglet_queue_priority_ok(priority, status)) {
                 char entry[sizeof(FrogletQueueHead) + sizeof(FrogletValue)];
                 FrogletQueueHead head = { priority, 0 };
