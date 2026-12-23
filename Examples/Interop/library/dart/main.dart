@@ -1,4 +1,4 @@
-// frog build --lib --for dart scoring.flet && cd dart && dart run main.dart
+// frog build --lib --for dart scoring.flet && cd dart && dart pub get && dart run main.dart
 import 'package:scoring/scoring.dart';
 
 void main() {

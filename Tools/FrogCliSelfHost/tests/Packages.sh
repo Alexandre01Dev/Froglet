@@ -216,7 +216,7 @@ in_dir ffi check --no-fix main.flet
 check "a package that does not declare ffi may not call native code" $? "exit $code: $out"
 package lib/native acme.native '    native c\n    capabilities ffi\n'
 in_dir ffi check --no-fix main.flet
-[ "$code" = 1 ] && says "$out" "acme.native 0.1.0 wants ffi (native code through extern, which can do anything the program can)" && ! grep -q ffi "$work/ffi/frog.lock"
+[ "$code" = 1 ] && says "$out" "acme.native 0.1.0 (not granted anything in frog.lock yet) wants ffi (native code through extern, which can do anything the program can)" && ! grep -q ffi "$work/ffi/frog.lock"
 check "a package that comes to declare ffi is not granted it in silence" $? "exit $code: $out"
 package lib/native acme.native '    capabilities ffi\n'
 in_dir ffi install --allow-capability ffi

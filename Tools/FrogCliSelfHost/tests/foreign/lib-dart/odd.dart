@@ -61,7 +61,7 @@ void numbers() {
   for (final number in [0, -1, 9007199254740993, 9223372036854775807, -9223372036854775808]) {
     if (more.same(number) != number || more.exact(number) != number || more.names([number])[number] != '$number') print('$number is another');
   }
-  print('${more.greatest()} ${more.mixed(2).last.number} ${more.widest([more.Interval(from: -9223372036854775808, to: 0), more.Interval(from: 1, to: 3)])}');
+  print('${more.greatest()} ${more.mixed(2).last.number} ${more.widest([more.Interval(from: -9223372036854775808, to: -9223372036854775803), more.Interval(from: 1, to: 3)])}');
   print('${more.small(0.1)} ${more.small(double.infinity)} ${more.small(double.nan)} ${more.small(-0.0)} ${more.small(1e300)}');
 }
 
@@ -69,7 +69,7 @@ void overloads() {
   final box = more.Box.fromInt(3);
   print('${box.size} ${more.Box.fromBox(box).size} ${more.Box.fromStringInt('four', more: 1).size}');
   print('${box.withInt(2).size} ${box.withBox(box).size} ${more.Box.ofListInt([1, 2]).size} ${more.Box.ofFunInt(() => 9).size}');
-  print('${more.Crate(4).withString('a crate')} ${more.Crate(4).withInt(1).size}');
+  print('${more.Crate(4).with_('a crate')} ${more.Crate(4).withInt(1).size}');
   print('${more.showInt(1)} ${more.showStringInt('a', times: 3)} ${more.showListInt([1])} ${more.showSetInt({1})} ${more.showMapStringInt({'a': 1})} ${more.showFunInt(() => 1)} ${more.showShape(more.Shape.dot())}');
   final odd = more.Odd()..name = 'even';
   print('${odd.name} ${odd.dispose()} ${more.Odd.prototype()}');

@@ -1,0 +1,116 @@
+9.0 10.0 9.5
+hello hello Zoé 🐸! (ça va) | hello you | hello hello hello you
+Table(from: Spot(row: 2, seat: 2), open: true, size: 3.0) true
+Level.beginner null 4 null
+Member(name: KIM, level: Level.master, rating: 1000, seat: null, friends: [Zoé, Lou, the club], points: {b: 3, a: 2, promoted: 1})
+true false true 2
+null 5 true true
+{Kim: null, KIM: 1000} {Level.club, Level.master} 2
+nobody
+Zoé won
+score 3 0.5
+2 games
+Ending.draw, then Level.club
+2 games: a draw; x won, then nothing | Ending.match([Ending.draw, Ending.after(Ending.win(x), null)])
+true false 5
+a/ 2 a null true
+[0, 2, 1] [] 12 4
+6 [game g0: -, timed t1: -, game g2: -]
+Game Timed 1.5 timed t1
+[timed t1: -, game blitz 5: fast]
+null g0
+4 50 5
+true false true 1 0
+clock 2 timed clock
+timed clock timed clock true 2.5
+a move back: NO_WAY_BACK: A move is not taken back.
+a game disposed of: Bad state: This Timed was disposed.
+its title: Bad state: This Timed was disposed.
+a game disposed of, in a list: Bad state: This Timed was disposed.
+a game disposed of, as a parameter: Bad state: This Timed was disposed.
+true false
+a 0
+Zoé 🐸 1
+3
+(t1, t3)
+2
+5 -1
+it went well | FormatException: no | EMPTY: There is no number. | NoText: It has no text. | String: a text
+MINE: as I say
+true true
+then a call as usual: EMPTY: There is no number.
+a third time: Bad state: enough
+[1, 2] 4
+100000 100000
+4
+1 in its zone
+no number: EMPTY: There is no number.
+an Int8: RangeError (a): Invalid value: Not in inclusive range -128..127: 128
+a UInt16: RangeError (b): Invalid value: Not in inclusive range 0..65535: -1
+a UInt64: RangeError (d): Invalid value: Not in inclusive range 0..9223372036854775807: -1
+a byte: RangeError (a byte): Invalid value: Not in inclusive range 0..255: 256
+a value without end: Invalid argument(s): A value holds itself.
+true fffd -4611686018427387904
+true 1000000 0 0
+8 isolates: 0 wrong answers
+true true
+ClubException(EMPTY): There is no number.
+an object of another isolate: ArgumentError
+50000 games: none is left
+50000 games disposed of: none is left
+50000 functions: none is left
+50000 bells: none is left
+5000 lists of games: none is left
+50000 texts: none is left
+50000 failures: none is left
+Score(points: 2, userId: 7, userId2: 3)
+Error(code: 3, message: null)
+Type_.self2 [Type_.type, Type_.self, Type_.self2, Type_.protocol, Type_.none]
+a5 Empty() true
+Grid(corners: {Cell(row: 2, column: 2): a!}, marks: {Cell(row: 1, column: 2)}, seen: null, by: {true: [Cell(row: 1, column: 2), null]})
+a! true true
+ba312
+String_(string: aa, int_: 1, bytes: [1, 2], lines: [b]) true null
+Result.optional(Result.none(1, null)) true Result.optional(Result.err(Error(code: 1, message: null)))
+1.2 a name
+a row of 8 bits: WordsException(FLETC1517): Parameter 'cells' of 'rows' is not the bytes of a Set<Cell>: a number is outside its type.
+4 given
+file the file the file the string the file 7 1
+closed twice: WordsException(CLOSED): It is closed already.
+its text: WordsException(CLOSED): It has no text.
+(File, _Closer, Socket) 106 99
+6
+a box of 7 true 3 7 r
+123 8
+17
+true Action.then(Action.go(Kind.default_))
+[Option(some: 1, box: []), Option(some: null, box: [Option(some: 1, box: [])])]
+n Some read true 0.5
+9223372036854775807 9223372036854775807 Interval(from: -9223372036854775808, to: -9223372036854775803)
+0.10000000149011612 Infinity NaN -0.0 Infinity
+3 3 5
+5 6 3 9
+a crate: 4 5
+a number a text 3 a list of 1 a set of 1 a map of 1 a function a shape
+even its own static
+an object let go of: Bad state: This Odd was disposed.
+104
+as itself: true
+MoreException(FLET3108): This function was given to the library in another isolate: Dart's functions are called in their own.
+a function of an isolate that ended: MoreException(FLET3108): This function was given to the library in another isolate: Dart's functions are called in their own.
+0 [8] 8
+333833500 [1, 2]
+a failure of another core: PixelsException(ODD): 3 has no half.
+2 [1, 4, 9]
+66766700000 true
+UnluckyException(FLET2002): Division by zero.
+UnluckyException(FLET2002): Division by zero.
+No issues found!
+No issues found!
+No issues found!
+No issues found!
+UnluckyException(FLET2002): Division by zero.
+UnluckyException(FLET2002): Division by zero.
+360 points for Kim gold
+the best first: [Kim, Lou]
+FOUL: A frog does not jump backwards.
