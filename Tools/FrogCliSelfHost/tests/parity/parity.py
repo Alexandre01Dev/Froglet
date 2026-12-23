@@ -255,7 +255,7 @@ def node_answers(todo, args, keep):
     folder = os.environ["NODEFROG"]
     work = f"{WORK}/node"
     os.makedirs(work, exist_ok=True)
-    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=ROOT, USERPROFILE=WORK + "/home")
+    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=os.environ.get("FROG_REPO_ROOT", ROOT), USERPROFILE=WORK + "/home")
     by_id = {c.id: c for c in todo}
     must_fail = lambda c: c.group == "platforms" or (c.exit == 1 and c.codes)
     job = lambda c, words: json.dumps({"id": c.id, "cwd": c.folder, "args": words + [os.path.join(c.folder, c.entry)]})
