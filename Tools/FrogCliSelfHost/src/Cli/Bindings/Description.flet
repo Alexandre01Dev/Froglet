@@ -285,6 +285,30 @@ fun boundFunction(json: JsonValue): BoundFunction {
     return function;
 }
 
+/// A field that is written and never read (one that holds a function) is no property in most languages: what writes it is a method,
+/// `setOnRing`, unless the class has one of that name.
+fun nameLoneSetters(klass: BoundClass, library: BoundLibrary) {
+    List<BoundFunction> kept = [];
+    for (member in klass.members) {
+        var isAlone = member.role == "set";
+        var isTaken = false;
+        for (other in klass.members) {
+            isAlone = isAlone && !(other.role == "get" && other.name == member.name);
+            isTaken = isTaken || (other.role == "" && snakeCase(other.name) == "set_${snakeCase(member.name)}");
+        }
+        if (isAlone && isTaken) {
+            library.skipped.add("${klass.name}.${member.name}: it is written by the method that the class has for it");
+            continue;
+        }
+        if (isAlone) {
+            member.role = "";
+            member.name = "set${pascalCase(member.name)}";
+        }
+        kept.add(member);
+    }
+    klass.members = kept;
+}
+
 /// The library that `json`, the text of a description, describes; null when it is not one.
 export fun readDescription(json: String): BoundLibrary? {
     JsonValue? parsed = parseJson(json);
@@ -341,6 +365,7 @@ export fun readDescription(json: String): BoundLibrary? {
             klass.number = numberOf(item, "number");
             for (base in itemsOf(item, "is")) { klass.bases.add(base.text); }
             for (member in itemsOf(item, "members")) { klass.members.add(boundFunction(member)); }
+            nameLoneSetters(klass, library);
             library.classes.add(klass);
         }
     }
