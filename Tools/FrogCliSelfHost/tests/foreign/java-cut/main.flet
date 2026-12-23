@@ -9,3 +9,8 @@ fun attempt(what: fun(): Any?): Void {
 attempt(fun(): Any? => half());
 attempt(fun(): Any? => high());
 attempt(fun(): Any? => whole());
+
+List<Any> own = [];
+own.add(own);
+attempt(fun(): Any? => type(own));
+attempt(fun(): Any? => itself());

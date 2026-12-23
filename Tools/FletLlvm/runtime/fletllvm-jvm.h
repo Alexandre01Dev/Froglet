@@ -1114,6 +1114,18 @@ static void *flet_java_take_record(FletCall *call, FletJavaEnv env, const FletJa
     return flet_java_thrown(call, env) ? NULL : made;
 }
 
+/* A value that holds itself ends here, before Java's stack does, whose own Error would say nothing. */
+static _Thread_local int32_t flet_java_depth = 0;
+
+static bool flet_java_go_deeper(FletCall *call) {
+    if (flet_java_depth < 1000) {
+        flet_java_depth++;
+        return true;
+    }
+    flet_java_fail(call, "StackOverflowError", "has a value that holds itself, or that is nested too deep.", NULL, NULL);
+    return false;
+}
+
 static void *flet_java_take_any(FletCall *call, FletJavaEnv env, const FletValue *value) {
     static const FletJavaUnit none = { NULL, 0, NULL };
     const char *code;
@@ -1123,9 +1135,14 @@ static void *flet_java_take_any(FletCall *call, FletJavaEnv env, const FletValue
     case FLET_IS_INT: return flet_java_box(call, env, 'j', value);
     case FLET_IS_REAL: return flet_java_box(call, env, 'd', value);
     case FLET_IS_TEXT: return flet_java_take_text(call, env, value);
-    case FLET_IS_LIST: code = "LaA"; return flet_java_take(call, env, &none, &code, value);
-    case FLET_IS_SET: code = "UhA"; return flet_java_take(call, env, &none, &code, value);
-    case FLET_IS_MAP: code = "MhAA"; return flet_java_take(call, env, &none, &code, value);
+    case FLET_IS_LIST: case FLET_IS_SET: case FLET_IS_MAP: {
+        if (!flet_java_go_deeper(call))
+            return NULL;
+        code = flet_kind(value) == FLET_IS_LIST ? "LaA" : flet_kind(value) == FLET_IS_SET ? "UhA" : "MhAA";
+        void *made = flet_java_take(call, env, &none, &code, value);
+        flet_java_depth--;
+        return made;
+    }
     case FLET_IS_RECORD: case FLET_IS_ENUM: {
         int32_t number = flet_number(call, value);
         bool is_record = flet_kind(value) == FLET_IS_RECORD;
@@ -1444,7 +1461,10 @@ static void flet_java_give_any(FletCall *call, FletJavaEnv env, void *object, Fl
     if (kind != 'H') {
         const char *code = kind == 'L' ? "LaA" : kind == 'U' ? "UhA" : kind == 'M' ? "MhAA" : kind == 'O' ? "OA" : kind == 'T' ? "T" : kind == 'X' ? "X" :
             kind == 'Y' ? "Y" : kind == 'z' ? "z" : kind == 'j' ? "j" : kind == 'c' ? "c" : "d";
+        if (!flet_java_go_deeper(call))
+            return;
         flet_java_give(call, env, &none, &code, object, to);
+        flet_java_depth--;
         return;
     }
     /* The most precise class of the program's modules. */
