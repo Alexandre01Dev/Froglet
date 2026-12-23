@@ -5,9 +5,9 @@ a constructor that is refused: FLET3108 A constructor called a function of the p
 in and out 500 times: 500
 a text of 8 MB: true
 a million numbers: 999999
-let go inside its own call: 3
-heard 3
-afterwards: FLET3107 'Shy.Tell' was given a 'Shy' that holds nothing: it was disposed, or never filled.
+let go inside its own call: FLET3109 this object is used by a call that runs now: it can be let go after it.
+heard 1
+afterwards: FLET3109 this object is used by a call that runs now: it can be let go after it.
 a text that throws: InvalidOperationException no text
 an equality that throws: false
 an exception that cannot speak: Exception An exception that cannot say what it is.

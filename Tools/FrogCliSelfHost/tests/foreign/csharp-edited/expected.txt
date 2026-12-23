@@ -2,7 +2,7 @@ one
 two, from a new file
 three
 <dir>/Tools.cs(3,39): error CS0029: Cannot implicitly convert type 'int' to 'string'
-error: a compiler failed with exit code 1
+error: a compiler of this program failed with exit code 1: what it says is above.
 error FLET1205: Function 'Version' expects 1 argument(s), but received 0.
   --> <dir>/main.flet:3:7
   |

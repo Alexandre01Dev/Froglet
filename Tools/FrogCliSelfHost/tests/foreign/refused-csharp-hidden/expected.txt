@@ -1,72 +1,72 @@
 error FLET1391: `Add` (Loose.cs:7) cannot be used from Froglet: it is in no class: put it in `public static class Loose { }`, and write `public static` before it.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:1:15
   |
 1 | import Loose.{Add, Greet}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |               ^^^
 
 error FLET1391: `Greet` (Loose.cs:9) cannot be used from Froglet: it is in no class: put it in `public static class Loose { }`, and write `public static` before it.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:1:20
   |
 1 | import Loose.{Add, Greet}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                    ^^^^^
 
 error FLET1391: `Known` (Quiet.cs:3) cannot be used from Froglet: its class `Quiet` is not public: write `public` before that.
-  --> <dir>/main.flet:2:1
+  --> <dir>/main.flet:2:15
   |
 2 | import Quiet.{Known, Hidden, Quiet}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |               ^^^^^
 
 error FLET1391: `Hidden` (Quiet.cs:4) cannot be used from Froglet: neither it nor its class `Quiet` is public: write `public` before both.
-  --> <dir>/main.flet:2:1
+  --> <dir>/main.flet:2:22
   |
 2 | import Quiet.{Known, Hidden, Quiet}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                      ^^^^^^
 
 error FLET1391: `Quiet` (Quiet.cs:1) cannot be used from Froglet: it is not public: write `public` before it.
-  --> <dir>/main.flet:2:1
+  --> <dir>/main.flet:2:30
   |
 2 | import Quiet.{Known, Hidden, Quiet}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                              ^^^^^
 
 error FLET1391: `Hello` (Person.cs:8) cannot be used from Froglet: it is called on a `Person`: import `Person`, and make one.
-  --> <dir>/main.flet:3:1
+  --> <dir>/main.flet:3:24
   |
 3 | import Person.{Person, Hello, Count, Half, Result}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                        ^^^^^
 
 error FLET1391: `Count` (Person.cs:9) cannot be used from Froglet: it is not public: write `public` before it.
-  --> <dir>/main.flet:3:1
+  --> <dir>/main.flet:3:31
   |
 3 | import Person.{Person, Hello, Count, Half, Result}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                               ^^^^^
 
 error FLET1391: `Half` (Person.cs:10) cannot be used from Froglet: it is not public: write `public` before it.
-  --> <dir>/main.flet:3:1
+  --> <dir>/main.flet:3:38
   |
 3 | import Person.{Person, Hello, Count, Half, Result}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                      ^^^^
 
 error FLET1391: `Result` (Person.cs:1) cannot be used from Froglet: Froglet has something else of that name: here it is `ResultValue`.
-  --> <dir>/main.flet:3:1
+  --> <dir>/main.flet:3:44
   |
 3 | import Person.{Person, Hello, Count, Half, Result}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                            ^^^^^^
 
 error: Compilation failed: 9 error(s)
 help: Froglet's rules in one page: frog brief
-error FLET1403: Class 'Person' has no field 'Name': write `Name()`.
+error FLET1403: Class 'Person' has no field 'Name'. It is read by a call: `Name()`.
   --> <dir>/uses.flet:4:15
   |
 4 | print(someone.Name);
   |               ^^^^
 
-error FLET1403: Class 'Person' has no field 'Name': write `set_Name(value)`.
+error FLET1403: Class 'Person' has no field 'Name'. It is changed by a call: `set_Name(...)`.
   --> <dir>/uses.flet:5:9
   |
 5 | someone.Name = "Ada";
   |         ^^^^
 
-error FLET1403: Class 'Person' has no field 'Age': write `set_Age(value)`.
+error FLET1403: Class 'Person' has no field 'Age'. It is changed by a call: `set_Age(...)`.
   --> <dir>/uses.flet:6:9
   |
 6 | someone.Age += 1;

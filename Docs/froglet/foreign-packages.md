@@ -154,7 +154,7 @@ those of the project's folder.
 
 - PyPI lets no program search it: `frog search python` looks up the very name, and its usual variants. The search of Maven Central may show an older
   version than its repository has: `frog add java` takes the newest from the repository.
-- This was run on a Mac with an Apple processor, Rust 1.100, Python 3.14 and 3.15, Java 27, .NET 10. It was not run on Linux nor on Windows, where
-  `frog add python` and `frog add csharp` refuse to start.
+- This was run on a Mac with an Apple processor, Rust 1.100, Python 3.14 and 3.15, Java 27, .NET 10. It was not run on Linux, nor on Windows. On
+  Windows, `frog add python` and `frog add csharp` refuse to start.
 - A program for Java's machine (`--target jvm`) takes the libraries of Maven and no other package, and a web page takes none.
 - Froglet's own registry is not asked: a library written in Froglet is a folder, `physics { path = "../physics" }`.

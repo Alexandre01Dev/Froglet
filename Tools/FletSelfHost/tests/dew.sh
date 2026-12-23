@@ -116,7 +116,7 @@ if [ "$only" != parser ]; then
     # What an engine wants reaches the text and the program, and one that is not there is an error. `normal` has the place
     # of `position`, which takes the next one.
     mkdir -p "$work/engine"; cp "$here/dew/functions.dew" "$here/dew/rules.dew" "$work/engine/"
-    printf 'project engine {\n    include std\n    dew { targets = [vulkan, metal]  engine = rules.frog }\n}\n' > "$work/engine/project.pad"
+    printf 'project engine {\n    include std\n    dew { targets = [vulkan, metal], engine = rules.frog }\n}\n' > "$work/engine/project.pad"
     cat > "$work/engine/main.flet" <<'FLET'
 import functions.{Placed};
 import graphic.shader.{Attribute, Program, TextureSlot};
