@@ -1,0 +1,16 @@
+interface Swimmer {
+    fun swim(): String;
+}
+
+class Frog : Swimmer {
+    fun swim(): String { return "the frog kicks"; }
+}
+
+class Duck : Swimmer {
+    fun swim(): String { return "the duck paddles"; }
+}
+
+List<Swimmer> race = [Frog(), Duck()];
+for (swimmer in race) {
+    print(swimmer.swim());
+}

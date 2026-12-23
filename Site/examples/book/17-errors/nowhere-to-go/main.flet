@@ -1,0 +1,12 @@
+fun half(flies: Int): Result<Int, String> {
+    if (flies % 2 != 0) {
+        return Err("${flies} is odd");
+    }
+    return Ok(flies / 2);
+}
+
+fun lunch(flies: Int): Int {
+    return half(flies)? + 1;
+}
+
+print(lunch(12));

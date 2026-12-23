@@ -1,0 +1,4 @@
+Kero sees a fly
+Lily sees a fly
+Kero eats, 0 left
+Lily eats, -1 left

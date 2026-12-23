@@ -1,0 +1,9 @@
+fun grow(size: Int, marks: List<Int>) {
+    size += 1;
+    marks.add(size);
+}
+
+const kero = 30;
+List<Int> door = [30];
+grow(kero, door);
+print(kero, door);

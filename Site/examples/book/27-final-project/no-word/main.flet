@@ -1,0 +1,4 @@
+include std.cli as cli;
+
+const word = cli.args()[0];
+print("looking for", word);

@@ -1,0 +1,7 @@
+{
+    "id": "book/18-testing/winter",
+    "expectCodes": [
+        "FLET2011"
+    ],
+    "expectExit": 2
+}

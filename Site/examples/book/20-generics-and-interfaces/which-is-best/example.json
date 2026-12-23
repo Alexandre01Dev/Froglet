@@ -1,0 +1,7 @@
+{
+    "id": "book/20-generics-and-interfaces/which-is-best",
+    "expectCodes": [
+        "FLET1224"
+    ],
+    "expectExit": 1
+}

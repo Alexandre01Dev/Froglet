@@ -1,0 +1,13 @@
+fun makeCounter(): fun(): Int {
+    var count = 0;
+    return () -> {
+        count += 1;
+        count
+    };
+}
+
+const kero = makeCounter();
+const lily = makeCounter();
+kero();
+kero();
+print("Kero", kero(), "Lily", lily());

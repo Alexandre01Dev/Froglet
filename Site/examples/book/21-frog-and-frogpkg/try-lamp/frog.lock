@@ -1,0 +1,19 @@
+{
+  "formatVersion": 2,
+  "requires": {
+    "moss.bag": "path:bag",
+    "moss.lamp": "path:lamp"
+  },
+  "packages": {
+    "moss.bag": {
+      "version": "0.2.0",
+      "dependencies": {},
+      "path": "bag"
+    },
+    "moss.lamp": {
+      "version": "1.0.0",
+      "dependencies": {},
+      "path": "lamp"
+    }
+  }
+}

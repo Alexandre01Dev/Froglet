@@ -1,0 +1,13 @@
+List<fun(): Int> notes = [];
+for (day in 1..4) {
+    notes.add(() -> day);
+}
+print(notes[0](), notes[1](), notes[2]());
+
+List<fun(): Int> late = [];
+var hour = 1;
+while (hour < 4) {
+    late.add(() -> hour);
+    hour += 1;
+}
+print(late[0](), late[1](), late[2]());

@@ -1,0 +1,5 @@
+const meters = 5;
+const size = if (meters > 4) "a long jump" else "a small hop";
+
+print(size);
+print(if (meters % 2 == 0) "even" else "odd");

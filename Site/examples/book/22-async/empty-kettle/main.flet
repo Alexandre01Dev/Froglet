@@ -1,0 +1,17 @@
+fun makeTea(water: Int): String {
+    await sleep(1s);
+    if (water == 0) {
+        throw Error("KETTLE", "the kettle is empty");
+    }
+    return "mint tea";
+}
+
+fun afternoon() {
+    try {
+        print(await makeTea(0));
+    } catch (error) {
+        print("no tea today:", error.message);
+    }
+}
+
+afternoon().detach();

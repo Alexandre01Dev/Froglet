@@ -1,0 +1,115 @@
+// from: 7687a5d2
+include std.dom;
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/14-shared-or-copied"]}>
+        <Lead>
+            Dites votre score à Lily : elle peut y ajouter dix de tête, et le tableau affiche toujours l’ancien nombre. Pour
+            changer le tableau, il lui faut la craie. Une fonction apprend vos nombres de la même façon,
+            et <code>ref</code> lui tend la craie.
+        </Lead>
+
+        <h2>Prêter une variable</h2>
+        <p>
+            Écrivez <code>ref</code> avant le paramètre, et encore une fois <code>ref</code> avant la variable que vous
+            prêtez. Ce que la fonction fait à <code>points</code> arrive maintenant à <code>score</code>.
+        </p>
+        <Example id="book/15-ref/bonus"/>
+        <p>
+            Enlevez les deux <code>ref</code>, et le programme affiche 5. La fonction ajoute alors dix à un nombre à elle,
+            qui disparaît quand elle se termine.
+        </p>
+
+        <h2>Pourquoi l’écrire deux fois</h2>
+        <p>
+            Quand on lit les dernières lignes d’un programme, on ne va pas toujours voir ce que fait chaque fonction.
+            Avec <code>ref</code> dans l’appel, on sait que <code>score</code> peut changer à cet endroit. Ici, on l’a
+            oublié.
+        </p>
+        <Example id="book/15-ref/forgotten"/>
+        <p>
+            Écrivez <code>addBonus(ref score)</code>, et le programme marche. On ne peut prêter que ce qui peut changer. Un
+            nombre déclaré avec <code>const</code> est refusé, et un simple <code>5</code> aussi (<Diag code="FLET1231"/>).
+            Le type doit également être exactement le même : une variable écrite <code>var score: Int</code> ne se prête pas
+            à une fonction qui veut un <code>Float</code> (<Diag code="FLET1230"/>).
+        </p>
+        <Margin kind="csharp">
+            C’est le <code>ref</code> de C#, mais il n’y a pas de <code>out</code> à côté. Une fonction qui a plusieurs
+            valeurs à rendre rend un record.
+        </Margin>
+
+        <h2>Prêter la liste entière</h2>
+        <p>
+            Un <Xref page="book/07-structs">struct</Xref> est copié comme un nombre : pour changer le vôtre, une
+            fonction l’emprunte avec <code>ref</code>. Une liste est
+            déjà <Xref page="book/14-shared-or-copied">partagée</Xref>, et une fonction peut y ajouter une mouche sans
+            ce mot. Il le lui faut pour mettre une autre liste à la place de la vôtre.
+        </p>
+        <Example id="book/15-ref/whole-list"/>
+        <p>
+            Enlevez les deux <code>ref</code> : <code>swap</code> ne déplace plus que sa propre étiquette, et la
+            dernière ligne affiche encore <code>[fly, gnat]</code>. C’est pareil pour un dictionnaire, et pour un objet
+            fait à partir d’une classe.
+        </p>
+
+        <h2>Prêter une place dans une liste</h2>
+        <p>
+            On peut prêter un élément d’une liste, une entrée d’un dictionnaire ou un champ d’un objet. Ici, Kero et Moss
+            échangent leurs mouches, et Lily, au milieu, garde les siennes.
+        </p>
+        <Example id="book/15-ref/trade"/>
+        <p>
+            Remplacez le <code>2</code> par un <code>1</code>, et Kero fait l’échange avec Lily. Remplacez-le par
+            un <code>0</code>, et frog refuse : un même appel ne peut pas emprunter deux fois la même place
+            (<Diag code="FLET1232"/>). Il refuse aussi <code>ref flies[i]</code> avec <code>ref flies[j]</code>,
+            car <code>i</code> et <code>j</code> pourraient être le même nombre.
+        </p>
+
+        <h2>Un nom court pour un long chemin</h2>
+        <p>
+            Dans une fonction, <code>ref var</code> donne un deuxième nom à une place. Ce que vous faites sous ce nom arrive
+            à la place elle-même. Un tel nom s’appelle un <Term id="alias">alias</Term>.
+        </p>
+        <Example id="book/15-ref/short-name"/>
+        <p>
+            Avec <code>var</code> tout seul, <code>flies</code> serait une copie, et la première grenouille garderait ses 4
+            mouches. Un alias vit dans une fonction, jamais tout en haut d’un fichier (<Diag code="FLET1228"/>).
+        </p>
+        <Margin kind="careful">
+            Quand on ajoute à une liste, ses éléments peuvent changer d’endroit en mémoire. Un alias qui mène dans cette
+            liste ne peut plus servir ensuite (<Diag code="FLET1241"/>). Finissez-en d’abord avec l’alias, ou déclarez-le de
+            nouveau après.
+        </Margin>
+
+        <h2>Le prêt s’arrête avec l’appel</h2>
+        <p>
+            Une fonction ne peut pas garder ce que vous lui avez prêté. Elle ne peut ni rendre
+            le <code>ref</code> avec <code>return</code>, ni le ranger dans un champ ou dans une liste
+            (<Diag code="FLET1211"/>). Une petite fonction écrite à l’intérieur ne peut pas s’en servir non plus,
+            puisqu’elle pourrait s’exécuter plus tard (<Diag code="FLET1287"/>). Copier la valeur est toujours
+            permis : <code>const now = points</code>.
+        </p>
+        <p>
+            La page sur la <Xref page="reference/memory/safety">sûreté des références</Xref> passe tous les cas en revue,
+            avec le message de chacun.
+        </p>
+        <Margin kind="rust">
+            Il n’y a pas de durée de vie à écrire, parce qu’un <code>ref</code> ne sort jamais de l’appel. Ce que l’appel ne
+            montre pas, comme la même liste atteinte par une variable globale, est vérifié pendant que le programme tourne.
+        </Margin>
+
+        <Recap>
+            <ul>
+                <li>Une fonction reçoit une copie d’un nombre ou d’un struct. Avec <code>ref</code>, elle reçoit le vôtre.</li>
+                <li><code>ref</code> s’écrit devant le paramètre et dans l’appel.</li>
+                <li>Une liste, un dictionnaire ou un objet sont déjà partagés.</li>
+                <li>Ce qui est prêté est rendu à la fin de l’appel. Personne ne le garde.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/15-ref/try-share">
+            Kero a 12 mouches et en donne quatre à Lily, qui en a 3. Le programme affiche toujours <code>12 3</code>.
+            Réparez-le pour qu’il affiche <code>8 7</code>.
+        </Exercise>
+    </Page>;
+}

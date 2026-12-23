@@ -1,0 +1,7 @@
+fun addBonus(ref points: Int) {
+    points += 10;
+}
+
+var score = 5;
+addBonus(ref score);
+print(score);
