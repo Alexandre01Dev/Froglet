@@ -356,8 +356,10 @@ scoring_status scoring_memory_on_pressure(scoring_runtime *runtime,
 
 `create` is `create_with(runtime, NULL)`. The two structs are in the header, versioned by their `size` field: a host
 built against an older header passes a smaller size and gets the fields it knows. Reading the stats costs a copy of a
-dozen counters, cheap enough for every frame. What a call leaves is collected as it returns, by default whole; a world
-configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
+dozen counters, cheap enough for every frame. The cycles a call leaves are collected as it returns, by default whole; a
+library that keeps much lets them wait until they are worth the walk, and never holds more for that than a quarter of
+itself and 1 MiB ([memory.md](memory.md), "The collector"), so call `scoring_memory_collect(runtime, 0)` once the
+library rests. A world configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
 `scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
 
 ## Pages (ABI 2)
