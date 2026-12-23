@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><body style="margin:0;background:#FBFCF9;font:600 12.5px system-ui;color:#173D2B"><div id="g" style="display:grid;grid-template-columns:repeat(10,1fr);gap:1px;background:#dfe6d8"></div>
 <script type="module">
-import { danse } from './danse.js?v=55'
+import { danse } from './danse.js?v=59'
 const vue = (titre, fais) => { const d = document.createElement('div'); d.style.cssText = 'background:#FBFCF9;height:190px;position:relative;overflow:hidden'; d.innerHTML = `<span style="position:absolute;left:7px;top:5px;z-index:2">${titre}</span><svg width="100%" height="190"></svg>`; g.append(d); const s = d.querySelector('svg'); try { fais(danse(s, { largeur: 1000 })) } catch (e) { d.append(e.message) } if (/NaN|undefined/.test(s.innerHTML)) d.style.background = '#FBB' }
 const T = 60 / 118
 for (const u of [0, .25, .5, .75, 1, 1.25, 1.5, 1.75, 2, 2.25]) vue(`fond Disco ${u}`, s => s.fige(2 + u * T))

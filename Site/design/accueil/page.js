@@ -1,29 +1,31 @@
-import { scene } from './marche.js?v=55'
-import { tadpole, ENUMS } from './tadpole.js?v=55'
-import { danse } from './danse.js?v=55'
-import { coffre } from './coffre.js?v=55'
-import { cirque } from './cirque.js?v=55'
-import { lien, mot as mot_ } from './lien.js?v=55'
-import { filet } from './filet.js?v=55'
-import { DE } from './langues-du-de.js?v=55'
-import { REFLEXES } from './reflexes.js?v=55'
-import { robot } from './robot.js?v=55'
-import { terminal } from './terminal.js?v=55'
-import { magie } from './magie.js?v=55'
-import { rayon } from './rayon.js?v=55'
-import { SORTIES, LIVRES } from './sorties.js?v=55'
-import { joueFrog, range } from './livre-frog.js?v=55'
-import { etapes } from './etapes.js?v=55'
-import { INTEROP, ROUE_FLET } from './interop.js?v=55'
-import { ech, teinte, volet } from './code.js?v=55'
-import { menu } from './menu.js?v=55'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=55'
-import { ressort } from './ressort.js?v=55'
-import { ligneDeau } from './ligne.js?v=55'
+import { phrase, langue, maison, FROGLET, RIBBIT } from './mots.js?v=59'
+import { scene } from './marche.js?v=59'
+import { tadpole, ENUMS } from './tadpole.js?v=59'
+import { danse } from './danse.js?v=59'
+import { coffre } from './coffre.js?v=59'
+import { cirque } from './cirque.js?v=59'
+import { lien, mot as mot_ } from './lien.js?v=59'
+import { filet } from './filet.js?v=59'
+import { DE } from './langues-du-de.js?v=59'
+import { REFLEXES } from './reflexes.js?v=59'
+import { robot } from './robot.js?v=59'
+import { terminal } from './terminal.js?v=59'
+import { magie } from './magie.js?v=59'
+import { rayon } from './rayon.js?v=59'
+import { SORTIES, LIVRES } from './sorties.js?v=59'
+import { joueFrog, range } from './livre-frog.js?v=59'
+import { etapes } from './etapes.js?v=59'
+import { INTEROP, ROUE_FLET } from './interop.js?v=59'
+import { ech, teinte, volet } from './code.js?v=59'
+import { menu } from './menu.js?v=59'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=59'
+import { ressort } from './ressort.js?v=59'
+import { ligneDeau } from './ligne.js?v=59'
 const $ = i => document.getElementById(i)
 // ---------- la roue
+const ROUE_ = phrase('wheelFile') + '.flet'
 const ECRAN = `include std.dom;
-import roue.{corners}
+import ${phrase('wheelFile')}.{corners}
 
 state sides = 4;
 
@@ -34,7 +36,7 @@ export fun App(): Node {
 }`
 const ROUE = `import std.math.{PI, cos, sin}
 
-/// Les coins d'une roue à n côtés.
+/// ${phrase('wheelDoc')}
 export fun corners(n: Int): String {
     var points = "";
     for (i in 0..n) {
@@ -56,25 +58,25 @@ let c0 = cadre()
 const mare = ligneDeau(tete, () => { const { f, t, ligne } = mesures(); return { ligne, falaise: f.right - t.left } })
 const quand = (nom, x, force) => { const px = mesures().f.left - tete.getBoundingClientRect().left + x * c0.s; if (nom === 'image') return; else if (nom === 'plouf') mare.tape(px, force); else mare.bulles(px) }
 const sc = scene($('route'), { fondDecor: $('decor'), quand, ...c0 })
-const mot = n => n < 3.6 ? 'Il n’y arrive pas du tout.' : n < 4.5 ? 'Il force, elle retombe.' : n < 7 ? 'Une face après l’autre.' : n < 12 ? 'Elle avance en cognant.' : n < 30 ? 'Elle roule presque.' : n <= 60.5 ? 'Elle roule.' : 'Trop ronde, il la perd.'
-const verdict = () => sc.basse ? 'Trop basse pour ses mains, il abandonne.' : mot(sc.n)
+const mot = n => phrase(n < 3.6 ? 'wheel3' : n < 4.5 ? 'wheel4' : n < 7 ? 'wheel6' : n < 12 ? 'wheel10' : n < 30 ? 'wheel20' : n <= 60.5 ? 'wheel60' : 'wheelLost')
+const verdict = () => sc.basse ? phrase('wheelLow') : mot(sc.n)
 const ok = $('hero').querySelector('.ok'), dureeRoue = n => n < 4.5 ? 5.6 : n < 30 ? 9 : 11.5
-const dit = f => { ok.className = f ? 'ok non' : 'ok'; ok.textContent = f || 'Aucun problème' }
+const dit = f => { ok.className = f ? 'ok non' : 'ok'; ok.textContent = f || phrase('ok') }
 // la page lit le nombre tout de suite, puis le vrai compilateur dessine la roue du programme, quelle qu'elle soit
 const lisNombre = t => { const m = t.match(/state\s+sides\s*=\s*(\d+)\s*;/); return m ? +m[1] : 0 }
 function roule(faire, bouge = true) { if (!faire()) return; $('verdict').textContent = verdict(); if (bouge) sc.va(dureeRoue(sc.n)) }
-const atelier = document.createElement('div'); atelier.className = 'atelier'; atelier.setAttribute('aria-hidden', 'true'); document.body.append(atelier)
+const atelier = document.createElement('div'); atelier.className = 'atelier'; atelier.setAttribute('aria-hidden', 'true'); maison().append(atelier)
 function coins() {                                                             // la premiere forme que le programme dessine, en points
   const s = atelier.querySelector('svg'), f = s?.querySelector('polygon,polyline,path,rect,circle,ellipse'); if (!f) return null; const M = s.getScreenCTM().inverse().multiply(f.getScreenCTM()), pt = q => { const r = s.createSVGPoint(); r.x = q.x; r.y = q.y; const v = r.matrixTransform(M); return [v.x, v.y] }
   if (f.points) return [...f.points].map(pt); const L = f.getTotalLength(), N = 120; return L ? Array.from({ length: N }, (_, i) => pt(f.getPointAtLength(L * i / N))) : null
 }
 let essaiRoue = 0
 async function vraieRoue() {
-  const moi = ++essaiRoue; let r; try { r = await compile({ 'main.fletx': ed.texte, 'roue.flet': er.texte }, 'main.fletx') } catch { return } if (r.cancelled || moi !== essaiRoue) return
+  const moi = ++essaiRoue; let r; try { r = await compile({ 'main.fletx': ed.texte, [ROUE_]: er.texte }, 'main.fletx') } catch { return } if (r.cancelled || moi !== essaiRoue) return
   const faute = r.problems.find(q => q.severity !== 'warning'); if (!r.ok) { dit(dis(faute, true)); $('verdict').textContent = ''; return }
   const x = lance_(r.module, atelier, { onProblem: q => dit(dis(q, true)) }); if (!x.ok) { dit(dis(x.problems[0], true)); return } dit(null)
-  const c = coins(), s = atelier.querySelector('svg'), v = s?.viewBox.baseVal; if (!c || !v?.width) { $('verdict').textContent = 'Rien à pousser pour l’instant.'; return }
-  const k = 270 / 50 * 120 / v.width; if (!sc.forme(c.map(q => [q[0] * k, q[1] * k]))) { $('verdict').textContent = 'Cette forme ne peut pas rouler.'; return } $('verdict').textContent = verdict(); sc.va(dureeRoue(sc.n))
+  const c = coins(), s = atelier.querySelector('svg'), v = s?.viewBox.baseVal; if (!c || !v?.width) { $('verdict').textContent = phrase('wheelNone'); return }
+  const k = 270 / 50 * 120 / v.width; if (!sc.forme(c.map(q => [q[0] * k, q[1] * k]))) { $('verdict').textContent = phrase('wheelStuck'); return } $('verdict').textContent = verdict(); sc.va(dureeRoue(sc.n))
 }
 function lis(t, bouge = true) {
   const n = lisNombre(t), simple = n >= 3 && n <= 9999 && t.replace(/sides\s*=\s*\d+/, 'sides = 4') === GABARIT && er.texte === ROUE; clearTimeout(lis.t)
@@ -85,9 +87,9 @@ const depart = +q.get('n') || 4, GABARIT = etroit ? ECRAN.replace(';\n\nexport',
 const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte) }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
 const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
 const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
-const ide = () => import('../ribbit/ribbit-ide.js'), vraiFrog = () => import('../froglet/frog-cli.js') // le meme frog dans Ribbit et dans le terminal plus bas
+const ide = () => import(RIBBIT + 'ribbit-ide.js'), vraiFrog = () => import(FROGLET + 'frog-cli.js') // le meme frog dans Ribbit et dans le terminal plus bas
 const boutonsR = document.querySelectorAll('.ouvre-ribbit'); for (const b of boutonsR) b.addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
-for (const b of boutonsR) b.onclick = async () => { const m = await ide(); m.ouvre({ files: { 'main.fletx': ed.texte, 'roue.flet': er.texte }, actif: 'main.fletx', projet: 'roue', depuis: $('hero'), compile, frog: vraiFrog, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, 'roue.flet']]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
+for (const b of boutonsR) b.onclick = async () => { const m = await ide(); m.ouvre({ files: { 'main.fletx': ed.texte, [ROUE_]: er.texte }, actif: 'main.fletx', projet: phrase('wheelFile'), depuis: $('hero'), compile, frog: vraiFrog, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, ROUE_]]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
 for (const z of document.querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 // ---------- le petit tuto, accroche au nombre
 $('ecran').append(bulle)
@@ -104,7 +106,7 @@ function ecris(n) {                                                            /
   ed.mets(av + ' ' + ap); setTimeout(tape, 200)
 }
 function tuto(n) {
-  const [t, c] = n < 5 ? [`Changez ce ${n}`, [8, 30]] : n < 30 ? ['Et avec 30 ?', [30]] : n <= 60 ? ['Et avec 100 ?', [100, 4]] : ['Trop ronde !', [4, 30]]
+  const [t, c] = n < 5 ? [phrase('try', { n }), [8, 30]] : n < 30 ? [phrase('try30'), [30]] : n <= 60 ? [phrase('try100'), [100, 4]] : [phrase('tryRound'), [4, 30]]
   bulle.innerHTML = `<span>${t}</span>`; for (const v of c) { const b = document.createElement('button'); b.type = 'button'; b.textContent = v; b.onclick = () => ecris(v); bulle.append(b) }
   pose()
 }
@@ -123,14 +125,14 @@ const pd = $('piste'), largeurPiste = () => Math.round(pd.clientWidth / Math.min
 const piste = danse(pd, { largeur: largeurPiste() }); piste.fige(.9); piste.demarre()
 const lecture = document.createElement('div'); lecture.className = 'lecture'
 const td = tadpole($('toile'), { change: t => { dd?.mets(t); etatDanse(null) }, musique: n => piste.musique(n), joue: (f, a) => f ? piste.fait(f, a) : piste.stop(), ligne: n => { lecture.style.opacity = n ? 1 : 0; if (n) lecture.style.transform = `translateY(${(n - 1) * 100}%)` } })
-const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f || 'Aucun problème' }
+const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f || phrase('ok') }
 let libre = 0
 async function libreDanse(t) {                                                  // un programme que les noeuds de cette page ne savent pas dessiner : on l'execute pour de vrai
   const moi = ++libre; td.arrete(); const r = await execute({ 'main.flet': t, 'stage.flet': SCENE }, 'main.flet'); if (r.annule || moi !== libre) return
   if (r.fautes) { etatDanse(dis(r.fautes[0])); return } etatDanse(null); const mus = t.match(/show\([^)]*Music\.(\w+)/); piste.musique(mus ? mus[1] : 'Disco')
   for (const l of r.lignes.slice(0, 60)) { const m = l.match(/^(dance|drink) (?:\w+\.)?(\w+)$/); if (moi !== libre) return; if (m) await piste.fait(m[1], m[2]) }
 }
-const dd = volet($('danse'), td.code(), { change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(`Ligne ${x.faute[0]} : ${x.faute[1]}`); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
+const dd = volet($('danse'), td.code(), { change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(phrase('line', { line: x.faute[0], message: x.faute[1] })); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
 $('danse').querySelector('pre').parentNode.prepend(lecture)
 dd.zone.addEventListener('click', () => {                                       // un clic sur une valeur d'enum ouvre la liste
   const v = dd.zone.value, i = dd.zone.selectionStart; if (i !== dd.zone.selectionEnd) return; const re = /\b(Music|Move|Drink)\.(\w+)/g; let m; while ((m = re.exec(v)) && !(i >= m.index && i <= m.index + m[0].length)); if (!m || v.slice(0, m.index).split('\n').pop().startsWith('import')) return
@@ -144,10 +146,10 @@ const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.
 const relie = anime => { const e = INTEROP[lg][sens]; fil.trace(mot_($('etranger').querySelector('code'), (sens === 'in' ? e.mot : 'turn') + '('), mot_($('importe').querySelector('code'), sens === 'in' ? e.mot : e.mot + '('), anime) }
 const marque = (h, m, s = 'fn') => h.replace(`<span class="${s}">${m}</span>`, `<span class="${s} relie">${m}</span>`)
 function montre(i, anime = true) {
-  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = dedans ? 'votre fichier, tel quel' : 'votre Froglet, tel quel'; $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
+  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = phrase(dedans ? 'theirFile' : 'yourFroglet'); $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
   volet($('etranger'), dedans ? e.code : ROUE_FLET, { langue: dedans ? L.langue : 'froglet', apres: h => marque(h, dedans ? e.mot : 'turn') })
   volet($('importe'), dedans ? (faux ? e.faux : e.main) : e.code, { langue: dedans ? 'froglet' : L.langue, apres: h => dedans ? (faux ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${e.mot}<`, `{</span><span class="relie">${e.mot}</span><`) : marque(h, e.mot) })
-  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute : (!dedans && e.lance ? `$ ${e.lance}\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = trompe ? 'Remettre un nombre' : 'Se tromper exprès'
+  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute.replace(/^Ligne (\d+) : (.*)$/s, (_, line, message) => phrase('line', { line, message })) : (!dedans && e.lance ? `$ ${e.lance}\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = phrase(trompe ? 'putBack' : 'wrong')
   ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(dedans ? L.nom : 'Froglet'); relie(anime)
 }
 INTEROP.forEach((L, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = L.nom; b.onclick = () => montre(i); li.append(b) })
@@ -156,11 +158,11 @@ for (const b of document.querySelectorAll('[data-sens]')) b.onclick = () => tour
 $('trompe').onclick = () => { trompe = !trompe; montre(lg, false) }; addEventListener('resize', () => relie(false)); document.fonts.ready.then(() => relie(false))
 new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); relie(true) } }, { threshold: .5 }).observe($('fenetres'))
 // ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
-const LD = DE[q.get('langue')] || DE.fr, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
+const LD = DE[q.get('langue') || langue] || DE.en, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
 let faceDe = 6, essaiDe = 0
 const motsCles = () => { const m = new Set(); for (const [, l] of (vm?.texte ?? LD['prizes.fgram']).matchAll(/keywords((?:\s+"[^"]*")+)/g)) for (const [, w] of l.matchAll(/"([^"]*)"/g)) for (const x of w.split(/\s+/)) m.add(x); return m }
 let vm = null; const teinteRegles = h => { const m = motsCles(); return h.replace(/[\p{L}\p{M}’']+/gu, (w, i, s) => s[i - 1] !== '<' && s[i - 1] !== '/' && !/<[^>]*$/.test(s.slice(0, i)) && m.has(w) ? `<span class="kw">${w}</span>` : w) }
-const etatDe = f => { $('regleEtat').className = f ? 'ok non' : 'ok'; $('regleEtat').textContent = f || 'Aucun problème' }
+const etatDe = f => { $('regleEtat').className = f ? 'ok non' : 'ok'; $('regleEtat').textContent = f || phrase('ok') }
 const fichiersDe = () => ({ 'project.pad': LD['project.pad'], 'prizes.fgram': vm.texte, 'chest.prizes': vg.texte, 'main.flet': vd.texte })
 async function ouvreCoffre() { const moi = ++essaiDe, r = await execute(fichiersDe(), 'main.flet').catch(() => null); if (!r || r.annule || moi !== essaiDe) return null; etatDe(r.fautes ? dis(r.fautes[0], true) : null); return r.lignes?.join('\n') ?? null }
 const change = () => { clearTimeout(change.t); change.t = setTimeout(async () => { const s = await ouvreCoffre(); if (s !== null) $('tirage').textContent = s }, 260) }
@@ -179,22 +181,22 @@ const VIEUX = REFLEXES
 const lr = $('origines'), chasseur = filet($('filet')); chasseur.fige(.9); chasseur.demarre(); let or = 0, ronde = 0
 const vr = volet($('reflexe'), VIEUX[0].avant, { langue: 'vieux', change: () => { ronde++; chasseur.vide(); auRepos() } })
 const etatReflexe = (t, bien) => { $('corrigeEtat').className = bien ? 'ok' : 'ok non'; $('corrigeEtat').textContent = t }
-const auRepos = () => { $('corrige').textContent = 'frog check'; $('corrige').disabled = false; etatReflexe('Du ' + VIEUX[or].nom + ', pas encore du Froglet', false) }
+const auRepos = () => { $('corrige').textContent = 'frog check'; $('corrige').disabled = false; etatReflexe(phrase('habit', { name: VIEUX[or].nom }), false) }
 function origine(i) { or = i; ronde++; chasseur.vide(); vr.mets(VIEUX[i].avant); [...lr.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); auRepos() }
 VIEUX.forEach((v, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = v.nom; b.onclick = () => origine(i); lr.append(b) }); origine(0)
 $('corrige').onclick = async () => {
-  const moi = ++ronde, avant = vr.texte, v = VIEUX[or]; if (avant === v.apres || $('corrige').textContent === 'Recommencer') { origine(or); return } $('corrige').disabled = true
+  const moi = ++ronde, avant = vr.texte, v = VIEUX[or]; if (avant === v.apres || $('corrige').textContent === phrase('again')) { origine(or); return } $('corrige').disabled = true
   let apres, mots, reste = []; if (avant === v.avant) { apres = v.apres; mots = v.mots } else { const r = await repare(avant).catch(() => null); if (!r || r.annule || moi !== ronde) { $('corrige').disabled = false; return } apres = r.texte; reste = r.restent; const vus = new Set(); mots = []; for (const f of r.faits) { const a = f.avant.trim().split(/(\s+|[()\[\]{},;])/), b = f.apres, m = a.find(x => x.trim() && !b.includes(x.trim())); if (m && !vus.has(m)) { vus.add(m); mots.push([f.ligne, m.trim().slice(0, 18)]) } } }
   const A = avant.split('\n'), B = apres.split('\n'), code = $('reflexe').querySelector('code'), H = parseFloat(getComputedStyle(code).lineHeight) || 23; const peins = faites => { code.innerHTML = A.map((l, i) => l === (B[i] ?? l) ? teinte(l, 'froglet') : faites.has(i) ? `<span class="neuve">${teinte(B[i], 'froglet')}</span>` : `<span class="vieille">${ech(l)}</span>`).join('\n') }
-  const faites = new Set(); peins(faites); etatReflexe('frog relit…', false); const r = code.getBoundingClientRect(), base = new Map(); for (const [l, m] of mots) base.set(l, (base.get(l) || 0) + 1)
+  const faites = new Set(); peins(faites); etatReflexe(phrase('reads'), false); const r = code.getBoundingClientRect(), base = new Map(); for (const [l, m] of mots) base.set(l, (base.get(l) || 0) + 1)
   const col = (l, m) => { const i = A[l - 1].indexOf(m.replace(/ … /g, ' ').split(' ')[0]); return r.left + Math.max(0, i) * 8.1 + 20 }
   await chasseur.chasse(mots.slice(0, 7).map(([l, m]) => ({ mot: m, x: Math.min(col(l, m), r.left + 420), y: r.top + (l - .5) * H, la: () => { const k = base.get(l) - 1; base.set(l, k); if (!k) { faites.add(l - 1); if (moi === ronde) peins(faites) } } }))); if (moi !== ronde) return
-  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = 'Recommencer'; const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe(`${n ? n + (n > 1 ? ' lignes réparées. ' : ' ligne réparée. ') : ''}Ligne ${reste[0].line} : ${reste[0].message}`, false) : etatReflexe(n ? `${n} ${n > 1 ? 'lignes réparées' : 'ligne réparée'}, c’est du Froglet` : 'Rien à réparer', true)
+  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = phrase('again'); const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe((n ? phrase('repaired', { count: n }) + ' · ' : '') + phrase('line', { line: reste[0].line, message: reste[0].message }), false) : etatReflexe(n ? phrase('isFroglet', { count: n }) : phrase('nothing'), true)
 }
 // ---------- l'IA : le vrai frog, dans un terminal de la page
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()
 const term = terminal($('terminal'), { module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h) })
-term.ecris('Le vrai frog, compilé pour le web. Essayez une commande, ou tapez la vôtre.', 't-gris')
+term.ecris(phrase('terminalHello'), 't-gris')
 for (const c of document.querySelectorAll('[data-commande]')) c.onclick = () => term.tape(c.dataset.commande)
 $('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.charge({ files: term.disque, cwd: '/pond' })).catch(() => {}), { once: true })
 // ---------- les sorties : un seul fichier, quatre usages
@@ -207,7 +209,7 @@ let montree = null; async function vitrine(u) {
   const ou = $('pageSortie'); montree?.stop?.(); montree = null; ou.hidden = u.cle !== 'page'; if (ou.hidden) return; ou.innerHTML = '<button type="button">Rolled 0.00 m</button>'
   try { let r; do { r = await compile({ 'main.fletx': u.code, 'wheel.flet': SORTIES.wheel }, 'main.fletx'); if (r.cancelled) await new Promise(q => setTimeout(q, 90)) } while (r.cancelled && !ou.hidden); if (!r.ok || ou.hidden) return; ou.replaceChildren(); montree = lance_(r.module, ou) } catch { /* sans compilateur, on garde l'image de la page */ }
 }
-SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = u.nom; b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
+SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = phrase(u.nom); b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
 addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(cb) } }, { threshold: .5 }).observe($('fenetres2'))
 // ---------- la bibliotheque : on prend un livre sur l'etagere, son exemple tourne pour de vrai dans la page
 const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8']
@@ -219,10 +221,10 @@ async function joueLivre(l, texte) {                                            
   const faute = r.problems.find(p => p.severity !== 'warning'); $('resultat').classList.toggle('rouge', !r.ok); page.replaceChildren(); page.hidden = !(r.ok && r.module.screen); $('resultat').hidden = !page.hidden; if (!r.ok) { $('resultat').textContent = dis(faute); return }
   const S = []; $('resultat').textContent = ''; const dehors = page.hidden ? atelier2 : page; dehors.replaceChildren(); court = lance_(r.module, dehors, { onPrint: t => { if (moi !== lectureL || S.length > 60) return; S.push(t); $('resultat').textContent = S.join('\n') }, onProblem: p => { if (moi === lectureL) { $('resultat').hidden = false; $('resultat').textContent = [...S, dis(p)].join('\n'); $('resultat').classList.add('rouge') } } })
 }
-const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; document.body.append(atelier2)
+const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; maison().append(atelier2)
 const vl = volet($('exemple'), '', { change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
 function prends(l, direct) {
-  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; vl.mets(l.code); range(); page.replaceChildren(); $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
+  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = phrase(l.dit); vl.mets(l.code); range(); page.replaceChildren(); $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
   if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() && !l.frog ? '' : l.sortie; $('resultat').hidden = !!l.dessin; joueLivre(l, l.code) }
 }
 prends(LIVRES[0], true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); biblio.va(ouvertL.b.offsetLeft + ouvertL.b.offsetWidth / 2, true) })

@@ -1,7 +1,8 @@
 // Montre ce que `frog dew` ecrit : deux programmes de la carte graphique, un rectangle, et le temps qui passe.
+import { phrase } from './mots.js?v=59'
 export function bassin(boite, haut = 280) {
   const toile = document.createElement('canvas'), gl = toile.getContext('webgl2', { alpha: false, antialias: false }); if (!gl) return null
-  toile.className = 'bassin'; toile.style.height = haut + 'px'; toile.setAttribute('role', 'img'); toile.setAttribute('aria-label', 'Des ronds dans l’eau, dessinés par le code'); boite.append(toile)
+  toile.className = 'bassin'; toile.style.height = haut + 'px'; toile.setAttribute('role', 'img'); toile.setAttribute('aria-label', phrase('pond')); boite.append(toile)
   const coins = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, coins); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 0, 1, -1, 0, 1, 0, -1, 1, 0, 0, 1, 1, 1, 0, 1, 1]), gl.STATIC_DRAW)
   for (const [ou, n, saut] of [[0, 3, 0], [2, 2, 12]]) { gl.enableVertexAttribArray(ou); gl.vertexAttribPointer(ou, n, gl.FLOAT, false, 20, saut) }
   let prog = null, bloc = null, champs = null, vu = true, vivant = true, t0 = performance.now()

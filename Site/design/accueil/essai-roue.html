@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><body style="margin:0;background:#FBFCF9;font:600 12.5px system-ui;color:#173D2B"><div id="g" style="display:grid;grid-template-columns:repeat(8,1fr);gap:1px;background:#dfe6d8"></div>
 <script type="module">
-import { scene } from './marche.js?v=55'
-import { polygone } from './forme.js?v=55'
+import { scene } from './marche.js?v=59'
+import { polygone } from './forme.js?v=59'
 const NS = 'http://www.w3.org/2000/svg'
 const vue = (titre, vb, fais) => { const d = document.createElement('div'); d.style.cssText = 'background:#FBFCF9;height:150px;position:relative;overflow:hidden'; d.innerHTML = `<span style="position:absolute;left:7px;top:5px">${titre}</span><svg width="100%" height="150"></svg>`; g.append(d); const s = d.querySelector('svg'); try { fais(scene(s, { x: 3500 })) } catch (e) { d.append(e.message) } s.setAttribute('viewBox', vb); const l = document.createElementNS(NS, 'rect'); for (const [a, b] of Object.entries({ x: 0, y: 800, width: 5400, height: 1700, fill: '#17171A' })) l.setAttribute(a, b); s.prepend(l); if (/NaN|undefined/.test(s.innerHTML)) d.style.background = '#FBB' }
 const petit = r => polygone(60, r)

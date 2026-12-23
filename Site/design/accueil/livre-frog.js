@@ -1,7 +1,8 @@
 // Les livres qui demandent le vrai frog : des fichiers, des arguments, des essais, un effet graphique. Il tourne dans la page.
-import { bassin } from './bassin.js?v=55'
+import { FROGLET } from './mots.js?v=59'
+import { bassin } from './bassin.js?v=59'
 let M = null, encours = false, apres = null, eau = null
-const charge = async () => { const m = await import('../froglet/frog-cli.js'); await m.charge(); return M = m }
+const charge = async () => { const m = await import(FROGLET + 'frog-cli.js'); await m.charge(); return M = m }
 export const range = () => { eau?.stop(); eau = null; apres = null }
 /** Lance la commande du livre sur ce texte ; si l'on tape vite, seul le dernier texte compte. `encore` dit si le livre est toujours ouvert. */
 export async function joueFrog(l, texte, o) {

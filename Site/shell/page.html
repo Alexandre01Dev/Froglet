@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="{lang}">
+<html lang="{lang}" dir="{dir}"{lost}{light}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{description}">
-<meta name="theme-color" content="#F4F0E4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1C2A22" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="ribbit.css">
-<link rel="stylesheet" href="{root}fonts/fonts.css">
-<link rel="stylesheet" href="docs.css">
+{links}
+<meta name="theme-color" content="#FBFCF9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111A16" media="(prefers-color-scheme: dark)">
+<script>{ const root = document.documentElement; root.dataset.js = ""; try { const theme = localStorage.getItem("theme"); if (theme && !("light" in root.dataset)) root.dataset.theme = theme;{door} } catch { } }</script>
+<link rel="preload" href="{fonts/nunito-latin-wght-normal.woff2}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{site.css}">
+{home}<script defer src="{site.js}" data-froglet="{froglet/}" data-ribbit="{ribbit/}" data-painter="{painter.js}" data-codes="{codes.json}" data-finder="{search.js}" data-index="{index}" data-root="{root}"></script>
 </head>
-<body>
-<script type="application/froglet" src="{script}"></script>
-<script type="module" src="{root}coderun.js"></script>
+<body>{page}
 </body>
 </html>

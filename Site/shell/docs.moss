@@ -1,436 +1,607 @@
-// The documentation site's look: a book. Paper, ink and one green; amber is the rare accent (a "careful" note, the
-// "Try it" line). Text in Newsreader, titles in Fraunces, code in JetBrains Mono, all three OFL and served from
-// shell/fonts with the site (fonts.css declares them: MOSS has no @font-face). No external font, image or script.
-// Dark theme: the same tints inverted, ink becomes the page. Every text colour meets WCAG AA on its background.
+// The look of the documentation: the one of the home page. White, ink, and the greens of the logo; yellow is the rare
+// accent (a "careful" note). One rounded face for the words, Nunito, and JetBrains Mono for the code, both OFL and served
+// from shell/fonts with the site (fonts.css declares them: MOSS has no @font-face). A block of code is Ribbit's window,
+// dark in both themes. No external font, image or script. Every text meets WCAG AA on what is behind it.
+// What MOSS cannot say of these parts is in web/site.css.
 
 breakpoints {
     xs: 0px
     md: 760px
     lg: 1040px
-    xl: 1320px
+    xl: 1280px
 }
 
 tokens {
-    textFont: Newsreader, "Iowan Old Style", Georgia, "Times New Roman", serif
-    displayFont: Fraunces, Newsreader, Georgia, serif
+    textFont: Nunito, system-ui, "Segoe UI", sans-serif
     monoFont: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace
 
-    paper: #F4F0E4
-    paperLight: #FBF8F0
-    paperDeep: #EBE5D3
-    ink: #1C2A22
-    green: #2F6F43
-    greenDeep: #1B4A2B
-    muted: #4E5D53
-    muted2: #5C6A61
-    marginInk: #3A4A40
-    rule: #DCD3BD
-    ruleSoft: #E6DFCC
-    ruleStrong: #CFC5AC
-    amber: #E0A526
-    amberInk: #7A5A0E
-    upBg: #F6E3B0
-    upFg: #7A5A0E
-    codeInline: #EAE3CF
-    output: #F1ECDD
-    outputRule: #D6CDB5
-    track: #E3DBC5
-    keyword: #8A6A1A
-    recapBg: #1C2A22
-    recapInk: #EDE7D6
-    recapMuted: #C9C2AE
-    recapHead: #F4F0E4
-    recapCode: #2C3D33
-    warnBg: #FBF1D6
-    onGreen: #FBF8F0
+    paper: #FBFCF9
+    card: #FFFFFF
+    soft: #F0F5EA
+    softDeep: #DFEBD3
+    ink: #15261D
+    words: #33473C
+    muted: #5C6E63
+    rule: #E1E8DB
+    ruleStrong: #C5D2BB
+    link: #0F7669
+    linkDeep: #0B5F56
+    frog: #86C440
+    here: #E1F0D3
+    way: #DCE8D6
+    wayDone: #138A7A
+    sun: #FFF4D1
+    sunInk: #4B3A0C
+    sunTitle: #33270A
+    sunCode: #FFE9A6
+    ahead: #0F7669
+    aheadDeep: #0B5F56
+    aheadInk: #FFFFFF
+    aheadHint: #DDF3EC
+
+    window: #0B0B0C
+    pane: #17171A
+    chip: #26262A
+    bright: #E8E8E6
+    grey: #9D9DA3
+    leaf: #6FCF97
 }
 
 tokens @dark {
-    paper: #1C2A22
-    paperLight: #22342A
-    paperDeep: #2A3D32
-    ink: #F4F0E4
-    green: #8CCB9B
-    greenDeep: #B5E0BF
-    muted: #C9C2AE
-    muted2: #B9B19C
-    marginInk: #D7D0BC
-    rule: #3A4E41
-    ruleSoft: #33463A
-    ruleStrong: #4A6052
-    amber: #E0A526
-    amberInk: #E8BC52
-    upBg: #4A3A12
-    upFg: #F6E3B0
-    codeInline: #2C3D33
-    output: #18241D
-    outputRule: #3A4E41
-    track: #2C3D33
-    keyword: #E0B95A
-    recapBg: #EDE7D6
-    recapInk: #1C2A22
-    recapMuted: #3A4A40
-    recapHead: #1C2A22
-    recapCode: #DCD3BD
-    warnBg: #3A3216
-    onGreen: #12201A
+    paper: #111A16
+    card: #18231D
+    soft: #1C2A23
+    softDeep: #27392F
+    ink: #F1F6EE
+    words: #C9D6CC
+    muted: #97AA9E
+    rule: #27362E
+    ruleStrong: #3D5146
+    link: #6CCDB9
+    linkDeep: #9CE2D3
+    frog: #86C440
+    here: #233A27
+    way: #2A3B31
+    wayDone: #2FA894
+    sun: #2F2912
+    sunInk: #E6DBB5
+    sunTitle: #FFE08A
+    sunCode: #473C16
+    ahead: #14695E
+    aheadDeep: #1A7C70
+    aheadInk: #FFFFFF
+    aheadHint: #D5F0E8
+
+    window: #060908
+    pane: #141617
+    chip: #26262A
+    bright: #E8E8E6
+    grey: #9D9DA3
+    leaf: #6FCF97
 }
 
 page {
     * { box-sizing: border-box }
-    html { color-scheme: light; @dark { color-scheme: dark } }
+    html { color-scheme: light; scroll-padding-top: 84px; @dark { color-scheme: dark } }
     body {
         margin: 0
         background: paper
-        color: ink
-        font: 18px 1.6 textFont
+        color: words
+        font: 500 17.5px 1.62 textFont
+        font-smoothing: antialiased
     }
     a {
-        when in recap { color: recapInk }
-        when in doorTitle { color: recapHead }
-        color: green
-        :hover { color: greenDeep }
-        :focus { outline: 2px green }
+        color: link
+        text-underline-offset: 3px
+        :hover { color: linkDeep }
+        :focus { outline: 2px wayDone }
     }
     h1, h2, h3, h4 {
-        font-family: displayFont
-        font-weight: 500
-        line-height: 1.15
-        letter-spacing: -0.01em
+        font-family: textFont
+        color: ink
+        font-weight: 850
+        line-height: 1.2
+        letter-spacing: -0.02em
     }
-    h2 { margin: 44px 0 14px; font-size: 32px }
-    h3 { margin: 32px 0 10px; font-size: 24px }
-    h4 { margin: 24px 0 8px; font-size: 20px }
-    p { margin: 0 0 22px }
-    ul, ol { margin: 0 0 22px; padding-left: 26px }
-    li {
-        margin: 0 0 6px
-        when in railList { display: block; margin: 0 }
-        when in onPage { display: block; margin: 0 }
-        when in tocList { display: block; margin: 0 }
-        when in indexList { display: block; margin: 0 }
-    }
+    h2 { margin: 56px 0 0; font-size: 27px }
+    h3 { margin: 38px 0 0; font-size: 21px }
+    h4 { margin: 28px 0 0; font-size: 18px }
+    p { margin: 14px 0 0 }
+    strong { font-weight: 800; color: ink }
+    ul, ol { margin: 14px 0 0; padding-left: 24px }
+    li { margin: 6px 0 0 }
     code, kbd {
-        when in recap { background: recapCode; color: recapInk }
         font-family: monoFont
-        font-size: 0.84em
-        background: codeInline
-        padding: 1px 5px
-        radius: 4px
-    }
-    pre {
-        margin: 0 0 28px
-        padding: 18px 22px
-        background: paperLight
-        border: 1px solid rule
-        radius: 12px
-        font: 15px 1.7 monoFont
-        overflow-x: auto
+        font-size: 0.86em
+        font-weight: 400
+        background: soft
+        color: ink
+        padding: 2px 5px
+        radius: 5px
     }
     table {
         border-collapse: collapse
         width: 100%
-        margin: 0 0 24px
+        margin: 22px 0 0
         font-size: 16px
+        line-height: 1.5
     }
     th, td {
         text-align: left
-        padding: 8px 10px
+        padding: 9px 12px
         border-bottom: 1px solid rule
         vertical-align: top
     }
-    th { font-weight: 600 }
-    button { font: inherit }
+    th { font-weight: 800; color: ink; background: soft; border-bottom: 0 }
+    summary { cursor: pointer }
+    hr { border: 0; border-top: 1px solid rule; margin: 40px 0 }
+    button { font: inherit; color: inherit }
 }
 
 // ---- top of every page
 
-style progress {
-    height: 4px
-    background: track
+style topbar {
     position: sticky
     top: 0
     z-index: 10
-}
-
-style progressBar {
-    height: 4px
-    width: 0%
-    background: green
-}
-
-style topbar {
-    border-bottom: 1px solid rule
     background: paper
 }
 
 style topbarInner {
-    max-width: 1320px
+    max-width: 1408px
     margin: 0 auto
-    padding: 14px 32px
     display: flex
-    wrap: wrap
     align: center
-    gap: 24px
-    @xs { padding: 10px 16px; gap: 10px; wrap: nowrap }
-    @md { padding: 14px 32px; gap: 24px; wrap: wrap }
+    height: 58px
+    padding: 0 24px
+    gap: 26px
+    @xs { gap: 10px; padding: 0 18px }
 }
 
+// The name, drawn: web/site.css puts the drawing there, the one of the theme.
 style brand {
-    display: flex
-    align: center
-    gap: 10px
-    color: ink
-    font-family: displayFont
-    font-size: 22px
-    font-weight: 600
     flex: none
-    :hover { color: ink }
-    @xs { font-size: 20px }
-    @md { font-size: 22px }
-}
-
-style brandMark {
-    width: 28px
-    height: 28px
-    radius: 50%
-    background: green
-    display: flex
-    align: center
-    justify: center
-    ::after {
-        content: ""
-        width: 6px
-        height: 6px
-        radius: 50%
-        background: amber
-        margin: -8px 0 0 10px
-    }
+    display: block
+    width: 76px
+    height: 33px
+    margin-top: -3px
 }
 
 style doors {
+    gap: 22px
+    margin-right: auto
     display: flex
-    wrap: wrap
-    gap: 20px
-    font-size: 17px
     @xs { display: none }
-    @md { display: flex; gap: 20px; font-size: 17px }
+    @md { display: none }
 }
 
 style door {
-    color: muted
-    padding-bottom: 2px
-    border-bottom: 2px solid paper
-    :hover { color: ink }
+    color: words
+    font-size: 15px
+    font-weight: 600
+    text-decoration: none
+    padding: 5px 0
+    border-bottom: 3px solid transparent
+    :hover { color: link }
     variant current {
         color: ink
-        border-bottom: 2px solid green
+        font-weight: 850
+        border-bottom: 3px solid frog
     }
 }
 
 style spacer {
-    flex: 1 1 20px
+    flex: 1 1 auto
+    display: none
+    @xs { display: block }
+    @md { display: block }
+    @lg { display: none }
 }
 
 style search {
     display: flex
     align: center
-    gap: 10px
-    border: 1px solid ruleStrong
-    radius: 999px
-    padding: 6px 16px
-    background: paperLight
-    min-width: 220px
-    color: muted2
+    gap: 9px
+    height: 36px
+    border: 1px solid rule
+    radius: 10px
+    padding: 0 9px 0 12px
+    background: card
+    color: muted
     font-size: 15px
-    @xs { min-width: 0; width: auto; flex: 1 1 auto; padding: 4px 12px }
-    @md { min-width: 220px; width: auto; flex: none; padding: 6px 16px }
+    text-decoration: none
+    min-width: 210px
+    :hover { border-color: ruleStrong; color: words }
+    @xs { min-width: 0 }
 }
 
-style searchInput {
-    border: 0
-    background: transparent
-    font: 15px 1.4 textFont
-    color: ink
+style searchMark {
+    flex: none
+}
+
+style searchWord {
+    flex: 1
+    display: inline
+    @xs { display: none }
+}
+
+style searchKey {
+    display: inline
+    @xs { display: none }
+}
+
+// The window of the search, over any page (web/search.js opens it); on a phone web/site.css gives it the whole screen.
+style searchWindow {
+    width: 680px
+    max-width: calc(100vw - 32px)
+    max-height: calc(100vh - 144px)
+    margin: 72px auto auto
+    padding: 0
+    overflow: hidden
+    background: card
+    color: words
+    border: 1px solid rule
+    radius: 18px
+    shadow: 0 30px 70px -30px rgba(10, 30, 20, 0.45)
+}
+
+style searchPanel {
+    display: flex
+    direction: column
+    min-height: 0
+}
+
+style searchTop {
+    display: flex
+    align: center
+    gap: 10px
+    padding: 8px 14px 8px 18px
+    border-bottom: 1px solid rule
+    color: muted
+}
+
+style searchField {
     flex: 1
     min-width: 0
-    min-height: 28px
-    ::placeholder { color: muted2 }
+    min-height: 44px
+    border: 0
+    background: transparent
+    font: 600 18px 1.4 textFont
+    color: ink
+    ::placeholder { color: muted }
 }
 
-style version {
-    font: 13px 1.4 monoFont
+// What the search says of the question, and the examples it offers before one types.
+style searchSays {
+    margin: 0
+    padding: 12px 18px 0
+    font-size: 15px
     color: muted
+}
+
+style searchTries {
+    display: flex
+    wrap: wrap
+    align: center
+    gap: 8px
+    margin: 0
+    padding: 14px 18px
+    font-size: 15px
+    color: muted
+}
+
+style searchHits {
+    flex: 1 1 auto
+    min-height: 0
+    overflow-y: auto
+    padding: 8px
+}
+
+// A result: where it is, its title, and the sentence with the words found.
+style searchHit {
+    display: block
+    padding: 10px 12px
+    radius: 11px
+    color: ink
+    :hover { color: ink }
+    variant current { background: here }
+}
+
+style searchWhere {
+    display: block
+    font-size: 13.5px
+    line-height: 1.4
+    color: muted
+}
+
+style searchTitle {
+    display: block
+    font-size: 17px
+    font-weight: 800
+    line-height: 1.4
+}
+
+style searchText {
+    display: block
+    font-size: 15px
+    line-height: 1.5
+    color: words
+}
+
+style searchKeys {
+    margin: 0
+    padding: 10px 18px
+    border-top: 1px solid rule
+    font-size: 14px
+    color: muted
+    display: block
     @xs { display: none }
-    @md { display: inline }
 }
 
 // The menu of a narrow screen: a <details> (it opens without a script); its list drops under the bar.
-style menu {
+style siteMenu {
     position: relative
     flex: none
     display: none
     @xs { display: block }
+    @md { display: block }
+    @lg { display: none }
 }
 
 style menuButton {
     display: block
-    padding: 6px 12px
-    border: 1px solid ruleStrong
-    radius: 999px
-    background: paperLight
-    color: ink
+    padding: 6px 11px
+    border: 0
+    radius: 9px
+    background: transparent
+    color: words
     font-size: 15px
+    font-weight: 700
+    line-height: 1.4
     cursor: pointer
+    :hover { background: soft; color: ink }
+}
+
+// The languages, in the bar: a <details> like the menu's, on every width. On a phone it shows the code of the language.
+style languageMenu {
+    position: relative
+    flex: none
+}
+
+style languageName {
+    display: inline
+    @xs { display: none }
+}
+
+style languageCode {
+    text-transform: uppercase
+    font-size: 14px
+    display: none
+    @xs { display: inline }
+    @md { display: none }
+    @lg { display: none }
+}
+
+style languageMark {
+    margin-left: 6px
 }
 
 style menuList {
     position: absolute
     right: 0
-    top: 46px
+    top: 42px
     z-index: 20
     display: grid
-    gap: 4px
-    min-width: 220px
-    padding: 10px
-    background: paperLight
+    gap: 2px
+    min-width: 200px
+    padding: 8px
+    background: card
     border: 1px solid rule
-    radius: 12px
-    shadow: 0 24px 48px -28px rgba(28, 42, 34, 0.35)
+    radius: 16px
+    shadow: 0 24px 60px -28px rgba(10, 30, 20, 0.45)
 }
 
 style menuLink {
     display: block
-    padding: 10px 12px
-    radius: 8px
-    color: ink
-    font-size: 17px
-    :hover { background: paperDeep; color: ink }
-    variant current { color: green; font-weight: 600 }
+    padding: 8px 12px
+    radius: 10px
+    color: words
+    font-size: 16px
+    font-weight: 600
+    text-decoration: none
+    :hover { background: soft; color: ink }
+    variant current { background: here; color: ink; font-weight: 800 }
 }
 
-// ---- the reading layout
+// ---- the reading layout: the pages on the left, the text, and the sections of the page on the right
 
 style frame {
-    max-width: 1320px
+    max-width: 1408px
     margin: 0 auto
-    padding: 0 32px
-    display: flex
-    gap: 48px
-    @xs { display: block; padding: 0 18px }
-    @lg { display: flex; padding: 0 32px }
+    display: grid
+    padding: 0 24px
+    grid: 252px minmax(0, 1fr) 196px
+    column-gap: 56px
+    @xs { display: block; column-gap: 0; grid: none; padding: 0 18px }
+    @md { display: block; column-gap: 0; grid: none }
+    @lg { column-gap: 48px; grid: 252px minmax(0, 1fr) }
+}
+
+// On a narrow screen: the line under the bar that says where one is, and opens the list of the pages.
+style where {
+    align: center
+    gap: 10px
+    width: 100%
+    margin: 6px 0 0
+    padding: 9px 14px
+    border: 0
+    radius: 12px
+    background: soft
+    color: ink
+    font-size: 15px
+    font-weight: 700
+    text-align: left
+    cursor: pointer
+    display: none
+    @xs { display: flex }
+    @md { display: flex }
+    @lg { display: none }
+}
+
+style whereStep {
+    margin-left: auto
+    color: muted
+    font-weight: 600
 }
 
 style rail {
-    width: 240px
-    flex: none
-    padding-top: 56px
-    font-size: 16px
-    @xs { display: none }
-    @lg { display: block }
-}
-
-style railInner {
+    font-size: 15px
+    display: block
     position: sticky
-    top: 24px
-    max-height: calc(100vh - 48px)
+    top: 58px
+    max-height: calc(100vh - 58px)
     overflow-y: auto
-    padding-bottom: 32px
+    padding: 38px 6px 60px 0
+    @xs { display: none }
+    @md { display: none }
 }
 
-style kicker {
+style railTitle {
     margin: 0 0 12px
-    font: 11px 1.4 monoFont
-    letter-spacing: 0.14em
-    text-transform: uppercase
-    color: muted2
+    font-size: 16px
+    font-weight: 850
+    color: ink
+    :not-first { margin-top: 30px }
+}
+
+// A group of pages, which opens and closes.
+style railGroup {
+    position: relative
+    margin: 0 0 2px
+}
+
+style railSummary {
+    padding: 6px 0
+    font-size: 15.5px
+    font-weight: 700
+    line-height: 1.3
+    color: muted
+    list-style: none
+    :hover { color: ink }
+    ::details-marker { display: none }
+    variant current { color: ink; font-weight: 850 }
+}
+
+// The groups of the course are the steps of a way: a line joins them, up to where one is.
+style railStep {
+    position: relative
+    padding: 0 0 4px 34px
+    ::before {
+        content: ""
+        position: absolute
+        left: 10px
+        top: 14px
+        bottom: -14px
+        width: 5px
+        radius: 3px
+        background: way
+    }
+    ::after {
+        content: ""
+        position: absolute
+        left: 5px
+        top: 10px
+        width: 15px
+        height: 15px
+        radius: 50%
+        background: way
+        border: 3px solid paper
+    }
+    variant done {
+        ::before { background: wayDone }
+        ::after { background: wayDone }
+    }
+    variant current { ::after { display: none } }
+    variant last { ::before { display: none } }
+}
+
+// The frog of the part of the course one is in: an egg, a tadpole, a froglet…
+style railAge {
+    position: absolute
+    left: -12px
+    top: -7px
+    width: 56px
+    height: 36px
+    z-index: 1
+    pointer-events: none
 }
 
 style railList {
-    margin: 0 0 28px
+    margin: 2px 0 10px
     padding: 0
-}
-
-style railItem {
-    margin: 0
 }
 
 style railLink {
     display: block
-    padding: 6px 0
-    color: muted
+    margin-left: -10px
+    padding: 6px 10px
+    radius: 9px
+    color: words
+    font-size: 15px
+    font-weight: 600
     line-height: 1.35
-    :hover { color: ink }
+    text-decoration: none
+    :hover { background: soft; color: ink }
     variant current {
+        background: here
         color: ink
-        font-weight: 600
-        padding: 6px 0 6px 12px
-        margin-left: -14px
-        border-left: 2px solid green
+        font-weight: 800
     }
 }
 
-style onPage {
-    margin: 0
-    padding: 0
-    font-size: 15px
-}
-
-style onPageLink {
-    display: block
-    padding: 3px 0
+style railNumber {
+    display: inline-block
+    min-width: 22px
+    margin-right: 4px
     color: muted
-    :hover { color: ink }
+    font-size: 13.5px
+    font-weight: 700
 }
 
 style column {
-    flex: 1
     min-width: 0
-    padding: 56px 0 96px
-    @xs { padding: 32px 0 72px }
-    @md { padding: 56px 0 96px }
+    padding: 44px 0 120px
+    @xs { padding: 18px 0 72px }
+    @md { padding: 30px 0 96px }
 }
 
 style article {
-    max-width: 700px
-    position: relative
-    font-size: 20px
-    line-height: 1.7
-    @xs { font-size: 18px }
-    @md { font-size: 20px }
-}
-
-style margins {
-    width: 0
-    @xs { display: none }
-    @xl { display: block; width: 260px; flex: none }
+    max-width: 760px
+    margin: 0 auto
 }
 
 style chapterKicker {
-    margin: 0 0 6px
-    font-family: displayFont
-    font-style: italic
-    font-size: 26px
-    color: green
+    margin: 0 0 8px
+    font-size: 15px
+    font-weight: 700
+    color: link
 }
 
 style title {
-    margin: 0 0 18px
-    font-family: displayFont
-    font-weight: 500
-    font-size: 54px
-    line-height: 1.05
-    letter-spacing: -0.02em
-    @xs { font-size: 38px }
-    @md { font-size: 54px }
+    margin: 0
+    font-weight: 900
+    line-height: 1.08
+    letter-spacing: -0.03em
+    font-size: 43px
+    @xs { font-size: 33px }
 }
 
 style meta {
     display: flex
     wrap: wrap
     align: center
-    gap: 10px
-    margin: 0 0 32px
+    gap: 8px 14px
+    margin: 14px 0 0
     font-size: 15px
     color: muted
 }
@@ -441,371 +612,408 @@ style needLink {
 }
 
 style badge {
-    font: 11px 1.4 monoFont
-    letter-spacing: 0.06em
-    text-transform: uppercase
-    radius: 999px
-    padding: 3px 10px
-    background: codeInline
-    color: muted
+    font-size: 13.5px
+    font-weight: 700
+    line-height: 1.4
+    radius: 8px
+    padding: 3px 9px
+    background: soft
+    color: words
     white-space: nowrap
     variant tone: default level | upcoming | planned {
-        upcoming {
-            background: upBg
-            color: upFg
-        }
-        planned {
-            background: upBg
-            color: upFg
-        }
+        upcoming { background: sunCode; color: sunTitle }
+        planned { background: sunCode; color: sunTitle }
     }
 }
 
-// The first paragraph of a chapter. Its first letter is a drop cap: MOSS has no ::first-letter and no float, so
-// fonts.css draws it on [data-dropcap] (the one rule outside MOSS, beside @font-face).
+// The first paragraph of a chapter, a little larger.
 style lead {
-    margin: 0 0 22px
+    margin: 18px 0 0
+    font-size: 19.5px
+    line-height: 1.55
+}
+
+// "On this page", beside the text.
+style onPageBox {
+    display: block
+    position: sticky
+    top: 58px
+    max-height: calc(100vh - 58px)
+    overflow-y: auto
+    padding: 52px 0 40px
+    @xs { display: none }
+    @md { display: none }
+    @lg { display: none }
+}
+
+style onPageTitle {
+    margin: 0 0 8px
+    font-size: 14.5px
+    font-weight: 850
+    color: ink
+}
+
+style onPage {
+    margin: 0
+    padding: 0
+}
+
+style onPageLink {
+    display: block
+    padding: 5px 0 5px 12px
+    border-left: 3px solid transparent
+    color: muted
+    font-size: 14.5px
+    font-weight: 600
+    line-height: 1.3
+    text-decoration: none
+    :hover { color: ink }
 }
 
 // ---- asides
 
-// A margin note: beside the paragraph it follows on a wide screen (absolute, at its place in the flow, pushed into
-// the right margin), under it as a boxed note below 1320px.
-style margin {
-    font-size: 16px
+// A note beside the text: who comes from another language, what happens underneath, what to be careful with.
+style note {
+    margin: 22px 0 0
+    padding: 15px 20px
+    radius: 14px
+    background: soft
+    font-size: 16.5px
     line-height: 1.55
-    color: marginInk
-    margin: -6px 0 26px
-    padding: 12px 16px
-    background: paperLight
-    border: 1px solid rule
-    border-top: 2px solid green
-    radius: 8px
-    @xl {
-        position: absolute
-        right: -300px
-        width: 250px
-        margin: 4px 0 0
-        padding: 10px 0 0
-        background: transparent
-        border-left: 0
-        border-right: 0
-        border-bottom: 0
-        radius: 0
-    }
     variant tone: default note | careful {
-        careful { border-top: 2px solid amber }
+        careful { background: sun; color: sunInk }
     }
 }
 
-style marginLabel {
-    margin: 0 0 4px
-    font: 11px 1.4 monoFont
-    letter-spacing: 0.12em
-    text-transform: uppercase
-    color: green
-    variant tone: default note | careful {
-        careful { color: amberInk }
-    }
-}
-
-style marginBody {
+style noteLabel {
     margin: 0
+    font-weight: 850
+    color: link
+    variant tone: default note | careful {
+        careful { color: sunTitle }
+    }
+}
+
+style noteBody {
+    margin: 2px 0 0
 }
 
 style callout {
-    margin: 0 0 26px
-    padding: 14px 20px
-    border-left: 3px solid green
-    background: paperLight
-    radius: 0 10px 10px 0
-    font-size: 18px
-    line-height: 1.6
+    margin: 22px 0 0
+    padding: 15px 20px
+    radius: 14px
+    background: soft
+    font-size: 16.5px
+    line-height: 1.55
     variant tone: default note | warning | upcoming {
-        warning {
-            border-left: 3px solid amber
-            background: warnBg
-        }
-        upcoming {
-            border-left: 3px solid amberInk
-            background: upBg
-            color: ink
-        }
+        warning { background: sun; color: sunInk }
+        upcoming { background: sun; color: sunInk }
     }
 }
 
 style calloutLabel {
-    font-weight: 600
+    font-weight: 850
+    when in callout(tone.warning) { color: sunTitle }
 }
 
-// ---- examples (the code runner's markup, data-coderun="2")
+// ---- a block of code: Ribbit's window (shell/bloc.fletx draws it, web/bloc.js makes it live)
 
-style example {
-    margin: 0 0 28px
-    background: paperLight
-    border: 1px solid rule
-    radius: 12px
+style bloc {
+    margin: 20px 0 0
+    padding: 8px
+    radius: 16px
+    background: window
+    color: bright
+    font-size: 14.5px
+}
+
+style blocBar {
+    display: flex
+    align: center
+    gap: 4px
+    min-height: 36px
+    padding: 0 3px 7px
+}
+
+style blocTabs {
+    display: flex
+    gap: 4px
+    min-width: 0
+    overflow-x: auto
+}
+
+style blocTab {
+    flex: none
+    padding: 8px 11px
+    border: 0
+    radius: 8px
+    background: transparent
+    color: grey
+    font: 600 13px 1 textFont
+    white-space: nowrap
+    cursor: pointer
+    :hover { color: bright }
+    variant shown { background: chip; color: bright; cursor: default }
+}
+
+style blocTools {
+    display: flex
+    align: center
+    gap: 4px
+    margin-left: auto
+}
+
+style blocTool {
+    padding: 8px 10px
+    border: 0
+    radius: 8px
+    background: transparent
+    color: grey
+    font: 700 13px 1 textFont
+    white-space: nowrap
+    cursor: pointer
+    :hover { background: chip; color: bright }
+    variant main { background: leaf; color: #0B1F14; :hover { background: #8ADBAB; color: #0B1F14 } }
+}
+
+style blocPane {
+    position: relative
+    radius: 10px
+    background: pane
     overflow: hidden
 }
 
-style exampleHead {
-    display: flex
-    align: center
-    justify: space-between
-    gap: 12px
-    padding: 8px 12px 8px 20px
-    border-bottom: 1px solid ruleSoft
-    font: 13px 1.4 monoFont
-    color: muted
+style blocNumbers {
+    position: absolute
+    left: 0
+    top: 14px
+    z-index: 2
+    width: 38px
+    background: pane
+    color: #6E6E76
+    font: 14px 1.7 monoFont
+    text-align: right
+    white-space: pre
+    user-select: none
 }
 
-style runButton {
-    display: inline-flex
-    align: center
-    gap: 6px
-    background: green
-    color: onGreen
-    border: 0
-    radius: 999px
-    padding: 6px 16px
-    font: 600 13px 1.4 monoFont
-    min-height: 34px
-    cursor: pointer
-    :disabled { cursor: default; opacity: 0.85 }
+style blocScroll {
+    position: relative
+    overflow-x: auto
 }
 
-style notRun {
-    font: 12px 1.4 monoFont
-    color: muted
-}
-
-style exampleFile {
-    border-top: 1px solid ruleSoft
-    :first-child { border-top: 0 }
-}
-
-style fileName {
+style blocCode {
     margin: 0
-    padding: 8px 20px 0
-    font: 12px 1.4 monoFont
-    color: muted2
+    width: max-content
+    min-width: 100%
+    padding: 14px 18px 14px 54px
+    font: 14px 1.7 monoFont
+    white-space: pre
+    cursor: text
 }
 
-style exampleCode {
+// A command line, a manifest: no numbers.
+style blocPlain {
     margin: 0
-    border: 0
-    radius: 0
-    background: transparent
-    font-size: 15px
+    padding: 14px 18px
+    font: 14px 1.7 monoFont
+    white-space: pre
+    overflow-x: auto
 }
 
-style outputBlock {
-    border-top: 1px dashed outputRule
-    padding: 10px 22px 14px
-    background: output
-}
-
-style outputLabel {
-    margin: 0 0 2px
-    font: 11px 1.4 monoFont
-    letter-spacing: 0.12em
-    text-transform: uppercase
-    color: muted2
-}
-
-style output {
-    margin: 0
-    padding: 0
-    border: 0
-    radius: 0
-    background: transparent
-    font: 14px 1.6 monoFont
-    white-space: pre-wrap
-}
-
-style code {
-    margin: 0 0 28px
+style blocOutput {
+    margin: 7px 0 0
+    padding: 11px 18px
+    radius: 10px
+    background: #101012
+    color: #C8C8C6
+    font: 14px 1.65 monoFont
+    white-space: pre
+    overflow-x: auto
 }
 
 // ---- end of a chapter
 
 style recap {
-    margin: 52px 0 0
-    padding: 26px 30px
-    background: recapBg
-    color: recapInk
-    radius: 14px
-    font-size: 18px
-    line-height: 1.55
-    @xs { padding: 22px 20px }
-    @md { padding: 26px 30px }
+    margin: 60px 0 0
 }
 
 style recapTitle {
-    margin: 0 0 14px
-    font-family: displayFont
-    font-weight: 500
-    font-size: 26px
-    color: recapHead
+    margin: 0
+    font-size: 27px
 }
 
 style recapBody {
     margin: 0
 }
 
+// The exercise, with the frog that waits for the answer (web/site.css draws it).
 style tryIt {
-    margin: 20px 0 0
-    color: recapMuted
+    position: relative
+    margin: 26px 0 0
+    padding: 18px 22px
+    radius: 16px
+    background: here
+    color: ink
 }
 
 style tryLabel {
-    color: amber
-    font-weight: 600
-    @dark { color: amberInk }
+    font-weight: 850
 }
 
 style turn {
-    display: flex
-    wrap: wrap
-    gap: 16px
-    margin-top: 40px
+    margin-top: 64px
+    display: grid
+    gap: 14px
+    grid: repeat(2, minmax(0, 1fr))
+    @xs { gap: 12px; grid: none }
 }
 
 style turnLink {
-    flex: 1 1 240px
     display: block
-    padding: 18px 20px
-    border: 1px solid ruleStrong
-    radius: 12px
+    padding: 16px 20px
+    radius: 16px
+    background: soft
     color: ink
-    :hover { color: ink; border-color: ink }
-    variant next {
-        border: 1px solid ink
-        text-align: right
-    }
+    text-decoration: none
+    :hover { background: softDeep; color: ink }
+}
+
+style turnNext {
+    display: block
+    padding: 16px 20px
+    radius: 16px
+    background: ahead
+    color: aheadInk
+    text-decoration: none
+    text-align: right
+    :hover { color: aheadInk; background: aheadDeep }
+    @xs { text-align: left }
 }
 
 style turnHint {
     display: block
     font-size: 14px
-    color: muted2
+    font-weight: 700
+    color: muted
+    when in turnNext { color: aheadHint }
 }
 
 style turnTitle {
     display: block
-    font-family: displayFont
-    font-size: 21px
+    font-size: 18px
+    font-weight: 850
     line-height: 1.3
 }
 
 style term {
     color: inherit
-    border-bottom: 1px dotted muted2
+    text-decoration: none
+    border-bottom: 2px dotted ruleStrong
 }
 
 style footer {
-    max-width: 1320px
+    max-width: 1408px
     margin: 0 auto
-    padding: 28px 32px 48px
     display: flex
     wrap: wrap
     justify: space-between
-    gap: 12px
+    gap: 12px 28px
     font-size: 15px
-    color: muted2
-    border-top: 1px solid rule
+    color: muted
+    padding: 28px 24px 48px
+    @xs { padding: 26px 18px 44px }
 }
 
-// ---- the home page (the book's cover)
+// ---- the home page (the course's cover), until the one that is drawn takes its place
 
 style hero {
-    max-width: 1240px
+    max-width: 1168px
     margin: 0 auto
-    padding: 80px 32px 64px
-    display: flex
-    wrap: wrap
-    gap: 56px
+    display: grid
+    padding: 72px 24px 48px
+    grid: minmax(0, 1fr) minmax(0, 1fr)
+    column-gap: 56px
     align: center
-    @xs { padding: 40px 18px 40px; gap: 32px }
-    @md { padding: 80px 32px 64px; gap: 56px }
+    @xs { display: block; column-gap: 0; grid: none; padding: 32px 18px }
+    @md { display: block; column-gap: 0; grid: none; padding: 48px 24px }
 }
 
 style heroText {
-    flex: 999 1 520px
     min-width: 0
 }
 
+style kicker {
+    margin: 0 0 10px
+    font-size: 15px
+    font-weight: 700
+    color: link
+}
+
 style heroTitle {
-    margin: 0 0 24px
-    font-family: displayFont
-    font-weight: 500
-    font-size: 68px
-    line-height: 1.02
-    letter-spacing: -0.025em
-    @xs { font-size: 42px }
-    @md { font-size: 68px }
+    margin: 0
+    font-weight: 900
+    line-height: 1.04
+    letter-spacing: -0.03em
+    font-size: 54px
+    @xs { font-size: 38px }
 }
 
 style heroAccent {
     display: block
-    font-style: italic
-    font-weight: 400
-    color: green
+    font-style: normal
+    color: link
 }
 
 style heroLede {
-    margin: 0 0 34px
-    font-size: 22px
-    line-height: 1.55
-    color: marginInk
-    max-width: 600px
+    margin: 0
+    font-size: 19px
+    line-height: 1.5
 }
 
 style actions {
     display: flex
     wrap: wrap
-    gap: 14px
+    gap: 12px
     align: center
+    margin-top: 26px
 }
 
 style primary {
     display: inline-flex
     align: center
-    gap: 10px
+    padding: 13px 20px
+    radius: 14px
     background: ink
     color: paper
-    padding: 14px 26px
-    radius: 999px
-    font-size: 18px
-    min-height: 44px
-    :hover { color: paper; background: green }
+    font-size: 16.5px
+    font-weight: 800
+    text-decoration: none
+    :hover { color: paper; background: linkDeep }
 }
 
 style secondary {
     display: inline-flex
     align: center
-    padding: 14px 22px
-    radius: 999px
-    border: 1px solid ink
+    padding: 13px 18px
+    radius: 14px
+    background: soft
     color: ink
-    font-size: 18px
-    min-height: 44px
-    :hover { color: ink; background: paperDeep }
+    font-size: 16.5px
+    font-weight: 700
+    text-decoration: none
+    :hover { color: ink; background: softDeep }
 }
 
 style heroExample {
-    flex: 1 1 440px
     min-width: 0
-    shadow: 0 24px 48px -28px rgba(28, 42, 34, 0.35)
-    radius: 14px
 }
 
 style contents {
-    max-width: 1240px
+    max-width: 1168px
     margin: 0 auto
-    padding: 8px 32px 72px
+    padding: 8px 24px 72px
     @xs { padding: 8px 18px 56px }
-    @md { padding: 8px 32px 72px }
 }
 
 style contentsHead {
@@ -813,90 +1021,94 @@ style contentsHead {
     wrap: wrap
     align: center
     justify: space-between
-    gap: 16px
-    border-bottom: 2px solid ink
-    padding-bottom: 14px
-    margin-bottom: 8px
+    gap: 8px 24px
+    margin-top: 24px
 }
 
 style contentsTitle {
     margin: 0
-    font-size: 40px
+    font-size: 30px
 }
 
 style contentsNote {
     margin: 0
-    font-size: 17px
     color: muted
 }
 
 style partsGrid {
+    margin-top: 18px
     display: grid
     grid: repeat(2, minmax(0, 1fr))
-    column-gap: 64px
-    @xs { display: block }
-    @md { display: grid }
+    gap: 14px
+    @xs { display: block; gap: 0; grid: none }
 }
 
 style part {
-    padding: 28px 0 8px
-    border-bottom: 1px solid rule
+    padding: 20px 22px 16px
+    radius: 18px
+    background: soft
+    margin-top: 0
+    @xs { margin-top: 12px }
 }
 
 style partHead {
     display: flex
     align: center
     gap: 14px
-    margin-bottom: 10px
 }
 
 style numeral {
-    font-family: displayFont
-    font-style: italic
-    font-size: 30px
-    color: green
-    min-width: 44px
+    flex: none
+    width: 34px
+    height: 34px
+    radius: 50%
+    background: here
+    color: link
+    font-size: 15px
+    font-weight: 850
+    line-height: 34px
+    text-align: center
 }
 
 style partTitle {
     margin: 0
-    font-weight: 600
-    font-size: 23px
+    font-size: 20px
 }
 
 style partBlurb {
     margin: 2px 0 0
-    font-size: 16px
-    color: muted2
-    font-style: italic
+    font-size: 15.5px
+    line-height: 1.4
+    color: muted
 }
 
 style tocList {
-    margin: 0 0 12px
-    padding: 0 0 0 58px
-    @xs { padding: 0 }
-    @md { padding: 0 0 0 58px }
+    margin: 10px 0 0
+    padding: 0
 }
 
 style tocRow {
     display: flex
     align: center
     gap: 12px
-    padding: 7px 10px
     margin: 0 -10px
-    radius: 8px
-    color: ink
-    font-size: 18px
-    min-height: 40px
-    :hover { background: paperDeep; color: ink }
+    padding: 6px 10px
+    radius: 10px
+    color: words
+    font-size: 16.5px
+    font-weight: 600
+    line-height: 1.35
+    text-decoration: none
+    :hover { background: softDeep; color: ink }
 }
 
 style tocNumber {
-    font: 13px 1.4 monoFont
-    color: muted2
-    width: 22px
-    text-align: right
     flex: none
+    width: 34px
+    font-size: 14px
+    font-weight: 700
+    text-align: center
+    color: muted
 }
 
 style tocTitle {
@@ -905,57 +1117,38 @@ style tocTitle {
 }
 
 style doorsBand {
-    background: recapBg
-    color: recapInk
+    background: soft
 }
 
 style doorsInner {
-    max-width: 1240px
+    max-width: 1168px
     margin: 0 auto
-    padding: 64px 32px
     display: grid
+    padding: 52px 24px 60px
     grid: repeat(3, minmax(0, 1fr))
     gap: 40px
-    @xs { display: block; padding: 48px 18px }
-    @md { display: grid; padding: 64px 32px }
+    @xs { display: block; gap: 0; grid: none; padding: 36px 18px 44px }
 }
 
 style doorCard {
-    margin: 0 0 32px
+    margin-bottom: 0
+    @xs { margin-bottom: 28px }
 }
 
 style doorKicker {
-    margin: 0 0 10px
-    font: 12px 1.4 monoFont
-    letter-spacing: 0.14em
-    text-transform: uppercase
-    color: amber
-    @dark { color: amberInk }
+    margin: 0
+    font-size: 15px
+    font-weight: 700
+    color: link
 }
 
 style doorTitle {
-    margin: 0 0 10px
-    font-size: 30px
+    margin: 4px 0 0
+    font-size: 23px
 }
 
 style doorText {
-    margin: 0
-    font-size: 18px
+    margin: 8px 0 0
+    font-size: 16.5px
     line-height: 1.55
-    color: recapMuted
-}
-
-// ---- a part's index (Field Notes, Reference)
-
-style indexList {
-    padding: 0
-    margin: 0 0 28px
-}
-
-style indexRow {
-    display: flex
-    gap: 12px
-    padding: 8px 0
-    border-bottom: 1px solid rule
-    font-size: 18px
 }

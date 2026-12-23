@@ -1,0 +1,144 @@
+// A block of code, as Ribbit shows it: its files as tabs, its numbers, its colours, and what it prints. The words are cut by
+// Ribbit's own tokenizer (frogengine.ribbit.lang), so a page and the editor have the same colours.
+//
+// This file is one program, compiled once, that runs in two places:
+// - when the site is built, drawBlock draws each block, and the build writes what it drew into the page. The code and its
+//   colours are in the HTML, and a page that is only read loads nothing of this file;
+// - in the page, when a reader changes a line, web/bloc.js loads it for one function, colour.
+include std.dom;
+include std.json as json;
+include "docs.moss" as s;
+import frogengine.ribbit.lang.language.{LanguageDef, LanguageRegistry};
+import frogengine.ribbit.lang.tokenizer.{Token, tokenizeLine};
+include frogengine.ribbit.core.text as tx;
+
+export record BlockFile { name: String, text: String }
+
+// What frog says of a program that is wrong on purpose: the place, the code, the sentence.
+export record Wrong { file: String, line: Int, column: Int, length: Int, code: String, message: String, address: String }
+
+// What the build knows of a block (tools/examples.mjs, tools/inpage.mjs). An example has its id, its files, what it prints and
+// how it runs in a page: "page", by the compiler and the runtime of the page; "frog", by the command line; or "" when it
+// cannot, with the reason. Code that is only shown (<Code>) has its text and no id. wrong is what an example that is
+// wrong on purpose is told, and ends is the last word of a program that stops.
+export record Block {
+    id: String,
+    files: List<BlockFile>,
+    expected: String,
+    stdin: String,
+    way: String,
+    reason: String,
+    wrong: List<Wrong>,
+    ends: String
+}
+
+// The class of a kind of word: one letter, a page has thousands (web/site.css gives them Ribbit's colours).
+fun letter(kind: String): String {
+    if (kind == "keyword" || kind == "control") { return "k"; }
+    if (kind == "type") { return "t"; }
+    if (kind == "function") { return "f"; }
+    if (kind == "string") { return "s"; }
+    if (kind == "escape") { return "e"; }
+    if (kind == "number" || kind == "constant") { return "n"; }
+    if (kind == "comment") { return "c"; }
+    if (kind == "operator") { return "o"; }
+    if (kind == "punct") { return "p"; }
+    if (kind == "property") { return "r"; }
+    if (kind == "tag") { return "g"; }
+    if (kind == "attr") { return "a"; }
+    if (kind == "heading" || kind == "link" || kind == "code" || kind == "bold") { return "h"; }
+    return "";
+}
+
+const languages = LanguageRegistry();
+
+// A file is coloured by its own language when Ribbit has it; any other code is Froglet.
+fun languageOf(name: String): LanguageDef {
+    for (one in languages.list) { for (ending in one.extensions) { if (name.endsWith(ending)) { return one; } } }
+    return languages.byId("froglet");
+}
+
+// The words of a file with their colours, in the place of what the element holds: what it says stays the text itself.
+export fun colour(code: Element, text: String, name: String) {
+    code.textContent = "";
+    const lang = languageOf(name);
+    var state = 0;
+    var first = true;
+    for (line in tx.lines(text)) {
+        if (!first) { code.append("\n"); }
+        first = false;
+        const cut = tokenizeLine(lang, line, state);
+        state = cut.endState;
+        var at = 0;
+        for (word in cut.tokens) {
+            if (word.start > at) { code.append(line.substring(at, word.start - at)); }
+            const own = letter(word.kind);
+            const said = line.substring(word.start, word.end - word.start);
+            if (own == "") { code.append(said); } else {
+                const span = document.createElement("span");
+                span.className = own;
+                span.textContent = said;
+                code.append(span);
+            }
+            at = word.end;
+        }
+        if (at < line.length) { code.append(line.substring(at)); }
+    }
+}
+
+// "1\n2\n3", as many as the text has lines. The end of the last line starts no other.
+fun numbers(text: String): String {
+    var all: List<String> = [];
+    const count = tx.lines(text).length - (if (text.endsWith("\n")) 1 else 0);
+    for (i in 0..count) { all.add(str(i + 1)); }
+    return all.join("\n");
+}
+
+// A text of Site/locales/: the build puts it there, in the language of the page (tools/finish.mjs).
+fun Say(id: String, name: String? = null): Node { return <span data-words={id} data-name={name}></span>; }
+
+fun Pane(file: BlockFile, shown: Bool): Node {
+    const code = document.createElement("code");
+    colour(code, file.text, file.name);
+    return <div class={s.blocPane} hidden={if (shown) null else ""}>
+        <div class={s.blocNumbers} aria-hidden="true">{numbers(file.text)}</div>
+        <div class={s.blocScroll}><pre class={s.blocCode} data-file={file.name} tabindex="0" aria-label={file.name}>{code}</pre></div>
+    </div>;
+}
+
+// A command line starts with frog, $, > or another tool's name: plain text, without numbers.
+fun isCommand(text: String): Bool {
+    for (start in ["frog ", "$ ", "> ", "dotnet ", "git "]) { if (text.trim().startsWith(start)) { return true; } }
+    return false;
+}
+
+// The block as a page shows it before anyone touches it. data-do says what a button does: web/bloc.js reads it.
+export fun drawBlock(data: String): Element {
+    const block: Block = json.decode<Block>(data);
+    if (block.id == "" && isCommand(block.files[0].text)) {
+        return <figure class={s.bloc} data-drawn=""><pre class={s.blocPlain} data-file="" tabindex="0">{block.files[0].text}</pre></figure>;
+    }
+    const lives = block.way != "";
+    const output = block.expected != "" || block.ends != "";
+    return <figure class={s.bloc} data-drawn="" data-example={if (block.id != "") block.id else null} data-way={if (lives) block.way else null}
+        data-stdin={if (block.stdin != "") block.stdin else null}>
+        {if (block.id != "") <div class={s.blocBar}>
+            <div class={s.blocTabs} role={if (block.files.length > 1) "tablist" else null}>
+                {for (file in block.files) key(file.name) <button class={s.blocTab(shown: file.name == block.files[0].name)} type="button" role={if (block.files.length > 1) "tab" else null} data-do="show"
+                    aria-selected={if (block.files.length == 1) null else if (file.name == block.files[0].name) "true" else "false"}>{file.name}</button>}
+            </div>
+            {if (lives) <div class={s.blocTools}>
+                <button class={s.blocTool} type="button" data-do="reset" hidden=""><Say id="code.reset"/></button>
+                <button class={s.blocTool} type="button" data-do="ribbit"><Say id="code.ribbit"/></button>
+                <button class={s.blocTool(main: true)} type="button" data-do="repair" hidden=""><Say id="code.repair"/></button>
+                <button class={s.blocTool(main: true)} type="button" data-do="run"><Say id="code.run"/></button>
+            </div>}
+        </div>}
+        {for (file in block.files) key(file.name) <Pane file={file} shown={file.name == block.files[0].name}/>}
+        <div data-says="" aria-live="polite">
+            {for (one in block.wrong) key(one.file + str(one.line) + one.code + one.message) <p class="wrong-says" data-line={str(one.line)} data-column={if (one.column > 0) str(one.column) else null} data-length={if (one.length > 0) str(one.length) else null} data-file={one.file}><b><Say id="code.line" name={str(one.line)}/></b>{" "}{one.message}{" "}{if (one.address != "") <a href={one.address}>{one.code}</a> else <span>{one.code}</span>}</p>}
+        </div>
+        {if (output) <pre class={s.blocOutput} data-expected="" data-label="code.prints" tabindex="0">{if (block.ends == "") block.expected else if (block.expected == "") block.ends else block.expected + "\n" + block.ends}</pre>}
+        {if (block.reason != "") <p class="block-note">{block.reason}</p>}
+    </figure>;
+}

@@ -1,6 +1,7 @@
 // Tadpole en petit : le meme programme en code et en noeuds. Chaque geste sur un noeud reecrit le code, chaque ligne de code redessine les noeuds.
-import { lisse } from './marche.js?v=55'
-import { menu } from './menu.js?v=55'
+import { phrase } from './mots.js?v=59'
+import { lisse } from './marche.js?v=59'
+import { menu } from './menu.js?v=59'
 const NS = 'http://www.w3.org/2000/svg', { sin, cos, max, min, hypot, atan2, PI } = Math
 const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }
 const div = (c, p, h = '') => { const e = document.createElement('div'); e.className = c; e.innerHTML = h; p?.append(e); return e }
@@ -14,7 +15,7 @@ export const ecris = m => {
 }
 const proche = (x, L) => L.find(o => o.toLowerCase() === x.toLowerCase()) || L.find(o => o[0].toLowerCase() === x[0]?.toLowerCase())
 export function lis(t, avant) {                                                  // le code vers les noeuds. Une faute rend { faute: [ligne, message] } ; un programme plus riche rend { libre: true }
-  const m = { musique: null, test: null, alors: [], sinon: [] }; let bloc = null, fait = 0; const vieux = [...avant.alors, ...avant.sinon], L = t.split('\n'), E = (type, x, i) => ENUMS[type].includes(x) ? null : { faute: [i + 1, `${type} n’a pas de ${x}` + (proche(x, ENUMS[type]) ? `. Vouliez-vous dire ${proche(x, ENUMS[type])} ?` : '')] }
+  const m = { musique: null, test: null, alors: [], sinon: [] }; let bloc = null, fait = 0; const vieux = [...avant.alors, ...avant.sinon], L = t.split('\n'), E = (type, x, i) => ENUMS[type].includes(x) ? null : { faute: [i + 1, (proche(x, ENUMS[type]) ? phrase('didYouMean', { sentence: phrase('missing', { type, name: x }), name: proche(x, ENUMS[type]) }) : phrase('missing', { type, name: x }))] }
   for (let i = 0; i < L.length; i++) {
     const s = L[i].trim(); let x, f; if (!s || /^(import|\/\/)/.test(s) || /^fun show\(music: Music\) \{$/.test(s) || s === '}') { if (s === '}' && bloc) { bloc = null; fait = 1 } continue }
     if ((x = s.match(/^if \(music == Music\.(\w+)\) \{$/)) && !fait) { if ((f = E('Music', x[1], i))) return f; bloc = 'alors'; m.test = x[1] } else if (/^\} else \{$/.test(s) && bloc) bloc = 'sinon'
@@ -37,7 +38,7 @@ export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
     const e = fais('entree', 'n-entree', '<b>show</b><label><span>music</span><button type="button" class="choix"></button></label><i class="broche-s" data-de="entree"></i>'); choix(e, '.choix', 'Music', () => m.musique, v => { m.musique = v })
     const c = fais('si', 'n-si', '<i class="broche-e"></i><b>if</b><label><span>music ==</span><button type="button" class="choix"></button></label><p>true<i class="broche-s" data-de="alors"></i></p><p>false<i class="broche-s" data-de="sinon"></i></p>'); choix(c, '.choix', 'Music', () => m.test, v => { m.test = v })
     for (const b of ['alors', 'sinon']) for (const p of m[b]) {
-      const d = PAS[p.f], n = fais(p.id, 'n-pas', `<i class="broche-e"></i><b>${p.f}</b><label><span>${d.pin}</span><button type="button" class="choix"></button></label><button type="button" class="ote" aria-label="Enlever ${p.f}">×</button><i class="broche-s" data-de="${p.id}"></i>`), vif = () => [...m.alors, ...m.sinon].find(q => q.id === p.id) || p
+      const d = PAS[p.f], n = fais(p.id, 'n-pas', `<i class="broche-e"></i><b>${p.f}</b><label><span>${d.pin}</span><button type="button" class="choix"></button></label><button type="button" class="ote" aria-label="${phrase('remove', { name: p.f })}">×</button><i class="broche-s" data-de="${p.id}"></i>`), vif = () => [...m.alors, ...m.sinon].find(q => q.id === p.id) || p
       choix(n, '.choix', d.type, () => vif().a, v => { vif().a = v }); n.querySelector('.ote').onclick = () => { for (const q of ['alors', 'sinon']) m[q] = m[q].filter(x => x.id !== p.id); maj() }
     }
   }

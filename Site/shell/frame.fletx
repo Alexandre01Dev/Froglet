@@ -1,0 +1,420 @@
+// What surrounds the text of a page: the top bar, the rail, the title, the way to the next page, the footer. The build
+// (tools/build.mjs) compiles this file once, gives it the whole site (setSite), then asks it for the frame of each page
+// (drawFrame). It runs when the site is built, never in a reader's browser: what moves there is in web/site.js. A change
+// here compiles this file alone and writes every page again in a few seconds.
+//
+// There is no text here: each one is a key of Site/locales/, a file for each language, and a function of the module
+// `strings`, which LilyFrame's lily.app.strings writes from these files when the site is built. "search.open" is
+// t.searchOpen(). A key that does not exist, or a value that is missing, does not compile.
+include std.dom;
+include std.json as json;
+include strings as t;
+include "docs.moss" as s;
+
+// ---- What the build knows of the site and of a page (tools/pages.mjs writes these records as JSON)
+
+// A page as a menu names it. number is a chapter's ("14") or "". A page that is planned but not written yet has written
+// false: link to it all the same, the build leaves its words and takes the link away until the page is there.
+export record PageLink { id: String, title: String, number: String, written: Bool }
+
+// The whole site, in reading order: the entries of the top bar (coverage/entries.tsv), the parts under each, and the
+// pages of each part by groups (the column "group" of coverage/pages.tsv). A part that is one flat list has one group,
+// whose title is "".
+export record Group { title: String, pages: List<PageLink> }
+export record Part { id: String, title: String, groups: List<Group> }
+export record Entry { title: String, parts: List<Part> }
+
+// The Book's own table (coverage/parts.tsv). branch names what a chapter waits on, or is "".
+export record Chapter { page: PageLink, branch: String }
+export record BookPart { numeral: String, title: String, blurb: String, chapters: List<Chapter> }
+
+// How Froglet is installed (tools/settings.json): the page of the releases, the day, and a command for each system. Until
+// the day of the release, address is "" and there is no command.
+export record Command { system: String, text: String }
+export record Release { address: String, date: String, commands: List<Command> }
+
+// language is the one of the menus and of the words around a page, and version what the top bar says of Froglet.
+export record Site { language: String, version: String, entries: List<Entry>, book: List<BookPart>, release: Release }
+
+// A section of the page: its <h2>, and the address it has.
+export record Heading { id: String, title: String }
+
+// A language the reader can choose, and its name in its own words. offer is the sentence that offers this page in that
+// language, or "" when the page has no translation there and would show its English text.
+export record Language { code: String, name: String, offer: String }
+
+// The page to draw. cover is true for a page that lays itself out (the home page). entry, part and group say where it is
+// in the site above; chapter is its number ("14") or "", and level is "" when there is nothing to say of it. previous and
+// next have an empty id at the ends of a part; nextPart is the numeral of the part that the next page opens, or "".
+// words is the language of the text, English when the page has no translation, and direction the way it is written ("ltr"
+// or "rtl"); outdated says that the English page has changed since it was translated.
+export record PageData {
+    id: String,
+    cover: Bool,
+    title: String,
+    level: String,
+    minutes: Int,
+    chapter: String,
+    upcoming: String,
+    needs: List<PageLink>,
+    headings: List<Heading>,
+    entry: String,
+    part: String,
+    group: String,
+    previous: PageLink,
+    next: PageLink,
+    nextPart: String,
+    words: String,
+    direction: String,
+    outdated: Bool,
+    languages: List<Language>
+}
+
+var entries: List<Entry> = [];
+var book: List<BookPart> = [];
+var version: String = "";
+var commands: List<Command> = [];
+var release: Release = Release(address: "", date: "", commands: commands);
+
+export fun setSite(data: String) {
+    const site: Site = json.decode<Site>(data);
+    entries = site.entries;
+    book = site.book;
+    version = site.version;
+    release = site.release;
+    t.setLocale(site.language);
+}
+
+// The address of a page, which the build turns into the way to it.
+fun href(page: String): String {
+    return "page:" + page;
+}
+
+// How a menu names a page: "14 · Shared or copied?", or its title.
+fun label(page: PageLink): String {
+    return if (page.number != "") page.number + " · " + page.title else page.title;
+}
+
+// ---- The top of every page
+
+// The five entries of the menu, in their order: the name each has in coverage/entries.tsv, its words, and the page it
+// opens. An entry whose page is not written yet is shown as any planned page is.
+record Door { entry: String, title: String, page: String }
+
+fun doors(): List<Door> {
+    return [
+        Door(entry: "Learn", title: t.menuLearn(), page: "book/index"),
+        Door(entry: "Language", title: t.menuReference(), page: "reference/index"),
+        Door(entry: "Library", title: t.menuLibrary(), page: "std/index"),
+        Door(entry: "Tools", title: t.menuTools(), page: "tools/index"),
+        Door(entry: "Guides", title: t.menuGuides(), page: "web/index")
+    ];
+}
+
+// The languages of the site, each one a link to this very page in it: web/site.js keeps the choice, and offers the
+// reader's own language on a page that exists in it (data-offer).
+fun LanguageMenu(page: PageData): Node {
+    return <details class={s.languageMenu} data-menu="">
+        <summary class={s.menuButton} aria-label={t.languageLabel()}>
+            <span class={s.languageName}>{t.languageName()}</span><span class={s.languageCode} aria-hidden="true">{t.locale()}</span><svg class={s.languageMark} viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5 6 8 9.5 4.5"/></svg>
+        </summary>
+        <nav class={s.menuList} aria-label={t.languageLabel()} data-languages="">
+            {for (one in page.languages) key(one.code) <a class={s.menuLink(current: one.code == t.locale())} href={"lang:" + one.code} hreflang={one.code} lang={one.code}
+                data-offer={if (one.offer != "") one.offer else null} aria-current={if (one.code == t.locale()) "true" else null}>{one.name}</a>}
+        </nav>
+    </details>;
+}
+
+// Light or dark: web/site.js turns one into the other, and the footer has the choice of following the reader's system.
+fun ThemeButton(): Node {
+    return <button class={s.menuButton} type="button" data-theme-turn="" aria-label={t.themeTurn()}>
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16.5 11.8A7 7 0 0 1 8.2 3.5a7 7 0 1 0 8.3 8.3z" stroke-linejoin="round"/></svg>
+    </button>;
+}
+
+// The site's top: the brand, the five entries, the way to the search, the languages, the theme.
+fun TopBar(page: PageData): Node {
+    return <header class={s.topbar}>
+        <div class={s.topbarInner}>
+            <a class={s.brand} href={href("index")} aria-label={t.homeLink()}></a>
+            <nav class={s.doors} aria-label={t.menuLabel()}>
+                {for (door in doors()) key(door.entry) <a class={s.door(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
+            </nav>
+            <div class={s.spacer}></div>
+            <a class={s.search} href={href("search")} data-search-open="" aria-label={t.searchOpen()}><SearchMark/><span class={s.searchWord}>{t.searchOpen()}</span><kbd class={s.searchKey} aria-hidden="true">/</kbd></a>
+            <LanguageMenu page={page}/>
+            <ThemeButton/>
+            <details class={s.siteMenu} data-menu="">
+                <summary class={s.menuButton}>{t.menuButton()}</summary>
+                <nav class={s.menuList} aria-label={t.menuLabel()}>
+                    {for (door in doors()) key(door.entry) <a class={s.menuLink(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
+                </nav>
+            </details>
+        </div>
+    </header>;
+}
+
+// ---- The search (web/search.js finds, and fills this)
+
+fun SearchMark(): Node {
+    return <svg class={s.searchMark} viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.8 12.8 17.5 17.5"/></svg>;
+}
+
+// The field, what the search says, and the results. Its sentences are in data-…, with {words} and {count} for what only
+// the script knows. closes adds the button that closes the window around it.
+fun SearchPanel(closes: Bool): Node {
+    return <div class={s.searchPanel} data-search="" data-count={t.searchCount("{count}")} data-none={t.searchNone("{words}")} data-closest={t.searchClosest()}
+        data-instead={t.searchInstead("{words}")} data-here={t.searchHere()} data-loading={t.searchLoading()} data-failed={t.searchFailed()}>
+        <div class={s.searchTop}>
+            <SearchMark/>
+            <input class={s.searchField} type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="search-hits" aria-label={t.searchOpen()}
+                placeholder={t.searchField()} autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" dir="auto"/>
+            {if (closes) <button class={s.menuButton} type="button" data-search-close="">{t.searchClose()}</button>}
+        </div>
+        <p class={s.searchSays} role="status" data-search-says=""></p>
+        <p class={s.searchTries} data-search-tries="">{t.searchTries()} {for (words in [t.searchTry1(), t.searchTry2(), t.searchTry3(), t.searchTry4()]) key(words) <button class={s.menuButton} type="button" dir="auto">{words}</button>}</p>
+        <div class={s.searchHits} id="search-hits" role="listbox" aria-label={t.searchOpen()}>
+            <a class={s.searchHit} role="option" hidden="" data-search-model="" data-current={s.searchHit(current: true)}><span class={s.searchWhere}></span><span class={s.searchTitle}></span><span class={s.searchText}></span></a>
+        </div>
+        <p class={s.searchKeys} aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> {t.searchMove()} <kbd>Enter</kbd> {t.searchGo()} {if (closes) <span><kbd>Esc</kbd> {t.searchLeave()}</span>}</p>
+    </div>;
+}
+
+// The window that opens over any page, but for the two that have the panel in their text.
+fun hasWindow(page: PageData): Bool { return page.id != "search" && page.id != "404"; }
+
+fun SearchWindow(): Node {
+    return <dialog class={s.searchWindow} aria-label={t.searchOpen()} data-search-window=""><SearchPanel closes={true}/></dialog>;
+}
+
+// The panel in the text of a page: <SearchHere/> (site.fletx).
+export fun drawSearch(): Element {
+    return <div><SearchPanel closes={false}/></div>;
+}
+
+// ---- Installing
+
+// <Install/> (site.fletx): before the release, that nothing can be installed yet; from that day on, the command for each
+// system, as a block of code that one copies.
+export fun drawInstall(): Element {
+    if (release.address == "") { return <div><p>{t.installNotYet()}</p></div>; }
+    return <div>
+        <p>{t.installSince(release.date)} <a href={release.address}>{t.installFiles()}</a></p>
+        {for (command in release.commands) key(command.system) <div><p>{command.system}</p><figure data-code={command.text}></figure></div>}
+    </div>;
+}
+
+// ---- The rail: every page of the entry one is in, by groups that open and close
+
+// Where one is: the entry of the menu, or none for a page of the front (the search, the comparison).
+fun entryOf(page: PageData): Entry? {
+    for (entry in entries) { if (entry.title == page.entry && page.part != "front") { return entry; } }
+    return null;
+}
+
+fun RailPages(page: PageData, pages: List<PageLink>): Node {
+    return <ol class={s.railList}>
+        {for (other in pages) key(other.id) <li><a class={s.railLink(current: other.id == page.id)} href={href(other.id)} aria-current={if (other.id == page.id) "page" else null}>{if (other.number != "") <span class={s.railNumber}>{other.number}</span>}{other.title}</a></li>}
+    </ol>;
+}
+
+// A group of pages. The one that holds this page is open.
+fun RailGroup(page: PageData, title: String, pages: List<PageLink>, here: Bool): Node {
+    return <details class={s.railGroup} open={if (here) "" else null}>
+        <summary class={s.railSummary(current: here)}>{title}</summary>
+        <RailPages page={page} pages={pages}/>
+    </details>;
+}
+
+// The frog has eight ages, one for each part of the course. The pages before the first part are its eggs too, and those after
+// the last one find it grown up.
+fun ageAt(step: Int): Int { return if (step < 1) 1 else if (step > 8) 8 else step; }
+
+// A part of the course is a step of the way: the line is drawn up to the one that holds this page, where the frog is as
+// old as the reader is far: an egg, a tadpole, a frog.
+fun RailStep(page: PageData, at: Int, now: Int, last: Int, group: Group): Node {
+    return <div class={s.railStep(done: at < now, current: at == now, last: at == last)}>
+        {if (at == now) <span class={s.railAge} data-age={str(ageAt(at))} aria-hidden="true"></span>}
+        <RailGroup page={page} title={group.title} pages={group.pages} here={at == now}/>
+    </div>;
+}
+
+fun RailPart(page: PageData, part: Part, alone: Bool): Node {
+    const mine = part.id == page.part;
+    var now = -1;
+    var at = 0;
+    for (group in part.groups) {
+        if (mine && group.title == page.group) { now = at; }
+        at = at + 1;
+    }
+    if (part.groups.length == 1 && part.groups[0].title == "") {
+        if (alone) { return <div><p class={s.railTitle}>{part.title}</p><RailPages page={page} pages={part.groups[0].pages}/></div>; }
+        return <RailGroup page={page} title={part.title} pages={part.groups[0].pages} here={mine}/>;
+    }
+    if (part.id == "book") {
+        var steps: List<Node> = [];
+        var step = 0;
+        for (group in part.groups) {
+            steps.add(<RailStep page={page} at={step} now={now} last={part.groups.length - 1} group={group}/>);
+            step = step + 1;
+        }
+        return <div><p class={s.railTitle}>{part.title}</p>{steps}</div>;
+    }
+    if (alone || mine) {
+        return <div>
+            <p class={s.railTitle}>{part.title}</p>
+            {for (group in part.groups) key(group.title) <RailGroup page={page} title={if (group.title != "") group.title else part.title} pages={group.pages} here={mine && group.title == page.group}/>}
+        </div>;
+    }
+    // A part of the entry where one is not: one line, that opens.
+    var all: List<PageLink> = [];
+    for (group in part.groups) { for (one in group.pages) { all.add(one); } }
+    return <RailGroup page={page} title={part.title} pages={all} here={false}/>;
+}
+
+fun Rail(page: PageData): Node {
+    const entry: Entry? = entryOf(page);
+    if (entry == null) { return <div class={s.rail}></div>; }
+    const parts: List<Part> = entry.parts;
+    return <nav class={s.rail} id="pages" aria-label={t.railLabel()}>
+        {for (part in parts) key(part.id) <RailPart page={page} part={part} alone={parts.length == 1}/>}
+    </nav>;
+}
+
+// The words of the line that opens the rail on a narrow screen: the group or the part one is in, and the step of the course.
+fun whereWords(page: PageData): String {
+    if (page.group != "") { return page.group; }
+    for (entry in entries) {
+        for (part in entry.parts) { if (part.id == page.part) { return part.title; } }
+    }
+    return "";
+}
+
+fun Where(page: PageData): Node {
+    return <button class={s.where} type="button" data-rail-open="" aria-controls="pages" aria-expanded="false">
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9"/></svg>
+        <span>{whereWords(page)}</span>
+        {if (page.chapter != "") <span class={s.whereStep}>{t.pageChapter(page.chapter)}</span>}
+    </button>;
+}
+
+// The sections of the page, beside its text. web/site.js marks the one that is read.
+fun OnPage(page: PageData): Node {
+    return <nav class={s.onPageBox} aria-label={t.railSections()}>
+        <p class={s.onPageTitle}>{t.railSections()}</p>
+        <ol class={s.onPage} data-sections="">{for (h in page.headings) key(h.id) <li><a class={s.onPageLink} href={"#" + h.id}>{h.title}</a></li>}</ol>
+    </nav>;
+}
+
+// What web/bloc.js says around the code that a reader changes, in the language of the page.
+fun CodeWords(): Node {
+    return <div hidden="" data-code-words="" data-line={t.codeLine("{line}")} data-loading={t.codeLoading()} data-failed={t.codeFailed()} data-nothing={t.codeNothing()}
+        data-ended={t.codeEnded("{code}")} data-change={t.codeChange("{name}")}></div>;
+}
+
+// ---- The end of every page
+
+// The buttons of the theme are for web/site.js: without a script they are not shown, and a page follows the reader's system.
+fun Footer(): Node {
+    return <footer class={s.footer}>
+        <span>{t.footerExamples()}</span>
+        <span class="theme-choice" role="group" aria-label={t.themeLabel()}>
+            <button type="button" data-theme-choice="auto">{t.themeAuto()}</button>
+            <button type="button" data-theme-choice="light">{t.themeLight()}</button>
+            <button type="button" data-theme-choice="dark">{t.themeDark()}</button>
+        </span>
+        <span>{t.footerWritten()} <a href={href("glossary")}>{t.footerGlossary()}</a></span>
+    </footer>;
+}
+
+// ---- A whole page
+
+// The level of a page, in words; "" for one that everybody reads.
+fun levelWords(level: String): String {
+    if (level == "beginner") { return t.levelBeginner(); }
+    if (level == "intermediate") { return t.levelIntermediate(); }
+    if (level == "advanced") { return t.levelAdvanced(); }
+    if (level == "reference") { return t.levelReference(); }
+    if (level == "internals") { return t.levelInternals(); }
+    return "";
+}
+
+// What a page says of its own language: that it has no translation yet, or that the English one has changed since.
+fun isForeign(page: PageData): Bool { return page.words != t.locale(); }
+
+fun LanguageNote(page: PageData): Node {
+    return <p class={s.callout} data-note="">
+        {if (isForeign(page)) t.pageNotTranslated() else t.pageOutdated()} {if (!isForeign(page)) <a href="lang:">{t.pageEnglish()}</a>}
+    </p>;
+}
+
+// The page around its text: the reading bar, the top, the rail (the part's pages and this page's sections), the title,
+// the level and prerequisites, the text, the margin column and the way to the previous and next page. content is what
+// the page's own program drew. A cover lays itself out: it only gets the top bar and the footer.
+export fun drawFrame(data: String, content: Element): Element {
+    const page: PageData = json.decode<PageData>(data);
+    if (page.cover) {
+        return <div>
+            <a class="skip" href="#text">{t.menuSkip()}</a>
+            <TopBar page={page}/>
+            {if (isForeign(page) || page.outdated) <LanguageNote page={page}/>}
+            <main id="text">{content}</main>
+            <Footer/>
+            <CodeWords/>
+            {if (hasWindow(page)) <SearchWindow/>}
+        </div>;
+    }
+    return <div>
+        <a class="skip" href="#text">{t.menuSkip()}</a>
+        <TopBar page={page}/>
+        <div class={s.frame}>
+            {if (entryOf(page) != null) <Where page={page}/>}
+            <Rail page={page}/>
+            <main class={s.column} id="text">
+                <article class={s.article}>
+                    {if (page.chapter != "") <p class={s.chapterKicker}>{t.pageChapter(page.chapter)}</p>}
+                    <h1 class={s.title} lang={page.words} dir={page.direction}>{page.title}</h1>
+                    <p class={s.meta}>
+                        {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + " · " + page.upcoming}</span>}
+                        {if (page.level != "") <span class={s.badge}>{levelWords(page.level)}</span>}
+                        {if (page.level != "") <span>{t.pageMinutes(page.minutes)}</span>}
+                        {for (need in page.needs) key(need.id) <a class={s.needLink} href={href(need.id)}>{t.pageNeed(need.title)}</a>}
+                    </p>
+                    {if (isForeign(page) || page.outdated) <LanguageNote page={page}/>}
+                    {content}
+                    <nav class={s.turn} aria-label={t.turnLabel()}>
+                        {if (page.previous.id != "") <a class={s.turnLink} href={href(page.previous.id)} rel="prev"><span class={s.turnHint}>{t.turnPrevious()}</span><span class={s.turnTitle}>{label(page.previous)}</span></a>}
+                        {if (page.next.id != "") <a class={s.turnNext} href={href(page.next.id)} rel="next"><span class={s.turnHint}>{if (page.nextPart != "") t.turnNextPart(page.nextPart) else t.turnNext()}</span><span class={s.turnTitle}>{label(page.next)}</span></a>}
+                    </nav>
+                </article>
+            </main>
+            {if (page.headings.length > 0) <OnPage page={page}/>}
+        </div>
+        <Footer/>
+        <CodeWords/>
+        {if (hasWindow(page)) <SearchWindow/>}
+    </div>;
+}
+
+// The contents of the Book, part by part, each chapter with its number and, for one that waits on a branch, the
+// Upcoming badge. A page asks for it with <BookContents/> (site.fletx).
+export fun drawBookContents(): Element {
+    return <div class={s.partsGrid} data-plain-links="">
+        {for (part in book) key(part.numeral) <div class={s.part}>
+            <div class={s.partHead}>
+                <span class={s.numeral}>{part.numeral}</span>
+                <div>
+                    <h3 class={s.partTitle}>{part.title}</h3>
+                    <p class={s.partBlurb}>{part.blurb}</p>
+                </div>
+            </div>
+            <ol class={s.tocList}>
+                {for (chapter in part.chapters) key(chapter.page.id) <li><a class={s.tocRow} href={href(chapter.page.id)}>
+                    <span class={s.tocNumber}>{chapter.page.number}</span>
+                    <span class={s.tocTitle}>{chapter.page.title}</span>
+                    {if (chapter.branch != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming()}</span>}
+                </a></li>}
+            </ol>
+        </div>}
+    </div>;
+}

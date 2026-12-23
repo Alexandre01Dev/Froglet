@@ -1,4 +1,5 @@
 // Le code dans une page : la coloration de chaque langage, et le petit editeur de Ribbit
+import { phrase } from './mots.js?v=59'
 export const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
 const L = {
@@ -36,7 +37,7 @@ export function volet(el, texte, { langue = el.dataset.langue, change, apres = h
   const code = el.querySelector('code'), num = el.querySelector('.num'), pre = code.parentNode.parentNode; let zone
   const peins = t => { code.innerHTML = apres(teinte(t, langue)) + (t.endsWith('\n') ? ' ' : ''); num.textContent = t.split('\n').map((_, i) => i + 1).join('\n') }
   if (el.hasAttribute('data-modifiable')) {
-    zone = document.createElement('textarea'); zone.spellcheck = false; zone.autocapitalize = 'off'; zone.setAttribute('aria-label', 'Code modifiable'); pre.append(zone)
+    zone = document.createElement('textarea'); zone.spellcheck = false; zone.autocapitalize = 'off'; zone.setAttribute('aria-label', phrase('editable')); pre.append(zone)
     zone.oninput = () => { peins(zone.value); change?.(zone.value) }
     zone.onkeydown = e => {                                                    // haut et bas changent le nombre sous le curseur
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
