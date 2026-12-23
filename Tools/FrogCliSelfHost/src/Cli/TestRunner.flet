@@ -91,7 +91,7 @@ fun removeEndedRuns(workDir: String) {
 
 /// Every test file under `folder`, sorted by path (FrogTestRunner.Discover). Hidden folders (.frog, .git), build output
 /// and installed modules are not searched.
-fun testFilesUnder(folder: String): List<String> {
+export fun testFilesUnder(folder: String): List<String> {
     List<String> found = [];
     collectTestFiles(folder, linksUnder(folder), found);
     found.sort();

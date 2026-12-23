@@ -4,6 +4,7 @@ import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, 
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
+import Hosting.FletPlatforms.{platformMeant};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.FletFunction.{FletFunction};
@@ -21,7 +22,7 @@ import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
-import Cli.TestRunner.{runTests};
+import Cli.TestRunner.{runTests, testFilesUnder};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
@@ -52,6 +53,7 @@ import Cli.Languages.{runLower};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
+import Cli.Said.{Refused, counted, displayPath, refused, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -402,7 +404,7 @@ fun isScreenFolder(dir: String): Bool {
     return false;
 }
 
-fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
+fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>? = null): FrontendResult {
     // `--bytecode` (build, check): compiled for FletVm, whose gaps are refused when compiling.
     setBytecodeBackend(args.hasFlag("bytecode"));
     FletHost host = loadHost(args);
@@ -436,6 +438,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     Bool showWarnings = args.hasFlag("warnings");
     String format = diagnosticFormat(args);
     var errors = 0;
+    var known = false;
     if (args.command == "check") {
         compiled.diagnostics = withoutRepeats(compiled.diagnostics);
         // frog check applies frog fix's certain repairs to the project's files first, printing each change, then
@@ -449,6 +452,11 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
             if (repaired != null) {
                 entryText = (repaired as FileText).text;
             }
+        }
+        if (reported != null) {
+            Int found = compiled.diagnostics.length;
+            compiled.diagnostics = withoutRepeats(compiled.diagnostics, reported);
+            known = compiled.diagnostics.length < found;
         }
     }
     if (format == "agent" || format == "agent-line") {
@@ -470,7 +478,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     } else {
         errors = printDiagnostics(compiled.diagnostics, showWarnings, format);
     }
-    if (compiled.module == null && errors == 0) {
+    if (compiled.module == null && errors == 0 && !known) {
         errors = 1;
     }
     if (errors > 0) {
@@ -489,14 +497,64 @@ fun cmdCheck(args: CliArguments): Int {
     if (site != null) {
         return checkSite(args, site as SiteProject);
     }
+    if (!knowsTarget(args)) { return sayUsage(args.command, Refused.message); }
     ResolvedTarget target = resolveEntryTarget(args);
-    if (target.error != null) {
+    if (target.error != null && (args.positionals.length > 0 || target.project == null)) {
         cli.eprint("error: ${target.error}");
         return 1;
     }
-    if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
+    if (args.hasFlag("watch") && target.error == null) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
+    List<String> entries = entriesToCheck(args, target);
+    if (target.error != null && entries.length == 0) {
+        return sayRefused("This project has no file to check.", "Add a main.flet, or give a file: frog check game.flet");
+    }
+    if (entries.length > 1 && !args.hasFlag("replay-check")) {
+        Map<String, Bool> reported = {};
+        var failed = 0;
+        for (entry in entries) {
+            if (checkEntry(entry, args, reported) != 0) { failed += 1; }
+        }
+        if (failed > 0) { cli.eprint("error: ${counted(failed, "file does", "files do")} not compile, of ${entries.length} checked"); }
+        return if (failed > 0) 1 else 0;
+    }
+    return checkEntry(if (entries.length == 1) entries[0] else target.entryPath, args, null);
+}
+
+/// Whether --target names one, as Cli.TargetPlatform refuses the others; false with the refusal kept.
+fun knowsTarget(args: CliArguments): Bool {
+    String target = args.getValue("target") ?? "native";
+    List<String> platforms = DefaultPlatformSelection.platformNames();
+    if (target == "native" || target == "web" || target == "jvm" || platforms.contains(target)) { return true; }
+    String meant = platformMeant(target) ?? "";
+    return refused("--target '${target}' is not a target: native, web, jvm, windows, macos, linux, android or ios" +
+        (if (platforms.contains(meant)) " (did you mean '${meant}'?)." else "."));
+}
+
+/// What `frog check` compiles: the files given; without one, those the project is entered through, as the C# frog's
+/// ProjectEntries has them: the file `frog run` starts, the library module <name>.flet and every test file.
+fun entriesToCheck(args: CliArguments, target: ResolvedTarget): List<String> {
+    List<String> entries = [];
+    if (args.positionals.length > 0) {
+        for (given in args.positionals) {
+            String path = getFullPath(given);
+            if (args.positionals.length > 1 && !entries.contains(path)) { entries.add(path); }
+        }
+        return entries;
+    }
+    String root = findProjectRoot(currentDirectory()) ?? currentDirectory();
+    if (fileExists(target.entryPath)) { entries.add(getFullPath(target.entryPath)); }
+    String library = combine(root, (if (target.project == null) "" else (target.project as ProjectManifest).name) + ".flet");
+    if (fileExists(library) && !entries.contains(library)) { entries.add(library); }
+    for (file in testFilesUnder(root)) {
+        if (!entries.contains(file)) { entries.add(file); }
+    }
+    return entries;
+}
+
+/// Compiles one file and prints what is wrong with it, or its OK line; 1 when it does not compile.
+fun checkEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>?): Int {
     var started = now();
-    FrontendResult res = compileEntry(target.entryPath, args);
+    FrontendResult res = compileEntry(entryPath, args, reported);
     if (args.hasFlag("replay-check")) {
         // The report is printed; it fails when a compile differs.
         return if (res.errorCount > 0) 1 else 0;
@@ -514,7 +572,7 @@ fun cmdCheck(args: CliArguments): Int {
     }
     if (!args.hasFlag("quiet")) {
         BytecodeModule m = res.module as BytecodeModule;
-        print("OK ${getFileName(target.entryPath)} (${m.functions.length} functions, ${m.instructions.length} instructions)");
+        print("OK ${getFileName(entryPath)} (${m.functions.length} functions, ${m.instructions.length} instructions)");
     }
     return 0;
 }
@@ -815,6 +873,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
 }
 
 fun cmdBuild(args: CliArguments): Int {
+    if (!knowsTarget(args)) { return sayUsage("build", Refused.message); }
     // Everything the build reads from here on is recorded, for the build cache (Cli/BuildCache.flet).
     beginBuildObservation();
     String? targetOpt = args.getValue("target");
@@ -1463,7 +1522,12 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
-    if (args.command == "mcp") { return runMcpServer(currentDirectory()); }
+    if (args.command == "mcp") {
+        if (args.positionals.length > 1) { return sayUsage("mcp", "frog mcp takes at most one folder."); }
+        String folder = getFullPath(args.firstPositional() ?? currentDirectory());
+        if (!isDirectory(folder)) { return sayRefused("The folder '${displayPath(folder)}' does not exist."); }
+        return runMcpServer(folder);
+    }
     if (args.command == "example") { return printAnswer(lookupExample(args.positionals.join(" "))); }
     if (args.command == "doc") { return printAnswer(lookupDoc(args.positionals.join(" "), args.hasFlag("all"))); }
     if (args.command == "brief") { return printAnswer(briefText(args.hasFlag("lines"))); }

@@ -111,8 +111,10 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
 
 /// The diagnostics but those repeating one before them in file, place, code and message, as the C# frog's check prints
 /// them (Cli.Check.cs): two expressions that start at the same place give one line (Flint's no-any on `x * 2` and `x`).
-export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    Map<String, Bool> printed = {};
+/// `before` holds those of the entries already checked: two that import a broken module report it once.
+export fun withoutRepeats(diagnostics: List<Diagnostic>, before: Map<String, Bool>? = null): List<Diagnostic> {
+    Map<String, Bool> none = {};
+    Map<String, Bool> printed = before ?? none;
     List<Diagnostic> kept = [];
     for (d in diagnostics) {
         String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";

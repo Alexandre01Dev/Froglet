@@ -3630,6 +3630,11 @@ fun fieldAt(t: TokenView, k: Int): List<String>? {
         return null;
     }
     var at = t.lineFirst(k);
+    for (i in at..eq) {
+        if (t.kind(i) == SyntaxKind.OpenBraceToken || t.kind(i) == SyntaxKind.CloseBraceToken || t.kind(i) == SyntaxKind.SemicolonToken) {
+            at = i + 1;
+        }
+    }
     while (at < eq && (t.kind(at) == SyntaxKind.VarKeyword || t.kind(at) == SyntaxKind.ConstKeyword ||
         t.kind(at) == SyntaxKind.PrivateKeyword || t.kind(at) == SyntaxKind.StaticKeyword || t.kind(at) == SyntaxKind.ReadonlyKeyword)) {
         at += 1;
