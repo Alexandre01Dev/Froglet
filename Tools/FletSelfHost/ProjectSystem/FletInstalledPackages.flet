@@ -18,6 +18,8 @@ export class FletInstalledPackage {
     var manifest: FletProjectManifest;
     /// What the package's code may reach: the capabilities frog.lock grants it.
     var grantedCapabilities: List<String> = [];
+    /// Its manifest says that it has Slang files: `dew { slang = [its name] }`.
+    var usesSlang: Bool = false;
     /// Its manifest as written.
     var manifestText: String = "";
 

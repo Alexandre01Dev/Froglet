@@ -129,6 +129,9 @@ export class FletSyntaxSettings {
     var shaderTargets: List<String> = [];
     /// `dew { engine = rules.frog }`: the engine `frog` of rules.dew, for all the project's shaders; empty for none.
     var shaderEngine: String = "";
+    /// `dew { slang = [game, water] }`: the project itself and the packages whose shaders may import a Slang file, which
+    /// starts the user's Slang compiler; in the manifest of a package, its own name.
+    var slangAllowed: List<String> = [];
     /// The dated edition the manifest states (`edition = 2026`), as written; null when it states none.
     var editionStated: String? = null;
     /// The 1-based line of the manifest that states it, the line as written, and the edition's span.
@@ -752,8 +755,14 @@ export class FletSyntaxSettings {
                 settings.shaderEngine = words[0].text;
                 continue;
             }
+            if (name == "slang") {
+                for (word in words) {
+                    settings.slangAllowed.add(word.text);
+                }
+                continue;
+            }
             if (name != "targets") {
-                diagnostics.report(FletSyntaxSettings.malformedCode, if (name == "engine") "A project has one engine for its shaders: engine = rules.frog." else "'${name}' is not a dew setting: write targets or engine.", source, span);
+                diagnostics.report(FletSyntaxSettings.malformedCode, if (name == "engine") "A project has one engine for its shaders: engine = rules.frog." else "'${name}' is not a dew setting: write targets, engine or slang.", source, span);
                 continue;
             }
             for (word in words) {

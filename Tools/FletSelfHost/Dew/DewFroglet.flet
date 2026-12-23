@@ -10,6 +10,8 @@ import Dew.DewFlow.{dewFlow};
 import Dew.DewFold.{dewFold, dewNumberText};
 import Dew.DewLayout.{DewLayout, DewPlace, dewBytes, dewFieldPlaces};
 import Dew.DewGlsl.{dewGlsl};
+import Dew.DewSlang.{slangName};
+import Dew.DewSlangFile.{DewSlangMade};
 import Dew.DewSpirv.{dewGlslFor, dewGlslStays, dewSpirv};
 
 export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool): String {
@@ -244,7 +246,7 @@ class FrogletWriter {
         this.line("    }");
         this.line("    List<Program> passes = [];");
         for (i in 0..programs.length) {
-            this.program(programs[i], layouts[i], i);
+            this.program(programs[i], layouts[i], i, def);
         }
         this.line("    ${cache}Made = passes;");
         this.line("    return passes;");
@@ -252,15 +254,19 @@ class FrogletWriter {
         this.classOf(def, programs, layouts, cache);
     }
 
-    fun program(program: IrProgram, layout: DewLayout, index: Int) {
+    fun program(program: IrProgram, layout: DewLayout, index: Int, def: DewDef) {
         String name = "p${index}";
+        DewSlangMade? web = this.all.bySlang(program, layout, DewTarget.Web, def);
+        String webVertex = web?.vertex ?? dewGlsl(program, program.vertex, DewTarget.Web, layout);
+        String webPixel = web?.pixel ?? dewGlsl(program, program.pixel, DewTarget.Web, layout);
         this.line("    const ${name} = Program(${quoted(program.name)});");
         // Added with +, never inside ${...}: a displayed value stops at 16 KiB.
-        this.line("    ${name}.webVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.Web, layout)) + ";");
-        this.line("    ${name}.webPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.Web, layout)) + ";");
+        this.line("    ${name}.webVertex = " + quoted(webVertex) + ";");
+        this.line("    ${name}.webPixel = " + quoted(webPixel) + ";");
         if (program.hasExceptions) {
-            this.line("    ${name}.openGlVertex = " + quoted(dewGlsl(program, program.vertex, DewTarget.OpenGl, layout)) + ";");
-            this.line("    ${name}.openGlPixel = " + quoted(dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
+            DewSlangMade? desktop = this.all.bySlang(program, layout, DewTarget.OpenGl, def);
+            this.line("    ${name}.openGlVertex = " + quoted(desktop?.vertex ?? dewGlsl(program, program.vertex, DewTarget.OpenGl, layout)) + ";");
+            this.line("    ${name}.openGlPixel = " + quoted(desktop?.pixel ?? dewGlsl(program, program.pixel, DewTarget.OpenGl, layout)) + ";");
         }
         this.line("    ${name}.block = \"Dew\";");
         DewEngine? engine = program.engine;
@@ -282,7 +288,7 @@ class FrogletWriter {
                     path = each.path;
                 }
             }
-            this.line("    ${name}.textures.add(TextureSlot(${quoted(texture.name)}, ${layout.textureBinding(texture)}, ${quoted(path)}));");
+            this.line("    ${name}.textures.add(TextureSlot(${quoted(if (web == null) texture.name else slangName(texture.name))}, ${layout.textureBinding(texture)}, ${quoted(path)}));");
         }
         for (attribute in layout.attributes) {
             this.line("    ${name}.attributes.add(Attribute(${quoted(attribute.name)}, ${attribute.type.size()}, ${layout.attributePlace(attribute)}));");
@@ -291,22 +297,23 @@ class FrogletWriter {
             this.line("    ${name}.readsPicture = true;");
         }
         if (!this.forPage) {
-            this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan");
+            // Without an exception, the words of one target are the words of them all.
+            this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan", if (program.hasExceptions) this.all.bySlang(program, layout, DewTarget.Vulkan, def) else web);
             if (program.hasExceptions) {
-                this.spirv(program, layout, name, DewTarget.Metal, "Metal");
-                this.spirv(program, layout, name, DewTarget.D3d11, "Direct3d11");
-                this.spirv(program, layout, name, DewTarget.D3d12, "Direct3d12");
+                this.spirv(program, layout, name, DewTarget.Metal, "Metal", this.all.bySlang(program, layout, DewTarget.Metal, def));
+                this.spirv(program, layout, name, DewTarget.D3d11, "Direct3d11", this.all.bySlang(program, layout, DewTarget.D3d11, def));
+                this.spirv(program, layout, name, DewTarget.D3d12, "Direct3d12", this.all.bySlang(program, layout, DewTarget.D3d12, def));
             }
         }
         this.line("    passes.add(${name});");
     }
 
-    fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String) {
+    fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String, made: DewSlangMade?) {
         if (dewGlslFor(program, target) != null) {
             return;
         }
-        String vertex = wordsText(dewSpirv(program, program.vertex, target, layout));
-        String pixel = wordsText(dewSpirv(program, program.pixel, target, layout));
+        String vertex = wordsText(made?.vertexWords ?? dewSpirv(program, program.vertex, target, layout));
+        String pixel = wordsText(made?.pixelWords ?? dewSpirv(program, program.pixel, target, layout));
         this.line("    ${name}.spirv.add(spirvOfText(Target.${targetName}, \"" + vertex + "\", \"" + pixel + "\"));");
     }
 

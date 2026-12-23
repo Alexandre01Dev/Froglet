@@ -98,7 +98,7 @@ fun findRepoRootFrom(start: String?): String? {
 }
 
 /// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
-fun pathFolders(): List<String>? {
+export fun pathFolders(): List<String>? {
     var path = "";
     var readable = true;
     try {

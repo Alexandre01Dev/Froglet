@@ -1,0 +1,230 @@
+// The user's own slangc and spirv-cross, for a .dew file that imports a Slang file (Dew/DewSlangFile.flet). They are
+// looked for in $VULKAN_SDK/bin, then in the folders of PATH, and nowhere else. Each is started without a shell and with
+// an empty environment, for twenty seconds at the most; what it writes stays in the cache of builds, under a hash of all
+// that made it.
+include std.process as process;
+import Host.Files.{FileText, readAllBytes, readAllText, writeAllText, createFolder, environmentVariable};
+import Host.FileSystem.{fileExists, isPathRooted, combine};
+import Diagnostics.FixTable.{splitOn};
+import Dew.DewLanguage.{DewTarget};
+import Dew.DewSlangFile.{DewSlangJob, DewSlangMade, DewSlangTools};
+import Cli.NativeToolchain.{isWindowsHost, pathFolders, toolchainCacheDir};
+import Cli.Sha256.{sha256Hex, sha256OfText};
+
+/// Froglet has no time limit nor an empty environment for a program it starts: this one, fixed, gives both. It says
+/// "ok", "late" or "wrong", then the start of what the command wrote; a file over 8 MB is wrong too.
+const runner = [
+    "my (\$out, @command) = @ARGV;",
+    "my \$pid = open(my \$from, '-|') // exit 126;",
+    "if (!\$pid) { setpgrp(0, 0); open(STDERR, '>&', \\*STDOUT); open(STDIN, '<', '/dev/null'); alarm 25; exec { \$command[0] } @command; exit 127 }",
+    "\$SIG{ALRM} = sub { kill('KILL', -\$pid); print \"late\\n\"; exit 0 }; alarm 20;",
+    "my \$text = '';",
+    "while (read(\$from, my \$part, 4096)) { \$text .= \$part if length(\$text) < 16384 }",
+    "close \$from;",
+    "print(\$? != 0 || (\$out ne '' && (-s \$out // 0) > 8000000) ? 'wrong' : 'ok', \"\\n\", \$text);"];
+
+fun both(first: List<String>, second: List<String>): List<String> {
+    List<String> all = first[:];
+    for (each in second) {
+        all.add(each);
+    }
+    return all;
+}
+
+fun perl(program: String, arguments: List<String>): String {
+    try {
+        return process.output("/usr/bin/env", both(["-i", "/usr/bin/perl", "-MCwd=abs_path", "-e", program, "--"], arguments));
+    } catch (e: Error) {
+        return "wrong\n${e.message}";
+    }
+}
+
+/// What the runner says of a command that writes the file `out`, or no file.
+fun run(command: List<String>, out: String = ""): String {
+    return perl(runner.join(" "), both([out], command));
+}
+
+/// What went wrong in what the runner said, or "".
+fun failure(said: String): String {
+    if (said.startsWith("ok\n")) {
+        return "";
+    }
+    return if (said.startsWith("late\n")) "it took more than twenty seconds" else said.substring(said.indexOf("\n") + 1).trim();
+}
+
+fun toolNamed(name: String): String {
+    List<String> none = [];
+    for (folder in both([combine(environmentVariable("VULKAN_SDK") ?? "", "bin")], pathFolders() ?? none)) {
+        if (isPathRooted(folder) && fileExists(combine(folder, name))) {
+            return combine(folder, name);
+        }
+    }
+    return "";
+}
+
+export class SlangTools extends DewSlangTools {
+    var slangc: String = "";
+    var cross: String = "";
+    var validator: String = "";
+    /// What the two programs say they are; "" before they were asked.
+    var versions: String = "";
+
+    init() {
+        super();
+    }
+
+    /// Finds the tools, once; why they cannot be used, or "".
+    fun missing(): String {
+        if (this.versions != "") {
+            return "";
+        }
+        if (isWindowsHost() || !fileExists("/usr/bin/perl")) {
+            return "a Slang file is compiled on macOS and Linux only, where /usr/bin/perl holds its compiler to a time";
+        }
+        this.slangc = toolNamed("slangc");
+        this.cross = toolNamed("spirv-cross");
+        this.validator = toolNamed("spirv-val");
+        if (this.slangc == "" || this.cross == "") {
+            return "${if (this.slangc == "") "slangc" else "spirv-cross"} is neither in \$VULKAN_SDK/bin nor in a folder of PATH; the Vulkan SDK has it";
+        }
+        this.versions = [this.slangc, run([this.slangc, "-v"]), this.cross, run([this.cross, "--revision"]), this.validator].join("\n");
+        return "";
+    }
+
+    override fun make(job: DewSlangJob): DewSlangMade {
+        DewSlangMade made = DewSlangMade();
+        made.error = this.missing();
+        if (made.error != "") {
+            return made;
+        }
+        List<String> flavour = match (job.target) {
+            DewTarget.Web => ["--es", "--version", "300"],
+            DewTarget.OpenGl => ["--no-es", "--version", "330", "--no-420pack-extension"],
+            _ => ["--no-es", "--version", "450", "--vulkan-semantics"]
+        };
+        List<String> key = ["1", this.versions, flavour.join(" "), job.module, job.roots.join("\n")];
+        for (name, text in job.others) {
+            key.add(name + "\n" + text);
+        }
+        String folder = combine(combine(toolchainCacheDir(), "slang"), sha256OfText(key.join("\n\n")).substring(0, 32));
+        if (!isSame(combine(folder, "made.txt"))) {
+            createFolder(folder);
+            made.error = this.build(job, folder, flavour);
+            if (made.error != "") {
+                return made;
+            }
+        }
+        made.vertex = glslOf(combine(folder, "vertex.glsl"));
+        made.pixel = glslOf(combine(folder, "fragment.glsl"));
+        made.vertexWords = wordsOf(combine(folder, "vertex.spv"));
+        made.pixelWords = wordsOf(combine(folder, "fragment.spv"));
+        return made;
+    }
+
+    /// Fills `folder`; what went wrong, or "".
+    fun build(job: DewSlangJob, folder: String, flavour: List<String>): String {
+        var written = writeAllText(combine(folder, "program.slang"), job.module);
+        for (name, text in job.others) {
+            written = writeAllText(combine(folder, name + ".slang"), text) && written;
+        }
+        List<String> read = [];
+        for (stage in ["vertex", "fragment"]) {
+            String spirv = combine(folder, stage + ".spv");
+            String glsl = combine(folder, stage + ".glsl");
+            String depends = combine(folder, stage + ".d");
+            // SPIR-V 1.0, that every Vulkan reads: the warning is that it is old.
+            List<String> compile = [this.slangc, combine(folder, "program.slang"), "-target", "spirv", "-profile", "spirv_1_0", "-warnings-disable", "50011", "-stage", stage, "-entry", stage + "Main", "-o", spirv, "-depfile", depends];
+            for (root in job.roots) {
+                compile = both(compile, ["-I", root]);
+            }
+            var wrong = failure(run(compile, spirv));
+            if (wrong != "") {
+                // The error, and the line under it, that says where.
+                List<String> lines = splitOn(wrong.replace(folder + "/", ""), "\n");
+                return "slangc: ${lines[0]} ${if (lines.length > 1) lines[1].trim() else ""}";
+            }
+            wrong = if (this.validator == "") "" else failure(run([this.validator, "--target-env", "vulkan1.0", spirv]));
+            if (wrong != "") {
+                return "spirv-val refuses what slangc made: ${wrong}";
+            }
+            List<String> cross = both([this.cross, spirv, "--output", glsl], flavour);
+            // Of what goes from stage to stage, WebGL compares the names, and each stage gave its own.
+            for (i in 0..job.varyings) {
+                cross = both(cross, ["--rename-interface-variable", if (stage == "vertex") "out" else "in", str(i), "dewWay${i}"]);
+            }
+            wrong = failure(run(cross, glsl));
+            if (wrong != "") {
+                return "spirv-cross: ${wrong}";
+            }
+            // `out: one two\ of\ it`
+            String all = readAllText(depends)?.text ?? "";
+            for (part in splitOn(all.substring(all.indexOf(": ") + 2).trim().replace("\\ ", "\t"), " ")) {
+                read.add(part.replace("\t", " "));
+            }
+        }
+        String outside = leaving(read, both([folder], job.roots));
+        if (outside != "") {
+            return "it imports ${outside}, which is outside of its own project or package";
+        }
+        List<String> lines = [];
+        for (path in both(read, [combine(folder, "vertex.spv"), combine(folder, "vertex.glsl"), combine(folder, "fragment.spv"), combine(folder, "fragment.glsl")])) {
+            lines.add("${hashOf(path)} ${path}");
+        }
+        return if (writeAllText(combine(folder, "made.txt"), lines.join("\n")) && written) "" else "'${folder}' cannot be written";
+    }
+}
+
+fun hashOf(path: String): String {
+    List<UInt8>? bytes = readAllBytes(path);
+    return if (bytes == null) "" else sha256Hex(bytes);
+}
+
+/// Whether every file `list` names, read or made, still has the bytes it had.
+fun isSame(list: String): Bool {
+    if (!fileExists(list)) {
+        return false;
+    }
+    for (line in splitOn(readAllText(list)?.text ?? "", "\n")) {
+        Int at = line.indexOf(" ");
+        if (at < 1 || hashOf(line.substring(at + 1)) != line.substring(0, at)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The first of `paths` that is, its links followed, in no folder of `roots`; "" without one. The comparison is made
+/// there and not on what it prints: a name may hold a line break.
+fun leaving(paths: List<String>, roots: List<String>): String {
+    String program = "my \$n = shift; my @in = map { (abs_path(\$_) // '') . '/' } splice(@ARGV, 0, \$n); " +
+        "for my \$i (0..\$#ARGV) { my \$at = abs_path(\$ARGV[\$i]) // ''; if (!grep { length(\$_) > 1 && index(\$at, \$_) == 0 } @in) { print \$i; exit 0 } } print 'none'";
+    String said = perl(program, both([str(roots.length)], both(roots, paths))).trim();
+    for (i in 0..paths.length) {
+        if (said == str(i)) {
+            return paths[i];
+        }
+    }
+    return if (said == "none") "" else "a file that cannot be told apart";
+}
+
+/// The GLSL of a file, its block of numbers named as in the GLSL DEW writes.
+fun glslOf(path: String): String {
+    String text = readAllText(path)?.text ?? "";
+    String before = "std140) uniform ";
+    Int at = text.indexOf(before) + before.length;
+    if (at < before.length) {
+        return text;
+    }
+    String rest = text.substring(at);
+    return text.substring(0, at) + "Dew" + rest.substring(max(0, rest.indexOf("\n")));
+}
+
+fun wordsOf(path: String): List<Int> {
+    List<Int> words = [];
+    List<UInt8> none = [];
+    List<UInt8> bytes = readAllBytes(path) ?? none;
+    for (i in 0..bytes.length / 4) {
+        words.add(Int(bytes[4 * i]) + Int(bytes[4 * i + 1]) * 256 + Int(bytes[4 * i + 2]) * 65536 + Int(bytes[4 * i + 3]) * 16777216);
+    }
+    return words;
+}
