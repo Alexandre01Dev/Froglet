@@ -21,7 +21,7 @@ def say(**m):
 say(id=1, method="initialize", params={"processId": None, "rootUri": uri, "capabilities": {}})
 say(method="initialized", params={})
 say(method="textDocument/didOpen", params={"textDocument": {"uri": uri + "/main.flet", "languageId": "froglet", "version": 1, "text": open("main.flet").read()}})
-say(id=2, method="textDocument/hover", params={"textDocument": {"uri": uri + "/main.flet"}, "position": {"line": 3, "character": 7}})
+say(id=2, method="textDocument/hover", params={"textDocument": {"uri": uri + "/main.flet"}, "position": {"line": 5, "character": 7}})
 say(id=3, method="shutdown"); say(method="exit")
 P
 }
