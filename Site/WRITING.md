@@ -70,6 +70,7 @@ export fun App(): Node {
 | `<Code text={"frog run main.flet"}/>` | code that is not run: a command (a text that starts with `frog `, `$ `, `> `, `dotnet ` or `git `), a manifest, a fragment of Froglet |
 | `<Xref page="book/17-errors">text</Xref>` | a link to another page |
 | `<Term id="closure">closure</Term>` | a word of the glossary |
+| `<Nodes id="page/name"/>`, `<Dance id="page/name"/>` | an example that can also be seen and changed as nodes, for enums, values and `print`; the same, with the frog that dances each step it prints |
 | `<Diag code="FLET1216"/>` | an error code, linked to its entry |
 | `<Note>`, `<Warning>` | an aside; a trap or a limit |
 | `<Upcoming branch="…">`, `<Planned>` | on a branch that is not merged; decided and not made |
@@ -133,6 +134,15 @@ nothing.
 - One name for one thing: a *screen* is a `.fletx` file that exports `App`, a *page* is what the browser opens.
 - At the end, read the text aloud. Cut the sentence that announces the next one, the contrast that nobody asked for, and
   the third example that is there for the rhythm.
+
+Chapter 9 of the course is the model of a chapter: `content/en/book/09-enums-and-match.fletx`, and its French.
+
+- It starts from something everybody knows (a dance step, the weather), and the word of the language comes second.
+- Five to seven sections. Each one says one thing, shows it in a program of ten lines or so, and says what to change in it.
+- One program is wrong on purpose, where people go wrong, and the text says how to repair it.
+- The rare cases stay in the reference, with a link. Before a fact leaves a chapter, check that the reference has it.
+- The same frogs, pond and weather come back from one chapter to the next. The code is in English in every language.
+- It ends with four sentences to keep, and an `<Exercise>` that checks itself.
 
 A reference page has every form, option, code and limit, and little else. A chapter of the Book opens with `<Lead>` and
 ends with `<Recap>`; the shell writes the chapters' numbers and the way to the next one.

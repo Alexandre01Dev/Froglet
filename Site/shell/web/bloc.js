@@ -34,6 +34,18 @@
     }, { rootMargin: "300px" });
     if (home) for (const one of document.querySelectorAll("[data-exercise-frog]")) nearby.observe(one);
 
+    /** The frog that plays what an example prints (<Dance>): it comes like the one of an exercise. */
+    const scenes = new WeakMap();
+    const stages = new IntersectionObserver((places) => {
+        for (const { target, isIntersecting } of places) {
+            if (!isIntersecting) continue;
+            stages.unobserve(target);
+            const stage = target.closest("[data-scene]");
+            import(place(home + "scenes.js")).then((all) => scenes.set(stage, all[stage.dataset.scene](target))).catch(() => {});
+        }
+    }, { rootMargin: "300px" });
+    if (home) for (const one of document.querySelectorAll("[data-scene-place]")) stages.observe(one);
+
     const blocks = new WeakMap();
     const of = (figure) => { if (!blocks.has(figure)) blocks.set(figure, new Block(figure)); return blocks.get(figure); };
     let latest = null; // the block that compiled last: the compiler answers one request at a time
@@ -134,6 +146,34 @@
             this.button("reset").hidden = !this.changed;
         }
 
+        // ---- The program as nodes (<Nodes>, <Dance>)
+
+        /** Puts "Code" and "Nodes" in the bar of the block. */
+        views() {
+            const box = Object.assign(document.createElement("span"), { className: "views" }), board = Object.assign(document.createElement("div"), { className: "nodes", hidden: true });
+            const [code, nodes] = ["code", "nodes"].map((name) => { const button = Object.assign(document.createElement("button"), { type: "button", textContent: words[name] ?? name }); box.append(button); return button; });
+            this.figure.querySelector('[data-do="show"]').parentElement.after(box);
+            this.shown.pane.after(board);
+            const draw = async () => {
+                const { dessine } = await import(place(home + "noeuds.js"));
+                dessine(board, this.shown.text, {
+                    dit: words, survole: (step) => scenes.get(this.figure.closest("[data-scene]"))?.([step]),
+                    ecrit: (text) => { this.put({ [this.shown.name]: text }); draw(); this.run(true); },
+                });
+            };
+            const show = (graph) => {
+                code.setAttribute("aria-pressed", String(!graph));
+                nodes.setAttribute("aria-pressed", String(graph));
+                board.hidden = !graph;
+                this.files[0].pane.hidden = graph;
+                if (graph) draw(); else this.underline();
+            };
+            code.addEventListener("click", () => show(false));
+            nodes.addEventListener("click", () => show(true));
+            code.setAttribute("aria-pressed", "true");
+            nodes.setAttribute("aria-pressed", "false");
+        }
+
         // ---- What frog says
 
         /** Marks the places of the problems in the file one sees; without a list, those of last time. */
@@ -230,6 +270,7 @@
             });
             this.running = program;
             if (!program.ok) return this.failed(program.problems[0], printed);
+            scenes.get(this.figure.closest("[data-scene]"))?.(printed);
             if (printed.length === 0) this.print(made.module.screen ? "" : words.nothing ?? "", true);
             await this.check(page, mine);
         }
@@ -358,6 +399,7 @@
         figure.addEventListener("pointerenter", () => { wait = setTimeout(() => (figure.dataset.way === "frog" ? line : compiler)().catch(() => {}), 250); });
         figure.addEventListener("pointerleave", () => clearTimeout(wait));
     }
+    if (home) for (const figure of document.querySelectorAll("[data-nodes] figure[data-way]")) of(figure).views();
     // The places of the errors of an example that is wrong on purpose: the HTML has the sentences.
     for (const figure of document.querySelectorAll("figure[data-way]:has(.wrong-says[data-column])")) {
         of(figure).underline([...figure.querySelectorAll(".wrong-says[data-column]")].map(({ dataset }) => ({ file: dataset.file, line: Number(dataset.line), column: Number(dataset.column), length: Number(dataset.length ?? 1) })));

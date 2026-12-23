@@ -128,6 +128,21 @@ export fun Example(id: String): Node {
     return <figure data-example={id}></figure>;
 }
 
+// The same example, that a reader can also see and change as nodes, as in Tadpole (home/noeuds.js). For a small program: enums,
+// values and print.
+export fun Nodes(id: String): Node {
+    return <div data-nodes=""><Example id={id}/></div>;
+}
+
+// An example whose output is danced by the frog beside it: each line it prints is a step (Jump, Spin, Split, Wave, Moonwalk or
+// Robot). It has its nodes too.
+export fun Dance(id: String): Node {
+    return <div class={s.stage} data-nodes="" data-scene="dance">
+        <Example id={id}/>
+        <div class={s.stagePlace} data-scene-place="" aria-hidden="true"></div>
+    </div>;
+}
+
 // A program the reader can use in the page: the screen of examples/<example>/app.fletx, whose code <Example> can show beside
 // it. The build draws it as it starts, and the browser runs it from there when it comes into view (web/live.js). This is
 // the way for a page to have a button that does something: the page's own program does not run in the browser.

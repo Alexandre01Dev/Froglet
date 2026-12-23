@@ -48,8 +48,8 @@ export fun App(): Node {
         <h2>Cancelling a sleep</h2>
         <p>
             <code>{"Future.cancel(): Bool"}</code> stops the host operation behind a pending Future, which then never
-            completes, and answers whether it stopped one. A sleep is the only operation that can be stopped today. A
-            cancelled sleep no longer holds the program open.
+            completes, and answers whether it stopped one. A sleep, a parallel call and a stream can be
+            cancelled; an async function and a worker cannot. A cancelled sleep no longer holds the program open.
         </p>
         <Example id="std/clock/cancel"/>
         <p>

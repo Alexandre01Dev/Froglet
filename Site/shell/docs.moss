@@ -861,6 +861,20 @@ style tryLabel {
     font-weight: 850
 }
 
+// An example beside the frog that plays it.
+style stage {
+    display: grid
+    grid: minmax(0, 1fr) 250px
+    column-gap: 20px
+    align: end
+    @xs { display: block; column-gap: 0; grid: none }
+}
+
+style stagePlace {
+    height: 262px
+    @xs { height: 230px }
+}
+
 // An exercise that checks itself: the question, the frog that waits, and the program to change.
 style exercise {
     display: grid

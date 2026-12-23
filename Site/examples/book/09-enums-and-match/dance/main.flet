@@ -1,0 +1,7 @@
+enum Move {
+    Jump, Spin, Split,
+    Wave, Moonwalk, Robot,
+}
+
+const next = Move.Spin;
+print(next);

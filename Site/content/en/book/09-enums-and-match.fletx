@@ -1,286 +1,104 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Exercise};
-import site.{Diag, Xref, Term};
+import site.{Page, Lead, Example, Dance, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/08-classes"]}>
         <Lead>
-            A download is waiting, running, done or failed: never two at once, never something else. You already
-            think of it as a short list of cases. An enum writes that list down once, and a match makes the
-            compiler check that every case is handled.
+            A dance step is a jump, a spin or a split. One at a time, and nothing else. You already have that short list in
+            your head. An enum writes it down once, and frog then checks that you never forget a case.
         </Lead>
 
-        <h2>A closed list of cases</h2>
+        <h2>Write the list</h2>
         <p>
-            An <Term id="enum">enum</Term> is a type with a closed list of cases, its <Term id="variant">variants</Term>.
-            Write <code>enum</code>, a name, and the variants between braces, separated by commas, semicolons or line
-            breaks. A variant is named through its enum: <code>Direction.North</code>.
+            Write <code>enum</code>, a name, and the cases between braces. To pick one, go through the name of the
+            list: <code>Move.Spin</code>.
         </p>
-        <Example id="book/09-enums-and-match/plain"/>
+        <Dance id="book/09-enums-and-match/dance"/>
         <p>
-            Printing a variant, or converting it with <code>str</code>, gives its name; <code>typeOf</code> gives the
-            enum's name. Two enum values are equal when they are the same variant of the same enum. An enum must
-            declare at least one variant, each name only once (<code>FLET1252</code>), and a value of another type is
-            refused where the enum is expected (<code>FLET1215</code>).
-        </p>
-        <Margin kind="careful">
-            A misspelt variant is reported confusingly today: <code>Direction.Nort</code> gives the
-            error <code>FLET1202</code> "Undefined name 'Direction'", then <code>FLET1213</code> naming the variant.
-            The enum exists; read the second error.
-        </Margin>
-
-        <h2>A case can carry data</h2>
-        <p>
-            A running download has a percentage, a failed one a reason. List the types of that data, the payload, in
-            parentheses after the variant's name, and build the variant like a call:
-        </p>
-        <Example id="book/09-enums-and-match/payloads"/>
-        <p>
-            Equality compares the enum, the variant and every payload value, so <code>Running(40, 100)</code> equals
-            another <code>Running(40, 100)</code> and not <code>Running(41, 100)</code>. The display shows the payload in
-            parentheses. Payload values are positional: <code>Running(done: Int, total: Int)</code> is a syntax error.
-            When the parts need names, carry a <Xref page="book/06-records">record</Xref> in the payload.
+            Change <code>Spin</code> to another step, in the code or in the nodes. A name that is not in the list is refused
+            before the program even starts. In error messages, a case is called a <Term id="variant">variant</Term>.
         </p>
 
-        <h2>Payloads are checked</h2>
+        <h2>A case can carry values</h2>
         <p>
-            Each value is checked against its declared type, as a call's arguments are:
+            When it rains, one wants to know how much. Put the type of the value in parentheses after the case, and give the
+            value when you pick that case.
         </p>
-        <Example id="book/09-enums-and-match/payload-oops"/>
+        <Example id="book/09-enums-and-match/weather"/>
         <p>
-            A variant with a payload must be given its values: <code>Download.Running</code> alone is not a value
-            (<code>FLET1253</code>). A variant without one may be written with empty parentheses or without them.
-            There is no <code>.0</code> or field syntax on an enum value: the payload is read with a match, further
-            down this chapter.
-        </p>
-
-        <h2>Leave the enum's name out</h2>
-        <p>
-            Where the compiler already knows that an enum is expected, write <code>.North</code> alone: the value of a
-            variable whose type is declared, an argument for a parameter of the enum's type, the <code>return</code> of a
-            function that declares it, a field of a record construction or <code>with</code>, and a pattern of a match.
-        </p>
-        <Example id="book/09-enums-and-match/contextual"/>
-        <p>
-            Without an expected type there is nothing to look the name up in. An untyped variable is the usual case;
-            the elements of a list literal are another: <code>{"List<Direction> all = [.North]"}</code> is refused the
-            same way. Write <code>Direction.North</code> there.
-        </p>
-        <Example id="book/09-enums-and-match/contextual-oops"/>
-
-        <h2>No methods, no order</h2>
-        <p>
-            An enum is a closed set of values, not a class. Its body holds variants only: no fields, no methods, no
-            constructor. Variants have no number behind them and no order, so <code>{"<"}</code> on two variants
-            is <code>FLET1224</code>, and there is no list of all variants and no <code>.name</code> member.
-        </p>
-        <Example id="book/09-enums-and-match/no-methods"/>
-        <p>
-            Write what you need as functions over the enum, with a match. When a variant is added, the compiler then
-            tells you which functions to update.
+            Two values are equal when they are the same case with the same things inside: <code>Rain(12)</code> is
+            not <code>Rain(3)</code>. A case can carry several values, separated by commas. When they need names, carry
+            a <Xref page="book/06-records">record</Xref>.
         </p>
 
-        <h2>Enum values are data</h2>
+        <h2>Forget nothing</h2>
         <p>
-            Enum values never change. Equality and hashing go through the variant and its payload, records included,
-            so enum values work as map keys and set members by their content, as records do:
+            A <code>match</code> picks the line of the right case, and takes out the value that the case carries. This one
+            forgets a case, on purpose.
         </p>
-        <Example id="book/09-enums-and-match/as-data"/>
+        <Example id="book/09-enums-and-match/forgotten"/>
         <p>
-            A payload is fixed when the value is built, from values that already exist, so an enum value can never
-            contain itself. Memory made of records and enums is therefore reclaimed by reference counting alone, with
-            no cycle collector; <Xref page="book/14-shared-or-copied">chapter 14</Xref> explains why that matters.
+            Add <code>{".Storm => \"under a leaf\","}</code> after the rain, and the error goes away.
         </p>
-        <Margin kind="style">
-            An enum for "one of a fixed list of cases", a record for "all of these fields together", a class for
-            something with an identity that changes over time. An enum whose variants carry records combines the
-            first two.
-        </Margin>
-
-        <h2>Enums that take a type</h2>
+        <Note>
+            <strong>Why it helps.</strong> The day you add a case to the list, frog shows you every place of the program that
+            has to know about it.
+        </Note>
         <p>
-            An enum can take type parameters, written after its name. A payload may use them, and the enum may refer
-            to itself, which makes recursive data such as trees:
+            These lines say <code>.Sun</code>, not <code>Weather.Sun</code>. Where Froglet already knows that it is about
+            the weather, the dot is enough. It does not know it in <code>var today = .Sun</code>, so that one is
+            refused (<Diag code="FLET1253"/>).
         </p>
-        <Example id="book/09-enums-and-match/generic"/>
-        <p>
-            The type argument comes from the payload: <code>Tree.Leaf(3)</code> is a <code>{"Tree<Int>"}</code>. A
-            variant without a payload takes it from the declared type it is assigned to. A generic enum is covariant:
-            a <code>{"Tree<Int>"}</code> may be used where a <code>{"Tree<Number>"}</code> is expected, since nothing
-            can be written into it (<Xref page="book/20-generics-and-interfaces">chapter 20</Xref>).
-        </p>
-
-        <h2>Across modules</h2>
-        <p>
-            <code>export enum</code> makes an enum visible to other files, which bring it in with <code>import</code> or
-            with <code>include … as alias</code>, written <code>alias.Direction.North</code>. Both spellings name the
-            same type. An enum value carries its declared name at run time, so two different enums with the same
-            name cannot both be visible in one file (<code>FLET1310</code>). The forms are
-            in <Xref page="book/19-modules-and-projects">chapter 19</Xref>.
-        </p>
-
-        <h2>How a match runs</h2>
-        <p>
-            <Xref page="book/05-deciding-and-repeating">Chapter 5</Xref> used <code>match</code> on numbers and
-            strings. Its real work is on structured values. The subject, in parentheses, is evaluated once. The arms
-            are tried in order, and the first whose <Term id="pattern">pattern</Term> fits runs, and no other. Arms
-            are separated by commas, semicolons or line breaks.
-        </p>
-        <p>
-            A match must be <Term id="exhaustive">exhaustive</Term>: some arm must fit every value the subject can
-            have, and the compiler checks it before the program runs (<code>FLET1254</code>). The
-            word <code>match</code> starts a match only when the first arm starts with a pattern followed
-            by <code>=&gt;</code>. Elsewhere <code>match(…) {"{ … }"}</code> is an ordinary call with a child block,
-            and <code>match</code> can name a variable or a function.
-        </p>
-
-        <h2>Taking a variant apart</h2>
-        <p>
-            A variant pattern names a variant, <code>Download.Running</code>, or <code>.Running</code> since the
-            subject's type is known. It lists one sub-pattern per payload value: a name binds the value for the
-            arm, <code>_</code> accepts it without binding it.
-        </p>
-        <Example id="book/09-enums-and-match/variants"/>
-        <p>
-            A wrong number of sub-patterns is <code>FLET1256</code>, and a variant the enum does not have
-            is <code>FLET1253</code>.
-        </p>
-
-        <h2>Forget a case, and it stops compiling</h2>
-        <p>
-            A match over an enum needs no <code>_</code> arm when every variant has an arm that accepts all its
-            values. That is the point of enums: add a variant, and every match that forgot it stops compiling, with
-            the list of what is missing.
-        </p>
-        <Example id="book/09-enums-and-match/missing-variant"/>
         <Margin kind="js">
-            TypeScript's discriminated unions are enums here: there is no <code>|</code> between types. Each member of
-            the union becomes a variant carrying its values.
+            This is what a union of object types does in TypeScript. Each member becomes a case, with its values.
         </Margin>
 
-        <h2>Patterns inside patterns</h2>
+        <h2>The first line that fits</h2>
         <p>
-            A sub-pattern can be any pattern: a literal, which must be equal; another variant; a record pattern.
-            Patterns nest as deep as the data does. An arm with a literal inside accepts only part of a variant, so it
-            comes before the arm that accepts the rest:
+            Between the parentheses, a name takes the value and a value must be equal. The lines are tried from the top, and
+            the first one that fits wins. <code>_</code> takes all the rest.
         </p>
-        <Example id="book/09-enums-and-match/nested"/>
-
-        <h2>An arm that can never run</h2>
+        <Example id="book/09-enums-and-match/first-fit"/>
         <p>
-            In the other order, the general arm would take every value first. The compiler refuses an arm that can
-            never be reached (<code>FLET1255</code>), as it refuses an arm that repeats one already written:
-        </p>
-        <Example id="book/09-enums-and-match/unreachable"/>
-
-        <h2>Looking inside a record</h2>
-        <p>
-            <code>{"Order { item, quantity: 0 }"}</code> fits an <code>Order</code> whose listed fields fit. A field
-            written alone binds a variable of the same name, <code>field: pattern</code> tests it, and fields not
-            listed are not tested. A record pattern can be a whole arm, a payload, or a field of another record
-            pattern.
-        </p>
-        <Example id="book/09-enums-and-match/records"/>
-        <p>
-            The last arm lists only names, so it fits every <code>Order</code>. It makes the match exhaustive
-            without <code>_</code>, and an arm after it would be <code>FLET1255</code>. An unknown record or field
-            is <code>FLET1248</code>.
+            So the most precise line goes first. In the other order, <code>.Rain(0)</code> could never be reached, and frog
+            says so (<Diag code="FLET1255"/>). Keep <code>_</code> for when you mean it: with it, frog can no longer tell you
+            about a case that you forgot.
         </p>
 
-        <h2>Telling types apart</h2>
+        <h2>Do something, case by case</h2>
         <p>
-            <code>Type name</code> fits a value that is a <code>Type</code> at run time and binds it with that
-            type; <code>Type _</code> tests without binding. The type can be a class, an interface, a record, an enum
-            or a built-in type such as <code>String</code>, <code>Int</code> or <code>List</code>. This is the match
-            form of a cast with <code>as?</code>, for a subject typed as a base class, an interface or <code>Any</code>.
+            A <code>match</code> can also act. The right side of a line is then a call, or a block between braces.
         </p>
-        <Example id="book/09-enums-and-match/types"/>
-        <p>
-            Arms are tried in order, so a subclass comes before its base class: <code>Boss</code> before
-            the arm for <code>Enemy</code>. The other order is <code>FLET1255</code>.
-        </p>
+        <Example id="book/09-enums-and-match/script"/>
 
-        <h2>Types are never a closed list</h2>
+        <h2>What an enum leaves out</h2>
         <p>
-            Any module may add a subclass later, so arms on types can never list every case. A match on types needs
-            a <code>_</code> arm (<code>FLET1250</code>), unless one arm names the subject's own static type and so
-            accepts every value. For a closed set of cases, use an enum.
+            An enum has no methods and no order. What you want to know about its cases goes in a function with
+            a <code>match</code>, like <code>plan</code> above. Its values never change, so they can be the keys of a map.
         </p>
-        <Example id="book/09-enums-and-match/types-need-wildcard"/>
-
-        <h2>A null arm</h2>
         <p>
-            A <code>null</code> arm handles absence. When the subject is a variable, each arm sees it narrowed to what
-            its pattern proved, as the branch of <code>if (x != null)</code> does: after a <code>null</code> arm, the
-            later arms see a <code>String?</code> as a <code>String</code>. The narrowing lasts for the arm only.
+            A <code>match</code> also takes apart <Xref page="reference/patterns">records and types</Xref>, and
+            handles <Xref page="book/10-null-and-optional">null</Xref>. An enum can take
+            a <Xref page="reference/items/enums">type of its own</Xref>, for a tree for example. And
+            the <Xref page="book/17-errors">chapter on errors</Xref> has two well-known cases, <code>Ok</code> and <code>Err</code>.
         </p>
-        <Example id="book/09-enums-and-match/null-arm"/>
-        <p>
-            A nullable enum or record subject is exhaustive once every variant and <code>null</code> are covered.
-        </p>
-
-        <h2>match as a statement</h2>
-        <p>
-            At the start of a statement, a match runs its arms for what they do. An arm's body is then an expression
-            or a block. The exhaustiveness rule is the same.
-        </p>
-        <Example id="book/09-enums-and-match/statements"/>
-
-        <h2>Ok and Err</h2>
-        <p>
-            The built-in <code>{"Result<T, E>"}</code> is an enum with two variants, matched with the unqualified
-            patterns <code>Ok(value)</code> and <code>Err(error)</code>. The bound value has type <code>T</code> or
-            type <code>E</code>, and a match covers both or has <code>_</code>. This type has its own
-            chapter, <Xref page="book/17-errors">chapter 17</Xref>.
-        </p>
-        <Example id="book/09-enums-and-match/results"/>
-
-        <h2>One type for all the arms</h2>
-        <p>
-            The arms' types are joined as the branches of an <code>if</code> expression are. Equal types stay, numbers
-            widen (<code>Int</code> and <code>Float</code> give <code>Float</code>), <code>null</code> and a
-            type <code>T</code> give <code>T?</code>, and an arm that throws does not count. Other mixtures are
-            refused:
-        </p>
-        <Example id="book/09-enums-and-match/arm-types"/>
-
-        <h2>What patterns cannot do</h2>
-        <ul>
-            <li>No alternatives in one arm: <code>1 | 2 =&gt;</code> is a syntax error. Write one arm per case.</li>
-            <li>No guards such as <code>n when n &gt; 2</code>: use <code>_</code> and an <code>if</code> in the arm.</li>
-            <li>No ranges, and no bare name as a whole pattern (<code>n =&gt; …</code> is <code>FLET1111</code>).</li>
-            <li>No nullable type pattern (<code>String? s</code> is <code>FLET1111</code>): match <code>null</code> in its own arm.</li>
-            <li>A subject of unknown type, a number or a string needs <code>_</code> (<code>FLET1250</code>); a typed <code>Bool</code> can cover <code>true</code> and <code>false</code> instead.</li>
-        </ul>
         <Margin kind="rust">
-            Enums, payloads and exhaustive matches work as you expect. <code>{"Option<T>"}</code> is the
-            type <code>T?</code> of the next chapter, and patterns have no guards, no ranges and no <code>|</code>.
+            You know all this already. Two differences: a <code>match</code> has no guard and no <code>|</code> between
+            patterns, and <code>{"Option<T>"}</code> is written <code>T?</code>.
         </Margin>
-
-        <h2>The native backend, today</h2>
-        <p>
-            The virtual machine and typed IL (<code>frog run --il</code>) run every enum and match of this chapter
-            alike. The native C backend compiles plain and payload enums, enum, record, literal and null patterns,
-            and type patterns over a class hierarchy. It refuses today, before any C compiler runs, the
-            call <code>typeOf</code> on an enum value and a type pattern over an <code>Any</code> subject
-            (<code>FLETC1502</code>), a list of enum values and a String method on a subject narrowed
-            from <code>String?</code> (<code>FLETC1510</code>), and a parameter of a generic enum type
-            (<code>FLETC1501</code>). A plain <code>frog run</code> uses the virtual machine.
-        </p>
 
         <Recap>
             <ul>
-                <li>An enum is a closed list of variants; a variant may carry a positional, checked payload.</li>
-                <li>Write <code>.North</code> where the enum type is expected, not in an untyped variable or a list literal.</li>
-                <li>Enums have no methods and no order; their values never change and compare by content.</li>
-                <li>A match runs the first arm that fits, and the compiler checks that every case is covered.</li>
-                <li>Patterns are literals, <code>_</code>, <code>null</code>, variants, records and types, and they nest.</li>
+                <li>An <code>enum</code> is a list of cases. A value is always one of them, and only one.</li>
+                <li>A case can carry values: <code>Rain(12)</code>.</li>
+                <li>A <code>match</code> handles every case, and frog checks it.</li>
+                <li>The first line that fits wins, so the precise ones go first.</li>
             </ul>
         </Recap>
-        <Exercise id="book/09-enums-and-match/try-paused">
-            A download can now be paused. Add a <code>Paused</code> variant to the enum, and the line of the match that
-            answers <code>"paused"</code>.
+        <Exercise id="book/09-enums-and-match/try-snow">
+            Moss would rather sleep. Add a <code>Snow</code> case to the list, and the line of the <code>match</code> that
+            answers <code>"stay in bed"</code>.
         </Exercise>
     </Page>;
 }

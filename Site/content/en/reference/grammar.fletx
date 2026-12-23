@@ -46,7 +46,7 @@ export fun App(): Node {
 
         <h2>Variables</h2>
         <p>
-            The three forms, the type written first or after a colon, and the reference alias are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/memory/safety">Memory safety</Xref>.
+            The three forms, the type written first or after a colon, and the reference alias are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/memory/safety">Reference safety</Xref>.
         </p>
         <Code text={"variableDecl  = nameFirstDecl | typeFirstDecl | refDecl ;\nnameFirstDecl = ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] [ \"=\" expression ] ;\ntypeFirstDecl = [ \"var\" | \"const\" ] typeRef IDENT [ \"=\" expression ] ;\nrefDecl       = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
 

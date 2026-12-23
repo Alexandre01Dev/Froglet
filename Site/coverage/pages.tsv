@@ -17,7 +17,7 @@ book/05-deciding-and-repeating	beginner	Deciding and repeating	First hops
 book/06-records	intermediate	Records: values that never change	Shapes of data
 book/07-structs	intermediate	Structs: small values that copy	Shapes of data
 book/08-classes	intermediate	Classes and objects	Shapes of data
-book/09-enums-and-match	intermediate	Enums and match	Shapes of data
+book/09-enums-and-match	intermediate	Enums and match: one value among several cases	Shapes of data
 book/10-null-and-optional	intermediate	Null, Optional and the ? that saves you	Shapes of data
 book/11-collections	intermediate	Lists, maps and sets	Many things at once
 book/12-lambdas	intermediate	Lambdas: s -> s * 2	Many things at once
