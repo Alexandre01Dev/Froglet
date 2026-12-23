@@ -8,17 +8,21 @@ include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.FletFunction.{FletFunction};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule};
 import CompileDriver.{CompiledSource, compileSource, setBytecodeBackend};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Embed.AppTypes.{isProjectFile};
+import Llvm.Bytecode.Module.{ExternLibrary};
 import Host.Numbers.{tryParseInt};
 import Host.Files.{FileText, readAllText, writeAllText, writeAllBytes, createFolder, listDir, setReadInstead, environmentVariable};
 import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getExtension, getFileName, getFileNameWithoutExtension, getFullPath, isDirectory, separator};
 import Host.InputLog.{startInputLog, stopInputLog, inputLogIndex};
-import Hosting.FletHost.{FletHost};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Moss.MossLive.{useLiveTokens};
 import Moss.MossPage.{MossPageToken};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax};
@@ -37,7 +41,8 @@ import Cli.EmbedTypes.{isTypedFile, typedFile, typedLanguages};
 import Cli.EmbedTypesModel.{TypedFile};
 import Cli.LibEmitter.{buildLibraryOf, normalizeLibraryName};
 import Cli.LibExports.{LibExport, LibExports};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, isWindowsHost};
+import Cli.ExternUnit.{externFile, isCLibrary};
+import Cli.NativeToolchain.{ToolchainPaths, ExternProblem, holdExternProblems, resolveToolchain, workFolder, isWindowsHost, nativePlatform};
 import Cli.PageWriter.{PageStyles, jsonText, mossPageOf, templatesHtml, templatesOfModule};
 
 /// The size of a file and when it was written, in milliseconds since 1970.
@@ -183,6 +188,9 @@ class Embedding {
     }
 
     fun findTarget(): Bool {
+        for (one in [this.args.firstPositional(), this.args.getValue("output"), this.args.getValue("types-out")]) {
+            if (one == "") { return this.fail("frog embed was given an empty path.", currentDirectory(), "Name the page: frog embed hud.fletx"); }
+        }
         String given = getFullPath(this.args.firstPositional() ?? ".");
         if (this.args.positionals.length > 1) {
             return this.fail("frog embed takes one file, or one folder, at a time.", getFullPath(this.args.positionals[1]), null);
@@ -270,16 +278,16 @@ class Embedding {
         for (i in 2..lines.length) {
             List<String> parts = cutAt(lines[i], "\t");
             if (parts.length == 2 && parts[0] == "absent" && fs.exists(parts[1])) { return null; }
-            if (parts.length == 2 && parts[0] == "written" && !fs.exists(parts[1])) { return null; }
-            if (parts.length == 3 && parts[0] == "read") {
+            if (parts.length == 3 && (parts[0] == "read" || parts[0] == "written")) {
                 paths.add(parts[1]);
                 facts.add(parts[2]);
             }
         }
+        // Of a file read, its size and its date; of one written, its size.
         Map<String, FileFacts> now = factsOf(paths);
         for (i in 0..paths.length) {
             FileFacts? one = now.get(paths[i]);
-            if (one == null || (one as FileFacts).text() != facts[i]) { return null; }
+            if (one == null || (if (facts[i].contains(" ")) (one as FileFacts).text() else str((one as FileFacts).size)) != facts[i]) { return null; }
         }
         return lines[1];
     }
@@ -313,10 +321,19 @@ class Embedding {
             for (theme in token.themes) { properties.add("${token.property}--${theme}"); }
         }
 
+        BytecodeModule authors = alone.module as BytecodeModule;
+        Bool callsNative = authors.externs.length > 0;
+        if (callsNative && !this.release) { this.tellNative(authors); }
+
         BytecodeModule? bridged = this.withBridge(binding, bridgedTexts(binding, properties, usesTimers(binding.graph)));
         if (bridged == null) { return false; }
         BytecodeModule program = bridged as BytecodeModule;
-        List<UInt8> bytecode = writeBytecode(program, this.host);
+        String page = if (this.target.isPage) this.pageText(program, look.sheets) else "";
+        // From here on, what is made names the files from the page's folder: an application shows these names, wherever it
+        // was installed.
+        for (one in program.sources) {
+            if (!one.filePath.startsWith("<")) { one.filePath = pathFrom(this.target.folder, one.filePath); }
+        }
 
         String logic = this.target.logic();
         String made = combine(this.target.descriptions(), ".new-" + textTag("${this.target.entry} ${now()}"));
@@ -324,10 +341,10 @@ class Embedding {
         // The files the program is made of: the C runtime's, which --release reads after, are none.
         String own = inputLogIndex() + "\n";
         Publication files = Publication(made);
-        files.putBytes(bytecode, combine(logic, this.target.prefix + ".fletbc"));
-        if (this.target.isPage) { files.putText(this.pageText(program, look.sheets), this.target.page()); }
+        if (!callsNative) { files.putBytes(writeBytecode(program, this.host), combine(logic, this.target.prefix + ".fletbc")); }
+        if (this.target.isPage) { files.putText(page, this.target.page()); }
         Map<String, String> native = {};
-        if (this.release && !this.buildNative(program, files, native)) {
+        if ((this.release || callsNative) && !this.buildNative(program, authors, files, native)) {
             files.discard();
             return false;
         }
@@ -361,7 +378,7 @@ class Embedding {
         }
         for (path in absent) { record.add("absent\t${path}"); }
 
-        EmbedDescription description = describe(binding, this.target.name, this.target.prefix, getFileName(this.target.entry), styles, sources, native, this.frog);
+        EmbedDescription description = describe(binding, this.target.name, this.target.prefix, getFileName(this.target.entry), !callsNative, styles, sources, native, this.frog);
         for (language in this.languages) {
             TypedFile? typed = typedFile(description, language);
             if (typed == null) { continue; }
@@ -378,21 +395,79 @@ class Embedding {
                     "Move it, or name another folder for the bindings: --types-out bindings.");
             }
             // The same text keeps its date: what is built with it is not built again.
-            if (there == null || (there as FileText).text != file.text) { files.putText(file.text, place); } else { record.add("written\t${place}"); }
+            if (there == null || (there as FileText).text != file.text) { files.putText(file.text, place); } else { record.add("written\t${place}\t${toUtf8(file.text).length}"); }
         }
         String ignored = combine(combine(this.target.root, ".lily"), ".gitignore");
         if (!fs.exists(ignored)) { files.putText("*\n", ignored); }
-        for (path in files.places) { record.add("written\t${path}"); }
+        String described = descriptionJson(description);
+        Map<String, FileFacts> sizes = factsOf(files.parts);
+        for (i in 0..files.parts.length) {
+            FileFacts? one = sizes.get(files.parts[i]);
+            if (one != null) { record.add("written\t${files.places[i]}\t${(one as FileFacts).size}"); }
+        }
+        record.add("written\t${this.target.description()}\t${toUtf8(described).length}");
         record[1] = this.diagnosticsJson();
         files.putText(record.join("\n"), this.target.record());
-        files.putText(descriptionJson(description), this.target.description());
+        files.putText(described, this.target.description());
         String? problem = files.publish();
         if (problem != null) {
             files.discard();
             return this.fail(problem as String, this.target.entry, null);
         }
-        if (!this.release) { this.removeNative(); }
+        // What an earlier build left must not run with this page.
+        String prefix = this.target.prefix;
+        if (callsNative) { this.removeLogic([prefix + ".fletbc"]); } else if (!this.release) {
+            this.removeLogic([prefix + ".dylib", "lib" + prefix + ".dylib", prefix + ".so", "lib" + prefix + ".so", prefix + ".dll"]);
+        }
         return true;
+    }
+
+    /// Why a program that calls a native library takes longer to build than another.
+    fun tellNative(program: BytecodeModule) {
+        FletExternFunction first = program.externs[0];
+        Diagnostic note = this.externProblem("FLET1886", "This program calls the native library '${first.library}', which bytecode cannot: frog embed builds it as a native library each time it changes, which takes longer.", program, first);
+        note.severity = FletDiagnosticSeverity.Information;
+        this.problems.add(note);
+    }
+
+    fun externProblem(code: String, message: String, program: BytecodeModule, function: FletExternFunction): Diagnostic {
+        SourceText source = program.sources[function.sourceIndex];
+        return Diagnostic(code, message, source.filePath, function.span, source.getPosition(function.span.start));
+    }
+
+    /// Finds the native libraries `program` calls: beside the entry, else where the project's manifest says. `authors` is
+    /// the same program as its files have it, for the places of what is wrong.
+    fun findLibraries(program: BytecodeModule, authors: BytecodeModule, platform: String): Bool {
+        var found = true;
+        List<String> told = [];
+        for (i in 0..program.externs.length) {
+            FletExternFunction function = program.externs[i];
+            String name = function.library;
+            if (isCLibrary(name) || function.foreignLanguage != null) { continue; }
+            for (file in ["lib${name}.dylib", "${name}.dylib", "lib${name}.so", "${name}.so", "${name}.dll"]) {
+                if (file.endsWith(if (platform.startsWith("osx")) ".dylib" else if (platform.startsWith("linux")) ".so" else ".dll") && fileExists(combine(this.target.folder, file))) {
+                    Map<String, String> beside = {};
+                    beside[platform] = file;
+                    function.libraryFolder = this.target.folder;
+                    function.libraryManifest = getFileName(this.target.entry);
+                    function.libraryFiles = beside;
+                    break;
+                }
+            }
+            ExternLibrary library = ExternLibrary(name, function.libraryFolder);
+            library.manifest = function.libraryManifest;
+            library.files = function.libraryFiles;
+            try { externFile(library, platform); } catch (error: Error) {
+                found = false;
+                if (told.contains(name)) { continue; }
+                told.add(name);
+                Bool isNamed = function.libraryFiles.containsKey(platform);
+                Diagnostic problem = this.externProblem(error.code, if (isNamed) error.message else "The native library '${name}' is not beside ${getFileName(this.target.entry)}, and no project.pad says where it is.", authors, authors.externs[i]);
+                if (!isNamed) { problem.help = "Put lib${name}${if (platform.startsWith("osx")) ".dylib" else ".so"} in the page's folder, or write in project.pad: native ${name} { ${platform} = \"native/<file>\" }"; }
+                this.problems.add(problem);
+            }
+        }
+        return found;
     }
 
     /// Whether the page has an App the bridge can show, or shows itself.
@@ -461,6 +536,7 @@ class Embedding {
             if (one.name == "start") { one.name = "__lf_own_start"; }
             if (one.name == "__lfe_start") { one.name = "start"; }
         }
+        printToConsole(program, this.host);
         return program;
     }
 
@@ -498,15 +574,26 @@ class Embedding {
     }
 
     /// The native library, made in frog's own folder and copied from it.
-    fun buildNative(program: BytecodeModule, files: Publication, native: Map<String, String>): Bool {
+    fun buildNative(program: BytecodeModule, authors: BytecodeModule, files: Publication, native: Map<String, String>): Bool {
         ToolchainPaths tc = resolveToolchain(this.args.getValue("cc"), this.args.getValue("runtime"), true);
-        if (tc.error != null) { return this.fail("--release needs a C compiler: ${tc.error as String}", this.target.entry, null); }
+        if (tc.error != null) { return this.fail("${if (this.release) "--release" else "A program that calls a native library"} needs a C compiler: ${tc.error as String}", this.target.entry, null); }
+        if (program.externs.length > 0 && !this.findLibraries(program, authors, nativePlatform(tc))) { return false; }
         LibExports exports = LibExports();
         exports.functions.add(LibExport("start", null, 1));
         String prefix = this.target.prefix;
         String work = workFolder(tc, "embed", prefix, this.target.entry);
-        if (!buildLibraryOf(tc, program, this.host, exports, "start", prefix, getFileName(this.target.entry), work, false, true, false, true)) {
-            return this.fail("The native library of '${getFileName(this.target.entry)}' could not be made.", this.target.entry, null);
+        holdExternProblems(true);
+        Bool isBuilt = buildLibraryOf(tc, program, this.host, exports, "start", prefix, getFileName(this.target.entry), work, false, true, !this.release, true);
+        List<ExternProblem> held = holdExternProblems(false);
+        for (one in held) {
+            var at = authors.externs[0];
+            for (function in authors.externs) {
+                if (function.library == one.library && (at.library != one.library || function.symbol == one.symbol)) { at = function; }
+            }
+            this.problems.add(this.externProblem(one.code, one.message, authors, at));
+        }
+        if (!isBuilt) {
+            return if (held.length > 0) false else this.fail("The native library of '${getFileName(this.target.entry)}' could not be made.", this.target.entry, null);
         }
         String system = systemName();
         String extension = if (system.startsWith("windows")) ".dll" else if (system.startsWith("macos")) ".dylib" else ".so";
@@ -517,10 +604,9 @@ class Embedding {
         return true;
     }
 
-    /// A native library of an earlier build must not run with this page.
-    fun removeNative() {
+    fun removeLogic(names: List<String>) {
         List<String> old = [];
-        for (name in [this.target.prefix + ".dylib", "lib" + this.target.prefix + ".dylib", this.target.prefix + ".so", "lib" + this.target.prefix + ".so", this.target.prefix + ".dll"]) {
+        for (name in names) {
             String path = combine(this.target.logic(), name);
             if (fs.exists(path)) { old.add(path); }
         }
@@ -561,6 +647,24 @@ class Embedding {
             print(if (ok) "{\"ok\":true,\"description\":${jsonText(this.target.description())},\"diagnostics\":${diagnostics}}" else "{\"ok\":false,\"diagnostics\":${diagnostics}}");
         }
         return if (ok) 0 else 1;
+    }
+}
+
+/// `print` of the program's own files, made to write a line of its host's console: a native library's writes to the
+/// output of the process, which an application rarely shows.
+fun printToConsole(program: BytecodeModule, host: FletHost) {
+    Map<Int, Int> printers = {};
+    for (id in 0..program.functions.length) {
+        String name = program.functions[id].name;
+        for (count in 1..4) {
+            if (name == "__lfe_print${count}") { printers[count] = id; }
+        }
+    }
+    for (i in 0..program.instructions.length) {
+        Instruction instruction = program.instructions[i];
+        if (instruction.opCode != OpCode.CallNative || !printers.containsKey(instruction.operand2) || program.sources[instruction.sourceIndex].filePath.startsWith("<")) { continue; }
+        if (host.getFunction(instruction.operand).qualifiedName != "std.print") { continue; }
+        program.instructions[i] = Instruction(OpCode.CallFlet, printers[instruction.operand2], instruction.operand2, instruction.span, instruction.sourceIndex);
     }
 }
 
@@ -613,6 +717,9 @@ class Publication {
     /// Null, or what went wrong. The folders of runs that were stopped an hour ago go with this one's.
     fun publish(): String? {
         if (this.failed != null) { return "'${this.failed as String}' cannot be written."; }
+        for (place in this.places) {
+            if (isDirectory(place)) { return "'${place}' is a folder, where frog embed writes a file."; }
+        }
         try {
             if (isWindowsHost()) {
                 for (i in 0..this.parts.length) {
@@ -740,13 +847,16 @@ fun counted(count: Int, one: String, many: String): String {
 /// `frog embed`. `frog` is what this frog calls itself.
 export fun runEmbed(args: CliArguments, host: FletHost, format: String, frog: String): Int {
     var started = now();
-    host.takesExtern = false;
     Embedding embedding = Embedding(args, host, format, frog);
     startInputLog();
     var ok = embedding.findTarget();
     String? key = if (ok) embedding.key() else null;
     String? before = if (ok) embedding.unchangedSince(key) else null;
-    if (ok && before == null) { ok = embedding.build(key); }
+    if (ok && before == null) {
+        try { ok = embedding.build(key); } catch (error: Error) {
+            ok = embedding.fail("frog embed stopped on an error of its own: ${error.code}: ${error.message}", embedding.target.entry, null);
+        }
+    }
     stopInputLog();
     if (ok && embedding.target.isShipped) {
         String? problem = shipOthers(embedding.target);

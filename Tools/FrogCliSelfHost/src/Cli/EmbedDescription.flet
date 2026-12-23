@@ -33,7 +33,8 @@ export record EmbedDescription {
     prefix: String,
     /// The program's file: hud.fletx.
     entry: String,
-    bytecode: String,
+    /// Null for a program that calls a native library, which bytecode cannot.
+    bytecode: String?,
     /// The native library by system: macos-arm64, linux-x64, windows-x64.
     native: Map<String, String>,
     frog: String,
@@ -67,7 +68,7 @@ export fun stylesOf(tokens: List<MossPageToken>): List<EmbedStyle> {
     return styles;
 }
 
-export fun describe(binding: Binding, name: String, prefix: String, entry: String, styles: List<EmbedStyle>, sources: List<EmbedSource>, native: Map<String, String>, frog: String): EmbedDescription {
+export fun describe(binding: Binding, name: String, prefix: String, entry: String, hasBytecode: Bool, styles: List<EmbedStyle>, sources: List<EmbedSource>, native: Map<String, String>, frog: String): EmbedDescription {
     List<EmbedValue> values = [];
     for (value in binding.values) { values.add(EmbedValue(name: value.name, type: value.type.text(), doc: value.documentation)); }
     List<EmbedFunction> functions = [];
@@ -81,7 +82,7 @@ export fun describe(binding: Binding, name: String, prefix: String, entry: Strin
         types.add(EmbedType(name: declared.name, isEnum: declared.isEnum, fields: fields, options: declared.options));
     }
     return EmbedDescription(kind: if (binding.isPage) "page" else "script", name: name, prefix: prefix, entry: entry,
-        bytecode: ".lily/froglet/${prefix}.fletbc", native: native, frog: frog, sources: sources, values: values,
+        bytecode: if (hasBytecode) ".lily/froglet/${prefix}.fletbc" else null, native: native, frog: frog, sources: sources, values: values,
         functions: functions, application: application, types: types, styles: styles);
 }
 
@@ -109,7 +110,8 @@ export fun descriptionJson(description: EmbedDescription): String {
     List<String> out = ["\"format\":1", "\"kind\":${jsonText(description.kind)}", "\"name\":${jsonText(description.name)}", "\"prefix\":${jsonText(description.prefix)}"];
     Bool isPage = description.kind == "page";
     if (isPage) { out.add("\"page\":${jsonText(description.name + ".html")}"); }
-    out.add("\"bytecode\":${jsonText(description.bytecode)}");
+    String? bytecode = description.bytecode;
+    if (bytecode != null) { out.add("\"bytecode\":${jsonText(bytecode as String)}"); }
     List<String> native = [];
     for (system in description.native) { native.add("${jsonText(system)}:${jsonText(description.native[system])}"); }
     out.add("\"native\":{${native.join(",")}}");

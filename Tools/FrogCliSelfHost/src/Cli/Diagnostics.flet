@@ -410,6 +410,9 @@ fun explainEmbedDiagnostic(c: String): String? {
     if (c == "FLET1885") {
         return "FLET1885: A function of the application failed, or the application does not have it.\nThe program called an `extern \"app\"` function that answers at once: the message is what the application said, or that it does not give the function (a page opened in a browser has no application at all). `try { price(item); } catch (error: Error) { ... }` goes on without it.";
     }
+    if (c == "FLET1886") {
+        return "FLET1886: A program embedded calls a native library.\nIt has an `extern \"bag\" fun ...` of a library made in another language, which bytecode cannot call: `frog embed` builds the program as a native library, with clang, each time it changes. The library is looked for beside the page (libbag.dylib, libbag.so), else where project.pad says: `native bag { osx-arm64 = \"native/libbag.dylib\" }`.";
+    }
     return null;
 }
 

@@ -66,14 +66,25 @@ itself: `frog embed` calls that `start` and puts nothing in the document. **A sc
 call, and every tenth of a second in a program that uses timers. The `store { }` of a page is told as it changes.
 
 **Styles.** The page is written with its tokens as CSS properties (`color: var(--lf-color-accent)`), so that a token
-changed by the application changes everything made from it, tokens included (`edge: 1px solid color.accent`). A token used
-where CSS takes no property (the width of an `@media`) keeps the value it was built with.
+changed by the application changes everything made from it, tokens included (`edge: 1px solid color.accent`), as
+[fletx.md](fletx.md) says of live tokens. A value that CSS cannot compute from a property (the width of an `@media`) keeps
+the one it was built with: the command names each such place (FLET1354, a note), and a token with no other place is
+`"live":false` in the description. `--moss-tokens fixed` writes every value as it is built, and no token is then live.
+A token that two sheets give different values has two names: `ink` is that of the sheet read last, `ink--in-look` that of
+`look.moss`. One with a theme of its own (`tokens @dark`) can be set for this theme alone: `--lf-ink--dark`.
+
+**A native library**, `extern "bag" fun bag_weight(swords: Int): Int;`, is called by a page or a script too. Bytecode cannot
+call one, so the command builds such a program as a native library, with clang, without `--release` as well: one to three
+seconds of processor at each save instead of a fifth of one, and a note says so (FLET1886). `libbag.dylib` (`.so`) is
+looked for beside the page, else where `project.pad` says, as `frog build` does ([PACKAGES.md](../PACKAGES.md)). The program
+loads it from that place, by its full path: an application installed on another machine needs a build made there, or the
+library at the same path.
 
 ## The command
 
 ```text
 frog embed <file.fletx | file.flet | folder> [-o <folder>] [--release] [--json]
-           [--types <languages>] [--types-out <folder>]
+           [--types <languages>] [--types-out <folder>] [--moss-tokens live|fixed]
 ```
 
 A folder stands for its `app.fletx`, else its `index.fletx`, else its only `.fletx`, else its `main.flet`. For `hud.fletx`
@@ -82,7 +93,7 @@ in a folder D, it writes:
 | File | |
 |---|---|
 | `D/hud.html` | the page, whole: templates and style sheets inside. Its first line is `<!doctype html><!-- frog embed: hud.fletx -->`; a file of that name without this line is someone's, and is never written over (FLET1883). |
-| `D/.lily/froglet/hud_embed.fletbc` | the program, as bytecode |
+| `D/.lily/froglet/hud_embed.fletbc` | the program, as bytecode; none for one that calls a native library |
 | `D/.lily/froglet/hud_embed.dylib` (`.so`, `.dll`) | with `--release`: the program as a native library, and `libhud_embed.dylib` beside it outside Windows. A build without `--release` removes it: an older library must not run with a newer page. |
 | `D/.lily/embed/hud.json` | [the description](#the-description), written last |
 | `D/.lily/embed/hud.built` | what the last run read, for the next one: frog's own |
@@ -214,11 +225,13 @@ is told in a comment of the file, and is given through the adapter.
                 {"name":"search","parameters":[{"name":"text","type":"String"}],"returns":"Void","answers":"List<Item>","doc":""}],
  "types":[{"name":"Item","record":[{"name":"name","type":"String"},{"name":"count","type":"Int"}]},
           {"name":"Rank","enum":["low","high"]}],
- "styles":[{"name":"color.accent","property":"--lf-color-accent","value":"#e5484d"}]}
+ "styles":[{"name":"color.accent","property":"--lf-color-accent","value":"#e5484d","live":true}]}
 ```
 
 - `kind` is `page` or `script`; a script has no `page` and no `styles`. Paths are from the folder that holds `.lily`.
-- `native` holds the library of the system the command ran on, and is `{}` without `--release`.
+- `native` holds the library of the system the command ran on, and is `{}` without `--release`. A program that calls a
+  native library has it always, and no `bytecode`.
+- `live` says whether a page that runs takes a new value of the token.
 - `sources` are the files a rebuild depends on, from the program's own folder (`../shared/x.moss` is possible), with their
   size and the time they were written, in milliseconds since 1970: when one differs, run the command again. `modified` is 0
   for a file saved while the command ran.
@@ -252,7 +265,7 @@ with all its digits: read 64 bits, not a double.
 | `lf:ready` | `{"values":{"health":100,"items":[]}}` | once, when the program has started |
 | `lf:value` | `["health",83]` | the program changed the value. Not sent for what `lf:set` just stored; the last one only, when a turn changes a value several times; before the `lf:return` of the call that changed it. |
 | `lf:return` | `[7,83]` | what the function gave (null: nothing) |
-| `lf:throw` | `[7,"FLET2001","…","hud.fletx",12]` | the call failed: code, message, and the file and the line when they are known, else `""` and 0 |
+| `lf:throw` | `[7,"FLET2001","…","hud.fletx",12]` | the call failed: code, message, and the file, from the page's folder, and the line where the error was thrown; `""` and 0 when they are not known: an error of a library of Froglet's, or of the application, and any error of a native library |
 | `lf:app` | `["use",["Sword"]]`, `["search",["sw"],3]` | calls a function of the application; with a number, it waits for `lf:answer` |
 | `lf:fault` | `["set","health","an Int was expected, not \"x\""]` | a message was refused, and nothing changed: which, about what name, and why |
 
@@ -265,8 +278,13 @@ for an attribute of the document's root element (std.dom's operation 47, `getAtt
 `["price",["Sword"]]`. The answer is `=250` (JSON after `=`), or `!why` for a failure. A null answer, and a refusal, say that
 the application does not give the function. The host must answer without calling the program back.
 
-`console.log` goes to the host's console (operation 150; 151 for `console.error`), `print` to the standard output of the
-process.
+`console.log` and `print` go to the host's console (operation 150; 151 for `console.error`). What a file's top level prints
+comes before the host is there: it goes to the output of the process.
+
+**A call without end.** In bytecode, a function that calls itself without end fails its call (`lf:throw`, FLET5003), and
+the program takes the next one; `FLETVM_STEPS` and `FLETVM_MEMORY` bound a loop and what it keeps
+([embed-machine.md](embed-machine.md)). A native library has no such guard: it takes the stack of the thread until the
+process falls. Run what you did not write as bytecode.
 
 **What an adapter does**, then: read the description, open the page or the program, wait for `lf:ready`, keep the last value
 of each name from `lf:ready` and `lf:value` so that reading one waits for nothing, pair `lf:return` and `lf:throw` with its
@@ -283,5 +301,6 @@ the program's `lf:value` is then the last word.
 | FLET1883 | `frog embed` cannot make this program |
 | FLET1884 | at run time: the application sent what the program does not take |
 | FLET1885 | at run time: a function of the application failed, or is not there |
+| FLET1886 | a note: the program calls a native library, so it is built as one |
 
 `frog explain FLET1881` says more of each.

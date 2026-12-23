@@ -95,9 +95,9 @@ check("too many", told(p, "lf:call", [1, "optional", [1, 2, "z", 4]]), [("lf:thr
 check("too few", told(p, "lf:call", [1, "twice", []]), [("lf:throw", [1, "FLET1884", "twice takes 1 value, not 0", "", 0])])
 check("a wrong one", told(p, "lf:call", [1, "echo", [{"x": "a"}, [], {}]]), [("lf:throw", [1, "FLET1884", 'place.x: a Float was expected, not "a"', "", 0])])
 check("not a list", told(p, "lf:call", [1, "twice", 4]), [("lf:throw", [1, "FLET1884", "a list was expected, not 4", "", 0])])
-check("what it changed is told, and its error", told(p, "lf:call", [2, "fails", [1]]), [("lf:value", ["count", 1]), ("lf:throw", [2, "MINE", 'it "failed"', "", 0])])
+check("what it changed is told, and its error", told(p, "lf:call", [2, "fails", [1]]), [("lf:value", ["count", 1]), ("lf:throw", [2, "MINE", 'it "failed"', *(["all.fletx", 43] if runner else ["", 0])])])
 thrown = told(p, "lf:call", [2, "fails", [0]])
-check("an error of the language", [(c, v[0], v[1][:4], v[3:]) for c, v in thrown], [("lf:throw", 2, "FLET", ["", 0])])
+check("an error of the language", [(c, v[0], v[1][:4], v[3:]) for c, v in thrown], [("lf:throw", 2, "FLET", ["all.fletx", 42] if runner else ["", 0])])
 check("several changes are told once, before the answer", told(p, "lf:call", [3, "many", []]), [("lf:value", ["count", 3]), ("lf:value", ["plain", 50]), ("lf:return", [3, None])])
 
 check("the page asks and is answered at once", told(p, "lf:call", [4, "asks", []]), [("lf:return", [4, 3.5])])
