@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Froglet</title>
+<link rel="icon" href="f-petit.svg">
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+<a class="saut" href="#contenu">Aller au contenu</a>
+<header class="barre"><div>
+  <a class="marque" href="#"><img src="mot.svg" alt="Froglet"></a>
+  <nav aria-label="Documentation"><a href="#">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Outils</a><a href="#">Guides</a></nav>
+  <button class="cherche" type="button"><span>Rechercher</span><kbd>/</kbd></button>
+  <button class="nu" type="button">Français</button>
+</div></header>
+
+<main id="contenu">
+<section class="tete" id="tete">
+  <svg id="eau" aria-hidden="true"></svg>
+  <div class="large">
+    <h1>Il est temps de réinventer la roue.</h1>
+    <p class="chapeau">Froglet est un langage généraliste, compilé et typé. Il s’ouvre aux autres langages, aux IA et à votre propre syntaxe, et il sert autant à écrire un jeu qu’un site ou un outil.</p>
+    <p class="gestes"><a class="plein" href="#">Apprendre Froglet</a><a class="lien" href="#">Ouvrir la référence</a></p>
+    <div class="falaise">
+      <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="La grenouille de Froglet pousse une roue dont vous choisissez le nombre de côtés"></svg></div>
+      <div class="ribbit" id="hero">
+        <div class="deux-volets tetes"><div class="onglets"><span class="puce">main.fletx</span></div><div class="onglets"><span class="puce autre">roue.flet</span><a href="#">Ouvrir dans Ribbit</a></div></div>
+        <div class="deux-volets">
+          <div class="volet" data-langue="froglet" data-modifiable id="ecran"></div>
+          <div class="volet" data-langue="froglet" id="roueflet"></div>
+        </div>
+        <div class="etat"><span class="ok">Aucun problème</span><span id="verdict" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </div>
+  <svg id="devant" aria-hidden="true"></svg>
+</section>
+
+<section class="bloc" id="tadpole">
+  <h2>Faites-la danser, en code ou avec des nœuds.</h2>
+  <p>Reliez des nœuds, le code s’écrit à côté. Changez le code, les nœuds suivent. C’est le même programme, et l’outil s’appelle Tadpole.</p>
+  <div class="danse">
+    <div class="scene">
+      <p id="parole" class="parole" hidden></p>
+      <svg id="piste" aria-hidden="true"></svg>
+      <div class="ribbit">
+        <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="lance">Lancer</button></div>
+        <div class="volet" data-langue="froglet" data-modifiable id="danse"></div>
+        <div class="etat"><span class="ok" id="danseEtat">Aucun problème</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="toile" id="toile"></div>
+      <p class="ajoute"><span>Ajouter</span><button type="button" data-ajoute="jump">jump</button><button type="button" data-ajoute="turn">turn</button><button type="button" data-ajoute="croak">croak</button><button type="button" data-ajoute="drink">drink</button></p>
+    </div>
+  </div>
+</section>
+
+<section class="bloc cote">
+  <div>
+    <h2>Gardez votre Rust, votre Python et votre C.</h2>
+    <p>Posez le fichier à côté de votre programme et importez-le. Ses types, sa documentation et ses erreurs suivent. C’est pareil avec Java et C#.</p>
+    <div class="liste" id="langages" role="tablist" aria-orientation="vertical"></div>
+  </div>
+  <div class="ribbit">
+    <div class="onglets"><span class="puce autre" id="nomEtranger"></span></div>
+    <div class="volet" id="etranger"></div>
+    <div class="onglets milieu"><span class="puce">main.flet</span></div>
+    <div class="volet" data-langue="froglet" id="importe"></div>
+    <pre class="sortie" id="sortie"></pre>
+  </div>
+</section>
+
+<section class="bloc">
+  <div class="jeu">
+    <div>
+      <h2>Inventez votre propre syntaxe.</h2>
+      <p>Voici la liste des trésors d’un jeu. C’est vous qui choisissez comment elle s’écrit. Froglet la lit, la vérifie et la compile avec le reste.</p>
+    </div>
+    <div class="coffre">
+      <div class="tresor" id="tresor"><img src="debout.svg" alt=""></div>
+      <div><p id="annonce" aria-live="polite">Le joueur est au niveau 12.</p><button class="plein" type="button" id="ouvre">Ouvrir un coffre</button></div>
+    </div>
+  </div>
+  <div class="ribbit syntaxe">
+    <div class="colonne">
+      <div class="onglets"><span class="puce">rewards.loot</span><small>votre syntaxe</small></div>
+      <div class="volet" data-langue="loot" data-modifiable id="loot"></div>
+      <div class="onglets milieu"><span class="puce">main.flet</span><small>le programme qui s’en sert</small></div>
+      <div class="volet" data-langue="froglet" id="coffre"></div>
+      <pre class="sortie" id="tirage">nothing</pre>
+    </div>
+    <div class="colonne">
+      <div class="onglets"><span class="puce">drops.fgram</span><small>les règles de cette syntaxe, une fois pour toutes</small></div>
+      <div class="volet" data-langue="fgram" id="gram"></div>
+    </div>
+    <div class="etat"><span class="ok" id="lootEtat">Aucun problème</span></div>
+  </div>
+</section>
+
+<section class="bloc cote envers">
+  <div class="ribbit terminal">
+    <div class="onglets"><span class="puce">Terminal</span></div>
+    <pre class="volet-texte"><b>$ frog new boutique</b>
+Created Froglet project 'boutique'
+  wrote AGENTS.md
+  wrote CLAUDE.md
+  wrote .mcp.json
+  wrote .claude/settings.json
+
+<b>$ frog mcp</b>
+<i>check     </i>vérifie un fichier
+<i>fix       </i>corrige ce qui est sûr
+<i>explain   </i>explique un code d’erreur
+<i>example   </i>montre un exemple qui tourne
+<i>doc       </i>ouvre la documentation</pre>
+  </div>
+  <div>
+    <h2>Votre IA sait déjà l’écrire.</h2>
+    <p><code>frog new</code> met les règles du langage dans le projet, et <code>frog mcp</code> répond à votre IA quand elle hésite. Chaque fois qu’elle modifie un fichier, frog le relit et corrige ce qui peut l’être.</p>
+    <img class="mini" src="code.svg" alt="">
+  </div>
+</section>
+
+<section class="bloc cote">
+  <div>
+    <h2>Vos vieux réflexes, frog s’en occupe.</h2>
+    <p>Vous écrivez <code>let</code>, <code>console.log</code> ou <code>push</code> par habitude. frog met le mot de Froglet et vous montre la ligne.</p>
+    <img class="mini" src="loupe.svg" alt="">
+  </div>
+  <div class="ribbit">
+    <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="corrige">frog check</button></div>
+    <div class="volet" data-langue="froglet" data-modifiable id="reflexe"></div>
+    <div class="etat"><span id="corrigeEtat">2 lignes à corriger</span><span></span></div>
+  </div>
+</section>
+
+<section class="bloc paire">
+  <div>
+    <h2>Un programme, une page ou une bibliothèque C.</h2>
+    <p>Le même code part où vous en avez besoin.</p>
+    <dl class="sorties">
+      <div><dt>frog build --native</dt><dd>un exécutable seul, sans rien à installer à côté</dd></div>
+      <div><dt>frog build --target web</dt><dd>une page web, avec son moteur, en 11 Ko pour la roue ci-dessus</dd></div>
+      <div><dt>frog build --lib</dt><dd>une bibliothèque et son en-tête, pour C, Python ou Rust</dd></div>
+      <div><dt>frog run</dt><dd>tout de suite, sans rien préparer</dd></div>
+    </dl>
+  </div>
+  <div>
+    <h2>Une grande bibliothèque avec.</h2>
+    <p>HTTP, WebSocket, SQLite, chiffrement, compression, images, JSON, CSV, TOML, expressions régulières, dates, journaux, tests, traduction, shaders, WebGL, contrats, calcul en parallèle.</p>
+    <p>Et <a href="#">frogpkg</a> pour trouver ou publier le reste.</p>
+    <img class="mini" src="colis.svg" alt="">
+  </div>
+</section>
+
+<section class="bloc apprendre">
+  <div class="intro">
+    <h2>Du têtard à la grenouille.</h2>
+    <p>Vingt-sept étapes, du premier <code>print</code> à un projet complet. Chaque exemple se modifie et se lance dans la page.</p>
+  </div>
+  <ol class="etapes">
+    <li><b>Premiers bonds</b><span>installer, lancer, écrire de petits programmes</span></li>
+    <li><b>La forme des données</b><span>records, structs, classes, enums</span></li>
+    <li><b>Plusieurs choses à la fois</b><span>listes, dictionnaires, lambdas</span></li>
+    <li><b>Partager et changer</b><span>qui tient une valeur, qui peut la modifier</span></li>
+    <li><b>Quand ça tourne mal</b><span>des erreurs qu’on voit venir, des tests</span></li>
+    <li><b>De plus gros programmes</b><span>modules, projets, paquets</span></li>
+    <li><b>En même temps</b><span>attendre sans bloquer, travailler en parallèle</span></li>
+    <li><b>Hors de la mare</b><span>le web, le C, le projet final</span></li>
+  </ol>
+  <p class="gestes"><a class="plein" href="#">Commencer</a><a href="#">Comparer avec votre langage</a></p>
+</section>
+</main>
+
+<footer><div>
+  <img class="dormeur" src="dort.svg" alt="">
+  <nav aria-label="Tout le site"><a href="#">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Paquets</a><a href="#">Comparer</a><a href="#">Benchmarks</a><a href="#">Entreprises</a></nav>
+  <p>Froglet sortira sur GitHub. La documentation est déjà là.</p>
+</div></footer>
+<script type="module" src="page.js?v=14"></script>
+</body>
+</html>

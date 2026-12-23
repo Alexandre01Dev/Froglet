@@ -1,15 +1,11 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Diag, Note, Warning, Upcoming, Xref};
+import site.{Page, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/capabilities"]}>
-        <Upcoming branch="feat/caps-fletmod">
-            <code>.fletmod</code> archives, verified <code>.fletbc</code> bytecode, the game <code>mods</code> policy
-            and confined native mod execution live on this branch.
-        </Upcoming>
         <p>
-            A Froglet mod is distributed as a <code>.fletmod</code> archive containing verified bytecode
+            Only the frog written in C# builds and runs mods. A Froglet mod is distributed as a <code>.fletmod</code> archive containing verified bytecode
             (<code>code.fletbc</code>), a manifest (<code>manifest.json</code>), optional assets and an optional
             Ed25519 signature. The host game decides which API a mod can see, which runner executes it and what
             budgets bound it. Full design and loader rules are in <Xref page="security/mods">Mods: .fletmod and

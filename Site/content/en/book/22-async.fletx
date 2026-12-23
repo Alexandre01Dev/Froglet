@@ -151,8 +151,8 @@ export fun App(): Node {
         </Margin>
         <p>
             The details are in the reference for <Xref page="reference/concurrency/async">async and await</Xref> and
-            for <Xref page="reference/concurrency/sync">std.sync</Xref>, with more examples
-            in <Xref page="notes/async">By Example</Xref>.
+            for <Xref page="reference/concurrency/sync">std.sync</Xref>. Field Notes has
+            more <Xref page="notes/async">examples</Xref>.
         </p>
 
         <Recap>

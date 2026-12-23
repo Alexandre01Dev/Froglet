@@ -1,0 +1,7 @@
+{
+    "id": "book/09-enums-and-match/forgotten",
+    "expectCodes": [
+        "FLET1254"
+    ],
+    "expectExit": 1
+}

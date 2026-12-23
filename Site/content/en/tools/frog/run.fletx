@@ -1,7 +1,7 @@
 // covers: toolchain-cli.run toolchain-cli.frog-run toolchain-cli.run-tiers backends.run-tiers toolchain-cli.run-events
 // covers: toolchain-cli.run-serving
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref};
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
@@ -123,13 +123,15 @@ export fun App(): Node {
             That run was made on a machine without a C compiler, which is why this page shows no native
             output. <Xref page="backends/c-compilers">C compilers</Xref> lists the compilers that work and how to
             install them. <code>FROGLET_MIMALLOC=1</code> builds the native program on the mimalloc allocator instead
-            of the C library's (<Xref page="perf/allocators">allocators</Xref>).
+            of the C library's (<Xref page="perf/memory">memory in practice</Xref>).
         </p>
-        <Upcoming branch="perf/native-compile-speed">
-            The native build cuts the C into parts compiled in parallel (<code>FROGLET_NATIVE_JOBS</code>, one per
-            core by default) whose objects are cached, so that after an edit only the changed parts compile. It
-            keeps <code>-O2</code>; <code>--native --dev</code> builds faster with <code>-O1</code>, for slower code.
-        </Upcoming>
+        <p>
+            A native build is cut into parts that are compiled in parallel and kept, so after an edit only the changed
+            parts compile. The frog written in Froglet compiles as many at once as the processors and the free memory
+            allow; <code>FROG_JOBS</code> sets the number. In the frog written in C# the variable
+            is <code>FROGLET_NATIVE_JOBS</code>, one part per core by default, and <code>--native --dev</code> builds
+            faster, for slower code.
+        </p>
 
         <h2>Instruction budgets</h2>
         <p>

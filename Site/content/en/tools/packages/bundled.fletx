@@ -1,97 +1,106 @@
 // covers: packages.bundled-std
 include std.dom;
-import site.{Page, Example, Code, Note, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
         <p>
-            The standard library ships with the toolchain. Its modules are offered by the host that compiles the
-            program, so a project never declares them, never installs them, and never finds them
-            in <code>frog.lock</code>. The <Xref page="std/index">standard library</Xref> part describes each module
-            and how a file reaches it; this page says how they relate to packages.
+            The standard library ships with <code>frog</code>, as packages named <code>std.…</code>. A project never
+            declares them and never installs them: they are not in <code>dependencies</code>, nor
+            in <code>frog.lock</code>. A file includes the one it needs:
         </p>
         <Example id="tools/packages/bundled/no-dependency"/>
+        <p>
+            This one runs in a page, or with the frog written in C#. A native program stops there
+            with <Diag code="FLET3001"/> today. The <Xref page="std/index">standard library</Xref> describes each module.
+            This page says how they relate to packages.
+        </p>
 
-        <h2>Today</h2>
+        <h2>The rules</h2>
         <ul>
-            <li>Every module of the standard library is visible to every module, the project's and every package's,
-                without a <code>dependencies</code> line: <Diag code="FLET1734"/> never applies to it.</li>
-            <li>Its version is the toolchain's. The manifest's <code>froglet</code> line says which language
-                version the project needs (<Xref page="tools/manifest/directives">directives</Xref>).</li>
-            <li>A module that reaches the outside world still needs its capability in the manifest of the project or
-                package that includes it: <code>include http</code> without <code>capabilities net</code> is <Diag code="FLET1736"/>.</li>
-            <li><code>frog add</code> does not know them: a dotted name is refused before the registry is asked,
-                and a plain one such as <code>http</code> is looked for on the registry; frogpkg reserves the
-                names <code>std</code>, <code>http</code>, <code>dom</code> and <code>froglet</code>, among others,
-                (<Xref page="tools/frogpkg/rules">the registry's rules</Xref>).</li>
+            <li>Every file may include them, in the project and in its packages. An entry in <code>dependencies</code> whose
+                name starts with <code>std.</code> or <code>froglet.</code> is an error.</li>
+            <li>Their version is the one of <code>frog</code>. The <code>froglet</code> line of the manifest says which
+                version of the language the project needs (<Xref page="tools/manifest/directives">directives</Xref>).</li>
+            <li>A module that reaches outside the program needs its capability: in a manifest that has
+                a <code>capabilities</code> line, <code>include std.http</code> without <code>net</code> is <Diag code="FLET1736"/>.</li>
+            <li><code>http</code>, <code>fory</code> and <code>codec</code> are short forms
+                of <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>.</li>
+            <li>Nobody else can publish a package under <code>std</code> or <code>froglet</code>: these owners belong to the
+                language (<Xref page="tools/packages/names">package names</Xref>).</li>
         </ul>
-        <Code text={"frog add std.dom\nerror: Invalid command\n  'std.dom' is not a valid package name (lowercase letters, digits and _, starting with a letter).\n  → Help: frog help add"}/>
 
-        <Upcoming branch="feat/std-packages">
-            <p>
-                Everything that ships with Froglet becomes a package like any other, with its
-                own <code>project.pad</code>, capabilities and documentation, under the owners <code>std</code> and <code>froglet</code>,
-                which only the language may use. Nothing changes in what a program means: every
-                import that compiles today compiles the same way. The toolchain embeds the packages, so nothing is
-                downloaded, and their version is the toolchain release's (shown as "ships with Froglet 0.1.0").
-            </p>
-            <table>
-                <thead><tr><th>Package</th><th>Module</th><th>What it gives</th></tr></thead>
-                <tbody>
-                    <tr><td><code>std.core</code></td><td><code>std</code>, included in every file</td><td>the prelude: print, str, conversions, collections, text, futures, the clock and workers</td></tr>
-                    <tr><td><code>std.actors</code></td><td><code>std.actors</code></td><td>actors with typed mailboxes, supervisors, a registry by name</td></tr>
-                    <tr><td><code>std.codec</code></td><td><code>std.codec</code>, also <code>codec</code></td><td>values to bytes and back through the codecs a host knows</td></tr>
-                    <tr><td><code>std.dom</code></td><td><code>std.dom</code></td><td>a page's elements, text, attributes and events</td></tr>
-                    <tr><td><code>std.fory</code></td><td><code>std.fory</code>, also <code>fory</code></td><td>the Fory cross-language encoding of Froglet values</td></tr>
-                    <tr><td><code>std.http</code></td><td><code>std.http</code>, also <code>http</code></td><td>a small HTTP/1.1 server; capability <code>net</code></td></tr>
-                    <tr><td><code>std.json</code></td><td><code>std.json</code></td><td>JSON values: parse, and decode into a Froglet type</td></tr>
-                    <tr><td><code>std.memory</code></td><td><code>std.memory</code></td><td>collections of cycles, the bytes a program holds, memory pressure</td></tr>
-                    <tr><td><code>std.permissions</code></td><td><code>std.permissions</code></td><td>asking the system at run time for a device capability</td></tr>
-                    <tr><td><code>std.platform</code></td><td><code>std.platform</code></td><td>what the build runs on</td></tr>
-                    <tr><td><code>std.process</code></td><td><code>std.process</code></td><td>running a program and reading its output; capability <code>process</code>; Windows, macOS, Linux, Android</td></tr>
-                    <tr><td><code>std.streams</code></td><td><code>std.streams</code></td><td>typed streams over bounded channels</td></tr>
-                    <tr><td><code>std.sync</code></td><td><code>std.sync</code></td><td>Semaphore, Permit and Channel</td></tr>
-                    <tr><td><code>std.trace</code></td><td><code>std.trace</code></td><td>marks and measures for the host's black box</td></tr>
-                    <tr><td><code>std.workers</code></td><td><code>std.workers</code></td><td>worker affinity and bands</td></tr>
-                    <tr><td><code>froglet.lowering</code></td><td>none (a feature)</td><td>the built-in lowering handlers</td></tr>
-                    <tr><td><code>froglet.workbench</code></td><td>none (a syntax)</td><td>a project's own small languages, from <code>.fgram</code> grammars</td></tr>
-                </tbody>
-            </table>
-            <h2>The manifest of a bundled package</h2>
-            <Code text={"project std.http {\n    bundled\n    description = \"A small HTTP/1.1 server whose routes are Froglet functions\"\n    capabilities  net\n    modules       std.http\n    aliases       http\n    implementation {\n        module = \"Froglet.StandardLibrary.Http.HttpFletModule\"\n    }\n}"}/>
-            <ul>
-                <li><code>bundled</code> says the toolchain provides the package; only the
-                    owners <code>std</code> and <code>froglet</code> may write it, and such a manifest is never
-                    published. It has no <code>version</code> and no <code>froglet</code> key,
-                    and refuses <code>dependencies</code>, <code>native</code>, <code>startup</code>, <code>upstream</code>, <code>registry</code>, <code>include</code>, <code>features</code> and <code>forbid</code>.</li>
-                <li><code>kind</code> is <code>library</code> (the default), <code>syntax</code> or <code>feature</code>. <code>modules</code> lists
-                    the module paths a program reaches, <code>internal</code> the ones the
-                    package uses itself, <code>aliases</code> older paths of its one module.</li>
-                <li><code>implementation</code> names the types behind the package, by role: <code>module</code>, <code>generated</code>, <code>provider</code>, <code>lowering</code>.
-                    A test checks that every
-                    module the toolchain offers is claimed by exactly one package, and that the capabilities in the
-                    manifest equal the code's.</li>
-            </ul>
-            <h2>What changes for a project</h2>
-            <ul>
-                <li><code>http</code>, <code>fory</code> and <code>codec</code> become <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>;
-                    the old paths stay as aliases, without a
-                    warning. A capability error names the package and quotes the include line as written.</li>
-                <li>A bundled module the host does not offer gets one message naming the package and where it runs.</li>
-                <li><code>forbid package std.http</code> also refuses its aliases (<code>include http</code>).</li>
-                <li><code>frog add std.x</code> installs nothing, explains and exits 0; a name that is not bundled
-                    lists the nearest ones. <code>frog remove std.x</code> says there is nothing to remove.
-                    A <code>dependencies</code> entry under <code>std</code> or <code>froglet</code> is an error.</li>
-                <li><code>frog search</code> lists matching bundled packages first, tagged <code>[bundled]</code>,
-                    offline. <code>frog doc std.x</code> prints the package's card and README from the toolchain. <code>frog bundled list [--json]</code> prints
-                    them all.</li>
-            </ul>
-            <Code text={"frog add std.http\nstd.http ships with Froglet 0.1.0: nothing to install. `include std.http` works in every project.\n  capabilities: net   runs on: every platform\n  docs: frog doc std.http"}/>
-            <p>
-                The registry is to list them with a <code>bundled</code> badge and a box in place
-                of <code>frog add</code>, imported by an administrator at each release; the v1 protocol that frog
-                installs from never serves them.
-            </p>
-        </Upcoming>
+        <h2>The list</h2>
+        <p>
+            The last column says whether the frog written in Froglet compiles a file that includes the package. It
+            refuses the others with <code>FLET1725</code>. Compiling is not running: a native program that
+            calls <code>std.json</code> or <code>std.http</code> stops at its first call.
+        </p>
+        <table>
+            <thead><tr><th>Package</th><th>What it gives</th><th>Compiles</th></tr></thead>
+            <tbody>
+                <tr><td><code>froglet.lowering</code></td><td>the handlers behind lazyInstance and generateEquality</td><td></td></tr>
+                <tr><td><code>froglet.workbench</code></td><td>a project's own small languages, from <code>.fgram</code> grammars</td><td></td></tr>
+                <tr><td><code>interop.jvm</code></td><td>what Java hands a Froglet program on the JVM: arguments, properties, environment; needs <code>env</code></td><td>no</td></tr>
+                <tr><td><code>std.actors</code></td><td>actors with typed mailboxes, supervisors, a registry by name</td><td>yes</td></tr>
+                <tr><td><code>std.cli</code></td><td>a terminal program's arguments, standard input and standard error</td><td>yes</td></tr>
+                <tr><td><code>std.codec</code></td><td>values to bytes and back, through the codecs that a host knows</td><td>no</td></tr>
+                <tr><td><code>std.core</code></td><td>what every file has: print, str, conversions, collections, text, futures, the clock, workers</td><td>yes</td></tr>
+                <tr><td><code>std.csv</code></td><td>CSV text as JSON values, both ways</td><td>no</td></tr>
+                <tr><td><code>std.dataset</code></td><td>rows of data indexed by their unique id</td><td>no</td></tr>
+                <tr><td><code>std.dom</code></td><td>a page's elements, text, attributes and events</td><td>yes</td></tr>
+                <tr><td><code>std.dotenv</code></td><td>dotenv text, both ways</td><td>no</td></tr>
+                <tr><td><code>std.env</code></td><td>the environment variables of the process; needs <code>env</code></td><td>yes</td></tr>
+                <tr><td><code>std.fory</code></td><td>Froglet values in Apache Fory's cross-language encoding</td><td>no</td></tr>
+                <tr><td><code>std.fs</code></td><td>files and folders; needs <code>fs</code></td><td>yes</td></tr>
+                <tr><td><code>std.http</code></td><td>a small HTTP/1.1 server whose routes are Froglet functions; needs <code>net</code></td><td>yes</td></tr>
+                <tr><td><code>std.ini</code></td><td>INI text as JSON values, both ways</td><td>no</td></tr>
+                <tr><td><code>std.json</code></td><td>JSON values, and records read from them or written to them</td><td>yes</td></tr>
+                <tr><td><code>std.kdl</code></td><td>KDL text as JSON values, both ways</td><td>no</td></tr>
+                <tr><td><code>std.math</code></td><td>square roots, trigonometry, exponentials, rounding, PI and E</td><td>yes</td></tr>
+                <tr><td><code>std.memory</code></td><td>collections of cycles, the bytes a program holds, memory pressure</td><td>yes</td></tr>
+                <tr><td><code>std.parallel</code></td><td>loops over data on a pool of workers</td><td>yes</td></tr>
+                <tr><td><code>std.permissions</code></td><td>asking the system, while running, for a capability of the device</td><td>yes</td></tr>
+                <tr><td><code>std.platform</code></td><td>what the program was built to run on</td><td>yes</td></tr>
+                <tr><td><code>std.plugins</code></td><td>Froglet bytecode loaded while running, as a plugin; needs <code>fs</code></td><td>no</td></tr>
+                <tr><td><code>std.process</code></td><td>running a program and reading its output; needs <code>process</code></td><td>yes</td></tr>
+                <tr><td><code>std.project</code></td><td>the project window's line to frog; needs <code>process</code></td><td>yes</td></tr>
+                <tr><td><code>std.store</code></td><td>the state that a reload carries over, and its migration</td><td>yes</td></tr>
+                <tr><td><code>std.streams</code></td><td>typed streams over bounded channels</td><td>yes</td></tr>
+                <tr><td><code>std.sync</code></td><td>Semaphore, Permit and Channel</td><td>yes</td></tr>
+                <tr><td><code>std.system</code></td><td>the machine's processes and their memory, read only; needs <code>system</code></td><td>yes</td></tr>
+                <tr><td><code>std.toml</code></td><td>TOML text as JSON values, both ways</td><td>no</td></tr>
+                <tr><td><code>std.trace</code></td><td>marks and measures for the host's black box</td><td>yes</td></tr>
+                <tr><td><code>std.unbound</code></td><td>Scalpel's line to unbound-electron; needs <code>process</code></td><td>yes</td></tr>
+                <tr><td><code>std.workers</code></td><td>the affinity that a worker asks for, and a range split into bands</td><td>yes</td></tr>
+                <tr><td><code>std.xml</code></td><td>XML text as JSON values, both ways</td><td>no</td></tr>
+                <tr><td><code>std.yaml</code></td><td>YAML text as JSON values, both ways</td><td>no</td></tr>
+            </tbody>
+        </table>
+
+        <h2>The commands</h2>
+        <p>
+            These need the frog written in C#. <code>frog bundled list</code> prints the list above, for the version that
+            you have. <code>frog doc std.http</code> shows a package's guide, and <code>frog search</code> puts the
+            packages that ship with Froglet first. <code>frog add</code> has nothing to do, and says so:
+        </p>
+        <Code text={"frog add std.http\nstd.http ships with Froglet 0.1.2: nothing to install. `include std.http` works in every project.\n  capabilities: net   runs on: every platform   compiles to: VM, typed IL\n  docs: frog doc std.http"}/>
+
+        <h2>The manifest of a bundled package</h2>
+        <p>
+            Each one has a folder with its <code>project.pad</code> and its guide, in Froglet's repository:
+        </p>
+        <Code text={"project std.http {\n    bundled\n    description = \"A small HTTP/1.1 server whose routes are Froglet functions\"\n    license     = \"Froglet\"\n    capabilities  net\n    tiers         vm, il\n    modules       std.http\n    aliases       http\n    implementation {\n        module = \"Froglet.StandardLibrary.Http.HttpFletModule\"\n    }\n}"}/>
+        <ul>
+            <li><code>bundled</code> says that the package ships with <code>frog</code>. Only the
+                owners <code>std</code> and <code>froglet</code> may write it, and such a manifest is never
+                published. It has no <code>version</code> and no <code>froglet</code> key,
+                and refuses <code>dependencies</code>, <code>native</code>, <code>startup</code>, <code>upstream</code>, <code>registry</code>, <code>include</code>, <code>features</code> and <code>forbid</code>.</li>
+            <li><code>modules</code> lists the module paths that a program reaches, <code>internal</code> the ones that the
+                package uses itself, and <code>aliases</code> the short forms.</li>
+            <li><code>implementation</code> names the C# types behind the package. A test checks that every module belongs to
+                exactly one package, and that the capabilities written in the manifest are the ones that the code
+                asks for.</li>
+        </ul>
     </Page>;
 }

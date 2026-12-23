@@ -1,87 +1,46 @@
 // covers: docs-tooling.guide.getting-started
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Try};
 import site.{Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
             You want to see a line you wrote appear on the screen. In Froglet that takes one tool, one file and one
-            line of code. This chapter installs the tool, runs the line, and then grows it into a project with a test.
+            line of code. This chapter presents the tool, runs the line, and then grows it into a project with a test.
         </Lead>
 
         <h2>One tool does everything</h2>
         <p>
-            Everything in this book goes through one command-line tool, <code>frog</code>. It creates projects, runs
-            and checks programs, runs tests, explains diagnostics and manages packages. It is a single file that
-            carries its own .NET runtime, so nothing else needs to be installed to run Froglet on the virtual machine.
+            Everything in this book goes through one command-line tool, <code>frog</code>. It creates projects, checks
+            programs, repairs some mistakes, explains the others and runs the result.
         </p>
-        <p>
-            Each frog release has two install scripts beside its archives. Run the one for your system, with the
-            release's address in place of <code>{"<release>"}</code>:
-        </p>
-        <Code text={"# macOS and Linux (POSIX sh, no bash needed)\ncurl -fsSL <release>/install.sh | sh\n\n# Windows (Windows PowerShell 5.1 or PowerShell 7)\nirm <release>/install.ps1 | iex"}/>
+        <Note>
+            Froglet cannot be installed yet. The release will come on GitHub. Until then, read the book for the
+            language: under each program is what it prints.
+        </Note>
         <Margin kind="new">
-            These lines are typed in a terminal, a window where you type commands instead of clicking. On Windows,
-            open the Start menu and type Terminal; on macOS, open Terminal from Applications, then Utilities.
+            The lines that start with <code>frog</code> are typed in a terminal, a window where you type commands instead
+            of clicking. On Windows, open the Start menu and type Terminal; on macOS, open Terminal from Applications,
+            then Utilities.
         </Margin>
         <p>
-            The script downloads the newest release for your platform, checks it against its SHA-256 file, puts
-            frog in <code>~/.frog/bin</code> (<code>{"%USERPROFILE%\\.frog\\bin"}</code> on Windows) and asks
-            before adding that folder to your <code>PATH</code>. On Windows the release also has a setup program
-            (<code>{"frog-setup-<version>-win-x64.exe"}</code>) that does the same in a window.
-        </p>
-        <table>
-            <thead><tr><th>install.sh</th><th>install.ps1</th><th>Effect</th></tr></thead>
-            <tbody>
-                <tr><td><code>--yes</code></td><td><code>-Yes</code> or <code>FROG_YES=1</code></td><td>add frog to PATH without asking</td></tr>
-                <tr><td><code>--no-modify-path</code></td><td><code>-NoModifyPath</code></td><td>never change PATH; print what to add</td></tr>
-                <tr><td><code>{"--from <file|url>"}</code></td><td><code>{"-From <path>"}</code></td><td>install this archive or binary instead of downloading</td></tr>
-                <tr><td><code>--setup</code></td><td><code>-Setup</code></td><td>run <code>frog setup --yes</code> afterwards</td></tr>
-                <tr><td><code>--no-registry</code></td><td><code>-NoRegistry</code></td><td>do not write a package registry to <code>~/.frog/config</code></td></tr>
-            </tbody>
-        </table>
-        <p>
-            <code>FROG_HOME</code> moves the whole installation (default <code>~/.frog</code>, the binary in
-            its <code>bin</code> folder). <code>FROG_DOWNLOAD_BASE</code> names a release folder to download from
-            instead of the default one. <Xref page="tools/installers">Installers</Xref> documents every option.
-        </p>
-
-        <h2>Ask it if it is there</h2>
-        <p>
-            Open a new terminal, because a terminal reads its <code>PATH</code> only when it starts. Then check that
-            frog answers:
+            Once frog is there, two commands say so:
         </p>
         <Code text={"frog --version\nfrog doctor"}/>
         <p>
-            <code>frog --version</code> prints the tool's version and the Froglet version it compiles (<code>frog
-            0.1.0 · Froglet 0.1</code> for the version this book was checked with). <code>frog doctor</code> lists
-            what is installed around frog and what is missing, with the command that fixes each line.
-        </p>
-        <p>
-            For a last check, make an empty folder, write this line in a file named <code>main.flet</code>, and run
-            it with <code>frog run main.flet</code>:
+            <code>frog --version</code> prints one line, such as <code>frog 0.1.0-selfhost (native Froglet, zero
+            .NET)</code>. <code>frog doctor</code> lists what frog needs to make a program and where it found each thing;
+            its last line is <code>Status: OK</code> when nothing is missing. Then make an empty folder, write this line
+            in a file named <code>main.flet</code>, and run it with <code>frog run main.flet</code>:
         </p>
         <Example id="book/01-hello/check"/>
         <p>If the line is printed, frog works.</p>
-
-        <h2>The rest is optional</h2>
         <p>
-            frog alone compiles and runs everything on the virtual machine. The rest is optional,
-            and <code>frog setup</code> installs it, asking before each part:
-        </p>
-        <ul>
-            <li><code>lsp</code>: the language server, <code>froglet-lsp</code>, which every editor uses for
-                diagnostics, completion, hover and navigation.</li>
-            <li><code>vscode</code>: the Visual Studio Code extension. JetBrains IDEs and Neovim are covered
-                in <Xref page="tools/editors/overview">Editors</Xref>.</li>
-            <li><code>registry</code>: the package registry frog uses by default, written to <code>~/.frog/config</code>.</li>
-        </ul>
-        <Code text={"frog setup                    # everything, asking first\nfrog setup --only lsp,vscode  # only some parts\nfrog update --self            # a newer frog, and what frog setup installed"}/>
-        <p>
-            The native tier (<code>frog run --native</code>, <code>frog build --lib</code>) also needs a C compiler:
-            clang, gcc or cc. <code>frog setup</code> checks for one and never installs it; on Windows, an LLVM
-            MinGW build of clang works. Nothing in the first chapters needs it.
+            frog makes a native program out of your file before it runs it. On Windows, on an Intel or AMD processor, it
+            needs nothing else. Elsewhere it needs clang, a C compiler, which <code>frog doctor</code> looks for. Your
+            editor can show the errors as you type: there is an extension for VS Code, a plug-in for JetBrains IDEs and
+            one for Neovim (<Xref page="tools/editors/overview">Editors</Xref>).
         </p>
 
         <h2>The commands you will use every day</h2>
@@ -233,6 +192,10 @@ export fun App(): Node {
             folder named <code>My Game-2</code> gives the package <code>my_game_2</code>. <code>frog init</code> makes
             a project of a folder that already has files.
         </p>
+        <Margin kind="careful">
+            Run <code>frog new</code> and <code>frog init</code> only where there is no <code>project.pad</code> yet. The
+            frog written in Froglet replaces the one it finds, without asking.
+        </Margin>
         <p>Here are the project's source files and its manifest, as <code>frog new</code> writes them:</p>
         <Example id="book/01-hello/hello-project-hello"/>
         <p>
@@ -329,7 +292,7 @@ export fun App(): Node {
 
         <Recap>
             <ul>
-                <li>frog is one self-contained file; <code>frog doctor</code> says what is missing around it.</li>
+                <li>One tool does everything, <code>frog</code>; <code>frog doctor</code> says what is missing around it.</li>
                 <li><code>frog run main.flet</code> compiles the whole file, then runs its top-level statements in order.</li>
                 <li><code>print</code> shows any number of values, separated by spaces.</li>
                 <li>A statement ends at the end of a line; an expression continues after an operator, never before one.</li>

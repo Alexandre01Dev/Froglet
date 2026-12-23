@@ -1,0 +1,6 @@
+include std.dom;
+state count = 0;
+derived twice = count * 2;
+export fun Counter(): Node {
+    return <button onClick={fun(e: Event) { twice = 0; }}>{twice}</button>;
+}

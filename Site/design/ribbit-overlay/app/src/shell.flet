@@ -1,0 +1,437 @@
+/// The terminal of a page. A page starts no process: this is the little that `frog` needs around it, a line to edit, the
+/// lines typed before, a few words on the files. `frog` itself is the page's, which answers a FrogCall when it can.
+include frogengine.ribbit.core.text as tx;
+import frogengine.ribbit.core.links.{resolvePath};
+import frogengine.ribbit.core.vt.{ctl};
+import frogengine.ribbit.ui.host.{TerminalProcess, TerminalSpec};
+import frogengine.ribbit.ui.i18n.{currentLocale};
+
+/// One `frog` command given to the page: its words and its folder. The shell sets what hears it: its output (`out`), its
+/// wait for a line (`asks`), its exit code (`ended`). The page's side sets what acts on it: `stop`, and `send`, a line
+/// for the program that reads (null at the end of what it reads).
+export class FrogCall {
+    var args: List<String>;
+    var cwd: String;
+    var out: fun(String): Void;
+    var asks: fun(): Void;
+    var ended: fun(Int): Void;
+    var stop: fun(): Void;
+    var send: fun(String?): Void;
+
+    init(args: List<String>, cwd: String) {
+        this.args = args;
+        this.cwd = cwd;
+        this.out = fun(text: String) { };
+        this.asks = fun() { };
+        this.ended = fun(code: Int) { };
+        this.stop = fun() { };
+        this.send = fun(line: String?) { };
+    }
+}
+
+/// A command of a line: its words, and whether it waits for the success of the one before (`&&`).
+record Command { words: List<String>, onSuccess: Bool }
+
+const WORDS = ["cat", "cd", "clear", "echo", "exit", "frog", "help", "ls", "pwd"];
+
+fun say(fr: String, en: String): String { return if (currentLocale() == "fr") fr else en; }
+
+export class PageShell extends TerminalProcess {
+    /// The folder of the files, as `frog` sees it ("/roue"); `cwd` is a folder of it, "" for itself.
+    var home: String;
+    var files: fun(): Map<String, String>;
+    var onData: fun(String): Void;
+    var onExit: fun(Int): Void;
+    var call: fun(FrogCall): Void;
+    var esc: String;
+    var cols: Int = 80;
+    /// The line being typed, and the place of the cursor in it.
+    var line: String = "";
+    var at: Int = 0;
+    var past: List<String> = [];
+    var pastAt: Int = 0;
+    var cwd: String = "";
+    var queue: List<Command> = [];
+    var running: FrogCall? = null;
+    /// The program that runs waits for a line.
+    var asked: Bool = false;
+    /// One command and no prompt (Run): the terminal ends with it.
+    var once: Bool = false;
+    var done: Bool = false;
+
+    init(home: String, files: fun(): Map<String, String>, onData: fun(String): Void, onExit: fun(Int): Void, call: fun(FrogCall): Void) {
+        super();
+        this.home = home;
+        this.files = files;
+        this.onData = onData;
+        this.onExit = onExit;
+        this.call = call;
+        this.esc = ctl(27);
+    }
+
+    fun start(spec: TerminalSpec) {
+        this.cols = spec.cols;
+        if (spec.shell == "frog") {
+            this.once = true;
+            this.onData(this.dim("$ frog " + tx.join(spec.args, " ")) + "\r\n");
+            this.frog(spec.args);
+            return;
+        }
+        this.onData(this.dim(say("frog help pour les commandes de frog, help pour celles de ce terminal.", "frog help for frog's commands, help for this terminal's.")) + "\r\n");
+        this.draw();
+    }
+
+    fun dim(text: String): String { return this.esc + "[2m" + text + this.esc + "[0m"; }
+
+    fun here(): String { return this.home + (if (this.cwd == "") "" else "/" + this.cwd); }
+
+    fun place(): String { return tx.from(this.here(), 1); }
+
+    override fun resize(cols: Int, rows: Int) { this.cols = cols; }
+
+    override fun kill() {
+        this.done = true;
+        this.halt();
+    }
+
+    // ───────────────────────────── the line ─────────────────────────────
+
+    /// The prompt and the line on one row of the screen: a longer line slides under the prompt.
+    fun draw() {
+        const lead = this.place() + " $ ";
+        var room = this.cols - lead.length - 1;
+        if (room < 8) { room = 8; }
+        const from = if (this.at > room) this.at - room else 0;
+        const shown = tx.slice(this.line, from, if (from + room < this.line.length) from + room else this.line.length);
+        const back = shown.length - (this.at - from);
+        this.onData("\r" + this.esc + "[K" + this.esc + "[32m" + this.place() + this.esc + "[0m $ " + shown + (if (back > 0) this.esc + "[" + str(back) + "D" else ""));
+    }
+
+    fun put(text: String) {
+        this.line = tx.slice(this.line, 0, this.at) + text + tx.from(this.line, this.at);
+        this.at = this.at + text.length;
+        this.draw();
+    }
+
+    fun cut(from: Int, to: Int) {
+        this.line = tx.slice(this.line, 0, from) + tx.from(this.line, to);
+        this.at = from;
+        this.draw();
+    }
+
+    fun move(to: Int) {
+        this.at = if (to < 0) 0 else if (to > this.line.length) this.line.length else to;
+        this.draw();
+    }
+
+    /// The start of the word before the cursor.
+    fun wordBefore(): Int {
+        var i = this.at;
+        while (i > 0 && tx.charAt(this.line, i - 1) == " ") { i = i - 1; }
+        while (i > 0 && tx.charAt(this.line, i - 1) != " ") { i = i - 1; }
+        return i;
+    }
+
+    fun wordAfter(): Int {
+        var i = this.at;
+        while (i < this.line.length && tx.charAt(this.line, i) == " ") { i = i + 1; }
+        while (i < this.line.length && tx.charAt(this.line, i) != " ") { i = i + 1; }
+        return i;
+    }
+
+    fun recall(step: Int) {
+        const to = this.pastAt + step;
+        if (to < 0 || to > this.past.length) { return; }
+        this.pastAt = to;
+        this.line = if (to == this.past.length) "" else this.past[to];
+        this.at = this.line.length;
+        this.draw();
+    }
+
+    override fun write(data: String) {
+        var i = 0;
+        while (i < data.length && !this.done) {
+            const c = tx.charAt(data, i);
+            if (c == this.esc) {
+                // A key: ESC, "[" or "O", its numbers, its letter.
+                var j = i + 1;
+                if (tx.charAt(data, j) == "[" || tx.charAt(data, j) == "O") { j = j + 1; }
+                const from = j;
+                while (j < data.length && (tx.isDigit(tx.charAt(data, j)) || tx.charAt(data, j) == ";")) { j = j + 1; }
+                if (this.running == null) { this.key(tx.slice(data, from, j), tx.charAt(data, j)); }
+                i = j + 1;
+                continue;
+            }
+            i = i + 1;
+            if (c == ctl(3)) { this.interrupt(); continue; }
+            if (this.running != null) {
+                if (this.asked) { this.answer(c); }
+                continue;
+            }
+            if (c == "\r") { this.enter(); }
+            else if (c == ctl(127) || c == ctl(8)) { if (this.at > 0) { this.cut(this.at - 1, this.at); } }
+            else if (c == "\t") { this.complete(); }
+            else if (c == ctl(1)) { this.move(0); }
+            else if (c == ctl(5)) { this.move(this.line.length); }
+            else if (c == ctl(11)) { this.cut(this.at, this.line.length); }
+            else if (c == ctl(21)) { this.cut(0, this.at); }
+            else if (c == ctl(23)) { this.cut(this.wordBefore(), this.at); }
+            else if (c == ctl(12)) { this.clear(); this.draw(); }
+            else if (tx.code(c) >= 32) { this.put(c); }
+        }
+    }
+
+    /// A key of the line that a program reads: typed at its end, after what the program wrote.
+    fun answer(c: String) {
+        if (c == "\r" || (c == ctl(4) && this.line == "")) {
+            const typed = this.line;
+            this.line = "";
+            this.at = 0;
+            this.asked = false;
+            this.onData("\r\n");
+            const now = this.running;
+            if (now == null) { return; }
+            const call: FrogCall = now;
+            const send = call.send;
+            send(if (c == "\r") typed else null);
+        } else if (c == ctl(127) || c == ctl(8)) {
+            if (this.line.length == 0) { return; }
+            this.line = tx.slice(this.line, 0, this.line.length - 1);
+            this.onData(ctl(8) + " " + ctl(8));
+        } else if (tx.code(c) >= 32) {
+            this.line = this.line + c;
+            this.onData(c);
+        }
+    }
+
+    fun key(numbers: String, letter: String) {
+        const byWord = numbers.contains(";");
+        if (letter == "A") { this.recall(-1); }
+        else if (letter == "B") { this.recall(1); }
+        else if (letter == "C") { this.move(if (byWord) this.wordAfter() else this.at + 1); }
+        else if (letter == "D") { this.move(if (byWord) this.wordBefore() else this.at - 1); }
+        else if (letter == "H") { this.move(0); }
+        else if (letter == "F") { this.move(this.line.length); }
+        else if (letter == "~" && numbers == "3" && this.at < this.line.length) {
+            const here = this.at;
+            this.cut(here, here + 1);
+        }
+    }
+
+    fun clear() { this.onData(this.esc + "[2J" + this.esc + "[3J" + this.esc + "[H"); }
+
+    fun interrupt() {
+        this.queue.clear();
+        this.onData("^C\r\n");
+        if (this.halt()) {
+            this.finished(130);
+            return;
+        }
+        this.line = "";
+        this.at = 0;
+        this.draw();
+    }
+
+    /// Stops the command that runs: whether there was one.
+    fun halt(): Bool {
+        const now = this.running;
+        if (now == null) { return false; }
+        const c: FrogCall = now;
+        this.running = null;
+        this.asked = false;
+        this.line = "";
+        this.at = 0;
+        const stop = c.stop;
+        stop();
+        return true;
+    }
+
+    fun enter() {
+        this.onData("\r\n");
+        const typed = this.line;
+        this.line = "";
+        this.at = 0;
+        if (typed.trim() != "" && (this.past.length == 0 || this.past[this.past.length - 1] != typed)) { this.past.add(typed); }
+        this.pastAt = this.past.length;
+        this.read(typed);
+        this.next(0);
+    }
+
+    // ───────────────────────────── the commands ─────────────────────────────
+
+    /// The line's commands, in the queue: words apart by blanks unless quoted, `;` and `&&` between two commands.
+    fun read(text: String) {
+        this.queue.clear();
+        var words: List<String> = [];
+        var word = "";
+        var inWord = false;
+        var onSuccess = false;
+        var i = 0;
+        while (i <= text.length) {
+            const c = if (i < text.length) tx.charAt(text, i) else ";";
+            if (c == "'" || c == "\"") {
+                const close = tx.indexFrom(text, c, i + 1);
+                const end = if (close < 0) text.length else close;
+                word = word + tx.slice(text, i + 1, end);
+                inWord = true;
+                i = end + 1;
+                continue;
+            }
+            const both = c == "&" && tx.charAt(text, i + 1) == "&";
+            if (c == "|" || c == ">" || c == "<" || (c == "&" && !both)) {
+                this.queue.clear();
+                this.onData(say("Ce terminal ne connaît pas ", "This terminal does not have ") + c + "\r\n");
+                return;
+            }
+            if (c == " " || c == ";" || both) {
+                if (inWord) { words.add(word); }
+                word = "";
+                inWord = false;
+            } else {
+                word = word + c;
+                inWord = true;
+            }
+            if (c == ";" || both) {
+                if (words.length > 0) { this.queue.add(Command(words: words, onSuccess: onSuccess)); }
+                var fresh: List<String> = [];
+                words = fresh;
+                onSuccess = both;
+            }
+            i = i + (if (both) 2 else 1);
+        }
+    }
+
+    /// The next command, the one before having ended with `code`; the prompt when there is none.
+    fun next(code: Int) {
+        while (this.queue.length > 0) {
+            const c = this.queue.removeAt(0);
+            if (c.onSuccess && code != 0) { this.queue.clear(); break; }
+            if (c.words[0] == "frog") { this.frog(c.words[1:]); return; }
+            if (!this.run(c.words)) { this.queue.clear(); }
+            if (this.done) { return; }
+        }
+        this.draw();
+    }
+
+    fun frog(args: List<String>) {
+        const self = this;
+        const c = FrogCall(args, this.cwd);
+        c.asks = fun() { if (self.running == c) { self.asked = true; } };
+        c.out = fun(text: String) {
+            if (self.running == c) { self.onData(tx.join(tx.split(tx.join(tx.split(text, "\r\n"), "\n"), "\n"), "\r\n")); }
+        };
+        c.ended = fun(code: Int) {
+            if (self.running != c) { return; }
+            self.running = null;
+            self.asked = false;
+            self.line = "";
+            self.at = 0;
+            self.finished(code);
+        };
+        this.running = c;
+        this.call(c);
+    }
+
+    fun finished(code: Int) {
+        if (this.done) { return; }
+        if (this.once) {
+            this.done = true;
+            this.onExit(code);
+            return;
+        }
+        this.next(code);
+    }
+
+    /// One of the shell's own commands: whether it went well.
+    fun run(words: List<String>): Bool {
+        const name = words[0];
+        if (name == "help") {
+            this.onData(say("frog, et de quoi l'entourer : ls, cat, cd, pwd, echo, clear, exit.", "frog, and what goes around it: ls, cat, cd, pwd, echo, clear, exit.") + "\r\n");
+            return true;
+        }
+        if (name == "clear") { this.clear(); return true; }
+        if (name == "pwd") { this.onData(this.here() + "\r\n"); return true; }
+        if (name == "echo") { this.onData(tx.join(words[1:], " ") + "\r\n"); return true; }
+        if (name == "exit") {
+            this.done = true;
+            this.onExit(0);
+            return true;
+        }
+        if (name == "ls") {
+            const dir = this.path(if (words.length > 1) words[1] else ".");
+            const found = this.inside(dir);
+            if (found.length == 0 && dir != "") { return this.missing(name, words[1]); }
+            for (f in found) { this.onData((if (f.endsWith("/")) this.esc + "[34m" + f + this.esc + "[0m" else f) + "\r\n"); }
+            return true;
+        }
+        if (name == "cd") {
+            const dir = this.path(if (words.length > 1) words[1] else this.home);
+            if (dir != "" && this.inside(dir).length == 0) { return this.missing(name, words[1]); }
+            this.cwd = dir;
+            return true;
+        }
+        if (name == "cat") {
+            const all = this.files();
+            for (w in words[1:]) {
+                const text = all.get(this.path(w));
+                if (text == null) { return this.missing(name, w); }
+                this.onData(tx.join(tx.split(text, "\n"), "\r\n") + (if (text.endsWith("\n")) "" else "\r\n"));
+            }
+            return true;
+        }
+        this.onData(name + say(" : commande introuvable. help dit celles de ce terminal.", ": command not found. help lists this terminal's.") + "\r\n");
+        return false;
+    }
+
+    fun missing(name: String, path: String): Bool {
+        this.onData(name + (if (currentLocale() == "fr") " : " else ": ") + path + say(" : rien de ce nom", ": nothing by that name") + "\r\n");
+        return false;
+    }
+
+    /// A word of a command as a path from the folder of the files: "" for that folder.
+    fun path(word: String): String {
+        const inHome = word == this.home || word.startsWith(this.home + "/");
+        var p = resolvePath(if (inHome) "" else this.cwd, if (inHome) "." + tx.from(word, this.home.length) else word);
+        while (p.startsWith("/") && !word.startsWith("/") || p.startsWith("/") && inHome) { p = tx.from(p, 1); }
+        return p;
+    }
+
+    /// What a folder holds, its folders with a "/", sorted.
+    fun inside(dir: String): List<String> {
+        const lead = if (dir == "") "" else dir + "/";
+        var out: List<String> = [];
+        for (f in this.files()) {
+            if (!f.startsWith(lead)) { continue; }
+            const rest = tx.from(f, lead.length);
+            const slash = rest.indexOf("/");
+            const name = if (slash < 0) rest else tx.slice(rest, 0, slash + 1);
+            if (!out.contains(name)) { out.add(name); }
+        }
+        out.sort();
+        return out;
+    }
+
+    /// Tab: the end of a command's name, or of a file's.
+    fun complete() {
+        const start = this.wordBefore();
+        if (this.at > 0 && tx.charAt(this.line, this.at - 1) == " ") { return; }
+        const typed = tx.slice(this.line, start, this.at);
+        const first = tx.slice(this.line, 0, start).trim() == "";
+        const slash = tx.lastIndexOf(typed, "/", typed.length);
+        const lead = if (slash < 0) "" else tx.slice(typed, 0, slash + 1);
+        const names = if (first) WORDS else this.inside(this.path(if (lead == "") "." else lead));
+        const begun = tx.from(typed, lead.length);
+        var hits: List<String> = [];
+        for (n in names) { if (n.startsWith(begun)) { hits.add(n); } }
+        if (hits.length == 0) { return; }
+        var common = hits[0];
+        for (h in hits) {
+            while (!h.startsWith(common)) { common = tx.slice(common, 0, common.length - 1); }
+        }
+        if (common.length > begun.length) { this.put(tx.from(common, begun.length) + (if (hits.length == 1 && !common.endsWith("/")) " " else "")); return; }
+        if (hits.length > 1) {
+            this.onData("\r\n" + tx.join(hits, "  ") + "\r\n");
+            this.draw();
+        } else if (!common.endsWith("/")) { this.put(" "); }
+    }
+}

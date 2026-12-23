@@ -35,8 +35,7 @@ export fun App(): Node {
         <Example id="std/permissions/platform"/>
         <Example id="std/permissions/platform-branch"/>
         <Note>
-            <code>mobile</code> as a platform name in a manifest is the family Android and iOS, tablets included;
-            <code>form()</code> is the shape of the device the program runs on now. The difference is explained
+            <code>mobile</code> as a platform name in a manifest is the family Android and iOS, tablets included; <code>form()</code> is the shape of the device the program runs on now. The difference is explained
             in <Xref page="platforms/support">platform support</Xref>.
         </Note>
 

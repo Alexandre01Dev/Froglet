@@ -1,0 +1,13 @@
+// The build of a library speaks of what it exports: of `shown`, not of `unused`.
+include std.http as http;
+include std.json as json;
+
+export fun size(text: String): Int {
+    return json.parse(text).length;
+}
+
+fun unused(): String { return http.escapeHtml("nobody calls"); }
+
+export fun shown(text: String): String {
+    return http.escapeHtml(text);
+}

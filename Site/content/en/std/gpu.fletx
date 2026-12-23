@@ -9,8 +9,8 @@ export fun App(): Node {
             annotation <code>@gpu</code> above a function runs its loop on the GPU when there is one, otherwise in
             parallel on every CPU core, with the same results up to floating-point rounding. It also gives the
             type <code>GpuArray</code>, data that stays on the GPU between calls. How to write a kernel that is fast,
-            and what it costs, is <Xref page="perf/gpu">GPU computing with @gpu</Xref>; the native library underneath
-            is <Xref page="perf/frog-gpu">frog-gpu</Xref>.
+            what it costs, and the native library underneath, frog-gpu, are
+            in <Xref page="perf/gpu">GPU computing with @gpu</Xref>.
         </p>
         <Code text={"use frog.gpu;\n\n@gpu\nfun saxpy(a: Float32, xs: List<Float32>, ys: List<Float32>) {\n    for (i in 0..xs.length) {\n        ys[i] = a * xs[i] + ys[i];\n    }\n}\n\nsaxpy(2.0, xs, ys)      // an ordinary call"}/>
 
@@ -35,8 +35,8 @@ export fun App(): Node {
         <p>
             This program is the annotated functions' bodies without <code>@gpu</code>, run by <code>frog run</code>.
             Two differences with a kernel: outside one, <code>clamp</code> answers a <code>Number</code>, which a list
-            index does not take (<code>FLET1227</code>), hence <code>Int(…)</code>; and <code>sqrt</code>, <code>sin</code> and the other math functions of kernels are not globals of the release
-            (<code>FLET1204</code>; see <Xref page="std/planned">planned modules</Xref>).
+            index does not take (<code>FLET1227</code>), hence <code>Int(…)</code>; and <code>sqrt</code>, <code>sin</code> and the other math functions of kernels are not global functions
+            (<code>FLET1204</code>): a program takes them from <Xref page="std/planned">std.math</Xref>.
         </p>
 
         <h2>The annotation</h2>

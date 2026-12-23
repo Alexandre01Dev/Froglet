@@ -1,0 +1,5 @@
+List<List<Int>> rows = [[1], [2]];
+for (row in rows) {
+    const all = rows.deepClone();
+    print(all.length);
+}

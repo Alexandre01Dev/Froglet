@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Note, Upcoming, Xref};
+import site.{Page, Example, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/json"]}>
@@ -11,6 +11,10 @@ export fun App(): Node {
             in <Xref page="std/json">std.json</Xref>. Inside a Froglet string, each quote of the JSON text is
             written <code>\"</code>.
         </p>
+        <Note>
+            Today they run in a page, or with the frog written in C#. A native program stops at its first call
+            to <code>std.json</code>, with <Diag code="FLET3001"/>.
+        </Note>
 
         <h2>Read settings with defaults</h2>
         <Example id="notes/json-tasks/config"/>
@@ -59,17 +63,16 @@ export fun App(): Node {
         <Example id="notes/json-tasks/decode-in-module"/>
 
         <h2>Write JSON from records</h2>
-        <Upcoming branch="feat/fletx-moss">
+        <p>
             <code>{"json.encode<T>(value)"}</code> writes records, lists, maps, optional values and primitives as
-            compact JSON, the mirror of <code>decode</code>; the release
-            has no <code>encode</code> (<Xref page="std/json">std.json</Xref> describes it).
-        </Upcoming>
+            compact JSON, the mirror of <code>decode</code> (<Xref page="std/json">std.json</Xref> describes it).
+        </p>
         <Example id="notes/json-tasks/encode"/>
         <p>
-            Fields keep their declared order and maps their insertion order. On the release, a program writes JSON
-            by joining the parts and escaping each string with <code>json.quote</code>,
-            as <Xref page="notes/json">JSON by example</Xref> shows. An HTTP handler sends a record or a
-            map as JSON with <code>response.json</code> (<Xref page="notes/http-server">Serve HTTP</Xref>).
+            Fields keep their declared order and maps their insertion order. A program can also join the parts itself
+            and escape each string with <code>json.quote</code>, as <Xref page="notes/json">JSON</Xref> shows. An HTTP
+            handler sends a record or a map as JSON
+            with <code>response.json</code> (<Xref page="notes/http-server">Serve HTTP</Xref>).
         </p>
 
         <h2>Pretty-print a document</h2>

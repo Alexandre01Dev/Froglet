@@ -1,51 +1,15 @@
 // covers: std.planned-modules types.math-value-types
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Xref};
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
         <p>
-            This page lists what is announced for the standard library but not in the release: first what is built
-            on a branch and waits to be merged, then what is only planned. Nothing here can be used with the
-            released <code>frog</code>.
+            This page lists what is announced for the standard library and not made yet. It ends with two modules that are
+            there and have no page of their own.
         </p>
 
-        <h2>Built on a branch</h2>
-        <Upcoming branch="feat/std-math">
-            <p>
-                <code>std.math</code>: <code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan2</code>, <code>exp</code>, <code>log</code>, <code>log10</code>, <code>pow</code>, <code>hypot</code>, <code>abs</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>isNaN</code>, <code>isFinite</code>,
-                and the constants <code>PI</code> and <code>E</code>, on the virtual machine, typed IL, native C and the
-                web build. Every parameter is a Float (an Int widens), results follow IEEE 754, nothing fails. <code>round</code> rounds a half away from zero on every backend. <code>sqrt</code>, <code>abs</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, the tests and the constants give the same bits
-                everywhere; the others are the platform's math library and may differ in the last bit. The same branch
-                lets a module export a literal constant (<code>export const NAME: Type = literal;</code>), which the
-                release refuses with <code>FLET1305</code>.
-            </p>
-            <Code text={"include std.math as math;\n\nprint(math.hypot(3.0, 4.0))      // 5\nprint(math.round(-2.5))          // -3\nprint(math.PI)"}/>
-        </Upcoming>
-        <p>
-            In the release, <code>sqrt</code> is a function only inside an <Xref page="std/gpu">@gpu</Xref> kernel;
-            elsewhere it is <code>FLET1204</code>.
-        </p>
-        <Upcoming branch="feat/tool-commands">
-            <p>
-                <code>std.cli</code>, what a command-line program needs of its terminal, without a capability since it
-                reaches only what the user handed the program: <code>{"args(): List<String>"}</code> (the words the
-                program was started with), <code>eprint(text)</code> (a line on the standard error), <code>readLine(): String?</code> (null at the end of the input), <code>readAll(): String</code>, <code>isTerminal(): Bool</code> (neither input nor output redirected) and <code>frogPath(): String?</code>.
-                A line or an input longer than 16 MiB fails. <code>frog tool</code> and <code>frog x</code> give a
-                command's arguments to its entry function and to <code>args()</code>.
-            </p>
-            <Code text={"include std.cli as cli;\n\nfun main(args: List<String>): Int {\n    if (args.length == 0) {\n        cli.eprint(\"usage: greet <name>\")\n        return 64\n    }\n    print(\"Hello, \" + args[0])\n    return 0\n}"}/>
-        </Upcoming>
-        <ul>
-            <li><code>std.fs</code> and <code>std.env</code>, files and environment variables behind
-                capabilities and run-time grants: <Xref page="std/fs">files and the environment</Xref>.</li>
-            <li><code>json.tryParse</code>, which answers a Result instead of failing: <Xref page="std/json">std.json</Xref>.</li>
-            <li><code>list.sort</code> and <code>json.encode</code>: <Xref page="std/collections">collections</Xref> and <Xref page="std/json">std.json</Xref>; <code>std.ui</code>: <Xref page="std/ui">std.ui</Xref>; <code>std.system</code>: <Xref page="std/system">std.system</Xref>.</li>
-            <li>The standard library as bundled packages (branch <code>feat/std-packages</code>): <code>http</code>, <code>fory</code> and <code>codec</code> become <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>,
-                the old names kept as aliases.</li>
-        </ul>
-
-        <h2>Planned</h2>
+        <h2>Not made yet</h2>
         <Planned>
             <p>
                 The specification names four first namespaces, <code>Math</code>, <code>File</code>, <code>Json</code> and <code>Memory</code>, and two native utility types, <code>Buffer</code> and <code>Pool</code>, and says that a
@@ -54,7 +18,8 @@ export fun App(): Node {
             <Code text={"var content = File.read(path)?;       // planned\nvar data = Json.parse(content)?;\n\nvar nearby = Buffer(capacity: 128);    // reused each frame instead of a new list\nvar bullets = Pool(capacity: 256, create: fun() { return createBullet(); });\nmatch bullets.acquire() {\n    Ok(bullet) => bullet.launch(player.position, player.direction)\n    Err(error) => print(error.message)  // PoolExhausted in a real-time callback\n}"}/>
             <p>
                 What exists today in their place: <Xref page="std/json">std.json</Xref>, whose <code>parse</code> fails
-                rather than answering a Result; <Xref page="std/memory">std.memory</Xref>, the first part of the <code>Memory</code> namespace, whose larger form (<code>Memory.stats()</code>, <code>Memory.snapshot(name)</code>) is described there; and <code>std.fs</code> on a branch.
+                rather than answering a Result; <Xref page="std/memory">std.memory</Xref>, the first part of the <code>Memory</code> namespace, whose larger form (<code>Memory.stats()</code>, <code>Memory.snapshot(name)</code>) is described there; and <Xref page="std/fs">std.fs</Xref>, whose
+                functions fail with an error rather than answering a Result.
             </p>
         </Planned>
         <Planned>
@@ -75,8 +40,32 @@ export fun App(): Node {
             <p>
                 A network client and TLS: <code>std.net</code>, <code>std.tls</code> and a <code>fetch</code> client,
                 behind the capability <code>net</code>. Today the only network module is the server
-                in <Xref page="std/http">http</Xref>.
+                in <Xref page="std/http">std.http</Xref>.
             </p>
         </Planned>
+
+        <h2>Two modules that are there</h2>
+        <h3>std.math</h3>
+        <Code text={"include std.math as math;\n\nprint(math.hypot(3.0, 4.0))      // 5\nprint(math.round(-2.5))          // -3\nprint(math.PI)                   // 3.141592653589793"}/>
+        <p>
+            The functions <code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan2</code>, <code>exp</code>, <code>log</code>, <code>log10</code>, <code>pow</code>, <code>hypot</code>, <code>abs</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>isNaN</code> and <code>isFinite</code>,
+            and the constants <code>PI</code> and <code>E</code>, in a native program and in a page. Every parameter is a
+            Float (an Int widens), angles are in radians, and nothing fails: <code>sqrt(-1.0)</code> is
+            NaN. <code>round</code> takes a half away from
+            zero. <code>sqrt</code>, <code>abs</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, the tests and
+            the constants give the same bits everywhere; the others come from the platform's math library and may differ
+            in the last bit.
+        </p>
+        <h3>std.cli</h3>
+        <Code text={"include std.cli as cli;\n\n// frog run main.flet -- Ana\nconst words = cli.args()\nif (words.length == 0) {\n    cli.eprint(\"usage: greet <name>\")\n} else {\n    print(\"Hello, \" + words[0])     // Hello, Ana\n}"}/>
+        <p>
+            What a command-line program needs of its terminal, without a capability, since it reaches only what the user
+            handed the program. <code>{"args(): List<String>"}</code> gives the words that
+            follow <code>--</code>; <code>eprint(text)</code> writes a line on the standard
+            error; <code>readLine(): String?</code> answers null at the end of the
+            input; <code>readAll(): String</code> reads the rest of it; <code>isTerminal(): Bool</code> says whether neither
+            the input nor the output is redirected; <code>frogPath(): String?</code> names the frog to start. A line or an
+            input longer than 16 MiB fails with <code>FLET3007</code>. In a native program only.
+        </p>
     </Page>;
 }

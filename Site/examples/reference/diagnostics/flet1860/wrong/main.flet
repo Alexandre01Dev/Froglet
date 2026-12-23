@@ -1,0 +1,3 @@
+extern "c" {
+    handle String close fclose;
+}

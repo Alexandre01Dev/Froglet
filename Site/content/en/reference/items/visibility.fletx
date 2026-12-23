@@ -1,31 +1,6 @@
 // covers: language.modules.export
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -40,9 +15,9 @@ export fun App(): Node {
         <ul>
             <li>Functions, records, enums, classes, structs, interfaces, newtypes, event contracts and externs may be
                 exported. Each is visible to another module only when it is exported; importing one that is not
-                is {diag("FLET1306")}.</li>
+                is <Diag code="FLET1306"/>.</li>
             <li>An exported name is declared once per module, across kinds: a function and a record of one exported
-                name are {diag("FLET1304")}.</li>
+                name are <Diag code="FLET1304"/>.</li>
             <li>An exported type keeps its identity: values built in one module and passed to another are of the
                 same type. Another module names it as imported, or qualified by an
                 alias: <code>models.Player</code> after <code>include player as models</code>.</li>
@@ -59,14 +34,14 @@ export fun App(): Node {
         <p>
             A module that is imported or included holds declarations: imports, includes, functions, event contracts,
             types and externs. Top-level statements and event handlers belong to the entry file
-            ({diag("FLET1307")}), and a variable is not exported between modules ({diag("FLET1305")}).
+            (<Diag code="FLET1307"/>), and a variable is not exported between modules (<Diag code="FLET1305"/>).
         </p>
         <Example id="reference/items/visibility/module-statement"/>
         <Example id="reference/items/visibility/module-variable"/>
-        <Upcoming branch="feat/fletx-moss">
-            An imported module may declare variables of its own, set before the entry runs. They are still never
-            exported.
-        </Upcoming>
+        <p>
+            An imported module may declare variables of its own, set before the entry runs. They are never exported. A
+            constant can be, with its value written out: <code>export const LIMIT: Int = 10</code>.
+        </p>
 
         <h2>Exported variables of the entry module</h2>
         <p>
@@ -81,9 +56,9 @@ export fun App(): Node {
             <li>Fields, methods, constructors and static members are public: anything that can reach the object or
                 the type reaches them.</li>
             <li><code>private</code> applies to fields, instance or static; it limits them to the class's own code
-                ({diag("FLET1411")} elsewhere). <code>private fun</code> is a syntax error.</li>
+                (<Diag code="FLET1411"/> elsewhere). <code>private fun</code> is a syntax error.</li>
             <li><code>readonly</code> lets everyone read a field and only the class's code write it
-                ({diag("FLET1412")}); a <code>const</code> field is written by nobody ({diag("FLET1404")}).</li>
+                (<Diag code="FLET1412"/>); a <code>const</code> field is written by nobody (<Diag code="FLET1404"/>).</li>
             <li>There is no <code>protected</code> and no <code>public</code> keyword.</li>
         </ul>
         <p>

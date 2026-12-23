@@ -1,0 +1,5 @@
+project demo {
+    include std
+    syntax = [contracts]
+    syntax.deny = [contracts]
+}

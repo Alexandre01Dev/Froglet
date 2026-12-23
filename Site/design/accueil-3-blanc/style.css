@@ -1,0 +1,132 @@
+/* L'etang : un ciel menthe, une eau de la couleur du L, un soleil et une roue de la couleur de l'oeil. */
+@font-face{font-family:Nunito;src:url(nunito-latin-wght-normal.woff2);font-weight:200 1000}
+@font-face{font-family:"JB Mono";src:url(jetbrains-mono-latin-400-normal.woff2);font-weight:400}
+@font-face{font-family:"JB Mono";src:url(jetbrains-mono-latin-600-normal.woff2);font-weight:600}
+:root{--ciel:#FBFCF9;--eau:#0F7669;--eau2:#0B5F56;--fondeau:#0A453F;--nuit:#10271F;--jaune:#FFD25A;--corail:#FF6F61;--fond:#FBFCF9;--encre:#15261D;--texte:#33473C;--doux:#66786D;--ligne:#E1E8DB;--creux:#F0F5EA;--foret:#17382A;--lien:#0F7669;--rainette:#86C440;
+ --fen:#0B0B0C;--pan:#17171A;--puce:#26262A;--trait:#2E2E33;--clair:#E8E8E6;--gris:#9D9DA3;--acc:#6FCF97}
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip;background:var(--fond);color:var(--texte);font:500 17px/1.6 Nunito,-apple-system,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--lien);text-underline-offset:3px;text-decoration-thickness:1px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+.saut{position:absolute;left:-999px}.saut:focus{left:12px;top:10px;background:#fff;padding:6px 10px;z-index:9}
+h1,h2{color:var(--encre);font-weight:850;letter-spacing:-.022em;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,4.6vw,60px);line-height:1.04;letter-spacing:-.03em;font-weight:900}
+h2{font-size:clamp(23px,2.1vw,28px);line-height:1.2}
+p{margin:0}
+code,pre,kbd,dt{font-family:"JB Mono",ui-monospace,Menlo,monospace;font-variant-ligatures:none}
+p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radius:4px;color:var(--encre)}
+.barre{position:sticky;top:0;z-index:6;background:color-mix(in srgb,var(--fond) 95%,transparent);backdrop-filter:blur(12px)}
+.barre>div,.large,footer>div{width:min(1120px,100% - 48px);margin-inline:auto}
+.barre>div{display:flex;align-items:center;gap:26px;height:58px}
+.marque img{display:block;height:33px;margin-top:-3px}
+.barre nav{display:flex;gap:22px;margin-right:auto}
+.barre nav a{color:var(--texte);text-decoration:none;font-size:14.5px;font-weight:500}.barre nav a:hover{color:var(--lien)}
+.cherche{display:flex;justify-content:space-between;align-items:center;width:210px;height:34px;padding:0 9px 0 12px;border:1px solid var(--ligne);border-radius:7px;background:#fff;color:var(--doux);font-size:14px}
+.cherche:hover{border-color:#C5D2BB}kbd{font-size:11.5px;color:var(--doux);background:var(--creux);padding:1px 6px;border-radius:4px}
+.nu{font-size:14.5px;font-weight:500}
+/* ouverture : du blanc, l'editeur en guise de ponton, et une ligne d'eau */
+.tete{position:relative;background:var(--ciel);padding:64px 0 40px;margin-top:-62px;padding-top:126px;overflow:clip;overflow-clip-margin:0}
+#eau,#devant{position:absolute;left:0;top:0;width:100%;display:block;pointer-events:none;overflow:visible}
+.tete .large{position:relative;z-index:2}#devant{z-index:3}
+.chapeau{max-width:35em;margin-top:18px;font-size:19px;line-height:1.5;color:#24483A}
+.gestes{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-top:26px;font-weight:700}
+.lien{color:var(--encre)}
+.plein{display:inline-block;background:var(--encre);color:#fff;text-decoration:none;font-weight:800;font-size:16.5px;line-height:1;padding:15px 20px;border-radius:14px;transition:transform .15s,background .15s}.plein:hover{background:#1E5138;transform:translateY(-2px)}
+/* l'editeur est une falaise : il reste toujours assez de vide a droite pour voir la chute */
+.falaise{position:relative;--marge:max(24px,calc((100vw - 1120px)/2));--vide:clamp(72px,17vw,190px);margin-right:max(0px,calc(var(--vide) - var(--marge)))}
+.route{position:relative;margin-top:44px;z-index:2;pointer-events:none}.route svg{display:block;width:100%;height:auto;overflow:visible}#decor{position:absolute;inset:0;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+/* Ribbit */
+.ribbit{background:var(--fen);color:var(--clair);border-radius:16px;padding:8px;font-size:13.5px;min-width:0}
+#hero{margin-top:-1px}
+.onglets{display:flex;align-items:center;gap:4px;padding:0 3px 7px;min-height:35px}
+.puce{font-size:12.5px;line-height:1;color:var(--clair);background:var(--puce);padding:8px 11px;border-radius:7px;white-space:nowrap}.puce.autre{background:none;color:var(--gris)}button.puce:hover{color:#fff}
+.onglets a{margin-left:auto;color:var(--gris);font-size:12.5px;text-decoration:none;padding-right:8px}.onglets a:hover{color:var(--acc)}
+.onglets.milieu{padding-top:7px}
+.geste{margin-left:auto;background:var(--acc);color:#0B1F14;font:600 12px/1 "JB Mono",monospace;padding:9px 11px;border-radius:7px}.geste:hover{background:#8ADBAB}
+.deux-volets{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1fr);gap:7px}
+.volet,.volet-texte{position:relative;background:var(--pan);border-radius:10px;font:400 13.5px/1.7 "JB Mono",ui-monospace,Menlo,monospace;font-variant-ligatures:none;overflow:hidden}
+.volet pre,.volet textarea{margin:0;padding:14px 16px 14px 50px;font:inherit;white-space:pre;tab-size:4;border:0;min-width:100%;width:max-content}
+.volet .defile{overflow-x:auto;position:relative}
+.volet textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--acc);outline:0}
+.volet textarea::selection{background:#24402F}
+.volet .num{position:absolute;left:0;top:14px;width:36px;text-align:right;color:#5E5E65;user-select:none;white-space:pre;z-index:2;background:var(--pan)}
+.volet:has(textarea:focus){box-shadow:inset 0 0 0 1px #33553F}
+.volet-texte{margin:0;padding:15px 18px;color:#C8C8C6;white-space:pre;overflow-x:auto}.volet-texte b{color:var(--clair);font-weight:600}.volet-texte i{font-style:normal;color:var(--acc)}
+.etat{display:flex;justify-content:space-between;gap:20px;padding:8px 9px 2px;font-size:12.5px;color:var(--gris)}
+.ok::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc);margin-right:8px}.ok.non::before{background:#F07A70}
+#verdict{color:var(--clair)}
+.sortie{margin:7px 0 0;padding:11px 16px;background:#101012;border-radius:8px;font-size:13px;line-height:1.65;color:#C8C8C6;overflow-x:auto}
+.kw{color:#B9A3F2}.ty{color:#7DB7EA}.fn{color:#F0C27B}.st{color:#8FD3A6}.nu2{color:#F2A97A}.co{color:#8C8C93}.op{color:#C8C8C6}.pu{color:#9D9DA3}.pr{color:#E7A8CB}.tg{color:#F07A70}.at{color:#F0C27B}
+.mut{background:#24402F;border-radius:3px}.barree{color:#8C8C93;text-decoration:line-through}
+.tuto{position:absolute;transform:translateY(-50%);display:flex;align-items:center;gap:7px;background:#1F1F23;border:1px solid #3A3A40;border-radius:8px;padding:6px 7px 6px 11px;font:500 12.5px/1.3 "SF Pro Text",-apple-system,system-ui,sans-serif;color:var(--clair);white-space:nowrap;z-index:3}
+.tuto::before{content:"";position:absolute;left:-5px;top:50%;width:8px;height:8px;margin-top:-4px;background:#1F1F23;border:solid #3A3A40;border-width:0 0 1px 1px;transform:rotate(45deg)}
+.tuto.dessous{transform:none}.tuto.dessous::before{left:var(--fleche,20px);top:-5px;margin:0;border-width:1px 0 0 1px}
+.tuto[hidden]{display:none}
+.tuto button{font:600 12.5px/1 "JB Mono",monospace;color:#0B1F14;background:var(--acc);border-radius:5px;padding:6px 8px}.tuto button:hover{background:#8ADBAB}
+.mut{box-shadow:0 0 0 2px #24402F;animation:appel 1.8s ease-in-out infinite}
+@keyframes appel{50%{box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc)}}
+/* blocs */
+.bloc{padding-top:104px}
+.bloc h2+p{margin-top:12px;max-width:36em}
+.cote{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:56px;align-items:start}.envers{grid-template-columns:minmax(0,1fr) minmax(0,370px)}
+.liste{display:grid;margin-top:22px;border-top:1px solid var(--ligne)}
+.liste button{display:flex;justify-content:space-between;text-align:left;padding:10px 2px;border-bottom:1px solid var(--ligne);font-size:14.5px;color:var(--doux)}
+.liste button span:last-child{font:400 13px/1.7 "JB Mono",monospace}
+.liste button:hover{color:var(--encre)}.liste button[aria-selected=true]{color:var(--encre);font-weight:600;box-shadow:inset 0 -2px var(--rainette)}
+.mini{display:block;height:150px;margin:26px 0 0}
+.jeu{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:64px;align-items:end}
+.jeu .ribbit{margin-top:24px}
+.tetes{gap:0 7px}.tetes .autre{display:block!important}
+.coffre{display:grid;justify-items:start;gap:12px}.tresor{height:176px}.tresor img{height:176px;display:block}
+.coffre p{font-size:15px;color:var(--encre);min-height:1.6em}.coffre .petit{font-size:13.5px;color:var(--doux);margin:0}
+.paire{display:grid;grid-template-columns:1fr 1fr;gap:72px}
+.sorties{margin:20px 0 0;border-top:1px solid var(--ligne)}.sorties div{display:grid;grid-template-columns:200px 1fr;gap:16px;padding:11px 0;border-bottom:1px solid var(--ligne);font-size:14.5px}
+dt{font-size:13px;color:var(--encre);line-height:1.75}dd{margin:0;color:var(--texte)}
+.paire p+p{margin-top:12px}
+.etapes{list-style:none;padding:0;margin:26px 0 30px;display:grid;grid-template-columns:repeat(4,1fr);gap:0 36px}
+.etapes li{padding:15px 0 20px;border-top:1px solid var(--ligne);display:grid;gap:4px;align-content:start}
+.etapes b{color:var(--encre);font-weight:600;font-size:15.5px}.etapes span{font-size:14px;line-height:1.5;color:var(--doux)}
+footer{margin-top:120px;border-top:1px solid var(--ligne)}
+footer>div{position:relative;display:flex;justify-content:space-between;align-items:center;gap:30px;padding:26px 0 34px;font-size:14px;color:var(--doux);flex-wrap:wrap}
+footer nav{display:flex;gap:20px;flex-wrap:wrap}footer nav a{color:var(--texte);text-decoration:none}footer nav a:hover{color:var(--lien)}
+.dormeur{position:absolute;height:84px;right:0;top:-81px}
+@media (max-width:1180px){#roueflet,.tetes .onglets:last-child{display:none}.falaise .deux-volets{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){
+ .falaise{margin-left:calc(-1*var(--marge))}#hero{border-radius:0 12px 12px 0;padding-left:0}#hero .volet{border-radius:0 8px 8px 0}#hero .onglets{padding-left:16px}#hero .etat{padding-left:24px}#hero .volet pre,#hero .volet textarea{padding-left:52px}#hero .volet .num{width:38px}
+ .barre nav,.nu{display:none}.marque{margin-right:auto}.cherche{width:132px}
+ .tete{padding-top:100px}.chapeau{font-size:17.5px}
+ .route{margin-top:40px}
+ .deux-volets,.cote,.envers,.jeu,.paire{grid-template-columns:minmax(0,1fr)}.cote,.paire{gap:30px}.envers>div:first-child{order:2}
+ .volet,.volet-texte{font-size:12.5px}.volet pre,.volet textarea{padding-left:40px}.volet .num{width:28px}
+ .bloc{padding-top:72px}.etapes{grid-template-columns:1fr 1fr;gap:0 22px}.sorties div{grid-template-columns:1fr;gap:2px}.mini{height:120px;margin-top:18px}
+ .etat span:last-child{text-align:right}.tresor,.tresor img{height:140px}.dormeur{height:62px;top:-60px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
+
+/* Tadpole */
+.danse{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:44px;margin-top:22px;align-items:end}
+.scene{position:relative}#piste{display:block;width:100%;height:auto;overflow:visible;margin-top:70px;position:relative;z-index:2;pointer-events:none}
+.parole{position:absolute;top:0;background:var(--creux);color:var(--encre);font-weight:800;font-size:16px;line-height:1.25;padding:9px 14px;border-radius:15px 15px 15px 4px;z-index:3;animation:surgit .18s ease-out}@keyframes surgit{from{transform:scale(.7);opacity:0}}
+.lecture{position:absolute;left:0;right:0;top:14px;height:1.7em;background:#24402F;opacity:0;transition:transform .16s,opacity .16s;pointer-events:none}
+#danse pre,#danse textarea{position:relative}#danse textarea{position:absolute}
+.toile{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}.fils{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.fil{fill:none;stroke:#138A7A;stroke-width:5;stroke-linecap:round;transition:stroke .2s}.fil.dort{stroke:#CFE3DB}.provisoire{stroke-dasharray:1 11}
+.plan{position:relative;transform-origin:0 0}.noeud{position:absolute;left:0;top:0;width:118px;background:#EEF5E9;color:var(--encre);border-radius:13px;font-size:14px;line-height:1.3;cursor:grab;transition:background .2s,opacity .2s;translate:0 calc(var(--tire,0px)*.7)}.noeud.tenu{cursor:grabbing;z-index:3}
+.noeud b{display:block;font-weight:800;padding:7px 12px;border-radius:13px 13px 0 0;background:#138A7A;color:#fff}.n-entree b{background:var(--rainette);color:var(--encre)}.n-si b{background:#FFD25A;color:var(--encre)}
+.noeud label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;color:var(--texte);font-weight:600}.noeud p{position:relative;text-align:right;padding:2px 14px 8px;font-weight:700}
+.noeud.dort{opacity:.55}.noeud.actif{background:#D9EFC0}.noeud.vise{box-shadow:0 0 0 3px var(--rainette)}
+.noeud input{font:600 14px/1 Nunito,sans-serif;color:var(--encre);background:#fff;border:0;border-radius:7px;padding:6px 7px;min-width:0}.mots{width:108px}.nombre{display:inline-flex;align-items:center;gap:2px}.nombre input{width:30px;text-align:center}.nombre button{width:22px;height:26px;font-weight:800;border-radius:6px}.nombre button:hover{background:#DCEBCF}
+.bascule{background:#fff;border-radius:7px;padding:4px 9px;font-weight:800;color:#B4473B}.bascule.oui{color:#2F7A52}
+.ote{position:absolute;right:7px;top:4px;color:#fff;opacity:.6;font-size:17px;line-height:1.3;padding:0 5px}.ote:hover{opacity:1}
+.broche-e,.broche-s{position:absolute;width:15px;height:15px;border-radius:50%;background:#138A7A;border:3px solid var(--fond)}.broche-e{left:-7px;top:9px}.broche-s{right:-7px;top:9px}.noeud p .broche-s{top:4px}.n-si .broche-s,.n-pas .broche-s{cursor:crosshair}.n-si .broche-s::after,.n-pas .broche-s::after{content:"";position:absolute;inset:-13px}
+.bas .noeud{width:128px}.bas .broche-e{left:calc(50% - 7px);top:-7px}.bas .broche-s{right:calc(50% - 7px);top:auto;bottom:-7px}.bas .n-si p{display:inline-block;width:49%;text-align:center;padding:2px 0 12px}.bas .n-si p .broche-s{top:auto}.bas .mots{width:74px}.bas .n-pas label span:first-child:not(.nombre){display:none}
+.ajoute{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:14.5px;color:var(--doux);font-weight:600}.ajoute button{background:var(--creux);color:var(--encre);font-weight:700;padding:7px 13px;border-radius:9px}.ajoute button:hover{background:#DCEBCF}.ajoute span{margin-right:4px}
+/* votre syntaxe */
+.syntaxe{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.02fr);gap:0 8px;margin-top:26px}.syntaxe .etat{grid-column:1/-1}.colonne{display:flex;flex-direction:column;min-width:0}.colonne>#gram{flex:1}.colonne>#gram .defile{max-height:430px;overflow:auto}
+.onglets small{color:var(--gris);font-size:12.5px;margin-left:6px}
+.jeu{grid-template-columns:minmax(0,1fr) auto;align-items:end}.coffre{display:flex;align-items:end;gap:20px}.coffre p{font-weight:700;margin-bottom:8px}.tresor,.tresor img{height:136px}
+/* le defilement les tire un peu */
+.mini,.tresor img,.dormeur{transform-origin:50% 100%;translate:0 min(0px,calc(var(--tire,0px)*2.6));scale:calc(1 + var(--pli,0)*.05) calc(1 - var(--pli,0)*.12)}
+@media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{margin-top:56px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}

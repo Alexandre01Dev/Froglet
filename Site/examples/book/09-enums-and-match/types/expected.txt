@@ -1,4 +1,0 @@
-boss in phase 2
-enemy dealing 1
-harmless tree
-4 3 1 0

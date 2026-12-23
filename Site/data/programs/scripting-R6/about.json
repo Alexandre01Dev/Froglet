@@ -1,0 +1,16 @@
+{
+ "id": "scripting-R6",
+ "about": "A function that can end without its result.",
+ "files": [
+  {
+   "file": "half.flet",
+   "language": "froglet",
+   "command": "frog run half.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "null",
+   "exit": 0
+  }
+ ]
+}

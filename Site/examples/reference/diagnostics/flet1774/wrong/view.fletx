@@ -1,0 +1,3 @@
+include std.dom;
+include "badge.html" as Badge;
+export fun Ready(): Node { return <Badge/>; }

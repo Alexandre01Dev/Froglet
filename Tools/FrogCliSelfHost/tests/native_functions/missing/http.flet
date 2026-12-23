@@ -1,0 +1,5 @@
+// expects: http.flet:5:7 std.http.escapeHtml
+include std.http as http;
+
+print("starts");
+print(http.escapeHtml("<a>"));

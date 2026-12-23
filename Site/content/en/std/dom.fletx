@@ -1,6 +1,6 @@
 // covers: security.dom-checks std.dom std.dom.node-remove ui.host.froglet-dom-selectors-bind web.dom web.froglet-page.selectors web.std-dom-api web.std-dom-bind-list web.std-dom-not-yet
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Xref};
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
@@ -11,8 +11,7 @@ export fun App(): Node {
             The same <code>logic.flet</code> builds for a browser (<code>frog build --target web</code>) and as a
             native library (<code>frog build --lib</code>). How a
             page names its script and how the host runs it is <Xref page="web/page-logic">page logic</Xref>; a guided
-            tour of the API is <Xref page="web/dom">the DOM API</Xref>, with short programs
-            in <Xref page="notes/dom">by example</Xref>.
+            tour of the API, in short programs, is <Xref page="notes/dom">The DOM</Xref> in the Field Notes.
         </p>
         <Code text={"include std.dom;"}/>
         <p>
@@ -35,12 +34,13 @@ export fun App(): Node {
             first page call:
         </p>
         <Example id="std/dom/no-page"/>
-        <Upcoming branch="feat/frogpkg-ui">
-            A host can give the virtual machine a document of its own: <code>FletServerPage</code> renders
-            a <code>.fletx</code> page on a server, with std.dom over a document held in memory, and writes the node an
-            exported function answers as HTML. Listeners and timers do nothing there, what has no meaning on a server
-            (the window's size, focus) fails with <code>FLET3301</code>, and the attribute checks below still apply.
-        </Upcoming>
+        <p>
+            A .NET program can also draw a <code>.fletx</code> page on a server, with
+            LilyFrame's <code>FletServerPage</code>: std.dom works there over a document held in memory, and the node
+            that an exported function answers is written as HTML. Listeners and timers do nothing, what has no meaning on
+            a server (the window's size, focus) fails with <code>FLET3301</code>, and the attribute checks below still
+            apply.
+        </p>
 
         <h2>Globals and functions</h2>
         <table>
@@ -112,11 +112,11 @@ export fun App(): Node {
                 <tr><td><code>addEventListener</code>, <code>removeEventListener</code></td><td>(below)</td></tr>
             </tbody>
         </table>
-        <Upcoming branch="feat/dom-rect">
+        <p>
             <code>getBoundingClientRect(): DOMRect</code> gives an element's border box as drawn, its transforms
-            applied, in the viewport's CSS pixels: <code>left</code> (and <code>x</code>), <code>top</code> (and <code>y</code>), <code>width</code>, <code>height</code>, <code>right</code>, <code>bottom</code>, each an <code>Int</code> rounded as <code>clientX</code> is (0 where the element is not laid out). Natively
+            applied, in the viewport's CSS pixels: <code>left</code> (and <code>x</code>), <code>top</code> (and <code>y</code>), <code>width</code>, <code>height</code>, <code>right</code>, <code>bottom</code>, each an <code>Int</code>, rounded (0 where the element is not laid out). Natively
             each member asks the host for the box when it is read; in a browser the DOMRect keeps the box it was given.
-        </Upcoming>
+        </p>
 
         <h2>The other types</h2>
         <table>
@@ -136,10 +136,10 @@ export fun App(): Node {
             children. <code>dataset.set("rowId", "7")</code> writes <code>data-row-id="7"</code>; a name with a
             hyphen before a lower-case letter is refused with <code>FLET3305</code>, as the web refuses it.
         </p>
-        <Upcoming branch="feat/fletx-moss">
-            <code>Node.remove()</code> takes any node out of its parent without knowing whether it is an Element or a
-            Text; <Xref page="std/ui">std.ui</Xref>'s regions use it.
-        </Upcoming>
+        <p>
+            <code>remove()</code> is there for any Node, so a program can take one out of its parent without knowing
+            whether it is an Element or a Text.
+        </p>
 
         <h2>Events</h2>
         <p>

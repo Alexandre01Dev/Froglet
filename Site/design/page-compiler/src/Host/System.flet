@@ -1,0 +1,6 @@
+// Tools/FletSelfHost/Host/System.flet for a page, which has no operating system to follow.
+
+/// OperatingSystem.IsWindows().
+export fun runsOnWindows(): Bool {
+    return false;
+}

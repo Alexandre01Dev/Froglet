@@ -1,7 +1,8 @@
-error FLET1736: Package 'tidy' reaches module 'http', which needs the 'net' capability (network access: servers, sockets, HTTP), but its project.pad does not declare it; add 'net' to its 'capabilities' line.
+error FLET1736: Package 'tidy' reaches module 'std.http', which needs the 'net' capability (network access: servers, sockets, HTTP), but its project.pad does not declare it; add 'net' to its 'capabilities' line.
   --> main.flet:1:1
   |
-1 | include http;
-  | ^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+1 | include std.http;
+  | ^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

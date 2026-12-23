@@ -1,0 +1,7 @@
+include std.fs as fs;
+include std.env as env;
+include std.process as process;
+
+print(fs.readText("notes.txt"));
+print(env.get("HOME"));
+print(process.output("ls", []));

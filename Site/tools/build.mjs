@@ -1,381 +1,672 @@
-// Builds the documentation site: node Site/tools/build.mjs [--frog <frog>] [--out <folder>] [--lang en] [page ...]
+// Builds the documentation site:
 //
-// For each written page (content/<lang>/<page>.fletx, or the pages named), it writes gen/current.flet, the module
-// the shell reads the page's title, level, neighbours and examples from, then runs `frog build --target web` on the
-// page into <out>/<lang>/ (in a staging folder, .stage/<process>/: errors name the staged copies). Links are checked against coverage/pages.tsv, examples
-// against examples/<id>/. It writes <out>/coderun-examples.json, the manifest of every example the site shows, which
-// the code runner's `frog examples check` runs in CI.
+//   node Site/tools/build.mjs [--frog <frog>] [--out <folder>] [--lang en,fr] [--ribbit <clone>] [--lilyframe <clone>] [--check] [page ...]
 //
-// Until `frog examples check` is on main, --check runs each example with `frog run` and compares its output and exit
-// code to example.json; it is a stopgap, not a second runner, and goes away with it.
+// Each page is a Froglet program (content/en/<page>.fletx, and content/<language>/<page>.fletx for a translation). frog
+// compiles it, Node runs it once on a small document (document.mjs) and what it draws is the text of the page (draw.mjs),
+// kept until the page changes (cache.mjs). Two more programs are compiled once for all pages: shell/frame.fletx draws what
+// surrounds the text, in the language of the reader (locales.mjs), and shell/bloc.fletx draws the blocks of code. finish.mjs
+// puts the three together, and shared.mjs writes the few files all pages share.
+//
+// So a page is whole in its HTML, a page that changed is the only one compiled again, and a change of the frame writes
+// every page again without compiling one. With no page named, the whole site is built in every language, with what machines
+// read of it (machines.mjs), and coverage/check.mjs is run too. The settings of the site are in settings.json.
+//
+// Options:
+//   --frog <frog>       the frog to compile with (else FROG, else "frog")
+//   --out <folder>      where the site is written (default: site-out beside the repository's Site/)
+//   --lang <languages>  "en", "en,fr,ar" or "all" (default: en for the pages that are named, all for the whole site)
+//   --jobs <n>          how many pages frog compiles at once (default: 1)
+//   --check             also runs every example of the pages, and compares what it prints with what its folder says
+//   --phrases <what>    "refuse" the pages that hold a phrase of data/jamais.json, or "list" them (default: settings.json)
+//   --ribbit <folder>   a Git clone of Ribbit, elsewhere than where project.pad says (or FROGLET_RIBBIT)
+//   --lilyframe <folder>  a Git clone of LilyFrame, elsewhere than beside Ribbit's (or FROGLET_LILYFRAME)
+//   --page <folder>     Froglet for a page, made by design/page-compiler/build.sh: a reader can change and run the code of
+//                       the pages, and each example that is wrong on purpose shows what frog says of it (or FROGLET_PAGE)
+//   --desk <folder>     Ribbit over a page, made by design/ribbit-overlay/build.sh (or FROGLET_DESK)
+//   --cache <folder>    where a build keeps what the next one can use again (default: Site/.cache, which Git ignores)
+//   --fresh             uses nothing an earlier build kept
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Cache, Made, hash, writeFile } from "./cache.mjs";
+import { draw } from "./draw.mjs";
+import { escapeAttribute, escapeText, parse, serialize } from "./document.mjs";
+import { codeBlock, exampleBlock, readExample, runExample } from "./examples.mjs";
+import { extract } from "./extract.mjs";
+import { finish } from "./finish.mjs";
+import { Locales, fromLine, pageHash } from "./locales.mjs";
+import { addressOf, headLinks, llms, robots, sitemap } from "./machines.mjs";
+import { markdown } from "./markdown.mjs";
+import { Pages } from "./pages.mjs";
+import { InPage } from "./inpage.mjs";
+import { installCommands, leftFromBefore, phraseFinder } from "./phrases.mjs";
+import { Stage, addModules, load, neededBy } from "./programs.mjs";
+import { checkWords, readWords, searchIndex } from "./search.mjs";
+import { readSettings } from "./settings.mjs";
+import { Shared } from "./shared.mjs";
 
-const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const started = performance.now();
+const tools = path.dirname(fileURLToPath(import.meta.url));
+const site = path.resolve(tools, "..");
+const say = (line) => process.stdout.write(line + "\n");
+const stop = (message) => {
+    process.stderr.write(message + "\n");
+    process.exit(1);
+};
+/** What a file of Site/ says is wrong with itself stops the build in its own words. */
+const orStop = (work) => { try { return work(); } catch (error) { return stop(error.message); } };
+
+const settings = orStop(() => readSettings(site));
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
     const at = args.indexOf(name);
-    if (at < 0) return fallback;
-    const value = args[at + 1];
-    args.splice(at, 2);
-    return value;
+    return at < 0 ? fallback : args.splice(at, 2)[1] ?? stop(`${name} needs a value`);
 };
-const flag = (name) => {
-    const at = args.indexOf(name);
-    if (at < 0) return false;
-    args.splice(at, 1);
-    return true;
-};
-const frog = option("--frog", process.env.FROG ?? "frog");
+const flag = (name) => args.includes(name) && Boolean(args.splice(args.indexOf(name), 1));
+const frogGiven = option("--frog", process.env.FROG ?? "frog");
+const frog = /[\\/]/.test(frogGiven) ? path.resolve(frogGiven) : frogGiven;
 const out = path.resolve(option("--out", path.join(site, "..", "site-out")));
-const lang = option("--lang", "en");
+const langGiven = option("--lang", "");
+const jobs = Number(option("--jobs", "1"));
+const phrases = option("--phrases", settings.phrases);
+const pageGiven = option("--page", process.env.FROGLET_PAGE ?? "");
+const deskGiven = option("--desk", process.env.FROGLET_DESK ?? "");
+const ribbitGiven = option("--ribbit", process.env.FROGLET_RIBBIT ?? "");
+const lilyGiven = option("--lilyframe", process.env.FROGLET_LILYFRAME ?? "");
+const cacheFolder = path.resolve(option("--cache", path.join(site, ".cache")));
 const check = flag("--check");
-// --runner <folder>: the published playground runtime (dotnet publish Web/Froglet.Playground.Wasm -c Release; its
-// wwwroot), copied to <out>/<lang>/runner/ so that "Run" works in the page (shell/web/coderun.js). Without it the
-// pages still build; a block's Run then says that no runner answered.
-const runner = option("--runner", process.env.FROGLET_RUNNER ?? "");
+const fresh = flag("--fresh");
+const unknown = args.find((word) => word.startsWith("--"));
+if (unknown) stop(`${unknown} is not an option of this build: the first lines of Site/tools/build.mjs list them`);
+if (!["list", "refuse"].includes(phrases)) stop('--phrases is "list" or "refuse"');
+const whole = args.length === 0;
+const source = settings.languages[0];
+const languages = langGiven === "all" || (!langGiven && whole) ? settings.languages : (langGiven || source).split(",");
+for (const language of languages) if (!settings.languages.includes(language)) stop(`${language} is not a language of the site: Site/tools/settings.json lists them`);
+const everyLanguage = settings.languages.every((language) => languages.includes(language));
 
-const problems = [];
-const pages = fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").split(/\r?\n/).slice(1)
-    .filter((line) => line.trim()).map((line) => {
-        const [id, level, title] = line.split("\t");
-        return { id, level, title };
-    });
-const byId = new Map(pages.map((page) => [page.id, page]));
-const glossaryFile = path.join(site, "coverage", "glossary.tsv");
-const glossary = new Set(fs.existsSync(glossaryFile)
-    ? fs.readFileSync(glossaryFile, "utf8").split(/\r?\n/).slice(1).map((line) => line.split("\t")[0]).filter(Boolean)
-    : []);
-const part = (id) => id.split("/")[0];
+// ---- The frog, and the sources it needs beside its own
 
-// The Book's parts (coverage/parts.tsv): a numeral, a title, a blurb and its chapters, "id@branch" for a chapter that
-// waits on a branch. A chapter's number is the number its id starts with (book/13-iterators is chapter 13).
-const bookParts = fs.readFileSync(path.join(site, "coverage", "parts.tsv"), "utf8").split(/\r?\n/).slice(1)
-    .filter((line) => line.trim()).map((line) => {
-        const [numeral, title, blurb, chapters] = line.split("\t");
-        const list = chapters.trim().split(/\s+/).map((entry) => {
-            const [id, branch] = entry.split("@");
-            return { id, branch: branch ?? "" };
-        });
-        return { numeral, title, blurb, chapters: list };
-    });
-const partOf = new Map(bookParts.flatMap((p) => p.chapters.map((c) => [c.id, p])));
-const branchOf = new Map(bookParts.flatMap((p) => p.chapters.map((c) => [c.id, c.branch])));
-const chapterNumber = (id) => (/^book\/(\d+)-/.exec(id)?.[1] ?? "").replace(/^0/, "");
-const shortTitle = (id) => (byId.get(id)?.title ?? id).split(":")[0];
-const sectionOf = (id) => id === "index" ? "home" : ["book", "notes", "std", "tools"].includes(part(id)) ? part(id) : "reference";
-const partNames = { reference: "Language reference", ffi: "FFI and embedding", backends: "Backends", web: "The web",
-    security: "Security", platforms: "Platforms", workbench: "Language workbench", perf: "Performance and memory",
-    internals: "How Froglet works", selfhost: "Self-hosting", history: "How Froglet was made", changelog: "Changelog",
-    contributing: "Contributing", std: "The standard library", tools: "The frog tool", notes: "Field Notes" };
-// The pages of the rail beside a page, and the words above them.
-function rail(id) {
-    const chapterPart = partOf.get(id);
-    if (chapterPart) return { kicker: `Part ${chapterPart.numeral} · ${chapterPart.title}`, pages: chapterPart.chapters.map((c) => c.id) };
-    if (part(id) === "book") return { kicker: "The Book", pages: pages.filter((p) => part(p.id) === "book" && !partOf.has(p.id)).map((p) => p.id) };
-    if (!id.includes("/")) return { kicker: "Froglet", pages: [] };
-    return { kicker: partNames[part(id)] ?? byId.get(part(id) + "/index")?.title ?? part(id), pages: pages.filter((p) => part(p.id) === part(id)).map((p) => p.id) };
+const version = spawnSync(frog, ["--version"], { encoding: "utf8" });
+if (version.status !== 0) stop(`${frog} does not answer --version: name a frog with --frog.\n${version.error?.message ?? version.stderr}`);
+// The frog written in Froglet runs an example as a native program, its only engine: --check needs what frog doctor asks for.
+const selfHosted = version.stdout.includes("selfhost");
+if (check && selfHosted) {
+    const doctor = spawnSync(frog, ["doctor"], { encoding: "utf8" });
+    if (!doctor.stdout.includes("Status: OK")) stop(`--check runs the examples, which this frog cannot do here:\n${doctor.stdout}${doctor.stderr}`);
 }
-const railLabel = (id) => partOf.has(id) ? `${chapterNumber(id)} · ${shortTitle(id)}` : (byId.get(id)?.title ?? id);
-// The page before and after this one: the Book in its reading order, any other part in the order of its rail.
-function neighbours(id) {
-    const order = part(id) === "book" ? pages.filter((p) => part(p.id) === "book").map((p) => p.id) : rail(id).pages;
-    const at = order.indexOf(id);
-    const prev = at > 0 ? order[at - 1] : "";
-    const next = at >= 0 && at + 1 < order.length ? order[at + 1] : "";
-    const nextPart = partOf.get(next);
-    const nextHint = nextPart && nextPart !== partOf.get(id) ? `Next, Part ${nextPart.numeral}` : "Next";
-    return { prev, next, prevHint: "Previous", nextHint };
+const frogFile = [frog, ...(process.env.PATH ?? "").split(path.delimiter).map((folder) => path.join(folder, frog))].find((file) => fs.existsSync(file));
+const frogHash = hash(frogFile ? fs.readFileSync(frogFile) : version.stdout);
+
+// Two projects that the site is made with, each at this commit whatever its clone has checked out. To take a newer one,
+// change its commit here. Ribbit's tokenizer gives the code of every page its colours; LilyFrame's lily.app.strings makes
+// functions of the texts of the interface.
+const ribbitCommit = "ab53860920bed39eed0d923643c813ee92faef58";
+const lilyCommit = "3fb791291564888c5c6ff2e99b77b0ef117f653a";
+/** A clone that has a commit: the folder that is given, else the one beside this repository, and in a worktree beside the
+ *  main checkout too. */
+function clone(name, commit, given, optionName) {
+    const git = (folder, ...words) => spawnSync("git", ["-C", folder, ...words], { encoding: "utf8" });
+    const named = /frogengine\.ribbit \{ path = "([^"]+)" \}/.exec(fs.readFileSync(path.join(site, "project.pad"), "utf8"))?.[1];
+    if (!named) stop("project.pad does not name Ribbit's folder: frogengine.ribbit { path = \"…\" }");
+    const beside = name === "Ribbit" ? named : path.join(path.dirname(named), name.toLowerCase());
+    const [common, prefix] = String(git(site, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix").stdout ?? "").split("\n");
+    const folders = given ? [path.resolve(given)] : [...new Set([path.resolve(site, beside), ...(common ? [path.resolve(path.dirname(common), prefix, beside)] : [])])];
+    return folders.find((folder) => git(folder, "cat-file", "-e", commit + "^{commit}").status === 0)
+        ?? stop(`no clone of ${name} has the commit ${commit}, looked for in ${folders.join(" and ")}: clone or fetch it there, or pass ${optionName} <folder>`);
 }
-// The sections of a page: its <h2> headings as plain text, and the id each gets in the staged copy.
-const headingText = (inner) => inner.replace(/\{"([^"]*)"\}/g, "$1").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "section";
-// A heading of the page starts its line: an <h2> inside a string (a <Code> sample) is text, not a section.
-function sections(source) {
-    return [...source.matchAll(/^(\s*)<h2>([\s\S]*?)<\/h2>/gm)].map((match) => headingText(match[2])).filter(Boolean);
+
+// ---- The pages to build
+
+const locales = orStop(() => new Locales(site, settings.languages));
+/** The site in each language that is built, and in English, which the others show where they have no translation. */
+const sites = new Map([...new Set([source, ...languages])].map((language) => [language, orStop(() => new Pages(site, locales, language))]));
+const english = sites.get(source);
+const wanted = whole ? english.list.map((page) => page.id).filter((id) => english.written(id)) : [...new Set(args)];
+for (const id of wanted) {
+    if (!english.byId.has(id)) stop(`${id} is not a page of the site: coverage/pages.tsv lists them`);
+    if (!english.written(id)) stop(`${id} is planned, not written: there is no ${path.relative(process.cwd(), english.source(id))}`);
 }
-function withHeadingIds(source) {
-    return source.replace(/^(\s*)<h2>([\s\S]*?)<\/h2>/gm, (all, indent, inner) => `${indent}<h2 id="${slug(headingText(inner))}">${inner}</h2>`);
+/** A page's name in what the build says: "std/json", or "fr/std/json" for what concerns another language alone. */
+const nameOf = (language, id) => (language === source ? id : `${language}/${id}`);
+/** What went wrong, by page: a page with a problem is not written, and the build fails. */
+const refused = new Map();
+const refuse = (name, found, problems = refused) => {
+    if (found.length === 0) return;
+    if (!problems.has(name)) problems.set(name, []);
+    problems.get(name).push(...found);
+    for (const problem of found) process.stderr.write(`\n${name}: ${problem}\n`);
+};
+
+// ---- The programs, each kept until something it is made of changes
+
+const cache = new Cache(cacheFolder, frogHash);
+const shell = path.join(site, "shell");
+const read = (...parts) => fs.readFileSync(path.join(...parts), "utf8");
+const seconds = (from) => `${((performance.now() - from) / 1000).toFixed(1)} s`;
+let stageMade = null;
+const stage = () => (stageMade ??= new Stage(site, frog));
+/** A style sheet's names without its values: a program holds the first, unless it reads the tokens. */
+const outline = (moss) => moss.replace(/\/\/.*$/gm, "").replace(/[^{};\n]*(?=[;}\n])/g, "").replace(/\s+/g, " ");
+function sourcesOf(text, folder) {
+    const files = [...neededBy(shell, text, folder)];
+    const readsTokens = [text, ...files.map(([, source]) => source)].some((source) => /\btokens\(\)/.test(source));
+    return files.map(([file, source]) => [path.relative(shell, file), file.endsWith(".moss") && !readsTokens ? outline(source) : source]);
 }
-// About how long the page takes to read: its words at 230 a minute, half a minute an example.
-function readTime(source, examples) {
-    const words = source.replace(/<[^>]+>/g, " ").replace(/\{[^}]*\}/g, " ").split(/\s+/).filter((w) => /[a-z]/i.test(w)).length;
-    return `${Math.max(1, Math.round(words / 230 + examples / 2))} min read`;
+/** Puts what frog wrote in the cache, in place of what an older source gave: a folder is named <program>-<key>. */
+function keep(from, to, key) {
+    const name = path.basename(to).slice(0, -key.length);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    for (const old of fs.readdirSync(path.dirname(to))) if (old.slice(0, -key.length) === name) fs.rmSync(path.join(path.dirname(to), old), { recursive: true, force: true });
+    fs.cpSync(from, to, { recursive: true });
 }
-const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const content = path.join(site, "content", lang);
-// Where each diagnostic code is explained, read from the generated diagnostics index: <Diag code="…"/> links there.
-const diagIndex = path.join(content, "reference", "diagnostics", "index.fletx");
-const diagPages = new Map();
-if (fs.existsSync(diagIndex)) {
-    for (const match of fs.readFileSync(diagIndex, "utf8").matchAll(/href\("(reference\/diagnostics\/[a-z-]+)"\) \+ "#([A-Za-z0-9]+)"/g)) {
-        if (!diagPages.has(match[2])) diagPages.set(match[2], match[1]);
+
+/**
+ * The texts of the interface as a module of the shell, strings.fletx, with the plural rules it calls. lily.app.strings
+ * writes it, once for each change of Site/locales/, and refuses a text that is missing or that cannot be read.
+ */
+async function stringsModule() {
+    const data = JSON.stringify(locales.files());
+    const key = hash(frogHash, lilyCommit, read(tools, "programs.mjs"), read(tools, "texts.flet"), data);
+    const folder = path.join(cache.folder, "programs", `strings-${key}`);
+    if (fresh || !fs.existsSync(path.join(folder, "strings.fletx"))) {
+        const at = performance.now();
+        addModules(stage(), clone("LilyFrame", lilyCommit, lilyGiven, "--lilyframe"), lilyCommit, { "packages/lily.app/app": "lily/app" });
+        stage().write("shell/texts.flet", read(tools, "texts.flet"));
+        const made = await stage().shell("texts", ["writeStrings"]);
+        if (made.why) stop(`tools/texts.flet does not compile:\n${made.why}`);
+        const { said, module } = JSON.parse(await (await load(path.join(made.folder, "main"))).call("writeStrings", data));
+        // A language without a translation yet lacks its own plurals: that is said when somebody translates it.
+        const about = (one) => /'([a-z]\w*(?:\.\w+)+)'/.exec(one.message)?.[1];
+        const heard = said.filter((one) => one.severity === "error" || (about(one) && locales.state(/locales\/([\w-]+)\.json/.exec(one.file)?.[1] ?? source, about(one)) !== "todo"));
+        for (const one of heard) process.stderr.write(`${one.file}: ${one.code}: ${one.message}. ${one.help}\n`);
+        if (heard.some((one) => one.severity === "error")) stop("The texts of the interface are not right, above.");
+        const files = stage().file("out/strings");
+        fs.mkdirSync(files, { recursive: true });
+        fs.writeFileSync(path.join(files, "strings.fletx"), module);
+        fs.cpSync(stage().file("shell/lily/app/plural.flet"), path.join(files, "plural.flet"));
+        keep(files, folder, key);
+        say(`wrote the texts of ${locales.codes.length} languages in ${seconds(at)}`);
     }
+    return { folder, key };
 }
+let stringsMade = null;
 
-const wanted = args.length > 0 ? args : pages.map((page) => page.id)
-    .filter((id) => fs.existsSync(path.join(content, id + ".fletx")));
-
-const literal = (text) => '"' + text.replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/"/g, '\\"')
-    .replace(/\$/g, "\\$").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + '"';
-
-function readExample(id, page) {
-    const folder = path.join(site, "examples", ...id.split("/"));
-    const jsonFile = path.join(folder, "example.json");
-    if (!fs.existsSync(jsonFile)) {
-        problems.push(`${page}: example ${id} has no examples/${id}/example.json`);
-        return null;
+/** A program of the shell, compiled once for every page: its folder, and the key it was made from. */
+async function shellProgram(name, functions, ribbit = false) {
+    const text = read(shell, `${name}.fletx`);
+    const strings = /^\s*(?:include|import)\s+strings\b/m.test(text) ? await (stringsMade ??= stringsModule()) : null;
+    const key = hash(frogHash, read(tools, "programs.mjs"), text, [...neededBy(shell, text).values()], functions, ribbit ? ribbitCommit : "", strings?.key ?? "");
+    const folder = path.join(cache.folder, "programs", `${name}-${key}`);
+    if (fresh || !fs.existsSync(path.join(folder, "main.js"))) {
+        const at = performance.now();
+        if (ribbit) addModules(stage(), clone("Ribbit", ribbitCommit, ribbitGiven, "--ribbit"), ribbitCommit, { ribbit: "frogengine/ribbit", styles: "frogengine/styles" });
+        if (strings) {
+            stage().write("shell/strings.fletx", read(strings.folder, "strings.fletx"));
+            stage().write("shell/lily/app/plural.flet", read(strings.folder, "plural.flet"));
+        }
+        const made = await stage().shell(name, functions);
+        if (made.why) stop(`shell/${name}.fletx does not compile:\n${made.why}`);
+        keep(made.folder, folder, key);
+        say(`compiled shell/${name}.fletx in ${seconds(at)}`);
     }
-    const meta = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
-    if (meta.id !== id) problems.push(`examples/${id}/example.json: its id is ${meta.id}`);
-    // Files of subfolders too (nested modules), named by their path from the example's folder.
-    const walk = (dir, prefix) => fs.readdirSync(dir).flatMap((name) => fs.statSync(path.join(dir, name)).isDirectory()
-        ? walk(path.join(dir, name), prefix + name + "/") : [prefix + name]);
-    const names = walk(folder, "").filter((name) => name !== "example.json" && name !== "expected.txt")
-        .sort((a, b) => (a === "main.flet" ? -1 : b === "main.flet" ? 1 : a.localeCompare(b)));
-    if (!names.includes("main.flet")) problems.push(`examples/${id}: no main.flet`);
-    const expectedFile = path.join(folder, "expected.txt");
-    const expected = meta.expected ?? (fs.existsSync(expectedFile) ? fs.readFileSync(expectedFile, "utf8") : "");
-    const files = names.map((name) => ({ name, text: fs.readFileSync(path.join(folder, name), "utf8") }));
-    return { id, folder, meta, files, expected: expected.replace(/\r\n?/g, "\n") };
+    // Loaded at its first call: a build where no block of code changed has no use for the program that draws them.
+    let program;
+    return { folder, key, call: async (...words) => (await (program ??= load(path.join(folder, "main")))).call(...words) };
 }
 
-// Why the runner in the page (the playground runtime) cannot run an example, or null when it can. The build still
-// runs every example with frog; the page shows the expected output with this reason instead of a Run that would fail.
-function browserReason(example) {
-    const meta = example.meta;
-    const code = example.files.filter((file) => file.name.endsWith(".flet")).map((file) => file.text).join("\n");
-    if (example.files.some((file) => file.name.includes("/"))) return "It has modules in folders, which the runner in this page does not take: run it with frog run.";
-    if ((meta.caps ?? []).length > 0) return `It needs the capability ${meta.caps.join(", ")}, which a page does not grant: run it with frog run.`;
-    if ((meta.packages ?? []).length > 0) return "It uses packages, which the runner in this page does not install: run it with frog run.";
-    if (/\b(?:include|import)\s+std\.json\b/.test(code)) return "It uses std.json, which the runner in this page does not have yet: run it with frog run.";
-    if (/\bWorker\s*\./.test(code)) return "It starts workers, which the runner in this page cannot: run it with frog run.";
-    if (/\bextern\b|\bnative\s+c\b/.test(code)) return "It calls C, which a page cannot: run it with frog run.";
-    return null;
-}
+// ---- 1. The text of each page, in the languages it has
 
-function moduleFor(page, examples, linked, diags, source) {
-    const own = rail(page.id);
-    const near = neighbours(page.id);
-    const heads = [...new Set(sections(source))];
-    const strings = (list) => `var list: List<String> = [${list.map(literal).join(", ")}]; return list;`;
-    const ifChain = (name, entries, fallback) => [`export fun ${name}(id: String): String {`,
-        ...entries.map(([key, value]) => `    if (id == ${literal(key)}) { return ${literal(value)}; }`), `    return ${literal(fallback)};`, "}"];
-    const listChain = (name, entries) => [`export fun ${name}(id: String): List<String> {`,
-        ...entries.map(([key, value]) => `    if (id == ${literal(key)}) { ${strings(value)} }`), "    var none: List<String> = [];", "    return none;", "}"];
-    const bookIds = bookParts.flatMap((p) => p.chapters.map((c) => c.id));
-    const extra = [
-        `export fun section(): String { return ${literal(sectionOf(page.id))}; }`,
-        `export fun railKicker(): String { return ${literal(own.kicker)}; }`,
-        `export fun railPages(): List<String> { ${strings(own.pages)} }`,
-        ...ifChain("railLabel", [...new Set([...own.pages, near.prev, near.next, ...bookIds].filter(Boolean))].map((id) => [id, railLabel(id)]), ""),
-        `export fun headings(): List<String> { ${strings(heads)} }`,
-        ...ifChain("headingId", heads.map((h) => [h, slug(h)]), "section"),
-        `export fun chapterKicker(): String { return ${literal(partOf.has(page.id) ? "Chapter " + chapterNumber(page.id) : "")}; }`,
-        `export fun prevPage(): String { return ${literal(near.prev)}; }`,
-        `export fun nextPage(): String { return ${literal(near.next)}; }`,
-        `export fun prevHint(): String { return ${literal(near.prevHint)}; }`,
-        `export fun nextHint(): String { return ${literal(near.nextHint)}; }`,
-        `export fun readTime(): String { return ${literal(readTime(source, examples.length))}; }`,
-        `export fun partNumerals(): List<String> { ${strings(bookParts.map((p) => p.numeral))} }`,
-        ...ifChain("partTitle", bookParts.map((p) => [p.numeral, p.title]), ""),
-        ...ifChain("partBlurb", bookParts.map((p) => [p.numeral, p.blurb]), ""),
-        ...listChain("partChapters", bookParts.map((p) => [p.numeral, p.chapters.map((c) => c.id)])),
-        ...ifChain("chapterNumber", bookIds.map((id) => [id, chapterNumber(id)]), ""),
-        ...ifChain("chapterBranch", bookIds.map((id) => [id, branchOf.get(id) ?? ""]), ""),
-        ...ifChain("shortTitle", bookIds.map((id) => [id, shortTitle(id)]), ""),
-    ];
-    const lines = [
-        "// Written by Site/tools/build.mjs for the page being built: its data from coverage/pages.tsv and its examples.",
-        "// Do not edit, do not commit.",
-        `export fun pageId(): String { return ${literal(page.id)}; }`,
-        `export fun pageTitle(): String { return ${literal(page.title)}; }`,
-        `export fun pageLevel(): String { return ${literal(page.level[0].toUpperCase() + page.level.slice(1))}; }`,
-        "export fun titleOf(id: String): String {",
-        ...[...linked].map((id) => `    if (id == ${literal(id)}) { return ${literal(byId.get(id)?.title ?? id)}; }`),
-        "    return id;",
-        "}",
-        "export fun partPages(): List<String> {",
-        `    var pages: List<String> = [${pages.filter((other) => part(other.id) === part(page.id)).map((other) => literal(other.id)).join(", ")}];`,
-        "    return pages;",
-        "}",
-        "export fun diagPage(code: String): String {",
-        ...[...diags].map((code) => `    if (code == ${literal(code)}) { return ${literal(diagPages.get(code))}; }`),
-        '    return "reference/diagnostics/index";',
-        "}",
-        "export fun exampleFiles(id: String): List<String> {",
-        ...examples.map((example) => `    if (id == ${literal(example.id)}) { var files: List<String> = [${example.files.map((file) => literal(file.name)).join(", ")}]; return files; }`),
-        "    var none: List<String> = [];",
-        "    return none;",
-        "}",
-        "export fun exampleText(id: String, file: String): String {",
-        ...examples.flatMap((example) => example.files.map((file) =>
-            `    if (id == ${literal(example.id)} && file == ${literal(file.name)}) { return ${literal(file.text)}; }`)),
-        '    return "";',
-        "}",
-        "export fun exampleExpected(id: String): String {",
-        ...examples.map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.expected)}; }`),
-        '    return "";',
-        "}",
-        "export fun exampleRunsOff(id: String): String? {",
-        ...examples.filter((example) => example.meta.run === false).map((example) => `    if (id == ${literal(example.id)}) { return "off"; }`),
-        "    return null;",
-        "}",
-        "export fun exampleBrowserReason(id: String): String? {",
-        ...examples.map((example) => [example, browserReason(example)]).filter(([, reason]) => reason)
-            .map(([example, reason]) => `    if (id == ${literal(example.id)}) { return ${literal(reason)}; }`),
-        "    return null;",
-        "}",
-        "export fun exampleStdin(id: String): String {",
-        ...examples.filter((example) => typeof example.meta.stdin === "string").map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.stdin)}; }`),
-        '    return "";',
-        "}",
-        "export fun exampleReason(id: String): String? {",
-        ...examples.filter((example) => example.meta.reason).map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.reason)}; }`),
-        "    return null;",
-        "}",
-        ...extra,
-        "",
-    ];
-    return lines.join("\n");
-}
+const drawTools = ["document.mjs", "programs.mjs", "names.mjs", "draw.mjs"].map((name) => read(tools, name));
+const sourceKey = (text, folder) => hash(frogHash, drawTools, text, sourcesOf(text, folder));
 
 // Markup trims text as JSX does: a line break and the blanks around it vanish, and two lines of text are joined by one
-// space. So "named\n<code>x</code>" reads "namedx". Returns the lines (1-based) where running text meets an inline
-// element across a line break.
-const inline = "code|strong|em|b|i|a|kbd|Term|Xref|Diag";
-const pageTemplate = fs.readFileSync(path.join(site, "shell", "page.html"), "utf8");
+// space. So "named\n<code>x</code>" reads "namedx". Gives the lines (1-based) where running text meets an inline element
+// across a line break.
+const inline = "code|strong|em|b|i|a|kbd|Term|Xref|Diag|Words";
 function lostSpaces(source) {
     const lines = source.split(/\r?\n/).map((line) => line.trim());
     const startsInline = new RegExp(`^<(${inline})[\\s>/]`);
     // Text after the element on the same line ("</code>, the") begins a text node, whose lines are joined by a space.
     const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)$`);
     const isText = (line) => line.length > 0 && !line.startsWith("<") && !line.startsWith("{") && !line.startsWith("//") && !/[;{}]$/.test(line);
-    const endsText = (line) => line.length > 0 && !/>$/.test(line) && !/[;{}]$/.test(line) && !line.startsWith("//");
+    // A sentence may end its line with ";", and so does a line of the program: that one has no markup before it.
+    const isProgram = (line) => /[{}]$/.test(line) || line.startsWith("//") || (line.endsWith(";") && (/^(import|include|return|const|var|fun|export)\b/.test(line) || line === ";" || /[)\]"]\s*;$/.test(line) || /^<\/\w+>;$/.test(line)));
+    const endsText = (line) => line.length > 0 && !/>$/.test(line) && !isProgram(line);
     const found = [];
     for (let at = 1; at < lines.length; at++) {
-        const before = lines[at - 1];
-        const line = lines[at];
-        if (startsInline.test(line) && endsText(before)) found.push(at + 1);
-        else if (endsInline.test(before) && isText(line)) found.push(at);
+        if (startsInline.test(lines[at]) && endsText(lines[at - 1])) found.push(at + 1);
+        else if (endsInline.test(lines[at - 1]) && isText(lines[at])) found.push(at);
     }
     return found;
 }
 
-// The code runner's limits: 10 million VM instructions unless the example sets its budget, and a wall-clock bound.
-function runExample(example) {
-    if (example.meta.run === false) return;
-    const tier = (example.meta.tiers ?? ["vm"])[0];
-    const flags = tier === "il" ? ["--il"] : tier === "native" ? ["--native"]
-        : ["--max-instructions", String(example.meta.budget ?? 10_000_000)];
-    const run = spawnSync(frog, ["run", ...flags, "main.flet"],
-        { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "", timeout: 60_000 });
-    if (run.error) problems.push(`example ${example.id}: ${run.error.message}`);
-    const exit = run.status;
-    const wantExit = example.meta.expectExit ?? 0;
-    if (exit !== wantExit) problems.push(`example ${example.id}: exit ${exit}, expected ${wantExit}\n${run.stdout}${run.stderr}`);
-    const said = (run.stdout ?? "") + (run.stderr ?? "");
-    for (const code of example.meta.expectCodes ?? []) {
-        if (!said.includes(code)) problems.push(`example ${example.id}: ${code} was not reported`);
+const phrasesOf = await phraseFinder(site);
+const notYet = settings.languages.map((language) => locales.text(language, "install.notYet"));
+/** The phrases that a build only lists: [{ name, line, words, instead }]. */
+const listed = [];
+/** What a file says that no text of the site may say: the problems that refuse it. name is what the build calls it. */
+function wrongWords(name, file) {
+    const text = fs.readFileSync(file, "utf8");
+    const found = installCommands(text).map(({ line, words }) => `line ${line}: "${words}" is an install command written by hand: write <Install/>, which says what tools/settings.json says (release)`);
+    if (settings.release) found.push(...leftFromBefore(text, notYet).map(({ line }) => `line ${line}: it says by hand that Froglet cannot be installed, and it can (tools/settings.json, release): write <Install/>`));
+    for (const { line, words, why, instead } of phrasesOf(file)) {
+        if (phrases === "refuse") found.push(`line ${line}: "${words}". ${why} Say: ${instead}`);
+        else listed.push({ name, line, words, instead });
     }
-    if (wantExit === 0) {
-        const norm = (text) => text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
-        if (norm(run.stdout) !== norm(example.expected)) {
-            problems.push(`example ${example.id}: printed\n${run.stdout}\nexpected\n${example.expected}`);
-        }
+    return found;
+}
+
+/** What is drawn of each page, by nameOf(the language of its words, its id): { html, facts, key }. */
+const texts = new Map();
+let compiled = 0;
+/** Draws a page in a language it has: the English one, or its translation, which keeps the addresses of its sections. */
+async function text(language, id) {
+    const pages = sites.get(language);
+    const name = nameOf(language, id);
+    const file = path.join(language === source ? pages.content : pages.translations, id + ".fletx");
+    const original = language === source ? null : texts.get(id) ?? drawnBefore(id);
+    const page = fs.readFileSync(file, "utf8");
+    const key = hash(sourceKey(page, path.dirname(file)), original?.facts.sections ?? "");
+    const kept = fresh ? null : cache.read("pages", name, key);
+    const wrong = wrongWords(name, file);
+    if (kept) {
+        texts.set(name, { ...kept, key });
+        return refuse(name, wrong);
+    }
+    const found = [...wrong, ...lostSpaces(page).map((line) => `line ${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`)];
+    for (const term of new Set([...page.matchAll(/<Term\s+id="([^"]+)"/g)].map((match) => match[1]))) {
+        if (!pages.glossary.has(term)) found.push(`<Term id="${term}"> has no entry in coverage/glossary.tsv (add it: node Site/tools/glossary.mjs --add <file>)`);
+    }
+    if (found.length > 0) return refuse(name, found);
+    const at = performance.now();
+    const made = await stage().page(`content/${language}/${id}.fletx`, page);
+    compiled++;
+    if (made.why) return refuse(name, [`it does not compile\n${made.why}`]);
+    let drawn;
+    try {
+        drawn = await draw(made.program, id, original);
+    } catch (error) {
+        return refuse(name, [`its program stopped while it drew the page: ${error.message}`]);
+    }
+    fs.rmSync(path.dirname(made.program), { recursive: true });
+    if (drawn.problems.length > 0) return refuse(name, drawn.problems);
+    const value = { html: drawn.html, facts: drawn.facts };
+    cache.write("pages", name, key, value);
+    texts.set(name, { ...value, key });
+    say(`drew ${language}/${id} in ${seconds(at)}`);
+}
+/** An English page that this run does not draw, if an earlier one did and it has not changed since. */
+const before = new Map();
+function drawnBefore(id) {
+    if (!before.has(id)) {
+        const page = english.source(id);
+        const key = hash(sourceKey(fs.readFileSync(page, "utf8"), path.dirname(page)), "");
+        const kept = cache.read("pages", id, key);
+        before.set(id, kept && { ...kept, key });
+    }
+    return before.get(id);
+}
+async function each(list, work) {
+    const queue = [...list];
+    await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { for (let one = queue.shift(); one; one = queue.shift()) await work(one); }));
+}
+await each(wanted, (id) => text(source, id));
+const toTranslate = languages.filter((language) => language !== source).flatMap((language) => wanted.filter((id) => sites.get(language).translated.has(id)).map((id) => [language, id]));
+await each(toTranslate, ([language, id]) => text(language, id));
+/** A translation says from which English text it was made: pages whose English has changed since, by language. */
+const outdated = new Map();
+for (const [language, id] of toTranslate) {
+    const made = fromLine.exec(fs.readFileSync(path.join(sites.get(language).translations, id + ".fletx"), "utf8"))?.[1];
+    if (made === pageHash(fs.readFileSync(english.source(id), "utf8"))) continue;
+    outdated.set(language, [...(outdated.get(language) ?? []), id]);
+}
+for (const pages of sites.values()) for (const [id, { facts }] of texts) if (facts.wordless) pages.wordless.add(id);
+
+// ---- 2. The blocks of code, and the files that all pages share
+
+const frame = await shellProgram("frame", ["setSite", "drawFrame", "drawBookContents", "drawSearch", "drawInstall"]);
+const bloc = await shellProgram("bloc", ["drawBlock", "colour"], true);
+/** The folders that make the code of the pages live. Without them it is read, and that is all. */
+const folderOf = (given, file, name) => {
+    if (!given) return "";
+    return fs.existsSync(path.join(given, file)) ? path.resolve(given) : stop(`${name} ${given}: there is no ${file} in it`);
+};
+const page = folderOf(pageGiven, "froglet-page.js", "--page");
+const desk = folderOf(deskGiven, "ribbit-ide.js", "--desk");
+if (!page) say("Without --page, the code of the pages cannot be changed or run.");
+const inPage = page && new InPage(page);
+const pageKey = page && hash(read(tools, "inpage.mjs"), ...["compiler.js", "froglet-run.js", "frog.js"].map((name) => read(page, name)));
+/** What each example does in a page, by its id (inpage.mjs). */
+const answers = new Map();
+async function answerOf(id) {
+    if (!page || answers.has(id)) return;
+    const { files, expected, meta } = example(id);
+    const key = hash(pageKey, files, expected, meta);
+    let answer = fresh ? null : cache.read("answers", id, key);
+    if (!answer) cache.write("answers", id, key, answer = await inPage.of(example(id)));
+    answers.set(id, answer);
+}
+const examples = new Map();
+const example = (id) => {
+    if (!examples.has(id)) examples.set(id, readExample(site, id));
+    return examples.get(id);
+};
+const shared = new Shared(out);
+
+/** A program that a page holds (<Live>): how it starts, and the address of its script. */
+const screens = new Map();
+async function screen(id) {
+    const { problems: found, files, folder } = example(id);
+    if (found.length > 0) return { why: found.join("; ") };
+    if (!files.some((file) => file.name === "app.fletx")) return { why: `the example ${id} has no app.fletx: <Live> shows a screen, a file that exports App()` };
+    const key = hash(frogHash, drawTools, files);
+    const kept = path.join(cache.folder, "programs", `live-${id.replaceAll("/", "~")}-${key}`);
+    if (fresh || !fs.existsSync(path.join(kept, "app.js"))) {
+        const at = performance.now();
+        const made = await stage().screen(id, files);
+        if (made.why) return { why: `the example ${id} does not compile\n${made.why}` };
+        keep(made.folder, kept, key);
+        say(`compiled ${path.relative(site, folder)}/app.fletx in ${seconds(at)}`);
+    }
+    try {
+        const { document } = await load(path.join(kept, "app"));
+        return { html: document.body.childNodes.map((node) => serialize(node)).join(""), script: shared.live(id, kept) };
+    } catch (error) {
+        return { why: `the example ${id} stopped while it drew its first picture: ${error.message}` };
     }
 }
 
-const manifest = [];
-// Each page is built alone in a staging folder of this process (two builds may run at once): a copy of project.pad
-// and shell/, the module gen/current.flet written for the page, and the page at its own path under pages/ (so its
-// links are right). The web build writes an application's page only when it builds a folder, hence pages/.
-const stage = path.join(site, ".stage", String(process.pid));
-fs.rmSync(stage, { recursive: true, force: true });
-fs.mkdirSync(path.join(stage, "shell", "gen"), { recursive: true });
-fs.copyFileSync(path.join(site, "project.pad"), path.join(stage, "project.pad"));
-// The lock pins the packages the shell imports (frogengine.ribbit, for <CodeBlock>); the folder .frog/ holds them
-// when frog installs into the project.
-if (fs.existsSync(path.join(site, "frog.lock"))) fs.copyFileSync(path.join(site, "frog.lock"), path.join(stage, "frog.lock"));
-if (fs.existsSync(path.join(site, ".frog"))) fs.cpSync(path.join(site, ".frog"), path.join(stage, ".frog"), { recursive: true });
-for (const name of fs.readdirSync(path.join(site, "shell"))) {
-    if (fs.statSync(path.join(site, "shell", name)).isFile() && name !== "page.html") fs.copyFileSync(path.join(site, "shell", name), path.join(stage, "shell", name));
-}
-for (const id of wanted) {
-    const page = byId.get(id);
-    if (!page) {
-        problems.push(`${id}: not in coverage/pages.tsv`);
-        continue;
+const blockKey = hash(bloc.key, drawTools);
+/** The blocks of each page: { key: html }, and what is wrong with them. */
+const blocks = new Map();
+const dataOf = (name, code) => (name === null ? codeBlock(code) : exampleBlock(example(name), answers.get(name) ?? null, (error) => (english.codes.has(error) ? `diag:${error}` : "")));
+async function drawBlocks(name, { facts }) {
+    const kept = (fresh ? null : cache.read("blocks", name, blockKey)) ?? {};
+    const now = {};
+    const found = [];
+    const wantedBlocks = [...facts.examples.map((id) => [id, null]), ...facts.codes.map((code) => [null, code])];
+    for (const [id, code] of wantedBlocks) {
+        if (id !== null && example(id).problems.length > 0) {
+            found.push(...example(id).problems);
+            continue;
+        }
+        if (id !== null) await answerOf(id);
+        const data = dataOf(id, code);
+        const key = hash(data);
+        now[key] ??= kept[key];
+        if (now[key]) continue;
+        now[key] = serialize(await bloc.call("drawBlock", JSON.stringify(data)));
+        // What a reader sees, copies and edits is the file itself, whatever its colours.
+        const shown = parse(now[key]).querySelectorAll("pre[data-file]").map((pre) => pre.textContent);
+        if (data.files.some((file, at) => file.text !== shown[at])) found.push(`the block ${id ?? JSON.stringify(data.files[0].text.slice(0, 40))} does not show its code as it is written`);
     }
-    const source = fs.readFileSync(path.join(content, id + ".fletx"), "utf8");
-    // <Example id="…"/>, and the example a component takes as an attribute (<Cover example="…">).
-    const exampleIds = [...source.matchAll(/(?:<Example\s+id|\sexample)="([^"]+)"/g)].map((match) => match[1]);
-    const examples = exampleIds.map((exampleId) => readExample(exampleId, id)).filter(Boolean);
-    const linked = new Set(pages.filter((other) => part(other.id) === part(id)).map((other) => other.id));
-    const targets = [
-        ...[...source.matchAll(/<Xref\s+page="([^"]+)"/g)].map((match) => match[1]),
-        ...[...source.matchAll(/href\("([^"]+)"\)/g)].map((match) => match[1]),
-        ...[...source.matchAll(/needs=\{\[([^\]]*)\]\}/g)].flatMap((match) => [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])),
-    ];
-    for (const target of targets) {
-        if (!byId.has(target)) problems.push(`${id}: links to ${target}, which is not a page of the site`);
-        linked.add(target);
+    if (Object.keys(now).join() !== Object.keys(kept).join()) cache.write("blocks", name, blockKey, now);
+    for (const id of facts.live) {
+        if (!screens.has(id)) screens.set(id, await screen(id));
+        if (screens.get(id).why) found.push(screens.get(id).why);
     }
-    for (const term of new Set([...source.matchAll(/<Term\s+id="([^"]+)"/g)].map((match) => match[1]))) {
-        if (!glossary.has(term)) problems.push(`${id}: <Term id="${term}"> has no entry in coverage/glossary.tsv (add it: node Site/tools/glossary.mjs --add <file>)`);
+    blocks.set(name, now);
+    refuse(name, found);
+}
+for (const [name, drawn] of texts) await drawBlocks(name, drawn);
+// The commands of <Install/>, which are in no page's text.
+await drawBlocks("install", { facts: { examples: [], codes: settings.release?.commands.map((command) => command.text) ?? [], live: [] } });
+if (inPage) await inPage.close();
+
+const names = shared.forPages({ shell, home: path.join(site, "home"), frame: frame.folder, bloc: bloc.folder, codes: english.codes, page, desk, source });
+if (settings.icon) names.icon = shared.drawing("icon.svg", path.join(site, settings.icon));
+if (settings.preview && fs.existsSync(path.join(site, settings.preview))) names.preview = shared.share("preview.png", fs.readFileSync(path.join(site, settings.preview)));
+
+// ---- 3. What the search and the descriptions read of the pages
+
+const extractKey = hash(read(tools, "extract.mjs"), read(tools, "document.mjs"));
+const extracted = new Map();
+/** What is known of a page in the language of its words: { facts, text }, null when nobody has drawn it here. */
+function known(words, id) {
+    const language = english.wordless.has(id) ? source : words;
+    const name = nameOf(language, id);
+    if (!extracted.has(name)) {
+        const drawn = texts.get(name) ?? (language === source ? drawnBefore(id) : cache.read("pages", name, keyOfTranslation(language, id)));
+        if (!drawn) extracted.set(name, null);
+        else {
+            const key = hash(extractKey, drawn.html);
+            let text = fresh ? null : cache.read("texts", name, key);
+            if (!text) cache.write("texts", name, key, text = extract(drawn.html));
+            extracted.set(name, { facts: drawn.facts, text });
+        }
     }
-    const diags = new Set([...source.matchAll(/<Diag\s+code="([^"]+)"/g)].map((match) => match[1]));
-    for (const code of diags) {
-        if (!diagPages.has(code)) problems.push(`${id}: <Diag code="${code}"> is not in the diagnostics index`);
+    return extracted.get(name);
+}
+function keyOfTranslation(language, id) {
+    const file = path.join(sites.get(language).translations, id + ".fletx");
+    return hash(sourceKey(fs.readFileSync(file, "utf8"), path.dirname(file)), drawnBefore(id)?.facts.sections ?? "");
+}
+/** The description of a page, in the language of its words. One without words of its own is described by its first text. */
+function describe(language, id) {
+    const page = known(language, id);
+    if (!page) return "";
+    if (page.text.description) return page.text.description;
+    const first = /data-words="([^"]+)"/.exec((texts.get(id) ?? drawnBefore(id))?.html ?? "")?.[1];
+    return first ? locales.say(language, first) : "";
+}
+const searchWords = orStop(() => readWords(site));
+const indexes = new Map();
+for (const language of languages) {
+    const pages = sites.get(language);
+    indexes.set(language, shared.index(language, searchIndex(pages, (id) => known(pages.wordsOf(id), id), searchWords)));
+}
+const words = checkWords(searchWords, english, (id) => known(source, id)?.facts.ids ?? null);
+
+// ---- 4. Each page in each language: the frame, the links, the head, and the file
+
+const template = read(shell, "page.html");
+const up = (id) => "../".repeat(id.split("/").length);
+const planned = new Map();
+const made = new Made(cache, out);
+const finishTools = ["document.mjs", "finish.mjs", "pages.mjs", "machines.mjs", "markdown.mjs", "locales.mjs"].map((name) => read(tools, name));
+let written = 0;
+let unchecked = 0;
+let there = 0;
+/** The sections a page has, "" being the page itself; null when nobody has drawn it here. */
+const sectionsOf = (language, id) => known(language, id)?.facts.ids ?? null;
+
+/** The languages that have words of their own for a page. */
+const translatedIn = (id) => (language) => language === source || english.wordless.has(id) || (sites.get(language)?.translated.has(id) ?? fs.existsSync(path.join(site, "content", language, id + ".fletx")));
+const drawnFor = (pages, id) => texts.get(nameOf(pages.wordless.has(id) ? source : pages.wordsOf(id), id));
+
+/** The texts of the scripts of the home page: those of locales/ whose key starts with "home.", without that beginning. */
+const homeWords = (language) => JSON.stringify(Object.fromEntries(Object.keys(locales.interface).filter((key) => key.startsWith("home.")).map((key) => [key.slice(5), locales.text(language, key)]))).replaceAll("<", "\\u003c");
+
+/** Writes a page. at is its place in <out>/; root is set for one that is served at another address than its own. */
+async function writePage(language, id, at = `${language}/${id}.html`, root = "") {
+    const pages = sites.get(language);
+    const name = nameOf(language, id);
+    const file = path.join(out, at);
+    const drawn = drawnFor(pages, id);
+    const lang = pages.wordsOf(id);
+    if (!drawn || refused.has(id) || refused.has(nameOf(lang, id))) {
+        // A page that fails leaves no older copy of itself behind.
+        fs.rmSync(file, { force: true });
+        return;
     }
-    problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
-    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked, [...diags].filter((code) => diagPages.has(code)), source));
-    const pagesDir = path.join(stage, "pages");
-    fs.rmSync(pagesDir, { recursive: true, force: true });
-    fs.mkdirSync(path.join(pagesDir, path.dirname(id)), { recursive: true });
-    fs.writeFileSync(path.join(pagesDir, id + ".fletx"), withHeadingIds(source));
-    // The page's own HTML (shell/page.html): its title, its language, and the two style sheets, fonts.css (what MOSS
-    // cannot say) and docs.css (the site's MOSS), linked from the language's root folder.
-    const toRoot = "../".repeat(id.split("/").length - 1);
-    const title = id === "index" ? "Froglet: the language and its book" : `${page.title} · Froglet`;
-    const fill = { lang, title: escapeHtml(title), description: escapeHtml(page.title), root: toRoot, script: path.basename(id) + ".fletx" };
-    fs.writeFileSync(path.join(pagesDir, id + ".html"), pageTemplate.replace(/\{(\w+)\}/g, (all, key) => fill[key] ?? all));
-    const build = spawnSync(frog, ["build", "--target", "web", pagesDir, "-o", path.join(out, lang)],
-        { cwd: stage, encoding: "utf8" });
-    if (build.status !== 0) problems.push(`${id}: frog build failed\n${build.stdout}${build.stderr}`);
-    else console.log(`built ${lang}/${id}`);
-    for (const example of examples) {
-        manifest.push({ page: id, ...example.meta, files: example.files, expected: example.expected });
-        if (check) runExample(example);
+    there++;
+    const mine = { ...blocks.get("install"), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
+    const facts = { ...drawn.facts, outdated: lang === language && (outdated.get(language)?.includes(id) ?? false) };
+    const exists = translatedIn(id);
+    const title = pages.title(id, lang);
+    const description = describe(lang, id);
+    const way = (place) => place && (root ? root + place : up(id) + place);
+    const own = lang === language && !facts.wordless;
+    const lost = Boolean(root) && id === "404";
+    const files = {
+        icon: way(names.icon), preview: names.preview && `${settings.address}/${names.preview}`,
+        markdown: facts.wordless ? "" : root ? `${root}${lang}/${id}.md` : `${up(id)}${lang}/${id}.md`,
+    };
+    const fill = {
+        lang: language, dir: locales.direction(language), lost: lost ? " data-lost" : "",
+        title: escapeText(id === "index" ? locales.text(lang, "home.title") : `${title} · Froglet`), description: escapeAttribute(description),
+        links: headLinks({ settings, pages, id, title: id === "index" ? locales.text(lang, "home.title") : title, description, translatedIn: exists, files, hidden: facts.wordless }),
+        // The first page of the site is the English one: whoever has chosen another language is taken to it.
+        door: root && id === "index" ? ` const language = localStorage.getItem("language"); if (${JSON.stringify(settings.languages.slice(1))}.includes(language)) location.replace(${JSON.stringify(root)} + language + "/index.html" + location.search + location.hash);` : "",
+        light: facts.home ? ' data-light data-theme="light"' : "",
+        // The home page has a style sheet, texts and scripts of its own (Site/home).
+        home: facts.home ? `<link rel="stylesheet" href="${way(names["home.css"])}">\n<script type="application/json" data-home-words>${homeWords(lang)}</script>\n<script type="module" src="${way(names["home/"])}page.js"></script>\n` : "",
+        index: way(indexes.get(language)), root: root || up(id),
+        ...Object.fromEntries(Object.entries(names).map(([key, place]) => [key, way(place)])),
+    };
+    const programs = facts.live.map((one) => screens.get(one));
+    const key = hash(finishTools, frame.key, siteKeys.get(language), template, fill, drawn.key, mine, programs.map((program) => program.script), JSON.stringify(pages.pageData(id, facts, exists)), root);
+    let done = fresh ? null : made.same(at, file, key);
+    if (!done) {
+        const live = (one) => { const program = screens.get(one); return program.why ? null : { html: program.html, script: way(program.script) }; };
+        const block = (figure) => mine[hash(dataOf(figure.getAttribute("data-example"), figure.getAttribute("data-code")))] ?? null;
+        let whole;
+        try {
+            await speak(language);
+            whole = await finish(id, { html: drawn.html, facts }, { pages, frame, block, live, translatedIn: exists, root });
+        } catch (error) {
+            fs.rmSync(file, { force: true });
+            return refuse(name, [`the page could not be put together: ${error.message}`]);
+        }
+        // A link to a section: it must be there. Those of a page that this run did not draw are known when an earlier one did.
+        const missing = new Set();
+        let blind = 0;
+        for (const { to, section } of whole.links) {
+            const ids = sectionsOf(pages.wordsOf(to), to);
+            if (!ids) blind++;
+            else if (!ids.includes(section)) missing.add(`it links to ${to}#${section}, and that page has no such section`);
+        }
+        const wrong = [...whole.problems, ...missing];
+        if (wrong.length > 0) {
+            fs.rmSync(file, { force: true });
+            return refuse(name, wrong);
+        }
+        const html = template.replace(/\{([\w./-]+)\}/g, (all, one) => (one === "page" ? whole.html : fill[one] ?? stop(`shell/page.html asks for ${all}, which the build does not have`)));
+        if (writeFile(file, html)) written++;
+        done = made.keep(at, file, blind > 0 ? null : key, { planned: whole.planned, blind });
+    }
+    unchecked += done.blind;
+    if (language === lang || language === source) for (const target of done.planned) planned.set(target, [...(planned.get(target) ?? []), nameOf(lang, id)]);
+    if (own && !root) {
+        const markdownKey = hash(finishTools, drawn.key, facts.examples.map((one) => example(one).files), facts.examples.map((one) => example(one).expected), title, settings.address, siteKeys.get(language));
+        const place = at.replace(/\.html$/, ".md");
+        if (fresh || !made.same(place, path.join(out, place), markdownKey)) {
+            if (writeFile(path.join(out, place), markdown(id, drawn, { pages, example, address: addressOf(settings, language, id) }))) written++;
+            made.keep(place, path.join(out, place), markdownKey, {});
+        }
     }
 }
-fs.rmSync(stage, { recursive: true, force: true });
-// The fonts and their licences, beside the pages of every language.
-fs.mkdirSync(path.join(out, lang, "fonts"), { recursive: true });
-for (const name of fs.readdirSync(path.join(site, "shell", "fonts"))) {
-    fs.copyFileSync(path.join(site, "shell", "fonts", name), path.join(out, lang, "fonts", name));
+/** What every page of a language depends on: its titles, its texts, which pages are written. */
+const spoken = new Map(locales.files().map((file) => [file.locale, file.messages]));
+const siteKeys = new Map(languages.map((language) => {
+    const pages = sites.get(language);
+    return [language, hash(pages.siteData(settings), [...pages.codes], [...pages.dropped], [...pages.wordless], locales.codes.map((code) => locales.ready(code)), spoken.get(language), spoken.get(source))];
+}));
+/** Gives the frame the site in a language, the first time a page of it is to be drawn. */
+let speaking = null;
+async function speak(language) {
+    if (speaking === language) return;
+    await frame.call("setSite", JSON.stringify(sites.get(language).siteData(settings)));
+    speaking = language;
 }
-// The page script that answers "Run" (shell/web/), and the runner it loads.
-for (const name of fs.readdirSync(path.join(site, "shell", "web"))) {
-    fs.copyFileSync(path.join(site, "shell", "web", name), path.join(out, lang, name));
+for (const language of languages) {
+    for (const id of wanted) await writePage(language, id);
+    if (language !== source) continue;
+    // Two pages are served at other addresses than their own: the first of the site, and the one that a host shows in the
+    // place of a page that does not exist. Their links start from the root of the host.
+    if (wanted.includes("index")) await writePage(source, "index", "index.html", settings.root);
+    if (wanted.includes("404")) await writePage(source, "404", "404.html", settings.root);
 }
-if (runner) {
-    const target = path.join(out, lang, "runner");
-    fs.mkdirSync(target, { recursive: true });
-    for (const name of fs.readdirSync(runner).filter((name) => /^froglet-.*\.js$/.test(name))) {
-        fs.copyFileSync(path.join(runner, name), path.join(target, name));
+made.save();
+
+// ---- 5. What machines read, once the whole site is there
+
+const shown = [...texts].filter(([name]) => english.byId.has(name)).flatMap(([id, { facts }]) => facts.examples.map((name) => ({ page: id, example: example(name) }))).filter(({ example }) => example.files);
+if (whole) {
+    // The manifest of every example the site shows, which the code runner's `frog examples check` runs in CI.
+    writeFile(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: shown.map(({ page, example: { meta, files, expected } }) => ({ page, ...meta, files, expected })) }, null, 2));
+    const listedPages = wanted.filter((id) => !english.wordless.has(id) && !refused.has(id)).map((id) => ({ id, languages: settings.languages.filter(translatedIn(id)) }));
+    writeFile(path.join(out, "sitemap.xml"), sitemap(settings, source, listedPages));
+    writeFile(path.join(out, "robots.txt"), robots(settings));
+    // The one page an AI agent needs first: Site/llms.txt, with the list of the pages.
+    const text = llms(settings, english, read(site, "llms.txt"), (id) => describe(source, id));
+    refuse("llms.txt", wrongWords("llms.txt", path.join(site, "llms.txt")));
+    if (!refused.has("llms.txt")) writeFile(path.join(out, "llms.txt"), text);
+    if (refused.size === 0 && everyLanguage) shared.clean();
+}
+for (const language of languages) refuse(`locales/${language}.json`, wrongWords(`locales/${language}.json`, path.join(site, "locales", `${language}.json`)));
+
+// ---- 6. The examples
+
+const unbounded = [];
+/** The examples that do not do what their folder says, by page: the page is written, and the build fails all the same. */
+const untrue = new Map();
+let ran = 0;
+if (check) {
+    for (const { page, example: one } of new Map(shown.map((item) => [item.example.id, item])).values()) {
+        if (one.meta.run === false) continue;
+        // The examples about the instruction budget: a native program has none.
+        if (selfHosted && one.meta.expectCodes?.includes("FLET5001")) {
+            unbounded.push(one.id);
+            continue;
+        }
+        const key = hash(frogHash, one.meta, one.files, one.expected);
+        if (!fresh && cache.read("checks", one.id, key)) continue;
+        const found = await runExample(frog, selfHosted, one);
+        ran++;
+        if (found.length === 0) cache.write("checks", one.id, key, true);
+        refuse(page, found, untrue);
     }
-    fs.cpSync(path.join(runner, "_framework"), path.join(target, "_framework"), { recursive: true });
 }
-try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
-fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: manifest }, null, 2));
-// llms.txt at the root of the site: the one command an AI agent needs first (tools/for-ai-agents).
-if (fs.existsSync(path.join(site, "llms.txt"))) fs.copyFileSync(path.join(site, "llms.txt"), path.join(out, "llms.txt"));
-if (problems.length > 0) {
-    console.error(problems.join("\n\n"));
-    process.exit(1);
+// The files of coverage/ against each other and against the pages: a build of the whole site is wrong when they are.
+const coverage = path.join(site, "coverage", "check.mjs");
+const covered = whole && fs.existsSync(coverage) ? spawnSync(process.execPath, [coverage], { encoding: "utf8" }) : { status: 0 };
+
+// ---- What was done
+
+const count = (n, thing) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+const some = (list, most = 4) => `${list.slice(0, most).join(", ")}${list.length > most ? ` and ${list.length - most} more` : ""}`;
+if (planned.size > 0) {
+    say("\nPlanned, not written yet (a link to one of these shows as plain text):");
+    for (const [target, from] of [...planned].sort(([a], [b]) => a.localeCompare(b))) say(`  ${target}  from ${some(from)}`);
 }
-console.log(`${wanted.length} pages, ${manifest.length} examples${check ? " run" : ""}`);
+if (unchecked > 0) say(`\nNot checked: ${count(unchecked, "link")} to a section of a page that was never drawn here. A build of the whole site checks them all.`);
+if (unbounded.length > 0) say(`\nNot run, a native program has no instruction budget: ${unbounded.join(", ")}`);
+if (listed.length > 0) {
+    say(`\nPhrases that the site may not use (data/jamais.json), ${listed.length}. They do not stop this build: --phrases refuse does.`);
+    for (const { name, line, words, instead } of listed) say(`  ${name}, line ${line}: "${words}". Say: ${instead}`);
+}
+const descriptions = new Map();
+for (const id of wanted) if (texts.has(id) && !english.wordless.has(id)) descriptions.set(describe(source, id), [...(descriptions.get(describe(source, id)) ?? []), id]);
+const twins = [...descriptions].filter(([, ids]) => ids.length > 1);
+if (twins.length > 0) say(`\nPages with the same first sentences, so the same description:\n${twins.map(([text, ids]) => `  ${some(ids)}: ${text.slice(0, 90)}`).join("\n")}`);
+if (whole && words.waiting.length > 0) say(`\nWords of coverage/search-words.tsv whose page is not written yet: ${some(words.waiting, 12)}`);
+const others = languages.filter((language) => language !== source);
+if (others.length > 0) {
+    say("\nTo translate:");
+    for (const language of others) {
+        const { todo, old } = locales.left(language);
+        const pages = sites.get(language);
+        const without = wanted.filter((id) => !pages.translated.has(id) && !pages.wordless.has(id));
+        const parts = [count(todo.interface.length, "text") + " of the interface", count(todo.titles.length, "title"), `${count(without.length, "page")} of ${wanted.length}`];
+        say(`  ${language}: ${parts.join(", ")}${todo.interface.length > 0 ? " (not in the menu until its interface is translated)" : ""}`);
+        const stale = [...old.interface, ...old.titles];
+        if (stale.length > 0) say(`    the English has changed since: ${some(stale, 8)}`);
+        for (const id of outdated.get(language) ?? []) say(`    the English page has changed since: ${id}`);
+        for (const id of wanted) if (texts.get(nameOf(language, id))?.facts.otherSections) say(`    its sections are not those of the English page: ${id}`);
+    }
+}
+if (covered.status !== 0) process.stderr.write(`\nSite/coverage/check.mjs:\n${covered.stdout}${covered.stderr}`);
+if (words.problems.length > 0) process.stderr.write(`\nSite/coverage/search-words.tsv:\n${words.problems.map((line) => `  ${line}`).join("\n")}\n`);
+say(`\n${there} of ${count(wanted.length * languages.length + ["index", "404"].filter((id) => languages.includes(source) && wanted.includes(id)).length, "page")}${languages.length > 1 ? ` in ${languages.length} languages` : ""}, ${compiled} compiled, ${count(written, "file")} written, ${count(shown.length, "example")}${check ? `, ${ran} run` : ""}, in ${seconds(started)}: ${out}`);
+const failures = (title, found) => (found.size === 0 ? "" : `\n${title}\n${[...found].map(([id, list]) => `  ${id}: ${count(list.length, "problem")}, above`).join("\n")}\n`);
+const failed = failures("The build failed. Not written:", refused) + failures("The build failed. Written, but with examples that do not do what they say:", untrue)
+    + (covered.status !== 0 ? "\nThe build failed: the files of coverage/ do not agree, above.\n" : "")
+    + (words.problems.length > 0 ? "\nThe build failed: words of coverage/search-words.tsv lead nowhere, above.\n" : "");
+if (failed) {
+    process.stderr.write(failed);
+    process.exitCode = 1;
+}

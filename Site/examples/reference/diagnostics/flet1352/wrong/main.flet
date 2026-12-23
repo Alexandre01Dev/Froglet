@@ -1,0 +1,3 @@
+List<Int> scores = [7, 4, 9];
+scores.filter(s -> s > 4).retain(s -> s > 8);
+print(scores);

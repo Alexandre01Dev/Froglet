@@ -1,0 +1,2 @@
+Int count = 0;
+print(count);

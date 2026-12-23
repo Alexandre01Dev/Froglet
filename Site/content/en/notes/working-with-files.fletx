@@ -1,65 +1,39 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Note, Upcoming, Warning, Xref};
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/files"]}>
         <p>
-            The 0.1.0 release has no module for files: a program reaches them through its host, or through the C
-            library with an <code>extern</code> block, which is what the first two recipes do and what runs today.
-            The module <code>std.fs</code>, with reading and writing limited to the folders the manifest grants, is
-            on a branch; the other recipes use it.
+            Recipes with files: read a text line by line, keep data between two runs, add a line to a log, walk a
+            folder. They use <Xref page="std/fs">std.fs</Xref>, which needs one line in <code>project.pad</code>. A
+            relative path starts in the folder where the program was started.
         </p>
-
-        <h2>Today: read a file with the C library</h2>
-        <Example id="notes/working-with-files/c-read"/>
-        <p>
-            <code>handle File close fclose</code> declares a <code>File</code> type that owns the C
-            library's <code>FILE*</code>: <code>using</code> closes it when the block ends, even on an error
-            (<Xref page="reference/items/extern">extern blocks</Xref>). <code>fopen</code> answers NULL for a file it
-            cannot open, which the <code>File?</code> result turns into null. <code>fgetc</code> returns each byte,
-            then -1 at the end; the bytes are decoded as UTF-8 with <code>fromUtf8</code>. Opening
-            with <code>"rb"</code> keeps Windows from changing line ends. The <code>native c</code> line
-            of <code>project.pad</code> allows the library. A relative path is taken from the folder the program
-            runs in.
-        </p>
-
-        <h2>Today: write a file with the C library</h2>
-        <Example id="notes/working-with-files/c-write"/>
-        <p>
-            A String passed to C arrives as NUL-terminated UTF-8, so <code>fputs</code> writes the text's UTF-8
-            bytes: 26 bytes for 23 characters, three of them accented. <code>remove</code> deletes the file and
-            returns 0 when it could. A <code>return</code> inside <code>using</code> still closes the file first.
-        </p>
-        <Warning>
-            The C library checks nothing on the program's behalf: with an <code>extern</code> block, a program can
-            open any file its user can. A declaration that does not match the C prototype is not caught either.
-            The grants of <code>std.fs</code> below are the safe way, once that branch is merged.
-        </Warning>
 
         <h2>Read a text file line by line</h2>
-        <Upcoming branch="feat/caps-grants">
-            The recipes from here on use <code>std.fs</code>: <code>readText</code>, <code>writeText</code>, <code>exists</code> and <code>list</code>,
-            only in the folders <code>project.pad</code> grants, and <Diag code="FLET3006"/> anywhere else
-            (<Xref page="std/fs">std.fs and std.env</Xref>). The outputs shown are runs of that branch's <code>frog
-            run</code>.
-        </Upcoming>
         <Example id="notes/working-with-files/lines"/>
         <p>
             <code>readText</code> reads the whole file as UTF-8, up to 64 MiB. Replacing <code>\r\n</code> by <code>\n</code> first
             makes a file written on Windows split like any other; a last line without its line break is kept. The
-            grant <code>capability fs-read "texts"</code> lets the program read in that folder and below, and
-            nothing else. A relative path starts at the folder of <code>project.pad</code>.
+            line <code>capability fs-read "texts"</code> asks for reading only, in that folder and below.
         </p>
+        <Warning>
+            Natively that line is not held yet: the program can read and write every file that the person who runs it
+            can. <Xref page="notes/files">Files and the environment</Xref> shows what is checked, and by which frog.
+        </Warning>
 
         <h2>Keep data between runs</h2>
         <Example id="notes/working-with-files/save"/>
         <p>
             The first run finds no file and starts from a fresh state; each run writes the state back. The second and
-            third runs print <code>run 2 score 65 best 65</code> and <code>run 3 score 90 best 90</code>. The
-            function <code>writeText</code> creates the file but not its folder, so <code>saves</code> must exist. On
-            that branch the text is joined with <code>json.quote</code>; with <code>json.encode</code> it is one
-            call (<Xref page="notes/json-tasks">JSON recipes</Xref>).
+            third runs print <code>run 2 score 65 best 65</code> and <code>run 3 score 90 best 90</code>. <code>writeText</code> makes
+            the file but not its folder, hence <code>createFolder</code>, which does nothing when the folder is
+            there.
+        </p>
+        <p>
+            Today this program needs the frog written in C#: <code>std.json</code> stops a native program
+            with <Diag code="FLET3001"/>. <Xref page="notes/json-tasks">Parse and produce JSON</Xref> has more
+            on <code>encode</code> and <code>decode</code>.
         </p>
 
         <h2>Add a line to a log</h2>
@@ -76,10 +50,37 @@ export fun App(): Node {
         <p>
             <code>list</code> answers the names in a folder, sorted, without telling files from folders; on a file it
             throws <Diag code="FLET3005"/>, so <code>children</code> answers null for a file. The walk goes down each
-            folder in turn. The message of that error carries the system's own text, in the system's language,
-            so the program does not print it. Links that lead out of a granted folder are refused, so a walk
-            cannot leave it.
+            folder in turn. A folder that cannot be read is an error of the same code, and this program would take it
+            for a file. <code>list</code> follows links: with one that leads back to a folder above, the walk goes
+            round until a path is too long, and the program stops with <Diag code="FLET3005"/>.
         </p>
+
+        <h2>With the C library</h2>
+        <p>
+            The same can be done with the C library's <code>stdio</code>, through an <code>extern</code> block. The frog
+            written in C# runs these two programs. The frog written in Froglet checks an <code>extern</code>, and cannot
+            build a program that calls one yet (<code>CCMEL04</code>).
+        </p>
+        <Example id="notes/working-with-files/c-read"/>
+        <p>
+            <code>handle File close fclose</code> declares a <code>File</code> type that owns the C
+            library's <code>FILE*</code>: <code>using</code> closes it when the block ends, even on an error
+            (<Xref page="reference/items/extern">extern blocks</Xref>). <code>fopen</code> answers NULL for a file it
+            cannot open, which the <code>File?</code> result turns into null. <code>fgetc</code> returns each byte,
+            then -1 at the end; the bytes are decoded as UTF-8 with <code>fromUtf8</code>. Opening
+            with <code>"rb"</code> keeps Windows from changing line ends. The <code>native c</code> line
+            of <code>project.pad</code> allows the library.
+        </p>
+        <Example id="notes/working-with-files/c-write"/>
+        <p>
+            A String passed to C arrives as NUL-terminated UTF-8, so <code>fputs</code> writes the text's UTF-8
+            bytes: 26 bytes for 23 characters, three of them accented. <code>remove</code> deletes the file and
+            returns 0 when it could. A <code>return</code> inside <code>using</code> still closes the file first.
+        </p>
+        <Warning>
+            The C library checks nothing on the program's behalf: with an <code>extern</code> block, a program can
+            open any file its user can. A declaration that does not match the C prototype is not caught either.
+        </Warning>
 
         <Note>
             Reading JSON once the text is in hand is in <Xref page="notes/json-tasks">Parse and produce JSON</Xref>, and

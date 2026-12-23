@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/appendix-c-tiers"]}>
@@ -15,7 +15,7 @@ export fun App(): Node {
             <thead><tr><th>Command</th><th>What it does</th><th>Page</th></tr></thead>
             <tbody>
                 <tr><td><code>frog new</code>, <code>frog init</code></td><td>a project in a new folder (<code>--template app|lib|game|web</code>), or of an existing one</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
-                <tr><td><code>frog migrate</code></td><td>rewrites an old line-format <code>project.pad</code> as a project block</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
+                <tr><td><code>frog migrate</code></td><td>moves a project to another edition of the language</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
                 <tr><td><code>frog run</code></td><td>runs a file or the project, on a tier (<code>--vm</code>, <code>--il</code>, <code>--native</code>)</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
                 <tr><td><code>frog check</code></td><td>compiles without running and shows every problem</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
                 <tr><td><code>frog test</code></td><td>runs the <code>*_test.flet</code> files</td><td><Xref page="tools/frog/test">test</Xref></td></tr>
@@ -45,14 +45,14 @@ export fun App(): Node {
             language server gets one, <code>frog fmt</code> will use the same rules
             (<Xref page="tools/frog/fmt">fmt</Xref>).
         </Note>
-        <Upcoming branch="claude/frog-bind-96f1ad">
-            <code>frog bind</code>, which writes Froglet declarations from a C library's header
-            (<Xref page="tools/frog/bind">bind</Xref>).
-        </Upcoming>
-        <Upcoming branch="feat/tool-commands">
-            <code>frog tool install</code> and <code>frog x</code>, commands that packages provide
-            (<Xref page="tools/frog/tool">tool</Xref>).
-        </Upcoming>
+        <p>
+            Two programs are called <code>frog</code>: today's, written in Froglet, and the first one, written in C#. Only
+            the second manages packages and registries (<code>add</code>, <code>remove</code>, <code>update</code>, <code>search</code>, <code>publish</code>, <code>yank</code>, <code>key</code>, <code>registry</code>),
+            and has <code>debug</code>, <code>trace</code> and <code>setup</code>. It has two more
+            commands: <Xref page="tools/frog/bind"><code>frog bind</code></Xref> writes Froglet declarations from the header
+            of a C library, and <Xref page="tools/frog/tool"><code>frog tool</code></Xref> runs the commands that packages
+            provide.
+        </p>
 
         <h2>Editors</h2>
         <ul>

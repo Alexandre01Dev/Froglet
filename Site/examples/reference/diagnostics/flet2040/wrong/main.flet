@@ -1,0 +1,7 @@
+fun size(all: Any): Int { return 1; }
+fun main() {
+    Any all = [1, 2];
+    const worker = Worker.spawn(size, all);
+    print("started");
+}
+main();

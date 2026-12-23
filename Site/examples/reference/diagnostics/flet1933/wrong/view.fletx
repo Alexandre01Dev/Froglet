@@ -1,0 +1,5 @@
+include std.dom;
+state count = 0;
+export fun Counter(): Node {
+    return <button onClick={(e: Event) => count += 1}>{count}</button>;
+}

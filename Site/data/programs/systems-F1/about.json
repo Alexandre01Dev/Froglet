@@ -1,0 +1,46 @@
+{
+ "id": "systems-F1",
+ "about": "One too many: 9223372036854775807 + 1.",
+ "files": [
+  {
+   "file": "overflow.flet",
+   "language": "froglet",
+   "command": "frog run overflow.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "FLET2003: Integer arithmetic overflow.",
+   "exit": 2
+  },
+  {
+   "file": "overflow.go",
+   "language": "go",
+   "command": "go run overflow.go",
+   "version": "1.27.5",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  },
+  {
+   "file": "overflow.zig",
+   "language": "zig",
+   "command": "zig build-exe -O fast overflow.zig && ./overflow",
+   "version": "0.17.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  },
+  {
+   "file": "overflow.rs",
+   "language": "rust",
+   "command": "rustc -O overflow.rs && ./overflow",
+   "version": "1.100.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "-9223372036854775808",
+   "exit": 0
+  }
+ ]
+}

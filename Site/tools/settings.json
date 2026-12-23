@@ -1,0 +1,16 @@
+{
+    "address": "https://froglet.run",
+    "version": "v0.1 · main",
+    "languages": ["en", "fr", "es", "pt-BR", "de", "ru", "zh-Hans", "ja", "ko", "ar"],
+    "icon": "design/identite/logo/f-petit.svg",
+    "preview": "shell/web/preview.png",
+    "release": {
+        "address": "",
+        "date": "",
+        "commands": [
+            { "system": "macOS, Linux", "text": "" },
+            { "system": "Windows", "text": "" }
+        ]
+    },
+    "phrases": "list"
+}

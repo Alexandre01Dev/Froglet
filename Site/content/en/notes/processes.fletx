@@ -60,7 +60,7 @@ export fun App(): Node {
             What the module does not do yet: give a program text on its standard input, set its environment or its
             folder per call (a host sets the folder for all calls), or let a program run in the background while
             Froglet goes on. To run a shell command on purpose, start the shell: <code>{"process.run(\"sh\", [\"-c\", line])"}</code>, or <code>cmd</code> with <code>/c</code> on Windows,
-            chosen with <code>when platform</code> as <Xref page="notes/process">std.process by example</Xref> shows. Calling a web
+            chosen with <code>when platform</code> as <Xref page="notes/process">Running processes</Xref> shows. Calling a web
             API through curl is in <Xref page="notes/http-client">Call an HTTP API</Xref>.
         </Note>
     </Page>;

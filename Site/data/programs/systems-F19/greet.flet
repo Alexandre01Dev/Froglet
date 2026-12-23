@@ -1,0 +1,4 @@
+fun greet(name: String): String { return "Hello ${name}"; }
+
+String? who = null;
+print(greet(who));

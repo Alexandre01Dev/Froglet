@@ -3,5 +3,6 @@ error FLET1801: An if expression condition must be Bool in strict code, but foun
   |
 4 | print(if (count) "some" else "none")
   |           ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

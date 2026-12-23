@@ -302,12 +302,10 @@ export fun App(): Node {
             MinIO standing for the bucket, two frogpkg nodes (the second without a worker), and Caddy on port 8080
             balancing between them on <code>/readyz</code>. It is not a production file.
         </p>
-        <Code text={"dotnet publish Froglet.Registry -c Release -o deploy/frogpkg/out\ndocker compose run --rm --entrypoint sh minio -c 'mkdir -p /data/frogpkg'\ndocker compose up"}/>
 
         <h3>A registry on a local network</h3>
         <p>
-            The project runs its own registry as one node on a machine of its local network, without a domain.
-            The pattern fits any small team:
+            A small team needs one node, on a machine of its network, without a domain. What to prepare:
         </p>
         <ul>
             <li>an environment file readable by its owner only, with the store, blobs, host, port, <code>FROGPKG_ALLOW_REMOTE</code> and

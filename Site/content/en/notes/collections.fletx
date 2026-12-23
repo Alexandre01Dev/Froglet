@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Upcoming, Xref};
+import site.{Page, Example, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/flow"]}>
@@ -91,19 +91,17 @@ export fun App(): Node {
         </p>
 
         <h2>Sorting</h2>
-        <Upcoming branch="feat/fletx-moss">
-            <Example id="notes/collections/sort"/>
-            <p>
-                The method <code>sort</code> orders numbers or strings in place; strings compare by code unit, so
-                capitals come first. It also takes a comparison function, shown on the
-                page <Xref page="notes/closures">Closures</Xref>.
-            </p>
-        </Upcoming>
+        <Example id="notes/collections/sort"/>
+        <p>
+            The method <code>sort</code> orders numbers or strings in place; strings compare by code unit, so
+            capitals come first. It also takes a comparison function, shown on the
+            page <Xref page="notes/closures">Closures</Xref>.
+        </p>
 
         <p>
             The repository's program <code>collections.flet</code> (on the
-            page <Xref page="notes/flow">Flow of control</Xref>) shows lists, slices and maps together, and the
-            Cookbook's <Xref page="notes/data-structures">Pick a data structure</Xref> solves one problem with
+            page <Xref page="notes/flow">Flow of control</Xref>) shows lists, slices and maps together,
+            and <Xref page="notes/data-structures">Pick a data structure</Xref> solves one problem with
             each collection.
         </p>
         <p>

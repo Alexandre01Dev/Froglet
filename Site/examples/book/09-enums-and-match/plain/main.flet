@@ -1,9 +1,0 @@
-enum Direction { North, East, South, West }
-
-Direction heading = Direction.North
-print(heading)
-print(str(heading), typeOf(heading))
-print(heading == Direction.North, heading == Direction.South)
-
-heading = Direction.West
-print("now facing ${heading}")

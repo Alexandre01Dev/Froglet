@@ -1,0 +1,1 @@
+var job: worker fun(): Int = fun(): Int { return 1; };

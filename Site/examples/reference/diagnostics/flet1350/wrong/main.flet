@@ -1,0 +1,2 @@
+Map<String, Int> votes = {pear: 3, apple: 5};
+print(votes.filter((name, count) -> count > 3).sum());

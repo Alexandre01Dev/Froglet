@@ -14,8 +14,8 @@ fun load(): State {
 }
 
 fun save(state: State) {
-    var text = "{\"runs\": ${state.runs}, \"best\": ${state.best}, \"player\": " + json.quote(state.player) + "}"
-    fs.writeText(path, text)
+    fs.createFolder("saves")
+    fs.writeText(path, json.encode<State>(state))
 }
 
 var state = load()

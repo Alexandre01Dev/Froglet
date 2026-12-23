@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# The CSS of a sheet's width, platform and media blocks: the example Examples/Froglet/moss-widths, compared whole, then
-# the default widths and a style that inherits. Only the MOSS part of the compiler is built, not the frog.
+# The CSS of a sheet, compared whole: the width, platform and media blocks of the example Examples/Froglet/moss-widths, and
+# each sheet of moss_sheets/, whose classes are named by what they declare, as LilyFrame's (its examples/moss hold the same
+# sheets, MOSS_EXAMPLES=<that folder> compares them all). Then the default widths, a style that inherits, the frames of the
+# animations, the classes a program is given, and two sheets that name a style and an animation alike. Only the MOSS part
+# of the compiler is built, not the frog.
 #
 #   FROG=<a frog> bash Tools/FletSelfHost/tests/moss_widths.sh [work folder]
 set -euo pipefail
@@ -15,18 +18,41 @@ cp "$here/moss_widths.flet" "$work/src/main.flet"
 
 failed=0
 check() { # <label> <expected> <got>
-    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; diff <(echo "$2") <(echo "$3") || true; failed=1; fi
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; diff <(echo "$2" | tr '}' '\n') <(echo "$3" | tr '}' '\n') || true; failed=1; fi
 }
+css() { MOSS_FILE=$1 "$work/moss-css" | tr -d '\n' | sed 's/@layer lf-page{:where(html).*underline}}//'; } # without the page's base
+module() { MOSS_FILE=$1 MOSS_MODULE=1 "$work/moss-css"; }
+classes() { grep -o 'lfm*-[a-z0-9-]*[0-9a-f]\{6\}' | sort -u; }
 
-example="$here/../../../Examples/Froglet/moss-widths/page.moss"
-check "the whole base layer of the example" "$(cat "$here/moss_widths.css")" \
-    "$(MOSS_FILE=$example "$work/moss-css" | sed -n '/^@layer lf-base{/,$p' | sed '/^@layer lf-variants/,$d' | sed '/^$/d')"
+check "the example with widths, platforms and media" "$(tr -d '\n' < "$here/moss_widths.css")" "$(css "$here/../../../Examples/Froglet/moss-widths/page.moss")"
+for sheet in "$here"/moss_sheets/*.moss ${MOSS_EXAMPLES:+"$MOSS_EXAMPLES"/*.moss}; do
+    if [ "$(dirname "$sheet")" != "$here/moss_sheets" ] && grep -q @keyframes "$sheet"; then continue; fi # the names of its frames differ
+    check "$(basename "$sheet")" "$(tr -d '\n' < "${sheet%.moss}.css")" "$(css "$sheet")"
+    check "a program gets the classes of $(basename "$sheet"), and no other" "$(css "$sheet" | classes)" "$(module "$sheet" | classes)"
+done
 
 printf 'style a { padding: 1px; @compact { padding: 2px } @medium { padding: 3px } @wide { padding: 4px } }\n' > "$work/defaults.moss"
 check "the widths of a sheet that declares none" "\
-@media (max-width: 767.98px){.moss-a{padding:2px;}}
-@media (min-width: 768px) and (max-width: 1199.98px){.moss-a{padding:3px;}}
-@media (min-width: 1200px){.moss-a{padding:4px;}}" \
-    "$(MOSS_FILE=$work/defaults.moss "$work/moss-css" | grep -o '@media ([^{]*{.moss-a{[^}]*}}')"
+@media (max-width: 767.98px){{padding:2px;}}
+@media (min-width: 768px) and (max-width: 1199.98px){{padding:3px;}}
+@media (min-width: 1200px){{padding:4px;}}" \
+    "$(css "$work/defaults.moss" | grep -o '@media ([^{]*{[^}]*}}' | sed 's/\.lf-[0-9a-f]*//')"
+
+printf 'style a { animation: rise 140ms ease-out }\nstyle b { animation: none }\n@keyframes rise { to { opacity: 1 } 50%%, 25%% { opacity: 0.5 } from { opacity: 0; transform: translateY(6px) scale(0.98) } }\n@keyframes along { from { left: -35%% } to { left: 100%% } }\n' > "$work/frames.moss"
+check "the frames of the animations, and the name that asks for them" "\
+animation:lf-kf-rise-# 140ms ease-out 0ms 1 normal none
+animation:none
+@keyframes lf-kf-along-#{0%{left:-35%;}100%{left:100%;}}
+@keyframes lf-kf-rise-#{0%{opacity:0;transform:translateY(6px) scale(0.98);}25%,50%{opacity:0.5;}100%{opacity:1;}}" \
+    "$(css "$work/frames.moss" | sed 's/\(lf-kf-[a-z]*-\)[0-9a-f]\{6\}/\1#/g' | grep -o 'animation:[^;]*\|@keyframes [^{]*{\([^{}]*{[^}]*}\)*}')"
+
+mkdir -p "$work/one" "$work/two"
+printf 'style card { padding: 1px; animation: rise 1s; variant wide { color: red } }\nstyle same { gap: 3px }\n@keyframes rise { to { opacity: 1 } }\n' > "$work/one/a.moss"
+printf 'style card { color: red; animation: rise 1s; variant wide { padding: 1px } }\nstyle same { gap: 3px }\n@keyframes rise { to { opacity: 0 } }\n' > "$work/two/b.moss"
+check "of two sheets that name a style and an animation alike, only what they both say is shared" "\
+.lf-#{gap:3px;}" \
+    "$(comm -12 <(css "$work/one/a.moss" | tr '}' '\n' | grep '^\.lf\|{\.lf\|@keyframes' | sed 's/.*{\.lf/.lf/' | sort) <(css "$work/two/b.moss" | tr '}' '\n' | grep '^\.lf\|{\.lf\|@keyframes' | sed 's/.*{\.lf/.lf/' | sort) | sed 's/$/}/;s/lf-[0-9a-f]*{/lf-#{/')"
+check "and each program gets its own card" "different" \
+    "$([ "$(module "$work/one/a.moss" | sed -n '/fun card/,/^}/p' | classes)" = "$(module "$work/two/b.moss" | sed -n '/fun card/,/^}/p' | classes)" ] && echo alike || echo different)"
 
 exit $failed
