@@ -1251,6 +1251,19 @@ static void flet_py_take_dict(FletCall *call, const FletPythonType *type, const 
         flet_give_map(call, to, pairs, count);
 }
 
+/* An object that is not of a record's own class. A copy of one that extends it would lose what makes it another. */
+static void flet_py_not_record(FletCall *call, const FletPythonType *type, PyObject *class_, PyObject *object) {
+    if (py.PyObject_IsInstance(object, class_) != 1) {
+        flet_py_misfit(call, type, object);
+        return;
+    }
+    char *name = flet_py_type_name(object), *base = flet_py_text_of(class_, "__name__");
+    flet_py_fail_saying(call, "FLET2005", "'%s' gave a '%s' where it says '%s', which '%s' extends: a '%s' is a record here, whose copy would lose the rest. Write the two classes "
+        "in one file: then both are classes.", call->name, name != NULL ? name : "?", type->written, name != NULL ? name : "?", base != NULL ? base : "?");
+    free(name);
+    free(base);
+}
+
 static void flet_py_take_record(FletCall *call, const FletPythonType *type, FletPythonRecord *record, PyObject *object, FletValue *to) {
     PyObject *class_ = record->shape == FLET_PY_FIELDS ? flet_py_record_class(call, record) : NULL;
     PyObject *names = record->shape == FLET_PY_PLACES ? NULL : flet_py_record_names(call, record);
@@ -1266,8 +1279,8 @@ static void flet_py_take_record(FletCall *call, const FletPythonType *type, Flet
         py.Py_DecRef(list);
         return;
     }
-    if (class_ != NULL && py.PyObject_IsInstance(object, class_) != 1) {
-        flet_py_misfit(call, type, object);
+    if (class_ != NULL && flet_py_class_of(object) != class_) {
+        flet_py_not_record(call, type, class_, object);
         return;
     }
     FletValue *fields = (FletValue *)flet_room(call, (size_t)record->count * sizeof *fields);

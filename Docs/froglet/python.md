@@ -85,7 +85,8 @@ sometimes a package of its own (`libpython3.13` on Debian). It does not run on W
 | `int \| float` | `Float` | |
 | `Any`, a class frog does not know, no annotation | `Any` | a parameter takes `Any?`, null included |
 
-Values are copied. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
+Values are copied. An object whose class extends a dataclass that is a record is refused where that record is said (`FLET2005`), and never cut: write the two
+classes in one file, and both are classes. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
 is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 
 - **Defaults and names** keep their meaning. A default that is not a plain value (`size=len(x)`) shows as `null`, which stands for

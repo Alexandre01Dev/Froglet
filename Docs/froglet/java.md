@@ -93,6 +93,8 @@ a function of the module.
   change after the call: `Collections.sort(words)` sorts yours. A set or a map does not.
 - **The last argument of a method with `...`** is a list, which may be left out: `format("%d of %d", [1, 2])`.
 - **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
+- **A text with half of a character**, a surrogate alone, is an Error, `FLET2005`: a String holds whole characters. In a jar, whose Strings are Java's,
+  it crosses as it is.
 
 ### Null
 

@@ -1,0 +1,7 @@
+// A Circle is no copy of a Shape: it is refused, and never cut.
+using interop.python;
+import circles.{make, exactly}
+import shapes.{Shape}
+
+print(exactly(2.0));
+try { Shape shape = make(2.0); print(shape); } catch (e: Error) { print("${e.code}: ${e.message}"); }
