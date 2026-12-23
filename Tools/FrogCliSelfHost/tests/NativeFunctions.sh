@@ -18,7 +18,7 @@ all=0 bad=0
 pass() { all=$((all + 1)); echo "ok    $1"; }
 fail() { all=$((all + 1)); bad=$((bad + 1)); echo "FAIL  $1"; }
 
-for name in json texts workers trace memory; do
+for name in json texts workers trace memory collections; do
     "$frog" run "$name.flet" > "$name.out" 2>&1
     if diff "$name.txt" "$name.out" > "$name.diff"; then pass "$name.flet prints what it should"
     else fail "$name.flet prints what it should"; head -20 "$name.diff"; fi

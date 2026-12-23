@@ -575,11 +575,13 @@ static int tail(const char *p) {
         if (*p == '\n') return said;
         if (eat(&p, ", !prof !")) said = *p == '0' ? AFTER_UNLIKELY : *p == '1' ? AFTER_LIKELY : 0;
         else if (eat(&p, ", !invariant.load !")) said = M_FIXED;
+        else if (eat(&p, ", !invariant.group !")) said = said;
         else if (eat(&p, ", !fails !")) said = AFTER_FAILS;
         else if (eat(&p, ", !either !")) said = AFTER_EITHER;
         else if (eat(&p, ", !tbaa !")) {
             said = atoi(p) - 10;
-            if (said < M_FIRST || said >= NM || said == M_FREED) die("a kind of memory", p);
+            if (said == M_FREED) said = M_ELEMENT; /* an entry of a table, here one of the elements */
+            if (said < M_FIRST || said >= NM) die("a kind of memory", p);
         } else if (!eat(&p, ", align ")) die("the end of a line", p);
         while (*p >= '0' && *p <= '9') p++;
     }
@@ -896,8 +898,17 @@ static Val call(const char **p, int scope) {
         (*p)++;
         int n;
         const char *s = ident(p, &n);
+        /* The IEEE minimum and maximum, which no instruction of SSE2 gives: the runtime's. */
+        if (n == 16 && !memcmp(s, "llvm.minimum.f64", 16)) s = "fletllvm_math_min", n = 17;
+        else if (n == 16 && !memcmp(s, "llvm.maximum.f64", 16)) s = "fletllvm_math_max", n = 17;
         if (n > 5 && !memcmp(s, "llvm.", 5)) {
             need(p, "(");
+            if (!memcmp(s, "llvm.assume", 11)) { /* what is so, for another compiler */
+                need(p, "i1 ");
+                operand(T_I1, p, scope);
+                need(p, ")");
+                return r;
+            }
             if (!memcmp(s, "llvm.memset", 11)) {
                 need(p, "ptr ");
                 int a = frameOf(p, scope);
@@ -1006,7 +1017,7 @@ static Val value(const char **p, int scope) {
     if (**p == ' ') (*p)++;
 #define IS(w) (n == (int)sizeof(w) - 1 && !memcmp(op, w, sizeof(w) - 1))
     if (IS("load")) {
-        eat(p, "atomic ");
+        if (!eat(p, "atomic ")) eat(p, "volatile ");
         int t = type(p);
         if (t < T_I8 || t > T_DBL) die("a load", q);
         need(p, ", ptr ");
@@ -7191,6 +7202,10 @@ static void fresh(void) {
 #ifdef DUMP
 #include "dump.c"
 #endif
+/* What a parameter's type is followed by, which only an optimizer uses. */
+static void attributes(const char **q) {
+    while (eat(q, " noalias") || eat(q, " nonnull")) continue;
+}
 static void function(const char *p, int symbol, const char *params) {
     fresh();
     int entry = newB();
@@ -7202,6 +7217,7 @@ static void function(const char *p, int symbol, const char *params) {
     for (const char *q = params; *q != ')';) {
         eat(&q, ", ");
         int t = type(&q);
+        attributes(&q);
         need(&q, " %");
         int n;
         const char *s = ident(&q, &n);
@@ -7313,6 +7329,7 @@ static int inlineOf(const char *q, const char *b, const char *close) {
     while (*q != ')') {
         eat(&q, ", ");
         type(&q);
+        attributes(&q);
         need(&q, " %");
         g->param[g->np].s = ident(&q, &g->param[g->np].n);
         g->np++;
@@ -7615,10 +7632,11 @@ static bool translate(char *text) {
     for (const char *p = text; p; p = strstr(p, "\ndefine ")) {
         if (*p == '\n') p++;
         const char *q = p;
-        if (!eat(&q, "define ") || !strncmp(q, "internal ", 9)) {
+        if (!eat(&q, "define ")) {
             p++;
             continue;
         }
+        eat(&q, "internal ");
         type(&q);
         need(&q, " @");
         int n;

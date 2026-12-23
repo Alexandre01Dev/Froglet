@@ -415,7 +415,9 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String? writer = unitWriterSource(tc);
     String devLine = if (writer != null) "fletobj " + textTag(writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
-    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
+    // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
+    String sources = runtimeSources(tc) ?? "";
+    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n" + sources;
 }
 
 /// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
@@ -1038,6 +1040,8 @@ export class IrObjectCache {
     var writtenDigests: Map<String, String> = {};
     // A --dev build: its identity is cheaper to know (Cli/BuildCache.flet, emitterIdentity).
     var dev: Bool = false;
+    // The bitcode of the runtime's short functions (inlineUnit), or "".
+    var inlined: String = "";
     // What each unit compiled in this build was written from (`<object>.from`), written with its stamp by publish.
     var sourcePaths: List<String> = [];
     var sourceKeys: List<String> = [];
@@ -1055,9 +1059,11 @@ export class IrObjectCache {
         }
     }
 
-    /// clang's command for one unit.
+    /// clang's command for one unit. In an optimized build, the short functions of the runtime (inlineUnit) are there to be
+    /// written in the code that calls them.
     fun unitCommand(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): String {
-        return "${shellWord(tc.clang)} ${optFlag} -Wno-override-module -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
+        String short = if (this.inlined == "" || optFlag != "-O2") "" else " -Xclang -mlink-builtin-bitcode -Xclang ${shellWord(this.inlined)}";
+        return "${shellWord(tc.clang)} ${optFlag} -Wno-override-module${short} -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
     }
 
     /// The stamp of a unit's object: what compiled it. With the code writer, its tag and clang's command for a unit it
@@ -1679,7 +1685,7 @@ fun quotedWords(line: String): List<String> {
     return words;
 }
 
-/// What the runtime objects are built from: the two runtime .c files and every header of the two runtime folders,
+/// What the runtime objects are built from: the runtime's .c files and every header of the two runtime folders,
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
     List<String> parts = [];
@@ -1688,7 +1694,7 @@ fun runtimeSources(tc: ToolchainPaths): String? {
             List<String> names = [];
             for (entry in fs.list(dir)) {
                 String name = getFileName(entry);
-                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c") {
+                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" || name == "fletllvm-inline.c") {
                     names.add(name);
                 }
             }
@@ -1915,15 +1921,61 @@ export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List
 }
 
 /// The flags of the two runtime objects: -O2 for every build, compiled once per machine and per runtime source.
+/// `workers`: for a program that runs workers (usesWorkers); one that does not pays nothing for them.
 /// `own`: for a program that fletobj links, which reads no library: the C library is Windows' own ucrtbase.dll (-D_DLL),
 /// the start-up code is the runtime's (FROGLET_START) and each function has a section, so that what a program does not
 /// call is left out of it.
-fun runtimeFlags(own: Bool): String {
+fun runtimeFlags(own: Bool, workers: Bool): String {
     // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
-    // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run.
+    // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run: every
+    // allocation then asks which thread it is on.
     String defines = if (isWindowsHost()) "" else " -D_GNU_SOURCE";
     String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1 -ffunction-sections -fdata-sections" else "";
-    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1${defines}${linkedAlone}";
+    return "-std=c11 -O2 -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone}";
+}
+
+/// Whether the program can run workers: it names one of their functions. On Windows, whose runtime comes compiled
+/// (runtimeGiven), every program has the one that does.
+fun usesWorkers(mod: Module): Bool {
+    if (isWindowsHost()) {
+        return true;
+    }
+    for (name in mod.nativeNames) {
+        if (name.contains("Worker") || name == "std.cpuCount") {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The short functions of the runtime (fletllvm-inline.c) as bitcode, which clang writes in the code of the units that
+/// call them: compiled once, as the runtime's objects are, and tried on a unit that calls one. "" when clang cannot, or
+/// when it does not compile the units: these then call the runtime's own.
+fun inlineUnit(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources: String?, workDir: String): String {
+    String source = combine(tc.llvmRtDir, "fletllvm-inline.c");
+    if (tc.clang == "" || cache.writer != "" || cache.compiler == "" || sources == null || isWindowsHost() || !fileExists(source)) {
+        return "";
+    }
+    String path = combine(tc.cacheDir, "fletllvm-inline-${textTag(cache.compiler + "\n" + flags + "\n" + (sources as String))}.bc");
+    String said = path + ".key";
+    try {
+        if (!cachesDisabled() && fileExists(path) && fileExists(said)) {
+            return if (fs.readText(said) == "works") path else "";
+        }
+    } catch (e: Error) {
+        // Unreadable: made again.
+    }
+    String made = "${path}.${ownProcessId()}";
+    String probe = combine(workDir, "inline-probe.ll");
+    String text = "declare i64 @fletllvm_table_nth(i64, i64)\n\ndefine i64 @fl_probe(i64 %table) {\n  %slot = call i64 @fletllvm_table_nth(i64 %table, i64 0)\n  ret i64 %slot\n}\n";
+    if (!writeAllText(probe, text)) {
+        return "";
+    }
+    String compile = "${shellWord(tc.clang)} ${flags} -g0 -I${shellWord(tc.nativeRtDir)} -emit-llvm -c ${shellWord(source)} -o ${shellWord(made)} 2>/dev/null";
+    String test = "${shellWord(tc.clang)} -O2 -Wno-override-module -Xclang -mlink-builtin-bitcode -Xclang ${shellWord(made)} -c ${shellWord(probe)} -o ${shellWord("${probe}.o")} 2>/dev/null";
+    Bool works = process.run("sh", ["-c", "${compile} && ${test} && mv -f ${shellWord(made)} ${shellWord(path)}"]) == 0;
+    writeAllText(said, if (works) "works" else "fails");
+    return if (works) path else "";
 }
 
 /// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt: the install's (runtimeGiven), else the
@@ -2062,12 +2114,15 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         rtTag = textTag(rtSources as String);
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
-    String rtFlags = runtimeFlags(linksItself);
+    String rtFlags = runtimeFlags(linksItself, usesWorkers(mod));
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {
         return false;
     }
     List<String> rtObjs = runtime as List<String>;
+    if (optFlag == "-O2") {
+        cache.inlined = inlineUnit(tc, cache, rtFlags, rtSources, workDir);
+    }
     Int collector = digitsValue(runtimeGcThreshold() ?? "");
     if (verbose && collector > 0) {
         print("  the program's collector threshold: ${collector} (FROG_RUNTIME_GC_THRESHOLD)");
@@ -2241,7 +2296,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         // lld takes the C library from its files: it links the runtime objects made for that.
         List<String> more = [];
-        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false), rtSources, rtTag, more);
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true), rtSources, rtTag, more);
         if (other == null) {
             return false;
         }

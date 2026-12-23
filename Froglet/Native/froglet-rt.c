@@ -112,7 +112,15 @@ FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] =
 #define FROGLET_LARGE_KEPT 8
 #define FROGLET_LARGE_SMALLEST 65536u
 #define FROGLET_LARGE_BYTES (32u << 20)
-#define FROGLET_SMALL_SHIFT 33 /* what one size has of the range: 8 GiB */
+/* What one size has of the range: 8 GiB, or 2 GiB on a Mac, whose system takes time for each GiB reserved (3 million
+ * instructions for 320 GiB, at the start and the end of every program). Past it a size asks the C library for its blocks
+ * (-DFROGLET_SMALL_SHIFT=18 has a test meet that soon). */
+#if defined(FROGLET_SMALL_SHIFT)
+#elif defined(__APPLE__)
+#define FROGLET_SMALL_SHIFT 31
+#else
+#define FROGLET_SMALL_SHIFT 33
+#endif
 #include <stdatomic.h>
 #if !defined(_WIN32)
 #include <sched.h>

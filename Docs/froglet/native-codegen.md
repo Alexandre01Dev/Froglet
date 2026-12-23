@@ -122,6 +122,62 @@ object for each, and frees it right after.
   which depends only on the class or definition, and those never change once registered. Null, scalars and every
   other value take `fletllvm_check_type`, which also fills the global when a cell passes.
 
+## What is known of the whole program (stage 5)
+
+The stages above look at one function. `Ir/Kinds.flet` runs the whole program over facts, a small number for what a
+value can be: its kind, whether it can be null, and which class, record, enum, list or closure it is. Every place that
+holds values (a local that something can reach, a field, a global, the elements of a list, a function's result) has a
+fact too, and places that share values are joined. The analysis only follows what it sees: a value that goes to code it
+does not know (a callback of the runtime, an extern function, another thread) makes its places hold anything.
+
+- A value whose kind is known goes by one word, a Float in a floating-point register. A record, an enum or a struct whose
+  parts are few and plain is held by its parts, in registers, and as a result (`Facts.recordParts`, `enumParts`,
+  `structParts`). An enum's tag is one more than its variant, 0 for null, so that a match is a table.
+- A list of Ints, Floats, Bools or records of these holds them one after the other without their kinds, and a Map, a
+  Set, a Deque, a PriorityQueue, a sorted, persistent or slot map holds its keys and values the same way. The form is a
+  number (`Kinds.typed`), the same in the emitter and in `runtime/fletllvm-collections.h`.
+- A method call whose receiver can only be of a few classes compares its class and calls each method directly.
+- An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
+- A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).
+
+`FROG_CHECK_KINDS=1` has the program check each value whose kind is taken for granted when it is loaded.
+
+## What stays in a function's frame (stage 6)
+
+`Ir/Frames.flet` finds the objects, function values, captured variables, small lists, slices and Strings that never
+leave the function that makes them, and the locals that need no count. They then take no heap:
+
+- An object or a function value is an `alloca`, which LLVM splits into registers.
+- A String gets 72 bytes of room there (`textRoom`). A longer one goes to the heap, so it is counted all the same. A
+  trim or a substring of a constant is a view of it.
+- A thing stays only when nothing can still hold what the same instruction made before. What is not sure is in the heap.
+
+A map or a set that takes a key built in a frame copies it (`froglet_map_keep_key`), and so does a reference by key.
+
+## The runtime's functions in the program (stage 7)
+
+`runtime/fletllvm-inline.c` holds the short functions of the collections and of Strings (`fletllvm-collections.h`,
+`fletllvm-texts.h`). The toolchain compiles it once to bitcode and gives it to clang at -O2
+(`-mlink-builtin-bitcode`), which writes them in the code that calls them; the rest of the work is in the runtime's
+functions named with `_any`. When clang cannot, or on Windows, the program calls the runtime's own copies.
+
+A program that names no worker function is linked with a runtime built without `FROGLET_RT_WORKERS`: its state is then
+plain variables, not a thread's own.
+
+In a program of one unit, and for a function that only its unit calls, the direct entry is `internal`: clang writes it in
+its callers and drops it.
+
+## Errors
+
+`Error("CODE", "text")` of two constants is one cell, made once. A throw keeps the very Error it was given
+(`fletllvm_thrown`) and the handler receives it (`fletllvm_catch`). The stack a bare `throw;` reads is kept only in a program
+that has one.
+
 ## Measures
 
+
 See `HANDOVER-typed-codegen.md` for the parity runs, the fixed point and the times measured on the author's PC.
+
+On 23 December 2026, on an Apple M2 (macOS 26.1, clang 22.1.8), the geometric mean of the 39 kernels of
+`Tools/FrogletBenchmarks` was 0.766 of the time of the hand-written C, in cycles, where the frozen C# frog's programs took
+0.785 in the same run. The generator of 22 December took 7.5 over the 36 kernels it could run.

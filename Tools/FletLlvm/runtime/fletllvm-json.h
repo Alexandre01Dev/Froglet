@@ -742,7 +742,7 @@ static FrogletValue fletllvm_json_names(const FletLlvmJsonCall *call, const Flet
     FletLlvmJsonNode *nodes = fletllvm_json_nodes_of(document);
     int64_t members = nodes[object].length;
     FrogletValue names = froglet_list_new(&fletllvm_any_list_def, members, status);
-    FrogletValue seen = members > 8 && !froglet_failed(status) ? fletllvm_new_map(&fletllvm_any_set_def, status) : froglet_null();
+    FrogletValue seen = members > 8 && !froglet_failed(status) ? fletllvm_new_map(&fletllvm_tables[FLETLLVM_SET_FORM], status) : froglet_null();
     uint32_t name = object + 1;
     for (int64_t member = 0; member < members && !froglet_failed(status); member++) {
         FrogletValue read = fletllvm_json_string(call, text, &nodes[name], status);
@@ -755,7 +755,7 @@ static FrogletValue fletllvm_json_names(const FletLlvmJsonCall *call, const Flet
                 again = froglet_text_equal(((const FrogletValue *)list->items)[index], read);
         } else {
             int64_t before = froglet_as_map(seen)->count;
-            fletllvm_map_store(froglet_as_map(seen), &fletllvm_any_set_def, read, status);
+            fletllvm_map_store(froglet_as_map(seen), read, status);
             again = froglet_as_map(seen)->count == before;
         }
         if (!again && !froglet_failed(status))

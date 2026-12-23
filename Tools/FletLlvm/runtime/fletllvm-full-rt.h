@@ -98,8 +98,10 @@ void fletllvm_store_global(FletLlvmModule *mod, int32_t slot, const FrogletValue
 
 /* ── Arithmetic, comparison, boolean ─────────────────────────────────────────────────────────────────────── */
 
-uint64_t fletllvm_text_join(uint64_t a, uint64_t b, FrogletStatus *status);
-uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletStatus *status);
+uint64_t fletllvm_text_join(uint64_t a, uint64_t b, FrogletTextBuffer *into, FrogletStatus *status);
+uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
+uint64_t fletllvm_text_join_int(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
+uint64_t fletllvm_text_append_int(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
 void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_sub(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_mul(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
@@ -129,13 +131,16 @@ void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue 
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status);
 void fletllvm_rethrow(FrogletStatus *status);
 void fletllvm_leave_catch(void);
-void fletllvm_catch_status(FletLlvmModule *mod, int32_t catch_type_const, FrogletStatus *status, FrogletValue *out, bool *matched);
+bool fletllvm_catch(FletLlvmModule *mod, int32_t type, int32_t kept, FrogletStatus *status, FrogletValue *out);
+void fletllvm_constant_error(FletLlvmModule *mod, int32_t code, int32_t message, FrogletValue *out, FrogletStatus *status);
+void fletllvm_throw_constant(FletLlvmModule *mod, int32_t code, int32_t message, FrogletStatus *status);
+void fletllvm_error_text(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t name, int32_t which, FrogletValue *out, FrogletStatus *status);
 
 /* ── References (ref parameters & lvalues) ───────────────────────────────────────────────────────────────── */
 
 void fletllvm_ref_local(FrogletValue *slot, FrogletValue *out, FrogletStatus *status);
 void fletllvm_ref_global(FletLlvmModule *mod, int32_t slot, FrogletValue *out, FrogletStatus *status);
-void fletllvm_ref_upvalue(FletLlvmClosure *env, int32_t index, FrogletValue *out, FrogletStatus *status);
+void fletllvm_ref_upvalue(FrogletCell *cell, FrogletValue *out, FrogletStatus *status);
 void fletllvm_ref_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t field_idx, int32_t class_id, FrogletValue *out, FrogletStatus *status);
 void fletllvm_ref_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status);
 void fletllvm_ref_load(FletLlvmModule *mod, const FrogletValue *ref_val, FrogletValue *out, FrogletStatus *status);
@@ -150,8 +155,7 @@ void fletllvm_store_cell(FrogletValue *slot, const FrogletValue *val);
 void fletllvm_make_closure(FletLlvmModule *mod, int32_t func_id, FletLlvmClosure *outer_env,
     FrogletValue *locals, const int32_t *cap_sources, const int32_t *cap_indexes, int32_t cap_count,
     FrogletValue *out, FrogletStatus *status);
-void fletllvm_load_upvalue(FletLlvmClosure *env, int32_t index, FrogletValue *out);
-void fletllvm_store_upvalue(FletLlvmClosure *env, int32_t index, const FrogletValue *val);
+void fletllvm_store_upvalue(FrogletCell *cell, const FrogletValue *val);
 void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status);
 
@@ -185,6 +189,7 @@ void fletllvm_update_record_field(FletLlvmModule *mod, const FrogletValue *rec, 
 void fletllvm_create_list(const FrogletValue *items, int32_t count, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_typed(int32_t kind_tag, int32_t form, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_collection_from(int32_t kind_tag, const FrogletValue *source, FrogletValue *out, FrogletStatus *status);
 void fletllvm_list_get(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status);
 void fletllvm_list_set(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status);
@@ -217,11 +222,13 @@ bool fletllvm_text_has_start(uint64_t text, uint64_t part);
 bool fletllvm_text_has_end(uint64_t text, uint64_t part);
 int64_t fletllvm_text_find(uint64_t text, uint64_t part, int64_t from);
 int64_t fletllvm_text_unit(uint64_t text, int64_t at, FrogletStatus *status);
-int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletStatus *status);
-int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletStatus *status);
-int64_t fletllvm_text_trim(uint64_t text, FrogletStatus *status);
+int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_trim(uint64_t text, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_cased(uint64_t text, int32_t upper, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_replaced(uint64_t text, uint64_t search, uint64_t replacement, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status);
-int64_t fletllvm_text_of_int(int64_t value, FrogletStatus *status);
+int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_int_of_real(double value, FrogletStatus *status);
 /* Where the map keeps the key's value, of a key that runs none of the program's code; for get, a null when it has no
  * such key. */

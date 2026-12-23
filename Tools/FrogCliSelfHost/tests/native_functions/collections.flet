@@ -1,0 +1,35 @@
+// The persistent and slot collections in a native program: made empty, from a list, as the field of a class, and what
+// each member answers. An edit of a persistent one leaves the first as it was.
+class Pond {
+    SlotMap<String> frogs;
+}
+
+const none = PersistentMap<String, Int>();
+const ages = none.set("Rana", 3).set("Hyla", 2).set("Rana", 4);
+print(none.length, ages.length, ages["Rana"], ages.get("Bufo") ?? -1, ages.containsKey("Hyla"));
+print(ages.remove("Rana").length, ages.length, ages.containsKey("Rana"), none == ages.remove("Rana").remove("Hyla"));
+Int years = 0;
+for (name in ages) { years += ages[name]; }
+print(years);
+try {
+    print(ages["Bufo"]);
+} catch (e: Error) {
+    print(e.code);
+}
+
+const numbers = PersistentList<Int>([3, 1, 4]);
+print(numbers.add(1), numbers.set(0, 9), numbers.removeLast(), numbers, numbers.length);
+
+const pond = Pond();
+const other = Pond();
+const rana = pond.frogs.insert("Rana");
+const hyla = pond.frogs.insert("Hyla");
+print(pond.frogs[rana], pond.frogs.length, other.frogs.length, pond.frogs.contains(hyla));
+pond.frogs.remove(rana);
+const bufo = pond.frogs.insert("Bufo");
+print(pond.frogs.contains(rana), pond.frogs.length, pond.frogs[bufo], rana == bufo);
+try {
+    print(pond.frogs[rana]);
+} catch (e: Error) {
+    print(e.code);
+}

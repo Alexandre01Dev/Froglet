@@ -1,0 +1,19 @@
+// A String longer than what one rendering of a value holds (16,384 characters) stays whole when it is printed, given to
+// str or put in another text; a value that holds one is cut, with its marker.
+fun long(count: Int): String {
+    var text = "";
+    for (i in 0..count) { text += "abcdefghij"; }
+    return text;
+}
+fun maybe(count: Int): String? { return if (count > 0) long(count) else null; }
+fun open(count: Int): Any { return long(count); }
+String kept = long(5000);
+print("x${maybe(5000)}y".length, "x\n${maybe(5000) ?? ""}".length, "x${open(5000)}y".length);
+print(str(open(5000)).length, str(kept).length, str(kept) == kept);
+print("${long(5000)}|${maybe(3000)}|${open(4000)}|${kept}".length);
+List<Any> held = [long(3000), 1];
+print("${held}".length, str(held).length, "${held}".endsWith("<output-limit>"));
+List<String> parts = [long(3000), maybe(3000) as String];
+print(parts.join("\n").length, "${parts}".length);
+print(long(1700));
+print("last", long(1700), open(1700));
