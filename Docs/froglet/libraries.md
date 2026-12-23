@@ -220,6 +220,7 @@ val prize = when (kim.medal()) {
 - **Objects.** One object of the library is one object of Java: `==` finds it again in what a function gives. It is let go of when Java's
   collector finds that nothing holds it. That can be late for an object that is large in the library and small in Java, an image for
   instance: `dev.froglet.Froglet.release(image)` lets go of it at once.
+- **Threads.** Virtual threads, which Java has since 21, call the library as the others do (tried with 10,000 of them).
 - **To publish it** in a Maven repository, put three files in its folder `scoring/scoring/0.1.0/`: the jar as `scoring-0.1.0.jar`, the other one as
   `scoring-0.1.0-sources.jar`, and the pom, which is in the jar (`META-INF/maven/scoring/scoring/pom.xml`), as `scoring-0.1.0.pom`. The group is
   the package, and the version the one of project.pad. (Tried with coursier, the resolver that `frog add java` uses; not with Maven or Gradle.)
