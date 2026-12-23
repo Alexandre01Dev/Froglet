@@ -26,6 +26,7 @@
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedKeyframes, MossResolvedFrame, MossResolvedPageRule, MossResolvedDeclaration, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, mossPlatformNames, blockBefore, stateIndex, statePseudo};
 import Moss.MossRegistry.{MossProperty};
 import Moss.MossValueParser.{MossValue};
+import Moss.MossValues.{mossLiveTokens, tokenProperty};
 import Host.Chars.{utf8Bytes};
 import Host.Ordinal.{compareOrdinal};
 import Host.Sha256.{sha256Digest};
@@ -256,7 +257,42 @@ class MossEmitter {
         if (value.keyframes != "") {
             return ["animation:" + (this.frameNames.get(value.keyframes) ?? "none") + value.css.substring(value.keyframes.length)];
         }
-        return mossCssDeclarations(declaration.property, value);
+        List<String> plain = mossCssDeclarations(declaration.property, value);
+        if (value.live == "" || !mossLiveTokens()) { return plain; }
+        // The same declarations with the tokens by name, where that is the only difference (`max-width: none` is not
+        // what a token `auto` says).
+        MossValue named = MossValue(value.kind, value.live);
+        named.offset = value.offset;
+        List<String> live = mossCssDeclarations(declaration.property, named);
+        if (live.length != plain.length) { return plain; }
+        for (i in 0..plain.length) {
+            if (live[i].replace(value.live, value.css) != plain[i]) { return plain; }
+        }
+        return live;
+    }
+
+    /// The tokens as CSS properties of the page, and those a theme restates under it.
+    fun tokenRules(): String {
+        if (this.sheet.tokens.length == 0) { return ""; }
+        List<String> out = [":root{" + this.tokenList(this.sheet.tokens) + "}"];
+        for (theme in this.sheet.themeTokens) {
+            List<MossResolvedToken> restated = this.sheet.themeTokens[theme];
+            if (restated.length == 0) { continue; }
+            List<String> forms = platformForms(theme);
+            var f = 0;
+            while (f < forms.length) {
+                String rule = forms[f + 1].trim() + "{" + this.tokenList(restated) + "}";
+                out.add(if (forms[f].length == 0) rule else "@media " + forms[f] + "{" + rule + "}");
+                f += 2;
+            }
+        }
+        return out.join("");
+    }
+
+    fun tokenList(tokens: List<MossResolvedToken>): String {
+        List<String> parts = [];
+        for (token in tokens) { parts.add(tokenProperty(token.name) + ":" + (if (mossLiveTokens()) token.live else token.cssText) + ";"); }
+        return parts.join("");
     }
 
     /// The classes of a part of a style, their rules added to the layer.
@@ -450,11 +486,7 @@ class MossEmitter {
         if (comboLayers == 0) { layers.add("lf-combos"); }
         List<String> out = ["@layer lf-page,lf-elements," + layers.join(",") + ";"];
         if (!this.sheet.hasPage) { out.add(mossPageBaseCss() + "\n"); }
-        if (this.sheet.tokens.length > 0) {
-            List<String> tokens = [];
-            for (token in this.sheet.tokens) { tokens.add("--lf-" + token.name.replace(".", "-") + ":" + token.cssText + ";"); }
-            out.add(":root{" + tokens.join("") + "}");
-        }
+        if (this.sheet.tokens.length > 0) { out.add(this.tokenRules()); }
         if (elements.length > 0) { out.add("@layer lf-elements{" + elements + "}"); }
         for (layer in layers) { out.add(this.layer(layer)); }
         out.add(keyframes);

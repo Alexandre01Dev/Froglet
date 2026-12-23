@@ -16,6 +16,11 @@ export class MossAtom {
     var word: String = "";
     var arguments: List<List<MossAtom>> = [];
     var span: TextSpan;
+    /// The token the atom comes from, "" for none, and which atom of the token's value it is.
+    var token: String = "";
+    var tokenPart: Int = 0;
+    /// Of a "raw" atom made here: its CSS with the tokens in it by their names, "" for none.
+    var live: String = "";
 
     init(kind: String, span: TextSpan) {
         this.kind = kind;
@@ -59,7 +64,29 @@ export class MossAtom {
         copy.color = this.color;
         copy.word = this.word;
         copy.arguments = this.arguments;
+        copy.token = this.token;
+        copy.tokenPart = this.tokenPart;
+        copy.live = this.live;
         return copy;
+    }
+
+    /// The same atom, as the `part`th of the token `name`'s value.
+    fun ofToken(name: String, part: Int): MossAtom {
+        this.token = name;
+        this.tokenPart = part;
+        return this;
+    }
+
+    /// The atom as CSS that follows its token: `var(--lf-color-accent)`; "" for one an earlier atom of the token stands for.
+    fun liveText(): String {
+        if (this.token != "") { return if (this.tokenPart == 0) "var(" + tokenProperty(this.token) + ")" else ""; }
+        if (this.live != "") { return this.live; }
+        if (this.kind == "function") {
+            List<String> parts = [];
+            for (argument in this.arguments) { parts.add(liveAtomsText(argument)); }
+            return this.word + "(" + parts.join(", ") + ")";
+        }
+        return this.text();
     }
 
     /// RawAtom, or a FunctionAtom with a RawAtom among its arguments.
@@ -115,6 +142,34 @@ export fun atomsText(atoms: List<MossAtom>, separator: String): String {
     return parts.join(separator);
 }
 
+/// The CSS custom property of a token: `--lf-color-accent` for `color.accent`.
+export fun tokenProperty(name: String): String {
+    return "--lf-" + name.replace(".", "-");
+}
+
+/// Whether the CSS of a sheet reads its tokens when it is shown, `color:var(--lf-color-accent)`, where their values are
+/// written in it otherwise: for a page whose application may change them (`frog embed`). Both what a style's class is
+/// named and the CSS follow it, so it is set before a program is compiled and until its page is written.
+var liveTokens = false;
+
+export fun setMossLiveTokens(on: Bool): Void {
+    liveTokens = on;
+}
+
+export fun mossLiveTokens(): Bool {
+    return liveTokens;
+}
+
+/// MossAtom.liveText of each atom, joined by spaces.
+export fun liveAtomsText(atoms: List<MossAtom>): String {
+    List<String> parts = [];
+    for (atom in atoms) {
+        String text = atom.liveText();
+        if (text != "") { parts.add(text); }
+    }
+    return parts.join(" ");
+}
+
 /// AtomList: comma-separated items of space-separated atoms.
 export class MossAtomList {
     var items: List<List<MossAtom>> = [];
@@ -129,6 +184,16 @@ export class MossAtomList {
         List<String> parts = [];
         for (item in this.items) {
             parts.add(atomsText(item, " "));
+        }
+        return parts.join(", ");
+    }
+
+    /// text(), with the tokens by the names of their CSS properties.
+    fun liveText(): String {
+        List<String> parts = [];
+        for (item in this.items) {
+            String text = liveAtomsText(item);
+            if (text != "" || item.length == 0) { parts.add(text); }
         }
         return parts.join(", ");
     }
@@ -267,7 +332,15 @@ export class MossValueExpander {
                         if (whole == null) {
                             return null;
                         }
-                        return relocateList(whole as MossAtomList, single.span);
+                        MossAtomList value = relocateList(whole as MossAtomList, single.span);
+                        var part = 0;
+                        for (item in value.items) {
+                            for (atom in item) {
+                                atom.ofToken(single.name, part);
+                                part += 1;
+                            }
+                        }
+                        return value;
                     }
                 }
             }
@@ -288,16 +361,19 @@ export class MossValueExpander {
                         continue;
                     }
                     MossAtomList found = value as MossAtomList;
+                    var part = 0;
                     if (found.items.length != 1 && position == sequence.components.length - 1) {
                         for (atom in found.items[0]) {
-                            atoms.add(atom.at(identifier.span));
+                            atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
+                            part += 1;
                         }
                         for (item in 1..found.items.length) {
                             items.add(atoms);
                             List<MossAtom> fresh = [];
                             atoms = fresh;
                             for (atom in found.items[item]) {
-                                atoms.add(atom.at(identifier.span));
+                                atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
+                                part += 1;
                             }
                         }
                         continue;
@@ -310,7 +386,8 @@ export class MossValueExpander {
                         continue;
                     }
                     for (atom in found.items[0]) {
-                        atoms.add(atom.at(identifier.span));
+                        atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
+                        part += 1;
                     }
                     continue;
                 }
@@ -365,7 +442,7 @@ export class MossValueExpander {
                         "arithmetic and function arguments take single values");
                     return null;
                 }
-                return found.items[0][0].at(identifier.span);
+                return found.items[0][0].at(identifier.span).ofToken(identifier.name, 0);
             }
             if (this.keyframeNames.contains(identifier.name)) {
                 return wordAtom("keyword", identifier.name, identifier.span);
@@ -470,7 +547,9 @@ export class MossValueExpander {
             if (passed == null) {
                 return null;
             }
-            return wordAtom("raw", "${function.name}(${(passed as MossAtomList).text()})", function.span);
+            MossAtom made = wordAtom("raw", "${function.name}(${(passed as MossAtomList).text()})", function.span);
+            made.live = "${function.name}(${(passed as MossAtomList).liveText()})";
+            return made;
         }
         Bool isColor = colorFunctions().contains(function.name);
         if (!isColor && !valueFunctions().contains(function.name)) {
@@ -493,7 +572,9 @@ export class MossValueExpander {
             arguments = expanded as MossAtomList;
         }
         if (isColor && arguments.containsRaw()) {
-            return wordAtom("raw", "${function.name}(${arguments.text()})", function.span);
+            MossAtom made = wordAtom("raw", "${function.name}(${arguments.text()})", function.span);
+            made.live = "${function.name}(${arguments.liveText()})";
+            return made;
         }
         if (isColor) {
             return this.evaluateColor(function, arguments);

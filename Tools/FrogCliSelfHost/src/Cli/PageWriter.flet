@@ -7,11 +7,11 @@
 // uses it too) and the runtime once per build by writePageRuntime: every page of a build loads the same froglet-vm.js,
 // cut to what the build's modules use (Cli/PageShake.flet; --keep-all writes all of it).
 import Host.Files.{writeAllText, createFolder, readAllText, FileText};
-import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath};
 import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
 import Moss.MossParser.{mossParse};
-import Moss.MossResolver.{mossResolve};
+import Moss.MossResolver.{mossResolve, MossResolvedSheet};
 import Moss.MossCss.{mossCss};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
@@ -544,6 +544,26 @@ export fun partsOfModule(mod: BytecodeModule): String? {
 /// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too. Of two files of
 /// one name, in two folders, the second is `<name>-2.css`.
 export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
+    Map<String, String> files = mossFilesOf(mod);
+    Map<String, String> sheets = {};
+    for (sheet in files) {
+        MossResolvedSheet? resolved = resolvedMossSheet(files[sheet]);
+        if (resolved != null) { sheets[sheet] = mossCss(resolved as MossResolvedSheet); }
+    }
+    return sheets;
+}
+
+/// The sheet of a .moss file that compiled; null when it can no longer be read.
+export fun resolvedMossSheet(file: String): MossResolvedSheet? {
+    FileText? loaded = readAllText(file);
+    if (loaded == null) { return null; }
+    FileText text = loaded as FileText;
+    MossDiagnosticBag diagnostics = MossDiagnosticBag();
+    return mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics);
+}
+
+/// The .moss files of those sheets, by the sheet's name.
+export fun mossFilesOf(mod: BytecodeModule): Map<String, String> {
     Map<String, String> sheets = {};
     Set<String> seen = Set<String>();
     for (source in mod.sources) {
@@ -565,10 +585,7 @@ export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
             String file = getFullPath(combine(folder, relative));
             if (seen.contains(file)) { continue; }
             seen.add(file);
-            FileText? loaded = readAllText(file);
-            if (loaded == null) { continue; }
-            FileText text = loaded as FileText;
-            MossDiagnosticBag diagnostics = MossDiagnosticBag();
+            if (!fileExists(file)) { continue; }
             String name = getFileName(file).substring(0, getFileName(file).length - 5);
             var sheet = name + ".css";
             var next = 2;
@@ -576,7 +593,7 @@ export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
                 sheet = name + "-" + str(next) + ".css";
                 next += 1;
             }
-            sheets[sheet] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+            sheets[sheet] = file;
         }
     }
     return sheets;

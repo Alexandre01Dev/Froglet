@@ -5,7 +5,7 @@
 // sign and unit CheckLengths checks.
 import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, cssNumber, lengthCss, isLengthUnit, isWhole, cssStringSerialize};
-import Moss.MossValues.{MossAtom, MossAtomList, atomsText, wordAtom};
+import Moss.MossValues.{MossAtom, MossAtomList, atomsText, wordAtom, mossLiveTokens, tokenProperty};
 import Moss.MossRegistry.{MossProperty, MossRegistry};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 
@@ -47,6 +47,8 @@ export class MossValue {
     var css: String = "";
     var checks: List<MossLengthCheck> = [];
     var keyframes: String = "";
+    /// `css` with the tokens it reads by the names of their CSS properties, "" when it reads none it could follow.
+    var live: String = "";
     /// An outline's `offset`, a CSS property of its own; "" for none.
     var offset: String = "";
 
@@ -82,6 +84,61 @@ fun cssWideKeywords(): List<String> {
 
 /// StyleValueParser.Parse: the value of `property`, or null after a diagnostic.
 export fun mossParseValue(property: MossProperty, atoms: MossAtomList, diagnostics: MossDiagnosticBag, inKeyframes: Bool): MossValue? {
+    MossValue? value = parseValueOf(property, atoms, diagnostics, inKeyframes);
+    if (value != null && mossLiveTokens()) { (value as MossValue).live = liveCss((value as MossValue).css, atoms); }
+    return value;
+}
+
+/// `css`, what the parser made of `atoms`, with the tokens by name. When the parser wrote the atoms otherwise than they
+/// are, a token is followed where its value is in both once and whole: never a guess.
+fun liveCss(css: String, atoms: MossAtomList): String {
+    String plain = atoms.text();
+    if (plain == css) {
+        String whole = atoms.liveText();
+        return if (whole == css) "" else whole;
+    }
+    var live = css;
+    for (item in atoms.items) {
+        for (i in 0..item.length) {
+            MossAtom atom = item[i];
+            if (atom.token == "" || atom.tokenPart != 0) { continue; }
+            List<MossAtom> own = [atom];
+            var next = i + 1;
+            while (next < item.length && item[next].token == atom.token && item[next].tokenPart > 0) {
+                own.add(item[next]);
+                next += 1;
+            }
+            String text = atomsText(own, " ");
+            Int there = wholeWordAt(plain, text);
+            Int at = wholeWordAt(live, text);
+            if (there < 0 || at < 0) { continue; }
+            live = live.substring(0, at) + "var(" + tokenProperty(atom.token) + ")" + live.substring(at + text.length);
+        }
+    }
+    return if (live == css) "" else live;
+}
+
+/// Where `word` is in `text`, between spaces, commas and parentheses; -1 when it is not there, or more than once.
+fun wholeWordAt(text: String, word: String): Int {
+    if (word == "") { return -1; }
+    var found = -1;
+    var start = 0;
+    while (true) {
+        Int next = text.substring(start).indexOf(word);
+        if (next < 0) { return found; }
+        Int at = start + next;
+        Int end = at + word.length;
+        Bool before = at == 0 || " ,(".contains(text.substring(at - 1, 1));
+        Bool after = end == text.length || " ,)".contains(text.substring(end, 1));
+        if (before && after) {
+            if (found >= 0) { return -1; }
+            found = at;
+        }
+        start = at + 1;
+    }
+}
+
+fun parseValueOf(property: MossProperty, atoms: MossAtomList, diagnostics: MossDiagnosticBag, inKeyframes: Bool): MossValue? {
     if (inKeyframes && (property.name == "transition" || property.name == "animation")) {
         diagnostics.report("LF1119", atoms.span, "`${property.mossName}` cannot be set in a keyframe",
             "animate a visual property such as `opacity`, `background` or `transform` instead");

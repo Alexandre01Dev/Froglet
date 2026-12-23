@@ -9,7 +9,7 @@ import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize, cssNumber};
 import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
 import Moss.MossParser.{mossStructuralCss, mossStateBlockNames, mossVariantKeywords};
-import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander};
+import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander, mossLiveTokens};
 import Moss.MossValueParser.{MossValue, mossParseValue};
 import Moss.MossRegistry.{MossRegistry, MossProperty};
 import Host.Chars.{codeUnitsOf};
@@ -288,10 +288,13 @@ export class MossResolvedStyle {
 export class MossResolvedToken {
     var name: String = "";
     var cssText: String = "";
+    /// Its CSS where the tokens are followed when the page is shown: a token made of others names them.
+    var live: String = "";
 
-    init(name: String, cssText: String) {
+    init(name: String, value: MossAtomList) {
         this.name = name;
-        this.cssText = cssText;
+        this.cssText = value.text();
+        this.live = value.liveText();
     }
 }
 
@@ -333,6 +336,8 @@ export class MossResolvedPageRule {
 export class MossResolvedSheet {
     var styles: List<MossResolvedStyle> = [];
     var tokens: List<MossResolvedToken> = [];
+    /// The tokens whose value is another under a theme, by theme, where the tokens are followed when the page is shown.
+    var themeTokens: Map<String, List<MossResolvedToken>> = {};
     /// The name of its file, without its folder.
     var file: String = "";
     /// Whether the sheet has a `page { }` section, and its rules (for the CSS).
@@ -434,7 +439,17 @@ class MossResolver {
         for (name in tokenNames) {
             MossAtomList? value = this.expander.resolveToken(name);
             if (value != null) {
-                sheet.tokens.add(MossResolvedToken(name, (value as MossAtomList).text()));
+                sheet.tokens.add(MossResolvedToken(name, value as MossAtomList));
+            }
+        }
+        if (mossLiveTokens()) {
+            for (theme in this.themes) {
+                List<MossResolvedToken> restated = [];
+                for (token in sheet.tokens) {
+                    MossAtomList? value = (this.themes.get(theme) as MossThemeScope).expander.resolveToken(token.name);
+                    if (value != null && (value as MossAtomList).text() != token.cssText) { restated.add(MossResolvedToken(token.name, value as MossAtomList)); }
+                }
+                sheet.themeTokens[theme] = restated;
             }
         }
         this.breakpoints = this.resolveBreakpoints();
