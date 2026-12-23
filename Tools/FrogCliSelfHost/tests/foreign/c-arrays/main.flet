@@ -1,6 +1,6 @@
 using interop.c;
 
-import points.{Point, load, move_all, length, primes, halve, path_new, path_walk, path_free}
+import points.{Point, Path, reach, load, move_all, length, primes, halve, path_new, path_walk, path_free}
 
 List<Point> places = [];
 for (k in 0..8) {
@@ -13,12 +13,16 @@ print(length(places));
 List<Point> none = [];
 print("${load(none)} ${none} ${length(none)}");
 
-List<Int32> first = [0, 0, 0, 0, 0, 0];
+List<Int> first = [0, 0, 0, 0, 0, 0];
 print("${primes(first)}: ${first}");
 
 var one = Point(x: 8.0, y: 4.0);
 halve(ref one, 2);
 print(one);
 
-path_new() {
-}
+Path path = path_new() ?? throw Error("no path");
+print(path_walk(path, 3), path_walk(path, 4));
+path_free(path);
+
+// One point, by its name, and a number that is no length.
+print(reach(Point(x: 3.0, y: 0.0), 10));

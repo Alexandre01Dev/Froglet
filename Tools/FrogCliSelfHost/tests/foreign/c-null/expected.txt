@@ -1,0 +1,103 @@
+In file included from /Users/alexandre/build/frog-wt/newcomer-out/foreign/home/.frog/cache/selfhost-rt/run_main-2e95a1bb37e0c942/fletf_pool.c:2:
+<dir>/pool.h:3:6: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+    3 | Pool *pool_new(int hands);
+      |      ^
+<dir>/pool.h:3:6: note: insert '_Nullable' if the pointer may be null
+    3 | Pool *pool_new(int hands);
+      |      ^
+      |        _Nullable 
+<dir>/pool.h:3:6: note: insert '_Nonnull' if the pointer should never be null
+    3 | Pool *pool_new(int hands);
+      |      ^
+      |        _Nonnull 
+<dir>/pool.h:8:17: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+<dir>/pool.h:8:17: note: insert '_Nullable' if the pointer may be null
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+      |                   _Nullable 
+<dir>/pool.h:8:17: note: insert '_Nonnull' if the pointer should never be null
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+      |                   _Nonnull 
+<dir>/pool.h:11:31: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+<dir>/pool.h:11:31: note: insert '_Nullable' if the pointer may be null
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+      |                                _Nullable
+<dir>/pool.h:11:31: note: insert '_Nonnull' if the pointer should never be null
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+      |                                _Nonnull
+<dir>/pool.h:11:32: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+<dir>/pool.h:11:32: note: insert '_Nullable' if the pointer may be null
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+      |                                  _Nullable 
+<dir>/pool.h:11:32: note: insert '_Nonnull' if the pointer should never be null
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+      |                                  _Nonnull 
+4 warnings generated.
+In file included from /Users/alexandre/build/frog-wt/newcomer-out/foreign/home/.frog/cache/selfhost-rt/run_main-2e95a1bb37e0c942/c_744b693d0a338179.c:1:
+In file included from <dir>/pool.c:1:
+<dir>/pool.h:3:6: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+    3 | Pool *pool_new(int hands);
+      |      ^
+<dir>/pool.h:3:6: note: insert '_Nullable' if the pointer may be null
+    3 | Pool *pool_new(int hands);
+      |      ^
+      |        _Nullable 
+<dir>/pool.h:3:6: note: insert '_Nonnull' if the pointer should never be null
+    3 | Pool *pool_new(int hands);
+      |      ^
+      |        _Nonnull 
+<dir>/pool.h:8:17: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+<dir>/pool.h:8:17: note: insert '_Nullable' if the pointer may be null
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+      |                   _Nullable 
+<dir>/pool.h:8:17: note: insert '_Nonnull' if the pointer should never be null
+    8 | int labour(Pool *pool, int hours);
+      |                 ^
+      |                   _Nonnull 
+<dir>/pool.h:11:31: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+<dir>/pool.h:11:31: note: insert '_Nullable' if the pointer may be null
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+      |                                _Nullable
+<dir>/pool.h:11:31: note: insert '_Nonnull' if the pointer should never be null
+   11 | int pool_open(int hands, Pool **out);
+      |                               ^
+      |                                _Nonnull
+<dir>/pool.h:11:32: warning: pointer is missing a nullability type specifier (_Nonnull, _Nullable, or _Null_unspecified) [-Wnullability-completeness]
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+<dir>/pool.h:11:32: note: insert '_Nullable' if the pointer may be null
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+      |                                  _Nullable 
+<dir>/pool.h:11:32: note: insert '_Nonnull' if the pointer should never be null
+   11 | int pool_open(int hands, Pool **out);
+      |                                ^
+      |                                  _Nonnull 
+4 warnings generated.
+21 84 21 63
+error FLET1216: Argument for parameter 'pool' expects 'Pool', but received 'Null'.
+  --> <dir>/refused.flet:5:14
+  |
+5 | print(labour(null, 21));
+  |              ^^^^
+  = help: pool.h does not say that `pool` may be NULL. When it may, say it there, `Pool *_Nullable pool`; in a header that is not yours, call it from a C function of your own that gives NULL.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

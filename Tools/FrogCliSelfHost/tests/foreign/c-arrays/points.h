@@ -14,6 +14,9 @@ int primes(int32_t *out, int max);
 /** Halves one point: nothing says that there are several. */
 void halve(Point *point, int times);
 
+/** How far a point gets in n steps of its own size. */
+double reach(const Point *point, int n);
+
 /* What C could write past: these are left out. */
 void scale(int n, double *values);
 void every(Point *points, int stride);

@@ -791,6 +791,12 @@ class CPlanner {
         if (after.type.kind != CKind.Int || after.type.isChar) {
             return -1;
         }
+        // `const Frog *frog, int n`: one frog, by its name, and a number.
+        CType target = parameters[at].type.target as CType;
+        if (target.kind == CKind.Record && smallWords(parameters[at].name).join("") == smallWords((target.tagged as CRecord).shownName()).join("") &&
+            ["n", "size", "length", "total", "capacity"].contains(after.name)) {
+            return -1;
+        }
         // A size after `const char *` names its bytes: (const char *text, size_t length).
         if (isCountName(after.name) || (after.name == "" && after.type.isSize)) {
             return at + 1;
@@ -870,6 +876,7 @@ class CPlanner {
                 before.add("    n${at} *= sizeof(${plain});");
             }
         }
+        made.lengths.add("`${counted.name}` of C is how many `${name}` holds: Froglet gives it, and the call does not");
         before.add("    ${countType} ${count} = (${countType})n${at};");
         before.add("    if ((size_t)${count} != n${at} || ${count} < 0) flet_fail_count(call, n${at}, \"${countType}\");");
         given[at] = local;
@@ -891,6 +898,9 @@ class CPlanner {
             before.add("    ${record.spelling()} *${local} = (${record.spelling()} *)flet_peek_held(call, ${from}, ${table});");
             after.add("        flet_hold(call, ${from}, (void *)${local}, ${this.releaseOf(record)});");
             given[at] = "(void *)&${local}";
+            for (one in this.module.classes) {
+                one.startsEmpty = one.startsEmpty || one.name == held;
+            }
             return "";
         }
         if (target.kind == CKind.Int && target.isChar) {

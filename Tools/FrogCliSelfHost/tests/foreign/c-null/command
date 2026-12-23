@@ -1,0 +1,2 @@
+run main.flet
+check --no-fix refused.flet

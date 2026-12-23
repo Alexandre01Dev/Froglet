@@ -1,0 +1,3 @@
+$ while read -r form; do printf 'using interop.c;\nusing interop.rust;\nusing interop.python;\n%s\nprint(1);\n' "$form" > line.flet; echo "== $form"; "$frog" check line.flet 2>&1 | grep -E '^  [-+=]|^OK'; done < forms.txt
+check alone.flet
+$ cat alone.flet

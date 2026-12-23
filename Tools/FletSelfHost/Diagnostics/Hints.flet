@@ -23,6 +23,7 @@ import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.ImportForms.{ImportForm, importForm};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor, NativeMemberKind, FletNativeParameterInfo};
 import Text.TextPosition.{TextPosition};
 import Host.Numbers.{tryParseInt};
@@ -38,6 +39,8 @@ export class Hint {
     var certain: Bool = false;
     /// The write replaces the diagnostic's line and the next one, joined (`return` alone on its line, then markup).
     var joinsNext: Bool = false;
+    /// The line of the file that `write` replaces when it is another one (Diagnostic.writeLine), or 0.
+    var line: Int = 0;
 
     init(help: String, write: String?) {
         this.help = help;
@@ -559,6 +562,7 @@ export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): Sour
                         diagnostic.help = hint.help;
                         diagnostic.write = hint.write;
                         diagnostic.writeIsCertain = hint.certain;
+                        diagnostic.writeLine = hint.line;
                         diagnostic.writeJoinsNext = hint.joinsNext;
                         recognised[file] = true;
                     }
@@ -602,6 +606,7 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
             diagnostic.help = hint.help;
             diagnostic.write = hint.write;
             diagnostic.writeIsCertain = hint.certain;
+            diagnostic.writeLine = hint.line;
             diagnostic.writeJoinsNext = hint.joinsNext;
         }
     }
@@ -898,6 +903,10 @@ export fun fieldNameHint(source: SourceText, span: TextSpan, name: String, class
 
 /// The hint for a parse error, or null when its tokens are not a construct the rules know.
 export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
+    ImportForm? form = importForm(lineTextAt(source, diagnostic.span.start), source.filePath);
+    if (form != null) {
+        return leveled(form.help, form.write, form.isCertain);
+    }
     if (diagnostic.code == "FLET1001" && diagnostic.message == "Unexpected character '|'.") {
         return rustClosure(source, diagnostic.span.start);
     }
@@ -2613,6 +2622,7 @@ fun nameDistance(a: String, b: String): Int {
 }
 
 fun levenshtein(a: String, b: String): Int {
+    List<Int> earlier = [];
     List<Int> previous = [];
     for (j in 0..(b.length + 1)) {
         previous.add(j);
@@ -2631,8 +2641,13 @@ fun levenshtein(a: String, b: String): Int {
             if (substitution < smallest) {
                 smallest = substitution;
             }
+            // Two letters the wrong way round are one slip: `maen` for `mean`.
+            if (i > 1 && j > 1 && a.substring(i - 1, 1) == b.substring(j - 2, 1) && a.substring(i - 2, 1) == b.substring(j - 1, 1) && earlier[j - 2] + 1 < smallest) {
+                smallest = earlier[j - 2] + 1;
+            }
             current.add(smallest);
         }
+        earlier = previous;
         previous = current;
     }
     return previous[b.length];
@@ -2837,9 +2852,14 @@ fun isTextSink(name: String): Bool {
     return ["print", "eprint", "writeText", "appendText"].contains(name);
 }
 
-/// "an" before a vowel, else "a".
+/// "an" before a vowel that is heard as one, else "a": a User, a UInt8, an Update.
 fun article(word: String): String {
     String first = word.substring(0, 1).toLower();
+    for (start in ["us", "uni", "uint", "eu"]) {
+        if (word.toLower().startsWith(start)) {
+            return "a";
+        }
+    }
     return if (first == "a" || first == "e" || first == "i" || first == "o" || first == "u") "an" else "a";
 }
 

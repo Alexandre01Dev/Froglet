@@ -1,0 +1,6 @@
+import python "datetime" as datetime
+import python "os" as os
+import python "pathlib" as pathlib
+
+print(datetime.date.fromisoformat("2026-12-23").year);
+print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());

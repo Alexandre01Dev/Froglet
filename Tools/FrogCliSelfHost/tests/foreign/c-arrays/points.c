@@ -20,6 +20,7 @@ int primes(int32_t *out, int max) {
     return made;
 }
 void halve(Point *point, int times) { while (times-- > 0) { point->x /= 2; point->y /= 2; } }
+double reach(const Point *point, int n) { return point->x * n; }
 void scale(int n, double *values) { while (n-- > 0) values[n] *= 2; }
 void every(Point *points, int stride) { points[stride].x = 0; }
 Path *path_new(void) { return calloc(1, sizeof(Path)); }
