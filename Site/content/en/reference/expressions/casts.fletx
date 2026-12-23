@@ -9,7 +9,7 @@ export fun App(): Node {
             <code>is</code> tests the type a value has when the program runs; <code>as</code> and <code>as?</code> give
             a value a static type after that test. A test also narrows the variable it tests. None of them converts
             a value: conversions are calls such as <code>Int(x)</code> (<Xref page="reference/types/conversions">Conversions</Xref>). A tour is
-            in <Xref page="notes/casts">By Example: casts</Xref>.
+            in <Xref page="notes/casts">Casts and conversions</Xref>.
         </p>
         <Code text={"isTest = expression \"is\" typeRef [ IDENT ] ;        (* the level of < *)\ncast   = expression \"as\" [ \"?\" ] { NL } typeRef ;  (* above *, below prefix operators *)"}/>
 
@@ -127,8 +127,7 @@ export fun App(): Node {
 
         <h2>Tiers</h2>
         <p>
-            <code>as</code> compiles to a guard that fails with <Diag code="FLET2012"/>, then the ordinary type check;
-            <code>as?</code> and <code>is</code> to a type test. The VM, typed IL and native C give the same results
+            <code>as</code> compiles to a guard that fails with <Diag code="FLET2012"/>, then the ordinary type check; <code>as?</code> and <code>is</code> to a type test. The VM, typed IL and native C give the same results
             and codes; the native message names only the target type. The web build compiles casts, <code>is</code> and type patterns.
         </p>
     </Page>;

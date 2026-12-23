@@ -3,7 +3,7 @@
 // covers: registry.frogpkg.package-pages registry.search-suggest registry.site.code-tab registry.site.home-search
 // covers: registry.site.markdown-safety registry.site.package-page registry.site.publisher-page
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frogpkg/overview"]}>
@@ -22,14 +22,10 @@ export fun App(): Node {
             <li><code>/search?q=</code> shows up to 50 cards, ranked as the API ranks them
                 (<Xref page="tools/frogpkg/api">the API</Xref>), or "Nothing matches".</li>
             <li><code>/</code> or Ctrl+K (Cmd+K) puts the cursor in the search box.</li>
+            <li>Both search boxes suggest packages as you type: the first 8 hits
+                of <code>GET /search/suggest?q=</code>. The arrow keys move among them, Enter opens the package, Escape
+                closes the list.</li>
         </ul>
-        <Upcoming branch="feat/frogpkg-ui">
-            <p>
-                Suggestions appear under both search boxes as one types: <code>GET /search/suggest?q=</code>, at
-                most 200 characters, the first 8 hits, as an accessible combo box, 120 milliseconds after the last
-                key.
-            </p>
-        </Upcoming>
 
         <h2>A package's page</h2>
         <p>

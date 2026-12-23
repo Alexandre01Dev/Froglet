@@ -1,1 +1,1 @@
-{ "id": "book/26-capabilities/unused", "expectCodes": ["FLET4203"] }
+{ "id": "book/26-capabilities/unused", "expectCodes": ["FLET4203"], "run": false, "reason": "the output shown is a run of the frog written in C#" }

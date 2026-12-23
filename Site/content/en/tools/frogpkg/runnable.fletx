@@ -103,9 +103,8 @@ export fun App(): Node {
 
         <h2>Hosting the runtime</h2>
         <p>
-            Run buttons appear only when frogpkg is started with <code>--playground folder</code>, the published
-            playground (<code>dotnet publish Web/Froglet.Playground.Wasm -c Release</code>, its <code>wwwroot</code>).
-            The registry serves it itself:
+            Run buttons appear only when frogpkg is started with <code>--playground folder</code>, where the folder holds
+            the built playground. The registry serves it itself:
         </p>
         <ul>
             <li>from <code>/run/b/build/…</code>, where <code>build</code> is 16 hexadecimal digits of a hash of every

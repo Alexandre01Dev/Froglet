@@ -53,12 +53,9 @@ export fun App(): Node {
             scheduler, clock, worker pool, packages, target platform, capabilities and native-library policy:
         </p>
         <Code text={"FletHost host = new FletHostBuilder()\n    .ForPlatform(\"ios\")\n    .AddCapability(\"camera\")\n    .UseScheduler(scheduler)\n    .UseClock(clock)\n    .RunWorkersOn(workerPool)\n    .AllowNativeLibraries(options => options.Map(\"sqlite3\", sqlitePath))\n    .AddPackage(myPackage)\n    .AddForyModules()\n    .Build();"}/>
-        <ul>
-            <li><strong>Target and platform:</strong> <code>ForTarget(name)</code> and <code>ForPlatform(name)</code>
-                select the compilation platform using the same names as <code>{"--target <platform>"}</code>;
-                <code>AddCapability(name)</code> grants a platform capability.</li>
-            <li><strong>Runtime services:</strong> <code>UseScheduler</code>, <code>UseClock</code> and <code>RunWorkersOn</code> connect Froglet's async scheduler, timers and workers to the host's own loop;
-                <code>ReleaseNativeObject</code> releases a host-owned object handle.</li>
+        <ul> <li><strong>Target and platform:</strong> <code>ForTarget(name)</code> and <code>ForPlatform(name)</code>
+                select the compilation platform using the same names as <code>{"--target <platform>"}</code>; <code>AddCapability(name)</code> grants a platform capability.</li>
+            <li><strong>Runtime services:</strong> <code>UseScheduler</code>, <code>UseClock</code> and <code>RunWorkersOn</code> connect Froglet's async scheduler, timers and workers to the host's own loop; <code>ReleaseNativeObject</code> releases a host-owned object handle.</li>
             <li><strong>Packages and codecs:</strong> <code>AddPackage</code> registers bundled packages and <code>AddForyModules</code> wires the optional binary codec modules.</li>
             <li><strong>GPU hosting:</strong> hosts that run <code>@gpu</code> compute kernels connect their device
                 backend as described in <Xref page="perf/gpu">GPU computing with @gpu</Xref>.</li>

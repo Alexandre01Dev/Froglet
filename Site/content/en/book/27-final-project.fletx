@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try, Upcoming};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
 import site.{Diag, Xref};
 
 export fun App(): Node {
@@ -8,19 +8,13 @@ export fun App(): Node {
         <Lead>
             You have used <code>grep</code>, or something like it: give it a word, and it prints the lines that
             contain it. This chapter builds that tool, <code>seek</code>, from strings, lists, records, <code>Result</code>,
-            modules and tests. It also meets the edge of what Froglet does today, and is built so the missing parts
-            plug in later without touching the rest.
+            modules and tests. At the end, it reads its command line and a real file.
         </Lead>
 
-        <h2>Two inputs are missing, so plan for them</h2>
+        <h2>Leave the input for the end</h2>
         <p>
-            Two inputs a command-line tool usually has are missing from <code>frog run</code> today: the words typed
-            after the command, and the keyboard. Reading files is done on a branch, not released.
-        </p>
-        <p>
-            So the tool gets its text from a function, and its command line through an event
-            that <code>frog run --invoke</code> dispatches, which is the one way to hand values to a program from the
-            command line.
+            A tool like this one takes its input from outside: the words typed after the command, and a file. A test has
+            neither. So the text comes from one small function, and everything else takes plain values.
         </p>
         <Margin kind="new">
             A program whose input is written in it prints the same thing every time. That is a gift while you build:
@@ -91,47 +85,36 @@ export fun App(): Node {
         <Code text={"frog test"}/>
         <Code text={"ok    seek_test.flet › testCaseSensitive (38 ms)\nok    seek_test.flet › testIgnoreCase (1 ms)\nok    seek_test.flet › testLineNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (1 ms)\nok    seek_test.flet › testEmptyQuery (1 ms)\n5 tests passed\n  1 file · 494 ms"}/>
 
-        <h2>A command line, through an event</h2>
+        <h2>Read the command line</h2>
         <p>
-            <code>frog run --invoke name --arg value …</code> runs a file's top-level code, then dispatches the
-            event <code>name</code> with the values given. Each <code>--arg</code> is read as <code>null</code>, a Bool,
-            a number, or else text, and checked against the handler's parameter types.
+            <code>frog run cli.flet -- frog -in</code> gives the program the words <code>frog</code> and <code>-in</code>,
+            and the module <code>std.cli</code> reads them. A second entry file, <code>cli.flet</code>, does that and calls
+            the same functions.
         </p>
+        <Code text={"// The command line of seek: frog run cli.flet -- <word> [flags]\ninclude std.cli as cli;\nimport seek.{parseConfig, search, report};\nimport pond.{pondText};\n\nconst words = cli.args()\nconst query = if (words.length > 0) words[0] else \"\"\nconst flags = if (words.length > 1) words[1] else \"\"\n\nmatch (parseConfig(query, flags)) {\n    Ok(config) => {\n        for (line in report(config, search(config, pondText()))) {\n            print(line)\n        }\n    }\n    Err(error) => {\n        throw error\n    }\n}"}/>
+        <Code text={"frog run cli.flet -- frog -in\n2: A frog with nothing to do.\n4: and Frogs are never blue.\n\nfrog run cli.flet -- pond\nThe pond is wide and green,"}/>
         <p>
-            A second entry file, <code>cli.flet</code>, declares the event and answers it with the same module.
+            Here a mistake is thrown. The program prints the error and ends with exit code 2, which is what a script
+            that calls the tool checks.
         </p>
-        <Code text={"// The command-line front of seek: frog run cli.flet --invoke seek --arg <word> --arg <flags>\nimport seek.{parseConfig, search, report};\nimport pond.{pondText};\n\nevent seek(query: String, flags: String)\n\non seek(query: String, flags: String) {\n    match (parseConfig(query, flags)) {\n        Ok(config) => {\n            for (line in report(config, search(config, pondText()))) {\n                print(line)\n            }\n        }\n        Err(error) => {\n            throw error\n        }\n    }\n}"}/>
-        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -in\n2: A frog with nothing to do.\n4: and Frogs are never blue.\n\nfrog run cli.flet --invoke seek --arg pond --arg \"\"\nThe pond is wide and green,"}/>
-        <p>
-            Here a mistake is thrown: the run ends with exit code 2 and the error's message, which is what a script
-            calling the tool checks.
-        </p>
-        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -q\nerror Usage: unknown flag '-q': use -i, -n or both\n   --> seek.flet:27:28\n   …\nerror: Runtime error"}/>
-        <Margin kind="careful">
-            Because each <code>--arg</code> is parsed, <code>--arg 12</code> is the number 12, and a handler that
-            takes a <code>String</code> refuses it (<code>FLET2005</code>). An event also takes a fixed number of
-            arguments (<code>FLET4002</code> otherwise), so <code>seek</code> takes its flags as one word. Both limits go
-            away when programs can read their command line.
-        </Margin>
+        <Code text={"frog run cli.flet -- frog -q\nUsage: unknown flag '-q': use -i, -n or both"}/>
 
-        <h2>When files arrive, one file changes</h2>
-        <Upcoming branch="feat/caps-grants">
-            The module <code>std.fs</code> reads and writes files (<code>readText</code>, <code>writeText</code>, <code>exists</code> and
-            the function <code>list</code>), and <code>std.env</code> reads environment variables. A program reaches only the folders
-            its project grants: <code>frog run</code> grants nothing that <code>project.pad</code> does not write, and a
-            refused path is the runtime error <code>FLET3006</code>, whose message names the line to add.
-        </Upcoming>
+        <h2>Read a file</h2>
         <p>
-            With that branch, <code>pond.flet</code> is the only file that changes. The manifest grants the tool a
-            folder to read, and the function reads a file in it.
+            Only <code>pond.flet</code> changes. The module <code>std.fs</code> reads the file, and the manifest names the
+            folder that the tool may read.
         </p>
         <Code text={"project seek {\n    include std\n    capability fs-read \"texts\"\n}"}/>
         <Code text={"include std.fs as fs;\n\nexport fun pondText(): String {\n    return fs.readText(\"texts/pond.txt\")\n}"}/>
         <p>
-            Nothing else moves: <code>seek.flet</code> and its tests never knew where the text came from. Capabilities
-            are the subject of <Xref page="book/26-capabilities">the previous chapter</Xref>; the recipes for files
-            and for the command line are in the field notes, on <Xref page="notes/working-with-files">files</Xref> and
-            on <Xref page="notes/cli-args">command-line arguments</Xref> in turn.
+            Nothing else moves: <code>seek.flet</code> and its tests never knew where the text came from. Without
+            the <code>capability</code> line the program does not compile (<Diag code="FLET4202"/>). The line does not hold a
+            native program to that folder yet: <Xref page="book/26-capabilities">the previous chapter</Xref> says what
+            it does today.
+        </p>
+        <p>
+            Field Notes has more recipes, on <Xref page="notes/working-with-files">files</Xref> and
+            on <Xref page="notes/cli-args">command-line arguments</Xref>.
         </p>
 
         <h2>Where to go next</h2>
@@ -143,12 +126,10 @@ export fun App(): Node {
             the <Xref page="notes/build-library">library project</Xref> shows how to publish one.
         </p>
         <p>
-            A comfortable editor helps. <code>frog setup</code> installs the language server and the extension for
-            VS Code, which colour your code and underline mistakes as you type.
+            A comfortable editor helps: it colours your code and underlines mistakes as you type. The page
+            on <Xref page="tools/editors/overview">editors</Xref> covers VS Code, JetBrains IDEs and Neovim.
         </p>
-        <Code text={"frog setup --only lsp,vscode"}/>
         <p>
-            The page on <Xref page="tools/editors/overview">editors</Xref> covers VS Code, JetBrains IDEs and Neovim.
             When you need to look something up, <Xref page="reference/index">the reference</Xref> has every rule, and
             the <Xref page="glossary">glossary</Xref> every word.
         </p>
@@ -158,8 +139,8 @@ export fun App(): Node {
                 <li>Keep the logic in functions of values, the input in one replaceable function, and the entry files thin.</li>
                 <li>Build in small steps, and run each one before the next.</li>
                 <li>Expected failures are <code>Result</code> values; an entry point decides whether to print or throw them.</li>
-                <li><code>frog run --invoke event --arg …</code> passes values to a program from the command line today.</li>
-                <li>Files come with <code>std.fs</code> and a <code>capability</code> line, on a branch for now.</li>
+                <li><code>std.cli</code> gives the words typed after <code>--</code>.</li>
+                <li><code>std.fs</code> reads a file, in a folder that a <code>capability</code> line names.</li>
             </ul>
             <Try>Add a <code>-c</code> flag to <code>seek</code> that prints only the number of matching lines, with a test.</Try>
         </Recap>

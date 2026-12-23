@@ -14,10 +14,8 @@ export fun App(): Node {
             programmer takes for granted.
         </Margin>
         <p>
-            Every program in the book runs. The site runs each one when it is built and checks that it prints what
-            the page shows, so an example never drifts from the compiler. Where the site is served with its code
-            runner, the <strong>Run</strong> button runs it in the page. A chapter marked <strong>Upcoming</strong> describes work that is on a branch, not yet in a release: it names the
-            branch, and its examples were checked with that branch's compiler.
+            Under each program is what it prints. A program that is wrong on purpose shows the compiler's message
+            instead.
         </p>
         <p>
             The book explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.

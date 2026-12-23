@@ -1,0 +1,4 @@
+project game {
+    include std
+    languages { loot = "drops.fgram" }
+}

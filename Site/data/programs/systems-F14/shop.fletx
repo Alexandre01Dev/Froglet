@@ -1,0 +1,9 @@
+include std.dom;
+include "shop.moss" as s;
+
+export fun App(): Node {
+    return <main class={s.page}>
+        <buton>Buy</buton>
+        <a hreff="/shop">Shop</a>
+    </main>;
+}

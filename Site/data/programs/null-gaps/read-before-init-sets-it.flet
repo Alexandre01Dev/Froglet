@@ -1,0 +1,9 @@
+class Frog {
+    var name: String;
+    init() {
+        this.hello();
+        this.name = "Kero";
+    }
+    fun hello() { print("name:", this.name); }
+}
+var frog = Frog();

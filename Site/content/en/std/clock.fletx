@@ -1,6 +1,6 @@
 // covers: std.clock std.clock-now-sleep std.clock~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
@@ -14,13 +14,10 @@ export fun App(): Node {
         <p>
             <code>{"now(): Duration"}</code> returns the host clock's monotonic time: the time since an arbitrary start,
             never earlier than a previous reading, unaffected by changes to the wall clock. Subtract two readings to
-            measure. It is real-time safe and allocates nothing. It runs on the virtual machine, typed IL and the web
-            build (from the browser's <code>performance.now</code>).
+            measure. It is real-time safe and allocates nothing. A native program reads it
+            from <code>clock_gettime</code>, or from <code>QueryPerformanceCounter</code> on Windows, and a page from the
+            browser's <code>performance.now</code>.
         </p>
-        <Upcoming branch="feat/fletx-moss">
-            The native C backend reads <code>now()</code> from <code>clock_gettime</code>, or
-            from <code>QueryPerformanceCounter</code> on Windows. In the release it has no <code>now</code>.
-        </Upcoming>
         <Example id="std/clock/measure"/>
         <p>
             A Duration's run-time type is Float, its seconds: <code>typeOf</code> says <code>Float</code>,
@@ -35,9 +32,8 @@ export fun App(): Node {
             is <code>FLET3002</code>.
         </p>
         <p>
-            <code>sleep</code> needs a scheduler, which the virtual machine has: from typed IL it
-            is <code>FLET2028</code>, and the native C backend does not have it. It allocates, so it is not
-            real-time safe.
+            Native programs have <code>sleep</code>. A page does not yet: it stops there with <code>FLET3301</code>. It
+            allocates, so it is not real-time safe.
         </p>
         <Example id="std/clock/zero"/>
 

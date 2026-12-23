@@ -1382,3 +1382,123 @@ Froglet.Packages, Froglet.Gpu, Web/*, Editors/*, Tests/* (every suite), Packages
 Also read: <work-folder>\FORMAT.md (2032), codes-main.txt (4232, first 60 lines),
 B-modules-ffi.jsonl (21782, first 3 rows, for style).
 
+## Pass H (what changed from 6 to 22 December 2026, main 0e6089a8)
+
+The files that the rows of this pass cite, 241 in all; the rows give the lines. 68 rows also rest on a program that was run.
+
+- `Bundled/froglet.lowering`: README.md
+- `Bundled/std.cli`: README.md
+- `Bundled/std.core/interfaces`: std.fleti
+- `Bundled/std.fs`: README.md
+- `Bundled/std.math`: README.md
+- `Bundled/std.parallel`: README.md
+- `Bundled/std.workers`: README.md
+- `(root)`: CLAUDE.md, DESIGN-ZERO-CONFIG.md, FROGLET_SPEC.md, HANDOVER-bare-conditions.md, HANDOVER-contracts-z3.md,
+  HANDOVER-fast-frontend.md, HANDOVER-fast-native.md, HANDOVER-fix-table.md, HANDOVER-frog-debug.md,
+  HANDOVER-include-css.md, HANDOVER-include-html.md, HANDOVER-installed-run.md, HANDOVER-lib-c-abi.md,
+  HANDOVER-selfhost-under-30s.md, HANDOVER-shortcuts.md, HANDOVER-web-runtime-one.md, HANDOVER-web-weight.md,
+  README.md, SPEC.md, TASK.md
+- `Docs`: CANON_EXAMPLES.md, DATA.md, FROGPKG.md, LANGUAGE-STUDIO.md, MANIFEST.md, MODS.md, MODULAR.md, PACKAGES.md,
+  POND.md, PROJECTS.md
+- `Docs/froglet`: compute.md, contracts-z3.md, contracts.md, copy-control.md, debugging.md, dom.md, editions.md,
+  fletx.md, guarantees.md, hybrid.md, iterators.md, java.md, plugins.md, python.md, security.md, shader.md, store.md,
+  wasm-playground.md, web.md
+- `Examples/Froglet/debugging`: orders.flet
+- `Examples/Froglet/fix_table_library`: README.md
+- `Examples/Froglet/shaders`: blur.dew, lamps.dew, main.flet, sea.dew, world.dew
+- `Froglet.Js/Web`: froglet-lib.js
+- `Froglet.Packages.Native/Bind`: FrogBindRules.cs
+- `Froglet/Bytecode/Serialization`: FletPackageExports.cs
+- `Froglet/Native`: froglet-rt-collections.h, froglet-rt-text.h, froglet-rt.c, froglet-rt.h
+- `Froglet/ProjectSystem`: FletDependencyLock.cs, FletProjectManifestLoader.cs
+- `Froglet/StandardLibrary/SystemInfo`: StandardSystemModule.cs
+- `Froglet/StandardLibrary/Ui`: StandardUiSource.cs
+- `Packages/canon`: TODO.md
+- `Packages/canon/all`: README.md
+- `Packages/canon/cli`: README.md
+- `Packages/canon/compress`: README.md
+- `Packages/canon/concurrent`: README.md
+- `Packages/canon/crypto`: README.md
+- `Packages/canon/data`: README.md
+- `Packages/canon/db`: README.md
+- `Packages/canon/fs`: README.md
+- `Packages/canon/http`: README.md
+- `Packages/canon/i18n`: README.md
+- `Packages/canon/image`: README.md
+- `Packages/canon/log`: README.md
+- `Packages/canon/math`: README.md
+- `Packages/canon/net`: README.md, net.flet
+- `Packages/canon/path`: README.md
+- `Packages/canon/process`: README.md
+- `Packages/canon/regex`: README.md
+- `Packages/canon/sys`: README.md
+- `Packages/canon/test`: README.md
+- `Packages/canon/text`: README.md
+- `Packages/canon/time`: README.md
+- `Packages/canon/ws`: README.md
+- `Packages/flint`: README.md
+- `Site`: WRITING.md
+- `Tests/Froglet.Corpus/programs`: float-stores.flet
+- `Tools/Ccmel`: README.md, bootstrap.sh, host-surface.txt
+- `Tools/Ccmel/src/Ccmel`: BytecodeWriter.flet
+- `Tools/Ccmel/src/Host`: Numbers.flet
+- `Tools/FletJvm`: DESIGN.md
+- `Tools/FletLlvm/Ir`: FullEmitter.flet, Kinds.flet
+- `Tools/FletLlvm/runtime`: fletllvm-full-rt.c, fletobj.c
+- `Tools/FletSelfHost/Bundled/graphic.shader`: shader.flet
+- `Tools/FletSelfHost/Bundled/std.contracts`: contracts.flet
+- `Tools/FletSelfHost/Bundled/std.webgl.names`: names.flet
+- `Tools/FletSelfHost/Bytecode`: FletExternFunction.flet, OpCode.flet
+- `Tools/FletSelfHost`: COMPARISON.md, CompileDriver.flet, GAPS.md
+- `Tools/FletSelfHost/Compilation`: AsyncLowerer.flet, BodyRecords.flet, BytecodeCompiler.flet, DewFiles.flet,
+  FletSourceSynthesis.flet, ModuleGrammar.flet, SourceModuleGraph.flet
+- `Tools/FletSelfHost/Compilation/Semantics`: FletNarrowingAnalysis.flet
+- `Tools/FletSelfHost/Dew`: DewChecker.flet, DewFlow.flet, DewFold.flet, DewFroglet.flet, DewGlsl.flet,
+  DewInPlace.flet, DewLanguage.flet, DewLayout.flet, DewLexer.flet, DewMerge.flet, DewModule.flet, DewParser.flet,
+  DewProcessor.flet, DewSlang.flet
+- `Tools/FletSelfHost/Diagnostics`: FixTable.flet, Hints.flet, ScreenChecks.flet
+- `Tools/FletSelfHost/Extensions`: ContractsLowering.flet, FletBundledLowering.flet, FletSyntaxPolicy.flet,
+  FletValidationPolicy.flet, LibrarySlotsPass.flet, ParallelLowering.flet
+- `Tools/FletSelfHost/Host`: Numbers.flet
+- `Tools/FletSelfHost/Html`: HtmlModule.flet
+- `Tools/FletSelfHost/Lexing`: Lexer.flet
+- `Tools/FletSelfHost/Moss`: MossCss.flet, MossLexer.flet, MossParser.flet, MossResolver.flet, MossValues.flet
+- `Tools/FletSelfHost/Parsing`: Parser.flet
+- `Tools/FletSelfHost/ProjectSystem`: FletEditions.flet, FletInstalledPackages.flet, FletSyntaxSettings.flet
+- `Tools/FletSelfHost/Runtime`: FletTypeFacts.flet
+- `Tools/FletSelfHost/tests/backends`: TABLE.md
+- `Tools/FletSelfHost/tests`: dew.sh, flint.sh, library_slots.sh, moss_widths.sh, webgl_runtime.mjs
+- `Tools/FletSelfHost/tests/dew`: functions.dew, parts.dew, rules.dew
+- `Tools/FletVm/Bytecode`: DebugTable.flet
+- `Tools/FletVm`: COMPARISON.md, Embed.flet
+- `Tools/FletVm/Runtime`: FletVirtualMachine.flet, Values.flet
+- `Tools/FletVm/bench/results`: 2026-12-13.md
+- `Tools/FrogCli`: Cli.AiSkills.cs, Cli.Api.cs, Cli.Bind.cs, Cli.BuildPackage.cs, Cli.Config.cs, Cli.Extension.cs,
+  Cli.Run.cs, Cli.Setup.cs, Cli.cs, CliArguments.cs, HybridBuild.cs
+- `Tools/FrogCliSelfHost/Docs`: Lsp.md
+- `Tools/FrogCliSelfHost`: README.md, assemble.sh, selfcompile.sh
+- `Tools/FrogCliSelfHost/src/Cli`: AnalysisSession.flet, Audit.flet, BuildCache.flet, CliArgs.flet, Commands.flet,
+  Contracts.flet, DebugExpression.flet, DebugSession.flet, DefaultHostSurface.flet, Dew.flet, Diagnostics.flet,
+  Fix.flet, Hook.flet, LibEmitter.flet, Lookup.flet, Lsp.flet, Mcp.flet, Migrate.flet, NativeModule.flet,
+  NativeToolchain.flet, PageRuntime.flet, PageShake.flet, PageWriter.flet, ProjectManifest.flet, Watch.flet,
+  WebEmitter.flet
+- `Tools/FrogCliSelfHost/surface`: cli-host-surface.txt
+- `Tools/FrogCliSelfHost/tests`: Audit.sh, CLibraryCompact.sh, Debug.sh, Guarantees.sh, InstalledRun.sh,
+  LongRunning.sh
+- `Tools/FrogCliSelfHost/web`: froglet-vm.js, generate.sh
+- `Tools/FrogletBenchmarks`: README.md
+- `Tools/FrogletEvals/reports`: Q3-messages.md, rust-twins.md, screens-first-trial.md, skills-three-models.md
+- `installer`: CHANGELOG.md, README.md
+- `installer/ai`: README.md
+- `installer/npm/create-lilyframe`: index.js
+- `installer/npm/froglet/bin`: frog.js
+- `installer/npm`: install.sh, platforms.json
+- `installer/release`: build-release.sh
+
+Commits: 00abc55f, 01b2bfff, 02b224cd, 072fd1be, 0d95dbbb, 0dafc858, 0e6089a8, 183402a8, 18dcb77c, 19eac62d, 24aeb27d,
+  29247b2b, 321c57f5, 3ec804a5, 572ccf49, 58714a6d, 5b311f19, 5c9029de, 5e3a7a37, 62a850b5, 63df932f, 65406a7d,
+  68ffe192, 6bc0664f, 7273fb83, 72f51f33, 7583638a, 75d6d242, 792bba14, 7bfc03f4, 7d40c7dd, 81a50b7f, 82b6f60a,
+  85b09d7b, 85c0fbdc, 872054c6, 882efacd, 89b9fc58, 9039384a, 926a4e53, 943dc896, a2af695b, a9173b7f, ab619121,
+  ac599339, ad10a453, ad850779, ade038a0, ae7f7148, b018a8e0, b62947df, b8dd63e7, b90ffba6, bc153b82, c1f2d5c6,
+  c884f0ab, cdc70442, d5ceb140, d7c7a0e0, dec5b300, df762abf, e377fa4f, e5e185b6, ea3ced6c, ebc66cf4, ebf54dc7,
+  ec611547, ed5d117c, f24d7b66, f2f6034d, f45391d8, fced6b8a

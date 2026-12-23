@@ -1,0 +1,4 @@
+String? who = "Kero";
+fun reset() { who = null; }
+fun greet(name: String): String { return "Hello ${name}"; }
+if (who != null) { reset(); print(greet(who)); }

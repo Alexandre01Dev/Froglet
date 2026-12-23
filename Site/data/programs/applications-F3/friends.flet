@@ -1,0 +1,14 @@
+class Person {
+    var name: String;
+    var friend: Person? = null;
+    init(name: String) { this.name = name; }
+}
+var made = 0;
+for (i in 0..1000000) {
+    var a = Person("a${i}");
+    var b = Person("b${i}");
+    a.friend = b;
+    b.friend = a;
+    made += 2;
+}
+print("made ${made} objects, two by two, each holding the other");

@@ -1,0 +1,4 @@
+class Animal { }
+class Dog extends Animal { var name: String = "Rex"; }
+Animal pet = Dog();
+if (pet is Dog dog && dog.name == "Rex") { print("found him"); }

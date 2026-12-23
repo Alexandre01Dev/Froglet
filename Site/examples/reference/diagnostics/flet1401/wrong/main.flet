@@ -1,0 +1,5 @@
+fun make() {
+    class Counter { var count: Int = 0; }
+    print(Counter().count);
+}
+make();

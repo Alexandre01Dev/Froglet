@@ -1,7 +1,7 @@
 // covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
 // covers: toolchain-cli.target-platform-and-print-native-files
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/run"]}>
@@ -84,16 +84,17 @@ export fun App(): Node {
             <code>--malloc system</code> (the default) builds the native runtime on the C library's
             allocator; <code>--malloc mimalloc</code> on mimalloc, one heap per world, when its sources are found
             (beside frog in <code>mimalloc/</code>, or in <code>FROGLET_MIMALLOC_DIR</code>). Any other value is a
-            usage error. <Xref page="perf/allocators">Allocators</Xref> compares them.
+            usage error. <Xref page="perf/memory">Memory in practice</Xref> compares them.
         </p>
 
-        <Upcoming branch="feat/caps-fletmod">
-            <code>frog build --mod [--strip] [--no-sign] [--key file] [-o folder]</code> packs the project as a game
-            mod, <code>build/name-version.fletmod</code>: its code compiled against the game's API description,
-            verified as the game will verify it and written as bytecode, with its assets folder, signed with your key
-            unless <code>--no-sign</code>. <code>--strip</code> leaves out the sources and debug
-            information. <Xref page="security/mods">Mods</Xref> explains the format.
-        </Upcoming>
+        <h2>--mod</h2>
+        <p>
+            Only the frog written in C# builds mods. <code>frog build --mod [--strip] [--no-sign] [--key file]
+            [-o folder]</code> packs the project as a game mod, <code>build/name-version.fletmod</code>: its code compiled
+            against the game's API description, verified as the game will verify it and written as bytecode, with its
+            assets folder, signed with your key unless <code>--no-sign</code>. <code>--strip</code> leaves out the
+            sources and debug information. <Xref page="security/mods">Mods</Xref> explains the format.
+        </p>
         <Note>
             Exit codes: 0 when everything was written, 1 when the module does not compile, cannot cross the C ABI, no
             C compiler is found or the compiler fails, 64 for a wrong command line.

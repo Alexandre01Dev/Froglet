@@ -1,7 +1,7 @@
 // covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
 // covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
@@ -147,7 +147,7 @@ export fun App(): Node {
                 <tr><td><code>startup</code></td><td>P (a file) or B (<code>file</code> and <code>function</code> or <code>event</code>)</td><td><code>main.flet</code></td><td>what <code>frog run</code> starts; <Diag code="FLET1505"/>, <Diag code="FLET1506"/></td></tr>
                 <tr><td><code>dependencies</code></td><td>B; name = range or Git source</td><td>no dependency</td><td>the packages the project uses; <Diag code="FLET1516"/></td></tr>
                 <tr><td><code>capabilities</code></td><td>S; <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…</td><td>none for a package; no limit for the project's code</td><td>what the code may reach; <Diag code="FLET1519"/></td></tr>
-                <tr><td><code>forbid</code></td><td>S, repeatable; capabilities, <code>module m</code>, <code>package p</code></td><td>nothing forbidden</td><td>what nobody in the project may use (main only); <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>forbid</code></td><td>S, repeatable; capabilities, <code>module m</code>, <code>package p</code></td><td>nothing forbidden</td><td>what nobody in the project may use (held by the frog written in C# only); <Diag code="FLET1526"/></td></tr>
                 <tr><td><code>native</code></td><td>S (library names) or B (one library's files or sources)</td><td>no <code>extern</code> library</td><td>native libraries; <Diag code="FLET1512"/></td></tr>
                 <tr><td><code>upstream</code></td><td>B, repeatable; <code>url</code>, <code>version</code></td><td>none</td><td>where repackaged code comes from; <Diag code="FLET1520"/></td></tr>
                 <tr><td><code>features</code></td><td>B; name = list of permissions</td><td>none</td><td>authorizes language features; <Diag code="FLET1507"/>, <Diag code="FLET1508"/></td></tr>
@@ -162,14 +162,11 @@ export fun App(): Node {
         <p>
             <Xref page="tools/manifest/directives">Every directive</Xref> gives each one's forms, checks and effect.
         </p>
-        <Upcoming branch="feat/fletx-moss">
-            <p>
-                Three string properties name the project's folders: <code>sources</code>, the folder dotted module
-                paths resolve from; <code>site</code>, where a web build writes the runnable site; <code>public</code>,
-                whose files are copied as they are into the site (FROGLET_SPEC.md §15.1.3). This documentation site's
-                own manifest says <code>sources = "shell"</code>.
-            </p>
-        </Upcoming>
+        <p>
+            Three more name the folders of the project: the modules (<code>sources</code>), the screens
+            (<code>site</code>) and the files copied as they are (<code>public</code>). A last
+            one, <code>targets</code>, says what the project is built for. That page says which frog reads each.
+        </p>
 
         <h2>Limits</h2>
         <p>
