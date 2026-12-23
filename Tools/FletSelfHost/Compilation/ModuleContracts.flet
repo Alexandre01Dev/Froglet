@@ -1,0 +1,102 @@
+// Port of the signatures of Froglet/Compilation/SourceModuleGraph.Contracts.cs: what a module that stands for another
+// (`replace { allocator = arena }`, `use random fast_random;`, `import combat.{hit} from balance;`) must offer. The
+// check itself is SourceModuleGraphBuilder.checkSubstitution (FLET1764).
+import Lexing.Lexer.{Lexer};
+import Moss.MossText.{sortOrdinal};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, EnumDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, VariableDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// The public declarations of a module, each name with its signatures (a function's overloads have one each), or why
+/// they cannot be compared.
+export class ModuleSurface {
+    var signatures: Map<String, List<String>> = {};
+    var problem: String? = null;
+
+    init() {
+    }
+
+    fun offers(name: String, wanted: List<String>): Bool {
+        List<String> none = [];
+        List<String> own = this.signatures.get(name) ?? none;
+        for (signature in wanted) {
+            if (!own.contains(signature)) { return false; }
+        }
+        for (signature in own) {
+            if (!wanted.contains(signature)) { return false; }
+        }
+        return own.length > 0;
+    }
+}
+
+export fun surfaceOf(tree: SyntaxTree): ModuleSurface {
+    ModuleSurface surface = ModuleSurface();
+    for (statement in tree.root.statements) {
+        if (statement is ExportDeclarationSyntax exported) {
+            if (exported.isInternal()) { continue; }
+            StatementSyntax declaration = exported.declaration;
+            String name = declaredName(declaration);
+            if (name.length == 0) {
+                surface.problem = "unsupported contract declaration '${str(declaration.kind())}'";
+                return surface;
+            }
+            if (!surface.signatures.containsKey(name)) {
+                List<String> fresh = [];
+                surface.signatures[name] = fresh;
+            }
+            surface.signatures[name].add(signatureOf(declaration, tree.text));
+        }
+    }
+    return surface;
+}
+
+fun declaredName(declaration: StatementSyntax): String {
+    if (declaration is FunctionDeclarationSyntax function) { return function.identifier.text; }
+    if (declaration is ClassDeclarationSyntax owner) { return owner.identifier.text; }
+    if (declaration is InterfaceDeclarationSyntax contract) { return contract.identifier.text; }
+    if (declaration is EnumDeclarationSyntax choice) { return choice.identifier.text; }
+    if (declaration is RecordDeclarationSyntax shape) { return shape.identifier.text; }
+    if (declaration is NewtypeDeclarationSyntax named) { return named.identifier.text; }
+    if (declaration is VariableDeclarationSyntax variable) { return variable.identifier.text; }
+    return "";
+}
+
+/// The tokens of a declaration's header: parameter names, defaults, generic bounds and modifiers count; bodies, private
+/// fields, the order of members and the values of variables do not.
+fun signatureOf(declaration: StatementSyntax, source: SourceText): String {
+    var end = declaration.span().end();
+    List<StatementSyntax>? members = null;
+    if (declaration is FunctionDeclarationSyntax function) {
+        TypeReferenceSyntax? answer = function.returnType;
+        end = if (answer == null) function.closeParenthesisToken.span().end() else (answer as TypeReferenceSyntax).span().end();
+    } else if (declaration is ConstructorDeclarationSyntax constructor) {
+        end = constructor.closeParenthesisToken.span().end();
+    } else if (declaration is ClassDeclarationSyntax owner) {
+        end = owner.openBraceToken.position;
+        members = owner.members;
+    } else if (declaration is InterfaceDeclarationSyntax contract) {
+        end = contract.openBraceToken.position;
+        members = contract.members;
+    } else if (declaration is VariableDeclarationSyntax variable) {
+        TypeReferenceSyntax? type = variable.type;
+        if (type != null) { end = max((type as TypeReferenceSyntax).span().end(), variable.identifier.span().end()); }
+    }
+    List<String> words = [];
+    for (token in Lexer(SourceText.from(source.getText(TextSpan.fromBounds(declaration.span().start, end)))).lexAll()) {
+        if (token.kind != SyntaxKind.NewLineToken && token.kind != SyntaxKind.EndOfFileToken) { words.add(token.text); }
+    }
+    String header = words.join(" ");
+    if (members == null) { return header; }
+    List<String> inside = [];
+    for (member in members as List<StatementSyntax>) {
+        if (member is VariableDeclarationSyntax field) {
+            if (field.privateKeyword != null) { continue; }
+        }
+        inside.add(signatureOf(member, source));
+    }
+    sortOrdinal(inside);
+    return "${header} { ${inside.join("; ")} }";
+}

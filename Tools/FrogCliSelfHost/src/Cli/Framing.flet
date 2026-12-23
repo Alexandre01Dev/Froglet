@@ -1,0 +1,69 @@
+// The messages an editor and frog exchange over the standard input and output, for `frog lsp` and `frog debug`: a
+// Content-Length header, an empty line, then that many bytes of JSON.
+include std.cli as cli;
+
+/// The next header line, without its line end, or null when the input has ended. Read with readText, as the
+/// body is: on Windows, readText reads the input as bytes from its first call on.
+fun readHeaderLine(): String? {
+    List<String> characters = [];
+    while (true) {
+        String? next = cli.readText(1);
+        if (next == null) {
+            return if (characters.length == 0) null else characters.join("");
+        }
+        String c = next as String;
+        if (c == "\n") {
+            return characters.join("");
+        }
+        if (c != "\r") {
+            characters.add(c);
+        }
+        if (characters.length > 1000) {
+            return characters.join("");
+        }
+    }
+    return null;
+}
+
+/// The body of the next message, or null when the input has ended.
+export fun readMessage(): String? {
+    var length = -1;
+    while (true) {
+        String? line = readHeaderLine();
+        if (line == null) {
+            return null;
+        }
+        String header = (line as String).trim();
+        if (header.length == 0) {
+            if (length >= 0) {
+                break;
+            }
+            continue;
+        }
+        Int colon = header.indexOf(":");
+        if (colon > 0 && header.substring(0, colon).trim().toLower() == "content-length") {
+            String digits = header.substring(colon + 1).trim();
+            var value = 0;
+            var valid = digits.length > 0;
+            for (i in 0..digits.length) {
+                Int d = "0123456789".indexOf(digits.substring(i, 1));
+                if (d < 0) {
+                    valid = false;
+                    break;
+                }
+                value = value * 10 + d;
+            }
+            length = if (valid) value else -1;
+        }
+    }
+    if (length == 0) {
+        return "";
+    }
+    return cli.readText(length);
+}
+
+/// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
+/// print does.
+export fun writeMessage(json: String) {
+    cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
+}

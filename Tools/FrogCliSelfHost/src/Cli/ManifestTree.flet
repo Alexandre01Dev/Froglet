@@ -1,0 +1,450 @@
+// The project block of a manifest as a tree with the place of each entry, and the edits that touch only what they change:
+// FletManifestSyntax.Parse as frog config needs it, and Froglet.Packages/Projects/FrogManifestTreeEditor.cs. Comments, blank
+// lines, the order of the entries and the line ends stay as they were written.
+import Cli.Said.{refused};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// A literal: `kind` is string, number, name (true and false too) or list.
+export class PadValue {
+    var kind: String;
+    var text: String;
+    var start: Int;
+    var end: Int;
+    var items: List<PadValue> = [];
+
+    init(kind: String, text: String, start: Int, end: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+/// `key = value` (property), `key [labels] { … }` (block) or `key word, word` (statement).
+export class PadEntry {
+    var key: PadValue;
+    var shape: String = "statement";
+    var words: List<PadValue> = [];
+    var value: PadValue? = null;
+    var inside: List<PadEntry> = [];
+    var end: Int = 0;
+    var braces: PadBraces;
+
+    init(key: PadValue) {
+        this.key = key;
+        this.braces = PadBraces();
+    }
+}
+
+/// Where a block's braces are; -1: none.
+export class PadBraces {
+    var open: Int;
+    var close: Int;
+
+    init() {
+        this.open = -1;
+        this.close = -1;
+    }
+}
+
+export class PadDocument {
+    var keywordStart: Int = 0;
+    var keywordEnd: Int = 0;
+    var isPack: Bool = false;
+    var name: PadValue? = null;
+    var entries: List<PadEntry> = [];
+    var braces: PadBraces;
+
+    init() { this.braces = PadBraces(); }
+}
+
+/// Reads a text FletManifestSyntax has no error for.
+class PadReader {
+    var source: SourceText;
+    var tokens: List<SyntaxToken> = [];
+    var position: Int = 0;
+
+    init(source: SourceText) {
+        this.source = source;
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.BadToken) { this.tokens.add(token); }
+        }
+        if (this.tokens.length == 0 || this.tokens[this.tokens.length - 1].kind != SyntaxKind.EndOfFileToken) {
+            this.tokens.add(SyntaxToken(SyntaxKind.EndOfFileToken, source.length(), ""));
+        }
+    }
+
+    fun tokenHere(): SyntaxToken { return this.tokens[min(this.position, this.tokens.length - 1)]; }
+    fun kindHere(): SyntaxKind { return this.tokenHere().kind; }
+
+    fun takeToken(): SyntaxToken {
+        SyntaxToken token = this.tokenHere();
+        this.position += 1;
+        return token;
+    }
+
+    fun betweenEntries(): Bool {
+        SyntaxKind kind = this.kindHere();
+        return kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.CommaToken;
+    }
+
+    fun atLastToken(): Bool { return this.position >= this.tokens.length - 1; }
+
+    fun documentHere(): PadDocument {
+        PadDocument document = PadDocument();
+        while (this.kindHere() == SyntaxKind.NewLineToken) { this.position += 1; }
+        SyntaxToken keyword = this.takeToken();
+        document.keywordStart = keyword.span().start;
+        document.keywordEnd = keyword.span().end();
+        document.isPack = keyword.text == "pack";
+        while (this.kindHere() == SyntaxKind.NewLineToken) { this.position += 1; }
+        if (this.kindHere() != SyntaxKind.OpenBraceToken) { document.name = this.nameHere(); }
+        while (this.kindHere() == SyntaxKind.NewLineToken) { this.position += 1; }
+        this.entriesHere(document.entries, document.braces);
+        return document;
+    }
+
+    fun entriesHere(entries: List<PadEntry>, braces: PadBraces) {
+        braces.open = this.takeToken().span().start;
+        while (!this.atLastToken()) {
+            if (this.betweenEntries()) { this.position += 1; continue; }
+            if (this.kindHere() == SyntaxKind.CloseBraceToken) {
+                braces.close = this.takeToken().span().start;
+                return;
+            }
+            entries.add(this.entryHere());
+        }
+    }
+
+    fun entryHere(): PadEntry {
+        PadEntry entry = PadEntry(this.literalHere());
+        entry.end = entry.key.end;
+        if (this.kindHere() == SyntaxKind.EqualsToken) {
+            this.position += 1;
+            PadValue value = this.literalHere();
+            entry.shape = "property";
+            entry.value = value;
+            entry.end = value.end;
+            return entry;
+        }
+        while (!this.atLastToken()) {
+            SyntaxKind kind = this.kindHere();
+            if (kind == SyntaxKind.CommaToken && entry.words.length > 0) { this.position += 1; continue; }
+            if (this.betweenEntries() || kind == SyntaxKind.CloseBraceToken) { break; }
+            if (kind == SyntaxKind.OpenBraceToken) {
+                entry.shape = "block";
+                this.entriesHere(entry.inside, entry.braces);
+                entry.end = if (entry.braces.close < 0) this.source.length() else entry.braces.close + 1;
+                return entry;
+            }
+            PadValue word = this.literalHere();
+            entry.words.add(word);
+            entry.end = word.end;
+        }
+        return entry;
+    }
+
+    fun literalHere(): PadValue {
+        SyntaxToken token = this.tokenHere();
+        SyntaxKind kind = token.kind;
+        if (kind == SyntaxKind.StringToken) {
+            this.position += 1;
+            return PadValue("string", if (token.value is String) token.value as String else "", token.span().start, token.span().end());
+        }
+        if (kind == SyntaxKind.OpenBracketToken) {
+            this.position += 1;
+            PadValue list = PadValue("list", "", token.span().start, token.span().end());
+            while (!this.atLastToken() && this.kindHere() != SyntaxKind.CloseBracketToken) {
+                if (this.betweenEntries()) { this.position += 1; } else { list.items.add(this.literalHere()); }
+            }
+            list.end = this.takeToken().span().end();
+            return list;
+        }
+        if (kind == SyntaxKind.NumberToken || kind == SyntaxKind.UnitNumberToken || kind == SyntaxKind.MinusToken) {
+            Int start = token.span().start;
+            this.position += 1;
+            if (kind == SyntaxKind.MinusToken) { this.position += 1; }
+            Int end = this.tokens[this.position - 1].span().end();
+            return PadValue("number", this.source.getText(TextSpan.fromBounds(start, end)), start, end);
+        }
+        return this.nameHere();
+    }
+
+    /// Words joined by '-' or '.' with nothing in between.
+    fun nameHere(): PadValue {
+        SyntaxToken first = this.takeToken();
+        var end = first.span().end();
+        while ((this.kindHere() == SyntaxKind.MinusToken || this.kindHere() == SyntaxKind.DotToken) && this.tokenHere().span().start == end &&
+            this.position + 1 < this.tokens.length && this.tokens[this.position + 1].span().start == end + 1 && this.tokens[this.position + 1].text.length > 0) {
+            this.position += 1;
+            end = this.takeToken().span().end();
+        }
+        return PadValue("name", this.source.getText(TextSpan.fromBounds(first.span().start, end)), first.span().start, end);
+    }
+}
+
+/// The project block `text` holds; null, with the refusal kept, when it is in the line format or does not read.
+export fun parsePad(text: String, fileName: String = "project.pad"): PadDocument? {
+    SourceText source = SourceText.from(text, fileName);
+    if (!FletManifestSyntax.isBlock(source)) {
+        refused("${fileName} is written in the old line format.", "Convert it first with frog migrate: it keeps every comment, then frog config can edit it.");
+        return null;
+    }
+    DiagnosticBag found = DiagnosticBag();
+    FletManifestSyntax.lower(source, found);
+    for (each in found.items) {
+        Diagnostic problem = each;
+        // What the shape of an entry should be is the reader's to say, when the manifest is written.
+        if (problem.code == FletManifestSyntax.shapeCode && !problem.message.startsWith("Write versions and paths as strings")) { continue; }
+        TextPosition place = problem.position;
+        refused("${fileName} cannot be read (line ${place.line}, ${problem.code}: ${problem.message}).", "Fix the manifest by hand first: settings are only changed in a file that reads.");
+        return null;
+    }
+    return PadReader(source).documentHere();
+}
+
+export fun padProperty(entries: List<PadEntry>, key: String): PadEntry? {
+    for (entry in entries) {
+        PadEntry one = entry;
+        if (one.shape == "property" && one.key.text == key) { return one; }
+    }
+    return null;
+}
+
+export fun padBlock(entries: List<PadEntry>, key: String): PadEntry? {
+    for (entry in entries) {
+        PadEntry one = entry;
+        if (one.shape == "block" && one.key.text == key && one.words.length == 0) { return one; }
+    }
+    return null;
+}
+
+/// A list's items, or the value itself.
+export fun padTexts(value: PadValue): List<String> {
+    List<String> texts = [];
+    if (value.kind != "list") { texts.add(value.text); }
+    for (item in value.items) { texts.add(item.text); }
+    return texts;
+}
+
+export fun padQuoted(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+}
+
+export fun padList(items: List<String>, names: Bool): String {
+    List<String> shown = [];
+    for (item in items) { shown.add(if (names) item else padQuoted(item)); }
+    return "[" + shown.join(", ") + "]";
+}
+
+fun spliced(text: String, start: Int, end: Int, replacement: String): String {
+    return text.substring(0, start) + replacement + text.substring(end);
+}
+
+fun charHere(text: String, at: Int): String {
+    return if (at >= 0 && at < text.length) text.substring(at, 1) else "";
+}
+
+fun lineStart(text: String, position: Int): Int {
+    var index = position;
+    while (index > 0 && charHere(text, index - 1) != "\n") { index -= 1; }
+    return index;
+}
+
+/// The end of the line holding `position`, before its line break.
+fun lineEnd(text: String, position: Int): Int {
+    var index = position;
+    while (index < text.length && charHere(text, index) != "\n") { index += 1; }
+    return if (index < text.length && index > 0 && charHere(text, index - 1) == "\r") index - 1 else index;
+}
+
+fun indentAt(text: String, position: Int): String {
+    Int start = lineStart(text, position);
+    var end = start;
+    while (charHere(text, end) == " " || charHere(text, end) == "\t") { end += 1; }
+    return text.substring(start, end - start);
+}
+
+/// One level of indentation as the file writes it.
+fun indentUnit(text: String): String { return if (text.contains("\n\t")) "\t" else "    "; }
+
+fun newLineOf(text: String): String { return if (text.contains("\r\n")) "\r\n" else "\n"; }
+
+/// Where a new entry goes: after the last one listed before it here.
+fun entryRank(key: String): Int {
+    List<String> order = ["version", "froglet", "description", "license", "authors", "repository", "homepage", "keywords", "registry", "edition",
+        "targets", "platforms", "startup", "include", "forbid", "capabilities", "grant", "capability", "native",
+        "extensions", "features", "dependencies", "upstream", "blackbox", "app", "ios", "android", "macos", "windows",
+        "linux", "mods"];
+    for (i in 0..order.length) {
+        if (order[i] == key) { return i; }
+    }
+    return order.length;
+}
+
+fun intoEmpty(text: String, braces: PadBraces, outerIndent: String, entryText: String): String {
+    String newline = newLineOf(text);
+    String indent = outerIndent + indentUnit(text);
+    if (braces.close >= 0 && lineStart(text, braces.close) == lineStart(text, braces.open)) {
+        return spliced(text, braces.open + 1, braces.close, newline + indent + entryText + newline + outerIndent);
+    }
+    Int at = if (braces.close >= 0) lineStart(text, braces.close) else text.length;
+    return spliced(text, at, at, indent + entryText + newline);
+}
+
+fun insertTop(text: String, document: PadDocument, key: String, entryText: String): String {
+    Int rank = entryRank(key);
+    PadEntry? anchor = null;
+    for (entry in document.entries) {
+        if (entryRank(entry.key.text) <= rank) { anchor = entry; }
+    }
+    String newline = newLineOf(text);
+    if (anchor != null) {
+        PadEntry after = anchor as PadEntry;
+        Int end = lineEnd(text, after.end);
+        return spliced(text, end, end, newline + indentAt(text, after.key.start) + entryText);
+    }
+    if (document.entries.length > 0) {
+        Int first = document.entries[0].key.start;
+        Int start = lineStart(text, first);
+        return spliced(text, start, start, indentAt(text, first) + entryText + newline);
+    }
+    return intoEmpty(text, document.braces, indentAt(text, document.keywordStart), entryText);
+}
+
+fun insertInside(text: String, block: PadEntry, entryText: String): String {
+    if (block.inside.length == 0) { return intoEmpty(text, block.braces, indentAt(text, block.key.start), entryText); }
+    PadEntry last = block.inside[block.inside.length - 1];
+    if (block.braces.close >= 0 && lineStart(text, block.braces.close) == lineStart(text, block.braces.open)) {
+        return spliced(text, last.end, last.end, ", " + entryText);
+    }
+    Int end = lineEnd(text, last.end);
+    return spliced(text, end, end, newLineOf(text) + indentAt(text, last.key.start) + entryText);
+}
+
+fun afterBlanks(text: String, from: Int): Int {
+    var index = from;
+    while (charHere(text, index) == " " || charHere(text, index) == "\t") { index += 1; }
+    return index;
+}
+
+/// What removing `entry` takes, [start, end]: its whole lines when nothing else is on them (its trailing comment goes with
+/// it), else the entry and one separator next to it.
+fun removalOf(text: String, entry: PadEntry): List<Int> {
+    var start = entry.key.start;
+    Int line = lineStart(text, start);
+    Int after = afterBlanks(text, entry.end);
+    Bool separated = charHere(text, after) == "," || charHere(text, after) == ";";
+    Int rest = if (separated) afterBlanks(text, after + 1) else after;
+    String next = charHere(text, rest);
+    if (text.substring(line, start - line).trim() == "" && (next == "" || next == "\r" || next == "\n" || (next == "/" && charHere(text, rest + 1) == "/"))) {
+        var end = lineEnd(text, entry.end);
+        if (charHere(text, end) == "\r") { end += 1; }
+        if (charHere(text, end) == "\n") { end += 1; }
+        List<Int> lines = [line, end];
+        return lines;
+    }
+    if (separated) {
+        List<Int> through = [start, rest];
+        return through;
+    }
+    var before = start;
+    while (before > 0 && (charHere(text, before - 1) == " " || charHere(text, before - 1) == "\t")) { before -= 1; }
+    if (charHere(text, before - 1) == "," || charHere(text, before - 1) == ";") { start = before - 1; }
+    List<Int> span = [start, entry.end];
+    return span;
+}
+
+fun withoutEntry(text: String, entry: PadEntry): String {
+    List<Int> span = removalOf(text, entry);
+    return spliced(text, span[0], span[1], "");
+}
+
+export fun setPadName(text: String, document: PadDocument, name: String): String {
+    PadValue? existing = document.name;
+    return if (existing != null) spliced(text, (existing as PadValue).start, (existing as PadValue).end, name)
+        else spliced(text, document.keywordEnd, document.keywordEnd, " " + name);
+}
+
+/// Sets `key = value` at the top, or in the block `owner`, made when it is missing.
+export fun setPadProperty(text: String, document: PadDocument, owner: String?, key: String, value: String): String {
+    List<PadEntry> entries = document.entries;
+    PadEntry? block = null;
+    if (owner != null) {
+        block = padBlock(entries, owner as String);
+        if (block == null) {
+            String newline = newLineOf(text);
+            String outer = if (entries.length > 0) indentAt(text, entries[0].key.start) else indentUnit(text);
+            return insertTop(text, document, owner as String, "${owner as String} {${newline}${outer}${indentUnit(text)}${key} = ${value}${newline}${outer}}");
+        }
+        entries = (block as PadEntry).inside;
+    }
+    PadEntry? property = padProperty(entries, key);
+    if (property != null) {
+        PadValue? current = (property as PadEntry).value;
+        if (current != null) { return spliced(text, (current as PadValue).start, (current as PadValue).end, value); }
+    }
+    return if (block == null) insertTop(text, document, key, "${key} = ${value}") else insertInside(text, block as PadEntry, "${key} = ${value}");
+}
+
+/// Removes `key = …`; a block left empty, without a comment, goes with it.
+export fun removePadProperty(text: String, document: PadDocument, owner: String?, key: String): String {
+    if (owner == null) {
+        PadEntry? entry = padProperty(document.entries, key);
+        return if (entry == null) text else withoutEntry(text, entry as PadEntry);
+    }
+    PadEntry? block = padBlock(document.entries, owner as String);
+    if (block == null) { return text; }
+    PadEntry held = block as PadEntry;
+    PadEntry? property = padProperty(held.inside, key);
+    if (property == null) { return text; }
+    PadEntry gone = property as PadEntry;
+    if (held.inside.length == 1 && held.braces.close >= 0) {
+        String around = text.substring(held.braces.open + 1, gone.key.start - held.braces.open - 1) + text.substring(gone.end, held.braces.close - gone.end);
+        if (!around.contains("//") && !around.contains("/*")) { return withoutEntry(text, held); }
+    }
+    return withoutEntry(text, gone);
+}
+
+/// Replaces `statements`, all of `keyword`, by one statement for each of `wanted` (the text after the keyword): the first
+/// ones rewritten in place, the others removed, the missing ones added after the last.
+export fun replacePadStatements(text: String, document: PadDocument, keyword: String, statements: List<PadEntry>, wanted: List<String>): String {
+    var result = text;
+    if (wanted.length > statements.length && statements.length > 0) {
+        PadEntry last = statements[statements.length - 1];
+        Int end = lineEnd(text, last.end);
+        var added = "";
+        for (i in statements.length..wanted.length) { added += newLineOf(text) + indentAt(text, last.key.start) + "${keyword} ${wanted[i]}"; }
+        result = spliced(result, end, end, added);
+    }
+    // From the end, so that the places read before stay right.
+    var i = statements.length - 1;
+    while (i >= 0) {
+        PadEntry statement = statements[i];
+        if (i >= wanted.length) {
+            List<Int> span = removalOf(text, statement);
+            result = spliced(result, span[0], span[1], "");
+        } else if (statement.words.length == 0) {
+            result = spliced(result, statement.key.end, statement.key.end, " " + wanted[i]);
+        } else {
+            result = spliced(result, statement.words[0].start, statement.words[statement.words.length - 1].end, wanted[i]);
+        }
+        i -= 1;
+    }
+    if (statements.length == 0) {
+        var reread = document;
+        for (line in wanted) {
+            result = insertTop(result, reread, keyword, "${keyword} ${line}");
+            reread = parsePad(result) ?? reread;
+        }
+    }
+    return result;
+}

@@ -46,6 +46,7 @@ import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, u
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
 import Cli.Lsp.{runLspServer};
+import Cli.DebugSession.{runDebugSession};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
@@ -56,6 +57,12 @@ import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.CTokens.{wholeNumber};
 import Cli.Watch.{runCheckWatch};
+import Cli.Languages.{runLower};
+import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
+import Cli.HelpTopics.{printHelpTopic};
+import Cli.Ported.{runPorted};
+import Cli.PackageCodeMachine.{MachineOfPackageCode};
+import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -104,12 +111,21 @@ fun printHelp() {
     print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
     print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
+    print("  doc [folder] --json          The public API of a package as its sources declare it (api.json); api diff <old> [<new>]:");
+    print("                               what changed between two of them, and whether the version number says as much");
     print("  init                         Initialize a Froglet project in the current folder");
+    print("  config [list|get|set|…]      Read and change the settings of project.pad, comments and layout kept");
+    print("  bundled [list|export]        The packages that ship with Froglet: nothing to install");
+    print("  examples check [path…]       Run the runnable examples of folders and Markdown pages, compare what they print");
+    print("  trace [app] [--list]         The engine's newest black box report");
+    print("  ai list|export|disable       The AI skills of the installed packages, and which are enabled");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
-    print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
+    print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
+    print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
+    print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
     print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
@@ -121,7 +137,7 @@ fun printHelp() {
     print("                               for what project.pad asks for anew (--frozen: refuse to change it)");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
-    print("  version | help               Print version or this help");
+    print("  version | help [command]     Print version, this help, or a command's (frog <command> --help)");
     print("");
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
@@ -1472,6 +1488,8 @@ fun cmdAi(args: CliArguments): Int {
 }
 
 fun cmdLower(args: CliArguments): Int {
+    String? file = args.firstPositional();
+    if (file != null && !(file as String).toLower().endsWith(".flet") && !isDirectory(file as String)) { return runLower(args, file as String); }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
@@ -1585,23 +1603,32 @@ fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
 }
 
 export fun runCli(rawArgs: List<String>): Int {
+    setPackageCodeRunner(MachineOfPackageCode());
     // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
     if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
         return runLspServer(rawArgs[1:]);
+    }
+    if (rawArgs.length > 0 && rawArgs[0] == "debug") {
+        return runDebugSession(rawArgs[1:]);
     }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
         cli.eprint("Help: frog help");
-        return 2;
+        return 64;
     }
+    args.command = canonicalCommand(args.command);
     if (args.hasFlag("version") || args.command == "version") {
         print(cliVersion());
         return 0;
     }
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
+        if (printHelpTopic(if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command)) { return 0; }
         printHelp();
         return 0;
+    }
+    for (option in unportedOptions(args.command)) {
+        if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
@@ -1627,6 +1654,8 @@ export fun runCli(rawArgs: List<String>): Int {
             return if (compiled.errorCount > 0) null else compiled.module;
         });
     }
+    Int? ported = runPorted(args, fun(words: List<String>): Int => runCli(words));
+    if (ported != null) { return ported as Int; }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
@@ -1645,7 +1674,5 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
     if (args.command == "facts") { return cmdFactsOrApi(args, false); }
     if (args.command == "api") { return cmdFactsOrApi(args, true); }
-    cli.eprint("frog: unknown command '${args.command}'.");
-    cli.eprint("Help: frog help");
-    return 2;
+    return refuseCommand(args.command);
 }

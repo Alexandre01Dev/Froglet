@@ -71,11 +71,11 @@ if [ "$bootstrap" = 1 ]; then
     powershell=""
     [ -z "$exe" ] || powershell="\\n    capability fs-read \"${WINDIR//\\//}/System32/WindowsPowerShell/v1.0\""
     sed -i 's|^    capability process .*|&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS","FROG_RUNTIME_GC_THRESHOLD","FROGLET_EDITIONS_TEST"\n    capability fs "/"'"$powershell"'|' "$OUT/src0/project.pad"
-    # The frozen C# frog has no std.cli.readText or writeText (frog lsp's framing and frog dew's, which stage 1 never runs): stand-ins,
-    # in this copy only. Stage 2 compiles the real tree.
-    for source in Lsp LspInput Dew; do
-        sed -e 's/cli\.readText(/stage0ReadText(/' -e 's/cli\.writeText(/stage0WriteText(/' "$OUT/src/Cli/$source.flet" > "$OUT/src0/Cli/$source.flet"
-        printf '\nfun stage0ReadText(count: Int): String? { return null; }\nfun stage0WriteText(text: String) { print(text); }\n' >> "$OUT/src0/Cli/$source.flet"
+    # The frozen C# frog has no std.cli.readText or writeText (frog lsp's framing, frog dew's output, which stage 1 never
+    # runs): stand-ins, in this copy only. Stage 2 compiles the real tree.
+    for file in $(cd "$OUT/src" && grep -lE 'cli\.(readText|writeText)\(' Cli/*.flet); do
+        sed -e 's/cli\.readText(/stage0ReadText(/' -e 's/cli\.writeText(/stage0WriteText(/' "$OUT/src/$file" > "$OUT/src0/$file"
+        printf '\nfun stage0ReadText(count: Int): String? { return null; }\nfun stage0WriteText(text: String) { print(text); }\n' >> "$OUT/src0/$file"
     done
     start=$(date +%s%N)
     # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each

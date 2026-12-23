@@ -1,0 +1,121 @@
+// What the workbench's C# files take from System.Char, System.String and System.IO.Path, and Host/ does not have
+// (GAPS.md §1, §35). Not a port of a C# file.
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{isDirectorySeparator};
+
+/// char.IsWhiteSpace, for one UTF-16 code unit.
+export fun isWhiteSpace(code: Int): Bool {
+    if (code < 128) {
+        return code == 32 || (code >= 9 && code <= 13);
+    }
+    return code == 133 || code == 160 || code == 5760 || (code >= 8192 && code <= 8202) || code == 8232 || code == 8233 || code == 8239 || code == 8287 || code == 12288;
+}
+
+/// char.IsAsciiLetter.
+export fun isAsciiLetter(code: Int): Bool {
+    return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+/// char.IsAsciiLetterOrDigit, or '_'.
+export fun isNameCode(code: Int): Bool {
+    return isAsciiLetter(code) || (code >= 48 && code <= 57) || code == 95;
+}
+
+/// `^[A-Za-z_][A-Za-z0-9_]*$`.
+export fun isPlainName(text: String): Bool {
+    List<Int> codes = codeUnitsOf(text);
+    if (codes.length == 0 || (codes[0] >= 48 && codes[0] <= 57)) {
+        return false;
+    }
+    for (code in codes) {
+        if (!isNameCode(code)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// string.Trim(), TrimStart() and TrimEnd().
+export fun trimmed(text: String, atStart: Bool = true, atEnd: Bool = true): String {
+    List<Int> codes = codeUnitsOf(text);
+    var start = 0;
+    var end = codes.length;
+    while (atStart && start < end && isWhiteSpace(codes[start])) {
+        start += 1;
+    }
+    while (atEnd && end > start && isWhiteSpace(codes[end - 1])) {
+        end -= 1;
+    }
+    return text.substring(start, end - start);
+}
+
+/// string.ReplaceLineEndings(replacement): CR LF, CR, LF, FF, NEL, LS and PS.
+export fun replaceLineEndings(text: String, replacement: String): String {
+    List<Int> codes = codeUnitsOf(text);
+    List<String> parts = [];
+    var start = 0;
+    var at = 0;
+    while (at < codes.length) {
+        Int code = codes[at];
+        if (code == 10 || code == 13 || code == 12 || code == 133 || code == 8232 || code == 8233) {
+            parts.add(text.substring(start, at - start));
+            if (code == 13 && at + 1 < codes.length && codes[at + 1] == 10) {
+                at += 1;
+            }
+            start = at + 1;
+        }
+        at += 1;
+    }
+    if (parts.length == 0) {
+        return text;
+    }
+    parts.add(text.substring(start, codes.length - start));
+    return parts.join(replacement);
+}
+
+/// string.Split(separator), for one ASCII character.
+export fun splitAt(text: String, separator: Int): List<String> {
+    List<Int> codes = codeUnitsOf(text);
+    List<String> parts = [];
+    var start = 0;
+    for (at in 0..codes.length) {
+        if (codes[at] == separator) {
+            parts.add(text.substring(start, at - start));
+            start = at + 1;
+        }
+    }
+    parts.add(text.substring(start, codes.length - start));
+    return parts;
+}
+
+/// Path.GetRelativePath(folder, path) of two full paths, written with '/'.
+export fun relativeInclude(folder: String, path: String): String {
+    List<String> from = pathSegments(folder);
+    List<String> to = pathSegments(path);
+    var shared = 0;
+    while (shared < from.length && shared < to.length && from[shared] == to[shared]) {
+        shared += 1;
+    }
+    List<String> parts = [];
+    for (i in shared..from.length) {
+        parts.add("..");
+    }
+    for (i in shared..to.length) {
+        parts.add(to[i]);
+    }
+    return if (parts.length == 0) "." else parts.join("/");
+}
+
+fun pathSegments(path: String): List<String> {
+    List<String> segments = [];
+    var start = 0;
+    for (at in 0..(path.length + 1)) {
+        if (at == path.length || isDirectorySeparator(path.substring(at, 1))) {
+            if (at > start) {
+                segments.add(path.substring(start, at - start));
+            }
+            start = at + 1;
+        }
+    }
+    return segments;
+}

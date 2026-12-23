@@ -1,0 +1,99 @@
+// Runs a package's own lowering (Extensions/PackageCode.flet) on the bytecode machine `frog debug` has, as the C# frog does
+// (Froglet/Extensions/FletFrogletLowering.cs): its run and its answer are bounded, and print goes nowhere.
+import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
+import Host.FileSystem.{combine, getFileName, getFullPath, fileExists};
+import Text.TextPosition.{TextPosition};
+import Text.SourceText.{SourceText};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Bytecode.FletFunction.{FletFunction};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Vm.Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+
+class NoOutput : FletTextOutput {
+    fun write(text: String) {}
+}
+
+/// Instructions one lowering may run, the start of its module included; characters one text of it may have.
+const instructionLimit: Int = 200000000;
+const textLimit: Int = 67108864;
+const answerLimit: Int = 4194304;
+
+export class MachineOfPackageCode extends PackageCodeRunner {
+    var programs: Map<String, PackageProgram> = {};
+
+    fun answerPackageCode(call: PackageCodeCall): PackageCodeAnswer {
+        PackageCodeAnswer answer = PackageCodeAnswer();
+        String module = call.module.replace("\\", "/");
+        if (module.startsWith("/") || module.contains(":") || ("/" + module + "/").contains("/../") || ("/" + module + "/").contains("/./")) {
+            answer.problem = "'${call.module}' is not inside the package";
+            return answer;
+        }
+        String path = getFullPath(combine(call.folder, module));
+        if (!fileExists(path)) {
+            answer.problem = "the package has no '${call.module}'";
+            return answer;
+        }
+        if (!this.programs.containsKey(path)) { this.programs[path] = compilePackageCode(path); }
+        PackageProgram program = this.programs[path];
+        answer.problem = program.problem;
+        if (answer.problem.length > 0) { return answer; }
+        BytecodeModule? read = readBytecode(program.bytes);
+        if (read == null) {
+            answer.problem = "'${call.module}' could not be read back";
+            return answer;
+        }
+        BytecodeModule code = read as BytecodeModule;
+        var id = -1;
+        for (i in 0..code.functions.length) {
+            if (code.functions[i].name == call.function) { id = i; }
+        }
+        if (id < 0) {
+            answer.problem = "'${call.module}' has no function '${call.function}'";
+            return answer;
+        }
+        FletFunction lowering = code.functions[id];
+        StandardFletModule library = StandardFletModule();
+        library.output = NoOutput();
+        FletVirtualMachine machine = FletVirtualMachine(code, library);
+        machine.longestText = textLimit;
+        FletExecutionResult started = machine.executeWithBudget(instructionLimit);
+        if (!started.isSuccess) {
+            answer.problem = "'${call.module}' failed to start: ${describe(started.error, program)}";
+            return answer;
+        }
+        machine.resetExecutionState(false);
+        List<Any?> arguments = [call.text, call.fileName];
+        if (lowering.parameters.length >= 3) { arguments.add(call.place); }
+        List<FletReferenceCell> cells = [];
+        FletExecutionResult ran = machine.finish(machine.invokeClosure(FletClosure(id, cells, 0), arguments));
+        if (!ran.isSuccess) {
+            answer.problem = "${call.function} failed: ${describe(ran.error, program)}";
+            return answer;
+        }
+        Any? value = ran.value;
+        if (value is String text) {
+            if (text.length > answerLimit) {
+                answer.problem = "${call.function} answered more than ${answerLimit} characters";
+            } else {
+                answer.output = text;
+            }
+            return answer;
+        }
+        answer.problem = "${call.function} did not answer a String of Froglet";
+        return answer;
+    }
+}
+
+fun describe(failure: FletRuntimeError?, program: PackageProgram): String {
+    if (failure == null) { return "it did not end"; }
+    FletRuntimeError error = failure as FletRuntimeError;
+    SourceText source = program.source;
+    TextPosition position = source.getPosition(clamp(error.spanStart, 0, source.length()));
+    String place = "${getFileName(error.filePath)}:${position.line}";
+    if (error.code == "FLET5001") { return "it ran past its budget of ${instructionLimit} instructions (FLET5001), at ${place}"; }
+    if (error.code == "FLET5002") { return "it made a text of more than ${textLimit} characters (FLET5002), at ${place}"; }
+    return "${place}:${position.column} ${error.code}: ${error.message}";
+}

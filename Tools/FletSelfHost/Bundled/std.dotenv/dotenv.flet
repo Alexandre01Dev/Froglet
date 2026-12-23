@@ -1,0 +1,165 @@
+// std.dotenv (Docs/DATA.md): NAME=value lines as a Json object of Strings, and back. An ordinary module on std.json.
+// Its text is also in the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh
+// compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid dotenv input. " + message);
+}
+
+fun cannotWrite(message: String): Error {
+    return Error("FLET3309", "Cannot write dotenv. " + message);
+}
+
+/// Every value is a String. Nothing is expanded, no file or process variable is read, and no error quotes a value.
+export fun parse(text: String): Json {
+    if (text.length > 4194304) {
+        throw invalid("Data input exceeds four million characters.");
+    }
+    Map<String, Bool> seen = {};
+    List<String> fields = [];
+    var number = 0;
+    for (raw in linesOf(text)) {
+        number += 1;
+        var line = raw.trim();
+        if (line == "" || line.startsWith("#")) {
+            continue;
+        }
+        if (line.startsWith("export ") || line.startsWith("export\t")) {
+            line = line.substring(7).trim();
+        }
+        Int equals = line.indexOf("=");
+        String name = if (equals < 0) "" else line.substring(0, equals).trim();
+        if (!isName(name)) {
+            throw invalid("Expected NAME=value on line ${number}.");
+        }
+        String value = valueOf(line.substring(equals + 1).trim(), number);
+        if (seen.containsKey(name)) {
+            throw invalid("Duplicate variable on line ${number}.");
+        }
+        seen[name] = true;
+        fields.add(json.quote(name) + ":" + value);
+    }
+    return json.parse("{" + fields.join(",") + "}");
+}
+
+/// The JSON string of what is after "=": 'as it is', "with JSON's escapes", or plain; then a comment maybe.
+fun valueOf(raw: String, number: Int): String {
+    if (!raw.startsWith("\"") && !raw.startsWith("'")) {
+        Int comment = raw.indexOf("#");
+        return json.quote(if (comment < 0) raw else raw.substring(0, comment).trim());
+    }
+    List<UInt8> bytes = toUtf8(raw);
+    var end = 1;
+    while (end < bytes.length && bytes[end] != bytes[0]) {
+        end += if (bytes[0] == 34 && bytes[end] == 92) 2 else 1;
+    }
+    String after = if (end >= bytes.length) "" else fromUtf8(bytes[end + 1:]).trim();
+    if (end >= bytes.length || (after != "" && !after.startsWith("#"))) {
+        throw invalid("Invalid quoted value on line ${number}.");
+    }
+    if (raw.startsWith("'")) {
+        return json.quote(fromUtf8(bytes[1:end]));
+    }
+    String quoted = fromUtf8(bytes[0:end + 1]);
+    if (json.tryParse(quoted) == null) {
+        throw invalid("Invalid escape on line ${number}.");
+    }
+    return quoted;
+}
+
+fun isName(name: String): Bool {
+    List<UInt8> bytes = toUtf8(name);
+    for (i in 0..bytes.length) {
+        Int code = bytes[i];
+        Bool letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
+        if (!letter && !(i > 0 && code >= 48 && code <= 57)) {
+            return false;
+        }
+    }
+    return bytes.length > 0;
+}
+
+fun linesOf(text: String): List<String> {
+    List<UInt8> bytes = toUtf8(text.replace("\r\n", "\n").replace("\r", "\n"));
+    List<String> lines = [];
+    var start = 0;
+    for (at in 0..bytes.length) {
+        if (bytes[at] == 10) {
+            lines.add(fromUtf8(bytes[start:at]));
+            start = at + 1;
+        }
+    }
+    if (start < bytes.length) {
+        lines.add(fromUtf8(bytes[start:]));
+    }
+    return lines;
+}
+
+/// An object of scalars, a NAME="value" line each.
+export fun stringify(value: Json): String {
+    if (!value.isObject) {
+        throw cannotWrite("Expected an object.");
+    }
+    List<String> lines = [];
+    for (name in value.keys()) {
+        if (!isName(name)) {
+            throw cannotWrite("Invalid variable name.");
+        }
+        lines.add(name + "=" + asciiQuoted(fieldText(value.get(name) as Json)) + "\n");
+    }
+    return lines.join();
+}
+
+/// A scalar as text, a number as it is written.
+fun fieldText(value: Json): String {
+    if (value.isObject || value.isArray || value.isNull) {
+        throw cannotWrite("Expected a string, number or boolean.");
+    }
+    return value.text;
+}
+
+/// `text` as a JSON string of ASCII characters alone, without those a shell or a page reads (" & ' + < > `).
+fun asciiQuoted(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<String> parts = [];
+    var at = 0;
+    while (at < bytes.length) {
+        Int first = bytes[at];
+        if (first < 128) {
+            Int short = [8, 9, 10, 12, 13, 92].indexOf(first);
+            if (short >= 0) {
+                parts.add("\\" + "btnfr\\".substring(short, 1));
+            } else if (first < 32 || first == 127 || [34, 38, 39, 43, 60, 62, 96].contains(first)) {
+                parts.add(unitText(first));
+            } else {
+                parts.add(fromUtf8(bytes[at:at + 1]));
+            }
+            at += 1;
+            continue;
+        }
+        Int count = if (first >= 240) 4 else if (first >= 224) 3 else 2;
+        var code = first % (if (count == 4) 8 else if (count == 3) 16 else 32);
+        for (i in 1..count) {
+            code = code * 64 + bytes[at + i] % 64;
+        }
+        at += count;
+        if (code >= 65536) {
+            parts.add(unitText(55296 + (code - 65536) / 1024));
+            code = 56320 + (code - 65536) % 1024;
+        }
+        parts.add(unitText(code));
+    }
+    return "\"" + parts.join() + "\"";
+}
+
+/// A UTF-16 code unit as \uXXXX.
+fun unitText(unit: Int): String {
+    var digits = "";
+    var rest = unit;
+    for (i in 0..4) {
+        digits = "0123456789ABCDEF".substring(rest % 16, 1) + digits;
+        rest = rest / 16;
+    }
+    return "\\u" + digits;
+}

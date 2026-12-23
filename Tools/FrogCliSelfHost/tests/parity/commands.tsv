@@ -1,0 +1,10 @@
+# <command, or command --option><tab><note>: read by commands.py --write
+ai	`frog ai show` and `frog ai enable` are refused: this frog does not review the text of a skill yet
+ai --accept	of `frog ai enable`
+ai --accept-findings	of `frog ai enable`
+ai --yes	of `frog ai enable`
+bind	reads its own command line; its library is Froglet.Packages.Native/Bind
+new --root	read by the C# frog's nested commands only
+new --vm	how the C# frog runs an extension's generator
+new --yes	trusts an extension's generator
+version	the C# frog has `frog --version` alone

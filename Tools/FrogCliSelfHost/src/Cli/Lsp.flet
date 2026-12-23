@@ -15,6 +15,7 @@ import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Framing.{writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
 import Cli.LspNavigation.{NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
@@ -108,30 +109,24 @@ export class LspServer {
         }
     }
 
-    // ---- framing ----
-
-    /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
-    /// print does.
-    fun send(json: String) {
-        cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
-    }
+    // ---- messages ----
 
     fun reply(id: String, result: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
     }
 
     fun replyError(id: String, code: Int, message: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
     }
 
     fun notify(method: String, params: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
     }
 
     fun request(method: String, params: String): String {
         String id = lspQuote("frog-" + str(this.nextRequestId));
         this.nextRequestId += 1;
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
         return id;
     }
 

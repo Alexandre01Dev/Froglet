@@ -779,7 +779,7 @@ export fun runList(root: String): Int {
     print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
     FletDependencyLock? lock = FletDependencyLock.of(project.directory);
     if (own.dependencies.length == 0 && own.foreign.length == 0 && (lock == null || lock.foreign.length == 0)) {
-        print("  (no dependencies)");
+        print("  (no dependencies — add one with frog add <package>)");
         return 0;
     }
     var isCurrent = lock != null && lock.matchesManifest(own);
@@ -804,7 +804,7 @@ export fun runList(root: String): Int {
         for (dependency in own.foreign) {
             print("  ${dependency.key()} ${dependency.requirement()}");
         }
-        print("  warning: ${FletDependencyLock.fileName} is missing or out of date: run frog install.");
+        print("  warning: ${FletDependencyLock.fileName} is out of date: run frog install.");
         return 0;
     }
     PackageTree tree = PackageTree(lock, project.directory);

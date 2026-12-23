@@ -7,6 +7,7 @@
 // tables a C# host built, written by Tests/Froglet.Tests/SelfHost/FletSelfHostHostSurface.cs, and answers the same
 // queries over them: each lookup below is the C# one over the same table. What only runs C# code (the functions'
 // implementations, source and generated module providers, native objects) is not part of the file.
+import Workbench.Catalog.{WorkbenchLanguageEntry};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.Files.{readAllText, FileText};
 import Host.Ordinal.{orderByOrdinal};
@@ -233,6 +234,15 @@ export class FletFeatureManifest {
     }
 }
 
+/// Finds the languages of the registry that a program of the project `projectRoot` sees.
+export class LanguageFinder {
+    // A name of its own: the code of a worker is found by the names of the methods it calls (FLET1983).
+    fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> {
+        List<WorkbenchLanguageEntry> none = [];
+        return none;
+    }
+}
+
 export class FletHost {
     var buildTarget: FletBuildTarget;
     var platform: String = "";
@@ -286,6 +296,9 @@ export class FletHost {
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;
+    /// The languages of a program's folder and of frog's, by the project it is in (null out of any): the registry of the
+    /// language workbench (Workbench/Catalog.flet, findLanguages). Set only by the self-hosted `frog`, which can list folders.
+    var languageFinder: LanguageFinder? = null;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
     /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).

@@ -1,0 +1,15 @@
+true false false false false
+false false false false true
+false true false false true
+false false true false false
+false false false true false
+false false false false false
+an x, 5
+a width, 7
+no record
+false false true
+true false true false false
+false true false true false
+false true false true false
+false false false false true
+false false true true false

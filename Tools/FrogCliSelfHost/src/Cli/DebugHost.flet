@@ -1,0 +1,176 @@
+// What a program debugged by `frog debug` reaches of the system: what `frog run` gives it (std.fs, std.env,
+// std.process, std.cli), with one difference. The standard input and output carry the editor's protocol, so what the
+// program prints goes to the editor's console, and its input is empty.
+import Host.FileSystem.{combine, isPathRooted, getFullPath};
+import Cli.NativeToolchain.{isWindowsHost};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
+import Vm.Runtime.Values.{FletList};
+import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+include std.fs as fs;
+include std.env as env;
+include std.cli as cli;
+include std.process as process;
+
+/// The ids of these functions, above StandardFletModule's.
+fun systemFunctionId(qualifiedName: String): Int {
+    match (qualifiedName) {
+        "std.fs.readText" => { return 1000; }
+        "std.fs.writeText" => { return 1001; }
+        "std.fs.exists" => { return 1002; }
+        "std.fs.list" => { return 1003; }
+        "std.fs.readBytes" => { return 1004; }
+        "std.fs.writeBytes" => { return 1005; }
+        "std.fs.createFolder" => { return 1006; }
+        "std.env.get" => { return 1010; }
+        "std.process.run" => { return 1020; }
+        "std.process.output" => { return 1021; }
+        "std.cli.args" => { return 1030; }
+        "std.cli.eprint" => { return 1031; }
+        "std.cli.readLine" => { return 1032; }
+        "std.cli.readAll" => { return 1033; }
+        "std.cli.isTerminal" => { return 1034; }
+        "std.cli.frogPath" => { return 1035; }
+        "std.cli.readText" => { return 1036; }
+        "std.cli.writeText" => { return 1037; }
+        _ => { return -1; }
+    }
+}
+
+export class DebugHostModule : IFletHostModule {
+    var standard: StandardFletModule;
+    var output: FletTextOutput;
+    var errors: FletTextOutput;
+    /// Where a relative path of the program starts.
+    var folder: String;
+    var arguments: List<String>;
+
+    init(output: FletTextOutput, errors: FletTextOutput, folder: String, arguments: List<String>) {
+        this.standard = StandardFletModule();
+        this.standard.output = output;
+        this.output = output;
+        this.errors = errors;
+        this.folder = folder;
+        this.arguments = arguments;
+    }
+
+    fun resolveFunction(qualifiedName: String): Int {
+        Int id = systemFunctionId(qualifiedName);
+        return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
+    }
+
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+
+    fun memberMinimumArguments(id: Int): Int {
+        return this.standard.memberMinimumArguments(id);
+    }
+
+    fun memberMaximumArguments(id: Int): Int {
+        return this.standard.memberMaximumArguments(id);
+    }
+
+    fun memberQualifiedName(id: Int): String {
+        return this.standard.memberQualifiedName(id);
+    }
+
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        return this.standard.callMember(vm, id, arguments);
+    }
+
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id < 1000) {
+            return this.standard.callFunction(vm, id, arguments);
+        }
+        try {
+            return this.callSystem(vm, id, arguments);
+        } catch (error: Error) {
+            return vm.fail(error.code, error.message);
+        }
+    }
+
+    fun callSystem(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        String first = if (arguments.length > 0) textOf(arguments[0]) else "";
+        match (id) {
+            1000 => { return fs.readText(this.placeOf(first)); }
+            1001 => { fs.writeText(this.placeOf(first), textOf(arguments[1])); return null; }
+            1002 => { return fs.exists(this.placeOf(first)); }
+            1003 => { return textList(vm, fs.list(this.placeOf(first))); }
+            1004 => {
+                List<Any?> values = [];
+                for (byte in fs.readBytes(this.placeOf(first))) {
+                    values.add(Int(byte));
+                }
+                return listOf(vm, values);
+            }
+            1005 => { fs.writeBytes(this.placeOf(first), bytesOf(arguments[1])); return null; }
+            1006 => { fs.createFolder(this.placeOf(first)); return null; }
+            1010 => { return env.get(first); }
+            1020 => { return this.runProgram(vm, first, arguments, false); }
+            1021 => { return this.runProgram(vm, first, arguments, true); }
+            1030 => { return textList(vm, this.arguments); }
+            1031 => { this.errors.write(vm.toDisplayString(arguments[0]) + "\n"); return null; }
+            1032 => { return null; }
+            1033 => { return ""; }
+            1034 => { return false; }
+            1035 => { return cli.frogPath(); }
+            1036 => { return null; }
+            1037 => { this.output.write(first); return null; }
+            _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by the debugger."); }
+        }
+    }
+
+    fun placeOf(path: String): String {
+        return if (path.length == 0 || isPathRooted(path)) path else getFullPath(combine(this.folder, path));
+    }
+
+    /// Another program must not read the editor's messages nor write among them: it is started with an empty input,
+    /// and what `run` lets it print goes to the error output.
+    fun runProgram(vm: FletVirtualMachine, program: String, arguments: List<Any?>, wantsOutput: Bool): Any? {
+        if (isWindowsHost()) {
+            return vm.fail("FLET3005", "A program being debugged cannot start '${program}': on Windows, frog debug cannot keep another program away from the editor's messages.");
+        }
+        String redirect = if (wantsOutput) "exec \"$" + "@\" < /dev/null" else "exec \"$" + "@\" < /dev/null 1>&2";
+        List<String> words = ["-c", "cd \"$" + "0\" && " + redirect, this.folder, program];
+        if (arguments.length > 1) {
+            Any? given = arguments[1];
+            if (given is FletList list) {
+                for (item in list.items) {
+                    words.add(textOf(item));
+                }
+            }
+        }
+        if (wantsOutput) {
+            return process.output("sh", words);
+        }
+        return process.run("sh", words);
+    }
+}
+
+fun textOf(value: Any?): String {
+    return if (value is String text) text else "";
+}
+
+fun bytesOf(value: Any?): List<UInt8> {
+    List<UInt8> bytes = [];
+    if (value is FletList list) {
+        for (item in list.items) {
+            if (item is Int byte) {
+                bytes.add(byte);
+            }
+        }
+    }
+    return bytes;
+}
+
+fun listOf(vm: FletVirtualMachine, values: List<Any?>): FletList {
+    return vm.newList(values);
+}
+
+fun textList(vm: FletVirtualMachine, texts: List<String>): FletList {
+    List<Any?> values = [];
+    for (text in texts) {
+        values.add(text);
+    }
+    return listOf(vm, values);
+}

@@ -24,6 +24,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletModularity.{FletModularity};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -98,6 +99,8 @@ export class FletSyntaxSettings {
     var source: SourceText?;
     /// The manifest's folder, a full path: the project's own files are the ones under it.
     var projectDirectory: String? = null;
+    /// The project's `languages`, `datasets`, `rename`, `replace` and `profile` (Extensions/FletModulePolicy.flet).
+    var modularity: FletModularity;
     /// Whether the manifest installs extension packages (`extensions = [...]`), whose syntax this compiler cannot read.
     var declaresExtensions: Bool = false;
     /// The project-relative paths of `extensions = ["flint/froglet-package.json"]`, as written.
@@ -133,6 +136,7 @@ export class FletSyntaxSettings {
         this.entries = entries;
         this.source = source;
         this.editionSpan = TextSpan(0, 0);
+        this.modularity = FletModularity();
     }
 
     /// The edition the project's files are compiled in: `frog migrate`'s target while it runs, else the one project.pad
@@ -395,6 +399,29 @@ export class FletSyntaxSettings {
                 }
                 continue;
             }
+            if (!blockFormat && (key == "package" || key == "feature")) {
+                // The line format: `package shapes`, `feature test.shapes lowering-code`.
+                Int row = source.getPosition(token.position).line - 1;
+                Int lineEnd = max(source.getLineEnd(row), token.span().end());
+                List<String> words = FletSyntaxSettings.blankSeparated(source.getText(TextSpan.fromBounds(token.span().end(), lineEnd)));
+                if (key == "package" && words.length > 0) {
+                    settings.declaresExtensions = true;
+                    settings.packagePaths.add(words.join(" "));
+                } else if (key == "feature" && words.length > 0) {
+                    var permissions = 1;
+                    for (word in words[1:]) {
+                        Int flag = FletSyntaxSettings.permissionFlag(word);
+                        if (flag > 0 && (permissions / flag) % 2 == 0) {
+                            permissions += flag;
+                        }
+                    }
+                    settings.authorizedFeatures.add(FletProjectFeatureAuthorization(words[0], permissions, source, TextSpan.fromBounds(tokens[keyEnd].position, tokens[keyEnd].position + words[0].length)));
+                }
+                while (index < tokens.length && tokens[index].position < lineEnd && tokens[index].kind != SyntaxKind.NewLineToken) {
+                    index += 1;
+                }
+                continue;
+            }
             if (key == "capability" || key == "capabilities") {
                 List<ManifestWord> granted = [];
                 index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
@@ -414,6 +441,17 @@ export class FletSyntaxSettings {
                         settings.capabilities.add(name);
                     }
                 }
+                continue;
+            }
+            if (["languages", "datasets", "rename", "replace"].contains(key) && blockFormat) {
+                index = FletSyntaxSettings.readModular(key, tokens, keyEnd, source, settings.modularity, diagnostics);
+                continue;
+            }
+            if (key == "profile") {
+                List<ManifestWord> profile = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, profile);
+                String value = if (profile.length == 1) profile[0].text else "";
+                settings.modularity.readSetting(key, "", value, source, token.span(), diagnostics);
                 continue;
             }
             if (key == "features" && blockFormat) {
@@ -445,6 +483,59 @@ export class FletSyntaxSettings {
             FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
         }
         return settings;
+    }
+
+    /// The words of a line of the line format, its comment and its final `;` left out.
+    static fun blankSeparated(line: String): List<String> {
+        List<String> words = [];
+        Int comment = line.indexOf("#");
+        var rest = (if (comment < 0) line else line.substring(0, comment)).replace("\t", " ").replace("\r", " ").replace(";", " ").trim();
+        while (rest.length > 0) {
+            Int end = rest.indexOf(" ");
+            words.add(if (end < 0) rest else rest.substring(0, end));
+            rest = if (end < 0) "" else rest.substring(end + 1).trim();
+        }
+        return words;
+    }
+
+    /// `languages { monc = "minic.fgram" }`, and the other blocks of ProjectSystem/FletModularity.flet: each `key = value`
+    /// of the block. Returns the index of the first token after it.
+    static fun readModular(kind: String, tokens: List<SyntaxToken>, start: Int, source: SourceText, modularity: FletModularity, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            SyntaxKind next = tokens[index].kind;
+            if (next == SyntaxKind.NewLineToken || next == SyntaxKind.CommaToken || next == SyntaxKind.SemicolonToken) {
+                index += 1;
+                continue;
+            }
+            TextSpan at = tokens[index].span();
+            Int keyEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (keyEnd == index) {
+                index += 1;
+                continue;
+            }
+            String key = FletSyntaxSettings.joined(tokens, index, keyEnd);
+            var value = "";
+            index = keyEnd;
+            if (index + 1 < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken) {
+                index += 1;
+                Any? quoted = tokens[index].value;
+                if (tokens[index].kind == SyntaxKind.StringToken) {
+                    if (quoted is String text) { value = text; }
+                    index += 1;
+                } else {
+                    Int valueEnd = FletSyntaxSettings.nameEnd(tokens, index);
+                    value = FletSyntaxSettings.joined(tokens, index, valueEnd);
+                    index = if (valueEnd == index) index + 1 else valueEnd;
+                }
+            }
+            modularity.readSetting(kind, key, value, source, at, diagnostics);
+        }
+        return if (index < tokens.length) index + 1 else index;
     }
 
     /// `features { flint.strict = [declarative], acme.twice = [] }`: each property of the block whose value is a list,

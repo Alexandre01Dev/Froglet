@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "id": "test.shapes",
+  "version": "1.0.0",
+  "froglet": {
+    "minimumVersion": "0.1"
+  },
+  "features": [
+    {
+      "name": "test.shapes",
+      "permissions": [
+        "declarative",
+        "lowering-code"
+      ],
+      "syntaxes": [
+        {
+          "id": "shape",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "shape"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "spin",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "spin"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "spin"
+              }
+            ]
+          }
+        },
+        {
+          "id": "hog",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "hog"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "hog"
+              }
+            ]
+          }
+        },
+        {
+          "id": "broken",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "broken"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "broken"
+              }
+            ]
+          }
+        },
+        {
+          "id": "refuse",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "refuse"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "refuse"
+              }
+            ]
+          }
+        },
+        {
+          "id": "clock",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "clock"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "clock.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "files",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "files"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "files.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "foreign",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "foreign"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "extern.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "place",
+          "category": "expressionHead",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "place"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "where.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

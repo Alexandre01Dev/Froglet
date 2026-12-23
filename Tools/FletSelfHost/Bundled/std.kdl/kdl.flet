@@ -1,0 +1,462 @@
+// std.kdl (Docs/DATA.md): KDL 2 text as a Json object, and back. An ordinary module on std.json. Its text is also in
+// the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid kdl input. " + message);
+}
+
+fun cannotWrite(message: String): Error {
+    return Error("FLET3309", "Cannot write kdl. " + message);
+}
+
+/// Each node under its name: its argument, the list of its arguments, or an object of its children and properties, its
+/// arguments then under `$args`. Names must differ.
+export fun parse(text: String): Json {
+    if (text.length > 4194304) {
+        throw invalid("Data input exceeds four million characters.");
+    }
+    Source source = Source(text.replace("\r\n", "\n").replace("\r", "\n"));
+    if (text.replace("{", "").length < text.length - 128 || (text.length - text.replace("/*", "").length) / 2 > 128) {
+        throw invalid("Too many KDL blocks or comments.");
+    }
+    return json.parse(objectText(readNodes(source, false)));
+}
+
+/// The text's UTF-8 bytes, and how far they are read.
+class Source {
+    var bytes: List<UInt8> = [];
+    var at: Int = 0;
+
+    init(text: String) {
+        this.bytes = toUtf8(text);
+    }
+
+    /// The byte `ahead` of the place, -1 past the end.
+    fun code(ahead: Int = 0): Int {
+        return if (this.at + ahead < this.bytes.length) this.bytes[this.at + ahead] else -1;
+    }
+
+    fun starts(text: String): Bool {
+        List<UInt8> wanted = toUtf8(text);
+        for (i in 0..wanted.length) {
+            if (this.code(i) != wanted[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun skip(text: String): Bool {
+        Bool found = this.starts(text);
+        this.at += if (found) text.length else 0;
+        return found;
+    }
+
+    fun since(start: Int): String {
+        return fromUtf8(this.bytes[start:this.at]);
+    }
+
+    /// Line and column of the place, as `(3,7)`.
+    fun place(): String {
+        var line = 1;
+        var start = 0;
+        for (i in 0..(if (this.at < this.bytes.length) this.at else this.bytes.length)) {
+            if (this.bytes[i] == 10) {
+                line += 1;
+                start = i + 1;
+            }
+        }
+        return "(${line},${this.at - start + 1})";
+    }
+}
+
+/// `value`, a JSON text, under a key that `table` must not have.
+fun addField(table: Map<String, String>, key: String, value: String) {
+    if (table.containsKey(key)) {
+        throw invalid("An item with the same key has already been added. Key: " + key);
+    }
+    table[key] = value;
+}
+
+fun objectText(table: Map<String, String>): String {
+    List<String> fields = [];
+    for (key in table) {
+        fields.add(json.quote(key) + ":" + table[key]);
+    }
+    return "{" + fields.join(",") + "}";
+}
+
+fun wrong(source: Source, message: String): Error {
+    return invalid("Parse error at " + source.place() + ": " + message);
+}
+
+/// Spaces, /* comments */ and a line break after a backslash.
+fun skipInside(source: Source) {
+    while (true) {
+        if (source.code() == 32 || source.code() == 9 || source.starts(" ")) {
+            source.at += 1;
+        } else if (source.starts("/*")) {
+            var depth = 0;
+            while (depth > 0 || source.starts("/*")) {
+                if (source.code() < 0) {
+                    throw wrong(source, "A comment is not closed.");
+                }
+                depth += if (source.skip("/*")) 1 else if (source.skip("*/")) -1 else 0;
+                source.at += if (depth > 0 && !source.starts("/*") && !source.starts("*/")) 1 else 0;
+            }
+        } else if (source.skip("\\")) {
+            while (source.code() >= 0 && !source.skip("\n")) {
+                source.at += 1;
+            }
+        } else {
+            return;
+        }
+    }
+}
+
+/// What is between two nodes: line breaks, `;` and every comment.
+fun skipBetween(source: Source) {
+    while (true) {
+        skipInside(source);
+        if (source.starts("//")) {
+            while (source.code() >= 0 && source.code() != 10) {
+                source.at += 1;
+            }
+        } else if (!source.skip("\n") && !source.skip(";")) {
+            return;
+        }
+    }
+}
+
+fun readNodes(source: Source, inBlock: Bool): Map<String, String> {
+    Map<String, String> nodes = {};
+    while (true) {
+        skipBetween(source);
+        if (source.code() < 0 && inBlock) {
+            throw wrong(source, "Unexpected end of file in children block");
+        }
+        if (source.code() < 0 || (inBlock && source.skip("}"))) {
+            return nodes;
+        }
+        Bool dropped = source.skip("/-");
+        if (dropped) {
+            skipBetween(source);
+        }
+        skipType(source);
+        String name = json.parse(readValue(source, true)).text;
+        String value = readNode(source);
+        if (!dropped) {
+            addField(nodes, name, value);
+        }
+    }
+    return nodes;
+}
+
+/// A type annotation says nothing to JSON.
+fun skipType(source: Source) {
+    if (source.skip("(")) {
+        while (!source.skip(")")) {
+            if (source.code() < 0) {
+                throw wrong(source, "A type annotation is not closed.");
+            }
+            source.at += 1;
+        }
+        skipInside(source);
+    }
+}
+
+/// After a node's name, up to its end: its value as JSON.
+fun readNode(source: Source): String {
+    List<String> arguments = [];
+    Map<String, String> properties = {};
+    Map<String, String> fields = {};
+    // Where white space was looked for: two parts of a node have some between them.
+    var before = source.at;
+    while (true) {
+        skipInside(source);
+        Int code = source.code();
+        if (code < 0 || code == 10 || code == 59 || code == 125 || source.starts("//")) {
+            break;
+        }
+        Bool dropped = source.skip("/-");
+        if (dropped) {
+            skipBetween(source);
+        }
+        if (source.skip("{")) {
+            Map<String, String> children = readNodes(source, true);
+            if (!dropped) {
+                fields = children;
+            }
+            continue;
+        }
+        if (source.at == before) {
+            throw wrong(source, "Expected white space between the parts of a node.");
+        }
+        skipType(source);
+        String value = readValue(source, false);
+        before = source.at;
+        skipInside(source);
+        if (source.skip("=")) {
+            if (!value.startsWith("\"")) {
+                throw wrong(source, "Expected a property name before `=`.");
+            }
+            skipInside(source);
+            skipType(source);
+            String name = json.parse(value).text;
+            String property = readValue(source, false);
+            before = source.at;
+            if (!dropped) {
+                addField(properties, name, property);
+            }
+        } else if (!dropped) {
+            arguments.add(value);
+        }
+    }
+    for (name in properties) {
+        addField(fields, name, properties[name]);
+    }
+    String list = "[" + arguments.join(",") + "]";
+    if (fields.length == 0) {
+        return if (arguments.length == 1) arguments[0] else list;
+    }
+    if (arguments.length > 0) {
+        addField(fields, "\$args", list);
+    }
+    return objectText(fields);
+}
+
+/// A value as JSON; with `isName`, a node's name.
+fun readValue(source: Source, isName: Bool): String {
+    if (source.code() == 34 || (source.code() == 35 && (source.code(1) == 34 || source.code(1) == 35))) {
+        return readText(source);
+    }
+    Int start = source.at;
+    Bool keyword = source.skip("#");
+    while (source.code() > 32 && !"\\/(){}[];\"#=".contains(fromUtf8([source.bytes[source.at]]))) {
+        source.at += 1;
+    }
+    String word = source.since(start);
+    String digits = if (word.startsWith("-") || word.startsWith("+")) word.substring(1) else word;
+    Bool number = digits != "" && "0123456789".contains(digits.substring(0, 1));
+    if (word == "" || (isName && (keyword || number))) {
+        source.at = start;
+        throw wrong(source, if (isName) "Expected node name" else "Expected value");
+    }
+    if (keyword) {
+        if (word == "#true" || word == "#false") {
+            return word.substring(1);
+        }
+        if (["#null", "#inf", "#-inf", "#nan"].contains(word)) {
+            return "null";
+        }
+    } else if (!number) {
+        if (["true", "false", "null", "inf", "-inf", "nan"].contains(word)) {
+            source.at = start;
+            throw wrong(source, "Bare keyword '" + word + "' is not valid in KDL v2: write '#" + word + "'.");
+        }
+        return json.quote(word);
+    }
+    String? value = numberText(digits.replace("_", "").toLower());
+    if (value == null) {
+        source.at = start;
+        throw wrong(source, "'" + word + "' is not a value.");
+    }
+    return if (word.startsWith("-") && value != "0") "-" + value else value;
+}
+
+/// The digits of a number in base 10, without an exponent and with the zeros it is written with: 1.50, 1000 for 1e3.
+fun numberText(digits: String): String? {
+    Int radix = ["0b", "0o", "0x"].indexOf(if (digits.length > 2) digits.substring(0, 2) else "");
+    if (radix >= 0) {
+        var value = 0;
+        for (i in 2..digits.length) {
+            Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1));
+            if (digit < 0 || digit >= [2, 8, 16][radix] || value > 576460752303423487) {
+                return null;
+            }
+            value = value * [2, 8, 16][radix] + digit;
+        }
+        return str(value);
+    }
+    Json? number = json.tryParse(digits);
+    Int mark = digits.indexOf("e");
+    if (number == null || !number.isNumber || mark < 0) {
+        return if (number == null || !number.isNumber) null else digits;
+    }
+    // The point moves by the exponent.
+    String mantissa = digits.substring(0, mark);
+    Int point = mantissa.indexOf(".");
+    var whole = if (point < 0) mantissa else mantissa.substring(0, point);
+    var fraction = if (point < 0) "" else mantissa.substring(point + 1);
+    String power = digits.substring(mark + 1).replace("+", "");
+    if (power.length > 3) {
+        return null;
+    }
+    var left = json.parse(power).int;
+    while (left != 0) {
+        if (left > 0) {
+            whole = whole + (if (fraction == "") "0" else fraction.substring(0, 1));
+            fraction = if (fraction == "") "" else fraction.substring(1);
+        } else {
+            fraction = whole.substring(whole.length - 1) + fraction;
+            whole = if (whole.length == 1) "0" else whole.substring(0, whole.length - 1);
+        }
+        left += if (left > 0) -1 else 1;
+    }
+    while (whole.length > 1 && whole.startsWith("0")) {
+        whole = whole.substring(1);
+    }
+    return whole + (if (fraction == "") "" else "." + fraction);
+}
+
+/// "text", """lines""" or #"text as it is"#, as a JSON string.
+fun readText(source: Source): String {
+    var marks = "";
+    while (source.skip("#")) {
+        marks = marks + "#";
+    }
+    if (!source.skip("\"")) {
+        throw wrong(source, "Expected a string.");
+    }
+    Bool long = source.skip("\"\"\n");
+    String close = (if (long) "\"\"\"" else "\"") + marks;
+    List<String> parts = [];
+    var start = source.at;
+    while (source.code() != 34 || !source.starts(close)) {
+        if (source.code() < 0 || (source.code() == 10 && !long)) {
+            throw wrong(source, "Single-line strings cannot contain unescaped newlines. Use \"\"\" for multi-line strings.");
+        }
+        source.at += 1;
+        if (marks == "" && source.bytes[source.at - 1] == 92) {
+            parts.add(inside(fromUtf8(source.bytes[start:source.at - 1])));
+            parts.add(readEscape(source));
+            start = source.at;
+        }
+    }
+    parts.add(inside(source.since(start)));
+    source.at += close.length;
+    var text = parts.join();
+    if (long) {
+        // The last line is the indentation of the others.
+        var rest = json.parse("\"" + text + "\"").text + "\n";
+        List<String> lines = [];
+        while (rest != "") {
+            Int end = rest.indexOf("\n");
+            lines.add(rest.substring(0, end));
+            rest = rest.substring(end + 1);
+        }
+        String indent = lines.pop();
+        for (i in 0..lines.length) {
+            lines[i] = if (lines[i].startsWith(indent)) lines[i].substring(indent.length) else lines[i];
+        }
+        text = inside(lines.join("\n"));
+    }
+    return "\"" + text + "\"";
+}
+
+fun readEscape(source: Source): String {
+    if (source.code() == 32 || source.code() == 9 || source.code() == 10) {
+        while (source.code() == 32 || source.code() == 9 || source.code() == 10) {
+            source.at += 1;
+        }
+        return "";
+    }
+    source.at += 1;
+    String escape = source.since(source.at - 1);
+    if (escape == "s") {
+        return " ";
+    }
+    if ("bnfrt\"\\/".contains(escape)) {
+        return "\\" + escape;
+    }
+    Int start = source.at + 1;
+    if (escape != "u" || !source.skip("{")) {
+        throw wrong(source, "Invalid escape sequence '\\" + escape + "'.");
+    }
+    while (source.code() >= 0 && source.code() != 125) {
+        source.at += 1;
+    }
+    source.at += 1;
+    return characterText(fromUtf8(source.bytes[start:source.at - 1]));
+}
+
+/// `text` inside a JSON string.
+fun inside(text: String): String {
+    String quoted = json.quote(text);
+    return quoted.substring(1, quoted.length - 2);
+}
+
+/// The character of a hexadecimal code point, inside a JSON string.
+fun characterText(digits: String): String {
+    var code = 0;
+    for (i in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1).toLower());
+        code = if (digit < 0 || code < 0) -1 else code * 16 + digit;
+    }
+    if (digits == "" || code < 0 || code > 1114111) {
+        throw invalid("Invalid escape sequence in a string.");
+    }
+    if (code < 65536) {
+        return "\\u" + hex4(code);
+    }
+    return "\\u" + hex4(55296 + (code - 65536) / 1024) + "\\u" + hex4(56320 + (code - 65536) % 1024);
+}
+
+fun hex4(code: Int): String {
+    var digits = "";
+    var rest = code;
+    for (i in 0..4) {
+        digits = "0123456789abcdef".substring(rest % 16, 1) + digits;
+        rest = rest / 16;
+    }
+    return digits;
+}
+
+/// An object, a node for each key: `key value`, `key 1 2` for a list, `key {` its nodes `}` for an object, whose
+/// `$args` come before the brace.
+export fun stringify(value: Json): String {
+    List<String> parts = [];
+    writeNodes(parts, value);
+    return parts.join();
+}
+
+fun writeNodes(parts: List<String>, nodes: Json) {
+    if (!nodes.isObject) {
+        throw cannotWrite("Expected an object.");
+    }
+    for (name in nodes.keys()) {
+        if (name == "\$args") {
+            continue;
+        }
+        Json value = nodes.get(name) as Json;
+        parts.add(quoted(name));
+        if (value.isObject || value.isArray) {
+            Json? list = if (value.isArray) value else value.get("\$args");
+            if (list != null) {
+                for (item in list.items()) {
+                    parts.add(argumentText(item));
+                }
+            }
+        } else {
+            parts.add(argumentText(value));
+        }
+        if (value.isObject) {
+            parts.add(" {\n");
+            writeNodes(parts, value);
+            parts.add("}");
+        }
+        parts.add("\n");
+    }
+}
+
+fun argumentText(value: Json): String {
+    if (value.isObject || value.isArray) {
+        throw cannotWrite("KDL arguments must be scalar.");
+    }
+    return " " + (if (value.isString) quoted(value.text) else if (value.isNumber) value.text else "#" + json.encode(value));
+}
+
+fun quoted(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+}

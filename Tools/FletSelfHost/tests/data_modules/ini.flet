@@ -1,0 +1,55 @@
+// std.ini: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.ini as ini;
+include std.json as json;
+
+/// A refusal, with its reason.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message;
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(ini.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(ini.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("; c\n# d\na = 1\n[s]\nb=x = y\nc=1.50\n[ t ]\nd=true\ne=\n");
+read("a=1\na=2\n");
+read("[s]\na=1\n[s]\n");
+read("x\n");
+read("=1\n");
+read("[]\n");
+read("[a=b\n");
+read("");
+read("a=1\r\nb=2\rc=3");
+read("a=\"x\"\n");
+read("[s]\nx=1\n[s2]\nx=007\ny=-0\nz=1e400\n");
+read("a=-5\nb=+5\nc=.5\nd=5.\ne=9223372036854775807\nf=9223372036854775808\ng=-9223372036854775808\nh=1E+2\ni=1e\nj=007.50\nk=-0.0\nl=1e5x\n");
+write("{\"a\":1}");
+write("{\"b\":\"x\",\"t\":{\"k\":1.50,\"u\":{\"z\":true}},\"a\":[1,2],\"e\":[],\"o\":{}}");
+write("{\"a\":null}");
+write("{\"a\":{\"b\":[{\"c\":1},{\"c\":2,\"d\":{\"e\":1}}]}}");
+write("{\"a b\":1,\"\":2,\"é\":3,\"a.b\":4,\"\\\"q\":5}");
+write("{\"s\":\"\",\"s1\":\" x\",\"s2\":\"a\\nb\",\"s3\":\"a\\\"b\\\\c\",\"s4\":\"tab\\t\",\"s5\":\"é😀\",\"s6\":\"true\",\"s7\":\"1\",\"s8\":\"null\",\"s9\":\"a: b\",\"s10\":\"# c\",\"s11\":\"-\",\"s12\":\"1.5\",\"s13\":\"~\",\"s14\":\"'x'\",\"s15\":\"\\u0001\"}");
+write("{\"n\":1.0,\"n2\":1e3,\"n3\":12345678901234567890,\"n4\":-0.5,\"n5\":1e300,\"n6\":0.00001,\"n7\":100000000000000000000}");
+write("{\"m\":[[1,2],[3]],\"x\":[1,\"a\",true,1.5]}");
+write("{\"a\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":2}],\"b\":1}");
+write("{\"a;b\":1}");
+write("{\";a\":1}");
+write("{\"[a\":1}");
+write("{\"a=b\":1}");
+write("{\" a\":1}");
+write("{\"a\":\" x\"}");
+write("{\"a\":\"x\\ny\"}");
+write("{\"s\":{\"x\":{\"y\":1}}}");
+write("{\"a\":true,\"s\":{\"b\":1,\"c\":\"z\"},\"d\":1.50}");

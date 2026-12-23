@@ -108,6 +108,7 @@ void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue 
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_not(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b);
+bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b, FrogletStatus *status);
 void fletllvm_op_eq(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_ne(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
@@ -258,6 +259,9 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
+void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status));
+int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out);
+void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error);
 int64_t fletllvm_chosen_entry(int64_t count);
 void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status);
 FletLlvmModule *fletllvm_module_alloc(void);

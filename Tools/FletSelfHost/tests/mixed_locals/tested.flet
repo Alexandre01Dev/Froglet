@@ -1,0 +1,67 @@
+// What a value is, asked of a class, a record and an enum: null is of none of them, and a record only of its own.
+class Thing {
+    var name: String = "thing";
+}
+
+record Point { x: Int, y: Int }
+
+record Size { width: Int, height: Int }
+
+enum Side {
+    Left,
+    Right
+}
+
+fun shown(value: Any?): String {
+    return "${value is Thing} ${value is Point} ${value is Size} ${value is Side} ${value is Point?}";
+}
+
+fun first(value: Any): String {
+    return match (value) {
+        Size { width } => "a width, ${width}",
+        Point { x } => "an x, ${x}",
+        _ => "no record"
+    };
+}
+
+// Types nothing else in this file looks into: a native program knows more of their values, and asks another way.
+record Spot { x: Int, y: Int }
+
+enum Shape {
+    Dot,
+    Circle(Int)
+}
+
+fun any(n: Int): Any? {
+    if (n == 0) { return Spot(x: 1, y: 2); }
+    if (n == 1) { return Shape.Dot; }
+    if (n == 2) { return Shape.Circle(3); }
+    if (n == 3) { return Thing(); }
+    return null;
+}
+
+fun main() {
+    var held: Any? = Thing();
+    print(shown(held));
+    held = null;
+    print(shown(held));
+    held = Point(x: 1, y: 2);
+    print(shown(held));
+    held = Size(width: 3, height: 4);
+    print(shown(held));
+    held = Side.Left;
+    print(shown(held));
+    held = "text";
+    print(shown(held));
+    print(first(Point(x: 5, y: 6)));
+    print(first(Size(width: 7, height: 8)));
+    print(first(Thing()));
+    List<Any?> list = [null];
+    print(list[0] is Thing, null is Thing, null is Thing?);
+    for (n in 0..5) {
+        const value = any(n);
+        print(value is Spot, value is Shape, value is Spot?, value is Shape?, value is Thing);
+    }
+}
+
+main();

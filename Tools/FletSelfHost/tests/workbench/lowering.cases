@@ -1,0 +1,3433 @@
+%%% case minimal
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a b
+%%% lowered
+ab
+%%% map
+0+1 0+1 =
+1+1 2+1 =
+%%% case left recursion
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+    token PLUS = "+"
+}
+rules {
+    File = Sum EOF
+    Sum = Sum "+" WORD / WORD
+}
+%%% input
+a
+%%% problems
+FLW1000 11:1 - left recursion: Sum -> Sum (use * or an operator table)
+%%% case indirect left recursion
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = A EOF
+    A = B? WORD
+    B = A WORD
+}
+%%% input
+a
+%%% problems
+FLW1000 10:1 - left recursion: A -> B -> A (use * or an operator table)
+%%% case backtracking
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /([a-z])\1/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - the pattern /([a-z])\1/ needs backtracking, which a declaration may not ask for: RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'backreference (\ number)'.
+%%% case lookaround
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+(?=x)/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - the pattern /[a-z]+(?=x)/ needs backtracking, which a declaration may not ask for: RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+%%% case bad pattern
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - the pattern /[a-z/ is not a regular expression: Invalid pattern '^(?:[a-z)' at offset 9. Unterminated [] set.
+%%% case unknown key
+%%% grammar
+language mini {
+    start = File
+    colour = "green"
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 3:5 - unknown key 'colour' (version, froglet, forms, start, runtime)
+%%% case unknown block
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+widgets { }
+%%% input
+a
+%%% problems
+FLW1000 11:1 - unknown block 'widgets' (language, tokens, mode, rules, lower)
+%%% case layout block
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+layout { }
+%%% input
+a
+%%% problems
+FLW1000 11:1 - the layout block is not implemented by this version of the workbench
+%%% case checks block
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+checks { }
+%%% input
+a
+%%% problems
+FLW1000 11:1 - the checks block is not implemented by this version of the workbench
+%%% case both forms
+%%% grammar
+language mini {
+    start = File
+    forms = module, embedded
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a b
+%%% lowered
+ab
+%%% map
+0+1 0+1 =
+1+1 2+1 =
+%%% case unknown form
+%%% grammar
+language mini {
+    start = File
+    forms = module, other
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 3:21 - unknown form 'other' (module, embedded)
+%%% case endless repetition
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = (WORD?)* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:1 - in rule 'File': a repetition of something that can match nothing would never end
+%%% case undeclared names
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* Missing "nope" EOF @define(thing, label)
+}
+%%% input
+a
+%%% problems
+FLW1000 9:1 - in rule 'File': 'Missing' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': no token reads "nope"
+FLW1000 9:1 - in rule 'File': no element is labelled 'label'
+%%% case runtime outside
+%%% grammar
+language mini {
+    start = File
+    runtime = "../escape.flet"
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 3:15 - the runtime is a path inside the language's folder
+%%% case runtime missing
+%%% grammar
+language mini {
+    start = File
+    runtime = "runtime/none.flet"
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 1:1 - the runtime 'runtime/none.flet' does not exist in the language's folder
+%%% case unknown label
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+lower {
+    File = "{each words}"
+}
+
+%%% input
+a
+%%% problems
+FLW1000 12:1 - lower File: 'words' names no label of 'File', no rule, nor file.name, runtime or text
+%%% case runaway output
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+lower {
+    WORD = "<<204800*x>>"
+}
+
+%%% input
+a b c d e f
+%%% problems
+FLW1201 1:1 1 the lowering writes more than 1048576 characters
+%%% case self splice
+%%% grammar
+language nest {
+    start = File
+}
+tokens {
+    skip  ws = /[ \t\n]+/
+    token LP = "("
+    token RP = ")"
+}
+rules {
+    File = item:Item EOF
+    Item = LP inner:Item? RP
+}
+lower {
+    Item = "{File}"
+}
+
+%%% input
+(())
+%%% problems
+FLW1201 1:1 4 the lowering of 'Item' splices 'File', which it is inside of: a template may splice what its node holds, not a node it is part of
+%%% case doubling steps
+%%% grammar
+language nest {
+    start = File
+}
+tokens {
+    skip  ws = /[ \t\n]+/
+    token LP = "("
+    token RP = ")"
+}
+rules {
+    File = item:Item EOF
+    Item = LP inner:Item? RP
+}
+lower {
+    Item = "{inner}{inner}"
+}
+
+%%% input
+<<60*(>><<60*)>>
+%%% problems
+FLW1201 1:1 1 the lowering does more than 65536 steps: a template splices the same part of the file too many times
+%%% case doubling output
+%%% grammar
+language nest {
+    start = File
+}
+tokens {
+    skip  ws = /[ \t\n]+/
+    token LP = "("
+    token RP = ")"
+}
+rules {
+    File = item:Item EOF
+    Item = LP inner:Item? RP
+}
+lower {
+    Item = "x{inner}{inner}"
+}
+
+%%% input
+<<60*(>><<60*)>>
+%%% problems
+FLW1201 1:1 1 the lowering does more than 65536 steps: a template splices the same part of the file too many times
+%%% case deep groups
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = <<100000*(>>WORD<<100000*)>> EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:76 - a rule nests deeper than 64 groups, labels and lookaheads
+%%% case chained labels
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = <<50000*a:>>WORD EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:140 - a rule nests deeper than 64 groups, labels and lookaheads
+%%% case three suffixes
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD??? EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:18 - an element takes at most 2 suffixes (* + ?)
+%%% case many suffixes
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD<<100000*?>> EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:18 - an element takes at most 2 suffixes (* + ?)
+%%% case many arguments
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF @node(<<9999*fold, >>fold)
+}
+%%% input
+a
+%%% problems
+FLW1000 9:124 - an annotation takes at most 16 arguments
+%%% case hundred problems
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = Missing0 Missing1 Missing2 Missing3 Missing4 Missing5 Missing6 Missing7 Missing8 Missing9 Missing10 Missing11 Missing12 Missing13 Missing14 Missing15 Missing16 Missing17 Missing18 Missing19 Missing20 Missing21 Missing22 Missing23 Missing24 Missing25 Missing26 Missing27 Missing28 Missing29 Missing30 Missing31 Missing32 Missing33 Missing34 Missing35 Missing36 Missing37 Missing38 Missing39 Missing40 Missing41 Missing42 Missing43 Missing44 Missing45 Missing46 Missing47 Missing48 Missing49 Missing50 Missing51 Missing52 Missing53 Missing54 Missing55 Missing56 Missing57 Missing58 Missing59 Missing60 Missing61 Missing62 Missing63 Missing64 Missing65 Missing66 Missing67 Missing68 Missing69 Missing70 Missing71 Missing72 Missing73 Missing74 Missing75 Missing76 Missing77 Missing78 Missing79 Missing80 Missing81 Missing82 Missing83 Missing84 Missing85 Missing86 Missing87 Missing88 Missing89 Missing90 Missing91 Missing92 Missing93 Missing94 Missing95 Missing96 Missing97 Missing98 Missing99 Missing100 Missing101 Missing102 Missing103 Missing104 Missing105 Missing106 Missing107 Missing108 Missing109 Missing110 Missing111 Missing112 Missing113 Missing114 Missing115 Missing116 Missing117 Missing118 Missing119 EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 9:1 - in rule 'File': 'Missing0' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing1' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing2' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing3' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing4' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing5' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing6' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing7' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing8' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing9' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing10' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing11' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing12' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing13' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing14' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing15' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing16' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing17' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing18' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing19' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing20' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing21' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing22' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing23' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing24' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing25' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing26' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing27' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing28' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing29' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing30' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing31' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing32' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing33' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing34' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing35' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing36' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing37' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing38' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing39' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing40' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing41' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing42' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing43' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing44' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing45' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing46' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing47' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing48' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing49' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing50' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing51' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing52' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing53' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing54' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing55' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing56' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing57' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing58' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing59' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing60' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing61' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing62' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing63' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing64' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing65' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing66' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing67' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing68' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing69' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing70' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing71' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing72' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing73' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing74' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing75' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing76' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing77' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing78' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing79' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing80' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing81' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing82' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing83' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing84' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing85' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing86' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing87' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing88' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing89' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing90' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing91' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing92' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing93' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing94' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing95' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing96' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing97' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing98' is neither a rule nor a token
+FLW1000 9:1 - in rule 'File': 'Missing99' is neither a rule nor a token
+%%% case nullable group
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = (B B)* EOF
+    B = WORD?
+}
+%%% input
+a
+%%% problems
+FLW1000 9:1 - in rule 'File': a repetition of something that can match nothing would never end
+%%% case recursion behind nullable
+%%% grammar
+language words {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = X EOF
+    X = (B B) X WORD / WORD
+    B = WORD?
+}
+%%% input
+a
+%%% problems
+FLW1000 10:1 - left recursion: X -> X (use * or an operator table)
+%%% case deep modes
+%%% grammar
+language nest {
+    start = File
+}
+tokens {
+    skip  ws    = /[ \t\n]+/
+    token OPEN  = "(" push inner
+    token CLOSE = ")"
+}
+mode inner {
+    token OPEN  = "(" push inner
+    token CLOSE = ")" pop
+}
+rules {
+    File = (OPEN / CLOSE)* EOF
+}
+%%% input
+<<100*(>><<100*)>>
+%%% problems
+FLW1001 1:64 1 modes nest deeper than 64
+%%% case guessed recovery
+%%% grammar
+language guess {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+    token BANG = "!"
+    token ASK  = "?"
+    token SEMI = ";"
+}
+rules {
+    File = (A / B) EOF
+    A    = BANG Item* BANG
+    B    = BANG WORD* ASK
+    Item = WORD SEMI
+    recover Item until SEMI
+}
+%%% input
+! x ?
+%%% lowered
+!x?
+%%% map
+0+1 0+1 =
+1+1 2+1 =
+2+1 4+1 =
+%%% case labelled recovery
+%%% grammar
+language labelled {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+    token BANG = "!"
+    token SEMI = ";"
+}
+rules {
+    File = BANG items:Item* BANG EOF
+    Item = WORD SEMI
+    recover Item until SEMI
+}
+%%% input
+! x y ; z ; !
+%%% problems
+FLW1002 1:5 1 unexpected 'y'; expected SEMI
+%%% case duplicate line
+%%% grammar
+language defs {
+    start = File
+}
+tokens {
+    skip    ws   = /[ \t\n]+/
+    keywords "def"
+    token   WORD = /[a-z]+/
+}
+rules {
+    File = items:Item* EOF
+           @scope(file)
+    Item = "def" name:WORD
+           @define(thing, name, unique)
+}
+%%% input
+
+
+def a
+def a
+
+%%% problems
+FLW1102 4:5 1 thing 'a' is already defined (line 3)
+%%% case empty file
+%%% grammar
+
+%%% input
+a
+%%% problems
+FLW1000 1:1 - the file declares no language block
+%%% case no tokens
+%%% grammar
+language mini {
+    start = File
+}
+rules {
+    File = EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 1:1 - the file declares no tokens block
+%%% case no start
+%%% grammar
+language mini {
+    version = "1"
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 1:10 - the language names its start rule (start = Rule)
+%%% case unknown start
+%%% grammar
+language mini {
+    start = Other
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 1:1 - the start rule 'Other' is not declared
+%%% case bad id
+%%% grammar
+language Mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 1:10 - 'Mini' is not a language id here: lower-case letters and digits
+%%% case bad option
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/ colour
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:27 - unknown token option 'colour' (as, complete, push, pop)
+%%% case options
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/ as Keyword.x complete sql complete sql push other
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:30 - 'Keyword' is not a semantic token type
+FLW1000 6:53 - A token can only select one completion language.
+%%% case froglet entry
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/ push froglet.thing until "ab"
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:32 - 'froglet.thing' is not a Froglet entry (froglet.block, froglet.expression, froglet.parameters, froglet.statements, froglet.type)
+FLW1000 6:32 - until is one character that closes the Froglet at nesting depth zero
+%%% case skip options
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/ complete sql pop
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 5:5 - A skipped token cannot declare completion.
+FLW1000 5:5 - a skipped token cannot change the mode
+%%% case empty literal
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = ""
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - a literal token is not empty
+%%% case unclosed text
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = "abc
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - the quoted text is not closed on its line
+%%% case bad escape
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = "a\qb"
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - unknown escape '\q' (\n, \t, \r, \", \\)
+%%% case unclosed pattern
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /abc
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - the /pattern/ is not closed on its line
+%%% case long pattern
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /<<257*a>>/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 6:18 - a pattern is at most 256 characters
+%%% case mode twice
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+tokens { }
+%%% input
+a
+%%% problems
+FLW1000 11:1 - the mode 'default' is declared twice
+%%% case default mode
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+mode default { }
+%%% input
+a
+%%% problems
+FLW1000 11:6 - 'default' is the mode of the tokens block
+%%% case unknown recovery
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+    recover Item until SEMI
+}
+%%% input
+a
+%%% problems
+FLW1000 10:1 - recover Item: no rule is named 'Item'
+FLW1000 10:1 - recover Item until SEMI: no token is named or reads 'SEMI'
+%%% case rule twice
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+    File = EOF
+    lower = EOF
+}
+%%% input
+a
+%%% problems
+FLW1000 10:5 - the rule 'File' is declared twice
+FLW1000 11:5 - 'lower' is not a rule name: rules start with an upper-case letter
+%%% case annotations
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF @scope() @define(a) @define(a, b, c) @ref(a) @node(x, y: z)
+}
+%%% input
+a
+%%% problems
+FLW1000 9:22 - @scope(name)
+FLW1000 9:31 - @define(kind, label, unique, export, in: scope)
+FLW1000 9:42 - unknown @define flag 'c' (unique, export)
+FLW1000 9:59 - @ref(kind, label)
+FLW1000 9:67 - unknown @node flag 'x' (fold)
+FLW1000 9:67 - unknown @node key 'y' (outline, symbol, detail)
+%%% case unknown annotation
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF @other(a)
+}
+%%% input
+a
+%%% problems
+FLW1000 9:22 - unknown annotation '@other' (scope, define, ref, node)
+%%% case splices
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+lower {
+    File = "{WORD:upper} {WORD: int} {a b} {each a sep} {runtime} {nothing"
+    WORD = "x"
+    WORD = "y"
+    Other = "z"
+}
+
+%%% input
+a
+%%% problems
+FLW1000 12:12 - in the lowering of 'File': unknown transformation ':upper' (pascal, camel)
+FLW1000 12:12 - in the lowering of 'File': 'int' is not a type a splice can check (a type name)
+FLW1000 12:12 - in the lowering of 'File': '{a b}' is not a splice
+FLW1000 12:12 - in the lowering of 'File': '{each a sep}' is not each path sep "…" or "…"
+FLW1000 12:12 - in the lowering of 'File': a splice opened at '{nothing' is not closed
+FLW1000 14:5 - 'WORD' is lowered twice
+%%% case quoted lines
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+lower {
+    File = """
+        one {"x"}
+          two
+
+        {each WORD}{ three }
+        """
+}
+
+%%% input
+a
+%%% problems
+FLW1000 12:1 - lower File: 'WORD' names no label of 'File', no rule, nor file.name, runtime or text
+%%% case local names
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z_0-9\\é]+/
+}
+rules {
+    File = words:WORD* EOF
+}
+lower {
+    File = "{local.a} {local.b} {local.a} {file.name} {text}{each words sep \", \" or \"none\"}"
+    WORD = "{text:pascal}={escape(text)}:{unescape(text)}"
+}
+
+%%% input
+ab éd __fl1 a\\nb __fl0
+%%% lowered
+__fl2 __fl3 __fl2 in Ab=ab:ab, Éd=éd:éd, __fl1=__fl1:__fl1, A\\nb=a\\\\nb:a\nb, __fl0=__fl0:__fl0
+%%% map
+0+5 0+23
+5+1 0+23
+6+5 0+23
+11+1 0+23
+12+5 0+23
+17+1 0+23
+18+2 0+23
+20+1 0+23
+21+2 0+2
+23+1 0+2
+24+2 0+2
+26+1 0+2
+27+2 0+2
+29+2 3+2
+31+2 3+2
+33+1 3+2
+34+2 3+2
+36+1 3+2
+37+2 3+2
+39+2 6+5
+41+5 6+5
+46+1 6+5
+47+5 6+5
+52+1 6+5
+53+5 6+5
+58+2 12+5
+60+5 12+5
+65+1 12+5
+66+7 12+5
+73+1 12+5
+74+4 12+5
+78+2 18+5
+80+5 18+5
+85+1 18+5
+86+5 18+5
+91+1 18+5
+92+5 18+5
+%%% case each or
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = words:WORD* EOF
+}
+lower {
+    File = "[{each words sep \"\\n\" or \"no\\tne\"}]"
+}
+
+%%% input
+
+%%% lowered
+[no	ne]
+%%% map
+0+1 0+0
+1+5 0+0
+6+1 0+0
+%%% case typed splices
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = a:WORD b:WORD EOF
+}
+lower {
+    File = "{a: Int}{b: String}{a:camel}"
+}
+
+%%% input
+ab while
+%%% problems
+FLW1103 1:4 5 'while' cannot be used as a name here: it is a Froglet keyword
+%%% case names
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z_]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+while __x while ok
+%%% problems
+FLW1103 1:1 5 'while' cannot be used as a name here: it is a Froglet keyword
+FLW1103 1:7 3 '__x' cannot be used as a name here: names starting with __ belong to the lowering
+FLW1103 1:11 5 'while' cannot be used as a name here: it is a Froglet keyword
+%%% case bad characters
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+a %% b %<<30*#>> é😀
+%
+
+%%% problems
+FLW1001 1:3 2 '%%' is not a token of this language here (mode default)
+FLW1001 1:8 31 '%#######################…' is not a token of this language here (mode default)
+FLW1001 1:40 3 'é😀' is not a token of this language here (mode default)
+FLW1001 2:1 1 '%' is not a token of this language here (mode default)
+%%% case unexpected end
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+    token BANG = "!"
+}
+rules {
+    File = WORD WORD "!"
+}
+%%% input
+a b
+%%% problems
+FLW1002 1:3 1 unexpected the end of the file; expected '!'
+%%% case too deep
+%%% grammar
+language nest {
+    start = File
+}
+tokens {
+    skip  ws = /[ \t\n]+/
+    token LP = "("
+    token RP = ")"
+}
+rules {
+    File = item:Item EOF
+    Item = LP inner:Item? RP
+}
+%%% input
+<<600*(>><<600*)>>
+%%% problems
+FLW1002 1:1201 1 the text nests deeper than the parser allows (512 rules, 2048 expressions)
+%%% case alternative past the group
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n?]+/
+    token WORD = /[a-z]+)|(!!/
+}
+rules {
+    File = WORD* EOF
+}
+%%% input
+ab ?? cd !!
+%%% problems
+FLW1001 1:11 1 '!' is not a token of this language here (mode default)
+%%% case dialogue modes
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d(gold: Int)
+scene a
+    Bob: "Hi {gold + 1} \"x\""
+end
+
+%%% lowered
+// Generated from in by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum DScene { a }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class D {
+    __dlg.Dialogue dialogue;
+
+    init(gold: Int) {
+        var __d = __dlg.Dialogue("d");
+        __d.scene(str(DScene.a), [
+            __dlg.say("Bob", __wb_String("Hi " + str(gold + 1) + " " + "\"" + "x" + "\""))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: DScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+65
+18+2 0+65
+20+49 0+65
+69+24 0+65
+93+25 0+65
+118+1 9+1
+119+8 0+65
+127+1 28+1 =
+128+91 0+65
+219+1 9+1
+220+42 0+65
+262+9 11+9 =
+271+38 0+65
+309+1 9+1 =
+310+12 0+65
+322+14 22+43
+336+1 9+1
+337+6 22+43
+343+1 28+1 =
+344+17 22+43
+361+11 34+27
+372+3 34+3 =
+375+3 34+27
+378+12 39+21
+390+1 40+3
+391+3 40+3
+394+1 40+3
+395+3 43+10
+398+4 43+10
+402+8 44+8 =
+410+1 43+10
+411+3 53+1
+414+1 53+1
+415+1 53+1
+416+1 53+1
+417+3 54+2
+420+1 54+2
+421+2 54+2
+423+1 54+2
+424+3 56+1
+427+1 56+1
+428+1 56+1
+429+1 56+1
+430+3 57+2
+433+1 57+2
+434+2 57+2
+436+1 57+2
+437+1 39+21
+438+1 34+27
+439+12 22+43
+451+159 0+65
+610+1 9+1
+611+92 0+65
+703+1 0+65
+704+57 0+65
+%%% case dialogue braces
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d(names: List<String>)
+scene a
+    Bob: "{"}" + names[0]}"
+end
+
+%%% lowered
+// Generated from in by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum DScene { a }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class D {
+    __dlg.Dialogue dialogue;
+
+    init(names: List<String>) {
+        var __d = __dlg.Dialogue("d");
+        __d.scene(str(DScene.a), [
+            __dlg.say("Bob", __wb_String(str("}" + names[0])))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: DScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+72
+18+2 0+72
+20+49 0+72
+69+24 0+72
+93+25 0+72
+118+1 9+1
+119+8 0+72
+127+1 38+1 =
+128+91 0+72
+219+1 9+1
+220+42 0+72
+262+19 11+19 =
+281+38 0+72
+319+1 9+1 =
+320+12 0+72
+332+14 32+40
+346+1 9+1
+347+6 32+40
+353+1 38+1 =
+354+17 32+40
+371+11 44+24
+382+3 44+3 =
+385+3 44+24
+388+12 49+18
+400+4 50+16
+404+14 51+14 =
+418+1 50+16
+419+1 49+18
+420+1 44+24
+421+12 32+40
+433+159 0+72
+592+1 9+1
+593+92 0+72
+685+1 0+72
+686+57 0+72
+%%% case dialogue comments
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+# a comment
+dialogue d()
+%%%
+scene a
+end
+
+%%% problems
+FLW1001 3:1 3 '%%%' is not a token of this language here (mode default)
+%%% case dialogue unclosed hole
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene a
+    Bob: "{gold
+
+%%% problems
+FLW1001 3:11 1 the Froglet opened by '{' is not closed by '}'
+FLW1002 3:16 1 unexpected the end of the file; expected 'choice', 'end', NAME, NEWLINE, RBRACE
+%%% case dialogue empty hole
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene a
+    Bob: "{ }"
+end
+
+%%% problems
+FLW1001 3:11 1 a Froglet expression is expected here
+%%% case dialogue without a name
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene
+
+%%% problems
+FLW1002 2:6 1 unexpected '\n'; expected IDENT
+%%% case dialogue recovery
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene a
+    Bob "no colon"
+    Bob: "fine"
+end
+
+%%% problems
+FLW1002 3:9 1 unexpected '"'; expected COLON
+%%% case dialogue comment in a hole
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d(gold: Int)
+scene a
+    Bob: "You have {gold + 1 // the next coin
+} coins"
+end
+
+%%% lowered
+// Generated from in by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum DScene { a }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class D {
+    __dlg.Dialogue dialogue;
+
+    init(gold: Int) {
+        var __d = __dlg.Dialogue("d");
+        __d.scene(str(DScene.a), [
+            __dlg.say("Bob", __wb_String("You have " + str(gold + 1 // the next coin
+) + " coins"))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: DScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+89
+18+2 0+89
+20+49 0+89
+69+24 0+89
+93+25 0+89
+118+1 9+1
+119+8 0+89
+127+1 28+1 =
+128+91 0+89
+219+1 9+1
+220+42 0+89
+262+9 11+9 =
+271+38 0+89
+309+1 9+1 =
+310+12 0+89
+322+14 22+67
+336+1 9+1
+337+6 22+67
+343+1 28+1 =
+344+17 22+67
+361+11 34+51
+372+3 34+3 =
+375+3 34+51
+378+12 39+45
+390+1 40+9
+391+9 40+9
+400+1 40+9
+401+3 49+28
+404+4 49+28
+408+25 50+25 =
+433+1 50+25
+434+1 49+28
+435+3 77+6
+438+1 77+6
+439+6 77+6
+445+1 77+6
+446+1 39+45
+447+1 34+51
+448+12 22+67
+460+159 0+89
+619+1 9+1
+620+92 0+89
+712+1 0+89
+713+57 0+89
+%%% case dialogue text
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene a
+    Bob: "$5 \" \\ \{x\}"
+end
+
+%%% lowered
+// Generated from in by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum DScene { a }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class D {
+    __dlg.Dialogue dialogue;
+
+    init() {
+        var __d = __dlg.Dialogue("d");
+        __d.scene(str(DScene.a), [
+            __dlg.say("Bob", __wb_String("\$5 " + "\"" + " " + "\\" + " " + "{" + "x" + "}"))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: DScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+51
+18+2 0+51
+20+49 0+51
+69+24 0+51
+93+25 0+51
+118+1 9+1
+119+8 0+51
+127+1 19+1 =
+128+91 0+51
+219+1 9+1
+220+42 0+51
+262+0 11+0 =
+262+38 0+51
+300+1 9+1 =
+301+12 0+51
+313+14 13+38
+327+1 9+1
+328+6 13+38
+334+1 19+1 =
+335+17 13+38
+352+11 25+22
+363+3 25+3 =
+366+3 25+22
+369+12 30+16
+381+1 31+3
+382+4 31+3
+386+1 31+3
+387+3 34+2
+390+1 34+2
+391+2 34+2
+393+1 34+2
+394+3 36+1
+397+1 36+1
+398+1 36+1
+399+1 36+1
+400+3 37+2
+403+1 37+2
+404+2 37+2
+406+1 37+2
+407+3 39+1
+410+1 39+1
+411+1 39+1
+412+1 39+1
+413+3 40+2
+416+1 40+2
+417+1 40+2
+418+1 40+2
+419+3 42+1
+422+1 42+1
+423+1 42+1
+424+1 42+1
+425+3 43+2
+428+1 43+2
+429+1 43+2
+430+1 43+2
+431+1 30+16
+432+1 25+22
+433+12 13+38
+445+159 0+51
+604+1 9+1
+605+92 0+51
+697+1 0+51
+698+57 0+51
+%%% case dialogue keyword
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input
+dialogue d()
+scene while
+end
+
+%%% problems
+FLW1103 2:7 5 'while' cannot be used as a name here: it is a Froglet keyword
+%%% case json 1
+%%% data interop.json
+%%% input
+{"a":1,"b":1.5,"c":"x$\"y\n","d":true,"e":[1,2],"f":{"g":1},"h":1e3,"i":1.0,"j":{}}
+%%% lowered
+export const a = 1;
+export const b = 1.5;
+export const c = "x\$\"y\n";
+export const d = true;
+export fun e(): List<Int> { List<Int> values = [1, 2]; return values; }
+export const h = 1e3;
+export const i = 1.0;
+
+%%% map
+0+20 2+1
+20+22 8+1
+42+29 16+1
+71+23 30+1
+94+48 36+1
+142+1 36+1
+143+3 36+1
+146+20 36+1
+166+22 61+1
+188+22 69+1
+%%% case json 2
+%%% data interop.json
+%%% input
+
+%%% problems
+FLW1002 1:1 1 Invalid json data. The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. Path: $ | LineNumber: 0 | BytePositionInLine: 0.
+%%% case json 3
+%%% data interop.json
+%%% input
+{
+%%% problems
+FLW1002 1:1 1 Invalid json data. Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+%%% case json 4
+%%% data interop.json
+%%% input
+[1,2
+%%% problems
+FLW1002 1:1 1 Invalid json data. '2' is an invalid end of a number. Expected a delimiter. Path: $ | LineNumber: 0 | BytePositionInLine: 4.
+%%% case json 5
+%%% data interop.json
+%%% input
+{"a":1,}
+%%% problems
+FLW1002 1:1 1 Invalid json data. The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options. Path: $ | LineNumber: 0 | BytePositionInLine: 7.
+%%% case json 6
+%%% data interop.json
+%%% input
+{"a":1,"a":2}
+%%% problems
+FLW1002 1:1 1 Invalid json data. Duplicate property 'a' encountered during deserialization.
+%%% case json 7
+%%% data interop.json
+%%% input
+{"a":nul}
+%%% problems
+FLW1002 1:1 1 Invalid json data. 'nul}' is an invalid JSON literal. Expected the literal 'null'. Path: $ | LineNumber: 0 | BytePositionInLine: 8.
+%%% case json 8
+%%% data interop.json
+%%% input
+{"a":01}
+%%% problems
+FLW1002 1:1 1 Invalid json data. Invalid leading zero before '1'. Path: $ | LineNumber: 0 | BytePositionInLine: 6.
+%%% case json 9
+%%% data interop.json
+%%% input
+{"a":1.}
+%%% problems
+FLW1002 1:1 1 Invalid json data. '}' is invalid within a number, immediately after a decimal point ('.'). Expected a digit ('0'-'9'). Path: $ | LineNumber: 0 | BytePositionInLine: 7.
+%%% case json 10
+%%% data interop.json
+%%% input
+{"a":"\q"}
+%%% problems
+FLW1002 1:1 1 Invalid json data. 'q' is an invalid escapable character within a JSON string. The string should be correctly escaped. Path: $ | LineNumber: 0 | BytePositionInLine: 7.
+%%% case json 11
+%%% data interop.json
+%%% input
+{"a" 1}
+%%% problems
+FLW1002 1:1 1 Invalid json data. '1' is invalid after a property name. Expected a ':'. Path: $ | LineNumber: 0 | BytePositionInLine: 5.
+%%% case json 12
+%%% data interop.json
+%%% input
+{"a":null}
+%%% problems
+FLW1002 1:3 1 Invalid json data. Expected a finite Float, Int, Bool or String.
+%%% case json 13
+%%% data interop.json
+%%% input
+[]
+%%% problems
+FLW1002 1:1 1 Invalid json data. Cannot infer a type for empty list 'value'.
+%%% case json 14
+%%% data interop.json
+%%% input
+{"a":[1,"b"]}
+%%% problems
+FLW1002 1:3 1 Invalid json data. Inconsistent list types for 'a'.
+%%% case json 15
+%%% data interop.json
+%%% input
+{"while":1}
+%%% problems
+FLW1002 1:3 5 Invalid json data. Invalid or duplicate Froglet field 'while'.
+%%% case json 16
+%%% data interop.json
+%%% input
+{"a":
+ "é" 3}
+%%% problems
+FLW1002 1:1 1 Invalid json data. '3' is invalid after a value. Expected either ',', '}', or ']'. Path: $ | LineNumber: 1 | BytePositionInLine: 6.
+%%% case json 17
+%%% data interop.json
+%%% input
+[{"id":1,"n":"x"},{"id":2,"n":"y"}]
+%%% lowered
+export record Row { id: Int, n: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(id: 1, n: "x"),
+        Row(id: 2, n: "y")
+    ];
+    return rows;
+}
+export fun byId(key: Int): Row? {
+    for (row in all()) { if (row.id == key) { return row; } }
+    return null;
+}
+
+%%% map
+0+20 0+0
+20+7 3+2
+27+11 10+1
+38+56 3+2
+94+12 3+2
+106+5 3+2
+111+8 3+2
+119+1 3+2
+120+14 3+2
+134+5 3+2
+139+8 3+2
+147+1 3+2
+148+27 3+2
+175+115 3+2
+%%% case json 18
+%%% data interop.json
+%%% input
+[{"n":1},{"n":"y"}]
+%%% problems
+FLW1002 1:4 1 Invalid json data. Expected Int in row 2, column 'n'.
+%%% case json 19
+%%% data interop.json
+%%% input
+[{"n":1},{"m":1}]
+%%% problems
+FLW1002 1:4 1 Invalid json data. Missing column 'n' in row 2.
+%%% case json 20
+%%% data interop.json
+%%% input
+[{"id":1},{"id":1}]
+%%% problems
+FLW1002 1:1 1 Invalid json data. Duplicate or inconsistent id in row 2.
+%%% case json 21
+%%% data interop.json
+%%% input
+[{"id":1.5}]
+%%% problems
+FLW1002 1:1 1 Invalid json data. Expected String or Int ids.
+%%% case json 22
+%%% data interop.json
+%%% input
+[1,2,3]
+%%% lowered
+export fun value(): List<Int> { List<Int> values = [1, 2, 3]; return values; }
+
+%%% map
+0+52 0+0
+52+1 0+0
+53+3 0+0
+56+3 0+0
+59+20 0+0
+%%% case json 23
+%%% data interop.json
+%%% input
+[{}]
+%%% problems
+FLW1002 1:1 1 Invalid json data. Expected 1 to 128 dataset columns.
+%%% case dataset 1
+%%% data interop.dataset
+%%% input
+[{"n":1}]
+%%% problems
+FLW1002 1:1 1 Invalid dataset data. Missing id in row 1.
+%%% case dataset 2
+%%% data interop.dataset
+%%% input
+[{"id":"a","v":1.5},{"id":"b","v":2.5}]
+%%% lowered
+export record Row { id: String, v: Float }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(id: "a", v: 1.5),
+        Row(id: "b", v: 2.5)
+    ];
+    return rows;
+}
+export fun byId(key: String): Row? {
+    for (row in all()) { if (row.id == key) { return row; } }
+    return null;
+}
+
+%%% map
+0+20 0+0
+20+10 3+2
+30+10 12+1
+40+56 3+2
+96+12 3+2
+108+7 3+2
+115+8 3+2
+123+1 3+2
+124+14 3+2
+138+7 3+2
+145+8 3+2
+153+1 3+2
+154+27 3+2
+181+118 3+2
+%%% case dataset 3
+%%% data interop.dataset
+%%% input
+{"a":1}
+%%% problems
+FLW1002 1:1 1 Invalid dataset data. Expected a nonempty array of rows.
+%%% case csv 1
+%%% data interop.csv
+%%% input
+id,name
+1,"a ""q"" b"
+2,c
+
+%%% lowered
+export record Row { id: Int, name: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(id: 1, name: "a \"q\" b"),
+        Row(id: 2, name: "c")
+    ];
+    return rows;
+}
+export fun byId(key: Int): Row? {
+    for (row in all()) { if (row.id == key) { return row; } }
+    return null;
+}
+
+%%% map
+0+20 0+0
+20+7 0+2
+27+14 3+4
+41+56 0+2
+97+12 0+2
+109+5 0+2
+114+19 0+2
+133+1 0+2
+134+14 0+2
+148+5 0+2
+153+11 0+2
+164+1 0+2
+165+27 0+2
+192+115 0+2
+%%% case csv 2
+%%% data interop.csv
+%%% input
+a,b
+1
+
+%%% problems
+FLW1002 1:1 1 Invalid csv data. Wrong number of fields in CSV row 2.
+%%% case csv 3
+%%% data interop.csv
+%%% input
+
+%%% problems
+FLW1002 1:1 1 Invalid csv data. Missing CSV header.
+%%% case csv 4
+%%% data interop.csv
+%%% input
+a,a
+1,2
+
+%%% problems
+FLW1002 1:1 1 Invalid csv data. CSV headers must be nonempty and unique.
+%%% case csv 5
+%%% data interop.csv
+%%% input
+a
+"x
+%%% problems
+FLW1002 1:1 1 Invalid csv data. Unclosed CSV quote.
+%%% case csv 6
+%%% data interop.csv
+%%% input
+a
+"x"y
+
+%%% problems
+FLW1002 1:1 1 Invalid csv data. Unexpected character in CSV field.
+%%% case csv 7
+%%% data interop.csv
+%%% input
+a,b
+1.0,true
+2.5e3,false
+
+%%% lowered
+export record Row { a: Int, b: Bool }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(a: 1, b: true),
+        Row(a: 2500, b: false)
+    ];
+    return rows;
+}
+
+%%% map
+0+20 0+0
+20+6 0+1
+26+9 2+1
+35+56 0+1
+91+12 0+1
+103+4 0+1
+107+9 0+1
+116+1 0+1
+117+14 0+1
+131+7 0+1
+138+10 0+1
+148+1 0+1
+149+27 0+1
+%%% case csv 8
+%%% data interop.csv
+%%% input
+a,b
+1,
+2,x
+
+%%% lowered
+export record Row { a: Int, b: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(a: 1, b: ""),
+        Row(a: 2, b: "x")
+    ];
+    return rows;
+}
+
+%%% map
+0+20 0+0
+20+6 0+1
+26+11 2+1
+37+56 0+1
+93+12 0+1
+105+4 0+1
+109+7 0+1
+116+1 0+1
+117+14 0+1
+131+4 0+1
+135+8 0+1
+143+1 0+1
+144+27 0+1
+%%% case csv 9
+%%% data interop.csv
+%%% input
+a
+1e400
+
+%%% lowered
+export record Row { a: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(a: "1e400")
+    ];
+    return rows;
+}
+
+%%% map
+0+20 0+0
+20+9 0+1
+29+56 0+1
+85+12 0+1
+97+10 0+1
+107+1 0+1
+108+27 0+1
+%%% case csv 10
+%%% data interop.csv
+%%% input
+a
+007
+
+%%% lowered
+export record Row { a: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(a: "007")
+    ];
+    return rows;
+}
+
+%%% map
+0+20 0+0
+20+9 0+1
+29+56 0+1
+85+12 0+1
+97+8 0+1
+105+1 0+1
+106+27 0+1
+%%% case csv 11
+%%% data interop.csv
+%%% input
+a
+-5
++5
+
+%%% problems
+FLW1002 1:1 1 Invalid csv data. Expected Int in row 2, column 'a'.
+%%% case env 1
+%%% data interop.env
+%%% input
+# c
+A=1
+export B="x\ny"
+C='q $x' # t
+D= a b # c
+E=
+
+%%% lowered
+export const A = "1";
+export const B = "x\ny";
+export const C = "q \$x";
+export const D = "a b";
+export const E = "";
+
+%%% map
+0+22 4+1
+22+25 15+1
+47+26 24+1
+73+24 37+1
+97+21 48+1
+%%% case env 2
+%%% data interop.env
+%%% input
+1A=2
+%%% problems
+FLW1002 1:1 1 Invalid env data. Expected NAME=value on line 1.
+%%% case env 3
+%%% data interop.env
+%%% input
+A=1
+A=2
+%%% problems
+FLW1002 1:1 1 Invalid env data. Duplicate variable on line 2.
+%%% case env 4
+%%% data interop.env
+%%% input
+A="x
+%%% problems
+FLW1002 1:1 1 Invalid env data. Invalid quoted value on line 1.
+%%% case env 5
+%%% data interop.env
+%%% input
+A="x" y
+%%% problems
+FLW1002 1:1 1 Invalid env data. Invalid quoted value on line 1.
+%%% case env 6
+%%% data interop.env
+%%% input
+A="\q"
+%%% problems
+FLW1002 1:1 1 Invalid env data. Invalid escape on line 1.
+%%% case xml 1
+%%% data interop.xml
+%%% input
+<r a="1" b="x"><c>5</c><c>6</c><d>t</d></r>
+%%% lowered
+
+%%% map
+
+%%% case xml 2
+%%% data interop.xml
+%%% input
+<r>5</r>
+%%% lowered
+export const r = 5;
+
+%%% map
+0+20 1+1
+%%% case xml 3
+%%% data interop.xml
+%%% input
+<r><a>1</a>text</r>
+%%% problems
+FLW1002 1:1 1 Invalid xml data. Mixed XML content is unsupported.
+%%% case xml 4
+%%% data interop.xml
+%%% input
+<r/>
+%%% lowered
+export const r = "";
+
+%%% map
+0+21 1+1
+%%% case xml 5
+%%% data interop.xml
+%%% input
+<?xml version="1.0"?>
+<!-- c -->
+<r>a &amp; &#65;<![CDATA[<b>]]></r>
+
+%%% lowered
+export const r = "a & A<b>";
+
+%%% map
+0+29 8+1
+%%% case yaml 1
+%%% data interop.yaml
+%%% input
+a: 1
+b: "x"
+c: 1.5
+d: true
+e:
+  - 1
+  - 2
+f: 'it''s'
+
+%%% lowered
+export const a = 1;
+export const b = "x";
+export const c = 1.5;
+export const d = true;
+export fun e(): List<Int> { List<Int> values = [1, 2]; return values; }
+export const f = "it's";
+
+%%% map
+0+20 0+1
+20+22 5+1
+42+22 12+1
+64+23 19+1
+87+48 25+1
+135+1 25+1
+136+3 25+1
+139+20 25+1
+159+25 42+1
+%%% case yaml 2
+%%% data interop.yaml
+%%% input
+a: null
+
+%%% problems
+FLW1002 1:1 1 Invalid yaml data. Expected a finite Float, Int, Bool or String.
+%%% case yaml 3
+%%% data interop.yaml
+%%% input
+- 1
+- 2
+
+%%% lowered
+export fun value(): List<Int> { List<Int> values = [1, 2]; return values; }
+
+%%% map
+0+52 0+0
+52+1 0+0
+53+3 0+0
+56+20 0+0
+%%% case yaml 4
+%%% data interop.yaml
+%%% input
+a: |
+  l1
+  l2
+b: >
+  f1
+  f2
+
+%%% lowered
+export const a = "l1\nl2\n";
+export const b = "f1 f2\n";
+
+%%% map
+0+29 0+1
+29+28 15+1
+%%% case yaml 5
+%%% data interop.yaml
+%%% input
+a: [1, 2]
+b: {c: 1}
+
+%%% lowered
+export fun a(): List<Int> { List<Int> values = [1, 2]; return values; }
+
+%%% map
+0+48 0+1
+48+1 0+1
+49+3 0+1
+52+20 0+1
+%%% case yaml 6
+%%% data interop.yaml
+%%% input
+a: &x 1
+
+%%% problems
+FLW1002 1:1 1 Invalid yaml data. Expected plain YAML data, at most 60 levels deep, without tags, anchors or aliases.
+%%% case yaml 7
+%%% data interop.yaml
+%%% input
+a: 1
+a: 2
+
+%%% problems
+FLW1002 1:1 1 Invalid yaml data. An item with the same key has already been added. Key: a
+%%% case yaml 8
+%%% data interop.yaml
+%%% input
+- id: 1
+  n: x
+- id: 2
+  n: y
+
+%%% lowered
+export record Row { id: Int, n: String }
+export fun all(): List<Row> {
+    List<Row> rows = [
+        Row(id: 1, n: "x"),
+        Row(id: 2, n: "y")
+    ];
+    return rows;
+}
+export fun byId(key: Int): Row? {
+    for (row in all()) { if (row.id == key) { return row; } }
+    return null;
+}
+
+%%% map
+0+20 0+0
+20+7 2+2
+27+11 10+1
+38+56 2+2
+94+12 2+2
+106+5 2+2
+111+8 2+2
+119+1 2+2
+120+14 2+2
+134+5 2+2
+139+8 2+2
+147+1 2+2
+148+27 2+2
+175+115 2+2
+%%% case yaml 9
+%%% data interop.yaml
+%%% input
+a: x # c
+b: "a\tb\u00e9"
+
+%%% lowered
+export const a = "x";
+export const b = "a\tbé";
+
+%%% map
+0+22 0+1
+22+26 9+1
+%%% case yaml 10
+%%% data interop.yaml
+%%% input
+---
+a: 1
+...
+
+%%% lowered
+export const a = 1;
+
+%%% map
+0+20 4+1
+%%% case yaml 11
+%%% data interop.yaml
+%%% input
+
+%%% problems
+FLW1002 1:1 1 Invalid yaml data. Expected 'DocumentStart', got 'StreamEnd' (at Line: 1, Col: 1, Idx: 0).
+%%% case yaml 12
+%%% data interop.yaml
+%%% input
+a: one
+  two
+b: 'x
+
+  y'
+c:
+- 1.5
+- 2.5
+
+%%% lowered
+export const a = "one two";
+export const b = "x\ny";
+export fun c(): List<Float> { List<Float> values = [1.5, 2.5]; return values; }
+
+%%% map
+0+28 0+1
+28+25 13+1
+53+52 25+1
+105+3 25+1
+108+5 25+1
+113+20 25+1
+%%% case toml 1
+%%% data interop.toml
+%%% input
+a = 1
+b = "x"
+c = 1.5
+d = true
+e = [1, 2]
+f = 'lit'
+g = 0x10
+h = 1_000
+i = """
+m1
+m2"""
+
+%%% lowered
+export const a = 1;
+export const b = "x";
+export const c = 1.5;
+export const d = true;
+export fun e(): List<Int> { List<Int> values = [1, 2]; return values; }
+export const f = "lit";
+export const g = 16;
+export const h = 1000;
+export const i = "m1\nm2";
+
+%%% map
+0+20 0+1
+20+22 6+1
+42+22 14+1
+64+23 22+1
+87+48 29+1
+135+1 29+1
+136+3 29+1
+139+20 29+1
+159+24 42+1
+183+21 52+1
+204+23 61+1
+227+27 71+1
+%%% case toml 2
+%%% data interop.toml
+%%% input
+a = 1.0
+
+%%% lowered
+export const a = 1;
+
+%%% map
+0+20 0+1
+%%% case toml 3
+%%% data interop.toml
+%%% input
+a = 1
+a = 2
+
+%%% lowered
+export const a = 2;
+
+%%% map
+0+20 0+1
+%%% case toml 4
+%%% data interop.toml
+%%% input
+a = 
+
+%%% problems
+FLW1002 1:1 1 Invalid toml data. (1,5) : error : Missing value after `=`.
+%%% case toml 5
+%%% data interop.toml
+%%% input
+[t]
+a = 1
+[t.u]
+b = 2
+
+%%% lowered
+
+%%% map
+
+%%% case toml 6
+%%% data interop.toml
+%%% input
+[[p]]
+x = 1
+[[p]]
+x = 2
+
+%%% problems
+FLW1002 1:3 1 Invalid toml data. Expected a finite Float, Int, Bool or String.
+%%% case toml 7
+%%% data interop.toml
+%%% input
+a = [1.0, 2.5]
+
+%%% problems
+FLW1002 1:1 1 Invalid toml data. Inconsistent list types for 'a'.
+%%% case toml 8
+%%% data interop.toml
+%%% input
+a = inf
+
+%%% problems
+FLW1002 1:1 1 Invalid toml data. .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).
+%%% case kdl 1
+%%% data interop.kdl
+%%% input
+a 1
+b "x"
+c 1.5
+d #true
+e 1 2
+
+%%% lowered
+export const a = 1;
+export const b = "x";
+export const c = 1.5;
+export const d = true;
+export fun e(): List<Int> { List<Int> values = [1, 2]; return values; }
+
+%%% map
+0+20 0+1
+20+22 4+1
+42+22 10+1
+64+23 16+1
+87+48 22+1
+135+1 22+1
+136+3 22+1
+139+20 22+1
+%%% case kdl 2
+%%% data interop.kdl
+%%% input
+a 1.0
+
+%%% lowered
+export const a = 1.0;
+
+%%% map
+0+22 0+1
+%%% case kdl 3
+%%% data interop.kdl
+%%% input
+a x=1
+
+%%% lowered
+
+%%% map
+
+%%% case kdl 4
+%%% data interop.kdl
+%%% input
+a 1 x=2
+
+%%% problems
+FLW1002 1:1 1 Invalid kdl data. Invalid or duplicate Froglet field '$args'.
+%%% case kdl 5
+%%% data interop.kdl
+%%% input
+a {
+  b 1
+}
+
+%%% lowered
+
+%%% map
+
+%%% case kdl 6
+%%% data interop.kdl
+%%% input
+a
+
+%%% problems
+FLW1002 1:1 1 Invalid kdl data. Cannot infer a type for empty list 'a'.
+%%% case kdl 7
+%%% data interop.kdl
+%%% input
+a 1; b 2
+
+%%% lowered
+export const a = 1;
+export const b = 2;
+
+%%% map
+0+20 0+1
+20+20 5+1
+%%% case kdl 8
+%%% data interop.kdl
+%%% input
+a 1
+a 2
+
+%%% problems
+FLW1002 1:1 1 Invalid kdl data. An item with the same key has already been added. Key: a
+%%% case kdl 9
+%%% data interop.kdl
+%%% input
+// c
+a 1 /* x */
+
+%%% lowered
+export const a = 1;
+
+%%% map
+0+20 5+1
+%%% case kdl 10
+%%% data interop.kdl
+%%% input
+a bare
+
+%%% lowered
+export const a = "bare";
+
+%%% map
+0+25 0+1
+%%% case kdl 11
+%%% data interop.kdl
+%%% input
+a 0x10
+
+%%% lowered
+export const a = 16;
+
+%%% map
+0+21 0+1
+%%% case kdl 12
+%%% data interop.kdl
+%%% input
+a 1_000
+
+%%% lowered
+export const a = 1000;
+
+%%% map
+0+23 0+1
+%%% case kdl 13
+%%% data interop.kdl
+%%% input
+a "x\ny"
+
+%%% lowered
+export const a = "x\ny";
+
+%%% map
+0+25 0+1
+%%% case kdl 14
+%%% data interop.kdl
+%%% input
+a -5
+
+%%% lowered
+export const a = -5;
+
+%%% map
+0+21 0+1
+%%% case ini 1
+%%% data interop.ini
+%%% input
+; c
+a=1
+[s]
+b = x
+c=1.5
+[t]
+d=true
+
+%%% lowered
+export const a = 1;
+
+%%% map
+0+20 4+1
+%%% case ini 2
+%%% data interop.ini
+%%% input
+a=1
+a=2
+
+%%% problems
+FLW1002 1:1 1 Invalid ini data. An item with the same key has already been added. Key: a
+%%% case ini 3
+%%% data interop.ini
+%%% input
+x
+%%% problems
+FLW1002 1:1 1 Invalid ini data. Expected an INI section or key=value.
+%%% case Examples/modular/canvas/example.realm
+%%% grammar-file Examples/modular/canvas/language.fgram
+%%% input-file Examples/modular/canvas/example.realm
+%%% lowered
+export fun name(): String { return "Luna"; }
+export fun speed(): Int { return 27; }
+export fun team(): String { return "blue"; }
+%%% map
+0+35 0+53
+35+6 7+6 =
+41+37 0+53
+78+2 28+2 =
+80+40 0+53
+120+4 47+4 =
+124+4 0+53
+%%% case Examples/modular/canvas/wave.realm
+%%% grammar-file Examples/modular/canvas/language.fgram
+%%% input-file Examples/modular/canvas/wave.realm
+%%% lowered
+export fun count(): Int { return 5; }
+%%% map
+0+33 0+7
+33+1 6+1 =
+34+3 0+7
+%%% case Examples/modular/game/rewards.loot
+%%% grammar-file Examples/modular/game/drops.fgram
+%%% input-file Examples/modular/game/rewards.loot
+%%% lowered
+export fun ruby(level: Int, roll: Int): Bool {
+    return level >= 5 && roll >= 0 && roll < 100 && roll < 20;
+}
+export fun crown(level: Int, roll: Int): Bool {
+    return level >= 10 && roll >= 0 && roll < 100 && roll < 3;
+}
+%%% map
+0+11 0+31
+11+4 5+4 =
+15+52 0+31
+67+1 19+1 =
+68+38 0+31
+106+2 28+2 =
+108+3 0+31
+111+1 32+32
+112+11 32+32
+123+5 37+5 =
+128+52 32+32
+180+2 52+2 =
+182+38 32+32
+220+1 62+1 =
+221+3 32+32
+%%% case Examples/modular/game/reward.hint
+%%% grammar-file Examples/modular/game/tooltip.fgram
+%%% input-file Examples/modular/game/reward.hint
+%%% lowered
+export const description = "drop ruby at level 5 chance 20%";
+%%% map
+0+28 0+31
+28+31 0+31 =
+59+2 0+31
+%%% case Examples/modular/interop.json/balance.json
+%%% grammar-file Examples/modular/interop.json/interop.json.fgram
+%%% input-file Examples/modular/interop.json/balance.json
+%%% lowered
+export fun damage(base: Int): Int { return (base * 3); }
+%%% map
+0+11 2+27
+11+6 3+6 =
+17+26 2+27
+43+8 12+17
+51+1 26+1 =
+52+1 12+17
+53+3 2+27
+%%% case Examples/modular/interop.json/skills.json
+%%% grammar-file Examples/modular/interop.json/interop.json.fgram
+%%% input-file Examples/modular/interop.json/skills.json
+%%% lowered
+export fun heal(base: Int): Int { return (if ((base < 10)) (base + 5) else (base * 2)); }
+export fun bonus(base: Int): Int { return (10 + (base * 3)); }
+%%% map
+0+11 6+143
+11+4 7+4 =
+15+26 6+143
+41+5 14+135
+46+1 44+22
+47+4 53+6
+51+3 44+22
+54+2 61+2 =
+56+1 44+22
+57+2 14+135
+59+1 80+22
+60+4 90+6
+64+3 80+22
+67+1 98+1 =
+68+1 80+22
+69+6 14+135
+75+8 116+17
+83+1 130+1 =
+84+1 116+17
+85+1 14+135
+86+3 6+143
+89+1 155+43
+90+11 155+43
+101+5 156+5 =
+106+26 155+43
+132+1 164+34
+133+2 174+2 =
+135+3 164+34
+138+8 178+17
+146+1 192+1 =
+147+1 178+17
+148+1 164+34
+149+3 155+43
+%%% case Examples/modular/mini-c/math.monc
+%%% grammar-file Examples/modular/mini-c/minic.fgram
+%%% input-file Examples/modular/mini-c/math.monc
+%%% lowered
+export fun doubleValue(x: Int): Int { return x * 2; }
+export fun increment(x: Int): Int { return x + 1; }
+%%% map
+0+11 0+40
+11+11 4+11 =
+22+1 0+40
+23+1 20+1 =
+24+21 0+40
+45+5 32+5 =
+50+3 0+40
+53+1 41+38
+54+11 41+38
+65+9 45+9 =
+74+1 41+38
+75+1 59+1 =
+76+21 41+38
+97+5 71+5 =
+102+3 41+38
+%%% case Examples/modular/moss/card.moss
+%%% grammar-file Examples/modular/moss/styles.fgram
+%%% input-file Examples/modular/moss/card.moss
+%%% lowered
+export fun card(): String {
+    var __fl0 = "display: flex; direction: column; gap: 6px; padding: 12px; radius: 8px; background: color.panel";
+    
+    return __fl0;
+}
+%%% map
+0+11 0+129
+11+4 6+4 =
+15+1 0+129
+16+20 0+129
+36+5 0+129
+41+4 0+129
+45+13 17+13 =
+58+2 35+17
+60+17 35+17 =
+77+2 57+8
+79+8 57+8 =
+87+2 70+13
+89+13 70+13 =
+102+2 88+11
+104+11 88+11 =
+115+2 104+23
+117+23 104+23 =
+140+7 0+129
+147+12 0+129
+159+5 0+129
+164+3 0+129
+%%% case Examples/modular/native-rewards/example.loot
+%%% grammar-file Examples/modular/native-rewards/rewards.fgram
+%%% input-file Examples/modular/native-rewards/example.loot
+%%% lowered
+export fun ruby(): Int { return 25; }
+%%% map
+0+11 0+14
+11+4 5+4 =
+15+17 0+14
+32+2 12+2 =
+34+3 0+14
+%%% case Examples/modular/polyglot/library.sum
+%%% grammar-file Examples/modular/polyglot/arithmetic.fgram
+%%% input-file Examples/modular/polyglot/library.sum
+%%% lowered
+export fun answer(): Int { return 19 + 23; }
+%%% map
+0+11 0+16
+11+6 0+6 =
+17+17 0+16
+34+2 9+2 =
+36+3 0+16
+39+2 14+2 =
+41+3 0+16
+%%% case Examples/modular/ribbit/example.inventory
+%%% grammar-file Examples/modular/ribbit/language.fgram
+%%% input-file Examples/modular/ribbit/example.inventory
+%%% lowered
+export fun value1(): String { return "épée"; }
+export fun value2(): Int { return 2; }
+%%% map
+0+38 0+13
+38+4 7+4 =
+42+39 0+13
+81+1 12+1 =
+82+3 0+13
+%%% case Examples/modular/studio/example.hi
+%%% grammar-file Examples/modular/studio/greetings.fgram
+%%% input-file Examples/modular/studio/example.hi
+%%% lowered
+export fun greet(): String { return "Hello, world!"; }
+%%% map
+0+44 0+11
+44+5 6+5 =
+49+5 0+11
+%%% case Tests/Froglet.Conformance/modular/bad-completion/test.hint
+%%% grammar-file Tests/Froglet.Conformance/modular/bad-completion/broken.fgram
+%%% input-file Tests/Froglet.Conformance/modular/bad-completion/test.hint
+%%% problems
+FLW1000 6:40 - A token can only select one completion language.
+%%% case Tests/Froglet.Conformance/modular/canvas-choice/example.realm
+%%% grammar-file Tests/Froglet.Conformance/modular/canvas-choice/language.fgram
+%%% input-file Tests/Froglet.Conformance/modular/canvas-choice/example.realm
+%%% problems
+FLW1002 2:16 5 unexpected 'stone'; expected FIXED5, FIXED6, FIXED7
+%%% case Tests/Froglet.Conformance/modular/ribbit-incomplete/example.inventory
+%%% grammar-file Tests/Froglet.Conformance/modular/ribbit-incomplete/language.fgram
+%%% input-file Tests/Froglet.Conformance/modular/ribbit-incomplete/example.inventory
+%%% problems
+FLW1002 1:14 1 unexpected the end of the file; expected NUMBER
+%%% case Tests/Froglet.Conformance/modular/studio-missing-name/example.hi
+%%% grammar-file Tests/Froglet.Conformance/modular/studio-missing-name/greetings.fgram
+%%% input-file Tests/Froglet.Conformance/modular/studio-missing-name/example.hi
+%%% problems
+FLW1002 1:6 1 unexpected the end of the file; expected ID
+%%% case Editors/Languages/dialogue/corpus/duplicate.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/duplicate.dlg
+%%% problems
+FLW1102 7:7 5 scene 'intro' is already defined (line 3)
+%%% case Editors/Languages/dialogue/corpus/hole_type.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/hole_type.dlg
+%%% lowered
+// Generated from hole_type by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum HoletypeScene { intro }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class Holetype {
+    __dlg.Dialogue dialogue;
+
+    init(gold: Int) {
+        var __d = __dlg.Dialogue("holetype");
+        __d.scene(str(HoletypeScene.intro), [
+            __dlg.say("Barkeep", __wb_String("You have " + str(gold.coins) + " coins."))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: HoletypeScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+90
+18+9 0+90
+27+49 0+90
+76+24 0+90
+100+25 0+90
+125+8 9+8
+133+8 0+90
+141+5 36+5 =
+146+91 0+90
+237+8 9+8
+245+42 0+90
+287+9 18+9 =
+296+38 0+90
+334+8 9+8 =
+342+12 0+90
+354+14 30+60
+368+8 9+8
+376+6 30+60
+382+5 36+5 =
+387+17 30+60
+404+11 46+40
+415+7 46+7 =
+422+3 46+40
+425+12 55+30
+437+1 56+9
+438+9 56+9
+447+1 56+9
+448+3 65+12
+451+4 65+12
+455+10 66+10 =
+465+1 65+12
+466+3 77+7
+469+1 77+7
+470+7 77+7
+477+1 77+7
+478+1 55+30
+479+1 46+40
+480+12 30+60
+492+159 0+90
+651+8 9+8
+659+92 0+90
+751+1 0+90
+752+57 0+90
+%%% case Editors/Languages/dialogue/corpus/splice_type.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/splice_type.dlg
+%%% lowered
+// Generated from splice_type by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum SplicetypeScene { intro }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class Splicetype {
+    __dlg.Dialogue dialogue;
+
+    init(gold: Int) {
+        var __d = __dlg.Dialogue("splicetype");
+        __d.scene(str(SplicetypeScene.intro), [
+            __dlg.choice(__wb_String("Pay"), str(SplicetypeScene.intro), __wb_Bool(gold))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: SplicetypeScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_Bool(value: Bool): Bool { return value; }
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 0+84
+18+11 0+84
+29+49 0+84
+78+24 0+84
+102+25 0+84
+127+10 9+10
+137+8 0+84
+145+5 38+5 =
+150+91 0+84
+241+10 9+10
+251+42 0+84
+293+9 20+9 =
+302+38 0+84
+340+10 9+10 =
+350+12 0+84
+362+14 32+52
+376+10 9+10
+386+6 32+52
+392+5 38+5 =
+397+17 32+52
+414+13 48+32
+427+12 55+5
+439+1 56+3
+440+3 56+3
+443+1 56+3
+444+1 55+5
+445+6 48+32
+451+10 9+10
+461+6 48+32
+467+5 64+5 =
+472+3 48+32
+475+10 74+4
+485+4 74+4 =
+489+1 74+4
+490+1 48+32
+491+12 32+52
+503+159 0+84
+662+10 9+10
+672+92 0+84
+764+1 0+84
+765+51 0+84
+816+57 0+84
+%%% case Editors/Languages/dialogue/corpus/syntax.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/syntax.dlg
+%%% problems
+FLW1002 4:13 1 unexpected '"'; expected COLON
+%%% case Editors/Languages/dialogue/corpus/tavern.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/tavern.dlg
+%%% lowered
+// Generated from tavern by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum TavernScene { intro, bar, outside }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class Tavern {
+    __dlg.Dialogue dialogue;
+
+    init(name: String, gold: Int) {
+        var __d = __dlg.Dialogue("tavern");
+        __d.scene(str(TavernScene.intro), [
+            __dlg.say("Barkeep", __wb_String("Welcome, " + str(name) + ". You have " + str(gold) + " gold.")),
+            __dlg.choice(__wb_String("Order a drink"), str(TavernScene.bar), __wb_Bool(gold >= 5)),
+            __dlg.choice(__wb_String("Step outside"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.bar), [
+            __dlg.say("Barkeep", __wb_String("That will be 5 gold. " + "\"" + "Cheers!" + "\"")),
+            __dlg.choice(__wb_String("Back to the door"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.outside), [
+            __dlg.say("Narrator", __wb_String("The night is cold; " + str(name) + " walks home."))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: TavernScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_Bool(value: Bool): Bool { return value; }
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 51+415
+18+6 51+415
+24+49 51+415
+73+24 51+415
+97+25 51+415
+122+6 61+6
+128+8 51+415
+136+5 139+5 =
+141+2 296+3
+143+3 296+3 =
+146+2 400+7
+148+7 400+7 =
+155+91 51+415
+246+6 61+6
+252+42 51+415
+294+23 68+23 =
+317+38 51+415
+355+6 61+6 =
+361+12 51+415
+373+14 133+156
+387+6 61+6
+393+6 133+156
+399+5 139+5 =
+404+17 133+156
+421+11 149+50
+432+7 149+7 =
+439+3 149+50
+442+12 158+40
+454+1 159+9
+455+9 159+9
+464+1 159+9
+465+3 168+6
+468+4 168+6
+472+4 169+4 =
+476+1 168+6
+477+3 174+11
+480+1 174+11
+481+11 174+11
+492+1 174+11
+493+3 185+6
+496+4 185+6
+500+4 186+4 =
+504+1 185+6
+505+3 191+6
+508+1 191+6
+509+6 191+6
+515+1 191+6
+516+1 158+40
+517+1 149+50
+518+14 203+45
+532+13 203+45
+545+12 210+15
+557+1 211+13
+558+13 211+13
+571+1 211+13
+572+1 210+15
+573+6 203+45
+579+6 61+6
+585+6 203+45
+591+3 229+3 =
+594+3 203+45
+597+10 237+9
+607+9 237+9 =
+616+1 237+9
+617+1 203+45
+618+14 252+33
+632+13 252+33
+645+12 259+14
+657+1 260+12
+658+12 260+12
+670+1 260+12
+671+1 259+14
+672+6 252+33
+678+6 61+6
+684+6 252+33
+690+7 277+7 =
+697+3 252+33
+700+4 252+33
+704+1 252+33
+705+12 133+156
+717+9 290+103
+726+14 290+103
+740+6 61+6
+746+6 290+103
+752+3 296+3 =
+755+17 290+103
+772+11 304+44
+783+7 304+7 =
+790+3 304+44
+793+12 313+34
+805+1 314+21
+806+21 314+21
+827+1 314+21
+828+3 335+2
+831+1 335+2
+832+2 335+2
+834+1 335+2
+835+3 337+7
+838+1 337+7
+839+7 337+7
+846+1 337+7
+847+3 344+2
+850+1 344+2
+851+2 344+2
+853+1 344+2
+854+1 313+34
+855+1 304+44
+856+14 352+37
+870+13 352+37
+883+12 359+18
+895+1 360+16
+896+16 360+16
+912+1 360+16
+913+1 359+18
+914+6 352+37
+920+6 61+6
+926+6 352+37
+932+7 381+7 =
+939+3 352+37
+942+4 352+37
+946+1 352+37
+947+12 290+103
+959+9 394+72
+968+14 394+72
+982+6 61+6
+988+6 394+72
+994+7 400+7 =
+1001+17 394+72
+1018+11 412+50
+1029+8 412+8 =
+1037+3 412+50
+1040+12 422+39
+1052+1 423+19
+1053+19 423+19
+1072+1 423+19
+1073+3 442+6
+1076+4 442+6
+1080+4 443+4 =
+1084+1 442+6
+1085+3 448+12
+1088+1 448+12
+1089+12 448+12
+1101+1 448+12
+1102+1 422+39
+1103+1 412+50
+1104+12 394+72
+1116+159 51+415
+1275+6 61+6
+1281+92 51+415
+1373+1 51+415
+1374+51 51+415
+1425+57 51+415
+%%% case Editors/Languages/dialogue/corpus/unresolved.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Editors/Languages/dialogue/corpus/unresolved.dlg
+%%% problems
+FLW1101 4:23 6 no scene is named 'outsde'; did you mean 'outside'?
+%%% case Examples/Froglet/dialogue/tavern.dlg
+%%% grammar-file Editors/Languages/dialogue/dialogue.fgram
+%%% input-file Examples/Froglet/dialogue/tavern.dlg
+%%% lowered
+// Generated from tavern by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum TavernScene { intro, bar, outside }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class Tavern {
+    __dlg.Dialogue dialogue;
+
+    init(name: String, gold: Int) {
+        var __d = __dlg.Dialogue("tavern");
+        __d.scene(str(TavernScene.intro), [
+            __dlg.say("Barkeep", __wb_String("Welcome, " + str(name) + ". You have " + str(gold) + " gold.")),
+            __dlg.choice(__wb_String("Order a drink"), str(TavernScene.bar), __wb_Bool(gold >= 5)),
+            __dlg.choice(__wb_String("Step outside"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.bar), [
+            __dlg.say("Barkeep", __wb_String("That will be 5 gold. " + "\"" + "Cheers!" + "\"")),
+            __dlg.choice(__wb_String("Back to the door"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.outside), [
+            __dlg.say("Narrator", __wb_String("The night is cold; " + str(name) + " walks home."))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: TavernScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_Bool(value: Bool): Bool { return value; }
+fun __wb_String(value: String): String { return value; }
+
+%%% map
+0+18 51+415
+18+6 51+415
+24+49 51+415
+73+24 51+415
+97+25 51+415
+122+6 61+6
+128+8 51+415
+136+5 139+5 =
+141+2 296+3
+143+3 296+3 =
+146+2 400+7
+148+7 400+7 =
+155+91 51+415
+246+6 61+6
+252+42 51+415
+294+23 68+23 =
+317+38 51+415
+355+6 61+6 =
+361+12 51+415
+373+14 133+156
+387+6 61+6
+393+6 133+156
+399+5 139+5 =
+404+17 133+156
+421+11 149+50
+432+7 149+7 =
+439+3 149+50
+442+12 158+40
+454+1 159+9
+455+9 159+9
+464+1 159+9
+465+3 168+6
+468+4 168+6
+472+4 169+4 =
+476+1 168+6
+477+3 174+11
+480+1 174+11
+481+11 174+11
+492+1 174+11
+493+3 185+6
+496+4 185+6
+500+4 186+4 =
+504+1 185+6
+505+3 191+6
+508+1 191+6
+509+6 191+6
+515+1 191+6
+516+1 158+40
+517+1 149+50
+518+14 203+45
+532+13 203+45
+545+12 210+15
+557+1 211+13
+558+13 211+13
+571+1 211+13
+572+1 210+15
+573+6 203+45
+579+6 61+6
+585+6 203+45
+591+3 229+3 =
+594+3 203+45
+597+10 237+9
+607+9 237+9 =
+616+1 237+9
+617+1 203+45
+618+14 252+33
+632+13 252+33
+645+12 259+14
+657+1 260+12
+658+12 260+12
+670+1 260+12
+671+1 259+14
+672+6 252+33
+678+6 61+6
+684+6 252+33
+690+7 277+7 =
+697+3 252+33
+700+4 252+33
+704+1 252+33
+705+12 133+156
+717+9 290+103
+726+14 290+103
+740+6 61+6
+746+6 290+103
+752+3 296+3 =
+755+17 290+103
+772+11 304+44
+783+7 304+7 =
+790+3 304+44
+793+12 313+34
+805+1 314+21
+806+21 314+21
+827+1 314+21
+828+3 335+2
+831+1 335+2
+832+2 335+2
+834+1 335+2
+835+3 337+7
+838+1 337+7
+839+7 337+7
+846+1 337+7
+847+3 344+2
+850+1 344+2
+851+2 344+2
+853+1 344+2
+854+1 313+34
+855+1 304+44
+856+14 352+37
+870+13 352+37
+883+12 359+18
+895+1 360+16
+896+16 360+16
+912+1 360+16
+913+1 359+18
+914+6 352+37
+920+6 61+6
+926+6 352+37
+932+7 381+7 =
+939+3 352+37
+942+4 352+37
+946+1 352+37
+947+12 290+103
+959+9 394+72
+968+14 394+72
+982+6 61+6
+988+6 394+72
+994+7 400+7 =
+1001+17 394+72
+1018+11 412+50
+1029+8 412+8 =
+1037+3 412+50
+1040+12 422+39
+1052+1 423+19
+1053+19 423+19
+1072+1 423+19
+1073+3 442+6
+1076+4 442+6
+1080+4 443+4 =
+1084+1 442+6
+1085+3 448+12
+1088+1 448+12
+1089+12 448+12
+1101+1 448+12
+1102+1 422+39
+1103+1 412+50
+1104+12 394+72
+1116+159 51+415
+1275+6 61+6
+1281+92 51+415
+1373+1 51+415
+1374+51 51+415
+1425+57 51+415

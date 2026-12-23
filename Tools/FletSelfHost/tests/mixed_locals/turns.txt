@@ -1,0 +1,14 @@
+3
+a thing, one
+true
+text 0
+7
+a thing, two
+2.5
+true
+[text 5, text 6]
+4 4
+7
+true
+stopped with 2
+19999

@@ -1,0 +1,9 @@
+// A struct two files use: Froglet sees one class, that of this file.
+export struct Lantern {
+    reach: Float
+    places: Vec2[2]
+}
+
+export fun far(lantern: Lantern): Float {
+    return lantern.reach * 2.0 + lantern.places[1].y
+}

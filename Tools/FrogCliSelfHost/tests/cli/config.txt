@@ -1,0 +1,5090 @@
+$ frog config
+Project ada.pond  @work/p/project.pad
+
+General
+  name                    ada.pond
+  version                 0.2.0
+  description             A pond
+  license                 MIT
+  authors                 Ada, Bob "the" frog
+  repository              (not set)
+  homepage                (not set)
+  keywords                (not set)
+
+Build
+  targets                 (vm, the default)
+  platforms               (not set)
+  startup                 main.flet
+  include                 std
+
+Safety
+  forbid                  net, process
+  forbid.module           std.process
+  grant                   env HOME, "FROG_*"
+
+Dependencies
+  dependencies            json ^1.2.0
+
+Application
+  app.id                  org.ada.pond
+  app.title               Pond
+  app.build               (not set)
+  app.icon                (not set)
+  app.orientation         (portrait landscape, the default)
+  app.scheme              (not set)
+  app.link                (not set)
+  app.theme-color         (not set)
+  app.theme-color-dark    (not set)
+  app.window-radius       (not set)
+  app.window-border       (not set)
+  app.window-border-dark  (not set)
+  app.window-border-inactive  (not set)
+  app.window-border-inactive-dark  (not set)
+
+  Advanced settings left out: frog config list --advanced
+  Change one: frog config set <setting> <value>, or frog config in a terminal for a menu.
+= exit 0
+$ frog config list --advanced
+Project ada.pond  @work/p/project.pad
+
+General
+  name                    ada.pond
+  version                 0.2.0
+  description             A pond
+  license                 MIT
+  authors                 Ada, Bob "the" frog
+  repository              (not set)
+  homepage                (not set)
+  keywords                (not set)
+
+Build
+  targets                 (vm, the default)
+  platforms               (not set)
+  startup                 main.flet
+  include                 std
+  edition                 (gradual, the default)
+  froglet                 (0.1, the default)
+
+Safety
+  forbid                  net, process
+  forbid.module           std.process
+  forbid.package          (not set)
+  capabilities            (not set)
+  grant                   env HOME, "FROG_*"
+
+Dependencies
+  dependencies            json ^1.2.0
+
+Application
+  app.id                  org.ada.pond
+  app.title               Pond
+  app.build               (not set)
+  app.icon                (not set)
+  app.orientation         (portrait landscape, the default)
+  app.scheme              (not set)
+  app.link                (not set)
+  app.theme-color         (not set)
+  app.theme-color-dark    (not set)
+  app.window-radius       (not set)
+  app.window-border       (not set)
+  app.window-border-dark  (not set)
+  app.window-border-inactive  (not set)
+  app.window-border-inactive-dark  (not set)
+  ios.min-os              (26.0, the default)
+  ios.team                (not set)
+  ios.devices             (phone tablet, the default)
+  ios.status-bar          (default, the default)
+  ios.encryption          (not set)
+  android.min-os          (30, the default)
+  android.target-sdk      (36, the default)
+  android.abis            (arm64-v8a x86_64, the default)
+  android.backup          (off, the default)
+  macos.min-os            (26.0, the default)
+  macos.team              (not set)
+  macos.category          (not set)
+  macos.sandbox           (off, the default)
+  windows.package         (exe, the default)
+  windows.min-os          (10.0.17763, the default)
+  windows.publisher       (not set)
+  windows.dpi             (per-monitor-v2, the default)
+  windows.long-paths      (on, the default)
+  windows.utf8            (on, the default)
+  linux.package           (tar, the default)
+  linux.categories        (not set)
+  linux.runtime           (org.freedesktop.Platform 25.08, the default)
+
+Advanced
+  native                  (not set)
+  extensions              (not set)
+  languages               (not set)
+  registry                (not set)
+  Change one: frog config set <setting> <value>, or frog config in a terminal for a menu.
+= exit 0
+$ frog config list --json
+{
+  "version": 1,
+  "manifest": "@work/p/project.pad",
+  "directory": "@work/p",
+  "sections": [
+    "general",
+    "build",
+    "safety",
+    "dependencies",
+    "application",
+    "advanced"
+  ],
+  "extensionSections": [],
+  "settings": [
+    {
+      "id": "name",
+      "section": "general",
+      "label": "Name",
+      "help": "The package name, owner.name (ada.weather): each part lower-case letters, digits and _, starting with a letter. A single part (weather) is a name from before owners: still read, but a registry gives no new package one.",
+      "kind": "text",
+      "storage": "header",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "ada.pond"
+      }
+    },
+    {
+      "id": "version",
+      "section": "general",
+      "label": "Version",
+      "help": "The project\u0027s version, SemVer (1.2.0).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1.0",
+      "value": {
+        "text": "0.2.0"
+      }
+    },
+    {
+      "id": "description",
+      "section": "general",
+      "label": "Description",
+      "help": "One sentence on what it is.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "A pond"
+      }
+    },
+    {
+      "id": "license",
+      "section": "general",
+      "label": "License",
+      "help": "An SPDX id; a published package must have one.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": true,
+      "choices": [
+        {
+          "value": "MIT",
+          "label": "MIT",
+          "help": "permissive, short: keep the notice"
+        },
+        {
+          "value": "Apache-2.0",
+          "label": "Apache 2.0",
+          "help": "permissive, with a patent grant"
+        },
+        {
+          "value": "BSD-3-Clause",
+          "label": "BSD 3-Clause",
+          "help": "permissive, no use of your name"
+        },
+        {
+          "value": "MPL-2.0",
+          "label": "MPL 2.0",
+          "help": "changes to your files stay open, the rest may be closed"
+        },
+        {
+          "value": "LGPL-3.0-only",
+          "label": "LGPL 3.0",
+          "help": "the library stays open, programs using it may be closed"
+        },
+        {
+          "value": "GPL-3.0-only",
+          "label": "GPL 3.0",
+          "help": "everything built on it stays open"
+        },
+        {
+          "value": "LicenseRef-Proprietary",
+          "label": "Proprietary",
+          "help": "all rights reserved: not for the public registry"
+        }
+      ],
+      "value": {
+        "text": "MIT"
+      }
+    },
+    {
+      "id": "authors",
+      "section": "general",
+      "label": "Authors",
+      "help": "Who wrote it, one per entry.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "Ada",
+          "Bob \u0022the\u0022 frog"
+        ]
+      }
+    },
+    {
+      "id": "repository",
+      "section": "general",
+      "label": "Repository",
+      "help": "Where its source lives (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "homepage",
+      "section": "general",
+      "label": "Homepage",
+      "help": "Its web page, if not the repository (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "keywords",
+      "section": "general",
+      "label": "Keywords",
+      "help": "Words frog search finds it by.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "targets",
+      "section": "build",
+      "label": "Targets",
+      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
+        },
+        {
+          "value": "il",
+          "label": "IL",
+          "help": "typed .NET IL: fast, for long-running programs"
+        },
+        {
+          "value": "native",
+          "label": "Native",
+          "help": "C compiled by the system\u0027s compiler: a program or a library with no runtime to install"
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "JavaScript for browsers (frog build --target web)"
+        },
+        {
+          "value": "jvm",
+          "label": "JVM",
+          "help": "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md \u00A715.4.16)"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "platforms",
+      "section": "build",
+      "label": "Platforms",
+      "help": "The systems it ships on (FROGLET_SPEC.md \u00A715.4.2); without it, the machine it is compiled on.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "desktop",
+          "label": "Desktop",
+          "help": "windows, macos and linux"
+        },
+        {
+          "value": "mobile",
+          "label": "Mobile",
+          "help": "android and ios"
+        },
+        {
+          "value": "windows",
+          "label": "Windows",
+          "help": ""
+        },
+        {
+          "value": "macos",
+          "label": "macOS",
+          "help": ""
+        },
+        {
+          "value": "linux",
+          "label": "Linux",
+          "help": ""
+        },
+        {
+          "value": "android",
+          "label": "Android",
+          "help": ""
+        },
+        {
+          "value": "ios",
+          "label": "iOS",
+          "help": ""
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "browsers"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "startup",
+      "section": "build",
+      "label": "Entry file",
+      "help": "The file frog run starts.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "main.flet"
+      }
+    },
+    {
+      "id": "include",
+      "section": "build",
+      "label": "Auto-includes",
+      "help": "Native modules available in every file without an include.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "std",
+      "value": {
+        "items": [
+          "std"
+        ]
+      }
+    },
+    {
+      "id": "edition",
+      "section": "build",
+      "label": "Edition",
+      "help": "The language\u0027s rule set.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "gradual",
+      "choices": [
+        {
+          "value": "gradual",
+          "label": "Gradual",
+          "help": "gradual typing, the default"
+        },
+        {
+          "value": "strict",
+          "label": "Strict",
+          "help": "reserved for the strict rule set"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "froglet",
+      "section": "build",
+      "label": "Language version",
+      "help": "The Froglet version the code is written for.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1",
+      "value": {}
+    },
+    {
+      "id": "forbid",
+      "section": "safety",
+      "label": "Forbidden capabilities",
+      "help": "What neither the project nor any dependency may use. Checked at frog add, before downloading, and by the compiler.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {
+        "items": [
+          "net",
+          "process"
+        ]
+      }
+    },
+    {
+      "id": "forbid.module",
+      "section": "safety",
+      "label": "Forbidden modules",
+      "help": "Host modules no code may reach (forbid module std.process), and the modules under them.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "std.process"
+        ]
+      }
+    },
+    {
+      "id": "forbid.package",
+      "section": "safety",
+      "label": "Forbidden packages",
+      "help": "Packages refused as a direct or a transitive dependency.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "capabilities",
+      "section": "safety",
+      "label": "Used capabilities",
+      "help": "What a library says it uses, so that a project forbidding it refuses it at frog add.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "grant",
+      "section": "safety",
+      "label": "Fine grants (experimental)",
+      "help": "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md \u00A715.4.8), checked when the program runs: net \u0022api.example.org:443\u0022, fs \u0022saves\u0022, env HOME, \u0022FROG_*\u0022; a name alone grants all (every endpoint, the manifest\u0027s folder, every variable).",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "env HOME, \u0022FROG_*\u0022"
+        ]
+      }
+    },
+    {
+      "id": "dependencies",
+      "section": "dependencies",
+      "label": "Dependencies",
+      "help": "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git\u002Bhttps://\u2026@v1.0.0).",
+      "kind": "map",
+      "storage": "block",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "entries": {
+          "json": "^1.2.0"
+        }
+      }
+    },
+    {
+      "id": "native",
+      "section": "advanced",
+      "label": "Native libraries (FFI)",
+      "help": "The C libraries extern declarations may call (native m, kernel32). Native code can do anything the program can.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "extensions",
+      "section": "advanced",
+      "label": "Language extensions",
+      "help": "JSON language-extension packages the compiler loads (ext/units).",
+      "kind": "list",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "languages",
+      "section": "advanced",
+      "label": "Language packages",
+      "help": "Languages this project defines for editors (.froglet/languages/\u003Cid\u003E), served by froglet-lsp: adding one runs frog new language.",
+      "kind": "list",
+      "storage": "files",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.game",
+      "section": "advanced",
+      "label": "Mods: game",
+      "help": "The game the mods players load (.fletmod) are written for.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.api",
+      "section": "advanced",
+      "label": "Mods: API version",
+      "help": "The version of the game\u0027s mod API (1.4.0): a mod written for another major version is refused.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.allow",
+      "section": "advanced",
+      "label": "Mods: modules allowed",
+      "help": "The game\u0027s modules a mod may include (game.world, game.ui); std alone without it.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.signatures",
+      "section": "advanced",
+      "label": "Mods: signatures",
+      "help": "How much a mod\u0027s signature counts.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "optional",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "help": "signatures are not checked"
+        },
+        {
+          "value": "optional",
+          "label": "Optional",
+          "help": "a signature is checked when there is one"
+        },
+        {
+          "value": "required",
+          "label": "Required",
+          "help": "a mod without a valid signature from a trusted key is refused"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.trust",
+      "section": "advanced",
+      "label": "Mods: trusted keys",
+      "help": "The signers whose mods are trusted (ed25519:\u003C40 hex digits\u003E).",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.server",
+      "section": "advanced",
+      "label": "Mods: server runner",
+      "help": "How the server runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.client",
+      "section": "advanced",
+      "label": "Mods: client runner",
+      "help": "How the player\u0027s game runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.fallback",
+      "section": "advanced",
+      "label": "Mods: fallback",
+      "help": "What a side does when its runner is not there.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "run the mod on the VM instead"
+        },
+        {
+          "value": "none",
+          "label": "None",
+          "help": "refuse to load it"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.archive",
+      "section": "advanced",
+      "label": "Mods: archive size",
+      "help": "The largest .fletmod archive (64MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.unpacked",
+      "section": "advanced",
+      "label": "Mods: unpacked size",
+      "help": "The most a mod may take once unpacked (256MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.files",
+      "section": "advanced",
+      "label": "Mods: files",
+      "help": "The most files a mod may hold.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.code",
+      "section": "advanced",
+      "label": "Mods: code size",
+      "help": "The most code a mod may carry (16MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.instructions",
+      "section": "advanced",
+      "label": "Mods: instructions",
+      "help": "The most VM instructions a mod may run in one call.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.time",
+      "section": "advanced",
+      "label": "Mods: time",
+      "help": "The longest a mod may run in one call (30s).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.memory",
+      "section": "advanced",
+      "label": "Mods: memory",
+      "help": "The most memory a mod may hold (1GiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.batch",
+      "section": "advanced",
+      "label": "Mods: batch",
+      "help": "The most events handed to a mod at once.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "registry",
+      "section": "advanced",
+      "label": "Registry",
+      "help": "The frogpkg registry this project installs from (http(s) address); else FROG_REGISTRY or the default.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.id",
+      "section": "application",
+      "label": "app id",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app id.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "org.ada.pond"
+      }
+    },
+    {
+      "id": "app.title",
+      "section": "application",
+      "label": "app title",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app title.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "name",
+      "value": {
+        "text": "Pond"
+      }
+    },
+    {
+      "id": "app.build",
+      "section": "application",
+      "label": "app build",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app build.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.icon",
+      "section": "application",
+      "label": "app icon",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app icon.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.orientation",
+      "section": "application",
+      "label": "app orientation",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app orientation.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "portrait landscape",
+      "choices": [
+        {
+          "value": "portrait",
+          "label": "portrait",
+          "help": ""
+        },
+        {
+          "value": "landscape",
+          "label": "landscape",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "app.scheme",
+      "section": "application",
+      "label": "app scheme",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app scheme.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.link",
+      "section": "application",
+      "label": "app link",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app link.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color",
+      "section": "application",
+      "label": "app theme-color",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color-dark",
+      "section": "application",
+      "label": "app theme-color-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-radius",
+      "section": "application",
+      "label": "app window-radius",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-radius.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border",
+      "section": "application",
+      "label": "app window-border",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-dark",
+      "section": "application",
+      "label": "app window-border-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive",
+      "section": "application",
+      "label": "app window-border-inactive",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive-dark",
+      "section": "application",
+      "label": "app window-border-inactive-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.min-os",
+      "section": "application",
+      "label": "ios min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "ios.team",
+      "section": "application",
+      "label": "ios team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.devices",
+      "section": "application",
+      "label": "ios devices",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios devices.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "phone tablet",
+      "choices": [
+        {
+          "value": "phone",
+          "label": "phone",
+          "help": ""
+        },
+        {
+          "value": "tablet",
+          "label": "tablet",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.status-bar",
+      "section": "application",
+      "label": "ios status-bar",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios status-bar.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "default",
+      "choices": [
+        {
+          "value": "default",
+          "label": "default",
+          "help": ""
+        },
+        {
+          "value": "light",
+          "label": "light",
+          "help": ""
+        },
+        {
+          "value": "dark",
+          "label": "dark",
+          "help": ""
+        },
+        {
+          "value": "hidden",
+          "label": "hidden",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.encryption",
+      "section": "application",
+      "label": "ios encryption",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios encryption.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "exempt",
+          "label": "exempt",
+          "help": ""
+        },
+        {
+          "value": "non-exempt",
+          "label": "non-exempt",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.min-os",
+      "section": "application",
+      "label": "android min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "30",
+      "value": {}
+    },
+    {
+      "id": "android.target-sdk",
+      "section": "application",
+      "label": "android target-sdk",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android target-sdk.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "36",
+      "value": {}
+    },
+    {
+      "id": "android.abis",
+      "section": "application",
+      "label": "android abis",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android abis.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "arm64-v8a x86_64",
+      "choices": [
+        {
+          "value": "arm64-v8a",
+          "label": "arm64-v8a",
+          "help": ""
+        },
+        {
+          "value": "x86_64",
+          "label": "x86_64",
+          "help": ""
+        },
+        {
+          "value": "armeabi-v7a",
+          "label": "armeabi-v7a",
+          "help": ""
+        },
+        {
+          "value": "x86",
+          "label": "x86",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.backup",
+      "section": "application",
+      "label": "android backup",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android backup.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "macos.min-os",
+      "section": "application",
+      "label": "macos min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "macos.team",
+      "section": "application",
+      "label": "macos team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.category",
+      "section": "application",
+      "label": "macos category",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos category.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.sandbox",
+      "section": "application",
+      "label": "macos sandbox",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos sandbox.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.package",
+      "section": "application",
+      "label": "windows package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "exe",
+      "choices": [
+        {
+          "value": "exe",
+          "label": "exe",
+          "help": ""
+        },
+        {
+          "value": "msix",
+          "label": "msix",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.min-os",
+      "section": "application",
+      "label": "windows min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "10.0.17763",
+      "value": {}
+    },
+    {
+      "id": "windows.publisher",
+      "section": "application",
+      "label": "windows publisher",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows publisher.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "windows.dpi",
+      "section": "application",
+      "label": "windows dpi",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows dpi.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "per-monitor-v2",
+      "choices": [
+        {
+          "value": "per-monitor-v2",
+          "label": "per-monitor-v2",
+          "help": ""
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": ""
+        },
+        {
+          "value": "unaware",
+          "label": "unaware",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.long-paths",
+      "section": "application",
+      "label": "windows long-paths",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows long-paths.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.utf8",
+      "section": "application",
+      "label": "windows utf8",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows utf8.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.package",
+      "section": "application",
+      "label": "linux package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "tar",
+      "choices": [
+        {
+          "value": "flatpak",
+          "label": "flatpak",
+          "help": ""
+        },
+        {
+          "value": "deb",
+          "label": "deb",
+          "help": ""
+        },
+        {
+          "value": "appimage",
+          "label": "appimage",
+          "help": ""
+        },
+        {
+          "value": "tar",
+          "label": "tar",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.categories",
+      "section": "application",
+      "label": "linux categories",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux categories.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "linux.runtime",
+      "section": "application",
+      "label": "linux runtime",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux runtime.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "org.freedesktop.Platform 25.08",
+      "value": {}
+    }
+  ]
+}
+= exit 0
+$ frog project get license
+MIT
+= exit 0
+$ frog config get forbid --json
+{
+  "items": [
+    "net",
+    "process"
+  ]
+}
+= exit 0
+$ frog config get dependencies --json
+{
+  "entries": {
+    "json": "^1.2.0"
+  }
+}
+= exit 0
+$ frog config get nope
+error: Failed
+  unknown setting 'nope'.
+  → frog config list shows every setting.
+= exit 1
+$ frog config get lic
+error: Failed
+  unknown setting 'lic'.
+  → Did you mean 'license'? frog config list shows every setting.
+= exit 1
+$ frog config get
+error: Invalid command
+  frog config get <setting>
+  → Help: frog help config
+= exit 64
+$ frog config set version 1.x
+error: Failed
+  '1.x' is not a valid version.
+  → The project's version, SemVer (1.2.0).
+= exit 1
+$ frog config set platforms desktop,plan9
+error: Failed
+  'plan9' is not a choice of Platforms: desktop, mobile, windows, macos, linux, android, ios, web.
+  → The systems it ships on (FROGLET_SPEC.md §15.4.2); without it, the machine it is compiled on.
+= exit 1
+$ frog config set version 0.3.0
+Saved @work/p/project.pad
+  version                 0.3.0
+= exit 0
+$ frog config set authors Ada, Zed
+Saved @work/p/project.pad
+  authors                 Ada, Zed
+= exit 0
+$ frog config add forbid env
+error: Failed
+  the manifest would not read: line 10, FLET1526: The manifest forbids 'env' and line 12 grants it ('capability env'): remove one of the two.
+= exit 1
+$ frog config remove forbid net
+Saved @work/p/project.pad
+  forbid                  process
+= exit 0
+$ frog config unset forbid.module
+Saved @work/p/project.pad
+  forbid.module           (not set)
+= exit 0
+$ frog config set app.id bad id
+error: Failed
+  'bad id' is not a valid app id.
+  → FROGLET_SPEC.md §15.4.9, app id.
+= exit 1
+$ frog config set app.orientation portrait
+Saved @work/p/project.pad
+  app.orientation         portrait
+= exit 0
+$ frog config unset app.id
+Saved @work/p/project.pad
+  app.id                  (not set)
+= exit 0
+$ frog config unset app.title
+Saved @work/p/project.pad
+  app.title               (name, the default)
+= exit 0
+$ cat project.pad
+// My project.
+project ada.pond {
+    version = "0.3.0"   // the version
+    description = "A pond"
+    license = "MIT"
+    authors = ["Ada", "Zed"]
+
+    startup = "main.flet"
+    include std
+    forbid process
+    capability env HOME, "FROG_*"
+    capability camera "Why."
+    dependencies {
+        json = "^1.2.0"   // parsing
+    }
+    app { orientation = [portrait] }
+}
+= end
+$ frog config unset app.orientation
+Saved @work/p/project.pad
+  app.orientation         (portrait landscape, the default)
+= exit 0
+$ frog config set grant net api.example.org:443 env HOME
+Saved @work/p/project.pad
+  grant                   net "api.example.org:443", env HOME
+= exit 0
+$ frog config unset name
+error: Failed
+  a project keeps its name: give it another one instead.
+= exit 1
+$ frog config set edition strict
+Saved @work/p/project.pad
+  edition                 strict
+= exit 0
+$ frog config add languages toy
+Saved @work/p/project.pad
+  languages               toy
+  language toy created in .froglet/languages/toy
+= exit 0
+$ frog config add languages toy
+error: Failed
+  The language 'toy' already exists.
+  → Edit its language.json, or pick another id.
+= exit 1
+$ frog config remove languages toy
+error: Failed
+  frog config only adds language packages: removing one deletes its folder.
+  → Delete .froglet/languages/<id> yourself if you mean it.
+= exit 1
+$ frog config set mods.game pond
+error: Failed
+  this frog's compiler does not read 'mods' yet: writing mods.game would break the build.
+  → It comes with a newer frog; frog config list shows the settings this one reads.
+= exit 1
+$ frog config set homepage x"y
+error: Failed
+  'x"y' is not a valid homepage.
+  → Its web page, if not the repository (an http(s) address).
+= exit 1
+$ frog config set description A "big" $pond
+Saved @work/p/project.pad
+  description             A "big" $pond
+= exit 0
+$ frog config set targets vm,native,vm
+error: Failed
+  Targets lists a value twice.
+  → Where the code runs; the first is what frog run uses without --vm, --il or --native.
+= exit 1
+$ frog config add license MIT
+error: Failed
+  License takes one value: frog config set license <value>.
+= exit 1
+$ frog config set keywords none
+Nothing changed: the project already says that.
+= exit 0
+$ frog config set
+error: Invalid command
+  frog config set <setting> <value…>  (frog config list shows them)
+  → Help: frog help config
+= exit 64
+$ frog config zap
+error: Invalid command
+  unknown verb 'zap': frog config [list | get | set | unset | add | remove | apply | schema] (or --gui).
+  → Help: frog help config
+= exit 64
+$ frog config set registry http://x
+Saved @work/p/project.pad
+  registry                http://x
+= exit 0
+$ frog config apply
+Saved @work/p/project.pad
+  license                 Apache-2.0
+  keywords                pond, frog
+  forbid                  process, ffi
+= exit 0
+$ frog config apply --json
+{
+  "version": 1,
+  "manifest": "@work/p/project.pad",
+  "directory": "@work/p",
+  "sections": [
+    "general",
+    "build",
+    "safety",
+    "dependencies",
+    "application",
+    "advanced"
+  ],
+  "extensionSections": [],
+  "settings": [
+    {
+      "id": "name",
+      "section": "general",
+      "label": "Name",
+      "help": "The package name, owner.name (ada.weather): each part lower-case letters, digits and _, starting with a letter. A single part (weather) is a name from before owners: still read, but a registry gives no new package one.",
+      "kind": "text",
+      "storage": "header",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "ada.pond"
+      }
+    },
+    {
+      "id": "version",
+      "section": "general",
+      "label": "Version",
+      "help": "The project\u0027s version, SemVer (1.2.0).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1.0",
+      "value": {
+        "text": "0.3.0"
+      }
+    },
+    {
+      "id": "description",
+      "section": "general",
+      "label": "Description",
+      "help": "One sentence on what it is.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "A \u0022big\u0022 $pond"
+      }
+    },
+    {
+      "id": "license",
+      "section": "general",
+      "label": "License",
+      "help": "An SPDX id; a published package must have one.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": true,
+      "choices": [
+        {
+          "value": "MIT",
+          "label": "MIT",
+          "help": "permissive, short: keep the notice"
+        },
+        {
+          "value": "Apache-2.0",
+          "label": "Apache 2.0",
+          "help": "permissive, with a patent grant"
+        },
+        {
+          "value": "BSD-3-Clause",
+          "label": "BSD 3-Clause",
+          "help": "permissive, no use of your name"
+        },
+        {
+          "value": "MPL-2.0",
+          "label": "MPL 2.0",
+          "help": "changes to your files stay open, the rest may be closed"
+        },
+        {
+          "value": "LGPL-3.0-only",
+          "label": "LGPL 3.0",
+          "help": "the library stays open, programs using it may be closed"
+        },
+        {
+          "value": "GPL-3.0-only",
+          "label": "GPL 3.0",
+          "help": "everything built on it stays open"
+        },
+        {
+          "value": "LicenseRef-Proprietary",
+          "label": "Proprietary",
+          "help": "all rights reserved: not for the public registry"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "authors",
+      "section": "general",
+      "label": "Authors",
+      "help": "Who wrote it, one per entry.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "Ada",
+          "Zed"
+        ]
+      }
+    },
+    {
+      "id": "repository",
+      "section": "general",
+      "label": "Repository",
+      "help": "Where its source lives (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "homepage",
+      "section": "general",
+      "label": "Homepage",
+      "help": "Its web page, if not the repository (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "keywords",
+      "section": "general",
+      "label": "Keywords",
+      "help": "Words frog search finds it by.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "pond",
+          "frog"
+        ]
+      }
+    },
+    {
+      "id": "targets",
+      "section": "build",
+      "label": "Targets",
+      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
+        },
+        {
+          "value": "il",
+          "label": "IL",
+          "help": "typed .NET IL: fast, for long-running programs"
+        },
+        {
+          "value": "native",
+          "label": "Native",
+          "help": "C compiled by the system\u0027s compiler: a program or a library with no runtime to install"
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "JavaScript for browsers (frog build --target web)"
+        },
+        {
+          "value": "jvm",
+          "label": "JVM",
+          "help": "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md \u00A715.4.16)"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "platforms",
+      "section": "build",
+      "label": "Platforms",
+      "help": "The systems it ships on (FROGLET_SPEC.md \u00A715.4.2); without it, the machine it is compiled on.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "desktop",
+          "label": "Desktop",
+          "help": "windows, macos and linux"
+        },
+        {
+          "value": "mobile",
+          "label": "Mobile",
+          "help": "android and ios"
+        },
+        {
+          "value": "windows",
+          "label": "Windows",
+          "help": ""
+        },
+        {
+          "value": "macos",
+          "label": "macOS",
+          "help": ""
+        },
+        {
+          "value": "linux",
+          "label": "Linux",
+          "help": ""
+        },
+        {
+          "value": "android",
+          "label": "Android",
+          "help": ""
+        },
+        {
+          "value": "ios",
+          "label": "iOS",
+          "help": ""
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "browsers"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "startup",
+      "section": "build",
+      "label": "Entry file",
+      "help": "The file frog run starts.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "main.flet"
+      }
+    },
+    {
+      "id": "include",
+      "section": "build",
+      "label": "Auto-includes",
+      "help": "Native modules available in every file without an include.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "std",
+      "value": {
+        "items": [
+          "std"
+        ]
+      }
+    },
+    {
+      "id": "edition",
+      "section": "build",
+      "label": "Edition",
+      "help": "The language\u0027s rule set.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "gradual",
+      "choices": [
+        {
+          "value": "gradual",
+          "label": "Gradual",
+          "help": "gradual typing, the default"
+        },
+        {
+          "value": "strict",
+          "label": "Strict",
+          "help": "reserved for the strict rule set"
+        }
+      ],
+      "value": {
+        "text": "strict"
+      }
+    },
+    {
+      "id": "froglet",
+      "section": "build",
+      "label": "Language version",
+      "help": "The Froglet version the code is written for.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1",
+      "value": {}
+    },
+    {
+      "id": "forbid",
+      "section": "safety",
+      "label": "Forbidden capabilities",
+      "help": "What neither the project nor any dependency may use. Checked at frog add, before downloading, and by the compiler.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {
+        "items": [
+          "process",
+          "ffi"
+        ]
+      }
+    },
+    {
+      "id": "forbid.module",
+      "section": "safety",
+      "label": "Forbidden modules",
+      "help": "Host modules no code may reach (forbid module std.process), and the modules under them.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "forbid.package",
+      "section": "safety",
+      "label": "Forbidden packages",
+      "help": "Packages refused as a direct or a transitive dependency.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "capabilities",
+      "section": "safety",
+      "label": "Used capabilities",
+      "help": "What a library says it uses, so that a project forbidding it refuses it at frog add.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "grant",
+      "section": "safety",
+      "label": "Fine grants (experimental)",
+      "help": "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md \u00A715.4.8), checked when the program runs: net \u0022api.example.org:443\u0022, fs \u0022saves\u0022, env HOME, \u0022FROG_*\u0022; a name alone grants all (every endpoint, the manifest\u0027s folder, every variable).",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "net \u0022api.example.org:443\u0022",
+          "env HOME"
+        ]
+      }
+    },
+    {
+      "id": "dependencies",
+      "section": "dependencies",
+      "label": "Dependencies",
+      "help": "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git\u002Bhttps://\u2026@v1.0.0).",
+      "kind": "map",
+      "storage": "block",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "entries": {
+          "json": "^1.2.0"
+        }
+      }
+    },
+    {
+      "id": "native",
+      "section": "advanced",
+      "label": "Native libraries (FFI)",
+      "help": "The C libraries extern declarations may call (native m, kernel32). Native code can do anything the program can.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "extensions",
+      "section": "advanced",
+      "label": "Language extensions",
+      "help": "JSON language-extension packages the compiler loads (ext/units).",
+      "kind": "list",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "languages",
+      "section": "advanced",
+      "label": "Language packages",
+      "help": "Languages this project defines for editors (.froglet/languages/\u003Cid\u003E), served by froglet-lsp: adding one runs frog new language.",
+      "kind": "list",
+      "storage": "files",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "items": [
+          "toy"
+        ]
+      }
+    },
+    {
+      "id": "mods.game",
+      "section": "advanced",
+      "label": "Mods: game",
+      "help": "The game the mods players load (.fletmod) are written for.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.api",
+      "section": "advanced",
+      "label": "Mods: API version",
+      "help": "The version of the game\u0027s mod API (1.4.0): a mod written for another major version is refused.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.allow",
+      "section": "advanced",
+      "label": "Mods: modules allowed",
+      "help": "The game\u0027s modules a mod may include (game.world, game.ui); std alone without it.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.signatures",
+      "section": "advanced",
+      "label": "Mods: signatures",
+      "help": "How much a mod\u0027s signature counts.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "optional",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "help": "signatures are not checked"
+        },
+        {
+          "value": "optional",
+          "label": "Optional",
+          "help": "a signature is checked when there is one"
+        },
+        {
+          "value": "required",
+          "label": "Required",
+          "help": "a mod without a valid signature from a trusted key is refused"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.trust",
+      "section": "advanced",
+      "label": "Mods: trusted keys",
+      "help": "The signers whose mods are trusted (ed25519:\u003C40 hex digits\u003E).",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.server",
+      "section": "advanced",
+      "label": "Mods: server runner",
+      "help": "How the server runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.client",
+      "section": "advanced",
+      "label": "Mods: client runner",
+      "help": "How the player\u0027s game runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.fallback",
+      "section": "advanced",
+      "label": "Mods: fallback",
+      "help": "What a side does when its runner is not there.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "run the mod on the VM instead"
+        },
+        {
+          "value": "none",
+          "label": "None",
+          "help": "refuse to load it"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.archive",
+      "section": "advanced",
+      "label": "Mods: archive size",
+      "help": "The largest .fletmod archive (64MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.unpacked",
+      "section": "advanced",
+      "label": "Mods: unpacked size",
+      "help": "The most a mod may take once unpacked (256MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.files",
+      "section": "advanced",
+      "label": "Mods: files",
+      "help": "The most files a mod may hold.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.code",
+      "section": "advanced",
+      "label": "Mods: code size",
+      "help": "The most code a mod may carry (16MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.instructions",
+      "section": "advanced",
+      "label": "Mods: instructions",
+      "help": "The most VM instructions a mod may run in one call.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.time",
+      "section": "advanced",
+      "label": "Mods: time",
+      "help": "The longest a mod may run in one call (30s).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.memory",
+      "section": "advanced",
+      "label": "Mods: memory",
+      "help": "The most memory a mod may hold (1GiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.batch",
+      "section": "advanced",
+      "label": "Mods: batch",
+      "help": "The most events handed to a mod at once.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "registry",
+      "section": "advanced",
+      "label": "Registry",
+      "help": "The frogpkg registry this project installs from (http(s) address); else FROG_REGISTRY or the default.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {
+        "text": "http://x"
+      }
+    },
+    {
+      "id": "app.id",
+      "section": "application",
+      "label": "app id",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app id.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.title",
+      "section": "application",
+      "label": "app title",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app title.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "name",
+      "value": {}
+    },
+    {
+      "id": "app.build",
+      "section": "application",
+      "label": "app build",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app build.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.icon",
+      "section": "application",
+      "label": "app icon",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app icon.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.orientation",
+      "section": "application",
+      "label": "app orientation",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app orientation.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "portrait landscape",
+      "choices": [
+        {
+          "value": "portrait",
+          "label": "portrait",
+          "help": ""
+        },
+        {
+          "value": "landscape",
+          "label": "landscape",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "app.scheme",
+      "section": "application",
+      "label": "app scheme",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app scheme.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.link",
+      "section": "application",
+      "label": "app link",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app link.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color",
+      "section": "application",
+      "label": "app theme-color",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color-dark",
+      "section": "application",
+      "label": "app theme-color-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-radius",
+      "section": "application",
+      "label": "app window-radius",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-radius.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border",
+      "section": "application",
+      "label": "app window-border",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-dark",
+      "section": "application",
+      "label": "app window-border-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive",
+      "section": "application",
+      "label": "app window-border-inactive",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive-dark",
+      "section": "application",
+      "label": "app window-border-inactive-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.min-os",
+      "section": "application",
+      "label": "ios min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "ios.team",
+      "section": "application",
+      "label": "ios team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.devices",
+      "section": "application",
+      "label": "ios devices",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios devices.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "phone tablet",
+      "choices": [
+        {
+          "value": "phone",
+          "label": "phone",
+          "help": ""
+        },
+        {
+          "value": "tablet",
+          "label": "tablet",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.status-bar",
+      "section": "application",
+      "label": "ios status-bar",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios status-bar.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "default",
+      "choices": [
+        {
+          "value": "default",
+          "label": "default",
+          "help": ""
+        },
+        {
+          "value": "light",
+          "label": "light",
+          "help": ""
+        },
+        {
+          "value": "dark",
+          "label": "dark",
+          "help": ""
+        },
+        {
+          "value": "hidden",
+          "label": "hidden",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.encryption",
+      "section": "application",
+      "label": "ios encryption",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios encryption.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "exempt",
+          "label": "exempt",
+          "help": ""
+        },
+        {
+          "value": "non-exempt",
+          "label": "non-exempt",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.min-os",
+      "section": "application",
+      "label": "android min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "30",
+      "value": {}
+    },
+    {
+      "id": "android.target-sdk",
+      "section": "application",
+      "label": "android target-sdk",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android target-sdk.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "36",
+      "value": {}
+    },
+    {
+      "id": "android.abis",
+      "section": "application",
+      "label": "android abis",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android abis.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "arm64-v8a x86_64",
+      "choices": [
+        {
+          "value": "arm64-v8a",
+          "label": "arm64-v8a",
+          "help": ""
+        },
+        {
+          "value": "x86_64",
+          "label": "x86_64",
+          "help": ""
+        },
+        {
+          "value": "armeabi-v7a",
+          "label": "armeabi-v7a",
+          "help": ""
+        },
+        {
+          "value": "x86",
+          "label": "x86",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.backup",
+      "section": "application",
+      "label": "android backup",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android backup.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "macos.min-os",
+      "section": "application",
+      "label": "macos min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "macos.team",
+      "section": "application",
+      "label": "macos team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.category",
+      "section": "application",
+      "label": "macos category",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos category.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.sandbox",
+      "section": "application",
+      "label": "macos sandbox",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos sandbox.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.package",
+      "section": "application",
+      "label": "windows package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "exe",
+      "choices": [
+        {
+          "value": "exe",
+          "label": "exe",
+          "help": ""
+        },
+        {
+          "value": "msix",
+          "label": "msix",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.min-os",
+      "section": "application",
+      "label": "windows min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "10.0.17763",
+      "value": {}
+    },
+    {
+      "id": "windows.publisher",
+      "section": "application",
+      "label": "windows publisher",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows publisher.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "windows.dpi",
+      "section": "application",
+      "label": "windows dpi",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows dpi.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "per-monitor-v2",
+      "choices": [
+        {
+          "value": "per-monitor-v2",
+          "label": "per-monitor-v2",
+          "help": ""
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": ""
+        },
+        {
+          "value": "unaware",
+          "label": "unaware",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.long-paths",
+      "section": "application",
+      "label": "windows long-paths",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows long-paths.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.utf8",
+      "section": "application",
+      "label": "windows utf8",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows utf8.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.package",
+      "section": "application",
+      "label": "linux package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "tar",
+      "choices": [
+        {
+          "value": "flatpak",
+          "label": "flatpak",
+          "help": ""
+        },
+        {
+          "value": "deb",
+          "label": "deb",
+          "help": ""
+        },
+        {
+          "value": "appimage",
+          "label": "appimage",
+          "help": ""
+        },
+        {
+          "value": "tar",
+          "label": "tar",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.categories",
+      "section": "application",
+      "label": "linux categories",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux categories.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "linux.runtime",
+      "section": "application",
+      "label": "linux runtime",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux runtime.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "org.freedesktop.Platform 25.08",
+      "value": {}
+    }
+  ]
+}
+= exit 0
+$ frog config apply
+error: Failed
+  unknown operation 'zap': set, unset, add or remove.
+= exit 1
+$ frog config apply
+error: Failed
+  set license needs a "value".
+= exit 1
+$ frog config apply
+error: Failed
+  unknown field "txt" in a value.
+= exit 1
+$ frog config apply
+error: Failed
+  unknown field "change" in a changes document.
+= exit 1
+$ cat project.pad
+// My project.
+project ada.pond {
+    version = "0.3.0"   // the version
+    description = "A \"big\" \$pond"
+    authors = ["Ada", "Zed"]
+    keywords = ["pond", "frog"]
+    registry = "http://x"
+    edition = strict
+
+    startup = "main.flet"
+    include std
+    forbid process, ffi
+    capability net "api.example.org:443"
+    capability env HOME
+    capability camera "Why."
+    dependencies {
+        json = "^1.2.0"   // parsing
+    }
+}
+= end
+$ find .
+./.froglet/languages/toy/corpus/example.toy
+./.froglet/languages/toy/corpus/expect.json
+./.froglet/languages/toy/language.json
+./main.flet
+./project.pad
+= end
+$ cat .froglet/languages/toy/language.json
+{
+  "schemaVersion": 1,
+  "id": "toy",
+  "kind": "language",
+  "displayName": "Toy",
+  "description": "Toy: describe the language here.",
+  "match": {
+    "extensions": [
+      ".toy"
+    ]
+  },
+  "comments": {
+    "line": "//"
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "analyzer": "declarative",
+  "semanticTokenTypes": [],
+  "lexical": {
+    "keywords": [],
+    "types": [],
+    "constants": [],
+    "lineComment": "//",
+    "strings": [
+      "\u0022"
+    ]
+  }
+}
+= end
+$ cat .froglet/languages/toy/corpus/expect.json
+{
+  "description": "What each file of this corpus is and the diagnostic codes froglet-lsp gives it.",
+  "files": {
+    "example.toy": {
+      "editorLanguage": "toy",
+      "language": "toy",
+      "options": {},
+      "diagnostics": []
+    }
+  }
+}
+= end
+$ cat .froglet/languages/toy/corpus/example.toy
+// An example of Toy.
+= end
+$ frog config set description On one line
+error: Failed
+  project.pad cannot be read (line 2, FLET1522: Only comments may follow the project's closing '}'.).
+  → Fix the manifest by hand first: settings are only changed in a file that reads.
+= exit 1
+$ frog config unset license
+Saved @work/tight/project.pad
+  license                 (not set)
+= exit 0
+$ cat project.pad
+project tight { version = "0.1.0" }
+= end
+$ frog config set targets native
+Saved @work/tight/project.pad
+  targets                 native
+= exit 0
+$ frog config set app.id org.ada.empty
+Saved @work/tight/project.pad
+  app.id                  org.ada.empty
+= exit 0
+$ frog config add dependencies.x y
+error: Failed
+  unknown setting 'dependencies.x'.
+  → Did you mean 'dependencies'? frog config list shows every setting.
+= exit 1
+$ cat project.pad
+project empty {
+    targets native
+    app {
+        id = "org.ada.empty"
+    }
+}
+= end
+$ frog config
+error: Failed
+  project.pad cannot be read (line 2, FLET1524: Write versions and paths as strings: "1.2.0".).
+  → Fix the manifest by hand first: settings are only changed in a file that reads.
+= exit 1
+$ frog config get name
+error: Failed
+  project.pad is written in the old line format.
+  → Convert it first with frog migrate: it keeps every comment, then frog config can edit it.
+= exit 1
+$ frog config
+error: Failed
+  No Froglet project here: no project.pad in '@work/none' or above.
+  → Create one with frog new (it asks a few questions), or make this folder one with frog init.
+= exit 1
+$ frog config --root ../p get startup
+main.flet
+= exit 0
+$ frog config schema
+{
+  "version": 1,
+  "kinds": [
+    {
+      "value": "app",
+      "label": "Application",
+      "help": "a program, a reusable module and its test"
+    },
+    {
+      "value": "lib",
+      "label": "Library",
+      "help": "a library to publish, with a try-out and a test"
+    },
+    {
+      "value": "game",
+      "label": "Game",
+      "help": "a game loop in the terminal, rules kept apart and tested"
+    },
+    {
+      "value": "site",
+      "label": "Web site",
+      "help": "a web site served by the http module"
+    },
+    {
+      "value": "pack",
+      "label": "Pack",
+      "help": "a pack: no code, packages brought together under one name"
+    },
+    {
+      "value": "language",
+      "label": "Language package",
+      "help": "a language for editors (.froglet/languages/\u003Cid\u003E), served by froglet-lsp"
+    }
+  ],
+  "extensionSections": [],
+  "settings": [
+    {
+      "id": "name",
+      "section": "general",
+      "label": "Name",
+      "help": "The package name, owner.name (ada.weather): each part lower-case letters, digits and _, starting with a letter. A single part (weather) is a name from before owners: still read, but a registry gives no new package one.",
+      "kind": "text",
+      "storage": "header",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "version",
+      "section": "general",
+      "label": "Version",
+      "help": "The project\u0027s version, SemVer (1.2.0).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1.0",
+      "value": {}
+    },
+    {
+      "id": "description",
+      "section": "general",
+      "label": "Description",
+      "help": "One sentence on what it is.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "license",
+      "section": "general",
+      "label": "License",
+      "help": "An SPDX id; a published package must have one.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": true,
+      "choices": [
+        {
+          "value": "MIT",
+          "label": "MIT",
+          "help": "permissive, short: keep the notice"
+        },
+        {
+          "value": "Apache-2.0",
+          "label": "Apache 2.0",
+          "help": "permissive, with a patent grant"
+        },
+        {
+          "value": "BSD-3-Clause",
+          "label": "BSD 3-Clause",
+          "help": "permissive, no use of your name"
+        },
+        {
+          "value": "MPL-2.0",
+          "label": "MPL 2.0",
+          "help": "changes to your files stay open, the rest may be closed"
+        },
+        {
+          "value": "LGPL-3.0-only",
+          "label": "LGPL 3.0",
+          "help": "the library stays open, programs using it may be closed"
+        },
+        {
+          "value": "GPL-3.0-only",
+          "label": "GPL 3.0",
+          "help": "everything built on it stays open"
+        },
+        {
+          "value": "LicenseRef-Proprietary",
+          "label": "Proprietary",
+          "help": "all rights reserved: not for the public registry"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "authors",
+      "section": "general",
+      "label": "Authors",
+      "help": "Who wrote it, one per entry.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "repository",
+      "section": "general",
+      "label": "Repository",
+      "help": "Where its source lives (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "homepage",
+      "section": "general",
+      "label": "Homepage",
+      "help": "Its web page, if not the repository (an http(s) address).",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "keywords",
+      "section": "general",
+      "label": "Keywords",
+      "help": "Words frog search finds it by.",
+      "kind": "list",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "targets",
+      "section": "build",
+      "label": "Targets",
+      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
+        },
+        {
+          "value": "il",
+          "label": "IL",
+          "help": "typed .NET IL: fast, for long-running programs"
+        },
+        {
+          "value": "native",
+          "label": "Native",
+          "help": "C compiled by the system\u0027s compiler: a program or a library with no runtime to install"
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "JavaScript for browsers (frog build --target web)"
+        },
+        {
+          "value": "jvm",
+          "label": "JVM",
+          "help": "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md \u00A715.4.16)"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "platforms",
+      "section": "build",
+      "label": "Platforms",
+      "help": "The systems it ships on (FROGLET_SPEC.md \u00A715.4.2); without it, the machine it is compiled on.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "desktop",
+          "label": "Desktop",
+          "help": "windows, macos and linux"
+        },
+        {
+          "value": "mobile",
+          "label": "Mobile",
+          "help": "android and ios"
+        },
+        {
+          "value": "windows",
+          "label": "Windows",
+          "help": ""
+        },
+        {
+          "value": "macos",
+          "label": "macOS",
+          "help": ""
+        },
+        {
+          "value": "linux",
+          "label": "Linux",
+          "help": ""
+        },
+        {
+          "value": "android",
+          "label": "Android",
+          "help": ""
+        },
+        {
+          "value": "ios",
+          "label": "iOS",
+          "help": ""
+        },
+        {
+          "value": "web",
+          "label": "Web",
+          "help": "browsers"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "startup",
+      "section": "build",
+      "label": "Entry file",
+      "help": "The file frog run starts.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "include",
+      "section": "build",
+      "label": "Auto-includes",
+      "help": "Native modules available in every file without an include.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "std",
+      "value": {}
+    },
+    {
+      "id": "edition",
+      "section": "build",
+      "label": "Edition",
+      "help": "The language\u0027s rule set.",
+      "kind": "choice",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "gradual",
+      "choices": [
+        {
+          "value": "gradual",
+          "label": "Gradual",
+          "help": "gradual typing, the default"
+        },
+        {
+          "value": "strict",
+          "label": "Strict",
+          "help": "reserved for the strict rule set"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "froglet",
+      "section": "build",
+      "label": "Language version",
+      "help": "The Froglet version the code is written for.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "0.1",
+      "value": {}
+    },
+    {
+      "id": "forbid",
+      "section": "safety",
+      "label": "Forbidden capabilities",
+      "help": "What neither the project nor any dependency may use. Checked at frog add, before downloading, and by the compiler.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "forbid.module",
+      "section": "safety",
+      "label": "Forbidden modules",
+      "help": "Host modules no code may reach (forbid module std.process), and the modules under them.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "forbid.package",
+      "section": "safety",
+      "label": "Forbidden packages",
+      "help": "Packages refused as a direct or a transitive dependency.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "capabilities",
+      "section": "safety",
+      "label": "Used capabilities",
+      "help": "What a library says it uses, so that a project forbidding it refuses it at frog add.",
+      "kind": "choices",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "net",
+          "label": "net",
+          "help": "network access: servers, sockets, HTTP"
+        },
+        {
+          "value": "fs",
+          "label": "fs",
+          "help": "reading and writing files"
+        },
+        {
+          "value": "process",
+          "label": "process",
+          "help": "starting programs"
+        },
+        {
+          "value": "env",
+          "label": "env",
+          "help": "reading environment variables"
+        },
+        {
+          "value": "ffi",
+          "label": "ffi",
+          "help": "native code through extern, which can do anything the program can"
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": "reading the processes running on the machine and what memory each holds"
+        },
+        {
+          "value": "camera",
+          "label": "camera",
+          "help": "the cameras"
+        },
+        {
+          "value": "microphone",
+          "label": "microphone",
+          "help": "audio input"
+        },
+        {
+          "value": "location",
+          "label": "location",
+          "help": "the device\u0027s position while the app is in use"
+        },
+        {
+          "value": "location-background",
+          "label": "location-background",
+          "help": "the position while the app is in the background"
+        },
+        {
+          "value": "photos",
+          "label": "photos",
+          "help": "the user\u0027s photo library, to read"
+        },
+        {
+          "value": "photos-add",
+          "label": "photos-add",
+          "help": "the photo library, to add pictures only"
+        },
+        {
+          "value": "notifications",
+          "label": "notifications",
+          "help": "notifications the app posts"
+        },
+        {
+          "value": "push",
+          "label": "push",
+          "help": "notifications a server sends"
+        },
+        {
+          "value": "bluetooth",
+          "label": "bluetooth",
+          "help": "Bluetooth devices"
+        },
+        {
+          "value": "contacts",
+          "label": "contacts",
+          "help": "the user\u0027s contacts, to read"
+        },
+        {
+          "value": "background-audio",
+          "label": "background-audio",
+          "help": "playing audio in the background"
+        },
+        {
+          "value": "background-tasks",
+          "label": "background-tasks",
+          "help": "work the system schedules in the background"
+        },
+        {
+          "value": "local-network",
+          "label": "local-network",
+          "help": "devices on the local network, discovery included"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "grant",
+      "section": "safety",
+      "label": "Fine grants (experimental)",
+      "help": "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md \u00A715.4.8), checked when the program runs: net \u0022api.example.org:443\u0022, fs \u0022saves\u0022, env HOME, \u0022FROG_*\u0022; a name alone grants all (every endpoint, the manifest\u0027s folder, every variable).",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "dependencies",
+      "section": "dependencies",
+      "label": "Dependencies",
+      "help": "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git\u002Bhttps://\u2026@v1.0.0).",
+      "kind": "map",
+      "storage": "block",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "native",
+      "section": "advanced",
+      "label": "Native libraries (FFI)",
+      "help": "The C libraries extern declarations may call (native m, kernel32). Native code can do anything the program can.",
+      "kind": "list",
+      "storage": "statement",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "extensions",
+      "section": "advanced",
+      "label": "Language extensions",
+      "help": "JSON language-extension packages the compiler loads (ext/units).",
+      "kind": "list",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "languages",
+      "section": "advanced",
+      "label": "Language packages",
+      "help": "Languages this project defines for editors (.froglet/languages/\u003Cid\u003E), served by froglet-lsp: adding one runs frog new language.",
+      "kind": "list",
+      "storage": "files",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.game",
+      "section": "advanced",
+      "label": "Mods: game",
+      "help": "The game the mods players load (.fletmod) are written for.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.api",
+      "section": "advanced",
+      "label": "Mods: API version",
+      "help": "The version of the game\u0027s mod API (1.4.0): a mod written for another major version is refused.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.allow",
+      "section": "advanced",
+      "label": "Mods: modules allowed",
+      "help": "The game\u0027s modules a mod may include (game.world, game.ui); std alone without it.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.signatures",
+      "section": "advanced",
+      "label": "Mods: signatures",
+      "help": "How much a mod\u0027s signature counts.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "optional",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "help": "signatures are not checked"
+        },
+        {
+          "value": "optional",
+          "label": "Optional",
+          "help": "a signature is checked when there is one"
+        },
+        {
+          "value": "required",
+          "label": "Required",
+          "help": "a mod without a valid signature from a trusted key is refused"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.trust",
+      "section": "advanced",
+      "label": "Mods: trusted keys",
+      "help": "The signers whose mods are trusted (ed25519:\u003C40 hex digits\u003E).",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.server",
+      "section": "advanced",
+      "label": "Mods: server runner",
+      "help": "How the server runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.client",
+      "section": "advanced",
+      "label": "Mods: client runner",
+      "help": "How the player\u0027s game runs mods.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "the verified bytecode on Froglet\u0027s VM: everywhere"
+        },
+        {
+          "value": "wasm",
+          "label": "WASM",
+          "help": "compiled to WebAssembly: fast on the player\u0027s side"
+        },
+        {
+          "value": "native",
+          "label": "Native C",
+          "help": "compiled locally by the C compiler: for servers the players host"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.fallback",
+      "section": "advanced",
+      "label": "Mods: fallback",
+      "help": "What a side does when its runner is not there.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "default": "vm",
+      "choices": [
+        {
+          "value": "vm",
+          "label": "VM",
+          "help": "run the mod on the VM instead"
+        },
+        {
+          "value": "none",
+          "label": "None",
+          "help": "refuse to load it"
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "mods.archive",
+      "section": "advanced",
+      "label": "Mods: archive size",
+      "help": "The largest .fletmod archive (64MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.unpacked",
+      "section": "advanced",
+      "label": "Mods: unpacked size",
+      "help": "The most a mod may take once unpacked (256MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.files",
+      "section": "advanced",
+      "label": "Mods: files",
+      "help": "The most files a mod may hold.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.code",
+      "section": "advanced",
+      "label": "Mods: code size",
+      "help": "The most code a mod may carry (16MiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.instructions",
+      "section": "advanced",
+      "label": "Mods: instructions",
+      "help": "The most VM instructions a mod may run in one call.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.time",
+      "section": "advanced",
+      "label": "Mods: time",
+      "help": "The longest a mod may run in one call (30s).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.memory",
+      "section": "advanced",
+      "label": "Mods: memory",
+      "help": "The most memory a mod may hold (1GiB).",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "mods.batch",
+      "section": "advanced",
+      "label": "Mods: batch",
+      "help": "The most events handed to a mod at once.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": false,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "registry",
+      "section": "advanced",
+      "label": "Registry",
+      "help": "The frogpkg registry this project installs from (http(s) address); else FROG_REGISTRY or the default.",
+      "kind": "text",
+      "storage": "property",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.id",
+      "section": "application",
+      "label": "app id",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app id.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.title",
+      "section": "application",
+      "label": "app title",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app title.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "name",
+      "value": {}
+    },
+    {
+      "id": "app.build",
+      "section": "application",
+      "label": "app build",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app build.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.icon",
+      "section": "application",
+      "label": "app icon",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app icon.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.orientation",
+      "section": "application",
+      "label": "app orientation",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app orientation.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "default": "portrait landscape",
+      "choices": [
+        {
+          "value": "portrait",
+          "label": "portrait",
+          "help": ""
+        },
+        {
+          "value": "landscape",
+          "label": "landscape",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "app.scheme",
+      "section": "application",
+      "label": "app scheme",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app scheme.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.link",
+      "section": "application",
+      "label": "app link",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app link.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color",
+      "section": "application",
+      "label": "app theme-color",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.theme-color-dark",
+      "section": "application",
+      "label": "app theme-color-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app theme-color-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-radius",
+      "section": "application",
+      "label": "app window-radius",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-radius.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border",
+      "section": "application",
+      "label": "app window-border",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-dark",
+      "section": "application",
+      "label": "app window-border-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive",
+      "section": "application",
+      "label": "app window-border-inactive",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "app.window-border-inactive-dark",
+      "section": "application",
+      "label": "app window-border-inactive-dark",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, app window-border-inactive-dark.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": false,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.min-os",
+      "section": "application",
+      "label": "ios min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "ios.team",
+      "section": "application",
+      "label": "ios team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "ios.devices",
+      "section": "application",
+      "label": "ios devices",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios devices.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "phone tablet",
+      "choices": [
+        {
+          "value": "phone",
+          "label": "phone",
+          "help": ""
+        },
+        {
+          "value": "tablet",
+          "label": "tablet",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.status-bar",
+      "section": "application",
+      "label": "ios status-bar",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios status-bar.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "default",
+      "choices": [
+        {
+          "value": "default",
+          "label": "default",
+          "help": ""
+        },
+        {
+          "value": "light",
+          "label": "light",
+          "help": ""
+        },
+        {
+          "value": "dark",
+          "label": "dark",
+          "help": ""
+        },
+        {
+          "value": "hidden",
+          "label": "hidden",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "ios.encryption",
+      "section": "application",
+      "label": "ios encryption",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, ios encryption.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "choices": [
+        {
+          "value": "exempt",
+          "label": "exempt",
+          "help": ""
+        },
+        {
+          "value": "non-exempt",
+          "label": "non-exempt",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.min-os",
+      "section": "application",
+      "label": "android min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "30",
+      "value": {}
+    },
+    {
+      "id": "android.target-sdk",
+      "section": "application",
+      "label": "android target-sdk",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android target-sdk.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "36",
+      "value": {}
+    },
+    {
+      "id": "android.abis",
+      "section": "application",
+      "label": "android abis",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android abis.",
+      "kind": "choices",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "arm64-v8a x86_64",
+      "choices": [
+        {
+          "value": "arm64-v8a",
+          "label": "arm64-v8a",
+          "help": ""
+        },
+        {
+          "value": "x86_64",
+          "label": "x86_64",
+          "help": ""
+        },
+        {
+          "value": "armeabi-v7a",
+          "label": "armeabi-v7a",
+          "help": ""
+        },
+        {
+          "value": "x86",
+          "label": "x86",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "android.backup",
+      "section": "application",
+      "label": "android backup",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, android backup.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "macos.min-os",
+      "section": "application",
+      "label": "macos min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "26.0",
+      "value": {}
+    },
+    {
+      "id": "macos.team",
+      "section": "application",
+      "label": "macos team",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos team.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.category",
+      "section": "application",
+      "label": "macos category",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos category.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "macos.sandbox",
+      "section": "application",
+      "label": "macos sandbox",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, macos sandbox.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.package",
+      "section": "application",
+      "label": "windows package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "exe",
+      "choices": [
+        {
+          "value": "exe",
+          "label": "exe",
+          "help": ""
+        },
+        {
+          "value": "msix",
+          "label": "msix",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.min-os",
+      "section": "application",
+      "label": "windows min-os",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows min-os.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "10.0.17763",
+      "value": {}
+    },
+    {
+      "id": "windows.publisher",
+      "section": "application",
+      "label": "windows publisher",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows publisher.",
+      "kind": "text",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "windows.dpi",
+      "section": "application",
+      "label": "windows dpi",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows dpi.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "per-monitor-v2",
+      "choices": [
+        {
+          "value": "per-monitor-v2",
+          "label": "per-monitor-v2",
+          "help": ""
+        },
+        {
+          "value": "system",
+          "label": "system",
+          "help": ""
+        },
+        {
+          "value": "unaware",
+          "label": "unaware",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.long-paths",
+      "section": "application",
+      "label": "windows long-paths",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows long-paths.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "windows.utf8",
+      "section": "application",
+      "label": "windows utf8",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, windows utf8.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "on",
+          "help": ""
+        },
+        {
+          "value": "off",
+          "label": "off",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.package",
+      "section": "application",
+      "label": "linux package",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux package.",
+      "kind": "choice",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "tar",
+      "choices": [
+        {
+          "value": "flatpak",
+          "label": "flatpak",
+          "help": ""
+        },
+        {
+          "value": "deb",
+          "label": "deb",
+          "help": ""
+        },
+        {
+          "value": "appimage",
+          "label": "appimage",
+          "help": ""
+        },
+        {
+          "value": "tar",
+          "label": "tar",
+          "help": ""
+        }
+      ],
+      "value": {}
+    },
+    {
+      "id": "linux.categories",
+      "section": "application",
+      "label": "linux categories",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux categories.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "value": {}
+    },
+    {
+      "id": "linux.runtime",
+      "section": "application",
+      "label": "linux runtime",
+      "help": "FROGLET_SPEC.md \u00A715.4.9, linux runtime.",
+      "kind": "list",
+      "storage": "ownedproperty",
+      "advanced": true,
+      "available": true,
+      "openChoices": false,
+      "default": "org.freedesktop.Platform 25.08",
+      "value": {}
+    }
+  ]
+}
+= exit 0

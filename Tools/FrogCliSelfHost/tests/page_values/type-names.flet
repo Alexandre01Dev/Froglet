@@ -1,0 +1,13 @@
+// A program's own types under the names the language uses for its own.
+class Function { var id: Int = 7; }
+class Style { var name: String = "s"; }
+record Json2 { value: Int }
+fun idOf(f: Function): Int { return f.id; }
+fun styled(s: Style): Style { return s; }
+Any made = Function();
+print(made is Function, idOf(made as Function), styled(Style()).name);
+fun plain(): Int { return 1; }
+Any code = plain;
+print(code is fun(): Int);
+List<Function> all = [Function(), Function()];
+print(all.length, all[1].id, all.map(fun(f: Function): Int => f.id));

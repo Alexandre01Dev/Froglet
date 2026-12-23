@@ -1,0 +1,133 @@
+// What a command says, as the C# frog's plain terminal writes it (Succeed, Fail and Warn of Tools/FrogCli/Cli.cs, Terminal.cs,
+// FrogFormat, FrogPaths): a title, its details, what to try next; and the exit codes, 1 for a refusal, 64 for a wrong command.
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{environmentVariable};
+import Host.FileSystem.{combine, getFullPath, separator};
+include std.cli as cli;
+
+/// FrogVersion.Text: the Froglet release both frogs write in what they generate.
+export fun frogRelease(): String {
+    return "0.1.2";
+}
+
+/// A refusal on its way to the command that prints it: a function that cannot answer keeps it here and gives null or false,
+/// since an exception carries only a code and a message.
+export class Refused {
+    static var message: String = "";
+    static var hint: String? = null;
+}
+
+/// Keeps a refusal; always false, for `return refused(…)`.
+export fun refused(message: String, hint: String? = null): Bool {
+    Refused.message = message;
+    Refused.hint = hint;
+    return false;
+}
+
+fun indented(text: String): String {
+    return "  " + text.replace("\n", "\n  ");
+}
+
+/// Cli.Fail: the title, its details and the hint on standard error. Always 1.
+export fun sayFailure(title: String, details: String? = null, hint: String? = null): Int {
+    cli.eprint("error: " + title + (if (details == null) "" else "\n" + indented(details as String)));
+    if (hint != null) {
+        cli.eprint("  → " + (hint as String));
+    }
+    return 1;
+}
+
+/// A FrogPackageException: `Failed`, the message, the hint.
+export fun sayRefused(message: String, hint: String? = null): Int {
+    return sayFailure("Failed", message, hint);
+}
+
+/// The refusal the last function kept.
+export fun sayKept(): Int {
+    return sayRefused(Refused.message, Refused.hint);
+}
+
+/// A CliUsageException: 64, and where the command's help is.
+export fun sayUsage(command: String, message: String): Int {
+    sayFailure("Invalid command", message, "Help: frog help" + (if (command == "") "" else " " + command));
+    return 64;
+}
+
+/// Cli.Succeed: the title, then the details indented.
+export fun sayDone(title: String, details: List<String>) {
+    print(title);
+    for (detail in details) {
+        print("  " + detail);
+    }
+}
+
+export fun sayWarning(message: String) {
+    print("  warning: " + message);
+}
+
+/// The width of `text` in a terminal: a pair of surrogates is one character.
+fun shownWidth(text: String): Int {
+    var width = 0;
+    for (code in codeUnitsOf(text)) {
+        if (code < 56320 || code > 57343) {
+            width += 1;
+        }
+    }
+    return width;
+}
+
+export fun spaces(count: Int): String {
+    List<String> blanks = [];
+    for (i in 0..count) { blanks.add(" "); }
+    return blanks.join("");
+}
+
+/// Terminal.PadVisible.
+export fun padded(text: String, width: Int): String {
+    Int shown = shownWidth(text);
+    return if (shown >= width) text else text + spaces(width - shown);
+}
+
+/// Terminal.Truncate.
+export fun cutShort(text: String, width: Int): String {
+    if (width <= 1) { return ""; }
+    return if (text.length <= width) text else text.substring(0, width - 1) + "…";
+}
+
+export fun counted(count: Int, one: String, many: String): String {
+    return if (count == 1) "1 ${one}" else "${count} ${many}";
+}
+
+/// The variable's value; null when it is unset, blank, or not granted to a hosted run.
+export fun variableOrNull(name: String): String? {
+    try {
+        String? value = environmentVariable(name);
+        return if (value == null || (value as String).trim() == "") null else value;
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+/// FrogPaths.UserHome.
+export fun homeFolder(): String {
+    return getFullPath(variableOrNull("HOME") ?? variableOrNull("USERPROFILE") ?? ".");
+}
+
+/// FrogPaths.Home: $FROG_HOME, else ~/.frog.
+export fun frogHome(): String {
+    String? given = variableOrNull("FROG_HOME");
+    return if (given != null) getFullPath(given as String) else combine(homeFolder(), ".frog");
+}
+
+/// FrogPaths.Display: ~/… for a path under the home folder.
+export fun displayPath(path: String): String {
+    String home = homeFolder();
+    return if (home.length > 1 && (path == home || path.startsWith(home + separator()))) "~" + path.substring(home.length) else path;
+}
+
+/// FrogFormat.Duration: `412 ms`, `3.4 s`.
+export fun elapsedText(milliseconds: Int): String {
+    if (milliseconds < 1000) { return "${if (milliseconds < 1) 1 else milliseconds} ms"; }
+    Int tenths = (milliseconds + 50) / 100;
+    return "${tenths / 10}.${tenths % 10} s";
+}

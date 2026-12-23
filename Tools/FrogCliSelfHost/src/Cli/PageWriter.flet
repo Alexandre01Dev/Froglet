@@ -17,12 +17,13 @@ import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.Instruction.{Instruction};
-import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
+import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
-import Runtime.FletValue.{FletValue};
+import Runtime.FletValue.{FletValue, FletLength};
 import Lexing.Lexer.{Lexer};
 import Cli.PageRuntime.{pageRuntimeScript};
 import Cli.PageShake.{PageUsage, cutRuntime, addExistingUsage};
+include std.cli as cli;
 
 /// The text after the last dot: `OpCode.LoadConstant` is LoadConstant (str of an enum value).
 fun lastName(text: String): String {
@@ -93,24 +94,40 @@ fun constantJson(value: FletValue): String {
     }
     if (kind == "Float") { return "{\"F\":\"" + str(value.floatValue) + "\"}"; }
     if (kind == "String") { return jsonText(value.stringValue); }
+    if (kind == "Length") {
+        FletLength length = FletLength(value.floatValue, value.lengthUnit);
+        return "{\"L\":\"" + str(length.value) + "\",\"U\":\"" + length.unitText() + "\"}";
+    }
     return "null";
 }
 
-fun functionJson(f: FletFunction, entry: Int): String {
+/// The number of a type in the module's `types`, or -1 where every value is taken.
+fun typeNumber(name: String?, numbers: Map<String, Int>, names: List<String>): Int {
+    if (name == null || ["Any", "Any?", "Void", "Never"].contains(name as String)) { return -1; }
+    String known = name as String;
+    if (!numbers.containsKey(known)) {
+        numbers[known] = names.length;
+        names.add(jsonText(known));
+    }
+    return numbers[known];
+}
+
+fun functionJson(f: FletFunction, entry: Int, numbers: Map<String, Int>, names: List<String>): String {
     List<String> captures = [];
     for (capture in f.captures) {
         String source = lastName(str(capture.source));
         Int kind = if (source == "Local") 0 else (if (source == "Upvalue") 1 else 2);
         captures.add("[${kind},${capture.slot}]");
     }
-    List<Int> floats = [];
-    for (i in 0..f.parameters.length) {
-        FletParameterInfo parameter = f.parameters[i];
-        if (!parameter.isReference && isFloatType(parameter.runtimeTypeName ?? parameter.typeName)) { floats.add(i); }
+    // The types its arguments and its result are held to when it runs; none for those the compiler gave no type.
+    List<Int> types = [];
+    for (parameter in f.parameters) {
+        types.add(if (parameter.isReference || parameter.name == "this") -1 else typeNumber(parameter.runtimeTypeName ?? parameter.typeName, numbers, names));
     }
-    Int returnsFloat = if (isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName)) 1 else 0;
+    while (types.length > 0 && types[types.length - 1] < 0) { types.removeAt(types.length - 1); }
+    Int result = typeNumber(f.runtimeReturnTypeName ?? f.returnTypeName, numbers, names);
     return "[${jsonText(f.name)},${entry},${f.parameters.length},${f.localCount},${jsonInts(f.capturedLocals)}," +
-        "${jsonList(captures)},${jsonInts(floats)},${returnsFloat}]";
+        "${jsonList(captures)},${jsonInts(types)},${result}]";
 }
 
 /// The class and its bases, the class first.
@@ -128,6 +145,16 @@ fun classChain(mod: BytecodeModule, cls: FletClass): List<FletClass> {
     return chain;
 }
 
+/// The kinds of a field's empty default by the number froglet-vm.js knows them by, less one (from the third on, the
+/// collections of its QK, in order; no literal makes a persistent one).
+List<String> emptyDefaults = ["EmptyList", "EmptyMap", "EmptySet", "EmptyDeque", "EmptyPriorityQueue", "PersistentList", "PersistentMap", "EmptySortedSet", "EmptySortedMap", "EmptySlotMap"];
+
+/// The place in `emptyDefaults` of what a field starts as, or -1. An empty persistent collection is a value like another.
+fun emptyDefaultOf(field: FletField): Int {
+    String kind = lastName(str(field.defaultKind));
+    return emptyDefaults.indexOf(if (kind == "Value") lastName(str(field.defaultValue.kind)) else kind);
+}
+
 /// A class as the runtime takes it; its methods by their function's new index (a method whose function was left out
 /// is left out too: nothing in the module calls it).
 fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): String {
@@ -136,8 +163,7 @@ fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): Stri
     for (name in cls.interfaceNames) { names.add(jsonText(name)); }
     List<String> fields = [];
     for (field in cls.fields) {
-        String kind = lastName(str(field.defaultKind));
-        Int empty = if (kind == "EmptyList") 1 else (if (kind == "EmptyMap") 2 else 0);
+        Int empty = emptyDefaultOf(field) + 1;
         // The default itself, not a constant's index (froglet-vm.js reads it as it reads a constant); an Int written
         // for a Float field starts as that Float, as FletField.StoredDefaultValue makes it.
         FletValue initial = field.defaultValue;
@@ -279,6 +305,13 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     List<Int> roots = [];
     if (app >= 0) { roots.add(app); }
     if (start >= 0) { roots.add(start); }
+    List<Int> errorHandlers = [];
+    for (handler in mod.eventHandlers) {
+        if (handler.eventName == "runtime.error" && handler.parameterCount == 1) {
+            errorHandlers.add(handler.functionId);
+            roots.add(handler.functionId);
+        }
+    }
     // Two functions at one entry: the layout is not understood, so nothing is left out.
     List<Bool> keep = reachedFunctions(mod, ops, firstEntry, ends, roots, usage.all || !distinct);
     // The kept instructions: the top-level code and the kept functions, in their order; newAt[i] is where
@@ -370,8 +403,10 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         for (c in mod.constants) { consts.add(constantJson(c)); }
     }
     List<String> funcs = [];
+    Map<String, Int> typeNumbers = {};
+    List<String> typeNames = [];
     for (i in 0..mod.functions.length) {
-        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]])); }
+        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames)); }
     }
     List<String> records = [];
     for (record in mod.records) {
@@ -395,7 +430,12 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         enums.add("[${jsonText(definition.name)},${jsonList(names)},${jsonInts(payloads)}]");
     }
     List<String> classes = [];
-    for (cls in mod.classes) { classes.add(classJson(mod, cls, newFunction)); }
+    for (cls in mod.classes) {
+        classes.add(classJson(mod, cls, newFunction));
+        for (field in cls.fields) {
+            if (emptyDefaultOf(field) > 1) { usage.natives["froglet.collection"] = true; }
+        }
+    }
     List<String> nativeEntries = [];
     for (id in natives) { nativeEntries.add("\"${id}\":${jsonText(natives[id])}"); }
     Int newApp = if (app >= 0) newFunction[app] else -1;
@@ -403,12 +443,18 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     // Concatenated, not interpolated: the C# virtual machine that hosts this frog shortens an interpolated value
     // past 16 KB ("<output-limit>").
     out.add("{\"ops\":" + jsonList(opNames) + ",");
+    if (errorHandlers.length > 0) {
+        List<Int> told = [];
+        for (id in errorHandlers) { told.add(newFunction[id]); }
+        out.add("\"errors\":" + jsonInts(told) + ",");
+    }
     out.add("\"globals\":" + str(mod.globalNames.length) + ",\"top\":0,\"topLocals\":" + str(topLocals) + ",\"app\":" + str(newApp) + ",\"start\":" + str(newStart) + ",");
     out.add("\"natives\":{" + nativeEntries.join(",") + "},");
     out.add("\"records\":" + jsonList(records) + ",");
     out.add("\"enums\":" + jsonList(enums) + ",");
     out.add("\"classes\":" + jsonList(classes) + ",");
     out.add("\"consts\":" + jsonList(consts) + ",");
+    out.add("\"types\":[" + typeNames.join(",") + "],");
     out.add("\"funcs\":[\n" + funcs.join(",\n") + "],");
     out.add("\"code\":[" + code.join(",\n") + "]}");
     return out.join("\n");
@@ -487,6 +533,14 @@ export fun writePageModule(mod: BytecodeModule, host: FletHost, name: String, ou
 export fun writePageRuntime(outDir: String, usage: PageUsage): String? {
     String whole = pageRuntimeScript();
     String target = combine(outDir, "froglet-vm.js");
+    List<String> missing = [];
+    for (name in usage.natives) {
+        if (!name.startsWith("std.dom.") && !whole.contains("\"" + name + "\":")) { missing.add(name); }
+    }
+    missing.sort();
+    if (missing.length > 0) {
+        cli.eprint("warning: a page has no ${missing.join(", ")}: the program stops with FLET3301 if it gets to a call of it.");
+    }
     if (!usage.all) {
         FileText? existing = readAllText(target);
         if (existing != null) { addExistingUsage((existing as FileText).text, whole, usage); }

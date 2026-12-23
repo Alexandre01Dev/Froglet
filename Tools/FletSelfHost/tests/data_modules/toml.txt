@@ -1,0 +1,157 @@
+{"a":{"DateTime":"2020-01-01T00:00:00+00:00","SecondPrecision":0,"Kind":3},"b":{"DateTime":"1979-05-27T07:32:00+00:00","SecondPrecision":0,"Kind":0},"c":{"DateTime":"1979-05-27T07:32:00.5-07:00","SecondPrecision":1,"Kind":1},"e":{"DateTime":"1979-05-27T07:32:00+00:00","SecondPrecision":0,"Kind":2}}
+{"a":{"b":2}}
+{"a":{"b":1,"c":2}}
+{"a":[1,"x",[true]]}
+{"a":{"b":1,"c":{"d":2}},"d":{"e":3,"f":4}}
+{"p":[{"x":1},{"x":2,"q":{"y":3}}]}
+{"a":"é\t\\","b":"x\\y","c":"z"}
+{"q k":1,"l":2,"3":4}
+{"a":5,"b":15,"c":5,"d":1000,"e":10.5,"f":-0,"g":65535}
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+{}
+{}
+FLET3309: Invalid toml input.
+{"a":[1,2]}
+{"a":{"b":1}}
+{"a":{"b":1,"c":2}}
+{"a":{"b":{"c":1},"d":2}}
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+FLET3309: Invalid toml input.
+{"a":{},"b":{}}
+a = 1
+|
+b = "x"
+a = [1, 2]
+e = []
+[t]
+k = 1.5
+[t.u]
+z = true
+[o]
+|
+FLET3309: Cannot write toml.
+FLET3309: Cannot write toml.
+FLET3309: Cannot write toml.
+[a]
+b = [{c = 1}, {c = 2, d = {e = 1}}]
+|
+"a b" = 1
+"" = 2
+"é" = 3
+"a.b" = 4
+"\"q" = 5
+|
+s = ""
+s1 = " x"
+s2 = "a\nb"
+s3 = "a\"b\\c"
+s4 = "tab\t"
+s5 = "é😀"
+s6 = "true"
+s7 = "1"
+s8 = "null"
+s9 = "a: b"
+s10 = "# c"
+s11 = "-"
+s12 = "1.5"
+s13 = "~"
+s14 = "'x'"
+s15 = "\u0001"
+|
+n = 1.0
+n2 = 1000.0
+n3 = 1.2345678901234567E+19
+n4 = -0.5
+n5 = 1E+300
+n6 = 1E-05
+n7 = 1E+20
+|
+m = [[1, 2], [3]]
+x = [1, "a", true, 1.5]
+|
+a = [{x = 1, y = {z = 2}}, {x = 2}]
+b = 1
+|
+|
+[a.b]
+c = 1
+|
+[a.b]
+|
+[a]
+d = 2
+[a.b]
+c = 1
+|
+a = []
+b = [[]]
+c = [{}]
+|
+a = 1.0
+b = -0.0
+c = 0.1
+d = 1000000000000000.0
+e = 10000000000000000.0
+f = +inf
+g = 123456789012.5
+h = 0.0001
+i = 1.5E-07
+|
+a = "\u007F\u0080 \b\f\r\u001B\u0000x"
+|
+a-b = 1
+a_b = 2
+1 = 3
+"a/b" = 4
+A = 5
+|
+["a b"."c.d"]
+x = 1
+|
+a = [{b = [{c = 1}]}]
+|
+FLET3309: Cannot write toml.
+u = 1
+[t]
+a = [{x = 1}]
+|
+c = 3
+[a]
+x = 1
+[b]
+y = 2
+|
+a = [1, [2, {b = 3}]]
+|
+a = true
+b = false
+|
+a = [{x = 1}, 2]
+|
+a = [1, {x = 1}]
+|
+[a]
+b = [{x = 1}]
+[a.c]
+d = 1
+|
+a = [{x = 1}, {y = {z = 1}}]
+|
+"é" = 1
+|
+"a\nb" = 1
+|
+"'" = 1
+|
+"\t" = 1
+|

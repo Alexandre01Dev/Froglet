@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef, isShimHandle};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, isShimHandle};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -758,10 +758,13 @@ class FullWriter {
     var typeCaches: List<String> = [];
     // The same for its method calls: the class each last called and its method (emitMethodCall).
     var methodCaches: List<String> = [];
+    // Whether == may run an equals of the program, which may fail (declaresEquals).
+    var ownEquals: Bool = false;
 
     init(module: Module, pool: StringPool) {
         this.module = module;
         this.pool = pool;
+        this.ownEquals = declaresEquals(module);
     }
 
     // ── Names and lines ────────────────────────────────────────────────────────────────────────────────────────
@@ -2575,7 +2578,12 @@ class FullWriter {
             this.line("br label %${join}");
             this.label(no);
         }
-        String same = this.op("call i1 @fletllvm_same(ptr %mod, i64 ${a.bits}, i64 ${a.tag}, i64 ${b.bits}, i64 ${b.tag})");
+        String words4 = "ptr %mod, i64 ${a.bits}, i64 ${a.tag}, i64 ${b.bits}, i64 ${b.tag}";
+        Bool mayFail = this.ownEquals && this.mayRunCode(a) && this.mayRunCode(b);
+        String same = this.op(if (mayFail) "call i1 @fletllvm_same_or_fail(${words4}, ptr %status)" else "call i1 @fletllvm_same(${words4})");
+        if (mayFail) {
+            this.checkStatus(false);
+        }
         found.add("[ ${same}, %${this.block} ]");
         this.line("br label %${join}");
         this.label(join);
@@ -4358,6 +4366,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare ptr @fletllvm_method_miss(ptr, i64, i64, i32, i32, ptr)");
     out.add("declare i1 @fletllvm_is_type(ptr, i64, i64, i32)");
     out.add("declare i1 @fletllvm_same(ptr, i64, i64, i64, i64)");
+    out.add("declare i1 @fletllvm_same_or_fail(ptr, i64, i64, i64, i64, ptr)");
     out.add("declare void @fletllvm_make_enum(ptr, i32, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_is_enum_variant(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_get_enum_payload(ptr, i32, ptr, ptr)");
@@ -4847,9 +4856,71 @@ fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
     if (module.grants != null) {
         out.add("declare void @fletllvm_program_grants(ptr, i64, ptr)");
     }
+    if (errorHandlers(module).length > 0) {
+        out.add("declare void @fletllvm_on_uncaught(ptr)");
+        out.add("declare i32 @fletllvm_uncaught(ptr, ptr)");
+        out.add("declare void @fletllvm_uncaught_end(ptr, ptr)");
+    }
 }
 
-/// The program's entry, @fletllvm_program_main; gives the indexes of the entry functions it may call.
+/// The functions of the program's `on runtime.error` handlers, in order.
+fun errorHandlers(module: Module): List<Int> {
+    List<Int> handlers = [];
+    for (handler in module.events) {
+        if (handler.name == "runtime.error" && handler.parameterCount == 1) {
+            handlers.add(handler.functionId);
+        }
+    }
+    return handlers;
+}
+
+/// @fletllvm_program_failed, called when the program ends on a failure: each handler of `runtime.error` is told of it, in
+/// order, until one fails itself (the virtual machine's DispatchUnhandledError).
+fun emitProgramFailed(handlers: List<Int>, out: List<String>, symbols: List<String>?) {
+    out.add("define void @fletllvm_program_failed(ptr %mod, ptr %status) {");
+    out.add("entry:");
+    out.add("  %error = alloca %FrogletValue");
+    out.add("  %ret = alloca %FrogletValue");
+    out.add("  call void @llvm.memset.p0.i64(ptr %error, i8 0, i64 16, i1 false)");
+    out.add("  %told = call i32 @fletllvm_uncaught(ptr %status, ptr %error)");
+    out.add("  %none = icmp eq i32 %told, 0");
+    out.add("  br i1 %none, label %silent, label %handler0");
+    out.add("silent:");
+    out.add("  ret void");
+    for (k in 0..handlers.length) {
+        out.add("handler${k}:");
+        out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
+        out.add("  call void @${symbolOf(symbols, handlers[k])}(ptr %mod, ptr null, ptr %error, i32 1, ptr %ret, ptr %status)");
+        out.add("  call void @fletllvm_val_release(ptr %ret)");
+        if (k + 1 < handlers.length) {
+            out.add("  %c${k} = load ptr, ptr %status");
+            out.add("  %f${k} = icmp ne ptr %c${k}, null");
+            out.add("  br i1 %f${k}, label %over, label %handler${k + 1}");
+        } else {
+            out.add("  br label %over");
+        }
+    }
+    out.add("over:");
+    out.add("  call void @fletllvm_uncaught_end(ptr %status, ptr %error)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+}
+
+/// Whether a class of the program says itself what is equal to it.
+fun declaresEquals(module: Module): Bool {
+    for (definition in module.classes) {
+        for (method in definition.methods) {
+            if (method.name == "equals") {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The program's entry, @fletllvm_program_main, and @fletllvm_program_failed for its `runtime.error` handlers; gives the
+/// indexes of the functions they may call.
 fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
     // Program entry: run top-level @flet_top and what it left to the scheduler (as the virtual machine's Execute does),
     // then entry function (if named and 0-arg), returning Int exit code if Int.
@@ -4863,6 +4934,10 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
+    List<Int> handlers = errorHandlers(module);
+    if (handlers.length > 0) {
+        out.add("  call void @fletllvm_on_uncaught(ptr @fletllvm_program_failed)");
+    }
     if (chosen) {
         out.add("  %chosen = call i64 @fletllvm_chosen_entry(i64 ${entries.length})");
     }
@@ -4918,6 +4993,12 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("  ret i32 0");
     out.add("}");
     out.add("");
+    if (handlers.length > 0) {
+        emitProgramFailed(handlers, out, symbols);
+    }
+    for (handler in handlers) {
+        entries.add(handler);
+    }
     return entries;
 }
 
@@ -5216,7 +5297,10 @@ export class FullUnits {
     // What the program's values can be (Kinds.flet).
     var facts: Facts;
 
+    var ownEquals: Bool = false;
+
     init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
+        this.ownEquals = declaresEquals(module);
         this.module = module;
         this.batch = if (funcsPerUnit < 1) 128 else funcsPerUnit;
         this.entryFuncName = entryFuncName;
@@ -5370,7 +5454,9 @@ export class FullUnits {
                 String second = operandTable(op, true);
                 String a = if (first != "" && op1 >= 0) "${first}${table.slotOf(first, op1)}" else "${op1}";
                 String b = if (second != "" && op2 >= 0) "${second}${table.slotOf(second, op2)}" else "${op2}";
-                if (op == 67) {
+                if ((op == 24 || op == 25) && this.ownEquals) {
+                    code.add("${op} equals");
+                } else if (op == 67) {
                     Int arity = enumVariantArity(this.module, op1, op2);
                     code.add("${op} ${a} ${b} a${arity}" + (if (arity == 0) " v${table.slotOf("v", firstVariant(this.module, op1))}" else ""));
                 } else if (op == 36) {

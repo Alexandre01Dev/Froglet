@@ -1,6 +1,6 @@
 // The numbers a constant expression of a merged program is worth.
-import Host.Numbers.{tryParseFloat};
-import Dew.DewLanguage.{DewType};
+import Host.Numbers.{tryParseFloat, tryParseInt};
+import Dew.DewLanguage.{DewType, DewTypeKind};
 import Dew.DewProgram.{IrVariable, IrOp, IrExpr};
 
 /// The numbers of `expr`, one after the other (a matrix by column), or null when the compiler cannot tell.
@@ -55,6 +55,12 @@ export fun dewFold(expr: IrExpr): List<Float>? {
     if (expr.op == IrOp.Choose) {
         return if (parts[0][0] != 0.0) parts[1] else parts[2];
     }
+    if (dewIsCorner(expr)) {
+        for (i in dewCorner()) {
+            out.add(parts[0][i]);
+        }
+        return out;
+    }
     if (expr.op == IrOp.Make || expr.op == IrOp.List) {
         for (part in parts) {
             for (value in part) {
@@ -84,6 +90,16 @@ export fun dewFold(expr: IrExpr): List<Float>? {
     return out;
 }
 
+/// `mat3(m)` of a Mat4: nine of its sixteen numbers.
+export fun dewIsCorner(expr: IrExpr): Bool {
+    return expr.op == IrOp.Make && expr.type.kind == DewTypeKind.Mat3 && expr.args[0].type.kind == DewTypeKind.Mat4;
+}
+
+/// Which numbers of a Mat4 its Mat3 has, by column.
+export fun dewCorner(): List<Int> {
+    return [0, 1, 2, 4, 5, 6, 8, 9, 10];
+}
+
 /// Which number of a vector `x`, `g`... is.
 export fun partAt(letter: String): Int {
     return match (letter) {
@@ -106,10 +122,13 @@ export fun dewNumberText(value: Float): String {
     }
     Bool negative = text.startsWith("-");
     String written = text.substring(if (negative) 1 else 0, cut - (if (negative) 1 else 0));
-    Float power = tryParseFloat(text.substring(cut + 1, text.length - cut - 1).replace("+", "")) ?? 0.0;
+    // `as`, and no value instead: an exponent that is not read must stop here, not give another number.
+    String power = text.substring(cut + 1, text.length - cut - 1);
+    Int zeros = tryParseInt(power.replace("-", "").replace("+", "")) as Int;
     Int point = written.indexOf(".");
     String digits = written.replace(".", "");
-    Int place = (if (point < 0) written.length else point) + Int(power);
+    Int start = if (point < 0) written.length else point;
+    var place = if (power.startsWith("-")) start - zeros else start + zeros;
     while (place <= 0) {
         digits = "0" + digits;
         place += 1;

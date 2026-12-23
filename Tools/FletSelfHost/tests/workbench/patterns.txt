@@ -1,0 +1,176 @@
+NB (a)\1(?=b) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+NB (?=b)(a)\1 => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'backreference (\ number)'.
+NB (?>a)b => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'atomic subexpressions (?> pattern)'.
+OK (?!)
+OK (?=)a
+NB (a)(?(1)b|c) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'captured group conditional (?( name ) yes-pattern | no-pattern ) or (?( number ) yes-pattern| no-pattern )'.
+NB (?(a)b|c) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'test conditional (?( test-pattern ) yes-pattern | no-pattern )'.
+NB (?<x>a)(?<-x>b) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'balancing group (?<name1-name2>subexpression) or (?'name1-name2' subexpression)'.
+NB \Gab => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'contiguous matches (\G)'.
+NB (?<!a)b => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'negative lookahead (?! pattern) or negative lookbehind (?<! pattern)'.
+RE [a => Invalid pattern '^(?:[a)' at offset 7. Unterminated [] set.
+RE (a => Invalid pattern '^(?:(a)' at offset 7. Not enough )'s.
+RE a) => Invalid pattern '^(?:a))' at offset 7. Too many )'s.
+RE a** => Invalid pattern '^(?:a**)' at offset 7. Nested quantifier '*'.
+RE *a => Invalid pattern '^(?:*a)' at offset 5. Quantifier '*' following nothing.
+RE a{3,2} => Invalid pattern '^(?:a{3,2})' at offset 10. Illegal {x,y} with x > y.
+RE [z-a] => Invalid pattern '^(?:[z-a])' at offset 8. [x-y] range in reverse order.
+RE \p{Foo} => Invalid pattern '^(?:\p{Foo})' at offset 11. Unknown property 'Foo'.
+RE \pL => Invalid pattern '^(?:\pL)' at offset 6. Incomplete \p{X} character escape.
+RE \p{L => Invalid pattern '^(?:\p{L)' at offset 9. Incomplete \p{X} character escape.
+RE \q => Invalid pattern '^(?:\q)' at offset 6. Unrecognized escape sequence \q.
+RE \x4 => Invalid pattern '^(?:\x4)' at offset 8. Insufficient or invalid hexadecimal digits.
+RE \c1 => Invalid pattern '^(?:\c1)' at offset 7. Unrecognized control character.
+RE [a-\d] => Invalid pattern '^(?:[a-\d])' at offset 9. Cannot include class \d in character range.
+RE [a-z-[b]c] => Invalid pattern '^(?:[a-z-[b]c])' at offset 12. A subtraction must be the last element in a character class.
+RE \k<x> => Invalid pattern '^(?:\k<x>)' at offset 9. Reference to undefined group name 'x'.
+RE \k => Invalid pattern '^(?:\k)' at offset 7. Malformed \k<...> named back reference.
+RE (?#abc => Invalid pattern '^(?:(?#abc)' at offset 11. Not enough )'s.
+OK a)(?:b
+OK (?=$)a
+OK (?=^)a
+OK (?=\b)a
+NB (?<=^)a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+NB (?=(?=a))a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+NB (?=(?!a))a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'negative lookahead (?! pattern) or negative lookbehind (?<! pattern)'.
+NB (?=(?!))a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+NB (?!$)a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'negative lookahead (?! pattern) or negative lookbehind (?<! pattern)'.
+OK (?!(?:))a
+OK (?!())a
+NB (?=())a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+OK (?=a)*a
+NB (?=a)+a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+NB (?=(a))*a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'positive lookahead (?= pattern) or positive lookbehind (?<= pattern)'.
+OK (?!a)*a
+OK (?!a)?a
+NB (?!a){2}a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'negative lookahead (?! pattern) or negative lookbehind (?<! pattern)'.
+OK (?=a){0}b
+NB (?>)a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'atomic subexpressions (?> pattern)'.
+NB (?>a)*a => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'atomic subexpressions (?> pattern)'.
+OK (?>a){0}a
+OK (?:(?!)|a)b
+OK (?!)(a)\1
+OK \1(a)(?!)
+OK (?:(?!)\1|a)(b)
+NB (?(?=a)b|c) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'test conditional (?( test-pattern ) yes-pattern | no-pattern )'.
+RE (?(?!a)b|c|d) => Invalid pattern '^(?:(?(?!a)b|c|d))' at offset 17. Too many | in (?()|).
+RE (?(1)a|b) => Invalid pattern '^(?:(?(1)a|b))' at offset 9. Conditional alternation refers to an undefined group number 1.
+NB (?(x)a|b) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'test conditional (?( test-pattern ) yes-pattern | no-pattern )'.
+RE (?(1a)b) => Invalid pattern '^(?:(?(1a)b))' at offset 9. Conditional alternation is missing a closing parenthesis after the group number 1.
+RE (a)(?(1)a|b|c) => Invalid pattern '^(?:(a)(?(1)a|b|c))' at offset 18. Too many | in (?()|).
+RE (?(?#x)a) => Invalid pattern '^(?:(?(?#x)a))' at offset 6. Alternation conditions cannot be comments.
+RE (?(?<n>a)b) => Invalid pattern '^(?:(?(?<n>a)b))' at offset 6. Alternation conditions do not capture and cannot be named.
+NB (?(|a)b) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'test conditional (?( test-pattern ) yes-pattern | no-pattern )'.
+NB (?()b) => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'test conditional (?( test-pattern ) yes-pattern | no-pattern )'.
+OK (?'x'a)b
+RE (?'x-'a) => Invalid pattern '^(?:(?'x-'a))' at offset 9. Invalid group name: Group names must begin with a word character.
+OK (?<1>a)
+RE (?<0>a) => Invalid pattern '^(?:(?<0>a))' at offset 8. Capture number cannot be zero.
+RE (?<a b>c) => Invalid pattern '^(?:(?<a b>c))' at offset 8. Invalid group name: Group names must begin with a word character.
+RE (?<-1>a) => Invalid pattern '^(?:(?<-1>a))' at offset 9. Reference to undefined group number 1.
+RE (?<x-y>a) => Invalid pattern '^(?:(?<x-y>a))' at offset 10. Reference to undefined group name 'y'.
+RE (?<x => Invalid pattern '^(?:(?<x)' at offset 8. Invalid group name: Group names must begin with a word character.
+RE (? => Invalid pattern '^(?:(?)' at offset 6. Quantifier '?' following nothing.
+RE (?a) => Invalid pattern '^(?:(?a))' at offset 7. Unrecognized grouping construct.
+RE (?i => Invalid pattern '^(?:(?i)' at offset 8. Not enough )'s.
+OK (?i-s:a)
+OK (?i-s)a
+RE (?y)a => Invalid pattern '^(?:(?y)a)' at offset 7. Unrecognized grouping construct.
+RE (?P<x>a) => Invalid pattern '^(?:(?P<x>a))' at offset 7. Unrecognized grouping construct.
+RE \x{41} => Invalid pattern '^(?:\x{41})' at offset 7. Insufficient or invalid hexadecimal digits.
+RE \u12 => Invalid pattern '^(?:\u12)' at offset 6. Insufficient or invalid hexadecimal digits.
+OK \u00e9
+RE \c => Invalid pattern '^(?:\c)' at offset 7. Unrecognized control character.
+OK \cA
+OK \ca
+OK \c[
+OK \011
+RE \8 => Invalid pattern '^(?:\8)' at offset 6. Reference to undefined group number 8.
+RE \9 => Invalid pattern '^(?:\9)' at offset 6. Reference to undefined group number 9.
+OK \10
+RE \99 => Invalid pattern '^(?:\99)' at offset 6. Unrecognized escape sequence \9.
+OK (a)\10
+OK \0
+OK \07
+OK \400
+OK \e\a\f\v
+RE \_ => Invalid pattern '^(?:\_)' at offset 6. Unrecognized escape sequence \_.
+RE \é => Invalid pattern '^(?:\é)' at offset 6. Unrecognized escape sequence \é.
+RE \k'x' => Invalid pattern '^(?:\k'x')' at offset 9. Reference to undefined group name 'x'.
+RE \k<1> => Invalid pattern '^(?:\k<1>)' at offset 9. Reference to undefined group number 1.
+RE \<x> => Invalid pattern '^(?:\<x>)' at offset 8. Reference to undefined group name 'x'.
+RE \'x' => Invalid pattern '^(?:\'x')' at offset 8. Reference to undefined group name 'x'.
+OK \<
+NB (a)\<1> => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'backreference (\ number)'.
+NB (?<n>a)\k<n> => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'backreference (\ number)'.
+OK a{
+OK a{,3}
+OK a{2
+OK a{2,
+OK a{2,3
+RE a{2}{3} => Invalid pattern '^(?:a{2}{3})' at offset 9. Nested quantifier '{'.
+RE a{2}?{3} => Invalid pattern '^(?:a{2}?{3})' at offset 10. Nested quantifier '{'.
+RE a{99999999999} => Invalid pattern '^(?:a{99999999999})' at offset 16. Quantifier and capture group numbers must be less than or equal to Int32.MaxValue.
+RE {2} => Invalid pattern '^(?:{2})' at offset 5. Quantifier '{' following nothing.
+RE |* => Invalid pattern '^(?:|*)' at offset 6. Quantifier '*' following nothing.
+RE (*a) => Invalid pattern '^(?:(*a))' at offset 6. Quantifier '*' following nothing.
+RE a|* => Invalid pattern '^(?:a|*)' at offset 7. Quantifier '*' following nothing.
+OK ^*
+OK $+a
+OK \b*a
+OK \b{2}a
+RE (?x) a b # c => Invalid pattern '^(?:(?x) a b # c)' at offset 17. Not enough )'s.
+RE (?x)a #b => Invalid pattern '^(?:(?x)a #b)' at offset 13. Not enough )'s.
+OK (?x: a b )c
+OK (?x)[a b]
+OK (?x)a\ b
+OK (?n)(a)(?<x>b)
+OK (?-n:(a))
+OK (?m)^a$
+OK (?s).
+OK .
+OK [^a]
+OK []a]
+OK [^]a]
+RE [] => Invalid pattern '^(?:[])' at offset 7. Unterminated [] set.
+RE [^ => Invalid pattern '^(?:[^)' at offset 7. Unterminated [] set.
+OK [a-]
+OK [-a]
+OK [a-b-c]
+OK [a\-z]
+OK [+--]
+OK [a-c-[b]]
+RE [a-c-[b] => Invalid pattern '^(?:[a-c-[b])' at offset 13. Unterminated [] set.
+OK [-[a]]
+OK [a-[b]]
+OK [^a-c-[b]]
+OK [[:alpha:]]
+OK [[:a]
+RE [a-\-] => Invalid pattern '^(?:[a-\-])' at offset 9. [x-y] range in reverse order.
+OK [\w-a]
+RE [a-\w] => Invalid pattern '^(?:[a-\w])' at offset 9. Cannot include class \w in character range.
+OK [\d-\s]
+OK [\b]
+RE [\q] => Invalid pattern '^(?:[\q])' at offset 7. Unrecognized escape sequence \q.
+OK [\p{Lu}-z]
+OK [\p{Lu}a]
+OK [\P{Lu}]
+RE [\p{Is880}] => Invalid pattern '^(?:[\p{Is880}])' at offset 14. Unknown property 'Is880'.
+OK \p{IsGreek}
+OK \P{IsGreek}
+RE \p{isgreek} => Invalid pattern '^(?:\p{isgreek})' at offset 15. Unknown property 'isgreek'.
+OK \p{L}
+RE \p{l} => Invalid pattern '^(?:\p{l})' at offset 9. Unknown property 'l'.
+RE \p{Lx} => Invalid pattern '^(?:\p{Lx})' at offset 10. Unknown property 'Lx'.
+RE \p => Invalid pattern '^(?:\p)' at offset 6. Incomplete \p{X} character escape.
+RE \p{ => Invalid pattern '^(?:\p{)' at offset 6. Incomplete \p{X} character escape.
+RE \p{} => Invalid pattern '^(?:\p{})' at offset 8. Unknown property ''.
+RE \p{L-} => Invalid pattern '^(?:\p{L-})' at offset 10. Unknown property 'L-'.
+RE \p{^L} => Invalid pattern '^(?:\p{^L})' at offset 8. Incomplete \p{X} character escape.
+OK \Z
+OK \z
+OK \A
+OK \B
+NB \G => RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: 'contiguous matches (\G)'.
+RE \y => Invalid pattern '^(?:\y)' at offset 6. Unrecognized escape sequence \y.
+RE \N => Invalid pattern '^(?:\N)' at offset 6. Unrecognized escape sequence \N.

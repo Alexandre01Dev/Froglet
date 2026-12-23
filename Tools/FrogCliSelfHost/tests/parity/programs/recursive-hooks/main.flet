@@ -1,0 +1,25 @@
+// A class's own toString, equals or hashCode that comes back to its object: "<cycle>" when it shows, FLET2601 else.
+class Loop {
+    fun toString(): String { return "loop " + str(this); }
+}
+class Same {
+    var id: Int = 0;
+    init(id: Int) { this.id = id; }
+    fun equals(other: Same): Bool { return this == other; }
+    fun hashCode(): Int { return 3; }
+}
+class Pair {
+    var next: Any = 0;
+    fun toString(): String { return "pair of " + str(this.next); }
+}
+print(Loop());
+Pair a = Pair();
+Pair b = Pair();
+a.next = b;
+b.next = a;
+print(a, b);
+Map<Same, Int> values = {};
+values[Same(1)] = 1;
+print(values.length);
+values[Same(2)] = 2;
+print("never");

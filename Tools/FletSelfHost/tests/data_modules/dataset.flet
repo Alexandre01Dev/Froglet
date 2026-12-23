@@ -1,0 +1,30 @@
+// std.dataset: what index answers, and what it refuses (tests/data_modules.sh).
+include std.dataset as dataset;
+include std.json as json;
+
+fun show(text: String) {
+    try {
+        print(json.encode(dataset.index(json.parse(text))));
+    } catch (error: Error) {
+        print(error.code + ": " + error.message);
+    }
+}
+
+show("[{\"id\":1,\"n\":\"x\"},{\"id\":2}]");
+show("[{\"id\":\"a\"},{\"id\":\"b\",\"x\":[1.50]}]");
+show("[{\"n\":1}]");
+show("[{\"id\":1},{\"id\":1}]");
+show("[{\"id\":1},{\"id\":\"a\"}]");
+show("[{\"id\":1.5}]");
+show("[{\"id\":true}]");
+show("[{\"id\":null}]");
+show("{\"id\":1}");
+show("[1]");
+show("[]");
+show("1");
+show("[{\"id\":1.0}]");
+show("[{\"id\":-0}]");
+show("[{\"id\":9223372036854775808}]");
+show("[{\"id\":\"\"}]");
+show("[{\"id\":-5},{\"id\":5}]");
+show("[{\"id\":1e2}]");

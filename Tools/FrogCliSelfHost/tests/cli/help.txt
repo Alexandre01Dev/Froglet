@@ -1,0 +1,340 @@
+$ frog chekc
+error: Invalid command
+  unknown command 'chekc'. Did you mean 'frog check'?
+  → Help: frog help
+= exit 64
+$ frog frobnicate
+error: Invalid command
+  unknown command 'frobnicate'.
+  → Help: frog help
+= exit 64
+$ frog chek main.flet
+error: Invalid command
+  unknown command 'chek'. Did you mean 'frog check'?
+  → Help: frog help
+= exit 64
+$ frog check --bogus=3
+frog: unknown option '--bogus=3'.
+Help: frog help
+= exit 64
+$ frog check --json=1
+frog: unknown option '--json=1'.
+Help: frog help
+= exit 64
+$ frog check -z
+frog: unknown option '-z'.
+Help: frog help
+= exit 64
+$ frog check -o
+frog: option -o needs a value.
+Help: frog help
+= exit 64
+$ frog new x --kind
+frog: option --kind needs a value.
+Help: frog help
+= exit 64
+$ frog fmt
+error: frog fmt is not available yet
+  Froglet has no formatter yet. When the language server gets one, frog fmt will use the same
+  rules, so the editor and the command line never disagree about layout.
+= exit 1
+$ frog format
+error: frog fmt is not available yet
+  Froglet has no formatter yet. When the language server gets one, frog fmt will use the same
+  rules, so the editor and the command line never disagree about layout.
+= exit 1
+$ frog help trace
+frog trace [app] [--list]
+
+  Prints the resume.md of the newest black box report: the engine keeps the last
+  30 s of every thread and writes a report folder on a slow frame, a crash,
+  Ctrl+Alt+F12 or trace.report() (the manifest's 'blackbox on|off [hitch <ms>]').
+  With an app's name, that app's newest report. Only folders holding
+  .frog-trace-report count.
+
+  --list   the five newest reports, name and time.
+
+  Folder: FROG_TRACE_DIR, else %LOCALAPPDATA%\FrogEngine\traces (Windows),
+  ~/Library/Logs/FrogEngine/traces (macOS), $XDG_STATE_HOME/FrogEngine/traces
+  or ~/.local/state/FrogEngine/traces (Linux).
+
+= exit 0
+$ frog trace --help
+frog trace [app] [--list]
+
+  Prints the resume.md of the newest black box report: the engine keeps the last
+  30 s of every thread and writes a report folder on a slow frame, a crash,
+  Ctrl+Alt+F12 or trace.report() (the manifest's 'blackbox on|off [hitch <ms>]').
+  With an app's name, that app's newest report. Only folders holding
+  .frog-trace-report count.
+
+  --list   the five newest reports, name and time.
+
+  Folder: FROG_TRACE_DIR, else %LOCALAPPDATA%\FrogEngine\traces (Windows),
+  ~/Library/Logs/FrogEngine/traces (macOS), $XDG_STATE_HOME/FrogEngine/traces
+  or ~/.local/state/FrogEngine/traces (Linux).
+
+= exit 0
+$ frog help bundled
+frog bundled list [--json] | bundled export --output DIR
+
+  The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to
+  pin but the toolchain. frog add std.x explains one, frog doc std.x prints it.
+  export writes bundled.json (frog-bundled/1) and every package's files into an empty folder.
+
+= exit 0
+$ frog bundled -h
+frog bundled list [--json] | bundled export --output DIR
+
+  The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to
+  pin but the toolchain. frog add std.x explains one, frog doc std.x prints it.
+  export writes bundled.json (frog-bundled/1) and every package's files into an empty folder.
+
+= exit 0
+$ frog help list
+frog list
+
+  Shows the dependency tree pinned by frog.lock, with the capabilities granted
+  to each package in brackets: json 1.2.0 [net].
+
+= exit 0
+$ frog explain
+
+Codes explained by hand · frog explain <code> for one of them
+
+  Characters, numbers and strings
+    FLET1001  The file contains a character Froglet does not use, such as a b…
+    FLET1004  A string was opened with " but never closed on the same line.
+    FLET1005  A /* comment was opened but never closed, so the rest of the fi…
+
+  Syntax
+    FLET1101  Two statements, members or fields follow each other without a s…
+    FLET1102  An expression was expected — after '=', inside parentheses, in …
+    FLET1103  A specific symbol was expected and another came: most often a c…
+    FLET1104  A loop or a statement needs a block in braces after it.
+    FLET1110  An if used as a value must say what the value is when the condi…
+
+  Casts and type patterns
+    FLET1113  A type in parentheses before a value, '(Enemy) thing' or '(Int)…
+    FLET1470  A cast ('as' or 'as?') or a type pattern in a match can never s…
+    FLET1471  A warning: the cast cannot fail, because the value's static typ…
+    FLET1472  'as' was used between two different numeric types. A cast never…
+    FLET2012  A checked cast 'value as T' met a value that is not a T at run …
+
+  Names and types
+    FLET1201  A variable, parameter or pattern binding is declared twice in t…
+    FLET1202  A name is used but nothing visible declares it: a typo, a varia…
+    FLET1204  A function is called but none with that name is visible.
+    FLET1205  A function, constructor or Error is called with a different num…
+    FLET1206  A const can never be assigned again after its declaration.
+    FLET1210  return only means something inside a function; the top level of…
+    FLET1214  A type name is not known: a typo, or a class, record or enum th…
+    FLET1215  A value of one type is stored in a variable, field or '??' fall…
+    FLET1216  An argument, or a parameter's default value, does not have the …
+    FLET1217  A function returns a value whose type differs from the return t…
+    FLET1219  for (x in …) walks a List, Map, Set, Deque or a range; this val…
+    FLET1222  break leaves a loop, so it must be inside one.
+    FLET1245  A member is read on a value that may be null (its type ends wit…
+    FLET1296  Once a parameter has a default value, every parameter after it …
+    FLET1473  A for-in names one variable, or two over a Map, SortedMap or Pe…
+    FLET1474  In a for source, a postfix '?' on a nullable value, for (item i…
+
+  Modules, imports and exports
+    FLET1302  The file an import or include names cannot be read. A module pa…
+    FLET1306  A module is imported correctly, but the symbol asked for is not…
+    FLET1307  Only the entry file runs code at its top level; an imported mod…
+    FLET1311  An import or include names a declaration another package marks …
+    FLET1312  An import or include names a module of a package whose manifest…
+
+  Functions, classes and members
+    FLET1417  A function or method is declared without a body; only extern, a…
+    FLET1441  A call names an overloaded function, method or constructor, but…
+    FLET1442  Two declarations of one name could both accept the same call, s…
+    FLET1443  An overloaded name is used as a value without a call, and nothi…
+    FLET1444  toString, equals, hashCode and dispose are value hooks the runt…
+    FLET1445  A generic function cannot be overloaded yet: inferring its type…
+    FLET1446  super(...) or super.name(...) runs a base-class constructor, so…
+
+  Packages and language extensions
+    FLET1740  A language-extension package (froglet-package.json) is larger t…
+    FLET1741  A package nests too deeply: JSON objects and arrays deeper than…
+    FLET1742  A package has too many of something, or something too long: mor…
+    FLET1743  An id or a name in a package uses characters outside its strict…
+    FLET1744  A package starts a syntax with a core Froglet keyword (if, else…
+    FLET1745  Two packages claim the same syntax keyword or the same annotati…
+    FLET1746  Lowering the extensions of a module spent its expansion budget,…
+    FLET1756  A 'syntax' or 'syntax.deny' list of project.pad holds something…
+    FLET1757  A name in the project's 'syntax' list matches no installed synt…
+    FLET1758  A warning: a name in 'syntax.deny' matches no installed syntax …
+    FLET1759  A file writes the keyword of a syntax that project.pad's 'synta…
+    FLET1760  A file asks for a syntax that project.pad denies, with 'use' or…
+    FLET1761  An import or include ends in 'with syntax', but the module belo…
+    FLET1762  A warning: the same name is in both 'syntax' and 'syntax.deny'.…
+    FLET1763  A language mapping, provider selection or restriction is malfor…
+    FLET1764  The replacement does not satisfy the public contract of the req…
+    FLET1765  The current profile forbids allocation or cannot prove an opera…
+    FLET1766  A restricted function calls itself directly, through a cycle or…
+
+  Workers and move
+    FLET1980  A mutable value — a List, a Map, a class instance — was given t…
+    FLET1981  A function given to Worker.spawn, or to a 'worker fun' paramete…
+    FLET1983  Code a worker runs reads or writes a mutable static of the prog…
+    FLET1987  A value given up with 'move' may still be referenced elsewhere:…
+    FLET1988  A variable is used after its value was moved to another worker:…
+    FLET1992  'worker' marks the type of a parameter that takes a function an…
+    FLET2046  A worker function could not cross to another worker: something …
+
+  Collections at run time
+    FLET2501  A List, Deque or slice was read with an index outside 0 .. leng…
+    FLET2502  A Map was read with [key] for a key it does not contain.
+
+  Errors raised by the program
+    FLET4000  The program threw a value and nothing caught it, so it stopped.…
+
+  Budgets and real-time rules
+    FLET5001  The program ran more instructions than its budget allows. frog …
+    FLET5002  The program nested its calls until the thread's stack was nearl…
+
+  71 codes explained by hand, 67 with examples; every one of the 577 codes Froglet emits has an explanation.
+
+= exit 0
+$ frog explain 1202
+
+FLET1202  Names and types · reported while compiling
+
+  A name is used but nothing visible declares it: a typo, a variable
+  declared in another block, or a symbol from another module that was not
+  imported.
+
+  How to fix
+    Correct the spelling, declare the name before using it, or import it.
+
+  Fails
+    1 | var score = 3;
+    2 | print(scor);
+
+  Works
+    1 | var score = 3;
+    2 | print(score);
+
+= exit 0
+$ frog explain flet1401
+
+FLET1401  Functions, classes and members · reported while compiling
+
+  A function, class, struct or interface is declared in a way Froglet
+  refuses: a missing body, a misplaced constructor, a private or unknown
+  member.
+
+  How to fix
+    Follow the declaration rules the message states.
+
+  No worked example for this code yet: the compiler's message describes the case.
+
+= exit 0
+$ frog explain FLET1106
+
+FLET1106  Syntax · reported while compiling
+
+  The words are valid but not in an order Froglet understands: something is
+  missing or extra, such as a parenthesis, a brace, an expression or a
+  separator.
+
+  How to fix
+    Look just before the position reported: the mistake is often at the end
+    of the previous line.
+
+  No worked example for this code yet: the compiler's message describes the case.
+
+= exit 0
+$ frog explain il1401
+
+FLETIL1401  The IL tier (frog run --il) · reported while compiling
+
+  The opcode has no typed IL handling case. Declared opcodes are either
+  lowered or explicitly routed to the VM; this code guards future opcodes.
+
+  How to fix
+    Run the program on the VM (frog run --vm): it supports this construct,
+    the IL tier does not yet.
+
+  No worked example for this code yet: the compiler's message describes the case.
+
+= exit 0
+$ frog explain FLET6021
+
+FLET6021  Bytecode files and mods · reported while compiling
+
+  A bytecode file (.fletbc) or a mod (.fletmod) was refused: malformed or of
+  another format version (FLET6001-6004), bytecode the load-time verifier
+  rejects (FLET6010 tables, FLET6011 code, FLET6012 a module mods may not
+  call), a 'mods' setting of the game's manifest (FLET6020), or a mod's
+  archive, native file, digest, signature, manifest, game version or rights
+  (FLET6021-6027); FLET6028 is a game function called outside the game,
+  FLET6029 a runner the game asks for that cannot take the mod, FLET6030 a
+  native mod past its time limit, FLET6031 a native mod's process the system
+  would not confine.
+
+  How to fix
+    The message names the entry, the instruction or the right. Docs/MODS.md
+    describes what a game accepts and how frog build --mod builds a mod it
+    will accept.
+
+  No worked example for this code yet: the compiler's message describes the case.
+
+= exit 0
+$ frog explain FLET2001 --json
+{
+  "code": "FLET2001",
+  "family": "Calls at run time",
+  "stage": "runtime",
+  "reason": "A call failed while the program ran: the value called is not a function, or the number of arguments is wrong.",
+  "help": "Check what is called and with how many arguments.",
+  "failing": null,
+  "fixed": null
+}
+= exit 0
+$ frog explain 9999
+error: FLET9999 is not a code Froglet emits
+  → frog explain lists the codes that come with examples.
+= exit 1
+$ frog explain 1209
+
+FLET1209  Names and types · reported while compiling
+
+  A name or a type does not fit: it is unknown, declared twice, used where
+  it is not allowed, or holds a value of the wrong type.
+
+  How to fix
+    The message names both sides; change the value, the declaration or the
+    call so they agree.
+
+  No worked example for this code yet: the compiler's message describes the case.
+
+= exit 0
+$ frog explain 1209 --json
+{
+  "code": "FLET1209",
+  "family": "Names and types",
+  "stage": "compile",
+  "reason": "A name or a type does not fit: it is unknown, declared twice, used where it is not allowed, or holds a value of the wrong type.",
+  "help": "The message names both sides; change the value, the declaration or the call so they agree.",
+  "failing": null,
+  "fixed": null
+}
+= exit 0
+$ frog explain foo
+error: Invalid command
+  'foo' is not a diagnostic code. Codes look like FLET1202 (or just 1202).
+  → Help: frog help explain
+= exit 64
+$ frog explain 1 2
+error: Invalid command
+  one code at a time: frog explain 1
+  → Help: frog help explain
+= exit 64
+$ frog explain LF0001
+error: Invalid command
+  'LF0001' is not a diagnostic code. Codes look like FLET1202 (or just 1202).
+  → Help: frog help explain
+= exit 64

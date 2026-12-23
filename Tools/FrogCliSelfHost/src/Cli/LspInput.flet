@@ -1,88 +1,18 @@
 // The input side of `frog lsp` (Cli/Lsp.flet): two workers that keep the server's own thread from ever waiting on
 // something it does not need.
 //
-// - `lspReader` reads the standard input, cuts it into messages (Content-Length framing) and sends each body to the
+// - `lspReader` reads the messages of the standard input (Cli/Framing.flet) and sends each body to the
 //   server's inbox as it arrives. The server thus sees every message already waiting before it starts a check: it
 //   applies a burst of edits at once, answers the requests first, and checks the last text only.
 // - `lspTimer` wakes the server after a delay it asks for: a check of a slow file waits for a pause in the typing.
 //
-// What a worker runs may read no mutable static (FLET1983): these functions use their arguments, locals and the
-// std.cli natives only. Only the server's thread writes to the standard output.
-include std.cli as cli;
+// What a worker runs may read no mutable static (FLET1983): these functions use their arguments, their locals
+// and Cli/Framing.flet, which has none. Only the server's thread writes to the standard output.
+import Cli.Framing.{readMessage};
 
 /// The inbox's items: a message's body after "m", the end of the input ("e"), a timer's wake ("t").
 export fun inboxMessage(body: String): String {
     return "m" + body;
-}
-
-/// The next header line, without its line end, or null when the input has ended. Read with readText, as the body is:
-/// on Windows, readText reads the input as bytes from its first call on.
-fun readHeaderLine(): String? {
-    List<String> characters = [];
-    while (true) {
-        String? next = cli.readText(1);
-        if (next == null) {
-            return if (characters.length == 0) null else characters.join("");
-        }
-        String c = next as String;
-        if (c == "\n") {
-            return characters.join("");
-        }
-        if (c != "\r") {
-            characters.add(c);
-        }
-        if (characters.length > 1000) {
-            return characters.join("");
-        }
-    }
-    return null;
-}
-
-/// The value of a Content-Length header, or -1.
-fun contentLength(header: String): Int {
-    Int colon = header.indexOf(":");
-    if (colon <= 0 || header.substring(0, colon).trim().toLower() != "content-length") {
-        return -1;
-    }
-    String digits = header.substring(colon + 1).trim();
-    if (digits.length == 0) {
-        return -1;
-    }
-    var value = 0;
-    for (i in 0..digits.length) {
-        Int d = "0123456789".indexOf(digits.substring(i, 1));
-        if (d < 0) {
-            return -1;
-        }
-        value = value * 10 + d;
-    }
-    return value;
-}
-
-/// The body of the next message, or null when the input has ended.
-export fun readLspMessage(): String? {
-    var length = -1;
-    while (true) {
-        String? line = readHeaderLine();
-        if (line == null) {
-            return null;
-        }
-        String header = (line as String).trim();
-        if (header.length == 0) {
-            if (length >= 0) {
-                break;
-            }
-            continue;
-        }
-        Int value = contentLength(header);
-        if (value >= 0) {
-            length = value;
-        }
-    }
-    if (length == 0) {
-        return "";
-    }
-    return cli.readText(length);
 }
 
 /// Whether a body is the `exit` notification, read without parsing the JSON: its "method" key's value is "exit". A
@@ -110,7 +40,7 @@ export fun isExitMessage(body: String): Bool {
 /// It stops after `exit`, so that the server's thread, returning, waits for nothing.
 export fun lspReader(inbox: WorkerChannel<String>) {
     while (true) {
-        String? body = readLspMessage();
+        String? body = readMessage();
         if (body == null) {
             inbox.sendBlocking("e");
             return;

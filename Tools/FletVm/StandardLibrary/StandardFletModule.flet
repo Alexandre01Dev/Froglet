@@ -314,7 +314,15 @@ fun outOfIntRange(value: String): String {
     return "Cannot convert ${value} to Int: it is outside the Int range ${smallest}..${largest}.";
 }
 
+/// Where `print` writes when it is not the standard output: a debugger's, which speaks its protocol there.
+export interface FletTextOutput {
+    fun write(text: String)
+}
+
 export class StandardFletModule : IFletHostModule {
+    /// Where `print` writes; null: the standard output.
+    var output: FletTextOutput? = null;
+
     init() {}
 
     fun resolveFunction(qualifiedName: String): Int {
@@ -564,7 +572,12 @@ export class StandardFletModule : IFletHostModule {
                 return null;
             }
         }
-        print(line);
+        FletTextOutput? output = this.output;
+        if (output != null) {
+            output.write(line + "\n");
+        } else {
+            print(line);
+        }
         return null;
     }
 
@@ -1034,6 +1047,9 @@ export class StandardFletModule : IFletHostModule {
             }
             if (count > 1073741791 / value.length) {
                 return vm.fail("FLET3002", "repeat would make a String longer than the longest String.");
+            }
+            if (vm.longestText > 0 && count > vm.longestText / value.length) {
+                return vm.fail("FLET5002", "A text of more than ${vm.longestText} characters was made.");
             }
             List<String> copies = [];
             for (i in 0..count) {

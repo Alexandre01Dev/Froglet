@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "id": "../escape", "kind": "language", "displayName": "X",
+  "match": { "extensions": [".bad"] }, "analyzer": "workbench", "workbench": { "grammar": "bad.fgram" } }

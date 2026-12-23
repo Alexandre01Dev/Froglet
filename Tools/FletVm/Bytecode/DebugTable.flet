@@ -1,0 +1,67 @@
+// The debug section of a bytecode file (FletDebugInfo), kept for a debugger only: a machine that just runs a program
+// reads it, checks it and drops it.
+
+/// A variable of a function (or of the top level) and the instructions over which it holds a value.
+export class DebugLocal {
+    var name: String;
+    var slot: Int;
+    /// The variable lives in a global slot: a block-scoped variable of the top level.
+    var isGlobalSlot: Bool;
+    var isParameter: Bool;
+    var typeName: String?;
+    var start: Int;
+    var end: Int;
+
+    init(name: String, slot: Int, isGlobalSlot: Bool, isParameter: Bool, typeName: String?, start: Int, end: Int) {
+        this.name = name;
+        this.slot = slot;
+        this.isGlobalSlot = isGlobalSlot;
+        this.isParameter = isParameter;
+        this.typeName = typeName;
+        this.start = start;
+        this.end = end;
+    }
+
+    fun isLiveAt(instruction: Int): Bool {
+        return instruction >= this.start && instruction < this.end;
+    }
+}
+
+export class DebugTable {
+    /// The statements, one entry of each list per sequence point: its first instruction, its source, line and column.
+    var pointInstructions: List<Int> = [];
+    var pointSources: List<Int> = [];
+    var pointLines: List<Int> = [];
+    var pointColumns: List<Int> = [];
+    /// For each instruction, the statement that starts there, or -1.
+    var pointAt: List<Int> = [];
+    var moduleLocals: List<DebugLocal> = [];
+    var functionLocals: List<List<DebugLocal>> = [];
+    /// For each function, the names of what it captures, in the order of its cells.
+    var captureNames: List<List<String?>> = [];
+    var globalTypeNames: List<String?> = [];
+    /// For each global, the instruction from which the top level may read it.
+    var globalDeclarations: List<Int> = [];
+
+    init(instructionCount: Int) {
+        for (i in 0..instructionCount) {
+            this.pointAt.add(-1);
+        }
+    }
+
+    fun addPoint(instruction: Int, source: Int, line: Int, column: Int) {
+        this.pointAt[instruction] = this.pointInstructions.length;
+        this.pointInstructions.add(instruction);
+        this.pointSources.add(source);
+        this.pointLines.add(line);
+        this.pointColumns.add(column);
+    }
+
+    /// The variables of a function, or of the top level when `functionId` is -1.
+    fun localsOf(functionId: Int): List<DebugLocal> {
+        if (functionId < 0) {
+            return this.moduleLocals;
+        }
+        return this.functionLocals[functionId];
+    }
+}

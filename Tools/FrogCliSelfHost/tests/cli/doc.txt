@@ -1,0 +1,858 @@
+$ frog doc one --json
+{
+  "$schema": "frog-docs-model/1",
+  "format_version": 1,
+  "package": {
+    "name": "ada.knots",
+    "version": "1.2.0",
+    "summary": "Knots \u0026 \u0022bends\u0022",
+    "license": "MIT"
+  },
+  "modules": [
+    {
+      "id": "froglet:ada.knots",
+      "name": "ada.knots",
+      "language": "froglet",
+      "doc": "Knots for ropes.\nTwo lines.",
+      "items": [
+        "froglet:ada.knots.join",
+        "froglet:ada.knots.Rope",
+        "froglet:ada.knots.Bend",
+        "froglet:ada.knots.Point",
+        "froglet:ada.knots.Color",
+        "froglet:ada.knots.Meters",
+        "froglet:ada.knots.each"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends",
+      "name": "ada.knots.ends",
+      "language": "froglet",
+      "items": [
+        "froglet:ada.knots.ends.tie"
+      ],
+      "source": {
+        "path": "knots/ends.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.deep",
+      "name": "ada.knots.ends.deep",
+      "language": "froglet",
+      "items": [
+        "froglet:ada.knots.ends.deep.deep"
+      ],
+      "source": {
+        "path": "knots/ends/deep.flet",
+        "line": 1
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "froglet:ada.knots.join",
+      "name": "join",
+      "qualified_name": "ada.knots.join",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun join(a: String, b: String, times: Int = 1): String",
+      "summary": "Ties \u0060a\u0060 to \u0060b\u0060.",
+      "doc": "The longer text, with \u003Ctags\u003E.",
+      "params": [
+        {
+          "name": "a",
+          "type": "String"
+        },
+        {
+          "name": "b",
+          "type": "String"
+        },
+        {
+          "name": "times",
+          "type": "Int"
+        }
+      ],
+      "returns": {
+        "type": "String"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 9
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope",
+      "name": "Rope",
+      "qualified_name": "ada.knots.Rope",
+      "kind": "class",
+      "language": "froglet",
+      "signature": "class Rope : Bend",
+      "summary": "A rope.",
+      "children": [
+        "froglet:ada.knots.Rope.length",
+        "froglet:ada.knots.Rope.name",
+        "froglet:ada.knots.Rope.bend",
+        "froglet:ada.knots.Rope.make"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 14
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.length",
+      "name": "length",
+      "qualified_name": "ada.knots.Rope.length",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "var length: Float",
+      "summary": "Its length.",
+      "source": {
+        "path": "knots.flet",
+        "line": 16
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.name",
+      "name": "name",
+      "qualified_name": "ada.knots.Rope.name",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "readonly var name: String",
+      "source": {
+        "path": "knots.flet",
+        "line": 18
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.bend",
+      "name": "bend",
+      "qualified_name": "ada.knots.Rope.bend",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "fun bend(by: Float,",
+      "summary": "Bends it.",
+      "params": [
+        {
+          "name": "by",
+          "type": "Float"
+        },
+        {
+          "name": ""
+        }
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 21
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.make",
+      "name": "make",
+      "qualified_name": "ada.knots.Rope.make",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "static fun make(): Rope",
+      "returns": {
+        "type": "Rope"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 23
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Bend",
+      "name": "Bend",
+      "qualified_name": "ada.knots.Bend",
+      "kind": "interface",
+      "language": "froglet",
+      "signature": "interface Bend",
+      "children": [
+        "froglet:ada.knots.Bend.bend"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 25
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Bend.bend",
+      "name": "bend",
+      "qualified_name": "ada.knots.Bend.bend",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Bend",
+      "signature": "fun bend(by: Float, more: List\u003CMap\u003CString, Int\u003E\u003E): Bool",
+      "summary": "Bends.",
+      "params": [
+        {
+          "name": "by",
+          "type": "Float"
+        },
+        {
+          "name": "more",
+          "type": "List\u003CMap\u003CString, Int\u003E\u003E"
+        }
+      ],
+      "returns": {
+        "type": "Bool"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 27
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point",
+      "name": "Point",
+      "qualified_name": "ada.knots.Point",
+      "kind": "struct",
+      "language": "froglet",
+      "signature": "record Point",
+      "children": [
+        "froglet:ada.knots.Point.x",
+        "froglet:ada.knots.Point.y"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point.x",
+      "name": "x",
+      "qualified_name": "ada.knots.Point.x",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Point",
+      "signature": "x: Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point.y",
+      "name": "y",
+      "qualified_name": "ada.knots.Point.y",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Point",
+      "signature": "y: Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color",
+      "name": "Color",
+      "qualified_name": "ada.knots.Color",
+      "kind": "enum",
+      "language": "froglet",
+      "signature": "enum Color",
+      "summary": "Colors.",
+      "children": [
+        "froglet:ada.knots.Color.Red",
+        "froglet:ada.knots.Color.Mix"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color.Red",
+      "name": "Red",
+      "qualified_name": "ada.knots.Color.Red",
+      "kind": "variant",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Color",
+      "signature": "Red",
+      "summary": "Colors.",
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color.Mix",
+      "name": "Mix",
+      "qualified_name": "ada.knots.Color.Mix",
+      "kind": "variant",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Color",
+      "signature": "Mix(Int, Int)",
+      "summary": "Colors.",
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Meters",
+      "name": "Meters",
+      "qualified_name": "ada.knots.Meters",
+      "kind": "typedef",
+      "language": "froglet",
+      "signature": "type Meters = Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 32
+      }
+    },
+    {
+      "id": "froglet:ada.knots.each",
+      "name": "each",
+      "qualified_name": "ada.knots.each",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun each\u003CT\u003E(items: List\u003CT\u003E, visit: fun(T): Void)",
+      "params": [
+        {
+          "name": "items",
+          "type": "List\u003CT\u003E"
+        },
+        {
+          "name": "visit",
+          "type": "fun(T): Void"
+        }
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 33
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.tie",
+      "name": "tie",
+      "qualified_name": "ada.knots.ends.tie",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun tie(): Int?",
+      "returns": {
+        "type": "Int?"
+      },
+      "source": {
+        "path": "knots/ends.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.deep.deep",
+      "name": "deep",
+      "qualified_name": "ada.knots.ends.deep.deep",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun deep()",
+      "source": {
+        "path": "knots/ends/deep.flet",
+        "line": 1
+      }
+    }
+  ]
+}
+= exit 0
+$ frog doc one/knots --json
+{
+  "$schema": "frog-docs-model/1",
+  "format_version": 1,
+  "package": {
+    "name": "ada.knots",
+    "version": "1.2.0",
+    "summary": "Knots \u0026 \u0022bends\u0022",
+    "license": "MIT"
+  },
+  "modules": [
+    {
+      "id": "froglet:ada.knots",
+      "name": "ada.knots",
+      "language": "froglet",
+      "doc": "Knots for ropes.\nTwo lines.",
+      "items": [
+        "froglet:ada.knots.join",
+        "froglet:ada.knots.Rope",
+        "froglet:ada.knots.Bend",
+        "froglet:ada.knots.Point",
+        "froglet:ada.knots.Color",
+        "froglet:ada.knots.Meters",
+        "froglet:ada.knots.each"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends",
+      "name": "ada.knots.ends",
+      "language": "froglet",
+      "items": [
+        "froglet:ada.knots.ends.tie"
+      ],
+      "source": {
+        "path": "knots/ends.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.deep",
+      "name": "ada.knots.ends.deep",
+      "language": "froglet",
+      "items": [
+        "froglet:ada.knots.ends.deep.deep"
+      ],
+      "source": {
+        "path": "knots/ends/deep.flet",
+        "line": 1
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "froglet:ada.knots.join",
+      "name": "join",
+      "qualified_name": "ada.knots.join",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun join(a: String, b: String, times: Int = 1): String",
+      "summary": "Ties \u0060a\u0060 to \u0060b\u0060.",
+      "doc": "The longer text, with \u003Ctags\u003E.",
+      "params": [
+        {
+          "name": "a",
+          "type": "String"
+        },
+        {
+          "name": "b",
+          "type": "String"
+        },
+        {
+          "name": "times",
+          "type": "Int"
+        }
+      ],
+      "returns": {
+        "type": "String"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 9
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope",
+      "name": "Rope",
+      "qualified_name": "ada.knots.Rope",
+      "kind": "class",
+      "language": "froglet",
+      "signature": "class Rope : Bend",
+      "summary": "A rope.",
+      "children": [
+        "froglet:ada.knots.Rope.length",
+        "froglet:ada.knots.Rope.name",
+        "froglet:ada.knots.Rope.bend",
+        "froglet:ada.knots.Rope.make"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 14
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.length",
+      "name": "length",
+      "qualified_name": "ada.knots.Rope.length",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "var length: Float",
+      "summary": "Its length.",
+      "source": {
+        "path": "knots.flet",
+        "line": 16
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.name",
+      "name": "name",
+      "qualified_name": "ada.knots.Rope.name",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "readonly var name: String",
+      "source": {
+        "path": "knots.flet",
+        "line": 18
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.bend",
+      "name": "bend",
+      "qualified_name": "ada.knots.Rope.bend",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "fun bend(by: Float,",
+      "summary": "Bends it.",
+      "params": [
+        {
+          "name": "by",
+          "type": "Float"
+        },
+        {
+          "name": ""
+        }
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 21
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Rope.make",
+      "name": "make",
+      "qualified_name": "ada.knots.Rope.make",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Rope",
+      "signature": "static fun make(): Rope",
+      "returns": {
+        "type": "Rope"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 23
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Bend",
+      "name": "Bend",
+      "qualified_name": "ada.knots.Bend",
+      "kind": "interface",
+      "language": "froglet",
+      "signature": "interface Bend",
+      "children": [
+        "froglet:ada.knots.Bend.bend"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 25
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Bend.bend",
+      "name": "bend",
+      "qualified_name": "ada.knots.Bend.bend",
+      "kind": "method",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Bend",
+      "signature": "fun bend(by: Float, more: List\u003CMap\u003CString, Int\u003E\u003E): Bool",
+      "summary": "Bends.",
+      "params": [
+        {
+          "name": "by",
+          "type": "Float"
+        },
+        {
+          "name": "more",
+          "type": "List\u003CMap\u003CString, Int\u003E\u003E"
+        }
+      ],
+      "returns": {
+        "type": "Bool"
+      },
+      "source": {
+        "path": "knots.flet",
+        "line": 27
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point",
+      "name": "Point",
+      "qualified_name": "ada.knots.Point",
+      "kind": "struct",
+      "language": "froglet",
+      "signature": "record Point",
+      "children": [
+        "froglet:ada.knots.Point.x",
+        "froglet:ada.knots.Point.y"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point.x",
+      "name": "x",
+      "qualified_name": "ada.knots.Point.x",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Point",
+      "signature": "x: Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Point.y",
+      "name": "y",
+      "qualified_name": "ada.knots.Point.y",
+      "kind": "field",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Point",
+      "signature": "y: Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 29
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color",
+      "name": "Color",
+      "qualified_name": "ada.knots.Color",
+      "kind": "enum",
+      "language": "froglet",
+      "signature": "enum Color",
+      "summary": "Colors.",
+      "children": [
+        "froglet:ada.knots.Color.Red",
+        "froglet:ada.knots.Color.Mix"
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color.Red",
+      "name": "Red",
+      "qualified_name": "ada.knots.Color.Red",
+      "kind": "variant",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Color",
+      "signature": "Red",
+      "summary": "Colors.",
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Color.Mix",
+      "name": "Mix",
+      "qualified_name": "ada.knots.Color.Mix",
+      "kind": "variant",
+      "language": "froglet",
+      "parent": "froglet:ada.knots.Color",
+      "signature": "Mix(Int, Int)",
+      "summary": "Colors.",
+      "source": {
+        "path": "knots.flet",
+        "line": 31
+      }
+    },
+    {
+      "id": "froglet:ada.knots.Meters",
+      "name": "Meters",
+      "qualified_name": "ada.knots.Meters",
+      "kind": "typedef",
+      "language": "froglet",
+      "signature": "type Meters = Float",
+      "source": {
+        "path": "knots.flet",
+        "line": 32
+      }
+    },
+    {
+      "id": "froglet:ada.knots.each",
+      "name": "each",
+      "qualified_name": "ada.knots.each",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun each\u003CT\u003E(items: List\u003CT\u003E, visit: fun(T): Void)",
+      "params": [
+        {
+          "name": "items",
+          "type": "List\u003CT\u003E"
+        },
+        {
+          "name": "visit",
+          "type": "fun(T): Void"
+        }
+      ],
+      "source": {
+        "path": "knots.flet",
+        "line": 33
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.tie",
+      "name": "tie",
+      "qualified_name": "ada.knots.ends.tie",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun tie(): Int?",
+      "returns": {
+        "type": "Int?"
+      },
+      "source": {
+        "path": "knots/ends.flet",
+        "line": 1
+      }
+    },
+    {
+      "id": "froglet:ada.knots.ends.deep.deep",
+      "name": "deep",
+      "qualified_name": "ada.knots.ends.deep.deep",
+      "kind": "function",
+      "language": "froglet",
+      "signature": "fun deep()",
+      "source": {
+        "path": "knots/ends/deep.flet",
+        "line": 1
+      }
+    }
+  ]
+}
+= exit 0
+$ frog doc one --json --output api.json
+Wrote api.json (8.5 KiB).
+= exit 0
+$ frog doc nowhere --json
+error: Failed
+  No project.pad in nowhere or above it.
+  → frog doc documents a library project.
+= exit 1
+$ frog api diff
+error: Invalid command
+  frog api diff <old> [<new>] [--json]: give the old API, and the new one unless it is this project.
+  → Help: frog help api
+= exit 64
+$ frog api diff one one
+error: ada.knots 1.2.0 → 1.2.0: the version number does not say what the API does
+  The public API is the same.
+  0 breaking changes: needs a patch version.
+  → Publish it as 1.2.1, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+= exit 1
+$ frog api diff api.json one
+error: ada.knots 1.2.0 → 1.2.0: the version number does not say what the API does
+  The public API is the same.
+  0 breaking changes: needs a patch version.
+  → Publish it as 1.2.1, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+= exit 1
+$ frog api diff one nowhere
+error: Failed
+  'nowhere' is neither a folder, a file nor a version of this package.
+  → Give a package folder, its api.json (frog doc --json), a package archive, or a published version.
+= exit 1
+$ frog api diff bad.json one
+error: Failed
+  An API description has no 'items': it is not a package's api.json.
+  → Give a package folder, its api.json (frog doc --json) or a published version.
+= exit 1
+$ frog api diff one two
+error: ada.knots 1.2.0 → 1.2.1: the version number does not say what the API does
+  ✗ added to an interface ada.knots.Bend.undo
+  ✗ removed   ada.knots.Meters
+  ✗ changed   ada.knots.join
+        was fun join(a: String, b: String, times: Int = 1): String
+        now fun join(a: String, b: String, times: Int = 1, tight: Bool = false): String
+  + added     ada.knots.fresh
+  3 breaking changes: needs a new major version.
+  → Publish it as 2.0.0, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+= exit 1
+$ frog api diff one two --json
+{
+  "package": "ada.knots",
+  "old": "1.2.0",
+  "new": "1.2.1",
+  "breaking": true,
+  "requires": "major",
+  "versionFits": false,
+  "changes": [
+    {
+      "kind": "added-to-interface",
+      "name": "ada.knots.Bend.undo",
+      "breaking": true,
+      "after": "fun undo()"
+    },
+    {
+      "kind": "removed",
+      "name": "ada.knots.Meters",
+      "breaking": true,
+      "before": "type Meters = Float"
+    },
+    {
+      "kind": "changed",
+      "name": "ada.knots.join",
+      "breaking": true,
+      "before": "fun join(a: String, b: String, times: Int = 1): String",
+      "after": "fun join(a: String, b: String, times: Int = 1, tight: Bool = false): String"
+    },
+    {
+      "kind": "added",
+      "name": "ada.knots.fresh",
+      "breaking": false,
+      "after": "fun fresh()"
+    }
+  ]
+}
+= exit 1
+$ frog api diff two one
+error: ada.knots 1.2.1 → 1.2.0: the version number does not say what the API does
+  ✗ removed   ada.knots.Bend.undo
+  ✗ removed   ada.knots.fresh
+  ✗ changed   ada.knots.join
+        was fun join(a: String, b: String, times: Int = 1, tight: Bool = false): String
+        now fun join(a: String, b: String, times: Int = 1): String
+  + added     ada.knots.Meters
+  3 breaking changes: needs a new major version.
+  → Publish it as 2.0.0, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+= exit 1
+$ frog api diff one two
+ada.knots 1.2.0 → 2.0.0
+  ✗ added to an interface ada.knots.Bend.undo
+  ✗ removed   ada.knots.Meters
+  ✗ changed   ada.knots.join
+        was fun join(a: String, b: String, times: Int = 1): String
+      now fun join(a: String, b: String, times: Int = 1, tight: Bool = false): String
+  + added     ada.knots.fresh
+  3 breaking changes: needs a new major version.
+= exit 0
+$ frog api diff one two
+error: ada.knots 1.2.0 → 1.2.5: the version number does not say what the API does
+  + added     ada.knots.fresh
+  0 breaking changes: needs a new minor version.
+  → Publish it as 1.3.0, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+= exit 1
+$ frog api diff one two
+ada.knots 0.2.0 → 0.2.5
+  + added     ada.knots.fresh
+  0 breaking changes: needs a patch version.
+= exit 0
+$ frog api diff ../one
+ada.knots 0.2.0 → 0.2.5
+  + added     ada.knots.fresh
+  0 breaking changes: needs a patch version.
+= exit 0
+$ frog doc --json
+error: Failed
+  The package manifest is invalid or has no name and version.
+= exit 1
+$ frog api diff ../one
+error: Failed
+  The package manifest is invalid or has no name and version.
+= exit 1

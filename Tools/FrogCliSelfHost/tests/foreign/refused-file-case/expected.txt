@@ -1,0 +1,8 @@
+error FLET1302: The file is `Wheel.java`: import Wheel, with the same capitals.
+  --> <dir>/main.flet:1:8
+  |
+1 | import wheel.{turn}
+  |        ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

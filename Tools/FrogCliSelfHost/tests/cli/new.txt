@@ -1,0 +1,1224 @@
+$ frog new ada.pond --kind app
+Project 'ada.pond' created in @work/p/pond (template app)
+  project.pad           the manifest: name, version, settings
+  main.flet             the entry point, started by frog run
+  greeting.flet         a reusable function
+  greeting_test.flet    its test, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd pond                   enter the project
+  frog run                  run it
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat pond/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat pond/./README.md
+# ada.pond
+
+A Froglet program created by `frog new`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog run` | compiles and runs the project |
+| `frog test` | runs the tests (the `*_test.flet` files) |
+| `frog check` | checks that everything compiles, without running anything |
+| `frog add <package>` | adds a dependency |
+
+## Files
+
+- `main.flet` — the entry point: what `frog run` starts
+- `greeting.flet` — an exported function, used by `main.flet`
+- `greeting_test.flet` — its test: `frog test` calls every `test…` function
+- `project.pad` — the manifest: name, version, modules and dependencies
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+= end
+$ cat pond/./greeting.flet
+// A reusable function: main.flet calls it, greeting_test.flet checks it.
+// Whatever is exported can be imported by another file of the project.
+export fun greet(name: String): String {
+    return "Hello, ${name}!";
+}
+= end
+$ cat pond/./greeting_test.flet
+// The tests of greeting.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import greeting.{greet};
+
+fun testGreet() {
+    expect(greet("frog"), "Hello, frog!");
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
+= end
+$ cat pond/./main.flet
+// The entry point of ada.pond. Run it with: frog run
+import greeting.{greet};
+
+print(greet("world"));
+= end
+$ cat pond/./project.pad
+// project.pad: the manifest of 'ada.pond'. Edit it by hand or with frog config;
+// either way your comments stay.
+project ada.pond {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "A Froglet program"
+    license = "MIT"
+    startup = "main.flet"
+    include std
+}
+= end
+$ frog new ada.nets --kind lib --license none --description Nets and "knots"
+Library 'ada.nets' created in @work/p/nets (template lib)
+  project.pad           the manifest: name, version, settings
+  nets.flet             the public module: import ada.nets.{greet}
+  main.flet             a local try-out of the library
+  nets_test.flet        its tests, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd nets                   enter the project
+  frog run                  run the try-out
+  frog test                 run its tests
+  frog publish --dry-run    see what publishing would send
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat nets/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat nets/./README.md
+# ada.nets
+
+A Froglet library created by `frog new --template lib`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog run` | compiles and runs the project |
+| `frog test` | runs the tests (the `*_test.flet` files) |
+| `frog check` | checks that everything compiles, without running anything |
+| `frog add <package>` | adds a dependency |
+
+## Files
+
+- `nets.flet` — the public module: `import ada.nets.{greet};`
+- `main.flet` — a local try-out, started by `frog run`
+- `nets_test.flet` — the tests: `frog test` calls every `test…` function
+- `project.pad` — the manifest: name, version, modules and dependencies
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+## Publishing
+
+
+
+`frog publish --dry-run` shows the archive without sending anything; `frog publish` publishes it to the configured registry. A published version never changes: raise `version` in the manifest to publish again. Other projects use it with `frog add ada.nets`.
+= end
+$ cat nets/./main.flet
+// A local try-out of the library (frog run). Publishing does not need it.
+import ada.nets.{greet};
+
+print(greet("frog"));
+= end
+$ cat nets/./nets.flet
+// The public module of ada.nets: whatever is exported can be used with
+//   import ada.nets.{greet};
+// Sub-modules go in the nets/ folder: nets/tools.flet → import ada.nets.tools.{…}
+
+export fun greet(name: String): String {
+    return "Hello, ${name}!";
+}
+= end
+$ cat nets/./nets_test.flet
+// The tests of nets.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import ada.nets.{greet};
+
+fun testGreet() {
+    expect(greet("frog"), "Hello, frog!");
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
+= end
+$ cat nets/./project.pad
+// project.pad: the manifest of 'ada.nets'. Edit it by hand or with frog config;
+// either way your comments stay.
+project ada.nets {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Nets and \"knots\""
+    include std
+}
+= end
+$ frog new My Game --kind game --targets vm,native --platforms desktop --forbid net,process --ui
+Project 'my_game' created in @work/p/My Game (template game)
+  project.pad           the manifest: name, version, settings
+  main.flet             the game loop, started by frog run
+  game.flet             the rules: moving, flies, drawing
+  game_test.flet        the tests of the rules, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+  ui/app.fletx          the interface: an App component with one state
+  ui/app.moss           its look, in MOSS styles
+
+Next
+  cd My Game                enter the project
+  frog run                  watch the frog cross the pond
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+The window: frog build --target web ui -o out for a browser, frog build --lib ui/app.fletx --shared for FrogLight.
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat My Game/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat My Game/./README.md
+# my_game
+
+A Froglet game created by `frog new --template game`: a frog crosses the pond and eats the flies, one line of text per frame.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog run` | compiles and runs the project |
+| `frog test` | runs the tests (the `*_test.flet` files) |
+| `frog check` | checks that everything compiles, without running anything |
+| `frog add <package>` | adds a dependency |
+
+## Files
+
+- `main.flet` — the game loop: update, then draw, frame after frame
+- `game.flet` — the rules, with no drawing: easy to test
+- `game_test.flet` — the tests of the rules: `frog test` calls every `test…` function
+- `project.pad` — the manifest: name, version, modules and dependencies
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+Keeping the rules in `game.flet`, away from the drawing, lets you test them without playing, and change the rendering later (text today, FrogEngine tomorrow) without touching them.
+= end
+$ cat My Game/./game.flet
+// The rules of the game, with no drawing and no clock: each function is checked on its own (game_test.flet).
+
+// The frog moves one cell per frame and turns back at the edges of the pond.
+export record Frog { position: Int, direction: Int }
+
+export fun step(frog: Frog, width: Int): Frog {
+    Int direction = frog.direction;
+    Int next = frog.position + direction;
+    if (next < 0 || next >= width) {
+        direction = -direction;
+        next = frog.position + direction;
+    }
+    return Frog(position: next, direction: direction);
+}
+
+// A fly under the frog is eaten: it leaves the list and scores one point.
+export fun eat(flies: List<Int>, position: Int): Int {
+    Int index = flies.indexOf(position);
+    if (index < 0) {
+        return 0;
+    }
+    flies.removeAt(index);
+    return 1;
+}
+
+// One frame of the game on one line: "@" is the frog, "*" a fly, "~" the water.
+export fun draw(frog: Frog, flies: List<Int>, width: Int): String {
+    String line = "";
+    for (x in 0..width) {
+        if (x == frog.position) {
+            line += "@";
+        } else if (flies.contains(x)) {
+            line += "*";
+        } else {
+            line += "~";
+        }
+    }
+    return line;
+}
+= end
+$ cat My Game/./game_test.flet
+// The tests of game.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import game.{Frog, step, eat, draw};
+
+fun testStepsForward() {
+    expect(step(Frog(position: 0, direction: 1), 4).position, 1);
+}
+
+fun testTurnsBackAtTheEdge() {
+    Frog frog = step(Frog(position: 3, direction: 1), 4);
+    expect(frog.position, 2);
+    expect(frog.direction, -1);
+}
+
+fun testEatsAFly() {
+    List<Int> flies = [2, 5];
+    expect(eat(flies, 5), 1);
+    expect(flies.length, 1);
+    expect(eat(flies, 4), 0);
+}
+
+fun testDraws() {
+    expect(draw(Frog(position: 1, direction: 1), [3], 5), "~@~*~");
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
+= end
+$ cat My Game/./main.flet
+// The game loop of my_game: update the state, then draw it, one frame after the other.
+// Run it with: frog run
+import game.{Frog, step, eat, draw};
+
+const Int width = 16;
+var frog = Frog(position: 0, direction: 1);
+List<Int> flies = [3, 8, 13];
+var score = 0;
+
+for (frame in 0..16) {
+    frog = step(frog, width);
+    score += eat(flies, frog.position);
+    print("${draw(frog, flies, width)}   score ${score}");
+}
+
+if (flies.length == 0) {
+    print("Well done: the frog ate every fly!");
+} else {
+    print("${flies.length} flies left.");
+}
+= end
+$ cat My Game/./project.pad
+// project.pad: the manifest of 'my_game'. Edit it by hand or with frog config;
+// either way your comments stay.
+project my_game {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "A Froglet game"
+    license = "MIT"
+    targets vm, native
+    platforms desktop
+    startup = "main.flet"
+    include std
+    forbid net, process
+}
+= end
+$ cat My Game/./ui/app.fletx
+// The interface of 'my_game': components in Froglet with markup, no HTML or CSS file.
+// Natively: frog build --lib ui/app.fletx --shared, then open it in FrogLight.
+// In a browser: frog build --target web ui -o out.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state clicks = 0;
+    return <main class={s.page}>
+        <h1 class={s.title}>my_game</h1>
+        <button class={s.button(primary: true)} onClick={fun(e: Event) { clicks += 1; }}>Hop</button>
+        <p>The frog hopped {clicks} times.</p>
+    </main>;
+}
+= end
+$ cat My Game/./ui/app.moss
+// The look of the interface, in typed MOSS: app.fletx reads each style as a value (s.page, s.button(...)).
+tokens {
+    color.text: #1b2130
+    color.accent: #2f9e44
+    color.panel: #f6fbf4
+}
+
+style page {
+    display: flex
+    direction: column
+    gap: 12px
+    padding: 24px
+    background: color.panel
+    color: color.text
+}
+
+style title {
+    font-size: 22px
+    font-weight: 600
+}
+
+style button {
+    padding: 6px 14px
+    radius: 6px
+    variant primary {
+        background: color.accent
+        color: #ffffff
+    }
+}
+= end
+$ frog new ada.site --template web
+Project 'ada.site' created in @work/p/site (template web)
+  project.pad           the manifest: name, version, settings
+  main.flet             the server and its routes, started by frog run
+  pages.flet            the pages, with no network
+  pages_test.flet       the tests of the pages, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd site                   enter the project
+  frog run                  serve the site on http://127.0.0.1:8080
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat site/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat site/./README.md
+# ada.site
+
+A Froglet web site created by `frog new --template web`, served by the `http` module.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog run` | compiles and runs the project |
+| `frog test` | runs the tests (the `*_test.flet` files) |
+| `frog check` | checks that everything compiles, without running anything |
+| `frog add <package>` | adds a dependency |
+
+## Files
+
+- `main.flet` — the server: one function per route, then `listen(8080)`
+- `pages.flet` — the HTML of the pages, with no network: easy to test
+- `pages_test.flet` — the tests of the pages: `frog test` calls every `test…` function
+- `project.pad` — the manifest: name, version, modules and dependencies
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+## Trying it
+
+
+
+`frog run` serves the site on http://127.0.0.1:8080 until Ctrl+C (`frog run --port 9000` for another port), then:
+
+
+
+```bash
+curl http://127.0.0.1:8080/hello/frog
+curl http://127.0.0.1:8080/api/health
+```
+= end
+$ cat site/./main.flet
+// The web server of ada.site. Run it with: frog run   then open http://127.0.0.1:8080
+// Ctrl+C stops it; frog run --port 9000 picks another port.
+include http;
+import pages.{home, hello};
+
+// A route is a function that receives the request and fills in the response.
+fun homePage(request: HttpRequest, response: HttpResponse) {
+    response.html(home());
+}
+
+fun helloPage(request: HttpRequest, response: HttpResponse) {
+    response.html(hello(str(request.params.get("name", ""))));
+}
+
+fun health(request: HttpRequest, response: HttpResponse) {
+    response.json({ status: "ok" });
+}
+
+HttpServer server = HttpServer();
+server.get("/", homePage);
+server.get("/hello/{name}", helloPage);
+server.get("/api/health", health);
+server.listen(8080);
+print("The site is up: ${server.url}");
+= end
+$ cat site/./pages.flet
+// The pages of the site, with no network: each function returns HTML, easy to check (pages_test.flet).
+include http;
+
+export fun home(): String {
+    String body = "<h1>Hello from Froglet</h1>";
+    body += "<p>Try <a href=\"/hello/frog\">/hello/frog</a>";
+    body += " or the API: <a href=\"/api/health\">/api/health</a>.</p>";
+    return page("Home", body);
+}
+
+// The name comes from the address: escapeHtml keeps it from injecting HTML into the page.
+export fun hello(name: String): String {
+    return page("Hello", "<h1>Hello, ${escapeHtml(name)}!</h1><p><a href=\"/\">Back</a></p>");
+}
+
+export fun page(title: String, body: String): String {
+    String html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n";
+    html += "<title>${title}</title>\n</head>\n<body>\n";
+    html += body;
+    html += "\n</body>\n</html>\n";
+    return html;
+}
+= end
+$ cat site/./pages_test.flet
+// The tests of pages.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import pages.{home, hello};
+
+fun testHome() {
+    expect(home().contains("Hello from Froglet"), true);
+}
+
+fun testHelloEscapesTheName() {
+    expect(hello("<b>Ada</b>").contains("Hello, &lt;b&gt;Ada&lt;/b&gt;!"), true);
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
+= end
+$ cat site/./project.pad
+// project.pad: the manifest of 'ada.site'. Edit it by hand or with frog config;
+// either way your comments stay.
+project ada.site {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "A web site in Froglet"
+    license = "MIT"
+    targets web
+    startup = "main.flet"
+    include std
+}
+= end
+$ frog new ada.kit --kind pack --license Apache-2.0
+Pack 'ada.kit' created in @work/p/kit (template pack)
+  project.pad           the manifest: name, version, settings
+  README.md             how to fill the pack and publish it
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd kit                    enter the project
+  frog add <owner.name>     bring a package
+  frog publish --dry-run    check what it brings against the registry
+
+= exit 0
+$ cat kit/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat kit/./README.md
+# ada.kit
+
+A Froglet pack created by `frog new --kind pack`: no code, a list of packages brought together under one
+name. A project that adds `ada.kit` gets every package it brings, and imports each by its own name
+(`import frogengine.gpu.{Window};`); `import ada.kit` itself is an error (`FLET1748`).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog add <owner.name>` | brings a package: writes it in `packages { }` |
+| `frog remove <owner.name>` | stops bringing it |
+| `frog update` | moves the packages within their ranges, and says which have moved past them |
+| `frog publish --dry-run` | checks the packages against the registry and shows what publishing would send |
+
+## Files
+
+- `project.pad` — the manifest: name, version, `capabilities`, `packages { }`
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+## Publishing
+
+A pack is published once it brings at least one package, each written in full, owner first, published
+and not yanked. Its `capabilities` line bounds what its packages may use together: `frog publish` and the
+registry refuse a package that wants more, and so does `frog install` when a new version of one does.
+= end
+$ cat kit/./project.pad
+// project.pad — the manifest of the pack 'ada.kit' (Docs/PACKAGES.md, "Packs").
+// A pack has no code: it brings packages, which a project that adds it imports by their own names.
+pack ada.kit {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet pack"
+    license     = "Apache-2.0"
+
+    // What its packages may use, all together: a package that wants more is refused at publish and at
+    // install. frog publish --dry-run says the line to write, for example: capabilities net fs
+
+    // The packages it brings, each owner first, added by 'frog add <owner.name>':
+    packages { }
+}
+= end
+$ frog new ada.toy --kind language --extension .ty
+Library 'ada.toy' created in @work/p/toy (template lib)
+  project.pad           the manifest: name, version, settings
+  README.md             what the language package is and how to try it
+  .gitignore            ignores .frog/ (installed packages)
+  .froglet/languages/toy/language.json  the manifest: which files, which analyzer
+  .froglet/languages/toy/corpus/example.ty  an example file
+  .froglet/languages/toy/corpus/expect.json  what the example is and its diagnostics
+
+Next
+  cd toy                    enter the project
+  frog run <file.flet>      run the try-out
+  frog publish --dry-run    see what publishing would send
+
+froglet-lsp serves *.ty the next time this folder is opened in an editor.
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat toy/./.froglet/languages/toy/corpus/example.ty
+// An example of Toy.
+= end
+$ cat toy/./.froglet/languages/toy/corpus/expect.json
+{
+  "description": "What each file of this corpus is and the diagnostic codes froglet-lsp gives it.",
+  "files": {
+    "example.ty": {
+      "editorLanguage": "toy",
+      "language": "toy",
+      "options": {},
+      "diagnostics": []
+    }
+  }
+}
+= end
+$ cat toy/./.froglet/languages/toy/language.json
+{
+  "schemaVersion": 1,
+  "id": "toy",
+  "kind": "language",
+  "displayName": "Toy",
+  "description": "Toy: describe the language here.",
+  "match": {
+    "extensions": [
+      ".ty"
+    ]
+  },
+  "comments": {
+    "line": "//"
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "analyzer": "declarative",
+  "semanticTokenTypes": [],
+  "lexical": {
+    "keywords": [],
+    "types": [],
+    "constants": [],
+    "lineComment": "//",
+    "strings": [
+      "\u0022"
+    ]
+  }
+}
+= end
+$ cat toy/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat toy/./README.md
+# ada.toy
+
+A language package: `.froglet/languages/toy/` describes a language (its words, comments, strings and
+rules) for editors. froglet-lsp serves it in every editor as soon as this folder is opened, with no extension
+to install.
+
+- `language.json`: the manifest of the language (its id and file extensions).
+- The analyzer: fill in its `lexical` rules to colour the language and complete its words.
+- The corpus: examples and what the analyzer must say about them.
+
+Change the project's settings with `frog config`; add another language with `frog new language <id>`.
+= end
+$ cat toy/./project.pad
+// project.pad: the manifest of 'ada.toy'. Edit it by hand or with frog config;
+// either way your comments stay.
+project ada.toy {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "A language for editors, served by froglet-lsp"
+    license = "MIT"
+    include std
+}
+= end
+$ frog new ada.pond --kind app
+error: Failed
+  The folder '@work/p/pond' already exists and is not empty.
+  → It already holds a Froglet project: cd pond && frog run
+= exit 1
+$ frog new pond --kind lib
+error: Failed
+  The folder '@work/p/pond' already exists and is not empty.
+  → It already holds a Froglet project: cd pond && frog run
+= exit 1
+$ frog new ada.count --template example:fletx-counter --json
+{
+  "version": 1,
+  "name": "ada.count",
+  "kind": "app",
+  "directory": "@work/p/count",
+  "manifest": "@work/p/count/project.pad",
+  "command": "frog new ada.count --ui",
+  "files": [
+    "project.pad",
+    "main.flet",
+    "greeting.flet",
+    "greeting_test.flet",
+    "README.md",
+    ".gitignore",
+    "ui/app.fletx",
+    "ui/app.moss"
+  ]
+}
+= exit 0
+$ frog new ada.other --template example:zap
+error: Invalid command
+  unknown example template 'example:zap'.
+  → Help: frog help new
+= exit 64
+$ frog new ada.other --template core:game --json
+{
+  "version": 1,
+  "name": "ada.other",
+  "kind": "game",
+  "directory": "@work/p/other",
+  "manifest": "@work/p/other/project.pad",
+  "command": "frog new ada.other --kind game",
+  "files": [
+    "project.pad",
+    "main.flet",
+    "game.flet",
+    "game_test.flet",
+    "README.md",
+    ".gitignore"
+  ]
+}
+= exit 0
+$ frog new ada.x --kind zap
+error: Invalid command
+  unknown kind 'zap'. Kinds: app, lib, game, site, pack, language.
+  → Help: frog help new
+= exit 64
+$ frog new ada.x --kind app --template app
+error: Invalid command
+  --kind and --template say the same thing: give one.
+  → Help: frog help new
+= exit 64
+$ frog new ada.x --lib --template app
+error: Invalid command
+  --lib and --template app disagree: pick one.
+  → Help: frog help new
+= exit 64
+$ frog new ada.x --lib --json
+{
+  "version": 1,
+  "name": "ada.x",
+  "kind": "lib",
+  "directory": "@work/p/x",
+  "manifest": "@work/p/x/project.pad",
+  "command": "frog new ada.x --kind lib",
+  "files": [
+    "project.pad",
+    "x.flet",
+    "main.flet",
+    "x_test.flet",
+    "README.md",
+    ".gitignore"
+  ]
+}
+= exit 0
+$ frog new ada.y --targets vm,zap
+error: Invalid command
+  'zap' is not a choice of Targets: vm, il, native, web, jvm.
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --targets none
+error: Invalid command
+  a project runs on at least one target: vm, il, native, web, jvm.
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --license no license
+error: Invalid command
+  'no license' is not a valid license.
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --forbid zap
+error: Invalid command
+  'zap' is not a choice of Forbidden capabilities: net, fs, process, env, ffi, system, camera, microphone, location, location-background, photos, photos-add, notifications, push, bluetooth, contacts, background-audio, background-tasks, local-network.
+  → Help: frog help new
+= exit 64
+$ frog new Ada.Y --kind app
+Project 'ada_y' created in @work/p/Ada.Y (template app)
+  project.pad           the manifest: name, version, settings
+  main.flet             the entry point, started by frog run
+  greeting.flet         a reusable function
+  greeting_test.flet    its test, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd Ada.Y                  enter the project
+  frog run                  run it
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ frog new ada.y --kind pack --ui
+error: Invalid command
+  a pack has no code, so no window: give the window to a package the pack brings.
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --kind pack --forbid net
+error: Invalid command
+  'forbid' is a project's choice for itself; a pack cannot make it for its users (bound what its packages use with its capabilities line).
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --ui --no-ui
+error: Invalid command
+  --ui and --no-ui disagree: pick one.
+  → Help: frog help new
+= exit 64
+$ frog new ada.y --dep no package --kind app
+error: Invalid command
+  'no package' is not a package: owner.name (frogengine.gpu), or that and a range (frogengine.gpu@^1.2.0).
+  → Help: frog help new
+= exit 64
+$ frog new std.y --kind app
+Project 'std_y' created in @work/p/std.y (template app)
+  project.pad           the manifest: name, version, settings
+  main.flet             the entry point, started by frog run
+  greeting.flet         a reusable function
+  greeting_test.flet    its test, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd std.y                  enter the project
+  frog run                  run it
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ frog new a b --kind app
+error: Invalid command
+  one project at a time: frog new a
+  → Help: frog help new
+= exit 64
+$ frog new --kind app
+error: Invalid command
+  give the project a name: frog new ada.hello  (or frog new ada.hello --kind game), or run frog new in a terminal to answer a few questions.
+  → Help: frog help new
+= exit 64
+$ frog new language frogling
+Language 'frogling' created in @work/p/.froglet/languages/frogling
+  language.json             the manifest: which files, which analyzer
+  corpus/example.frogling   an example file
+  corpus/expect.json        what the example is and its diagnostics
+
+froglet-lsp serves *.frogling the next time this folder is opened in an editor.
+Fill in "lexical" (keywords, types, comments, strings) to colour it and complete its words.
+= exit 0
+$ frog new language frogling
+error: Failed
+  The language 'frogling' already exists in '@work/p/.froglet/languages/frogling'.
+  → Edit its language.json, or pick another id.
+= exit 1
+$ frog new language Bad
+error: Invalid command
+  'Bad' is not a language id: lower-case letters and digits, words joined by '-' (toy, my-dsl).
+  → Help: frog help new
+= exit 64
+$ frog new language moss
+error: Invalid command
+  'moss' belongs to the shipped languages; a package cannot replace them.
+  → Help: frog help new
+= exit 64
+$ find .froglet
+./languages/frogling/corpus/example.frogling
+./languages/frogling/corpus/expect.json
+./languages/frogling/language.json
+= end
+$ frog new --from-json
+Library 'ada.form' created in @work/p/form (template lib)
+  project.pad           the manifest: name, version, settings
+  form.flet             the public module: import ada.form.{greet}
+  main.flet             a local try-out of the library
+  form_test.flet        its tests, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd form                   enter the project
+  frog run                  run the try-out
+  frog test                 run its tests
+  frog publish --dry-run    see what publishing would send
+
+Change any setting later: frog config (or frog config --gui).
+= exit 0
+$ cat form/project.pad
+// project.pad: the manifest of 'ada.form'. Edit it by hand or with frog config;
+// either way your comments stay.
+project ada.form {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "By a form"
+    targets vm, native
+    include std
+}
+= end
+$ frog new here --from-json --base-dir sub --json
+{
+  "version": 1,
+  "name": "ada.based",
+  "kind": "app",
+  "directory": "@work/p/sub/here",
+  "manifest": "@work/p/sub/here/project.pad",
+  "command": "frog new ada.based",
+  "files": [
+    "project.pad",
+    "main.flet",
+    "greeting.flet",
+    "greeting_test.flet",
+    "README.md",
+    ".gitignore"
+  ]
+}
+= exit 0
+$ frog new --from-json
+error: Failed
+  unknown field "zap" in a project's form.
+= exit 1
+$ frog new --from-json
+error: Failed
+  "name" is required, a string.
+= exit 1
+$ frog new --from-json
+error: Failed
+  "targets" is a list of strings.
+= exit 1
+$ frog new --from-json
+error: Invalid command
+  'git+https://x/y@v1': a project made from the window's form takes registry packages only (a script that owns its input passes --trusted-form).
+  → Help: frog help new
+= exit 64
+$ frog new --from-json
+error: Failed
+  the project's form is an object: {"name": …}.
+= exit 1
+$ frog init one
+Project 'one' created in @work/p/one (template app)
+  project.pad           the manifest: name, version, dependencies
+  main.flet             the entry point, started by frog run
+  greeting.flet         a reusable function
+  greeting_test.flet    its test, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd one                    enter the project
+  frog run                  run it
+  frog test                 run its tests
+  frog add <package>        add a dependency
+
+= exit 0
+$ cat one/./.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat one/./README.md
+# one
+
+A Froglet program created by `frog new`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog run` | compiles and runs the project |
+| `frog test` | runs the tests (the `*_test.flet` files) |
+| `frog check` | checks that everything compiles, without running anything |
+| `frog add <package>` | adds a dependency |
+
+## Files
+
+- `main.flet` — the entry point: what `frog run` starts
+- `greeting.flet` — an exported function, used by `main.flet`
+- `greeting_test.flet` — its test: `frog test` calls every `test…` function
+- `project.pad` — the manifest: name, version, modules and dependencies
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+= end
+$ cat one/./greeting.flet
+// A reusable function: main.flet calls it, greeting_test.flet checks it.
+// Whatever is exported can be imported by another file of the project.
+export fun greet(name: String): String {
+    return "Hello, ${name}!";
+}
+= end
+$ cat one/./greeting_test.flet
+// The tests of greeting.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import greeting.{greet};
+
+fun testGreet() {
+    expect(greet("frog"), "Hello, frog!");
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
+= end
+$ cat one/./main.flet
+// The entry point of one. Run it with: frog run
+import greeting.{greet};
+
+print(greet("world"));
+= end
+$ cat one/./project.pad
+// project.pad — the manifest of 'one' (Docs/MANIFEST.md).
+project one {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet program"
+    license     = "MIT"
+
+    // Native modules available in every file.
+    include std
+
+    // What 'frog run' starts.
+    startup = "main.flet"
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}
+= end
+$ frog init two --template lib
+Library 'two' created in @work/p/two (template lib)
+  project.pad           the manifest: name, version, dependencies
+  two.flet              the public module: import two.{greet}
+  main.flet             a local try-out of the library
+  two_test.flet         its tests, run by frog test
+  README.md             how to use the project
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd two                    enter the project
+  frog run                  run the try-out
+  frog test                 run its tests
+  frog publish --dry-run    see what publishing would send
+
+= exit 0
+$ frog init two
+error: Failed
+  There is already a Froglet project in '@work/p/two'.
+  → Add dependencies to it with frog add <package>.
+= exit 1
+$ frog init three --template web
+Project 'three' created in @work/p/three (template web)
+  project.pad           the manifest: name, version, dependencies
+  .gitignore            now ignores .frog/
+
+Next
+  cd three                  enter the project
+  frog run other.flet       serve the site on http://127.0.0.1:8080
+  frog add <package>        add a dependency
+
+= exit 0
+$ cat three/project.pad
+// project.pad — the manifest of 'three' (Docs/MANIFEST.md).
+project three {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A web site in Froglet"
+    license     = "MIT"
+
+    // Native modules available in every file.
+    include std
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}
+= end
+$ cat three/.gitignore
+build/
+.frog/
+= end
+$ frog init three/deep/er --template pack
+Pack 'er' created in @work/p/three/deep/er (template pack)
+  project.pad           the manifest: name, version, the packages it brings
+  README.md             how to fill the pack and publish it
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd three/deep/er          enter the project
+  frog add <owner.name>     bring a package
+  frog publish --dry-run    check what it brings against the registry
+
+= exit 0
+$ cat three/deep/./er/.gitignore
+# Installed packages: frog install recreates them from frog.lock.
+.frog/
+= end
+$ cat three/deep/./er/README.md
+# er
+
+A Froglet pack created by `frog new --kind pack`: no code, a list of packages brought together under one
+name. A project that adds `er` gets every package it brings, and imports each by its own name
+(`import frogengine.gpu.{Window};`); `import er` itself is an error (`FLET1748`).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frog add <owner.name>` | brings a package: writes it in `packages { }` |
+| `frog remove <owner.name>` | stops bringing it |
+| `frog update` | moves the packages within their ranges, and says which have moved past them |
+| `frog publish --dry-run` | checks the packages against the registry and shows what publishing would send |
+
+## Files
+
+- `project.pad` — the manifest: name, version, `capabilities`, `packages { }`
+- `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+## Publishing
+
+A pack is published once it brings at least one package, each written in full, owner first, published
+and not yanked. Its `capabilities` line bounds what its packages may use together: `frog publish` and the
+registry refuse a package that wants more, and so does `frog install` when a new version of one does.
+= end
+$ cat three/deep/./er/project.pad
+// project.pad — the manifest of the pack 'er' (Docs/PACKAGES.md, "Packs").
+// A pack has no code: it brings packages, which a project that adds it imports by their own names.
+pack er {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet pack"
+    license     = "MIT"
+
+    // What its packages may use, all together: a package that wants more is refused at publish and at
+    // install. frog publish --dry-run says the line to write, for example: capabilities net fs
+
+    // The packages it brings, each owner first, added by 'frog add <owner.name>':
+    packages { }
+}
+= end
+$ frog init four --lib
+Library 'four' created in @work/p/four (template lib)
+  project.pad           the manifest: name, version, dependencies
+
+Next
+  cd four                   enter the project
+  frog run                  run the try-out
+  frog publish --dry-run    see what publishing would send
+
+= exit 0
+$ cat four/project.pad
+// project.pad — the manifest of 'four' (Docs/MANIFEST.md).
+project four {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet library"
+    license     = "MIT"
+
+    // Native modules available in every file.
+    include std
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}
+= end
+$ cat four/.gitignore
+x
+.frog
+= end
+$ frog init five --template pack
+error: Failed
+  '@work/p/five' holds Froglet code, and a pack has none.
+  → Make it a library (frog init --template lib), then bring it from a pack of its own.
+= exit 1
+$ frog init five --template zap
+error: Invalid command
+  unknown template 'zap'. Templates: app, lib, game, web, pack.
+  → Help: frog help init
+= exit 64
+$ frog init five --template web
+Project 'five' created in @work/p/five (template web)
+  project.pad           the manifest: name, version, dependencies
+  .gitignore            ignores .frog/ (installed packages)
+
+Next
+  cd five                   enter the project
+  frog run                  serve the site on http://127.0.0.1:8080
+  frog add <package>        add a dependency
+
+= exit 0
+$ cat five/project.pad
+// project.pad — the manifest of 'five' (Docs/MANIFEST.md).
+project five {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A web site in Froglet"
+    license     = "MIT"
+
+    // Native modules available in every file.
+    include std
+
+    // What 'frog run' starts.
+    startup = "main.flet"
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}
+= end
+$ frog init
+error: Failed
+  There is already a Froglet project in '@work/p/one'.
+  → Add dependencies to it with frog add <package>.
+= exit 1

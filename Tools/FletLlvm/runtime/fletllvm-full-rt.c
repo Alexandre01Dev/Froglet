@@ -1757,6 +1757,12 @@ bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint
     return fletllvm_values_equal(mod, a, b);
 }
 
+/* The same in a program with an equals of its own, whose failure is the =='s. */
+bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b, FrogletStatus *status) {
+    (void)mod;
+    return fletllvm_equal(fletllvm_value_of_words(payload_a, tag_a), fletllvm_value_of_words(payload_b, tag_b), status) && !froglet_failed(status);
+}
+
 /* The String of one unit below 256: one cell for each, a thread's own, whose count starts so high that it is never
  * freed. */
 typedef struct FletLlvmUnitText {
@@ -3000,7 +3006,9 @@ static int32_t fletllvm_method_function(FletLlvmModule *mod, const FletLlvmClass
 }
 
 /* Runs one of an instance's own methods for the C runtime's hooks (display, ==, a map's hash). */
-static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, const FrogletValue *other, FrogletStatus *status) {
+/* `running`: the bit of FrogletObject.hooks that says this hook of the object runs. A hook that comes back to its own
+ * object is refused, as the virtual machine refuses it; displaying it is "<cycle>" (froglet_display_value). */
+static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, uint8_t running, const FrogletValue *other, FrogletStatus *status) {
     FletLlvmModule *mod = fletllvm_active_mod;
     FletLlvmClassDesc *cls = mod != NULL && self.kind == FROGLET_OBJECT ? fletllvm_class_of(((FrogletObject *)self.payload.reference)->klass) : NULL;
     int32_t fn = cls != NULL ? fletllvm_method_function(mod, cls, name, other != NULL ? 2 : 1) : -1;
@@ -3009,29 +3017,36 @@ static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, const
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return result;
     }
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & running) {
+        fletllvm_fail_saying(status, FROGLET_HOOK_RECURSION, "Value method '%s.%s' called itself recursively.", cls->name, name);
+        return result;
+    }
     /* Held for the call, as fletllvm_closure_trampoline holds its arguments. */
     FrogletValue args[2] = { froglet_retain(self), other != NULL ? froglet_retain(*other) : froglet_null() };
+    object->hooks |= running;
     mod->funcs[fn].fn(mod, NULL, args, other != NULL ? 2 : 1, &result, status);
+    object->hooks &= (uint8_t)~running;
     froglet_release(&args[0]);
     froglet_release(&args[1]);
     return result;
 }
 
 static FrogletValue fletllvm_hook_to_string(FrogletValue self, FrogletStatus *status) {
-    return fletllvm_run_hook(self, "toString", NULL, status);
+    return fletllvm_run_hook(self, "toString", 2, NULL, status);
 }
 
 static bool fletllvm_hook_equals(FrogletValue self, FrogletValue other, FrogletStatus *status) {
     if (other.kind != FROGLET_OBJECT)
         return false;
-    FrogletValue result = fletllvm_run_hook(self, "equals", &other, status);
+    FrogletValue result = fletllvm_run_hook(self, "equals", 1, &other, status);
     bool equal = result.kind == FROGLET_BOOL && froglet_as_bool(result);
     froglet_release(&result);
     return equal;
 }
 
 static int64_t fletllvm_hook_hash_code(FrogletValue self, FrogletStatus *status) {
-    FrogletValue result = fletllvm_run_hook(self, "hashCode", NULL, status);
+    FrogletValue result = fletllvm_run_hook(self, "hashCode", 4, NULL, status);
     int64_t code = result.kind == FROGLET_INTEGER ? froglet_as_i64(result) : 0;
     froglet_release(&result);
     return code;
@@ -4808,16 +4823,14 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             }
         } else if (id == FLETLLVM_M_contains && argc == 1) {
             bool found = false;
-            FrogletValue *items = (FrogletValue *)list->items;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = true; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = true; break; }
             }
             froglet_move(out, froglet_from_bool(found));
         } else if (id == FLETLLVM_M_indexOf && argc == 1) {
             int64_t found = -1;
-            FrogletValue *items = (FrogletValue *)list->items;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = i; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = i; break; }
             }
             froglet_move(out, froglet_from_i64(found));
         } else if (id == FLETLLVM_M_join && (argc == 0 || argc == 1)) {
@@ -4838,12 +4851,12 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
                 froglet_move(out, froglet_null());
             }
         } else if (id == FLETLLVM_M_remove && argc == 1) {
-            FrogletValue *items = (FrogletValue *)list->items;
             int64_t found = -1;
-            for (int64_t i = 0; i < list->count; i++) {
-                if (fletllvm_values_equal(mod, items[i], args[0])) { found = i; break; }
+            for (int64_t i = 0; i < list->count && !froglet_failed(status); i++) {
+                if (fletllvm_equal(((FrogletValue *)list->items)[i], args[0], status)) { found = i; break; }
             }
-            if (found >= 0) {
+            FrogletValue *items = (FrogletValue *)list->items;
+            if (found >= 0 && found < list->count && !froglet_failed(status)) {
                 froglet_release(&items[found]);
                 memmove(&items[found], &items[found + 1], (size_t)(list->count - found - 1) * sizeof(FrogletValue));
                 list->count--;
@@ -4981,8 +4994,9 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
         FrogletPriorityQueue *queue = froglet_as_queue(*receiver);
         const FrogletQueueDef *definition = queue->definition;
-        if (argc == 2 && id == FLETLLVM_M_push && (args[1].kind == FROGLET_INTEGER || args[1].kind == FROGLET_FLOAT)) {
-            double priority = args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1]);
+        if (argc == 2 && id == FLETLLVM_M_push) {
+            double priority = args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1])
+                : args[1].kind == FROGLET_FLOAT ? froglet_as_f64(args[1]) : NAN;
             if (froglet_queue_priority_ok(priority, status)) {
                 char entry[sizeof(FrogletQueueHead) + sizeof(FrogletValue)];
                 FrogletQueueHead head = { priority, 0 };
@@ -6184,6 +6198,44 @@ int64_t fletllvm_chosen_entry(int64_t count) {
     return (int64_t)entry;
 }
 
+/* Runs the program's `on runtime.error` handlers (the IR's @fletllvm_program_failed); NULL: it has none. */
+static void (*fletllvm_uncaught_handlers)(FletLlvmModule *mod, FrogletStatus *status) = NULL;
+
+void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status)) {
+    fletllvm_uncaught_handlers = handlers;
+}
+
+/* What ended the program, kept while its `runtime.error` handlers run: they may make errors of their own. */
+static froglet_error_value fletllvm_uncaught_error;
+
+/* The program still ends on its first failure, whatever its handlers did. */
+void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error) {
+    froglet_release(error);
+    status->code = fletllvm_uncaught_error.code;
+    status->message = fletllvm_uncaught_error.message;
+}
+
+/* The error a program ends on, for its handlers, and a clean status; 0 when no handler is told. FLET9032 and FLET9033 are
+ * this runtime's own stops, which the virtual machine never reaches. */
+int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {
+    if (strcmp(status->code, "FLET9032") == 0 || strcmp(status->code, "FLET9033") == 0)
+        return 0;
+    fletllvm_uncaught_error = froglet_catch(status);
+    froglet_error_value *error = &fletllvm_uncaught_error;
+    char *code = strdup(error->code), *message = error->message != NULL ? strdup(error->message) : NULL;
+    if (code != NULL)
+        error->code = code;
+    if (message != NULL)
+        error->message = message;
+    froglet_move(out, froglet_error_box(*error, status));
+    while (fletllvm_caught_count > 0)
+        fletllvm_leave_catch();
+    if (!froglet_failed(status))
+        return 1;
+    fletllvm_uncaught_end(status, out);
+    return 0;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     char **utf8 = fletllvm_utf8_arguments(argc);
@@ -6207,6 +6259,8 @@ int main(int argc, char **argv) {
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */
     if (status.code == NULL)
         froglet_futures_settle(&status);
+    if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
+        fletllvm_uncaught_handlers(&mod, &status);
     if (status.code != NULL) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");

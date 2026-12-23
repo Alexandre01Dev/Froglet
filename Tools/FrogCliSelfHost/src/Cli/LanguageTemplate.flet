@@ -1,0 +1,96 @@
+// The files of a new language package, .froglet/languages/<id>: Tools/FrogCli/LanguagePackageTemplate.cs.
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.Said.{refused};
+import Host.Files.{createFolder, writeAllText};
+import Host.FileSystem.{combine, getDirectoryName};
+
+/// A file a command makes: its path with /, its text, what it is.
+export class NewFile {
+    var path: String;
+    var content: String;
+    var what: String;
+
+    init(path: String, content: String, what: String) {
+        this.path = path;
+        this.content = content;
+        this.what = what;
+    }
+}
+
+/// The files of the language `id`; null, with the refusal kept, when its name or its extension is not one.
+export fun languageFiles(id: String, extension: String): List<NewFile>? {
+    if (!matchesPattern("[a-z][a-z0-9]*(-[a-z0-9]+)*", id)) {
+        refused("'${id}' is not a language id: lower-case letters and digits, words joined by '-' (toy, my-dsl).");
+        return null;
+    }
+    if (!matchesPattern("\\.[A-Za-z0-9][A-Za-z0-9_-]*", extension)) {
+        refused("'${extension}' is not a file extension: a dot then letters or digits (.toy).");
+        return null;
+    }
+    if (id.startsWith("froglet") || id == "moss" || id == "fletx") {
+        refused("'${id}' belongs to the shipped languages; a package cannot replace them.");
+        return null;
+    }
+    var shown = "";
+    var rest = id;
+    while (rest.length > 0) {
+        Int at = rest.indexOf("-");
+        String word = if (at < 0) rest else rest.substring(0, at);
+        rest = if (at < 0) "" else rest.substring(at + 1);
+        shown += (if (shown == "") "" else " ") + word.substring(0, 1).toUpper() + word.substring(1);
+    }
+    String example = "example" + extension;
+    List<String> none = [];
+
+    JsonValue manifest = jsonObject();
+    putJson(manifest, "schemaVersion", jsonNumber(1));
+    putJson(manifest, "id", jsonText(id));
+    putJson(manifest, "kind", jsonText("language"));
+    putJson(manifest, "displayName", jsonText(shown));
+    putJson(manifest, "description", jsonText("${shown}: describe the language here."));
+    JsonValue matched = jsonObject();
+    putJson(matched, "extensions", jsonTexts([extension]));
+    putJson(manifest, "match", matched);
+    JsonValue comments = jsonObject();
+    putJson(comments, "line", jsonText("//"));
+    putJson(manifest, "comments", comments);
+    JsonValue brackets = jsonList();
+    brackets.items.add(jsonTexts(["{", "}"]));
+    brackets.items.add(jsonTexts(["(", ")"]));
+    brackets.items.add(jsonTexts(["[", "]"]));
+    putJson(manifest, "brackets", brackets);
+    putJson(manifest, "analyzer", jsonText("declarative"));
+    putJson(manifest, "semanticTokenTypes", jsonTexts(none));
+    JsonValue lexical = jsonObject();
+    for (key in ["keywords", "types", "constants"]) { putJson(lexical, key, jsonTexts(none)); }
+    putJson(lexical, "lineComment", jsonText("//"));
+    putJson(lexical, "strings", jsonTexts(["\""]));
+    putJson(manifest, "lexical", lexical);
+
+    JsonValue file = jsonObject();
+    putJson(file, "editorLanguage", jsonText(id));
+    putJson(file, "language", jsonText(id));
+    putJson(file, "options", jsonObject());
+    putJson(file, "diagnostics", jsonTexts(none));
+    JsonValue files = jsonObject();
+    putJson(files, example, file);
+    JsonValue expectations = jsonObject();
+    putJson(expectations, "description", jsonText("What each file of this corpus is and the diagnostic codes froglet-lsp gives it."));
+    putJson(expectations, "files", files);
+    return [
+        NewFile("language.json", jsonIndented(manifest) + "\n", "the manifest: which files, which analyzer"),
+        NewFile("corpus/${example}", "// An example of ${shown}.\n", "an example file"),
+        NewFile("corpus/expect.json", jsonIndented(expectations) + "\n", "what the example is and its diagnostics")
+    ];
+}
+
+/// Writes the files under `folder`, whatever is there.
+export fun writeLanguageFiles(folder: String, files: List<NewFile>) {
+    for (file in files) {
+        String path = combine(folder, file.path);
+        createFolder(getDirectoryName(path) ?? folder);
+        writeAllText(path, file.content);
+    }
+}

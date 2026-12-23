@@ -1,0 +1,433 @@
+// Port of Froglet.Workbench/WorkbenchLowerer.cs. The private exception Stopped is an Error thrown once the diagnostic
+// is reported (`stopped`), and the pair C#'s Lower answers is a LoweredText.
+import Workbench.Declaration.{LanguageDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
+import Workbench.TextTools.{isAsciiLetter, isNameCode};
+import Extensions.FletFreshNames.{FletFreshNames};
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Text.FletSourceMap.{FletSourceMapSegment};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Host.Chars.{codeUnitsOf};
+import Host.StringBuilder.{StringBuilder};
+
+/// The generated text and where each part of it comes from.
+export class LoweredText {
+    var text: String = "";
+    var segments: List<FletSourceMapSegment> = [];
+
+    init(text: String, segments: List<FletSourceMapSegment>) {
+        this.text = text;
+        this.segments = segments;
+    }
+}
+
+/// Lowers a syntax tree to Froglet with the declaration's templates, writing the source map as it goes: the text of a
+/// template is glue mapped to its node, a Froglet hole or a token spliced as written is verbatim.
+export class WorkbenchLowerer {
+    /// The prefix of the functions a typed splice calls (`{text: String}`).
+    static var checkPrefix: String = "__wb_";
+    /// Elements lowered at most, per token of the file (and at least `minimumSteps`): a template that splices a
+    /// recursive child twice doubles its work at each level, with or without output.
+    static var stepsPerToken: Int = 64;
+    static var minimumSteps: Int = 65536;
+
+    var language: LanguageDeclaration;
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic>;
+    var names: FletFreshNames;
+    var fileName: String = "";
+    var runtimeInclude: String = "";
+    var checkedTypes: List<String> = [];
+    var checkedNames: Set<Int>;
+    var output: StringBuilder;
+    var segments: List<FletSourceMapSegment> = [];
+    /// The nodes being lowered, by number.
+    var openNodes: Set<Int>;
+    var selfSplices: Set<String>;
+    var rendering: String? = null;
+    var outputCap: Int = 0;
+    var outputLeft: Int = 0;
+    var stepCap: Int = 0;
+    var stepsLeft: Int = 0;
+    var stopped: Bool = false;
+
+    init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>, fileName: String, runtimeInclude: String?, outputCap: Int, names: FletFreshNames) {
+        this.language = language;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+        this.names = names;
+        this.fileName = fileName;
+        this.runtimeInclude = runtimeInclude ?? "";
+        this.outputCap = outputCap;
+        this.outputLeft = outputCap;
+        Int wanted = WorkbenchLowerer.stepsPerToken * tokens.length;
+        this.stepCap = if (wanted > WorkbenchLowerer.minimumSteps) wanted else WorkbenchLowerer.minimumSteps;
+        this.stepsLeft = this.stepCap;
+        this.checkedNames = Set<Int>();
+        this.openNodes = Set<Int>();
+        this.selfSplices = Set<String>();
+        this.output = StringBuilder();
+    }
+
+    /// Null when the lowering ran away (FLW1201 is reported).
+    fun lowerRoot(root: CstNode): LoweredText? {
+        try {
+            this.lowerNode(root);
+            if (this.checkedTypes.length > 0) {
+                // A typed splice is a call to an identity function of that type: a value of another type is a type
+                // error at the spliced child, which the source map puts where the user wrote it.
+                this.writeGlue("\n", root.span);
+                this.checkedTypes.sort();
+                for (type in this.checkedTypes) {
+                    this.writeGlue("fun " + WorkbenchLowerer.checkPrefix + type + "(value: " + type + "): " + type + " { return value; }\n", root.span);
+                }
+            }
+        } catch (error) {
+            if (!this.stopped) {
+                throw error;
+            }
+            return null;
+        }
+        return LoweredText(this.output.toString(), this.segments);
+    }
+
+    /// Reports why the lowering stops; the caller throws the answer.
+    fun stopLowering(message: String): Error {
+        this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.output, message, TextSpan(0, 0)));
+        this.stopped = true;
+        return Error("Stopped", message);
+    }
+
+    fun lowerElement(element: CstElement, context: CstNode) {
+        this.stepsLeft -= 1;
+        if (this.stepsLeft < 0) {
+            throw this.stopLowering("the lowering does more than ${this.stepCap} steps: a template splices the same part of the file too many times");
+        }
+        CstNode? node = element.node;
+        if (node != null) {
+            this.lowerNode(node);
+        } else {
+            this.lowerToken(element.tokenIndex, context);
+        }
+    }
+
+    fun lowerNode(node: CstNode) {
+        if (node.isError) {
+            return;
+        }
+        // A template that splices a node it is inside of ({Script} in Scene's template) would lower it forever.
+        if (this.openNodes.contains(node.number)) {
+            String owner = this.rendering ?? node.rule;
+            String key = owner + " " + node.rule;
+            if (!this.selfSplices.contains(key)) {
+                this.selfSplices.add(key);
+                this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.output, "the lowering of '" + owner + "' splices '" + node.rule + "', which it is inside of: a template may splice what its node holds, not a node it is part of", node.span));
+            }
+            return;
+        }
+        this.openNodes.add(node.number);
+        Template? template = this.language.lowerings.get(node.rule);
+        if (template != null) {
+            this.renderTemplate(template, node, null);
+        } else {
+            for (child in node.children) {
+                this.lowerElement(child, node);
+            }
+        }
+        this.openNodes.remove(node.number);
+    }
+
+    fun lowerToken(index: Int, context: CstNode) {
+        WorkbenchToken token = this.tokens[index];
+        if (token.kind == WorkbenchTokenKind.Froglet) {
+            this.writeVerbatim(token.text, token.span.start);
+            // A hole whose last line holds a // comment would comment out the glue after it: end that line. A newline
+            // is only whitespace to Froglet, so one written for a "//" inside a string does no harm.
+            if (WorkbenchLowerer.lastLineOf(token.text).contains("//")) {
+                this.writeGlue("\n", token.span);
+            }
+            return;
+        }
+        Template? template = this.language.lowerings.get(token.name);
+        if (template != null) {
+            this.renderTemplate(template, context, token);
+            return;
+        }
+        this.checkName(token);
+        this.writeVerbatim(token.text, token.span.start);
+    }
+
+    static fun lastLineOf(text: String): String {
+        List<Int> codes = codeUnitsOf(text);
+        var start = codes.length;
+        while (start > 0 && codes[start - 1] != 10) {
+            start -= 1;
+        }
+        return text.substring(start, codes.length - start);
+    }
+
+    fun renderTemplate(template: Template, node: CstNode, token: WorkbenchToken?) {
+        TextSpan anchor = if (token != null) token.span else node.span;
+        String? outer = this.rendering;
+        this.rendering = template.owner;
+        for (part in template.parts) {
+            if (part is TextPart text) {
+                this.writeGlue(text.text, anchor);
+            } else if (part is SplicePart splice) {
+                this.renderSplice(splice, node, token, anchor);
+            } else if (part is EachPart each) {
+                this.renderEach(each, node);
+            }
+        }
+        this.rendering = outer;
+    }
+
+    fun spanOfElement(element: CstElement): TextSpan {
+        CstNode? node = element.node;
+        return if (node != null) node.span else this.tokens[element.tokenIndex].span;
+    }
+
+    fun renderSplice(splice: SplicePart, node: CstNode, token: WorkbenchToken?, anchor: TextSpan) {
+        List<String> path = splice.path;
+        if (path.length == 2 && path[0] == "local") {
+            this.writeGlue(this.names.localName(node, path[1]), anchor);
+            return;
+        }
+        if (path.length == 1 && path[0] == "runtime") {
+            this.writeGlue(this.runtimeInclude, anchor);
+            return;
+        }
+        if (path.length == 2 && path[0] == "file" && path[1] == "name") {
+            this.writeGlue(this.fileName, anchor);
+            return;
+        }
+        if (path.length == 1 && path[0] == "text" && token != null) {
+            if (splice.transforms.length == 0) {
+                this.writeVerbatim(token.text, token.span.start);
+            } else {
+                this.writeGlue(WorkbenchLowerer.transformed(token.text, splice.transforms), token.span);
+            }
+            return;
+        }
+
+        List<CstElement> found = WorkbenchLowerer.resolvePath(path, node);
+        if (found.length == 0) {
+            return;
+        }
+        CstElement element = found[0];
+        if (splice.transforms.length > 0) {
+            WorkbenchToken? first = this.firstTokenOf(element);
+            if (first != null) {
+                this.writeGlue(WorkbenchLowerer.transformed(first.text, splice.transforms), first.span);
+            }
+            return;
+        }
+        String? type = splice.type;
+        if (type != null) {
+            if (!this.checkedTypes.contains(type)) {
+                this.checkedTypes.add(type);
+            }
+            TextSpan childSpan = this.spanOfElement(element);
+            this.writeGlue(WorkbenchLowerer.checkPrefix + type + "(", childSpan);
+            this.lowerElement(element, node);
+            this.writeGlue(")", childSpan);
+            return;
+        }
+        this.lowerElement(element, node);
+    }
+
+    fun renderEach(each: EachPart, node: CstNode) {
+        var any = false;
+        for (element in WorkbenchLowerer.resolvePath(each.path, node)) {
+            LoweredText captured = this.captureElement(element, node);
+            if (captured.text.length == 0) {
+                continue;
+            }
+            if (any) {
+                this.writeGlue(each.separator, this.spanOfElement(element));
+            }
+            this.writeCaptured(captured);
+            any = true;
+        }
+        String? empty = each.empty;
+        if (!any && empty != null) {
+            this.writeGlue(empty, node.span);
+        }
+    }
+
+    /// The elements a path names: a label of the node, then labels below; a path that starts with a rule name starts
+    /// from the nearest ancestor of that rule (the node itself included).
+    static fun resolvePath(path: List<String>, node: CstNode): List<CstElement> {
+        List<CstElement> current = node.labeledElements(path[0]);
+        Int first = if (path[0].length == 0) 0 else codeUnitsOf(path[0])[0];
+        if (current.length == 0 && first >= 65 && first <= 90) {
+            var ancestor = node;
+            while (ancestor.rule != path[0]) {
+                CstNode? above = ancestor.parent;
+                if (above == null) {
+                    return current;
+                }
+                ancestor = above;
+            }
+            current = [CstElement(null, ancestor, -1)];
+        }
+        for (index in 1..path.length) {
+            List<CstElement> below = [];
+            for (element in current) {
+                CstNode? inner = element.node;
+                if (inner != null) {
+                    for (found in inner.labeledElements(path[index])) {
+                        below.add(found);
+                    }
+                }
+            }
+            current = below;
+        }
+        return current;
+    }
+
+    fun firstTokenOf(element: CstElement): WorkbenchToken? {
+        CstNode? node = element.node;
+        if (node == null) {
+            return this.tokens[element.tokenIndex];
+        }
+        for (child in node.children) {
+            WorkbenchToken? inner = this.firstTokenOf(child);
+            if (inner != null) {
+                return inner;
+            }
+        }
+        return null;
+    }
+
+    /// A name Froglet reads as a keyword cannot be spliced where the lowering writes an identifier.
+    fun checkName(token: WorkbenchToken) {
+        List<Int> codes = codeUnitsOf(token.text);
+        if (codes.length == 0 || !(isAsciiLetter(codes[0]) || codes[0] == 95)) {
+            return;
+        }
+        for (code in codes) {
+            if (!isNameCode(code)) {
+                return;
+            }
+        }
+        // A token spliced twice (a scene's name in the enum and in its scene) is reported once.
+        if (this.checkedNames.contains(token.span.start)) {
+            return;
+        }
+        this.checkedNames.add(token.span.start);
+        SyntaxToken read = Lexer(SourceText.from(token.text)).lex();
+        if (str(read.kind).endsWith("Keyword")) {
+            this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.badName, "'" + token.text + "' cannot be used as a name here: it is a Froglet keyword", token.span));
+        } else if (token.text.startsWith("__")) {
+            this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.badName, "'" + token.text + "' cannot be used as a name here: names starting with __ belong to the lowering", token.span));
+        }
+    }
+
+    static fun transformed(text: String, transforms: List<String>): String {
+        var result = text;
+        for (transform in transforms) {
+            if (transform == "escape") {
+                result = WorkbenchLowerer.escaped(result);
+            } else if (transform == "unescape") {
+                result = WorkbenchLowerer.unescaped(result);
+            } else if (result.length > 0) {
+                String first = result.substring(0, 1);
+                String rest = result.substring(1, result.length - 1);
+                Int code = codeUnitsOf(result)[0];
+                // Half of a surrogate pair has no case.
+                if (code < 55296 || code > 57343) {
+                    result = (if (transform == "pascal") first.toUpper() else first.toLower()) + rest;
+                }
+            }
+        }
+        return result;
+    }
+
+    /// Text as the inside of a Froglet string literal: it can never become code or interpolation.
+    static fun escaped(text: String): String {
+        return text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /// Backslash escapes decoded: \n, \t, \r, and any other character taken as itself.
+    static fun unescaped(text: String): String {
+        if (!text.contains("\\")) {
+            return text;
+        }
+        List<Int> codes = codeUnitsOf(text);
+        StringBuilder decoded = StringBuilder();
+        var start = 0;
+        var index = 0;
+        while (index < codes.length) {
+            if (codes[index] != 92 || index + 1 >= codes.length) {
+                index += 1;
+                continue;
+            }
+            decoded.append(text.substring(start, index - start));
+            Int code = codes[index + 1];
+            start = index + 2;
+            // n t r
+            if (code == 110) {
+                decoded.append("\n");
+            } else if (code == 116) {
+                decoded.append("\t");
+            } else if (code == 114) {
+                decoded.append("\r");
+            } else {
+                start = index + 1;
+            }
+            index += 2;
+        }
+        decoded.append(text.substring(start, codes.length - start));
+        return decoded.toString();
+    }
+
+    // ---------------------------------------------------------------- output
+
+    /// Counts what is written (captured text once, when it is first written) against the output cap.
+    fun spendOutput(length: Int) {
+        this.outputLeft -= length;
+        if (this.outputLeft < 0) {
+            throw this.stopLowering("the lowering writes more than ${this.outputCap} characters");
+        }
+    }
+
+    fun writeGlue(text: String, anchor: TextSpan) {
+        if (text.length == 0) {
+            return;
+        }
+        this.spendOutput(text.length);
+        this.segments.add(FletSourceMapSegment(TextSpan(this.output.length, text.length), anchor, false));
+        this.output.append(text);
+    }
+
+    fun writeVerbatim(text: String, sourceStart: Int) {
+        this.spendOutput(text.length);
+        this.segments.add(FletSourceMapSegment(TextSpan(this.output.length, text.length), TextSpan(sourceStart, text.length), true));
+        this.output.append(text);
+    }
+
+    fun captureElement(element: CstElement, node: CstNode): LoweredText {
+        StringBuilder savedOutput = this.output;
+        List<FletSourceMapSegment> savedSegments = this.segments;
+        List<FletSourceMapSegment> ownSegments = [];
+        this.output = StringBuilder();
+        this.segments = ownSegments;
+        this.lowerElement(element, node);
+        LoweredText captured = LoweredText(this.output.toString(), ownSegments);
+        this.output = savedOutput;
+        this.segments = savedSegments;
+        return captured;
+    }
+
+    fun writeCaptured(captured: LoweredText) {
+        Int offset = this.output.length;
+        for (segment in captured.segments) {
+            this.segments.add(FletSourceMapSegment(TextSpan(segment.generated.start + offset, segment.generated.length), segment.source, segment.verbatim));
+        }
+        this.output.append(captured.text);
+    }
+}

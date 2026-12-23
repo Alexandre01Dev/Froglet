@@ -676,8 +676,7 @@ class FletManifestLowering {
 
     /// The settings no code written in Froglet reads from these entries (see the header).
     static fun isLeftOut(key: String): Bool {
-        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "app", "windows", "macos", "linux", "android",
-            "ios", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "fix",
+        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
             "languages", "datasets", "rename", "replace", "profile"].contains(key);
     }
 
@@ -787,7 +786,32 @@ class FletManifestLowering {
             }
             return;
         }
+        if (["app", "windows", "macos", "linux", "android", "ios"].contains(key)) {
+            this.lowerSettings(entry);
+            return;
+        }
         this.lowerGeneric(entry);
+    }
+
+    /// `app { … }` and `ios { … }`: one setting per property; a list of schemes or of links is one setting for each.
+    fun lowerSettings(entry: FletManifestEntrySyntax) {
+        String owner = entry.key.text;
+        if (!entry.isBlock() || entry.arguments.length > 0) {
+            this.report(entry.key.span, "Write the settings of '${owner}' as a block: ${owner} { key = value }.");
+            return;
+        }
+        for (child in entry.entries) {
+            if (!child.isProperty()) {
+                this.report(child.key.span, "Write each setting of '${owner}' as 'key = value'.");
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            if (value.kind == FletManifestValueKind.List && owner == "app" && (child.key.text == "scheme" || child.key.text == "link")) {
+                for (item in value.items) { this.add([this.keyWord(entry), this.keyWord(child), item.toWord()], item.span); }
+                continue;
+            }
+            this.add(this.withSpread([this.keyWord(entry), this.keyWord(child)], value), value.span);
+        }
     }
 
     /// Any other key (`api`, `targets`, `interop`, an unknown key that the loader reports): a statement as it is, a

@@ -1,0 +1,13 @@
+grammar0.json	none
+grammar1.json	none
+grammar2.json	none
+grammar3.json	none
+grammar4.json	none
+id0.json	none
+id1.json	none
+id2.json	none
+extensions.json	ext ext.fgram .ok
+lenient.json	a-b2 a.fgram .a,.b-c
+other.json	none
+broken.json	none
+absent.json	none

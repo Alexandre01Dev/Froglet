@@ -1,0 +1,6 @@
+include std.dom;
+include "page.moss" as s;
+
+export fun App(): Node {
+    return <main class={s.box}><p class={s.card}>Resize the window.</p></main>;
+}

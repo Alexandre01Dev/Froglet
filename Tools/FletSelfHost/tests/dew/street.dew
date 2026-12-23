@@ -1,0 +1,9 @@
+import lantern.{Lantern}
+
+export shader Street(lantern: Lantern = Lantern(3.0, [vec2(1.0, 2.0), vec2(3.0, 4.0)])) {
+    pixel { color.rgb *= lantern.reach * lantern.places[0].x }
+}
+
+export fun taller(lantern: Lantern): Lantern {
+    return Lantern(lantern.reach + 1.0, lantern.places)
+}

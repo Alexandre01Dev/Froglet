@@ -1,0 +1,435 @@
+// Port of Froglet.Workbench/WorkbenchParser.cs.
+//
+// - The nodes C# keeps in dictionaries by reference have a number, given in the order they are made.
+// - Left out: the terminals tried at each token (ExpectedTerminal, Tried), read by an editor's completion only, and
+//   with them the `recover` flag, always true here.
+// - The label is not a parameter of a rule's parse, which never read it.
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.TextTools.{replaceLineEndings};
+import Text.TextSpan.{TextSpan};
+
+/// An element of a syntax node: a node or a token, with the label it was matched under.
+export class CstElement {
+    var label: String? = null;
+    var node: CstNode? = null;
+    /// The token's index, -1 for a node.
+    var tokenIndex: Int = 0;
+
+    init(label: String?, node: CstNode?, tokenIndex: Int) {
+        this.label = label;
+        this.node = node;
+        this.tokenIndex = tokenIndex;
+    }
+
+    fun isToken(): Bool {
+        return this.node == null;
+    }
+}
+
+/// A node of the concrete syntax tree: a rule that matched, or an error the parser skipped (its rule is `error`).
+export class CstNode {
+    var number: Int = 0;
+    var rule: String = "";
+    var span: TextSpan;
+    var children: List<CstElement> = [];
+    var isError: Bool = false;
+    var parent: CstNode? = null;
+
+    init(number: Int, rule: String, span: TextSpan, children: List<CstElement>, isError: Bool) {
+        this.number = number;
+        this.rule = rule;
+        this.span = span;
+        this.children = children;
+        this.isError = isError;
+    }
+
+    /// The elements matched under `label`, in order.
+    fun labeledElements(label: String): List<CstElement> {
+        List<CstElement> found = [];
+        for (child in this.children) {
+            if (child.label == label) {
+                found.add(child);
+            }
+        }
+        return found;
+    }
+}
+
+/// What a rule matched at a token: where it ends (-1: nowhere) and its node.
+class RuleMatch {
+    var end: Int = 0;
+    var node: CstNode? = null;
+
+    init(end: Int, node: CstNode?) {
+        this.end = end;
+        this.node = node;
+    }
+}
+
+/// The packrat PEG parser of a declaration: ordered choice, memoised rules, labels, the farthest failure's expected
+/// tokens as the error, declared recovery inside repetitions.
+export class WorkbenchParser {
+    static var maximumDepth: Int = 512;
+    /// Expressions being matched at once, across rules: a bound on the parser's stack whatever the grammar.
+    static var maximumFrames: Int = 2048;
+
+    var language: LanguageDeclaration;
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic>;
+    /// By rule, then by token index.
+    var ruleMatches: Map<String, Map<Int, RuleMatch>> = {};
+    var farthest: Int;
+    var farthestExpected: Set<String>;
+    var depth: Int = 0;
+    var frames: Int = 0;
+    var tooDeep: Bool = false;
+    var nodeCount: Int = 0;
+    /// A recovery's diagnostic is kept with its error node and reported only if the node is in the final tree: a
+    /// recovery inside an alternative that fails later is speculative and says nothing about the file.
+    var recovered: Map<Int, WorkbenchDiagnostic> = {};
+
+    init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
+        this.language = language;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+        this.farthest = -1;
+        this.farthestExpected = Set<String>();
+    }
+
+    /// Parses the tokens from the start rule; null when the text does not match.
+    static fun parseDocument(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>): CstNode? {
+        WorkbenchParser parser = WorkbenchParser(language, tokens, diagnostics);
+        RuleMatch match = parser.matchRule(language.start, 0);
+        if (parser.tooDeep) {
+            diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.syntax, "the text nests deeper than the parser allows (${WorkbenchParser.maximumDepth} rules, ${WorkbenchParser.maximumFrames} expressions)", tokens[tokens.length - 1].span));
+            return null;
+        }
+        if (match.end < 0 || match.end < tokens.length - 1) {
+            parser.reportFarthest(if (match.end < 0) 0 else match.end);
+            return null;
+        }
+        CstNode? root = match.node;
+        if (root != null) {
+            WorkbenchParser.setParents(root);
+            Set<Int> seen = Set<Int>();
+            parser.reportRecoveries(root, seen);
+        }
+        return root;
+    }
+
+    static fun setParents(node: CstNode) {
+        for (child in node.children) {
+            CstNode? below = child.node;
+            if (below != null) {
+                below.parent = node;
+                WorkbenchParser.setParents(below);
+            }
+        }
+    }
+
+    fun reportRecoveries(node: CstNode, seen: Set<Int>) {
+        if (seen.contains(node.number)) {
+            return;
+        }
+        seen.add(node.number);
+        WorkbenchDiagnostic? diagnostic = this.recovered.get(node.number);
+        if (diagnostic != null) {
+            this.diagnostics.add(diagnostic);
+        }
+        for (child in node.children) {
+            CstNode? below = child.node;
+            if (below != null) {
+                this.reportRecoveries(below, seen);
+            }
+        }
+    }
+
+    fun reportFarthest(fallback: Int) {
+        this.diagnostics.add(this.unexpectedAt(if (this.farthest >= 0) this.farthest else fallback, this.farthestExpected));
+    }
+
+    /// "unexpected 'x'; expected A, B" at a token.
+    fun unexpectedAt(index: Int, expected: Set<String>): WorkbenchDiagnostic {
+        Int last = this.tokens.length - 1;
+        WorkbenchToken token = this.tokens[if (index > last) last else index];
+        String found = if (token.kind == WorkbenchTokenKind.EndOfFile) "the end of the file" else "'" + replaceLineEndings(token.text, "\\n") + "'";
+        var message = "unexpected " + found;
+        if (expected.length > 0) {
+            List<String> names = [];
+            for (name in expected) {
+                names.add(name);
+            }
+            names.sort();
+            message = message + "; expected " + names.join(", ");
+        }
+        TextSpan span = token.span;
+        return WorkbenchDiagnostic(WorkbenchCodes.syntax, message, if (span.length == 0 && span.start > 0) TextSpan(span.start - 1, 1) else span);
+    }
+
+    fun matchRule(name: String, position: Int): RuleMatch {
+        Map<Int, RuleMatch>? found = this.ruleMatches.get(name);
+        Map<Int, RuleMatch> known = {};
+        if (found != null) {
+            known = found;
+        } else {
+            this.ruleMatches[name] = known;
+        }
+        RuleMatch? before = known.get(position);
+        if (before != null) {
+            return before;
+        }
+        this.depth += 1;
+        if (this.depth > WorkbenchParser.maximumDepth) {
+            this.tooDeep = true;
+            this.depth -= 1;
+            return RuleMatch(-1, null);
+        }
+        List<CstElement> children = [];
+        Int end = this.evaluate(this.language.rules[name].body, position, children, null);
+        this.depth -= 1;
+        RuleMatch result = RuleMatch(-1, null);
+        if (end >= 0) {
+            result = RuleMatch(end, this.newNode(name, this.spanOf(position, end), children, false));
+        }
+        known[position] = result;
+        return result;
+    }
+
+    fun newNode(rule: String, span: TextSpan, children: List<CstElement>, isError: Bool): CstNode {
+        this.nodeCount += 1;
+        return CstNode(this.nodeCount, rule, span, children, isError);
+    }
+
+    fun spanOf(startToken: Int, endToken: Int): TextSpan {
+        if (endToken <= startToken) {
+            Int last = this.tokens.length - 1;
+            return TextSpan(this.tokens[if (startToken < last) startToken else last].span.start, 0);
+        }
+        return TextSpan.fromBounds(this.tokens[startToken].span.start, this.tokens[endToken - 1].span.end());
+    }
+
+    /// Matches `expression` at token `position`; the token after the match, or -1.
+    fun evaluate(expression: GrammarExpression, position: Int, output: List<CstElement>, label: String?): Int {
+        if (this.tooDeep) {
+            return -1;
+        }
+        this.frames += 1;
+        if (this.frames > WorkbenchParser.maximumFrames) {
+            this.tooDeep = true;
+            this.frames -= 1;
+            return -1;
+        }
+        Int end = this.evaluateCore(expression, position, output, label);
+        this.frames -= 1;
+        return end;
+    }
+
+    static fun dropFrom(output: List<CstElement>, mark: Int) {
+        while (output.length > mark) {
+            output.pop();
+        }
+    }
+
+    fun evaluateCore(expression: GrammarExpression, position: Int, output: List<CstElement>, label: String?): Int {
+        if (expression is ReferenceExpression reference) {
+            if (!this.language.rules.containsKey(reference.name)) {
+                return this.matchTerminal(position, reference.name, false, output, label);
+            }
+            RuleMatch match = this.matchRule(reference.name, position);
+            if (match.end >= 0) {
+                output.add(CstElement(label, match.node, -1));
+            }
+            return match.end;
+        }
+        if (expression is LiteralExpression literal) {
+            return this.matchTerminal(position, literal.text, true, output, label);
+        }
+        if (expression is SequenceExpression sequence) {
+            return this.matchSequence(sequence, position, output, label);
+        }
+        if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                Int mark = output.length;
+                Int end = this.evaluate(alternative, position, output, label);
+                if (end >= 0) {
+                    return end;
+                }
+                WorkbenchParser.dropFrom(output, mark);
+            }
+            return -1;
+        }
+        if (expression is RepeatExpression repetition) {
+            return this.matchRepeat(repetition, position, output, label, null);
+        }
+        if (expression is LabeledExpression labeled) {
+            return this.evaluate(labeled.item, position, output, labeled.label);
+        }
+        if (expression is LookaheadExpression lookahead) {
+            List<CstElement> unused = [];
+            Int end = this.evaluate(lookahead.item, position, unused, label);
+            return if ((end >= 0) == lookahead.positive) position else -1;
+        }
+        return -1;
+    }
+
+    fun matchSequence(sequence: SequenceExpression, position: Int, output: List<CstElement>, label: String?): Int {
+        Int mark = output.length;
+        var current = position;
+        for (index in 0..sequence.items.length) {
+            GrammarExpression item = sequence.items[index];
+            GrammarExpression? follow = null;
+            if (index + 1 < sequence.items.length) {
+                follow = sequence.items[index + 1];
+            }
+            // A repetition knows what follows it, to recover; a labelled one (items:Line*) as well.
+            var itemLabel = label;
+            GrammarExpression inner = item;
+            if (item is LabeledExpression labeled) {
+                if (labeled.item is RepeatExpression) {
+                    itemLabel = labeled.label;
+                    inner = labeled.item;
+                }
+            }
+            if (inner is RepeatExpression repetition) {
+                current = this.matchRepeat(repetition, current, output, itemLabel, follow);
+            } else {
+                current = this.evaluate(item, current, output, label);
+            }
+            if (current < 0) {
+                WorkbenchParser.dropFrom(output, mark);
+                return -1;
+            }
+        }
+        return current;
+    }
+
+    fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?): Int {
+        if (position >= this.tokens.length) {
+            return -1;
+        }
+        WorkbenchToken token = this.tokens[position];
+        Bool atEnd = token.kind == WorkbenchTokenKind.EndOfFile;
+        var matches = false;
+        if (isLiteral) {
+            matches = token.kind == WorkbenchTokenKind.Declared && token.text == terminal;
+        } else if (terminal == "EOF") {
+            matches = atEnd;
+        } else {
+            matches = token.name == terminal;
+        }
+        if (!matches) {
+            if (position >= this.farthest) {
+                if (position > this.farthest) {
+                    this.farthest = position;
+                    this.farthestExpected = Set<String>();
+                }
+                this.farthestExpected.add(if (isLiteral) "'" + terminal + "'" else terminal);
+            }
+            return -1;
+        }
+        if (atEnd) {
+            return position;
+        }
+        output.add(CstElement(label, null, position));
+        return position + 1;
+    }
+
+    /// A repetition. When its body fails and what follows it does not match either, a body that may hold a rule with
+    /// `recover Rule until TOKEN` skips to that token (included), as an error node, and the repetition goes on.
+    fun matchRepeat(repetition: RepeatExpression, position: Int, output: List<CstElement>, label: String?, follow: GrammarExpression?): Int {
+        var count = 0;
+        var current = position;
+        while (repetition.unbounded || count < 1) {
+            Int mark = output.length;
+            Int savedFarthest = this.farthest;
+            Set<String> savedExpected = this.farthestExpected;
+            this.farthest = -1;
+            this.farthestExpected = Set<String>();
+            Int end = this.evaluate(repetition.item, current, output, label);
+            Int localFarthest = this.farthest;
+            Set<String> localExpected = this.farthestExpected;
+            this.mergeFarthest(savedFarthest, savedExpected);
+
+            if (end >= 0 && end > current) {
+                current = end;
+                count += 1;
+                continue;
+            }
+            WorkbenchParser.dropFrom(output, mark);
+            if (end >= 0) {
+                break;
+            }
+
+            String? until = this.recoveryFor(repetition.item);
+            if (until == null || follow == null || this.tokens[current].kind == WorkbenchTokenKind.EndOfFile || this.follows(follow, current, label)) {
+                break;
+            }
+
+            // Recover: report where the body got farthest, skip to the closing token.
+            WorkbenchDiagnostic diagnostic = this.unexpectedAt(if (localFarthest >= current) localFarthest else current, localExpected);
+            var skip = current;
+            List<CstElement> skipped = [];
+            while (skip < this.tokens.length - 1) {
+                if (skip > current && this.follows(follow, skip, label)) {
+                    break;
+                }
+                WorkbenchToken token = this.tokens[skip];
+                skipped.add(CstElement(null, null, skip));
+                skip += 1;
+                if (token.name == until || (token.kind == WorkbenchTokenKind.Declared && token.text == until)) {
+                    break;
+                }
+            }
+            if (skip == current) {
+                break;
+            }
+            CstNode error = this.newNode("error", this.spanOf(current, skip), skipped, true);
+            this.recovered[error.number] = diagnostic;
+            output.add(CstElement(null, error, -1));
+            current = skip;
+            count += 1;
+        }
+        return if (count >= repetition.minimum) current else -1;
+    }
+
+    /// Whether what follows a repetition matches at a token.
+    fun follows(follow: GrammarExpression, position: Int, label: String?): Bool {
+        List<CstElement> unused = [];
+        return this.evaluate(follow, position, unused, label) >= 0;
+    }
+
+    fun mergeFarthest(savedFarthest: Int, savedExpected: Set<String>) {
+        if (savedFarthest > this.farthest) {
+            this.farthest = savedFarthest;
+            this.farthestExpected = savedExpected;
+        } else if (savedFarthest == this.farthest && savedFarthest >= 0) {
+            for (name in savedExpected) {
+                this.farthestExpected.add(name);
+            }
+        }
+    }
+
+    /// The closing token of the first recoverable rule a repetition's body may start with.
+    fun recoveryFor(body: GrammarExpression): String? {
+        if (body is ReferenceExpression reference) {
+            return this.language.recovers.get(reference.name);
+        }
+        if (body is LabeledExpression labeled) {
+            return this.recoveryFor(labeled.item);
+        }
+        if (body is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                String? until = this.recoveryFor(alternative);
+                if (until != null) {
+                    return until;
+                }
+            }
+            return null;
+        }
+        if (body is SequenceExpression sequence) {
+            return this.recoveryFor(sequence.items[0]);
+        }
+        return null;
+    }
+}

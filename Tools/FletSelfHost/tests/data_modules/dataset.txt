@@ -1,0 +1,18 @@
+{"1":{"id":1,"n":"x"},"2":{"id":2}}
+{"a":{"id":"a"},"b":{"id":"b","x":[1.50]}}
+FLET3309: Invalid dataset. Missing id in row 1.
+FLET3309: Invalid dataset. Duplicate or inconsistent id in row 2.
+FLET3309: Invalid dataset. Duplicate or inconsistent id in row 2.
+FLET3309: Invalid dataset. Expected String or Int ids.
+FLET3309: Invalid dataset. Expected String or Int ids.
+FLET3309: Invalid dataset. Expected String or Int ids.
+FLET3309: Invalid dataset. Expected an array of rows.
+FLET3309: Invalid dataset. Missing id in row 1.
+{}
+FLET3309: Invalid dataset. Expected an array of rows.
+FLET3309: Invalid dataset. Expected String or Int ids.
+{"0":{"id":-0}}
+FLET3309: Invalid dataset. Expected String or Int ids.
+{"":{"id":""}}
+{"-5":{"id":-5},"5":{"id":5}}
+FLET3309: Invalid dataset. Expected String or Int ids.
