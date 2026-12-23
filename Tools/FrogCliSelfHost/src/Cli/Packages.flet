@@ -298,7 +298,7 @@ export fun runAdd(args: CliArguments): Int {
     }
     if (words.error != null || words.specs.length == 0) {
         cli.eprint("frog add: ${words.error ?? "name the package: frog add ${words.language} <package>. frog search ${words.language} <words> finds one."}");
-        return 2;
+        return 64;
     }
     String language = words.language;
     EditedProject project = EditedProject(true);
@@ -396,11 +396,11 @@ export fun runRemove(args: CliArguments): Int {
     PackageWords words = PackageWords("remove", args.positionals);
     if (words.error == null && words.language == foreignC) {
         cli.eprint("frog remove: a library of C is the system's, and project.pad only names it, `native <library>`: take that line out.");
-        return 2;
+        return 64;
     }
     if (words.error != null || words.specs.length == 0) {
         cli.eprint("frog remove: ${words.error ?? "name the package: frog remove ${words.language} <package>. frog list shows them."}");
-        return 2;
+        return 64;
     }
     EditedProject project = EditedProject(false);
     FletProjectManifest? before = project.manifest();
@@ -449,7 +449,7 @@ export fun runUpdate(args: CliArguments): Int {
         PackageWords words = PackageWords("update", args.positionals);
         if (words.error != null || words.language == foreignC) {
             cli.eprint("frog update: ${words.error ?? "a library of C is the system's, which updates it."}");
-            return 2;
+            return 64;
         }
         for (spec in words.specs) {
             foreign.fresh.add(foreignKey(words.language, spec.name));

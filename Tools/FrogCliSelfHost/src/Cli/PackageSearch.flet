@@ -337,7 +337,7 @@ export fun runSearch(args: CliArguments): Int {
     }
     if (words.length == 0) {
         cli.eprint("usage: frog search [${packageLanguages().join("|")}|c] <words>   (without a language: a few of each)");
-        return 2;
+        return 64;
     }
     List<LanguageSearch> searches = [];
     List<String> urls = [];

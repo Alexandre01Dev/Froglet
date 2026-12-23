@@ -24,7 +24,7 @@ Rust, from crates.io
   nothing of that name.
 $ frog search
 usage: frog search [rust|python|java|csharp|c] <words>   (without a language: a few of each)
-exit 2
+exit 64
 Rust, from crates.io
 Python, from PyPI
 Java, from Maven Central
