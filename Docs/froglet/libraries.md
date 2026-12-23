@@ -617,6 +617,64 @@ It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:
 - **To publish it**, fill in `author` and `license` in `scoring.nimble`, which stays when you build again, and commit the folder. For other systems, build
   there and put each `scoring-<system>-<processor>.a` beside this one, in `src/scoring/private/`.
 
+### Dart and Flutter
+
+`build/dart/scoring/` is a package without dependencies, with the library inside. In your own project:
+
+```bash
+dart pub add 'scoring:{"path":"../build/dart/scoring"}'
+```
+
+```dart
+import 'package:scoring/scoring.dart';
+
+void main() {
+  final kim = Card('Kim'), lou = Card('Lou');
+  final points = kim.add(Jump(distance: 120, height: 30, clean: true));
+  print('$points points for ${kim.player}');                               // 360 points for Kim
+  lou.add(Jump(distance: 80, height: 5, clean: false));
+  print('the best first: ${podium([lou, kim])}');                          // the best first: [Kim, Lou]
+  try {
+    lou.add(Jump(distance: -5, height: 0, clean: false));
+  } on ScoringException catch (foul) {
+    print('${foul.code}: ${foul.message}');                                // FOUL: A frog does not jump backwards.
+  }
+}
+```
+
+`dart run` finds the library by itself, and `dart build cli` puts it beside the program. It asks for Dart 3.10 or later, the first whose tools
+do this for a package (`dart compile exe` does not), and was tried with 3.14.
+
+| Froglet | Dart |
+|---|---|
+| `Int`, `Int8`..., `Float`, `Float32` | `int`, `double`; a number that its type does not hold is a `RangeError` |
+| `T?` | `T?` |
+| `List<T>`, `List<UInt8>` | `List<T>`, `Uint8List`; a parameter takes any `Iterable<T>`, any `List<int>` |
+| `Map<K, V>`, `Set<T>` | `Map<K, V>`, `Set<T>`, in the same order |
+| a record | a `final class` with a `const` constructor and `copyWith`, compared by what it holds, its lists too |
+| an enum | an enum: `Medal.gold` |
+| an enum that holds something | a `sealed class`, for `switch`: `Ending.win('Kim')` is an `EndingWin` |
+| a class, one that extends another | a class, one that extends the other: `Card('Kim')`, `Game.blitz(5)`, `game is Timed` |
+| an interface | a type that its classes implement |
+| `fun(A): B`, as a parameter | `B Function(A)` |
+| a default value | a parameter with a name: `greeting(times: 3)` |
+| two functions of one name | the types that they take are in their names: `areaFloat(3)`, `areaFloatFloat(2, 5)` |
+| an `Error` thrown, an `Err` | a `ScoringException`, with its `code` and its `message` |
+
+- **A call returns when it is done.** Make a long one in an isolate, and the screen goes on: `await Isolate.run(() => podiumOf(names))`. Records, enums, lists
+  and exceptions go from one isolate to another; an object of the library stays in its own.
+- **An object is let go of** some time after its last use; `kim.dispose()` does it at once (`letGo`, for a class with a `dispose` of its own).
+  Used after that, it is a `StateError`. One object of the library is one of Dart's for `==`, `contains` and sets.
+- **What a function of yours throws** comes out of the call as itself, with its own stack. A function belongs to the isolate that gave it: called by
+  another, or once that one has ended, it is the error `FLET3108`.
+- **With Flutter**: it asks a package for its library in the same way since 3.38, but was not on the machine to be tried. Android and iOS need a
+  library built for them, which frog does not make yet.
+- **To publish it**, `pubspec.yaml` stays when you build again: fill it in, and commit the folder, for `dart pub add` with `git`. For other systems, build
+  there and put each folder of `native/` beside this one.
+
+The other way round, a Dart file is no library that Froglet could load: `dart compile` makes programs, JavaScript and WebAssembly. Run it as a program:
+`process.output("./words", ["ada"])`, of [std.process](../../Bundled/std.process/README.md), gives what it prints.
+
 ### C, and every other language
 
 `build/scoring.h` is a C header, and every language that calls C can use it: [c-abi.md](c-abi.md).
@@ -650,8 +708,8 @@ It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:
 - **Names follow the language**: `maxHeight` is `max_height` in Python, Rust and C++, `MaxHeight` in C#. A name that is a word
   of the language gets a `_` (`lambda_`), or what is usual there (`@class`, `r#type`). A library that is called as a module of
   Ruby's or Lua's own gets another name there: `json.flet` is `require "json_library"` in Ruby.
-- **Overloads** have a name each in Python, Ruby, PHP, Lua and Rust, with the types of their parameters: `area_float`, `area_float_float`. C#
-  and C++ have overloads too.
+- **Overloads** have a name each in Python, Ruby, PHP, Lua, Dart and Rust, with the types of their parameters: `area_float`,
+  `area_float_float`. C# and C++ have overloads too.
 - **Defaults** (`times: Int = 1`) stay defaults, except in Rust, which has none.
 - **`///` comments** become the documentation of each language.
 
@@ -705,6 +763,7 @@ each, built there. So far the packages were tried on macOS only.
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
 | Zig | `lib/<processor>-<system>/`: `aarch64-macos`, `x86_64-linux` |
+| Dart | `native/<system>-<processor>/`: `macos-arm64`, `linux-x64`, `windows-x64` |
 | Nim | `src/scoring/private/`: `scoring-macosx-arm64.a`, `scoring-linux-amd64.a` |
 | Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
 | Python, Ruby | one package for each system: its folder holds one library |

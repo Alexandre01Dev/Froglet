@@ -163,6 +163,9 @@ zig build-lib -dynamic -O ReleaseSafe --name greet greet.zig        # export fn 
 nim c --app:lib -d:release greet.nim                                # proc fib(n: int64): int64 {.exportc, dynlib, cdecl.}
 ```
 
+JavaScript, Ruby, PHP, Lua and Dart make no library in C: run the file as a program, with `process.output` of
+[std.process](../../Bundled/std.process/README.md).
+
 A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
 program, and the two travel together. Its functions are looked up when they are first called: one that is missing is `FLET3102`, with the
 places where frog looked.
