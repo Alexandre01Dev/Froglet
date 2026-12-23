@@ -234,6 +234,7 @@ export class FletInstalledPackageSet {
     static fun loadPackage(project: FletProjectManifest, projectSource: SourceText, projectDirectory: String, lock: FletDependencyLock, locked: FletLockedLibrary, lockSource: SourceText, diagnostics: DiagnosticBag): FletInstalledPackage? {
         TextSpan anchor = TextSpan(0, 0);
         String lockName = FletDependencyLock.fileName;
+        String manifestName = FletProjectManifest.defaultFileName;
         String root = FletDependencyLock.packageRoot(projectDirectory, locked);
         String? path = FletProjectManifest.findIn(root);
         if (path == null) {
@@ -255,6 +256,13 @@ export class FletInstalledPackageSet {
         if (metadata.name != locked.name || installedVersion != locked.version) {
             diagnostics.report("FLET1733", "The installed '${locked.name}' is ${metadata.name ?? "?"} ${metadata.version ?? "?"}, but " +
                 "${lockName} pins ${locked.version}; run 'frog install'.", lockSource, anchor);
+            return null;
+        }
+        if (locked.path != null && metadata.ownLibraries.length > 0) {
+            // As frog install refuses it: the project says which file each library of the package is.
+            String library = metadata.ownLibraries[0];
+            diagnostics.report("FLET1516", "Package '${locked.name}' is read from a folder, and a folder package may not ship native code: write " +
+                "'native ${library}' in its ${manifestName}, and the file in this project's.", lockSource, anchor);
             return null;
         }
         List<String> required = metadata.requiredCapabilities();
