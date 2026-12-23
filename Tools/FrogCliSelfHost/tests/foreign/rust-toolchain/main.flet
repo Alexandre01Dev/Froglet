@@ -1,0 +1,3 @@
+import tools.{twice}
+
+print(twice(21));

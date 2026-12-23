@@ -3,7 +3,7 @@
 import Foreign.CPreprocessor.{CPlatform};
 import Hosting.FletHost.{FletHost};
 import Cli.ForeignCSharp.{dotnetReferences, dotnetLibraries};
-import Host.Files.{environmentVariable, listDir};
+import Host.Files.{environmentVariable, listDir, readAllText, FileText};
 import Host.FileSystem.{isDirectory, fileExists, combine, getFileName, getDirectoryName, isPathRooted};
 import Foreign.JavaPath.{javaVersionOf};
 import Diagnostics.FixTable.{splitOn};
@@ -74,25 +74,46 @@ export fun programIn(name: String, others: List<String>): String? {
     return null;
 }
 
-/// rustc: RUSTC, PATH, then where rustup puts it.
+/// The folder where rustup keeps its settings and the compilers it installed.
+fun rustupHome(): String {
+    return environmentVariable("RUSTUP_HOME") ?? combine(environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "", ".rustup");
+}
+
+/// rustc: RUSTC, PATH, then where rustup puts it. One that rustup answers for is the compiler it would start, when that is installed: rustup
+/// itself would download the one that a rust-toolchain.toml names, and a build downloads nothing.
 export fun findRustc(): String? {
-    String? asked = environmentVariable("RUSTC");
-    if (asked != null && asked != "") {
-        return asked;
-    }
+    String asked = environmentVariable("RUSTC") ?? "";
     String home = environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "";
-    List<String> folders = [combine(home, ".cargo/bin")];
-    String toolchains = combine(environmentVariable("RUSTUP_HOME") ?? combine(home, ".rustup"), "toolchains");
+    String? found = if (asked != "") asked else programIn("rustc", [combine(home, ".cargo/bin"), "/opt/homebrew/opt/rustup/bin"]);
+    if (found != null && !fileExists(combine(getDirectoryName(found) ?? "", programFile("rustup")))) {
+        return found;
+    }
+    // The one asked for in the environment, the default one, then the stable one.
+    FileText? settings = readAllText(combine(rustupHome(), "settings.toml"));
+    var usual = "";
+    for (line in splitOn(if (settings == null) "" else settings.text, "\n")) {
+        usual = if (line.startsWith("default_toolchain") && line.contains("\"")) splitOn(line, "\"")[1] else usual;
+    }
+    String toolchains = combine(rustupHome(), "toolchains");
     List<String> none = [];
     List<String> names = listDir(toolchains) ?? none;
     names.sort();
-    for (entry in names) {
-        if (getFileName(entry).startsWith("stable")) {
-            folders.add(combine(combine(toolchains, getFileName(entry)), "bin"));
+    for (wanted in [environmentVariable("RUSTUP_TOOLCHAIN") ?? "", usual, "stable"]) {
+        for (entry in names) {
+            String name = getFileName(entry);
+            String rustc = combine(combine(combine(toolchains, name), "bin"), programFile("rustc"));
+            if (wanted != "" && (name == wanted || name.startsWith("${wanted}-")) && fileExists(rustc)) {
+                return rustc;
+            }
         }
     }
-    folders.add("/opt/homebrew/opt/rustup/bin");
-    return programIn("rustc", folders);
+    return null;
+}
+
+/// Why findRustc found nothing, and what to do.
+export fun noRustc(): String {
+    return if (programIn("rustup", [combine(environmentVariable("HOME") ?? "", ".cargo/bin"), "/opt/homebrew/opt/rustup/bin"]) != null) "rustup is here and has no compiler yet: `rustup default stable` downloads one."
+        else "it is not installed: https://rustup.rs installs it, or set RUSTC to where it is.";
 }
 
 /// The file of the program `name`.

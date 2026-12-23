@@ -1,0 +1,124 @@
+// What a file of another language takes from a package that the project has not added: the crate of a `use`, the module of an `import`. Its own
+// compiler would say it when the program is built, or Python when it runs, and neither knows `frog add`.
+import Foreign.ForeignModel.{ForeignPlace, ForeignProblem};
+import Foreign.JavaPath.{JavaPath};
+import Foreign.JavaReader.{JavaSource, JavaImport};
+import Foreign.PythonFiles.{PythonSources, PythonSource};
+import Foreign.PythonHome.{PythonHome};
+import Foreign.PythonModules.{findPythonModule, PythonFound};
+import Foreign.PythonReader.{PythonImport};
+import Diagnostics.FixTable.{splitOn, isWordChar};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, fileExists, getFileName, isDirectory, lastIndexOf};
+
+/// The first line of the file at `path` that starts with `start`, which no space comes before, as a place; its first line when none does.
+fun placeOfLine(path: String, text: String, start: String): ForeignPlace {
+    List<String> lines = splitOn(text, "\n");
+    for (k in 0..lines.length) {
+        if (lines[k].startsWith(start)) {
+            return ForeignPlace(path, k + 1, 1, lines[k].length);
+        }
+    }
+    return ForeignPlace(path, 1, 1, 0);
+}
+
+/// The word that starts `text`.
+fun firstWord(text: String): String {
+    var end = 0;
+    while (end < text.length && isWordChar(text.substring(end, 1))) {
+        end += 1;
+    }
+    return text.substring(0, end);
+}
+
+/// The crates that the Rust file at `path` uses and that are not among `crates`, those the project asks for as Rust calls them. Only what the
+/// file says without a condition, `#[cfg(...)]` or a block, is held against it.
+export fun missingCrates(path: String, text: String, crates: List<String>): List<ForeignProblem> {
+    List<ForeignProblem> problems = [];
+    List<String> known = ["std", "core", "alloc", "crate", "self", "super"];
+    for (crate in crates) {
+        known.add(crate);
+    }
+    List<String> lines = splitOn(text, "\n");
+    var before = "";
+    for (line in lines) {
+        // A name of the file itself may start a path too.
+        for (word in ["mod ", "pub mod ", "enum ", "pub enum ", "struct ", "pub struct ", "extern crate "]) {
+            if (line.startsWith(word)) {
+                known.add(firstWord(line.substring(word.length)));
+            }
+        }
+        Int at = lastIndexOf(line, "::");
+        if ((line.startsWith("use ") || line.startsWith("pub use ")) && at > 0) {
+            // `use std::fmt;`, then `use fmt::Write;`
+            for (piece in splitOn(line.substring(at + 2).replace("{", ",").replace("}", ",").replace(";", ","), ",")) {
+                List<String> words = splitOn(piece.trim(), " ");
+                known.add(words[words.length - 1]);
+            }
+        }
+    }
+    for (line in lines) {
+        String used = if (line.startsWith("use ")) line.substring(4) else if (line.startsWith("pub use ")) line.substring(8) else "";
+        used = if (used.startsWith("::")) used.substring(2) else used;
+        String crate = firstWord(used);
+        Bool isPath = crate != "" && used.substring(crate.length).startsWith("::") && crate == crate.toLower();
+        if (isPath && !before.startsWith("#[cfg") && !known.contains(crate)) {
+            known.add(crate);
+            problems.add(ForeignProblem("FLET1302", "${getFileName(path)} uses the crate `${crate}`, which this project does not ask for: `frog add rust ${crate}` adds it.", placeOfLine(path, text, line)));
+        }
+        before = if (line.trim() == "") before else line;
+    }
+    return problems;
+}
+
+/// The modules that the files of `sources` import when they are loaded, and that neither the project nor `home`, the Python of the program, has.
+export fun missingModules(sources: PythonSources, home: PythonHome): List<ForeignProblem> {
+    List<ForeignProblem> problems = [];
+    List<String> known = [];
+    for (source in sources.all) {
+        for (asked in source.runs) {
+            String name = firstDotted(asked.module);
+            if (!asked.isNamed || asked.dots > 0 || name == "" || known.contains(name) || !source.path.endsWith(".py")) {
+                continue;
+            }
+            known.add(name);
+            var isHere = name == "froglet" || findPythonModule(home, name) != null;
+            for (folder in sources.folders) {
+                isHere = isHere || isDirectory(combine(folder, name)) || fileExists(combine(folder, name + ".py")) || fileExists(combine(folder, name + ".pyi"));
+            }
+            for (folder in home.folders) {
+                // A folder of modules without an __init__.py.
+                isHere = isHere || isDirectory(combine(folder, name));
+            }
+            if (!isHere) {
+                FileText? text = readAllText(source.path);
+                String written = if (text == null) "" else text.text;
+                ForeignPlace place = placeOfLine(source.path, written, "import ${asked.module}");
+                problems.add(ForeignProblem("FLET1302", "${getFileName(source.path)} imports `${name}`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `${name}` or another name.",
+                    if (place.length > 0) place else placeOfLine(source.path, written, "from ${asked.module}")));
+            }
+        }
+    }
+    return problems;
+}
+
+fun firstDotted(name: String): String {
+    return splitOn(name + ".", ".")[0];
+}
+
+/// The classes that `source` imports by their names and that no file, library or JDK of `path` has.
+export fun missingClasses(path: JavaPath, source: JavaSource): List<ForeignProblem> {
+    List<ForeignProblem> problems = [];
+    if (!path.hasJavaClass("java/lang/Object")) {
+        return problems;
+    }
+    FileText? text = readAllText(source.path);
+    for (asked in source.imports) {
+        if (asked.isAll || asked.isStatic || !asked.name.contains(".") || path.dottedClass(asked.name) != null) {
+            continue;
+        }
+        problems.add(ForeignProblem("FLET1302", "${getFileName(source.path)} imports ${asked.name}, which is in no file and no library of this project: `frog add java <group>:<artifact>` adds a library of Maven Central, `frog search java <words>` finds its name.",
+            placeOfLine(source.path, if (text == null) "" else text.text, "import ${asked.name}")));
+    }
+    return problems;
+}

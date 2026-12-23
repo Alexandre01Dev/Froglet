@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "rustup was started: it would download a compiler"
+exit 1

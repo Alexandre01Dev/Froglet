@@ -36,11 +36,12 @@ import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
 import Compilation.InteropLines.{InteropLine, interopLine};
-import Foreign.ForeignModel.{foreignReader, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
-import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
-import Foreign.ForeignFiles.{foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint, offeredNames};
+import Diagnostics.FixTable.{Tok, tokenize, solid};
+import Foreign.ForeignFiles.{ownRustFile, foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, JavaArchives, missingJavaClass};
 import Foreign.JavaPlan.{loadJavaUnit, loadJavaClass};
@@ -62,7 +63,7 @@ import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletDependencyLock.{mavenJar};
-import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign};
+import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign, isSameForeign};
 import Foreign.ForeignPackages.{missingForeign};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader};
 import ProjectSystem.FletProjectManifest.{FletProjectDependency, FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
@@ -1635,11 +1636,21 @@ export class SourceModuleGraphBuilder {
                 return;
             }
         }
+        if (!isFile && language.name == foreignRust && !this.asksForCrate(written)) {
+            String folder = getDirectoryName(getFullPath(module.syntaxTree.text.filePath)) ?? "";
+            path = ownRustFile(written, [folder, this.sourceRoot ?? folder]);
+        }
         SourceModule? target = if (path == null) this.loadForeignName(module, language, written, place, package)
             else this.loadForeignPath(path as String, module, place, written, package, library);
         if (target != null) {
             this.addModuleExports(module, foreign.span(), alias, target, importedNames);
         }
+    }
+
+    /// Whether project.pad asks a registry for the crate that `written`, `regex` or `regex::bytes`, is of: it is then not a folder of the project.
+    fun asksForCrate(written: String): Bool {
+        String crate = if (written.contains("::")) written.substring(0, written.indexOf("::")) else written;
+        return this.projectSettings.installedPackages.foreignAsked.packages.any(fun(asked: FletForeignDependency): Bool => asked.language == foreignRust && isSameForeign(foreignRust, asked.name, crate));
     }
 
     /// `import java "java.util.UUID"` names the class itself, as an import from a module does. A class without objects,
