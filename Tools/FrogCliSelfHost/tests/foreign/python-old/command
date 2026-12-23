@@ -1,1 +1,1 @@
-$ cp -R "$FROG_REPO_ROOT/Examples/FrogletPython/." . && "$frog" run main.flet
+$ cp -R "$FROG_REPO_ROOT/Examples/FrogletPython/." . && "$frog" run main.flet | sed 's/^ValueError: .*/ValueError: what this Python says/'

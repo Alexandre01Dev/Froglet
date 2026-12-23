@@ -73,12 +73,10 @@ export fun findPythonModule(home: PythonHome, name: String): PythonFound? {
     for (folder in home.folders) {
         PythonFound? found = moduleIn(folder, real, home.minor);
         if (found != null) {
-            if (found.isBinary && real == "math") {
-                // The names of math that have no signature, and those that Python 3.15 has in another file.
-                PythonFound? whole = moduleIn(folder, "_math_integer", home.minor);
-                found.text = "${insidePython(real)}\n${found.text}\n${if (whole == null) "" else whole.text}";
-            } else if (found.isBinary) {
-                found.text = "${insidePython(real)}\n${found.text}";
+            if (found.isBinary) {
+                // Python 3.15 has some of math's functions in another file. What frog knows itself has types, and wins.
+                PythonFound? other = if (real == "math") moduleIn(folder, "_math_integer", home.minor) else null;
+                found.text = "${found.text}\n${if (other == null) "" else other.text}\n${insidePython(real)}";
             }
             return found;
         }
@@ -150,7 +148,41 @@ fun declarationOf(text: String): String {
 /// names of math that have no signature. The others are reached by their name (pyCall).
 fun insidePython(name: String): String {
     return match (name) {
-        "math" => "pi: float\ne: float\ntau: float\ninf: float\nnan: float\ndef log(x: float, base: float = ...) -> float: ...",
+        // A result that is often of more than 64 bits has no type: an Any holds it.
+        "math" => "pi: float\ne: float\ntau: float\ninf: float\nnan: float\ndef acos(x: float, /) -> float: ...\ndef acosh(x: float, /) -> float: ...\n" +
+            "def asin(x: float, /) -> float: ...\ndef asinh(x: float, /) -> float: ...\ndef atan(x: float, /) -> float: ...\ndef atanh(x: float, /) -> float: ...\n" +
+            "def cos(x: float, /) -> float: ...\ndef cosh(x: float, /) -> float: ...\ndef degrees(x: float, /) -> float: ...\ndef erf(x: float, /) -> float: ...\n" +
+            "def erfc(x: float, /) -> float: ...\ndef exp(x: float, /) -> float: ...\ndef expm1(x: float, /) -> float: ...\ndef fabs(x: float, /) -> float: ...\n" +
+            "def gamma(x: float, /) -> float: ...\ndef lgamma(x: float, /) -> float: ...\ndef log10(x: float, /) -> float: ...\n" +
+            "def log1p(x: float, /) -> float: ...\ndef log2(x: float, /) -> float: ...\ndef radians(x: float, /) -> float: ...\n" +
+            "def sin(x: float, /) -> float: ...\ndef sinh(x: float, /) -> float: ...\ndef sqrt(x: float, /) -> float: ...\ndef tan(x: float, /) -> float: ...\n" +
+            "def tanh(x: float, /) -> float: ...\ndef ulp(x: float, /) -> float: ...\ndef ceil(x: float, /) -> int: ...\ndef floor(x: float, /) -> int: ...\n" +
+            "def trunc(x: float, /) -> int: ...\ndef isfinite(x: float, /) -> bool: ...\ndef isinf(x: float, /) -> bool: ...\ndef isnan(x: float, /) -> bool: ...\n" +
+            "def copysign(x: float, y: float, /) -> float: ...\ndef fmod(x: float, y: float, /) -> float: ...\ndef pow(x: float, y: float, /) -> float: ...\n" +
+            "def remainder(x: float, y: float, /) -> float: ...\ndef atan2(y: float, x: float, /) -> float: ...\n" +
+            "def log(x: float, base: float = ...) -> float: ...\ndef ldexp(x: float, i: int, /) -> float: ...\ndef frexp(x: float, /) -> tuple[float, int]: ...\n" +
+            "def modf(x: float, /) -> tuple[float, float]: ...\ndef hypot(*coordinates: float) -> float: ...\n" +
+            "def dist(p: list[float], q: list[float], /) -> float: ...\ndef fsum(seq: list[float], /) -> float: ...\n" +
+            "def isclose(a: float, b: float, *, rel_tol: float = 1e-09, abs_tol: float = 0.0) -> bool: ...\n" +
+            "def nextafter(x: float, y: float, /, *, steps: int | None = None) -> float: ...\ndef isqrt(n: int, /) -> int: ...\n" +
+            "def gcd(*integers: int) -> int: ...\ndef lcm(*integers: int): ...\ndef factorial(n: int, /): ...\ndef comb(n: int, k: int, /): ...\n" +
+            "def perm(n: int, k: int | None = None, /): ...\ndef prod(iterable, /, *, start=1): ...\nif sys.version_info >= (3, 11):\n" +
+            "    def cbrt(x: float, /) -> float: ...\n    def exp2(x: float, /) -> float: ...\nif sys.version_info >= (3, 12):\n    def sumprod(p, q, /): ...\n" +
+            "if sys.version_info >= (3, 13):\n    def fma(x: float, y: float, z: float, /) -> float: ...",
+        "cmath" => "pi: float\ne: float\ntau: float\ninf: float\nnan: float\ndef acos(z, /): ...\ndef acosh(z, /): ...\ndef asin(z, /): ...\ndef asinh(z, /): ...\n" +
+            "def atan(z, /): ...\ndef atanh(z, /): ...\ndef cos(z, /): ...\ndef cosh(z, /): ...\ndef exp(z, /): ...\ndef log10(z, /): ...\ndef sin(z, /): ...\n" +
+            "def sinh(z, /): ...\ndef sqrt(z, /): ...\ndef tan(z, /): ...\ndef tanh(z, /): ...\ndef isfinite(z, /) -> bool: ...\ndef isinf(z, /) -> bool: ...\n" +
+            "def isnan(z, /) -> bool: ...\ndef log(z, base=..., /): ...\ndef phase(z, /) -> float: ...\ndef polar(z, /) -> tuple[float, float]: ...\n" +
+            "def rect(r: float, phi: float, /): ...\ndef isclose(a, b, *, rel_tol: float = 1e-09, abs_tol: float = 0.0) -> bool: ...",
+        "zlib" => "def compress(data: bytes, /, level: int = -1, wbits: int = 15) -> bytes: ...\n" +
+            "def decompress(data: bytes, /, wbits: int = 15, bufsize: int = 16384) -> bytes: ...\ndef crc32(data: bytes, value: int = 0, /) -> int: ...\n" +
+            "def adler32(data: bytes, value: int = 1, /) -> int: ...\n" +
+            "def compressobj(level: int = -1, method: int = 8, wbits: int = 15, memLevel: int = 8, strategy: int = 0, zdict=...): ...\n" +
+            "def decompressobj(wbits: int = 15, zdict=...): ...",
+        "binascii" => "def hexlify(data: bytes, sep=..., bytes_per_sep: int = 1) -> bytes: ...\ndef b2a_hex(data: bytes, sep=..., bytes_per_sep: int = 1) -> bytes: ...\n" +
+            "def unhexlify(hexstr, /) -> bytes: ...\ndef a2b_hex(hexstr, /) -> bytes: ...\ndef b2a_base64(data: bytes, /, *, newline: bool = True) -> bytes: ...\n" +
+            "def a2b_base64(data, /, *, strict_mode: bool = False) -> bytes: ...\ndef crc32(data: bytes, crc: int = 0, /) -> int: ...\n" +
+            "def crc_hqx(data: bytes, crc: int, /) -> int: ...",
         "time" => "def time() -> float: ...\ndef time_ns() -> int: ...\ndef sleep(seconds: float, /) -> None: ...\ndef monotonic() -> float: ...\n" +
             "def perf_counter() -> float: ...\ndef process_time() -> float: ...\ndef ctime(seconds: float | None = ..., /) -> str: ...\n" +
             "def localtime(seconds: float | None = ..., /): ...\ndef gmtime(seconds: float | None = ..., /): ...\ndef mktime(moment, /) -> float: ...\n" +
