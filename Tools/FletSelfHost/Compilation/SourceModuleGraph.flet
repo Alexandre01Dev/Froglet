@@ -1614,7 +1614,7 @@ export class SourceModuleGraphBuilder {
             for (start in [folder, this.sourceRoot ?? folder]) {
                 String candidate = getFullPath(combine(start, written));
                 // A package reads the files it brought, and no other.
-                if (path == null && fileExists(candidate) && (package == null || candidate.startsWith(getFullPath(package.rootDirectory)))) {
+                if (path == null && fileExists(candidate) && (package == null || SourceModuleGraphBuilder.isInside(package.rootDirectory, candidate))) {
                     path = candidate;
                 }
             }
