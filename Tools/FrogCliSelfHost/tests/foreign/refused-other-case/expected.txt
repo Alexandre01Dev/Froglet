@@ -1,15 +1,15 @@
 error FLET1306: Module 'physics' does not export 'Step'.
-  --> <dir>/imports.flet:1:17
+  --> <dir>/imports.flet:3:17
   |
-1 | import physics.{Step, vec2, world_new}
+3 | import physics.{Step, vec2, world_new}
   |                 ^^^^
   = help: physics.h gives it as `step`.
   = write: import physics.{step, vec2, world_new}
 
 error FLET1306: Module 'physics' does not export 'vec2'.
-  --> <dir>/imports.flet:1:23
+  --> <dir>/imports.flet:3:23
   |
-1 | import physics.{Step, vec2, world_new}
+3 | import physics.{Step, vec2, world_new}
   |                       ^^^^
   = help: physics.h gives it as `Vec2`.
   = write: import physics.{Step, Vec2, world_new}
@@ -17,47 +17,48 @@ error FLET1306: Module 'physics' does not export 'vec2'.
 error: Compilation failed: 2 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1214: Unknown type 'raw.VEC2'.
-  --> <dir>/uses.flet:4:1
+  --> <dir>/uses.flet:6:1
   |
-4 | raw.VEC2 at = raw.Vec2(x: 0.0, y: 1.0);
+6 | raw.VEC2 at = raw.Vec2(x: 0.0, y: 1.0);
   | ^^^
   = help: physics.h gives it as `Vec2`.
   = write: raw.Vec2 at = raw.Vec2(x: 0.0, y: 1.0);
 
 error FLET1306: physics.h has no 'Gravity'.
-  --> <dir>/uses.flet:5:11
+  --> <dir>/uses.flet:7:11
   |
-5 | print(raw.Gravity);
+7 | print(raw.Gravity);
   |           ^^^^^^^
   = help: physics.h gives it as `GRAVITY`.
   = write: print(raw.GRAVITY);
 
 error FLET1204: Undefined function 'raw.world_New'.
-  --> <dir>/uses.flet:6:1
+  --> <dir>/uses.flet:8:1
   |
-6 | raw.world_New();
+8 | raw.world_New();
   | ^^^^^^^^^^^^^
   = help: physics.h gives it as `world_new`.
   = write: raw.world_new();
 
 error FLET1391: `log_all` (physics.h:17) cannot be used from Froglet: it takes `...`: write a C function with the parameters you need, and call that.
-  --> <dir>/uses.flet:7:1
+  --> <dir>/uses.flet:9:1
   |
-7 | raw.log_all("a");
+9 | raw.log_all("a");
   | ^^^^^^^^^^^
 
 error FLET1202: Undefined name 'GRAVITY'.
-  --> <dir>/uses.flet:8:7
-  |
-8 | print(GRAVITY);
-  |       ^^^^^^^
+  --> <dir>/uses.flet:10:7
+   |
+10 | print(GRAVITY);
+   |       ^^^^^^^
   = help: physics.h has `GRAVITY`: add it to its import.
+  = write line 4: import physics.{Vec2, GRAVITY}
 
 error FLET1391: `log_all` (physics.h:17) cannot be used from Froglet: it takes `...`: write a C function with the parameters you need, and call that.
-  --> <dir>/uses.flet:9:1
-  |
-9 | log_all("b");
-  | ^^^^^^^
+  --> <dir>/uses.flet:11:1
+   |
+11 | log_all("b");
+   | ^^^^^^^
 
 error: Compilation failed: 6 error(s)
 help: Froglet's rules in one page: frog brief

@@ -1,5 +1,7 @@
 # Froglet with other languages
 
+Everything that Froglet talks with, formats too, in one table: [Docs/froglet/languages.md](../../Docs/froglet/languages.md).
+
 Each folder is a small program to read in a minute. `cd` into it and type the command: nothing else is to be set up, but the
 language's own tools.
 
@@ -31,7 +33,7 @@ Any language that makes a C library is called as Go is:
 
 | Folder | What you get | Type |
 |---|---|---|
-| [library](library) | `scoring.flet` as a package of Python, C#, Java, JavaScript, Go, Swift, Ruby, PHP, Lua, Zig, Nim, C++ and Rust, and a program in each that uses it | `frog build --lib --for all scoring.flet` |
+| [library](library) | `scoring.flet` as a package of Python, C#, Java, JavaScript, Go, Swift, Ruby, PHP, Lua, Zig, Nim, Dart, C++ and Rust, and a program in each that uses it | `frog build --lib --for all scoring.flet` |
 | [kotlin](kotlin) | the same library in a Kotlin program | the three commands at the top of `Main.kt` |
 | [../Froglet/c_library](../Froglet/c_library) | the C library itself, with its header, and programs in C, Python and Rust that call it as it is | `frog build --lib scoring.flet` |
 | [java-jar](java-jar) | `scoring.flet` as a jar for a Java program, and a Froglet program as a jar | `frog build --lib --target jvm scoring.flet`, `frog run --target jvm main.flet` |

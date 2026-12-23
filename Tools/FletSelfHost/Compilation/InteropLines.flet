@@ -6,6 +6,18 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
+/// How the import or include `written` announces `language` by itself, as a message shows it: `include calc using interop.c as c;`.
+export fun announcedAlone(written: String, language: String): String {
+    String said = " using interop.${language}";
+    String bare = if (written.endsWith(";")) written.substring(0, written.length - 1) else written;
+    if (bare.contains("\n")) {
+        return "`} using interop.${language};`";
+    }
+    // The name of an include, and the syntax that an import turns on, come after it.
+    Int at = if (bare.startsWith("include ")) bare.indexOf(" as ") else bare.indexOf(" with syntax");
+    return if (at < 0) "`${bare}${said};`" else "`${bare.substring(0, at)}${said}${bare.substring(at)};`";
+}
+
 /// A line of a file, from 1, and the two lines that take its place.
 export class InteropLine {
     var line: Int;
@@ -24,11 +36,11 @@ export fun interopLine(tree: SyntaxTree, language: String): InteropLine? {
     StatementSyntax? header = null;
     StatementSyntax? first = null;
     for (statement in tree.root.statements) {
-        if (statement is InteropDirectiveSyntax) {
-            header = statement;
-        } else if (first == null) {
+        if (!(statement is InteropDirectiveSyntax)) {
             first = statement;
+            break;
         }
+        header = statement;
     }
     StatementSyntax? beside = header ?? first;
     if (beside == null) {
@@ -36,5 +48,7 @@ export fun interopLine(tree: SyntaxTree, language: String): InteropLine? {
     }
     Int line = text.getPosition(beside.span().start).line;
     String written = text.toString().substring(text.getLineStart(line - 1), text.getLineEnd(line - 1) - text.getLineStart(line - 1)).trim();
-    return InteropLine(line, if (header == null) "${added}\n${written}" else "${written}\n${added}");
+    // An announcement that shares its line with an import has the new one above it.
+    Bool isAbove = header == null || (first != null && text.getPosition(first.span().start).line == line);
+    return InteropLine(line, if (isAbove) "${added}\n${written}" else "${written}\n${added}");
 }

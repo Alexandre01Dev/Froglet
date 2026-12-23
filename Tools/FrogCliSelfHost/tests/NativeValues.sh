@@ -37,7 +37,7 @@ cat > "$work/names.flet" <<'END'
 Int count = 3;
 Float whole = count;
 Float? some = count;
-print("${whole} ${whole / 2.0} ${some}");
+print(whole, whole / 2.0, some ?? 0.0);
 enum Niveau { Débutant, Avancé, Expert(Int) }
 record Élève { prénom: String, niveau: Niveau }
 Élève élève = Élève(prénom: "Zoé", niveau: Niveau.Avancé);

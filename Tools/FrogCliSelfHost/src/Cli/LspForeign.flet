@@ -2,9 +2,9 @@
 // by the checks and by what the editor asks: reading a long header takes longer than checking the program that uses it. A
 // file is read again when something that reading it observed is not the same any more: its text, in the editor or on the
 // disk, a header it includes, a header that was missing. Nothing is written and no process starts.
-import Diagnostics.FixTable.{isWordChar};
+import Diagnostics.FixTable.{isWordChar, splitOn};
 import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
-import Foreign.ForeignModel.{ForeignModule, foreignCSharp, foreignJava};
+import Foreign.ForeignModel.{ForeignClass, ForeignFunction, ForeignModule, ForeignPlace, foreignCSharp, foreignJava};
 import Foreign.ForeignNames.{offeredNames};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
@@ -126,7 +126,8 @@ export class KeptForeignUnits extends ForeignUnitSource {
             now.unit = earlier;
         }
         ForeignUnit? fresh = now.unit;
-        if (earlier != null && fresh != null && anyUnsaved(fresh) && isUnfinished(earlier.module, fresh.module, readTextAlone(path) ?? "")) {
+        String text = if (earlier != null && fresh != null && anyUnsaved(fresh)) readTextAlone(path) ?? "" else "";
+        if (earlier != null && fresh != null && text != "" && (isUnfinished(earlier.module, fresh.module, text) || hasOpenList(fresh.module, path, text))) {
             earlier.module.problems = fresh.module.problems;
             now.unit = earlier;
             now.isEarlier = true;
@@ -170,6 +171,54 @@ fun isUnfinished(before: ForeignModule, after: ForeignModule, text: String): Boo
         }
     }
     return false;
+}
+
+/// Whether the parameters of a method of Java or C# are being typed, `static int scaled(int co`: their readers take what is there
+/// for the whole list.
+fun hasOpenList(module: ForeignModule, path: String, text: String): Bool {
+    if (module.language != foreignJava && module.language != foreignCSharp) {
+        return false;
+    }
+    List<ForeignFunction> all = module.functions[:];
+    for (held in module.classes) {
+        for (some in [held.makers, held.methods, held.statics]) {
+            for (one in some) {
+                all.add(one);
+            }
+        }
+    }
+    List<String> lines = splitOn(text, "\n");
+    for (one in all) {
+        ForeignPlace? place = one.place;
+        if (place != null && place.line > 0 && place.line <= lines.length && place.file == path && isListOpen(lines, place.line - 1, place.column)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the parenthesis that opens at or after `column` of a line is not closed before a body starts or a statement ends.
+fun isListOpen(lines: List<String>, first: Int, column: Int): Bool {
+    var depth = 0;
+    var last = "";
+    for (k in first..lines.length) {
+        String line = lines[k];
+        for (at in (if (k == first && column < line.length) column else 0)..line.length) {
+            String c = line.substring(at, 1);
+            if (c == "(") {
+                depth += 1;
+            } else if (c == ")") {
+                depth -= 1;
+                if (depth == 0) {
+                    return false;
+                }
+            } else if (c == ";" || c == "}" || (c == "{" && last != "(")) {
+                return depth > 0;
+            }
+            last = if (c == " " || c == "\t") last else c;
+        }
+    }
+    return depth > 0;
 }
 
 fun isWordAt(text: String, at: Int): Bool {

@@ -336,7 +336,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         if (windows) {
             cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}");
+            cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}");
         } else {
             cmds.add("${shellWord(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${shellWord(combine(outDir, "lib${name}.so"))}");
         }
@@ -414,7 +414,8 @@ fun compileBridge(tc: ToolchainPaths, name: String, flags: String, bridge: Bindi
         if (!isZig(tc)) {
             for (symbol in bridge.shown) { ends.add(" -Wl,-exported_symbol,_${symbol}"); }
         }
-        ends.add(" -Wl,-dead_strip -Wl,-x -install_name @rpath/${name}.dylib");
+        // Dart and Homebrew write another name in a library, a longer one, for which its head must have room.
+        ends.add(" -Wl,-dead_strip -Wl,-x -Wl,-headerpad_max_install_names -install_name @rpath/${name}.dylib");
     } else if (!isWindowsHost()) {
         // What a library shows its C callers is of no use here. It stays loaded when who loaded it lets go of it.
         String shown = combine(workDir, "${name}.shown");

@@ -1,0 +1,80 @@
+// ── Functions given to the library ──
+
+typedef _Caller = Int32 Function(Int64 number, Pointer<Uint8> arguments, Size length, Pointer<Void> result);
+
+@Native<Int32 Function(Pointer<Void>, Pointer<Uint8>, Size)>(symbol: '@SET@', isLeaf: true)
+external int _set(Pointer<Void> result, Pointer<Uint8> bytes, int length);
+@Native<Bool Function(Pointer<Void>, Pointer<NativeFunction<_Caller>>, Int64, Pointer<Void>)>(symbol: '@NAME@_dart_give', isLeaf: true)
+external bool _give(Pointer<Void> isolate, Pointer<NativeFunction<_Caller>> call, int number, Pointer<Void> to);
+@Native<Void Function(Pointer<Void>)>(symbol: '@NAME@_dart_take_back', isLeaf: true)
+external void _takeBack(Pointer<Void> function);
+@Native<Int64 Function(Pointer<Void>)>(symbol: '@NAME@_dart_dropped', isLeaf: true)
+external int _dropped(Pointer<Void> isolate);
+
+/// Those that the library holds, each a function that reads the arguments, calls, and writes the answer.
+final _given = <int, void Function(Reader from, Writer to)>{};
+var _numbers = 0;
+
+/// The objects of the last answer: the library reads them after the function returned.
+List<Object>? _kept;
+
+final _caller = NativeCallable<_Caller>.isolateLocal(_called, exceptionalReturn: 1)..keepIsolateAlive = false;
+
+void _forgetDropped() {
+  for (var number = _dropped(_isolate.native); number != 0; number = _dropped(_isolate.native)) {
+    _given.remove(number);
+  }
+}
+
+/// How the library is told of `error`: a code and a message, which ends at a zero.
+(String, String) _said(Object error) {
+  if (error is @ERROR@) return (error.code, error.message.split('\x00').first);
+  final type = '${error.runtimeType}'.replaceFirst(RegExp('^_'), '');
+  String message;
+  try {
+    message = switch (error) {
+      FormatException(:final message) || StateError(:final message) => message,
+      _ => '$error',
+    };
+  } catch (_) {
+    message = 'It has no text.';
+  }
+  return (type, (message.startsWith('$type: ') ? message.substring(type.length + 2) : message).split('\x00').first);
+}
+
+int _called(int number, Pointer<Uint8> arguments, int length, Pointer<Void> result) {
+  var to = Writer([]);
+  var status = 0;
+  try {
+    _given[number]!(Reader(arguments.asTypedList(length)), to);
+  } catch (error, stack) {
+    // Everything stops here: no exception may cross the library, which is told of it.
+    final (code, message) = _said(error);
+    _raised = (error: error, stack: stack, code: code, message: message);
+    status = 1;
+    to = Writer([])
+      ..text(code)
+      ..text(message);
+  }
+  _kept = to._held;
+  final call = Call();
+  try {
+    final (at, count) = call._lend(to.written);
+    return _set(result, at, count) == 0 ? status : 1;
+  } finally {
+    call.end();
+  }
+}
+
+extension FunctionsOfCall on Call {
+  /// `run` for the library, which says when it is done with it.
+  Pointer<Void> function(void Function(Reader from, Writer to) run) {
+    _forget ??= _forgetDropped;
+    final to = room(24).cast<Void>(), number = ++_numbers;
+    if (!_give(_isolate.native, _caller.nativeFunction, number, to)) throw const OutOfMemoryError();
+    // In the zone where it was given, as every callback of Dart.
+    _given[number] = identical(Zone.current, Zone.root) ? run : Zone.current.bindBinaryCallback(run);
+    (_undo ??= []).add(() => _takeBack(to));
+    return to;
+  }
+}

@@ -4,9 +4,9 @@ three
 <dir>/Tools.cs(3,39): error CS0029: Cannot implicitly convert type 'int' to 'string'
 error: a compiler of this program failed with exit code 1: what it says is above.
 error FLET1205: Function 'Version' expects 1 argument(s), but received 0.
-  --> <dir>/main.flet:3:7
+  --> <dir>/main.flet:5:7
   |
-3 | print(Version());
+5 | print(Version());
   |       ^^^^^^^^^
 
 error: Compilation failed: 1 error(s)

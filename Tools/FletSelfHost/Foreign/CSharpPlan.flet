@@ -16,8 +16,8 @@ import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMe
 import Foreign.CSharpProject.{CSharpProject, pathTag};
 import Foreign.CSharpMetadata.{DotnetTypes, withoutCount};
 import Foreign.CSharpGlue.{csharpSupport};
-import Foreign.CSharpText.{csharpDocumentation, parameterDocumentation, csharpLiteral};
-import Foreign.ForeignModel.{nullableAny, ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
+import Foreign.CSharpText.{csharpDocumentation, parameterDocumentation, csharpLiteral, CSharpConstant};
+import Foreign.ForeignModel.{nullableAny, ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp, singleLiteral};
 import Foreign.ForeignModuleText.{foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Host.FileSystem.{getFileNameWithoutExtension};
@@ -121,6 +121,10 @@ class CSharpPlanner {
     var helpers: Int = 0;
     /// The functions whose last parameter is a `params` one, which may be left out.
     var open: List<ForeignFunction> = [];
+    /// The classes that were planned, by their whole name in C#, and what a method of one above is called, by its glue's name for it.
+    var classes: Map<String, ForeignClass> = {};
+    /// What the class being planned has from those above it.
+    var inherited: List<ForeignFunction> = [];
     /// What a tuple's record is named after.
     var purpose: String = "";
     /// The members being planned are functions of the module, not of their class.
@@ -588,19 +592,20 @@ class CSharpPlanner {
         crossing.give = "${place}.Make";
         this.types.add("    static unsafe class ${place}");
         this.types.add("    {");
+        Map<String, String> seconds = this.secondNames(declared);
+        List<CSharpValue> values = declared.values.filter(fun(value: CSharpValue): Bool => !seconds.containsKey(value.name));
         this.types.add("        internal static ${name} Read(Call* here, Value* value) => Glue.F.IsVariant(here, value, ${id}) switch");
         this.types.add("        {");
-        for (k in 0..declared.values.length) {
-            this.types.add("            ${k} => ${name}.${csharpName(declared.values[k].name)},");
+        for (k in 0..values.length) {
+            this.types.add("            ${k} => ${name}.${csharpName(values[k].name)},");
         }
         this.types.add("            _ => default");
         this.types.add("        };");
         this.types.add("        internal static void Make(Call* here, Value* to, ${name} given)");
         this.types.add("        {");
         this.types.add("            int variant = -1;");
-        for (k in 0..declared.values.length) {
-            // Two names of one number are one value: the first.
-            this.types.add("            ${if (k == 0) "" else "else "}if (given == ${name}.${csharpName(declared.values[k].name)})");
+        for (k in 0..values.length) {
+            this.types.add("            ${if (k == 0) "" else "else "}if (given == ${name}.${csharpName(values[k].name)})");
             this.types.add("                variant = ${k};");
         }
         this.types.add("            Give.Variant(here, to, ${id}, variant, given.ToString());");
@@ -608,6 +613,23 @@ class CSharpPlanner {
         this.types.add("    }");
         this.know(name, place, "Enum", "Enums[${numberIn(this.enumNames, shown)}]");
         return crossing;
+    }
+
+    /// The names of an enum's values that are another name of one written before, and that one's: C# may have two for one number.
+    fun secondNames(declared: CSharpDeclaration): Map<String, String> {
+        Map<String, Int> known = this.project.valuesOf(declared);
+        Map<Int, String> firsts = {};
+        Map<String, String> seconds = {};
+        for (value in declared.values) {
+            Int? number = known.get(value.name);
+            String? first = if (number == null) null else firsts.get(number);
+            if (first != null) {
+                seconds[value.name] = first;
+            } else if (number != null) {
+                firsts[number] = value.name;
+            }
+        }
+        return seconds;
     }
 
     /// For a place that takes any value (`object`), how one of the type `name` is read and made.
@@ -810,7 +832,7 @@ class CSharpPlanner {
             String read = "${item.take}(here, ${place})";
             var own = "";
             if (parameter.isOptional && !isRef) {
-                shown.given = csharpLiteral(parameter.value, item.type, fun(name: String): List<CSharpToken>? => this.project.constantIn(home, name));
+                shown.given = csharpLiteral(parameter.value, item.type, fun(name: String): CSharpConstant? => this.project.constantIn(home, name));
                 own = if (shown.given == null) this.ownDefault(parameter, item, home) else "";
                 made.doc += if (own == "") "" else "${if (made.doc == "") "" else "\n"}`${parameter.name}`: `${writtenValue(parameter)}` when it is left out.";
             } else if (parameter.way == "params") {
@@ -1017,7 +1039,12 @@ class CSharpPlanner {
             }
             clashes = clashes || (other.name == made.name && overlap(other.parameters, made.parameters));
         }
-        if (clashes) {
+        // One of a class above, which C# would call by the type that a call names: Froglet calls the object's own, so this one is another.
+        var above = "";
+        for (other in this.inherited) {
+            above = if (above == "" && other.name == made.name && overlap(other.parameters, made.parameters)) other.symbol else above;
+        }
+        if (clashes || above != "") {
             List<String> words = [made.name];
             for (parameter in parameters) {
                 words.add(typeWords(parameter.type.written));
@@ -1025,11 +1052,14 @@ class CSharpPlanner {
             if (words.length == 1) {
                 words.add("");
             }
-            made.doc = "`${made.symbol}(${writtenTypes(parameters)})` in C#.${if (made.doc == "") "" else "\n" + made.doc}";
+            String beside = if (above == "") "" else " `${made.name}` is `${above}`, for an object of this class too.";
+            made.doc = "`${made.symbol}(${writtenTypes(parameters)})` in C#.${beside}${if (made.doc == "") "" else "\n" + made.doc}";
             made.name = words.join("_");
-            for (other in functions) {
-                if (other.name == made.name) {
-                    made.name += "_";
+            for (group in [functions, this.inherited]) {
+                for (other in group) {
+                    if (other.name == made.name) {
+                        made.name += "_";
+                    }
                 }
             }
         }
@@ -1185,7 +1215,48 @@ class CSharpPlanner {
         }
     }
 
+    /// The methods that an object has, those of the classes above its own included.
+    fun methodsOf(declared: CSharpDeclaration): List<ForeignFunction> {
+        List<ForeignFunction> all = [];
+        if (!declared.isOffered() || this.building.contains(declared.fullName())) {
+            return all;
+        }
+        CSharpPlanner planner = if (declared.place.file == this.file.path) this else this.others.of(declared.place.file);
+        ForeignClass? held = planner.planned(declared);
+        for (method in held?.methods ?? all) {
+            all.add(method);
+        }
+        CSharpDeclaration? base = this.project.baseOf(declared);
+        for (method in if (base == null) List<ForeignFunction>() else this.methodsOf(base)) {
+            all.add(method);
+        }
+        return all;
+    }
+
+    /// The class of the module that `declared` is, planned when it was not.
+    fun planned(declared: CSharpDeclaration): ForeignClass? {
+        String name = declared.fullName();
+        if (!this.classes.containsKey(name) && this.names.containsKey(name) && !this.building.contains(name)) {
+            this.planType(declared);
+        }
+        return this.classes.get(name);
+    }
+
+    /// The types being planned: a class that is made from itself is one being typed.
+    var building: List<String> = [];
+
     fun planType(declared: CSharpDeclaration) {
+        String name = declared.fullName();
+        if (this.building.contains(name) || this.classes.containsKey(name)) {
+            // For a class made from it, which is written first.
+            return;
+        }
+        this.building.add(name);
+        this.planOne(declared);
+        this.building.pop();
+    }
+
+    fun planOne(declared: CSharpDeclaration) {
         String shown = this.names[declared.fullName()];
         this.purpose = shown;
         if (declared.isStatic) {
@@ -1217,7 +1288,23 @@ class CSharpPlanner {
         if (crossing.type.kind == ForeignKind.Enum) {
             ForeignEnum made = ForeignEnum(shown, declared.name, declared.place);
             made.doc = csharpDocumentation(declared.doc);
+            Map<String, String> seconds = this.secondNames(declared);
             for (value in declared.values) {
+                String? first = seconds.get(value.name);
+                if (first != null) {
+                    String path = "${csharpPath(declared.fullName())}.${csharpName(value.name)}";
+                    String label = "${declared.name}.${value.name}";
+                    CSharpCall call = CSharpCall("${shown}_${value.name}", label, label, CSharpType(CSharpKind.Named, declared.fullName()), fun(values: List<String>): String => path);
+                    call.doc = "`${label}` in C#, another name of `${first}`.${if (value.doc == "") "" else "\n" + csharpDocumentation(value.doc)}";
+                    call.place = value.place;
+                    ForeignFunction? other = this.planCall(call, declared.fullName());
+                    if (other != null) {
+                        this.placeCall(this.module.functions, other, call.parameters, this.taken);
+                        this.explain("${shown}.${value.name}", "it is another name of `${shown}.${first}`: write that one, or `${other.name}()`", value.place);
+                    }
+                    this.holdTo("(${csharpPath(declared.fullName())}.${csharpName(value.name)} == ${csharpPath(declared.fullName())}.${csharpName(first)} ? 1 : 0)", "1");
+                    continue;
+                }
                 ForeignVariant variant = ForeignVariant(frogletName(value.name), value.name, value.place);
                 variant.doc = csharpDocumentation(value.doc);
                 made.variants.add(variant);
@@ -1249,6 +1336,9 @@ class CSharpPlanner {
             if (number == null) {
                 this.leaveOut("${shown}_${value.name}", "its value is not a number that Froglet can work out", value.place);
                 continue;
+            }
+            if (value.value.length > 1) {
+                this.holdTo("(${declared.result.name})${csharpPath(declared.fullName())}.${csharpName(value.name)}", str(number));
             }
             ForeignConstant constant = ForeignConstant(this.freeName("${shown}_${value.name}"), "Int", str(number), value.place);
             constant.doc = csharpDocumentation(value.doc);
@@ -1311,12 +1401,17 @@ class CSharpPlanner {
         this.planMakers(declared, held);
         List<ForeignFunction> statics = [];
         List<ForeignFunction> methods = [];
+        List<ForeignFunction> inherited = if (base == null || held.base == "") List<ForeignFunction>() else this.methodsOf(base);
         for (member in this.ordered(this.project.membersOf(declared))) {
             if (member.isPublic && !(member.isStatic && declared.form == CSharpForm.Interface)) {
+                this.inherited = if (member.isStatic) List<ForeignFunction>() else inherited;
                 this.planMember(member, declared, if (member.isStatic) null else crossing, if (member.isStatic) statics else methods);
             }
         }
+        this.inherited = inherited;
         this.planInterfaces(declared, held, methods);
+        this.inherited = List<ForeignFunction>();
+        this.classes[declared.fullName()] = held;
         for (made in methods) {
             held.methods.add(made);
         }
@@ -1362,7 +1457,11 @@ class CSharpPlanner {
 
     /// A member of a class, `held` its object, as a function of `group`.
     fun planMember(member: CSharpMember, owner: CSharpDeclaration, held: CSharpCrossing?, group: List<ForeignFunction>) {
-        if (this.isRefused(member, "${owner.name}.${member.name}") || member.isOverride || member.kind == CSharpMemberKind.Constructor || (member.name == "Dispose" && member.parameters.length == 0)) {
+        if (this.isRefused(member, "${owner.name}.${member.name}") || member.kind == CSharpMemberKind.Constructor || (member.name == "Dispose" && member.parameters.length == 0)) {
+            return;
+        }
+        if (member.isOverride) {
+            this.planOverride(member, owner, held, group);
             return;
         }
         // The text of a class has these names already.
@@ -1378,6 +1477,28 @@ class CSharpPlanner {
             for (made in this.planProperty(member, owner, held)) {
                 this.placeCall(group, made, member.parameters, apart);
             }
+        }
+    }
+
+    /// A method that takes the place of one of a class above is that one's in Froglet, but for its defaults: C# goes by those of the class
+    /// that a call names, and so does Froglet when the class has the method too.
+    fun planOverride(member: CSharpMember, owner: CSharpDeclaration, held: CSharpCrossing?, group: List<ForeignFunction>) {
+        CSharpMember? above = if (member.kind == CSharpMemberKind.Method && !member.isGeneric) this.project.methodAbove(owner, member) else null;
+        if (above == null || defaultsOf(above) == defaultsOf(member)) {
+            return;
+        }
+        ForeignFunction? made = this.planMethod(member, owner, held);
+        for (other in if (made == null) List<ForeignFunction>() else this.inherited) {
+            if (made != null && other.symbol.endsWith(".${member.name}") && sameValues(other.parameters, made.parameters)) {
+                made.name = other.name;
+                made.isOverride = true;
+                group.add(made);
+                return;
+            }
+        }
+        if (made != null) {
+            // A default that Froglet cannot write makes a parameter of it another type.
+            this.placeCall(group, made, member.parameters, ["dispose", "held", made.name]);
         }
     }
 
@@ -1412,6 +1533,9 @@ class CSharpPlanner {
             for (function in own) {
                 var known = false;
                 for (method in methods) {
+                    known = known || (method.name == function.name && sameParameters(method.parameters, function.parameters));
+                }
+                for (method in this.inherited) {
                     known = known || (method.name == function.name && sameParameters(method.parameters, function.parameters));
                 }
                 if (!known) {
@@ -1616,14 +1740,23 @@ class CSharpPlanner {
             ForeignKind.Bool => "Bool",
             _ => ""
         };
-        String? literal = if (kind == "") null else csharpLiteral(member.value, crossing.type, fun(name: String): List<CSharpToken>? => this.project.constantIn(main.fullName(), name));
-        if (literal == null) {
+        String? written = if (kind == "") null else csharpLiteral(member.value, crossing.type, fun(name: String): CSharpConstant? => this.project.constantIn(main.fullName(), name));
+        String literal = if (crossing.type.name == "Float32" && written != null) singleLiteral(written) else written ?? "";
+        if (literal == "") {
             return false;
+        }
+        if (kind == "Int" && member.value.length > 1) {
+            this.holdTo("${csharpPath(main.fullName())}.${csharpName(member.name)}", literal);
         }
         ForeignConstant made = ForeignConstant(this.freeName(member.name), kind, literal, member.place);
         made.doc = csharpDocumentation(member.doc);
         this.module.constants.add(made);
         return true;
+    }
+
+    /// A number that frog worked out is held to what C# does: the glue does not compile (a division by zero, CS0020) when they differ.
+    fun holdTo(value: String, literal: String) {
+        this.types.add("    static class Held${this.nextHelper()}_${this.prefix} { const int Is = 1 / (${value} == ${literal} ? 1 : 0); }");
     }
 
     /// The glue of the file. Its first line is its class and its entry points, which csharpAssembly reads.
@@ -1947,6 +2080,37 @@ fun sameParameters(first: List<ForeignParameter>, second: List<ForeignParameter>
     return true;
 }
 
+/// sameParameters, for those of two modules: `Zoo.Point` in one is `Point` in its own.
+fun sameValues(first: List<ForeignParameter>, second: List<ForeignParameter>): Bool {
+    if (first.length != second.length) {
+        return false;
+    }
+    for (k in 0..first.length) {
+        if (plainNames(first[k].type.froglet()) != plainNames(second[k].type.froglet()) || first[k].isRef != second[k].isRef) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `List<Zoo.Point>` as `List<Point>`.
+fun plainNames(type: String): String {
+    var text = "";
+    var word = "";
+    for (k in 0..type.length) {
+        String c = type.substring(k, 1);
+        if (c == ".") {
+            word = "";
+        } else if (symbolText(c) == c) {
+            word += c;
+        } else {
+            text += word + c;
+            word = "";
+        }
+    }
+    return text + word;
+}
+
 fun requiredOf(parameters: List<ForeignParameter>): Int {
     var count = 0;
     for (parameter in parameters) {
@@ -1971,14 +2135,23 @@ fun holdSame(first: ForeignType, second: ForeignType): Bool {
     return a == b;
 }
 
+/// The defaults of a method, as C# writes them.
+fun defaultsOf(member: CSharpMember): String {
+    List<String> all = [];
+    for (parameter in member.parameters) {
+        all.add(if (parameter.isOptional) "= " + writtenValue(parameter) else "");
+    }
+    return all.join(", ");
+}
+
 fun familyOf(type: ForeignType): String {
     return match (type.kind) {
         ForeignKind.Int => "number",
         ForeignKind.Float => "number",
         ForeignKind.Bytes => "list",
         ForeignKind.List => "list",
-        ForeignKind.Record => "record ${type.name}",
-        ForeignKind.Enum => "enum ${type.name}",
+        ForeignKind.Record => "record ${simpleName(type.name)}",
+        ForeignKind.Enum => "enum ${simpleName(type.name)}",
         ForeignKind.Object => if (type.name == "Duration") "number" else "object",
         _ => str(type.kind)
     };
@@ -2003,7 +2176,7 @@ fun makingOf(declared: CSharpDeclaration, data: List<CSharpMember>, name: String
                 }
             }
         }
-        if (given == 0 && member.isPublic && values.length == data.length && member.parameters.length == data.length) {
+        if (given == 0 && member.isPublic && member.isPlain && values.length == data.length && member.parameters.length == data.length) {
             return "new ${name}(${values.join(", ")})";
         }
     }

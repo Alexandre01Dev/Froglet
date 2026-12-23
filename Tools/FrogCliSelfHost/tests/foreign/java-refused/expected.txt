@@ -1,85 +1,88 @@
 error FLET1391: `secret` (Things.java:5) cannot be used from Froglet: it is not public.
-  --> <dir>/hidden.flet:1:16
+  --> <dir>/hidden.flet:3:16
   |
-1 | import Things.{secret, inPackage, explain, take};
+3 | import Things.{secret, inPackage, explain, take};
   |                ^^^^^^
 
 error FLET1391: `inPackage` (Things.java:6) cannot be used from Froglet: it is not public.
-  --> <dir>/hidden.flet:1:24
+  --> <dir>/hidden.flet:3:24
   |
-1 | import Things.{secret, inPackage, explain, take};
+3 | import Things.{secret, inPackage, explain, take};
   |                        ^^^^^^^^^
 
 error FLET1391: `explain` (Things.java:8) cannot be used from Froglet: its parameter `error` is a `IllegalStateException`: `IllegalStateException` is an exception, and crosses only when it is thrown.
-  --> <dir>/hidden.flet:1:35
+  --> <dir>/hidden.flet:3:35
   |
-1 | import Things.{secret, inPackage, explain, take};
+3 | import Things.{secret, inPackage, explain, take};
   |                                   ^^^^^^^
 
 error FLET1391: `take` (Things.java:9) cannot be used from Froglet: its parameter `what` is a `Missing`: `Missing` is not in the project, in a jar it depends on, nor in the JDK.
-  --> <dir>/hidden.flet:1:44
+  --> <dir>/hidden.flet:3:44
   |
-1 | import Things.{secret, inPackage, explain, take};
+3 | import Things.{secret, inPackage, explain, take};
   |                                            ^^^^
 
 error: Compilation failed: 4 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1306: Module 'Things' does not export 'thrice'.
-  --> <dir>/absent.flet:1:16
+  --> <dir>/absent.flet:3:16
   |
-1 | import Things.{thrice};
+3 | import Things.{thrice};
   |                ^^^^^^
+  = help: Things.java has twice. All that it offers: frog doc Things.java.
+  = write: import Things.{twice};
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1216: Argument for parameter 'n' expects 'Int32', but received 'String'.
-  --> <dir>/types.flet:3:13
+  --> <dir>/types.flet:5:13
   |
-3 | print(twice("a"));
+5 | print(twice("a"));
   |             ^^^
 
 error FLET1205: Function 'twice' expects 1 argument(s), but received 2.
-  --> <dir>/types.flet:4:7
+  --> <dir>/types.flet:6:7
   |
-4 | print(twice(1, 2));
+6 | print(twice(1, 2));
   |       ^^^^^^^^^^^
 
 error FLET1391: `Thing.hidden` (Things.java:12) cannot be used from Froglet: it is not public.
-  --> <dir>/types.flet:6:10
+  --> <dir>/types.flet:8:10
   |
-6 | print(it.hidden());
+8 | print(it.hidden());
   |          ^^^^^^
 
 error FLET1205: Method 'seen' expects 0 argument(s), but received 1.
-  --> <dir>/types.flet:7:7
+  --> <dir>/types.flet:9:7
   |
-7 | print(it.seen(1));
+9 | print(it.seen(1));
   |       ^^^^^^^^^^
 
 error FLET1215: Cannot assign a value of type 'Int' to variable 'text' of type 'String'.
-  --> <dir>/types.flet:8:15
-  |
-8 | String text = it.seen();
-  |               ^^^^^^^^^
+  --> <dir>/types.flet:10:15
+   |
+10 | String text = it.seen();
+   |               ^^^^^^^^^
 
 error: Compilation failed: 5 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1306: Module 'Empty' does not export 'nothing'.
-  --> <dir>/names.flet:3:15
+  --> <dir>/names.flet:5:15
   |
-3 | import Empty.{nothing};
+5 | import Empty.{nothing};
   |               ^^^^^^^
+  = help: All that it offers: frog doc Empty.java.
 
 error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
-  --> <dir>/names.flet:1:13
+  --> <dir>/names.flet:3:13
   |
-1 | import java "java.lang.Maths" as math;
+3 | import java "java.lang.Maths" as math;
   |             ^^^^^^^^^^^^^^^^^
 
 error FLET1302: 'StringBuilder' is not in the JDK (<jdk>): the class is `java.lang.StringBuilder`.
-  --> <dir>/names.flet:2:13
+  --> <dir>/names.flet:4:13
   |
-2 | import java "StringBuilder";
+4 | import java "StringBuilder";
   |             ^^^^^^^^^^^^^^^
 
 error: Compilation failed: 3 error(s)

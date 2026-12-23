@@ -1,0 +1,87 @@
+/* ── Functions of Dart that the library holds ── */
+
+typedef int32_t (*Caller)(int64_t number, const char *arguments, size_t length, Text *result);
+
+typedef struct LibFunction {
+    int32_t (*call)(void *context, const char *arguments, size_t length, Text *result);
+    void *context;
+    void (*release)(void *context);
+} LibFunction;
+
+typedef struct Given {
+    Isolate *isolate;
+    Caller call;
+    int64_t number;
+    struct Given *next;
+} Given;
+
+int32_t @SET@(Text *, const char *, size_t);
+
+static void forget_all(Given *given) {
+    while (given != NULL) {
+        Given *next = given->next;
+        free(given);
+        given = next;
+    }
+}
+
+/* An error as the library reads one: two texts, a code and a message, each after its length. */
+static void put_error(Text *to, const char *code, const char *message) {
+    char said[256];
+    size_t used = 0;
+    const char *texts[] = { code, message };
+    for (int32_t k = 0; k < 2; k++) {
+        size_t length = strlen(texts[k]);
+        for (int32_t place = 0; place < 8; place++)
+            said[used++] = (char)((uint64_t)length >> (8 * place));
+        memcpy(said + used, texts[k], length);
+        used += length;
+    }
+    @SET@(to, said, used);
+}
+
+static int32_t call_given(void *context, const char *arguments, size_t length, Text *result) {
+    const Given *given = (const Given *)context;
+    if (given->isolate == calling)
+        return given->call(given->number, arguments, length, result);
+    put_error(result, "FLET3108", "This function was given to the library in another isolate: Dart's functions are called in their own.");
+    return 1;
+}
+
+static void release_given(void *context) {
+    Given *given = (Given *)context;
+    Isolate *isolate = given->isolate;
+    given->next = atomic_load(&isolate->dropped);
+    while (!atomic_compare_exchange_weak(&isolate->dropped, &given->next, given)) {
+    }
+    leave(isolate);
+}
+
+/* Function `number` of Dart, as the library takes one; false when there is no memory left. */
+SHOWN bool @NAME@_dart_give(void *isolate, Caller call, int64_t number, LibFunction *to) {
+    Given *given = (Given *)malloc(sizeof *given);
+    if (given == NULL)
+        return false;
+    *given = (Given){ (Isolate *)isolate, call, number, NULL };
+    atomic_fetch_add(&given->isolate->uses, 1);
+    *to = (LibFunction){ call_given, given, release_given };
+    return true;
+}
+
+/* The library was not called with it: else it lets go of it itself. */
+SHOWN void @NAME@_dart_take_back(LibFunction *function) {
+    function->release(function->context);
+}
+
+/* The number of a function that the library let go of, or 0. Only the isolate takes them out. */
+SHOWN int64_t @NAME@_dart_dropped(void *of) {
+    Isolate *isolate = (Isolate *)of;
+    Given *given = atomic_load(&isolate->dropped);
+    while (given != NULL && !atomic_compare_exchange_weak(&isolate->dropped, &given, given->next)) {
+    }
+    if (given == NULL)
+        return 0;
+    int64_t number = given->number;
+    free(given);
+    return number;
+}

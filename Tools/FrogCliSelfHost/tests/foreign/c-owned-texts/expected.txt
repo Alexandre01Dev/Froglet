@@ -1,0 +1,19 @@
+[cast 1 of a long text, choice 2 of a long text,   middle 3 of a long text, hook 4 of a long text, table 5 of a long text, struct 6 of a long text, result of a long text, address 8 of a long text]
+0: cast 1 of a long text
+1: choice 2 of a long text
+2: middle 3 of a long text
+3: hook 4 of a long text
+4: table 5 of a long text
+5: struct 6 of a long text
+6: result of a long text
+7: address 8 of a long text
+702799980
+hello Ada, bye Ada, static: 2 freed
+error FLET1391: `greet_free` (texts.h:22) cannot be used from Froglet: it frees a text that C gave, and Froglet has its own copy of it: there is nothing to free.
+  --> <dir>/refused.flet:3:15
+  |
+3 | import texts.{greet_free}
+  |               ^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

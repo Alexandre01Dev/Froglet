@@ -1,7 +1,7 @@
 using interop.rust;
 
 include calls as c;
-import calls.{File, Button, Thing}
+import calls.{File, Button, Thing, Lock}
 
 // A function goes when Rust drops it, whatever the name of what took it.
 fun press(k: Int): Int {
@@ -14,6 +14,9 @@ fun press(k: Int): Int {
 print(press(1));
 for (k in 0..100) { press(k); }
 print("${c.files_open()} files open");
+fun hold() { Lock held = c.lock("a door"); print("${held.name()}, ${c.files_open()} held"); }
+hold();
+print("${c.files_open()} held");
 var seen = 0;
 c.each_mut(4, fun(k: Int) { seen += k; });
 print(seen);

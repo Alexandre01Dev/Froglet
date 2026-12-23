@@ -1,10 +1,10 @@
 // bomb.h, a C file: 1 name for Froglet.
-// In a program beside it: import bomb.{after}
+// In a program beside it: import bomb.{after} using interop.c
 
 /// Comes after them.
 fun after(n: Int32): Int
 // deep.rs, a Rust file: 1 name for Froglet.
-// In a program beside it: import deep.{after}
+// In a program beside it: import deep.{after} using interop.rust
 
 /// Comes after it.
 fun after(n: Int32): Int

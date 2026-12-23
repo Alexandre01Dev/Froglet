@@ -1,5 +1,7 @@
 // A program and the Java file it uses may have the same name: a file never imports itself. Where the names of files ignore case,
 // as on a Mac, pond.flet and Pond.flet are one.
+using interop.java;
+
 import Pond.{name};
 
 print(name());

@@ -6,10 +6,11 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
-import Foreign.CTokens.{CTokens, CToken};
-import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader};
-import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, readC, givesText};
+import Foreign.CTokens.{CTokens, CToken, CMacro};
+import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
+import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
+import Foreign.CKeeping.{readKept, settleKept};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
@@ -100,18 +101,17 @@ fun filesNamedAs(stem: String): List<String> {
 
 /// Why `import c "name"` finds no file.
 export fun missingHeader(name: String): String {
-    return if (isStandardHeader(name)) "'${name}' is a header of the C library, whose functions a program declares one by one: extern \"c\" fun puts(text: String): Int32;"
+    return if (isStandardHeader(name)) "'${name}' is a header of the C library, and none is on this machine: install a C compiler, or declare what you call: extern \"c\" fun puts(text: String): Int32;"
         else "'${name}' is not beside this file, nor a header of a library that is installed.";
 }
 
 /// The header of the system `import c "zlib.h"` names, or null, and the library its functions are in.
 export fun foreignHeader(name: String, platform: CPlatform): String? {
-    // Apple's tools bring the headers of the C library too, and its functions are declared one by one wherever the program is built.
-    return if (isStandardHeader(name)) null else headerIn(name, platform);
+    return headerIn(name, platform);
 }
 
 /// What `import <language> "…"` can name of the libraries installed on the machine, as far as listing folders tells: for C,
-/// the headers at the top of their folders, but the C library's own.
+/// the headers at the top of their folders.
 export fun foreignLibraryFiles(language: String, platform: CPlatform): List<String> {
     List<String> names = [];
     if (language != foreignC) {
@@ -128,7 +128,7 @@ export fun foreignLibraryFiles(language: String, platform: CPlatform): List<Stri
     for (folder in folders) {
         for (entry in listDir(folder) ?? none) {
             String name = getFileName(entry);
-            if (name.endsWith(".h") && !isStandardHeader(name) && seen.add(name)) {
+            if (name.endsWith(".h") && !name.startsWith("_") && seen.add(name)) {
                 names.add(name);
             }
         }
@@ -137,8 +137,12 @@ export fun foreignLibraryFiles(language: String, platform: CPlatform): List<Stri
 }
 
 /// The library of the header at `path`, which a program includes as `header`: the one beside its folder that has the header's
-/// name, the name of the folder it is in, or one of `natives` (the `native` lines of project.pad), else the system's.
+/// name, the name of the folder it is in, or one of `natives` (the `native` lines of project.pad), else the system's. The functions of the C
+/// library are in one that has none of its headers' names, "c", or "m" for those of numbers.
 export fun foreignLibraryOf(header: String, path: String, natives: List<String>): ForeignLibrary {
+    if (isStandardHeader(header) || isSystemHeader(header)) {
+        return ForeignLibrary(if (["math.h", "tgmath.h", "fenv.h", "complex.h"].contains(header)) "m" else "c");
+    }
     String stem = getFileName(header);
     stem = stem.substring(0, stem.length - 2);
     String usual = match (header) {
@@ -207,6 +211,20 @@ fun ownFolder(path: String): String {
     return if (getFileName(holder) == "opt") folder else path.substring(0, path.length - 2);
 }
 
+/// Whether the C library keeps in the header at `path` what a program reads through another: <string.h> only includes <_string.h> on
+/// macOS, and <math.h> takes its functions from <bits/mathcalls.h> on Linux.
+fun isInsideOfSystem(path: String): Bool {
+    return getFileName(path).startsWith("_") || path.contains("/bits/") || path.contains("/xlocale/");
+}
+
+/// Takes out of the C library's headers the names that start with two underscores: C keeps them for itself, and a program names none.
+fun leaveOutReserved(declared: CDeclarations) {
+    declared.functions = declared.functions.filter(fun(each: CFunction): Bool => !each.name.startsWith("__"));
+    declared.constants = declared.constants.filter(fun(each: CConstant): Bool => !each.name.startsWith("__"));
+    declared.otherMacros = declared.otherMacros.filter(fun(each: CMacro): Bool => !each.name.startsWith("__"));
+    declared.unread = declared.unread.filter(fun(each: CUnread): Bool => !each.name.startsWith("__"));
+}
+
 /// The header that Go writes for a library (`go build -buildmode=c-shared`) says `const` nowhere: a `char *` that one of its
 /// functions takes is a text (C.GoString), not room to write in. And it declares two functions that only Go can call.
 fun readAsGo(path: String, declared: CDeclarations) {
@@ -258,9 +276,14 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
             declared = readC(tokens, platform.shortLong(), true);
         }
     }
+    Bool ofSystem = installed != null && installed.file == null && (installed.name == "c" || installed.name == "m");
+    if (ofSystem) {
+        leaveOutReserved(declared);
+    }
     List<Bool> offered = [];
     for (k in 0..declared.files.length) {
-        offered.add(!declared.system[k] || (own != "" && (declared.files[k].startsWith(own + "/") || declared.files[k] == own + ".h")));
+        String file = declared.files[k];
+        offered.add(!declared.system[k] || (own != "" && (file.startsWith(own + "/") || file == own + ".h")) || (ofSystem && isInsideOfSystem(file)));
     }
     String prefix = "fletf_${symbolText(name)}";
     Bool alone = path.toLower().endsWith(".c");
@@ -270,7 +293,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
             library = ForeignLibrary(libraryName(file), file);
         }
     }
-    List<String> sources = if (library == null) readOwners(declared, platform) else List<String>();
+    List<String> sources = if (library == null) readOwners(declared, tokens, platform) else List<String>();
     Bool hasCpp = library == null && noteCpp(declared, platform);
     CPlan plan = planC(declared, path, prefix, offered, alone, library);
     ForeignModule module = plan.module;
@@ -347,18 +370,23 @@ fun noteCpp(declared: CDeclarations, platform: CPlatform): Bool {
     return found;
 }
 
-/// Says of each function of a header that gives a `char *` whether the project's source shows that it is the caller's to free,
-/// and gives the sources it read.
-fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
+/// Says of each function of a header what the project's source shows: whether a `char *` that it gives is the caller's to free, and which
+/// parameters it keeps. Gives the sources it read.
+fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): List<String> {
     List<String> sources = [];
-    for (k in 0..declared.files.length) {
-        List<CFunction> asked = [];
-        for (function in declared.functions) {
-            if (function.file == k && !declared.system[k] && !function.isDefined && function.releasedBy == "" && givesText(function.type)) {
-                asked.add(function);
-            }
+    Map<String, CFunction> bodies = {};
+    readKept(declared, tokens.tokens);
+    for (function in declared.functions) {
+        if (function.isDefined) {
+            bodies[function.name] = function;
         }
-        if (asked.length == 0) {
+    }
+    for (k in 0..declared.files.length) {
+        var asked = false;
+        for (function in declared.functions) {
+            asked = asked || (function.file == k && !declared.system[k] && !function.isDefined);
+        }
+        if (!asked) {
             continue;
         }
         for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
@@ -367,13 +395,28 @@ fun readOwners(declared: CDeclarations, platform: CPlatform): List<String> {
                 continue;
             }
             sources.add(source);
-            for (defined in readC(preprocessC(source, platform, [getDirectoryName(declared.files[k]) ?? ""]), platform.shortLong()).functions) {
-                for (function in asked) {
-                    if (defined.isDefined && defined.name == function.name) {
-                        function.releasedBy = defined.releasedBy;
-                    }
+            CTokens read = preprocessC(source, platform, [getDirectoryName(declared.files[k]) ?? ""]);
+            CDeclarations defined = readC(read, platform.shortLong());
+            readKept(defined, read.tokens);
+            for (function in defined.functions) {
+                if (function.isDefined) {
+                    bodies[function.name] = function;
                 }
             }
+        }
+    }
+    settleKept(bodies);
+    for (function in declared.functions) {
+        CFunction? body = bodies.get(function.name);
+        if (body == null || function.isDefined || declared.system[function.file]) {
+            continue;
+        }
+        function.givesItsOwn = body.givesItsOwn;
+        if (function.releasedBy == "") {
+            function.releasedBy = body.releasedBy;
+        }
+        for (k in 0..min(function.type.parameters.length, body.type.parameters.length)) {
+            function.type.parameters[k].kept = body.type.parameters[k].kept;
         }
     }
     return sources;

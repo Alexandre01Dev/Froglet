@@ -1,3 +1,5 @@
+using interop.c;
+
 import tools.{thrice}
 
 print(thrice(2));

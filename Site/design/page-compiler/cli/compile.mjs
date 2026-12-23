@@ -8,7 +8,7 @@ const { call } = await import(pathToFileURL(path.resolve(compiler)).href);
 const files = (at) => readdirSync(path.join(folder, at), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (["tests", "data", "probes", "kernels"].includes(e.name) ? [] : files(path.join(at, e.name))) : /\.(flet|pad)$/.test(e.name) ? [path.join(at, e.name)] : []);
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const t = cpu();
-call("pageSystem", "linux");
+if (!process.env.PAGE) call("pageSystem", "linux"); // PAGE=1: a program for a page, the page compiler itself for one
 call("pageKeepBodies", false);
 let bytes = 0;
 for (const f of files("")) { const text = readFileSync(path.join(folder, f), "utf8"); bytes += text.length; call("pageAddFile", "/" + f, text); }

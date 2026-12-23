@@ -1,4 +1,4 @@
-error FLET1394: Two files stand for this module: physics.h and physics.rs. Say which one: import c "physics.h" as physics.
+error FLET1394: Two files stand for this module: physics.h and physics.rs. Say which one at the end of the line: using interop.c.
   --> <dir>/main.flet:1:8
   |
 1 | import physics.{hop}

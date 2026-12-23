@@ -1,6 +1,6 @@
 $ frog check main.flet
-error FLET1302: Python has no module 'tiny_words' for this program: it is not in the standard library of <its python>, nor in <its packages>. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python.
-  --> <dir>/app/main.flet:2:15
+error FLET1302: tools.py imports `tiny_words`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `tiny_words` or another name.
+  --> <dir>/app/tools.py:2:1
   |
 $ frog add python tiny-words
 Added python:tiny-words 1.2.0
@@ -62,7 +62,7 @@ HELLO FROG HELLO FROG HELLO FROG HELLO FROG!
 == another machine has the sources, project.pad and frog.lock
 $ frog check main.flet
 error FLET1733: python:tiny-words 1.2.0 is in frog.lock and not in the Python that this program uses: `frog install` puts it there.
-  --> <dir>/clone/main.flet:3:1
+  --> <dir>/clone/main.flet:5:1
   |
 $ frog install
 Installed
@@ -104,7 +104,7 @@ Already there: python:tiny-words 1.2.0
 $ frog add python source-only
 error: Not installed
   pip did not choose the packages that source-only takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 $ frog add python source-only --allow-build source-only

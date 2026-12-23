@@ -1,0 +1,21 @@
+// A pointer and a length that C gives make one value too: a text that does not end with a zero is not read past its end.
+using interop.c;
+
+import view.*
+
+fun says(what: fun(): Void): Void {
+    try {
+        what();
+    } catch (e: Error) {
+        print("${e.code} ${e.message}");
+    }
+}
+
+split("a,bc,,d", 44, fun(part: String?) => print("'${part}'"));
+each_name(fun(name: String?, count: Int) => print("${name} ${count}"));
+each_row(fun(cells: List<Int>, bytes: List<Int>) => print("${cells} ${bytes}"));
+print("'${first_line()}' ${key() != null} ${key_bytes()} ${measures()}");
+print("${word(0)} ${word(1)} ${word(2)}");
+print("${name_of(1)} ${pond_depth(pond_of(1))}");
+says(fun() { print(name_of(2)); });
+says(fun() { print(pond_depth(pond_of(2))); });

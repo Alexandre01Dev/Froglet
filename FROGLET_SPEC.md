@@ -3141,7 +3141,7 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
-| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle; a C function of a file wrote past the end of what it was given, and the program stops |
 | `FLET3107` | a handle that holds no pointer — disposed, released, or never filled — was passed to the library |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last

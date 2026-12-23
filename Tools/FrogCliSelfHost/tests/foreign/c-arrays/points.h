@@ -14,8 +14,13 @@ int primes(int32_t *out, int max);
 /** Halves one point: nothing says that there are several. */
 void halve(Point *point, int times);
 
-/* What C could write past: these are left out. */
+/** How far a point gets in n steps of its own size: one point, and a number. */
+double reach(const Point *point, int n);
+/** Doubles the `n` values: a count that comes first. */
 void scale(int n, double *values);
+/** The corners of a square of this side. */
+void corners(Point out[4], double side);
+/* C could write past it, and nothing says how many there are: left out. */
 void every(Point *points, int stride);
 
 /** A path is freed by its library, so it is an object, whatever comes after it. */

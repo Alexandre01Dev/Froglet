@@ -50,7 +50,7 @@ One pipeline for every language. Only the first and the third steps know which o
 2. **Write the module** (`ForeignModel.flet`, `ForeignModuleText.flet`). What was read becomes ordinary Froglet source, which
    the compiler checks and the editor reads as any other, with the place of every name in the foreign file.
 3. **Write the shim** (`<Language>Plan.flet`). A small file in the foreign language, or in C, that includes the real file and
-   makes the calls. The foreign compiler therefore checks everything step 1 read: for C, one exact type assertion per function.
+   makes the calls. The foreign compiler therefore checks the functions step 1 read: for C, one exact type assertion for each. Constants and the fields of a struct are not checked.
 4. **Build**. The shim and the file are compiled with the program, and kept until one of them changes. C and Rust are linked
    in. The Python, JVM and .NET runtimes are loaded by the first call that needs them.
 
@@ -97,11 +97,19 @@ come last in the list, with their reason.
   ones they are given (cJSON's `AddItemToObject`, SDL's renderer and its window, libcurl's lists): a guess that is wrong frees memory in use. The
   program says it, with `using`, `dispose()` or the library's own function; or the header does, with
   `__attribute__((malloc(world_free, 1)))`. A leak is what C programmers expect, a crash is not.
-- A text that C returns is copied, and freed only when the header or the body of the function shows that it is the caller's.
+- **C writes only where there is room.** Which number counts which pointer is found once for the whole function
+  (`Foreign/CCounts.flet`). Lists that share a count are held to one length; a pointer that C writes through and that nothing counts is one value, or
+  the function is left out. A guard follows what C writes in: a function that goes past it stops the program with its name.
+- A text that C returns is copied, and freed only when it is sure that it is the caller's: the header says it or has a function that frees it, or the
+  body is an exact list of plain uses (`Foreign/COwnership.flet`). Anything else is a leak, which is not a crash.
+- **What C keeps of what it is given** is found in the C files of the project (`Foreign/CKeeping.flet`), and is a copy that stays. A doubt is a yes.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
+- **frog reads C without a compiler, and the compiler checks it.** The glue holds one `_Static_assert` for each constant, struct and scalar name that was
+  read: a header that decides something frog does not know stops the build with the name, and never gives a wrong value.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
-  thread, stops the program with a message (`FLET3108`) instead of running freed memory.
+  thread, stops the program with a message (`FLET3108`) instead of running freed memory. A C function that has no `void *` to give it back, and that
+  keeps it, is given one of 64 functions of the glue, each for one Froglet function.
 
 ## 5. The other direction
 

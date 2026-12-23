@@ -1,0 +1,6 @@
+using interop.rust;
+
+import zoo.make
+
+Frog frog = make();
+print(frog.greet());

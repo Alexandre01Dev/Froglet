@@ -173,7 +173,11 @@ export fun dotnetLibraries(asked: List<String>): List<String> {
 /// What the compiler is told, a line each: as the SDK does for a C# file run alone, but for the kind of what it makes.
 fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sources: List<String>): List<String> {
     List<String> lines = ["/nologo", "/nostdlib+", "/target:library", "/unsafe+", "/nullable:enable", "/optimize+", "/deterministic+", "/debug:embedded", "/warn:0", "/utf8output",
-        "/fullpaths", "/preferreduilang:en", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${answerPath(library)}"];
+        "/fullpaths", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${answerPath(library)}"];
+    // .NET without the cultures, as in many containers, speaks English and knows no other name for it: the compiler would warn.
+    if (!["1", "true"].contains((environmentVariable("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT") ?? "").toLower())) {
+        lines.add("/preferreduilang:en");
+    }
     List<String> none = [];
     List<String> names = [];
     for (entry in listDir(sdk.references) ?? none) {
@@ -243,6 +247,12 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
     }
     if (prefixes.length == 0) {
         return steps;
+    }
+    for (source in sources) {
+        if (source.contains("\"")) {
+            // Its compiler takes every quote out of a path, and has no way to write one.
+            throw Error("FLET1393", "the C# compiler takes no file whose path holds a \", as that of ${getFileName(source)} does: rename the folder or the file.");
+        }
     }
     if (platform.name() == "windows") {
         throw Error("FLET1395", "${if (sources.length == 0) "A type of .NET" else getFileName(sources[0])} cannot be called from a program built on Windows yet.");

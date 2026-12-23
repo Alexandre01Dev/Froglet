@@ -1,0 +1,8 @@
+using interop.csharp;
+
+include Exact as e;
+import Exact.{Status}
+
+print(Status.RateLimited);
+print(e.Status.RateLimited);
+print(Status.TooMany == e.Status_RateLimited());

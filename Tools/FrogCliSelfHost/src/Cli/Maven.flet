@@ -44,7 +44,7 @@ export fun installJava(job: PackageJob) {
         job.found = job.pinned;
         return;
     }
-    String shown = job.asked[0].key();
+    String shown = job.shown();
     String home = javaHome();
     if (home == "") {
         job.refuse("${shown} is a Java library: installing it takes a JDK, and ${noJdk()}");

@@ -1,3 +1,5 @@
+using interop.rust;
+
 import shapes.{Circle, area, cylinder, larger, unit, volume}
 import my_kit.{twice}
 import my_kit.words.{loud}

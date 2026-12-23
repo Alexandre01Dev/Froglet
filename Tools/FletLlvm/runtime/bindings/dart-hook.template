@@ -1,0 +1,41 @@
+// What `dart run`, `dart test`, `dart build` and Flutter ask of this package: its native library, for the system they build for.
+// They ask, and read the answer, in JSON. The packages hooks and code_assets do the same, and would be two more to download.
+import 'dart:convert';
+import 'dart:io';
+
+void main(List<String> arguments) {
+  final asked = arguments.lastWhere((argument) => argument != '--config').replaceFirst('--config=', '');
+  final input = jsonDecode(File(asked).readAsStringSync()) as Map<String, Object?>;
+  final config = input['config'] as Map<String, Object?>;
+  final assets = <Object>[];
+  final dependencies = <String>[];
+  if ((config['build_asset_types'] as List<Object?>).contains('code_assets/code')) {
+    final target = (config['extensions'] as Map<String, Object?>)['code_assets'] as Map<String, Object?>;
+    final system = target['target_os'] as String;
+    final name = switch (system) {
+      'windows' => '@FILE@.dll',
+      'macos' || 'ios' => 'lib@FILE@.dylib',
+      _ => 'lib@FILE@.so',
+    };
+    final file = File.fromUri(Directory(input['package_root'] as String).uri.resolve('native/$system-${target['target_architecture']}/$name'));
+    if (!file.existsSync()) {
+      stderr.writeln('@PACKAGE@ has no native library for this system: `frog build --lib --for dart` makes it, on that system, and it goes there: ${file.path}');
+      exit(1);
+    }
+    dependencies.add(file.path);
+    assets.add({
+      'type': 'code_assets/code',
+      'encoding': {
+        'id': 'package:@PACKAGE@/@PACKAGE@.dart',
+        'file': file.path,
+        'link_mode': {'type': 'dynamic_loading_bundle'},
+      },
+    });
+  }
+  File(input['out_file'] as String).writeAsStringSync(jsonEncode({
+    'status': 'success',
+    'timestamp': '${DateTime.now()}',
+    'assets': assets,
+    'dependencies': dependencies,
+  }));
+}

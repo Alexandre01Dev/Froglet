@@ -288,6 +288,7 @@ export fun copyDiagnostic(source: Diagnostic): Diagnostic {
     copy.help = source.help;
     copy.write = source.write;
     copy.writeIsCertain = source.writeIsCertain;
+    copy.writeLine = source.writeLine;
     copy.writeJoinsNext = source.writeJoinsNext;
     copy.nameIsNew = source.nameIsNew;
     copy.nearNames = source.nearNames[:];
@@ -373,7 +374,7 @@ export class TextHash {
 
 /// The format's version: a record of another version is ignored.
 export fun bodyRecordFormat(): String {
-    return "frog-bodies 2";
+    return "frog-bodies 3";
 }
 
 export fun allOpCodes(): List<OpCode> {
@@ -906,6 +907,7 @@ fun writeDiagnostic(out: RecordWriter, diagnostic: Diagnostic) {
     out.optional(diagnostic.help);
     out.optional(diagnostic.write);
     out.flag(diagnostic.writeIsCertain);
+    out.int(diagnostic.writeLine);
     out.flag(diagnostic.writeJoinsNext);
     out.flag(diagnostic.nameIsNew);
     out.texts(diagnostic.nearNames);
@@ -944,6 +946,7 @@ fun readDiagnostic(input: RecordReader): Diagnostic {
     diagnostic.help = input.optional();
     diagnostic.write = input.optional();
     diagnostic.writeIsCertain = input.flag();
+    diagnostic.writeLine = input.int();
     diagnostic.writeJoinsNext = input.flag();
     diagnostic.nameIsNew = input.flag();
     diagnostic.nearNames = input.texts();

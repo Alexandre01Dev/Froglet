@@ -10,7 +10,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Host.FileSystem.{getFileName, lastIndexOf};
 import Html.HtmlModule.{HtmlModuleResult, HtmlPageMember};
-import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace, foreignMaker};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, documentationAt, isValueKind};
 import Cli.LspNavigation.{NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
@@ -491,7 +491,7 @@ export fun documentationOf(item: MemberItem): String? {
 }
 
 /// The members of the type `typeName`: those its declaration in the project lists (with its base class's), then the
-/// library's. `staticOnly` (a type named, not a value): an enum's variants and every member. `asker`: the file that asks,
+/// library's. `staticOnly` (a type named, not a value): an enum's variants, a class's static members and named constructors. `asker`: the file that asks,
 /// which sees the private members of its own types only. `only`: the one name wanted, "" for all.
 export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile, only: String = ""): List<MemberItem> {
     List<MemberItem> items = [];
@@ -512,7 +512,8 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
             Declaration d = found.declaration as Declaration;
             ParsedFile holder = found.file as ParsedFile;
             for (child in d.children) {
-                if ((only == "" || child.name == only) && child.kind != DeclarationKind.Constructor && !(child.isPrivate && holder != asker)) {
+                Bool isWanted = if (only == "") isOffered(child, staticOnly, holder) else child.name == only && child.kind != DeclarationKind.Constructor;
+                if (isWanted && !(child.isPrivate && holder != asker)) {
                     items.add(declarationItem(child, holder));
                 }
             }
@@ -536,6 +537,14 @@ export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorks
         }
     }
     return items;
+}
+
+/// Whether a member is offered after a type's name, `ofType`, or after one of its objects.
+fun isOffered(member: Declaration, ofType: Bool, holder: ParsedFile): Bool {
+    if (member.kind == DeclarationKind.Constructor) {
+        return ofType && member.name != "init" && !(member.name == foreignMaker && holder.foreign != null);
+    }
+    return ofType == (member.isStatic || member.kind == DeclarationKind.EnumMember);
 }
 
 /// What a module offers: an included page's ids first, as the elements they are; then its names, those that Froglet cannot

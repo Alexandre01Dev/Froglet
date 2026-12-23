@@ -576,7 +576,7 @@ export class WatchState {
             cli.eprint("${mark} ${this.place(d)} ${d.code} ${text}");
             String? write = d.write;
             if (write != null && mark != "-") {
-                cli.eprint("  write: ${write}");
+                cli.eprint(d.shownWrite("  write"));
             }
             return;
         }
@@ -585,7 +585,7 @@ export class WatchState {
         cli.eprint("  ${label} ${kind} ${d.code} ${this.place(d)} ${text}");
         String? write = d.write;
         if (write != null && mark != "-") {
-            cli.eprint("        write: ${write}");
+            cli.eprint(d.shownWrite("        write"));
         }
     }
 }

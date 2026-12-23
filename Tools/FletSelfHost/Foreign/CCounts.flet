@@ -1,0 +1,632 @@
+// How many values each pointer of a C function leads to: which integer counts which pointer, found once for the whole function, before
+// Foreign/CPlan.flet plans its parameters. An integer that counts a list is not asked of the program: it is the list's length. A pointer
+// that C writes through and that nothing counts could make C write past what it is given: it is one value only when nothing says that
+// it may be several, else the function is left out with the reason.
+import Foreign.CReader.{CParameter, CType, CKind};
+import Host.Chars.{codeUnitsOf};
+
+/// The words of a C name: split at `_` and where a capital follows a small letter.
+export fun wordsOf(name: String): List<String> {
+    List<String> words = [];
+    List<Int> codes = codeUnitsOf(name);
+    var start = 0;
+    for (k in 0..codes.length + 1) {
+        Bool ends = k == codes.length || codes[k] == 95;
+        Bool turns = !ends && k > start && codes[k] >= 65 && codes[k] <= 90 && !(codes[k - 1] >= 65 && codes[k - 1] <= 90);
+        if (ends || turns) {
+            if (k > start) {
+                words.add(name.substring(start, k - start));
+            }
+            start = if (ends) k + 1 else k;
+        }
+    }
+    return words;
+}
+
+export fun smallWords(name: String): List<String> {
+    List<String> words = [];
+    for (word in wordsOf(name)) {
+        words.add(word.toLower());
+    }
+    return words;
+}
+
+/// The last word of a name, without the number after it: `NameLength2`.
+fun lastWord(name: String): String {
+    List<String> words = smallWords(name);
+    return if (words.length == 0) "" else withoutNumber(words[words.length - 1]);
+}
+
+fun withoutNumber(name: String): String {
+    var end = name.length;
+    while (end > 1 && "0123456789".contains(name.substring(end - 1, 1))) {
+        end -= 1;
+    }
+    return name.substring(0, end);
+}
+
+/// What a parameter is, as far as counting goes.
+export enum CRole {
+    /// A number with a point, a struct by value, an object, a function, or the `void *` that a function is given back.
+    Other,
+    Integer,
+    /// `const char *` ends with a zero: a number beside it is its length only when its name says so.
+    Text,
+    /// A pointer to numbers, bytes or records.
+    Values,
+    /// A pointer to pointers.
+    Pointers
+}
+
+export class CCounts {
+    /// For each parameter, the integer that counts what it leads to, or -1.
+    var countOf: List<Int> = [];
+    /// For bytes that C fills, the pointer by which it learns how many there is room for, `char *buffer, size_t *length`, or -1.
+    var roomOf: List<Int> = [];
+    /// Why the function is left out, or "".
+    var trouble: String = "";
+
+    fun counts(at: Int): Bool {
+        return this.countOf.contains(at);
+    }
+
+    /// How many pointers have the count of the pointer `at`.
+    fun sharing(at: Int): Int {
+        var pointers = 0;
+        for (count in this.countOf) {
+            pointers += if (count == this.countOf[at]) 1 else 0;
+        }
+        return pointers;
+    }
+}
+
+/// `count`, `n`, `buffer_size`, `num_points`, `inlen`.
+export fun isCountName(name: String): Bool {
+    List<String> words = smallWords(name);
+    if (words.length == 0) {
+        return false;
+    }
+    String last = lastWord(name);
+    if (["n", "num", "count", "cnt", "len", "length", "size", "sz", "capacity", "cap", "bytes", "nbytes", "nbyte", "items", "elements", "elems",
+        "nelem", "nmemb", "nitems", "total", "argc"].contains(last) || last.endsWith("len") || last.endsWith("size") || last.endsWith("length")) {
+        return true;
+    }
+    // num_points; `n_threads` counts something else.
+    return words.length > 1 && ["n", "num", "nb"].contains(words[0]) &&
+        !["iter", "iters", "iterations", "threads", "workers", "jobs", "steps", "passes", "loops", "times", "tries", "retries", "repeats"].contains(last);
+}
+
+/// Whether a pointer of this name leads to the values, though an integer so called counts them: `uint8_t *bytes`, `int *items`; not
+/// `size_t *bytes` nor `int *num_items`.
+fun isContentName(name: String, isBytes: Bool): Bool {
+    for (word in smallWords(name)) {
+        if (["n", "num", "nb", "number", "count", "total", "max"].contains(word)) {
+            return false;
+        }
+    }
+    String last = lastWord(name);
+    return (isBytes && last == "bytes") || ["items", "elements", "elems"].contains(last);
+}
+
+/// What an integer beside an array that C fills may also be called.
+fun isLimitName(name: String): Bool {
+    return ["max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "slots"].contains(lastWord(name));
+}
+
+/// Whether a count is named after nothing in particular: `n`, `max_count`, `data_size`; not `callout_num`, `fragsize`, `outlen`.
+fun isPlainCount(name: String): Bool {
+    for (word in smallWords(name)) {
+        if (!["n", "num", "count", "cnt", "len", "length", "size", "sz", "capacity", "cap", "bytes", "nbytes", "nbyte", "byte", "items", "elements", "elems", "nelem",
+            "nmemb", "nitems", "total", "argc", "max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "slots", "of", "values", "entries",
+            "data", "buf", "buffer", "buflen", "bufsize", "bufsz", "datalen", "array", "arr"].contains(withoutNumber(word))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// An integer that says no length, wherever it is.
+fun isOtherName(name: String): Bool {
+    return ["flags", "flag", "options", "option", "mode", "color", "colour", "fgcolor", "x", "y", "fd", "index", "idx", "level", "type", "id", "kind"].contains(lastWord(name));
+}
+
+/// The sides of a picture or a table, which together say how many it holds, in a way that frog does not guess.
+fun isSideName(name: String): Bool {
+    return ["width", "height", "w", "h", "rows", "cols", "columns", "stride", "pitch", "depth"].contains(lastWord(name));
+}
+
+/// Whether a count of this name may be about a text beside it, or about anything: `n`, `size`.
+fun isVagueCount(name: String): Bool {
+    return ["n", "size", "sz", "num", "total"].contains(name.toLower());
+}
+
+/// Whether the number `count` beside the pointer `pointer` says how long it is where C gives both, to a function of the program or in a struct:
+/// `const char *data, size_t size`. `isSize`: it is a size_t.
+export fun isLengthBeside(count: String, isSize: Bool, pointer: String): Bool {
+    if (isTextLength(count, pointer) || isCountOf(count, pointer, true) || (isSize && (count == "" || isVagueCount(count)))) {
+        return true;
+    }
+    return ["data", "buf", "buffer", "bytes", "chunk", "ptr", "block"].contains(lastWord(pointer)) && isPlainCount(count) && isCountName(count);
+}
+
+/// Whether `count` says the length of the text `text`: `len`, `text_length`, `nbytes`; not `size`, `n`, `max_len` or `line_length`.
+export fun isTextLength(count: String, text: String): Bool {
+    List<String> words = smallWords(count);
+    if (words.length == 0) {
+        return false;
+    }
+    String last = words.pop();
+    Bool isLength = ["len", "length", "nbytes", "nbyte", "bytes"].contains(last) || (last == "byte" && words.contains("n"));
+    if (!isLength) {
+        return last.endsWith("len") && words.length == 0 && !["maxlen", "minlen"].contains(last);
+    }
+    List<String> own = smallWords(text);
+    for (word in words) {
+        if (!own.contains(word) && !["n", "num", "str", "string", "text", "data", "buf", "buffer", "in", "src", "input", "msg", "message", "byte"].contains(word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Whether the name of a pointer to a `target` says that it leads to several values: `points`, `values`, `matrix`. `type`: the name of the
+/// record it leads to, or "": `Options *options` is one, `Point *points` several, and `int *rows` is one.
+export fun seemsMany(name: String, target: CType, type: String): Bool {
+    String last = lastWord(name);
+    if (["array", "arr", "vec", "vector", "argv"].contains(last)) {
+        return true;
+    }
+    if (target.kind == CKind.Int) {
+        return ["buf", "buffer", "data", "list", "table", "matrix", "image", "img", "bitmap", "grid", "values", "ids", "codes", "indices", "indexes", "offsets", "numbers",
+            "ints", "ranges", "positions", "points", "samples", "pixels", "items", "elements", "colors", "colours", "keys", "types", "weights", "entries", "vertices",
+            "primes", "digits"].contains(last);
+    }
+    if (target.kind == CKind.Float && ["buf", "buffer", "data", "list", "table", "matrix", "image", "img", "bitmap", "grid", "xyz"].contains(last)) {
+        return true;
+    }
+    if (last.length < 4 || !last.endsWith("s") || last.endsWith("ss") || type.toLower().contains(last)) {
+        return false;
+    }
+    return !["status", "bias", "axis", "radius", "alias", "flags", "focus", "basis", "analysis", "bounds", "stats", "params", "options", "opts", "settings", "canvas",
+        "lens", "seconds", "millis", "extents", "metrics"].contains(last);
+}
+
+/// Whether a pointer of this name is where C leaves what it makes, one value or several.
+export fun isOutName(name: String): Bool {
+    return ["out", "dst", "dest", "output", "to", "target", "result", "results"].contains(lastWord(name)) || smallWords(name).contains("out");
+}
+
+fun plainName(name: String): String {
+    return name.toLower().replace("_", "");
+}
+
+/// The names one of `plural` may have: `vertex` of `vertices`, `body` of `bodies`.
+fun namesOfOne(plural: String): List<String> {
+    List<String> names = [plural];
+    if (plural.length > 2 && plural.endsWith("s")) {
+        names.add(plural.substring(0, plural.length - 1));
+        if (plural.endsWith("ies")) {
+            names.add(plural.substring(0, plural.length - 3) + "y");
+        }
+        if (plural.endsWith("ices")) {
+            names.add(plural.substring(0, plural.length - 4) + "ex");
+            names.add(plural.substring(0, plural.length - 4) + "ix");
+        }
+    }
+    return names;
+}
+
+/// Whether the name of `count` says that it is about the pointer `pointer`: `srcSize` and `src`, `num_points` and `points`, `cbName` and
+/// `szName`. `beside`: they touch, and a letter is enough, `abuf, alen`.
+fun isCountOf(count: String, pointer: String, beside: Bool): Bool {
+    String whole = plainName(count);
+    if (pointer == "" || count == "" || whole == plainName(pointer)) {
+        return false;
+    }
+    List<String> counts = ["len", "length", "size", "sz", "cap", "capacity", "count", "cnt", "n", "num", "bytes", "max", "maxlen", "maxsize"];
+    if (beside && whole.substring(0, 1) == plainName(pointer).substring(0, 1) && ["len", "length", "size"].contains(whole.substring(1))) {
+        return true;
+    }
+    for (one in namesOfOne(plainName(pointer))) {
+        if (whole.startsWith(one) && counts.contains(whole.substring(one.length))) {
+            return true;
+        }
+        for (start in ["n", "num", "nb", "numof", "numberof"]) {
+            if (whole == start + one) {
+                return true;
+            }
+        }
+        if (one.length > 1 && whole == one + "l") {
+            // OpenSSL's `in, inl`.
+            return true;
+        }
+        // extra_fds and extra_nfds, extra_num_fds
+        List<String> words = smallWords(count);
+        for (k in 0..words.length) {
+            String word = words[k];
+            words[k] = if (counts.contains(word)) "" else if (word.startsWith("n")) word.substring(1) else word;
+            if (words.join("") == one) {
+                return true;
+            }
+            words[k] = word;
+        }
+    }
+    // Microsoft's: the bytes of a text, or of a buffer.
+    String bare = withoutMark(pointer);
+    return bare != pointer && ["cb" + bare, "cch" + bare, "cb" + bare + "Max", "cch" + bare + "Max"].contains(count);
+}
+
+/// `ConnStrIn` of `szConnStrIn`.
+fun withoutMark(name: String): String {
+    for (mark in ["lpsz", "psz", "sz", "rgb", "rg", "lp", "pb"]) {
+        if (name.startsWith(mark) && name.length > mark.length && name.substring(mark.length, 1) != name.substring(mark.length, 1).toLower()) {
+            return name.substring(mark.length);
+        }
+    }
+    return name;
+}
+
+class CCounter {
+    /// A function that makes what it leaves in a `T **`, by its name.
+    var makes: Bool;
+    var parameters: List<CParameter>;
+    var roles: List<CRole>;
+    /// The name of the record each parameter leads to, or "".
+    var records: List<String>;
+    var found: CCounts;
+    /// The integers whose name says which pointer they count, and those that follow a text and may be about it.
+    var ofOne: Set<Int>;
+    var besideText: Set<Int>;
+
+    init(function: String, parameters: List<CParameter>, roles: List<CRole>, records: List<String>) {
+        this.makes = false;
+        for (word in smallWords(function)) {
+            this.makes = this.makes || ["new", "create", "make", "init", "open", "alloc", "load", "dup", "copy", "clone", "parse", "decode"].contains(word);
+        }
+        this.parameters = parameters;
+        this.roles = roles;
+        this.records = records;
+        this.found = CCounts();
+        this.ofOne = Set<Int>();
+        this.besideText = Set<Int>();
+        for (parameter in parameters) {
+            this.found.countOf.add(-1);
+            this.found.roomOf.add(-1);
+        }
+    }
+
+    fun name(at: Int): String {
+        return this.parameters[at].name;
+    }
+
+    fun shown(at: Int): String {
+        return if (this.name(at) == "") "its parameter ${at + 1}" else "`${this.name(at)}`";
+    }
+
+    fun target(at: Int): CType {
+        return this.parameters[at].type.target as CType;
+    }
+
+    fun isPointer(at: Int): Bool {
+        return this.roles[at] == CRole.Text || this.roles[at] == CRole.Values || this.roles[at] == CRole.Pointers;
+    }
+
+    /// A pointer whose count is not known.
+    fun isOpen(at: Int): Bool {
+        return this.isPointer(at) && this.found.countOf[at] < 0 && this.parameters[at].count < 0;
+    }
+
+    /// The same, when the file does not say it in words that are not read here, `double x[2 * n]`.
+    fun isFree(at: Int): Bool {
+        return this.isOpen(at) && this.parameters[at].countedBy == "";
+    }
+
+    fun isBytes(at: Int): Bool {
+        CType target = this.target(at);
+        return target.kind == CKind.Int && (target.isChar || target.name == "UInt8" || target.name == "Int8");
+    }
+
+    fun isWritten(at: Int): Bool {
+        return (this.roles[at] == CRole.Values || this.roles[at] == CRole.Pointers) && !this.target(at).isConst;
+    }
+
+    fun isMany(at: Int): Bool {
+        return this.parameters[at].isArray || (seemsMany(this.name(at), this.target(at), this.records[at]) && !this.isCounter(at));
+    }
+
+    /// A pointer to a number that is itself a count, `int *num_points`, `size_t *written_size`.
+    fun isCounter(at: Int): Bool {
+        if (this.roles[at] != CRole.Values || this.target(at).kind != CKind.Int || this.parameters[at].isArray) {
+            return false;
+        }
+        for (k in 0..this.parameters.length) {
+            if (k != at && this.isPointer(k) && isCountOf(this.name(at), this.name(k), false)) {
+                return true;
+            }
+        }
+        String name = this.name(at);
+        if (isContentName(name, this.isBytes(at))) {
+            return false;
+        }
+        return isCountName(name) || name.startsWith("pcb") || name.startsWith("pcch") || smallWords(name).contains("len");
+    }
+
+    /// Whether two pointers lead to values of one type; `void *` leads to bytes.
+    fun isSameType(at: Int, other: Int): Bool {
+        CType a = this.target(at);
+        CType b = this.target(other);
+        String record = this.records[at];
+        if (record != "" || this.records[other] != "") {
+            return record == this.records[other];
+        }
+        return nameOfType(a) == nameOfType(b);
+    }
+
+    /// An integer that may count a pointer, by its name; one without a name when it is a size_t.
+    fun isCount(at: Int): Bool {
+        if (this.roles[at] != CRole.Integer) {
+            return false;
+        }
+        return isCountName(this.name(at)) || (this.name(at) == "" && this.parameters[at].type.isSize);
+    }
+
+    fun pairAll(owned: Map<Int, Int>): CCounts {
+        for (at in owned) {
+            this.found.countOf[at] = owned[at];
+            this.ofOne.add(owned[at]);
+        }
+        this.readSaid();
+        this.readNames();
+        this.readRuns();
+        this.readCountsBefore();
+        for (at in 0..this.parameters.length) {
+            if (this.isFree(at) && this.isWritten(at) && this.roles[at] == CRole.Values && this.isBytes(at)) {
+                this.found.roomOf[at] = this.roomFor(at);
+            }
+            if (this.found.trouble == "" && this.isOpen(at) && this.isWritten(at) && this.found.roomOf[at] < 0) {
+                this.found.trouble = this.troubleOf(at);
+            }
+        }
+        return this.found;
+    }
+
+    /// `__counted_by(n)`, `double x[n]`.
+    fun readSaid() {
+        for (at in 0..this.parameters.length) {
+            String said = this.parameters[at].countedBy;
+            if (said == "" || !this.isPointer(at)) {
+                continue;
+            }
+            for (k in 0..this.parameters.length) {
+                if (this.roles[k] == CRole.Integer && this.name(k) == said) {
+                    this.found.countOf[at] = k;
+                    this.ofOne.add(k);
+                }
+            }
+        }
+    }
+
+    /// `src, dst, srcSize, dstCapacity`: each pointer that one integer names.
+    fun readNames() {
+        var paired = false;
+        // A text last: `src_size` is its length beside `dst_size`, not beside nothing, as `font_size` is not.
+        for (texts in [false, true]) {
+            for (count in 0..this.parameters.length) {
+                if (this.roles[count] != CRole.Integer || this.found.counts(count)) {
+                    continue;
+                }
+                var owner = -1;
+                for (at in 0..this.parameters.length) {
+                    if (this.isFree(at) && (this.roles[at] == CRole.Text) == texts && !this.isCounter(at) && isCountOf(this.name(count), this.name(at), count == at + 1)) {
+                        owner = at;
+                    }
+                }
+                if (owner >= 0 && (!texts || paired || isTextLength(this.name(count), this.name(owner)))) {
+                    this.found.countOf[owner] = count;
+                    this.ofOne.add(count);
+                    paired = paired || !texts;
+                }
+            }
+        }
+    }
+
+    /// The pointers just before a count share it: `out, a, b, n`.
+    fun readRuns() {
+        var at = 0;
+        while (at < this.parameters.length) {
+            if (!this.isPointer(at)) {
+                at += 1;
+                continue;
+            }
+            Int start = at;
+            while (at < this.parameters.length && this.isPointer(at)) {
+                at += 1;
+            }
+            List<Int> free = [];
+            for (k in start..at) {
+                if (this.isFree(k)) {
+                    free.add(k);
+                }
+            }
+            List<Int> counts = [];
+            while (at < this.parameters.length && this.mayFollow(at, start)) {
+                counts.add(at);
+                at += 1;
+            }
+            if (free.length > 0 && counts.length > 0) {
+                this.share(free, counts, counts[0] - 1);
+            }
+        }
+    }
+
+    /// Whether the integer `at` may count the pointers from `start` that are just before it.
+    fun mayFollow(at: Int, start: Int): Bool {
+        if (this.found.counts(at) || this.roles[at] != CRole.Integer) {
+            return false;
+        }
+        if (this.isCount(at)) {
+            return true;
+        }
+        for (k in start..at) {
+            if (isLimitName(this.name(at)) && this.isFree(k) && this.isWritten(k) && (this.isMany(k) || isOutName(this.name(k)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun share(free: List<Int>, counts: List<Int>, last: Int) {
+        Int count = counts[0];
+        if (free.contains(last) && this.roles[last] == CRole.Values && counts.length > 1 && (this.target(last).kind == CKind.Void || this.isBytes(last))) {
+            List<String> sizes = ["size", "sz"];
+            List<String> numbers = ["count", "n", "num", "nmemb", "nitems", "nelem", "cnt"];
+            String first = this.name(count).toLower();
+            String second = this.name(counts[1]).toLower();
+            Bool sized = (sizes.contains(first) && numbers.contains(second)) || (numbers.contains(first) && sizes.contains(second));
+            if (sized) {
+                this.found.trouble = "${this.shown(count)} and ${this.shown(counts[1])} say together how much ${this.shown(last)} holds: write a C function that takes a pointer and one length";
+                return;
+            }
+        }
+        if (free.length > 1 && counts.length == free.length) {
+            // As many counts as pointers: each its own.
+            for (k in 0..free.length) {
+                if (this.joins(free[k], counts[k], true, free[k])) {
+                    this.found.countOf[free[k]] = counts[k];
+                }
+            }
+            return;
+        }
+        if (counts.length > 1 && free.length > 1 && this.isCount(counts[1])) {
+            // Two counts for three pointers: C alone knows. The pointers that C writes through are looked at again.
+            return;
+        }
+        var taken = false;
+        for (at in free) {
+            if (this.joins(at, count, at == last, last)) {
+                this.found.countOf[at] = count;
+                taken = true;
+            }
+        }
+        if (!taken && free.contains(last) && this.roles[last] == CRole.Text && isVagueCount(this.name(count))) {
+            this.besideText.add(count);
+        }
+    }
+
+    /// Whether the pointer `at` may be counted by `count`, which is not named after it. `beside`: they touch; `last`: the pointer that does.
+    fun joins(at: Int, count: Int, beside: Bool, last: Int): Bool {
+        if (this.roles[at] == CRole.Text) {
+            return beside && (this.name(count) == "" || isTextLength(this.name(count), this.name(at)));
+        }
+        if (this.roles[at] == CRole.Pointers) {
+            // `Node **nodes, int count`, `char **out, int max`; not `Pool **pool, int size`, which makes one.
+            return this.isMany(at) || (beside && !this.makes && (this.target(at).isConst || isOutName(this.name(at)) || (this.target(at).target as CType).isConst));
+        }
+        if (this.isCounter(at)) {
+            return false;
+        }
+        String record = this.records[at];
+        if (record != "" && isVagueCount(this.name(count)) && plainName(record) == plainName(this.name(at))) {
+            // `const Frog *frog, int n`: one frog, and a number.
+            return false;
+        }
+        if (this.isMany(at)) {
+            return true;
+        }
+        if (!beside && !this.isSameType(at, last)) {
+            return false;
+        }
+        // `size_t *sent, long fragsize`: one number, and another.
+        return !this.isWritten(at) || this.target(at).kind != CKind.Int || this.isBytes(at) || this.name(count) == "" || isPlainCount(this.name(count));
+    }
+
+    /// `int n, double *x`: a count that no pointer before it takes counts those just after it.
+    fun readCountsBefore() {
+        for (count in 0..this.parameters.length) {
+            if (!this.isCount(count) || this.name(count) == "" || !isPlainCount(this.name(count)) || this.found.counts(count) || this.besideText.contains(count)) {
+                continue;
+            }
+            var at = count + 1;
+            while (at < this.parameters.length && this.isFree(at) && this.roles[at] != CRole.Text) {
+                Bool answers = isAnswerName(this.name(at)) && (at > count + 1 || (this.isWritten(at) && isVagueCount(this.name(count))));
+                if (this.joins(at, count, at == count + 1, count + 1) && !answers) {
+                    this.found.countOf[at] = count;
+                }
+                at += 1;
+            }
+        }
+    }
+
+    /// `dest, uLongf *destLen`: the integer that C reads there, and changes.
+    fun roomFor(at: Int): Int {
+        for (k in 0..this.parameters.length) {
+            if (k != at && this.isFree(k) && this.isWritten(k) && this.roles[k] == CRole.Values && this.target(k).kind == CKind.Int && !this.isBytes(k) &&
+                    !this.parameters[k].isArray && (isCountOf(this.name(k), this.name(at), k == at + 1) || (k == at + 1 && isCountName(this.name(k))))) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    /// Why the pointer `at`, which C writes through and nothing counts, may be several values. "" for one value, and for bytes whose
+    /// length C learns from no number.
+    fun troubleOf(at: Int): String {
+        String name = this.shown(at);
+        const how = "and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer";
+        if (this.parameters[at].countedBy != "") {
+            return "C writes in ${name}, whose length is not one of the parameters but is made from them: write a C function that takes the length";
+        }
+        if (this.target(at).kind == CKind.Void) {
+            return "";
+        }
+        if (this.roles[at] == CRole.Pointers) {
+            // `Info **infos, int *count`: C makes the array, and leaves one pointer.
+            return if (!this.isMany(at) || (at + 1 < this.parameters.length && this.roles[at + 1] == CRole.Values && this.isCounter(at + 1))) "" else "C writes in ${name}, ${how}";
+        }
+        Bool bytes = this.isBytes(at);
+        for (k in 0..this.parameters.length) {
+            // `color` says no length of the text `s`; of `out` or `buf`, it does not say that there is none.
+            Bool isOther = isOtherName(this.name(k)) && !isOutName(this.name(at)) && !this.isMany(at);
+            if (this.roles[k] == CRole.Integer && (if (bytes) !this.found.counts(k) && !isOther else this.mayCount(k, at))) {
+                return "C writes in ${name}, ${how}";
+            }
+        }
+        return if (!bytes && this.isMany(at)) "C writes in ${name}, ${how}" else "";
+    }
+
+    /// Whether the integer `count` may say how many values `at` holds, as far as the names and the order tell.
+    fun mayCount(count: Int, at: Int): Bool {
+        if (this.ofOne.contains(count) || this.besideText.contains(count) || this.isCounter(at) || isAnswerName(this.name(at))) {
+            return false;
+        }
+        String record = this.records[at];
+        if (record != "" && !this.isMany(at) && record.toLower().contains(lastWord(this.name(at)))) {
+            // `hash_state *state`
+            return false;
+        }
+        if (this.found.counts(count)) {
+            // `y` of (double *y, double k, const double *x, int n), `out` of (const int *in, int n, int *out); not `low` after a list.
+            return if (at < count) this.isSameType(at, this.found.countOf.indexOf(count)) else isOutName(this.name(at));
+        }
+        if (this.isCount(count) || isLimitName(this.name(count))) {
+            return isPlainCount(this.name(count));
+        }
+        // (float *image, int width, int height)
+        return isSideName(this.name(count)) && count > at && this.roles[at + 1] == CRole.Integer;
+    }
+}
+
+fun nameOfType(type: CType): String {
+    return if (type.kind == CKind.Void) "UInt8" else if (type.isChar) "char" else type.name;
+}
+
+/// What C calls the one answer it leaves beside a list.
+fun isAnswerName(name: String): Bool {
+    return ["result", "res", "status", "info", "err", "error", "ret", "value", "sum", "mean", "min", "max", "total", "resultp"].contains(lastWord(name));
+}
+
+/// Which integer counts each pointer of `function`, whose parameters have these `roles`, and lead to the records `records`.
+/// `owned`: the pointers whose count is known already.
+export fun countsOf(function: String, parameters: List<CParameter>, roles: List<CRole>, records: List<String>, owned: Map<Int, Int>): CCounts {
+    return CCounter(function, parameters, roles, records).pairAll(owned);
+}

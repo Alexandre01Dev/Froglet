@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Compilation.InteropLines.{InteropLine, interopLine};
+import Compilation.InteropLines.{InteropLine, interopLine, announcedAlone};
 import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
@@ -84,7 +84,7 @@ import ProjectSystem.FletEdition.{FletEdition};
 import Host.Files.{readAllText, FileText, listDir, environmentVariable};
 import Foreign.PythonPackages.{projectEnvironment};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
-import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Extensions.FletBundledLowering.{FletBundledLowering};
@@ -102,6 +102,8 @@ import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 export class SourceModuleGraph {
     /// The project settings this graph was resolved under, for project-level opt-ins.
     var projectSettings: FletProjectSettings;
+    /// The names by which modules that stand for no Froglet file were asked for, by SourceModule.sourceIndex.
+    var moduleNames: Map<Int, String> = {};
     /// Provider-backed modules (constant and generated) the graph depends on.
     var providerModules: List<FletProviderModuleInfo> = [];
     var entry: SourceModule;
@@ -171,6 +173,8 @@ export class SourceModule {
     var interop: Set<String>? = null;
     /// The files of other languages it names: by their alias, or by their path when their names come without one.
     var foreignNamed: Map<String, ForeignUnit> = {};
+    /// The import that takes names of each module, by the module's number (Compilation/ImportEdits.flet adds one to it).
+    var importsOf: Map<Int, ImportDeclarationSyntax> = {};
     /// ValidationSyntaxTree: the module as its file reads, before any synthesized glue, which the project's validation
     /// profiles check (Extensions/FletValidationPolicy.flet). Null for a module no profile applies to (a library
     /// package's, a generated one, a style or page file's) and when the project enables none.
@@ -1293,6 +1297,8 @@ export class SourceModuleGraphBuilder {
             if (manifest != null && manifest.sourcesFolder != null) {
                 String? projectFolder = getDirectoryName(getFullPath(manifest.filePath));
                 this.sourceRoot = getFullPath(combine(projectFolder ?? ".", manifest.sourcesFolder as String));
+            } else if (host.importRoot != null) {
+                this.sourceRoot = host.importRoot;
             }
         }
 
@@ -1327,6 +1333,7 @@ export class SourceModuleGraphBuilder {
             activeFeatures.add(builder.activeFeatures.get(featureName) as FletFeatureManifest);
         }
         SourceModuleGraph graph = SourceModuleGraph(entry, builder.dependencyOrder, builder.sources, projectSettings.enforceAutoIncludes, FletFeatureRegistry(activeFeatures), builder.providerModules, projectSettings);
+        graph.moduleNames = builder.generatedModuleNames;
         List<Diagnostic> none = [];
         return SourceModuleGraphResult(graph, none);
     }
@@ -1633,6 +1640,7 @@ export class SourceModuleGraphBuilder {
             }
             if (path == null) {
                 this.report("FLET1302", if (language.name == foreignC) missingHeader(written) else "'${written}' is not beside this file.", module, place);
+                this.hintNearPath(module, written, getFullPath(combine(folder, written)), place);
                 return;
             }
         }
@@ -1932,6 +1940,7 @@ export class SourceModuleGraphBuilder {
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
         if (!importValue.isGrouped() && !importValue.isWildcard() && importValue.pathSegments.length < 2) {
             this.report("FLET1301", "An import must contain a module path and a symbol.", module, importValue.span());
+            this.hintLoneImport(module, importValue);
             return;
         }
 
@@ -1982,6 +1991,13 @@ export class SourceModuleGraphBuilder {
         if (foreign != null) {
             module.foreignNamed["/" + foreign.module.path] = foreign;
         }
+        module.importsOf[target.sourceIndex] = importValue;
+        for (name in this.namesOfferedAgain(target)) {
+            OfferedAgain? home = this.offeredAgain(target, name);
+            if (home != null && !module.importsOf.containsKey(home.module.sourceIndex)) {
+                module.importsOf[home.module.sourceIndex] = importValue;
+            }
+        }
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         List<String> symbols = [];
         if (importValue.isWildcard()) {
@@ -2029,6 +2045,15 @@ export class SourceModuleGraphBuilder {
                     continue;
                 }
                 this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
+                List<String> names = [];
+                for (name in target.exports) {
+                    names.add(name);
+                }
+                for (name in target.constantExports) {
+                    names.add(name);
+                }
+                List<String> near = nearestNames(symbolName, names);
+                this.hintLast(if (near.length == 0) null else Hint("Nearest names it exports: ${near.join(", ")}.", null));
                 continue;
             }
 
@@ -2449,6 +2474,11 @@ export class SourceModuleGraphBuilder {
         // The data language the include names (`include "items.csv" using interop.csv as items;`), else the language the
         // project gives the extension.
         String? grammar = reader ?? (if (settings == null) null else (settings as FletSyntaxSettings).modularity.languageOf(fullPath));
+        if (grammar == null && this.isForeignFile(fullPath) && !fileExists(fullPath)) {
+            this.report("FLET1302", "'${relativePath}' is not beside this file.", module, pathSpan);
+            this.hintNearPath(module, relativePath, fullPath, pathSpan);
+            return;
+        }
         if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension || this.isForeignFile(fullPath)) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar, settings, external);
             if (target != null) {
@@ -3968,6 +3998,8 @@ export class SourceModuleGraphBuilder {
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importingModule, importValue.span());
             this.hintImport(importingModule, importValue.span());
+            List<SyntaxToken> segments = if (importValue.isGrouped() || importValue.isWildcard()) importValue.pathSegments else importValue.pathSegments[:importValue.pathSegments.length - 1];
+            this.hintNearFile(importingModule, modulePath, segments, if (importValue.isWildcard()) List<String>() else SourceModuleGraphBuilder.getRequestedSymbols(importValue));
             return null;
         }
 
@@ -4174,6 +4206,7 @@ export class SourceModuleGraphBuilder {
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", includingModule, includeValue.span());
             this.hintImport(includingModule, includeValue.span());
+            this.hintNearFile(includingModule, modulePath, includeValue.pathSegments, List<String>());
             return null;
         }
 
@@ -4446,13 +4479,149 @@ export class SourceModuleGraphBuilder {
         }
         String? leftOut = leftOutReason(unit.module, name);
         this.report(if (leftOut == null) "FLET1306" else "FLET1391", leftOut ?? "Module '${moduleName}' does not export '${name}'.", module, place);
-        Hint? hint = if (leftOut == null) foreignNameHint(unit.module, name, module.syntaxTree.text, place.start) else null;
-        if (hint != null) {
-            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+        if (leftOut == null) {
+            this.hintLast(foreignNameHint(unit.module, name, module.syntaxTree.text, place.start, true));
+        }
+    }
+
+    /// Puts `hint` on the diagnostic just reported, when it has none.
+    fun hintLast(hint: Hint?) {
+        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+        if (hint != null && last.help == null) {
             last.help = hint.help;
             last.write = hint.write;
             last.writeIsCertain = hint.certain;
         }
+    }
+
+    // ==== Files that an import does not find ====
+
+    /// What the module of the file or the folder at `stem`, beside a program, offers; null when no file is there or frog cannot tell.
+    fun namesAt(stem: String): List<String>? {
+        List<String> files = if (this.host.foreignProvider) foreignFilesFor(stem) else List<String>();
+        List<String> names = [];
+        if (fileExists(stem + ".flet")) {
+            for (name in this.surfaceAt(stem + ".flet").signatures) {
+                names.add(name);
+            }
+            return names;
+        }
+        ForeignLanguage? language = if (files.length == 1) foreignLanguageOf(files[0]) else null;
+        if (language == null || language.name == foreignJava) {
+            return null;
+        }
+        ForeignUnit? unit = loadForeignUnit(language.name, files[0], getFileNameWithoutExtension(files[0]), this.foreignPlatform(null), null);
+        if (unit == null) {
+            return null;
+        }
+        for (name in offeredNames(unit.module)) {
+            names.add(name);
+        }
+        return names;
+    }
+
+    /// Whether a file of Froglet or of another language is the module `stem`.
+    fun isModuleAt(stem: String): Bool {
+        return fileExists(stem + ".flet") || fileExists(stem + ".fletx") || fileExists(stem + dewExtension) || (this.host.foreignProvider && foreignFilesFor(stem).length > 0);
+    }
+
+    /// `import shop` alone, where shop.py is beside the program: what to write follows from how the program uses it.
+    fun hintLoneImport(module: SourceModule, importValue: ImportDeclarationSyntax) {
+        String name = importValue.pathSegments[0].text;
+        String stem = combine(this.sourceRoot ?? "", name);
+        if (this.sourceRoot == null || !this.isModuleAt(stem)) {
+            return;
+        }
+        SourceText text = module.syntaxTree.text;
+        List<String> offered = this.namesAt(stem) ?? List<String>();
+        String shown = if (offered.length == 0) "" else " It has ${offered[:min(offered.length, 8)].join(", ")}${if (offered.length > 8) "..." else ""}.";
+        // The words of the program: `shop.price`, or `price` alone.
+        List<String> used = [];
+        var isPrefix = false;
+        List<Tok> words = solid(tokenize(text.toString().substring(importValue.span().end())));
+        for (k in 0..words.length) {
+            Bool isMember = k > 0 && words[k - 1].text == ".";
+            isPrefix = isPrefix || (!isMember && words[k].text == name && k + 1 < words.length && words[k + 1].text == ".");
+            if (!isMember && offered.contains(words[k].text) && !used.contains(words[k].text)) {
+                used.add(words[k].text);
+            }
+        }
+        String own = if (isPrefix || used.length == 0) "include ${name} as ${name}" else "import ${name}.{${used.join(", ")}}";
+        Hint hint = Hint("`import ${name}.{...}` takes the names you list, `include ${name} as ${name}` takes all of them, used as ${name}.name.${shown}", rewriteLine(text, importValue.span().start, importValue.span().end(), own));
+        hint.certain = hint.write != null && isPrefix != (used.length > 0);
+        this.hintLast(hint);
+    }
+
+    /// After a path that leads to no file, `written` between quotes at `place`: the files of other languages of its folder whose names are nearly that.
+    /// None for a package, which reads the files it brought and no other folder.
+    fun hintNearPath(module: SourceModule, written: String, path: String, place: TextSpan) {
+        List<String> none = [];
+        if (module.package != null) {
+            return;
+        }
+        List<String> names = [];
+        for (entry in listDir(getDirectoryName(path) ?? "") ?? none) {
+            if (this.isForeignFile(entry)) {
+                names.add(getFileName(entry));
+            }
+        }
+        List<String> near = nearestNames(getFileName(path), names);
+        if (near.length > 0) {
+            String right = written.substring(0, written.length - getFileName(path).length) + near[0];
+            this.hintLast(Hint("Nearest: ${near.join(", ")}.", if (near.length == 1) rewriteLine(module.syntaxTree.text, place.start, place.end(), "\"${right}\"") else null));
+        }
+    }
+
+    /// After an import that finds no file: one of nearly that name beside where it was looked for, or of that very name in a folder there.
+    /// `path`: where a Froglet file would be; `segments`: the module as the import writes it; `asked`: the names it takes, or none.
+    fun hintNearFile(module: SourceModule, path: String, segments: List<SyntaxToken>, asked: List<String>) {
+        String folder = getDirectoryName(path) ?? "";
+        List<String> none = [];
+        List<String> entries = if (folder == "" || module.package != null || segments.length == 0) none else listDir(folder) ?? none;
+        if (entries.length == 0) {
+            return;
+        }
+        SyntaxToken last = segments[segments.length - 1];
+        List<String> stems = [];
+        List<String> inside = [];
+        for (entry in entries) {
+            String name = getFileName(entry);
+            String stem = getFileNameWithoutExtension(name).replace("-", "_");
+            if (name.startsWith(".") || ["build", "node_modules", "target", "bin", "obj", "dist"].contains(name)) {
+                continue;
+            }
+            if (isDirectory(combine(folder, name))) {
+                if (this.isModuleAt(combine(combine(folder, name), last.text))) {
+                    inside.add(name);
+                }
+                stem = if (this.isModuleAt(combine(folder, name))) name.replace("-", "_") else "";
+            } else if (!([".flet", ".fletx", dewExtension].contains(getExtension(name)) || this.isForeignFile(name)) || getFullPath(combine(folder, name)) == getFullPath(module.syntaxTree.text.filePath)) {
+                continue;
+            }
+            if (stem != "" && !stems.contains(stem)) {
+                stems.add(stem);
+            }
+        }
+        List<String> near = if (inside.length > 0) none else nearestNames(last.text, stems);
+        String found = if (inside.length == 1) "${inside[0]}.${last.text}" else if (near.length == 1) near[0] else "";
+        if (inside.length == 0 && near.length == 0) {
+            return;
+        }
+        List<String> shown = [];
+        for (name in near) {
+            for (entry in entries) {
+                if (getFileNameWithoutExtension(getFileName(entry)).replace("-", "_") == name && (this.isForeignFile(entry) || entry.endsWith(".flet") || isDirectory(combine(folder, getFileName(entry))))) {
+                    shown.add(getFileName(entry));
+                }
+            }
+        }
+        List<String>? offered = if (found == "") null else this.namesAt(combine(folder, found.replace(".", "/")));
+        Bool hasAll = offered != null && asked.all(fun(name: String): Bool => offered.contains(name));
+        String help = if (inside.length > 0) "It is in the folder ${inside.join(", and in ")}: a folder is part of the name, ${inside[0]}.${last.text}." else "No file is named ${last.text} there. Nearest: ${shown.join(", ")}.";
+        Hint hint = Hint(help, if (found == "" || !isPlainName(found.replace(".", "_"))) null else rewriteLine(module.syntaxTree.text, last.span().start, last.span().end(), found));
+        // Certain when the file has all that the import takes; an include of a file nearly named so is to check.
+        hint.certain = hint.write != null && hasAll && (asked.length > 0 || inside.length == 1);
+        this.hintLast(hint);
     }
 
     /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else
@@ -4533,7 +4702,8 @@ export class SourceModuleGraphBuilder {
             }
             return true;
         }
-        if (language == null || module.foreign != null || this.generatedModules.contains(module.sourceIndex)) {
+        // Of two files that stand for a module, the error on them says to name the language already.
+        if (language == null || module.foreign != null || this.generatedModules.contains(module.sourceIndex) || this.ambiguousFiles.contains(path)) {
             return true;
         }
         if (this.projectSettings.explicitInterop && module.validationTree != null) {
@@ -4544,10 +4714,14 @@ export class SourceModuleGraphBuilder {
             return true;
         }
         this.report("FLET1399", "`${getFileName(path)}` is a ${language.shown} file: say so above the imports of this file, `using interop.${language.name};`, " +
-            "or in project.pad for the whole project.", module, span);
+            "on this import alone, ${announcedAlone(module.syntaxTree.text.getText(span), language.name)}, or in project.pad for the whole project.", module, span);
         InteropLine? line = interopLine(module.syntaxTree, language.name);
         if (line != null) {
-            this.diagnostics.items[this.diagnostics.items.length - 1].help = "line ${line.line}: ${line.write.replace("\n", " ")}";
+            // Nothing else is missing: `frog fix` and `frog check` write it.
+            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+            last.write = line.write;
+            last.writeLine = line.line;
+            last.writeIsCertain = true;
         }
         // Said once a file and language: one line repairs them all.
         this.interopOf(module).add(language.name);

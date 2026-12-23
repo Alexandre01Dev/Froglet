@@ -1,3 +1,5 @@
+using interop.c;
+
 include "inc/shape.h" as shape;
 
 print("a folder of any name:", shape.name_of(shape.area(3.0)) ?? "");

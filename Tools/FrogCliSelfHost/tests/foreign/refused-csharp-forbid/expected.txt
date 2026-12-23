@@ -1,7 +1,7 @@
 error FLET1739: This project imports module 'One', which needs the 'ffi' capability (native code through extern, which can do anything the program can), but the project forbids it (line 5 of project.pad ('forbid ffi')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:3:1
   |
-1 | import One.{Value}
+3 | import One.{Value}
   | ^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)

@@ -1,0 +1,5 @@
+using interop.java;
+
+import Cut.{parts}
+
+print(parts("a,b"));
