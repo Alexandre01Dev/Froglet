@@ -9,7 +9,7 @@ let go inside its own call: FLET3109 this object is used by a call that runs now
 heard 1
 afterwards: FLET3109 this object is used by a call that runs now: it can be let go after it.
 a text that throws: InvalidOperationException no text
-an equality that throws: false
+an equality that throws: InvalidOperationException no equal
 an exception that cannot speak: Exception An exception that cannot say what it is.
 a task that never starts: ArgumentNullException Value cannot be null. (Parameter 'text')
 a sequence that breaks: InvalidOperationException half way
