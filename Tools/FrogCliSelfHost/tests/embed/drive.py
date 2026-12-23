@@ -71,6 +71,8 @@ hard = ["\\", '"', "n", "u", "/", "\n", "\t", "\r", "\b", "\f", "\0", "\1", "\2"
 texts = ["".join(chance.choice(hard) for _ in range(chance.choice([5, 20, 2047, 2048, 2049, 6000]))) for _ in range(30)]
 check("texts of hard characters, short and long", [t for t in texts if not crosses("title", t)], [])
 floats = [0.1, 1e300, 5e-324, 1.7976931348623157e308, 2.2250738585072014e-308, 1e23, -0.5] + [f for f in (struct.unpack("d", struct.pack("Q", chance.getrandbits(64)))[0] for _ in range(60)) if abs(f) < 1e309]
+pairs = ["x" * at + "\U0001F438\u00e9\\\U0001F438" * 400 for at in range(12)]
+check("a long text is read by pieces, no character cut", [at for at in range(12) if told(p, "lf:set", json.dumps(["title", pairs[at]])) or told(p, "lf:get", [1, "title"]) != [("lf:return", [1, pairs[at]])]], [])
 check("each Float is the one sent", [f for f in floats if not crosses("ratio", f)], [])
 check("one too large is refused", told(p, "lf:set", '["ratio",1e309]'), [("lf:fault", ["set", "ratio", "a Float was expected, not 1e309"])])
 broken = 0

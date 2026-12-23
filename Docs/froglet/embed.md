@@ -161,7 +161,7 @@ with all its digits: read 64 bits, not a double.
 
 A wrong name, type or number of values is a `lf:fault`, or the `lf:throw` (FLET1884) of its call; it never stops the
 program. The place of what is wrong comes first: `[2].count: an Int was expected, not "x"`. `73.0` is an `Int`; `1.5`,
-and what 64 bits do not hold, are not.
+and what 64 bits do not hold, are not. Lists and objects nested more than 200 deep are refused.
 
 **A function that answers at once** (`extern "app" fun price(item: String): Int`) asks its host, in a page as in a script,
 for an attribute of the document's root element (std.dom's operation 47, `getAttribute`), named `lf:app ` followed by
