@@ -20,7 +20,7 @@ fun start() {
         throw Error("FLETVM05", "cannot read ${path}.");
     }
     if (outcome.status == 1) {
-        throw Error(outcome.code, outcome.message);
+        throw Error(outcome.code, if (outcome.place == "") outcome.message else "${outcome.message} (${outcome.place})");
     }
 }
 

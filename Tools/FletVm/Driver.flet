@@ -1,13 +1,14 @@
 // What main.flet runs, apart so that a host can call it: the parity test compiles a call of runFile next to it
 // (Tests/Froglet.Tests/FletVm) and runs it on the C# machine, the IL tier and natively.
 import Host.Files.{readAllBytes, environmentVariable};
+import Host.Limits.{HostLimits, limitsOfEnvironment};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.OpCode.{opCodeName};
-import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletPlace, IFletHostModule};
 import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Runtime.Values.{FletRuntimeError};
-import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
 import StandardLibrary.GrantedFilesModule.{GrantedFilesModule};
 
 /// Reads the bytecode file at `path`, runs it with the standard module, and prints what it printed. A failed run ends
@@ -45,6 +46,8 @@ export class FletVmOutcome {
     var status: Int = 0;
     var code: String = "";
     var message: String = "";
+    /// Where the program failed, `file:line:column`; "" when it did not run.
+    var place: String = "";
 }
 
 /// runFileWithSetup without printing the failure: the caller decides where it goes (main.flet writes it to the error
@@ -56,30 +59,32 @@ export fun runFileOutcome(path: String, budget: Int, setup: FletVmSetup?): FletV
         outcome.status = 2;
         return outcome;
     }
-    var module: BytecodeModule? = null;
     try {
-        module = readBytecode(bytes);
+        HostLimits limits = programLimits();
+        BytecodeModule module = readBytecode(bytes);
+        String? refusal = limits.refusal(module);
+        if (refusal != null) {
+            throw Error("FLET5007", refusal.substring("FLET5007: ".length));
+        }
+        FletVirtualMachine vm = FletVirtualMachine(module, hostModule(limits.sandbox));
+        limits.apply(vm);
+        applyTypedSetting(vm);
+        if (setup != null) {
+            setup.prepare(vm, bytes);
+        }
+        FletExecutionResult result = vm.executeWithBudget(budget);
+        FletRuntimeError? failure = result.error;
+        if (!result.isSuccess && failure != null) {
+            outcome.status = 1;
+            outcome.code = failure.code;
+            outcome.message = failure.message;
+            outcome.place = vm.placeOf(failure).text();
+        }
     } catch (error: Error) {
+        // Bytecode no compiler writes, a limit written wrong, or no memory for the program's tables.
         outcome.status = 1;
         outcome.code = error.code;
         outcome.message = error.message;
-        return outcome;
-    }
-    if (module == null) {
-        outcome.status = 1;
-        return outcome;
-    }
-    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
-    applyTypedSetting(vm);
-    if (setup != null) {
-        setup.prepare(vm, bytes);
-    }
-    FletExecutionResult result = vm.executeWithBudget(budget);
-    FletRuntimeError? failure = result.error;
-    if (!result.isSuccess && failure != null) {
-        outcome.status = 1;
-        outcome.code = failure.code;
-        outcome.message = failure.message;
     }
     return outcome;
 }
@@ -99,7 +104,9 @@ export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?)
         return 2;
     }
     BytecodeModule module = readBytecode(bytes);
-    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    HostLimits limits = programLimits();
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule(limits.sandbox));
+    limits.apply(vm);
     applyTypedSetting(vm);
     if (setup != null) {
         setup.prepare(vm, bytes);
@@ -146,6 +153,14 @@ fun applyTypedSetting(vm: FletVirtualMachine) {
     }
 }
 
+class StandardOutput : FletTextOutput {
+    init() {}
+
+    fun write(text: String) {
+        print(if (text.endsWith("\n")) text.substring(0, text.length - 1) else text);
+    }
+}
+
 fun clockSeconds(): Float {
     Any clock = now();
     if (clock is Float seconds) {
@@ -154,10 +169,26 @@ fun clockSeconds(): Float {
     return 0.0;
 }
 
+/// The limits of the environment, for a program run on the 8 MB of a main thread.
+fun programLimits(): HostLimits {
+    HostLimits limits = limitsOfEnvironment();
+    if (environmentVariable("FLETVM_NESTING") == null) {
+        limits.nesting = 4000;
+    }
+    return limits;
+}
+
 /// The standard module, wrapped in std.fs and std.env when FLETVM_FS names the one folder the program may read and
 /// write (and FLETVM_ENV the prefix of the variables it may read): what the runner of a trusted program, such as
-/// CCMEL's bootstrap, sets. Unset, as for a mod, the program gets neither module.
-fun hostModule(): IFletHostModule {
+/// CCMEL's bootstrap, sets. Unset, as for a mod, the program gets neither module, nor in a sandbox, whose `print`
+/// alone still writes on the standard output: it is what this program is run for.
+fun hostModule(sandbox: Bool): IFletHostModule {
+    if (sandbox) {
+        StandardFletModule enclosed = StandardFletModule();
+        enclosed.sandboxed = true;
+        enclosed.output = StandardOutput();
+        return enclosed;
+    }
     String? folder = environmentVariable("FLETVM_FS");
     if (folder == null || folder.length == 0) {
         return StandardFletModule();

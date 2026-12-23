@@ -3,6 +3,7 @@
 // indexed by instruction pointer, falling back to fop=0 (slow reference path) on any jump-into-middle or mismatch.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
+import Runtime.Work.{longestTurn};
 
 export class FastProgram {
     var ops: List<Int> = [];
@@ -113,6 +114,22 @@ export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, con
         if (entry >= 0 && entry < codeLen) {
             jumpTargetCounts[entry] = jumpTargetCounts[entry] + 1;
         }
+    }
+
+    // For each instruction, the first jump from there on that the slow loop must make: a JumpIfFalse that goes back,
+    // which no compiler of Froglet writes, and a Jump back over more than a step stands for (Runtime/Work.flet).
+    List<Int> slowJump = [];
+    for (i in 0..codeLen) {
+        slowJump.add(codeLen + 23);
+    }
+    var following = codeLen + 23;
+    var at = codeLen - 1;
+    while (at >= 0) {
+        if ((ops[at] == 32 && operands[at] <= at) || (ops[at] == 31 && at - operands[at] > longestTurn())) {
+            following = at;
+        }
+        slowJump[at] = following;
+        at -= 1;
     }
 
     for (ip in 0..codeLen) {
@@ -602,6 +619,10 @@ export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, con
                 fb = o02;
                 fc = op0;
             }
+        }
+
+        if (slowJump[ip] == ip || (slowJump[ip] < ip + 23 && (fop <= 17 || fop == 26 || fop == 36 || fop == 37))) {
+            fop = 0;
         }
 
         program.ops.add(fop);

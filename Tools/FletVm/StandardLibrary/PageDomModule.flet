@@ -1,6 +1,5 @@
-// GENERATED from Froglet/StandardLibrary/Dom/DomApi.cs by Tests/Froglet.Tests/FletVm/PageDomModuleSource.cs: do not
-// edit. FletVmPageDomTests.TheModuleFollowsDomApi fails when this file is stale; run it with FLETVM_WRITE_PAGE_DOM=1
-// to write it again.
+// Generated from Froglet/StandardLibrary/Dom/DomApi.cs by Tests/Froglet.Tests/FletVm/PageDomModuleSource.cs while the
+// C# frog was in use; edited by hand since. What it takes to call the page is in PageCalls.flet.
 //
 // std.dom for a page script's bytecode run by FletVm inside its std.dom runner (PageDom.flet, built with frog build
 // --lib as fletvm_dom): each native the bytecode names, "std.dom." + a DomApi member's flat name (the receiver
@@ -10,9 +9,10 @@
 // closure's serial, so that removeEventListener names the function addEventListener added. A failure of the page
 // call (the host's FLET3304, FLET3305, a value of the wrong type) is the page's, with its code.
 include std.dom;
-import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
-import Runtime.Values.{FletList, FletClosure, FletRuntimeError};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
+import Runtime.Values.{FletList, FletClosure};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.PageCalls.{callPage};
 
 /// The id of a std.dom native: 1000 plus its DomApi member's index; -2 for one the runner cannot call.
 fun domFunctionId(qualifiedName: String): Int {
@@ -183,19 +183,6 @@ fun domFunctionId(qualifiedName: String): Int {
         "std.dom.$Console.log" => { return 1163; }
         "std.dom.$Console.error" => { return 1164; }
         _ => { return -1; }
-    }
-}
-
-/// What a page's machine answers for a call of the page: fails with the page's error, so that the host sees the
-/// call fail (a listener's error on its console, start's as the page's failure).
-fun callPage(vm: FletVirtualMachine, closure: FletClosure, arguments: List<Any?>) {
-    FletExecutionResult result = vm.invokeClosure(closure, arguments);
-    if (!result.isSuccess) {
-        FletRuntimeError? error = result.error;
-        if (error != null) {
-            throw Error(error.code, error.message);
-        }
-        throw Error("FLETVM05", "the page's function failed");
     }
 }
 

@@ -329,6 +329,18 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET4202") {
         return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
     }
+    if (c == "FLET5003") {
+        return "FLET5003: The call stack is too deep.\nWhen running, on the bytecode machine: more than 100000 calls are open, which is a recursion that does not reach its end, or values, comparators and value methods (hashCode, equals, a sort inside a sort) nest deeper than the thread's stack holds. Give the recursion its end, or walk the structure with a loop. A host whose threads have a larger stack raises the second bound with FLETVM_NESTING: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5005") {
+        return "FLET5005: Not given to a program in a sandbox.\nWhen running, on the bytecode machine: its host opened the program in a sandbox (the runner's `sandbox` function, or FLETVM_SANDBOX=1), where `sleep` would hold the host's thread. In a page, setTimeout calls a function later. What a sandbox leaves: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5006") {
+        return "FLET5006: A call into FletVm ran past its limit of steps.\nWhen running, on the bytecode machine: the program that embeds it gave each call a number of steps (the runner's `limits` function, or FLETVM_STEPS in the environment; a step is a turn of a loop, or a call), and this call did not end within them. No `catch` of the program ends it; the machine takes the next call. Look for the loop that does not end at the line given, do the work in several calls, or raise the limit: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5007") {
+        return "FLET5007: A call into FletVm would hold more memory than it may.\nWhen running, on the bytecode machine: the program that embeds it said how many bytes the runtime may hold (the runner's `limits` function, or FLETVM_MEMORY in the environment), the program's values and the machine's own tables together, and the call would pass it: a list or a text that keeps growing, or values kept from call to call. No `catch` of the program ends it; the machine takes the next call. Docs/froglet/embed-machine.md.";
+    }
     if (c == "FLET6001" || c == "FLET6002") {
         return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
     }
@@ -365,6 +377,9 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLETJVM1001") {
         return "FLETJVM1001: The JVM backend (FletJvm) cannot compile this construct yet.\nFletJvm compiles Int, Float, Bool, String, Lists of those, records and classes; a Map, a closure, an enum value or the text of an object is refused at compile time, naming the function and the instruction. Run the program with --vm or build it with --native instead.";
+    }
+    if (c == "FLETVM06") {
+        return "FLETVM06: A setting of FletVm is written wrong.\nFLETVM_STEPS, FLETVM_MEMORY, FLETVM_NESTING and FLETVM_REPEAT take a whole number, FLETVM_SANDBOX takes 1 or 0. The runtime is not made rather than made without a limit its host meant: correct the variable, or unset it. Docs/froglet/embed-machine.md.";
     }
     if (c.startsWith("FLETVM0")) {
         return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";

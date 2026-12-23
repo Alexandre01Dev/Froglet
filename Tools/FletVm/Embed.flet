@@ -10,14 +10,19 @@
 // and a handle made before is refused afterwards (FLETJ2001).
 //
 // One runtime per process (CCMEL's rule), and no export is safe to call from two threads at once: the host serialises.
+//
+// A module is a stranger's code to its host: `limits` and `sandbox`, or FLETVM_STEPS, FLETVM_MEMORY and FLETVM_SANDBOX in
+// the environment when the runtime is made, say what each call may spend and reach (Host/Limits.flet,
+// Docs/froglet/embed-machine.md). Whatever its bytecode holds, a call ends with an error and the next one runs.
 include std.cli as cli;
 import Host.Files.{readAllBytes};
+import Host.Limits.{HostLimits, limitsOfEnvironment};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
-import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletPlace};
 import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError, FletList, FletObject, FletEnumValue};
-import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
 
 /// The kinds `resultKind`, `handleKind` and `listKind` answer.
 fun kindNull(): Int { return 0; }
@@ -32,6 +37,7 @@ fun kindOther(): Int { return 7; }
 /// One opened module: its machine (null once unloaded) and how many times its code was replaced.
 class EmbeddedModule {
     var machine: FletVirtualMachine? = null;
+    var natives: StandardFletModule? = null;
     var generation: Int = 0;
     var path: String = "";
 }
@@ -61,17 +67,95 @@ var result: Any? = null;
 var lastCode = "";
 var lastMessage = "";
 
+/// Where the last failure was in the author's file; null when it was not the program's.
+var lastPlace: FletPlace? = null;
+
 fun fail(code: String, message: String): Int {
     lastCode = code;
     lastMessage = message;
+    lastPlace = null;
     return 0;
 }
 
-fun failWith(error: FletRuntimeError?): Int {
+fun failWith(machine: FletVirtualMachine, error: FletRuntimeError?): Int {
     if (error == null) {
         return fail("FLETJ2000", "the Froglet code failed");
     }
-    return fail(error.code, error.message);
+    fail(error.code, error.message);
+    lastPlace = machine.placeOf(error);
+    return 0;
+}
+
+/// What the modules in the sandbox printed since the host last asked, up to 64 KB of it.
+class PrintedText : FletTextOutput {
+    var text: String = "";
+
+    init() {}
+
+    fun write(text: String) {
+        if (this.text.length + text.length < 65536) {
+            this.text = this.text + text;
+        }
+    }
+}
+
+var printedText: PrintedText = PrintedText();
+
+/// What each call of a module may spend and reach.
+var allowed: HostLimits = limitsOfEnvironment();
+
+/// The most each call may spend from now on, of any module: `steps` turns of loops and calls, `memory` bytes held by
+/// the runtime, so by all the modules together. 0 for no limit.
+export fun limits(steps: Int, memory: Int) {
+    allowed.steps = steps;
+    allowed.memory = memory;
+    for (opened in modules) {
+        FletVirtualMachine? machine = opened.machine;
+        if (machine != null) {
+            allowed.apply(machine);
+        }
+    }
+}
+
+fun enclose(natives: StandardFletModule) {
+    natives.sandboxed = true;
+    natives.output = printedText;
+}
+
+/// Nothing of the machine for any module, from now on: what is left to them is to compute. `printed` has what they
+/// print.
+export fun sandbox() {
+    allowed.sandbox = true;
+    for (opened in modules) {
+        StandardFletModule? natives = opened.natives;
+        if (natives != null) {
+            enclose(natives);
+        }
+    }
+}
+
+/// What the modules printed in the sandbox since the last call of this function.
+export fun printed(): String {
+    String text = printedText.text;
+    printedText.text = "";
+    return text;
+}
+
+/// The author's file where the last failure was, "" when it was not in a program; its line and column, 0 when the
+/// bytecode does not say.
+export fun errorFile(): String {
+    FletPlace? place = lastPlace;
+    return if (place == null) "" else place.file;
+}
+
+export fun errorLine(): Int {
+    FletPlace? place = lastPlace;
+    return if (place == null) 0 else place.line;
+}
+
+export fun errorColumn(): Int {
+    FletPlace? place = lastPlace;
+    return if (place == null) 0 else place.column;
 }
 
 /// The code of the last failure: a Froglet code (FLET2003, a program's own), or FLETJ for this library's refusals.
@@ -84,43 +168,50 @@ export fun errorMessage(): String {
     return lastMessage;
 }
 
-/// A machine running the bytecode at `path`, its top level run, or null with the failure recorded.
-fun start(path: String): FletVirtualMachine? {
+/// The bytecode at `path` opened, its top level run, or null with the failure recorded.
+fun start(path: String): EmbeddedModule? {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         fail("FLETJ1003", "cannot read " + path);
         return null;
     }
-    var module: BytecodeModule? = null;
+    EmbeddedModule opened = EmbeddedModule();
     try {
-        module = readBytecode(bytes);
+        BytecodeModule module = readBytecode(bytes);
+        String? refusal = allowed.refusal(module);
+        if (refusal != null) {
+            fail("FLET5007", refusal.substring("FLET5007: ".length));
+            return null;
+        }
+        StandardFletModule natives = StandardFletModule();
+        if (allowed.sandbox) {
+            enclose(natives);
+        }
+        FletVirtualMachine machine = FletVirtualMachine(module, natives);
+        allowed.apply(machine);
+        FletExecutionResult run = machine.execute();
+        if (!run.isSuccess) {
+            failWith(machine, run.error);
+            return null;
+        }
+        opened.machine = machine;
+        opened.natives = natives;
+        opened.path = path;
     } catch (error: Error) {
+        // Bytecode no compiler writes, or no memory for the module's tables.
         fail(error.code, error.message);
         return null;
     }
-    if (module == null) {
-        fail("FLETJ1004", path + " is not a Froglet bytecode file");
-        return null;
-    }
-    FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
-    FletExecutionResult run = machine.execute();
-    if (!run.isSuccess) {
-        failWith(run.error);
-        return null;
-    }
-    return machine;
+    return opened;
 }
 
 /// Opens the bytecode at `path` and runs its top level. Answers the module's number, 1 or more, or 0 when it could not
 /// (errorCode, errorMessage).
 export fun load(path: String): Int {
-    FletVirtualMachine? machine = start(path);
-    if (machine == null) {
+    EmbeddedModule? opened = start(path);
+    if (opened == null) {
         return 0;
     }
-    EmbeddedModule opened = EmbeddedModule();
-    opened.machine = machine;
-    opened.path = path;
     modules.add(opened);
     return modules.length;
 }
@@ -140,15 +231,17 @@ export fun reload(number: Int, path: String): Int {
     if (opened == null) {
         return 0;
     }
-    FletVirtualMachine? machine = start(path);
-    if (machine == null) {
+    EmbeddedModule? fresh = start(path);
+    if (fresh == null) {
         return 0;
     }
     FletVirtualMachine? previous = opened.machine;
-    if (previous != null) {
+    FletVirtualMachine? machine = fresh.machine;
+    if (previous != null && machine != null) {
         keepState(previous, machine);
     }
     opened.machine = machine;
+    opened.natives = fresh.natives;
     opened.path = path;
     opened.generation = opened.generation + 1;
     return 1;
@@ -291,14 +384,14 @@ export fun invoke(number: Int, function: Int): Int {
         return fail("FLETJ2003", target.name + " takes ${target.parameters.length} arguments, not ${arguments.length}");
     }
     List<FletReferenceCell> cells = [];
-    FletExecutionResult outcome = machine.invokeClosure(FletClosure(function, cells, 0), arguments);
+    FletExecutionResult outcome = machine.callFromHost(FletClosure(function, cells, 0), arguments);
     if (!outcome.isSuccess) {
-        return failWith(outcome.error);
+        return failWith(machine, outcome.error);
     }
     Any? value = outcome.value;
     if (value is FletEnumValue answer) {
         if (answer.enumName == "Result" && answer.variantName == "Err") {
-            return failErr(answer);
+            return failErr(machine, answer);
         }
         if (answer.enumName == "Result" && answer.variantName == "Ok") {
             if (answer.payload.length > 0) {
@@ -312,13 +405,13 @@ export fun invoke(number: Int, function: Int): Int {
 }
 
 /// A `Result.Err(e)`: e's code and message when it is an Error, its text otherwise.
-fun failErr(answer: FletEnumValue): Int {
+fun failErr(machine: FletVirtualMachine, answer: FletEnumValue): Int {
     if (answer.payload.length == 0) {
         return fail("", "Err");
     }
     Any? payload = answer.payload[0];
     if (payload is FletRuntimeError error) {
-        return fail(error.code, error.message);
+        return failWith(machine, error);
     }
     if (payload is String text) {
         return fail("", text);

@@ -1,0 +1,43 @@
+// How much a step may stand for. A step is a turn of a loop or a call (FletVirtualMachine.limit), counted where the
+// interpreters jump back or enter a function, and nothing is counted in between: so that a file cannot put a million
+// instructions between two steps, a turn or a call longer than these bounds goes through the general loop, which
+// charges its length. The code of real programs stays under them.
+
+/// The longest way back of a jump that counts one step.
+export fun longestTurn(): Int {
+    return 512;
+}
+
+/// The most instructions a call that counts one step may run before its next one.
+export fun longestCall(): Int {
+    return 4096;
+}
+
+/// For each instruction, the last one that can run after it before a jump back, a return or a call's own step.
+export fun forwardReach(ops: List<Int>, operands: List<Int>): List<Int> {
+    Int count = ops.length;
+    List<Int> reach = [];
+    for (i in 0..count) {
+        reach.add(i);
+    }
+    var ip = count - 1;
+    while (ip >= 0) {
+        Int op = ops[ip];
+        // Throw, Return and Halt stop there.
+        if (op != 53 && op != 56 && op != 58) {
+            var last = ip;
+            if (op != 31 && ip + 1 < count) {
+                last = reach[ip + 1];
+            }
+            if (op == 31 || op == 32 || op == 50) {
+                Int target = operands[ip];
+                if (target > ip && target < count && reach[target] > last) {
+                    last = reach[target];
+                }
+            }
+            reach[ip] = last;
+        }
+        ip -= 1;
+    }
+    return reach;
+}

@@ -347,6 +347,9 @@ export fun retireNativeTierBuilds() {
 }
 
 fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNativeTier? {
+    if (!vm.mayLeave()) {
+        return null;
+    }
     String mode = environmentVariable("FLETVM_TIER") ?? "auto";
     if (mode == "off" || mode == "0") {
         if (page) {

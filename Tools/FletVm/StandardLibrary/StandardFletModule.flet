@@ -322,8 +322,27 @@ export interface FletTextOutput {
 export class StandardFletModule : IFletHostModule {
     /// Where `print` writes; null: the standard output.
     var output: FletTextOutput? = null;
+    /// Nothing of the machine: `print` writes to `output` or nowhere, `sleep` is refused (it holds the host's thread),
+    /// and `now` counts whole milliseconds from the program's first call of it, not the machine's clock. The other
+    /// natives only compute.
+    var sandboxed: Bool = false;
+    /// The machine's clock when a sandboxed program first asked for the time.
+    var clockStart: Float? = null;
 
     init() {}
+
+    fun clock(vm: FletVirtualMachine): Float {
+        Float time = vm.clockNow();
+        if (!this.sandboxed) {
+            return time;
+        }
+        Float? start = this.clockStart;
+        if (start == null) {
+            this.clockStart = time;
+            return 0.0;
+        }
+        return Float(Int((time - start) * 1000.0)) / 1000.0;
+    }
 
     fun resolveFunction(qualifiedName: String): Int {
         return functionId(qualifiedName);
@@ -538,8 +557,13 @@ export class StandardFletModule : IFletHostModule {
             12 => { return this.assertion(vm, arguments); }
             13 => { return this.toUtf8Value(vm, arguments[0]); }
             14 => { return this.fromUtf8Value(vm, arguments[0]); }
-            15 => { return vm.clockNow(); }
-            16 => { return vm.startSleep(arguments[0]); }
+            15 => { return this.clock(vm); }
+            16 => {
+                if (this.sandboxed) {
+                    return vm.fail("FLET5005", "sleep is not given to a program in a sandbox: it would hold its host. In a page, setTimeout calls a function later.");
+                }
+                return vm.startSleep(arguments[0]);
+            }
             17 => { return fmath.sqrt(floatOf(arguments[0])); }
             18 => { return fmath.sin(floatOf(arguments[0])); }
             19 => { return fmath.cos(floatOf(arguments[0])); }
@@ -575,7 +599,7 @@ export class StandardFletModule : IFletHostModule {
         FletTextOutput? output = this.output;
         if (output != null) {
             output.write(line + "\n");
-        } else {
+        } else if (!this.sandboxed) {
             print(line);
         }
         return null;
@@ -707,6 +731,10 @@ export class StandardFletModule : IFletHostModule {
             }
             return vm.fail("FLET3002", "range(${first}, ${limit}, ${increment}) would hold ${countText} values, more than a List can.");
         }
+        vm.charge(count * 4);
+        if (count > 4096 && !vm.reserve(count * 16)) {
+            return null;
+        }
         List<Any?> values = [];
         var current = first;
         for (index in 0..count) {
@@ -749,6 +777,7 @@ export class StandardFletModule : IFletHostModule {
     }
 
     fun extremeOfList(vm: FletVirtualMachine, seq: List<Any?>, name: String, maximum: Bool): Any? {
+        vm.charge(seq.length * 8);
         if (seq.length == 0) {
             return vm.fail("FLET2507", "${name}() requires a non-empty collection.");
         }
@@ -883,7 +912,11 @@ export class StandardFletModule : IFletHostModule {
         return vm.fail("FLET3002", "${this.memberQualifiedName(id)} requires a receiver of its type.");
     }
 
-    fun encodeUtf8(vm: FletVirtualMachine, text: String): FletList {
+    fun encodeUtf8(vm: FletVirtualMachine, text: String): FletList? {
+        vm.charge(text.length * 8);
+        if (text.length > 4096 && !vm.reserve(text.length * 24)) {
+            return null;
+        }
         List<UInt8> encoded = toUtf8(text);
         List<Any?> values = [];
         for (b in encoded) {
@@ -905,6 +938,7 @@ export class StandardFletModule : IFletHostModule {
 
     fun fromUtf8Value(vm: FletVirtualMachine, value: Any?): Any? {
         if (value is FletList list) {
+            vm.charge(list.items.length * 8);
             List<UInt8> bytes = [];
             for (index in 0..list.items.length) {
                 Any? item = list.items[index];
@@ -969,6 +1003,10 @@ export class StandardFletModule : IFletHostModule {
         if (id == 101) {
             return value.length == 0;
         }
+        vm.charge(value.length);
+        if (value.length > 65536 && !vm.reserve(value.length)) {
+            return null;
+        }
         if (id >= 102 && id <= 104) {
             String? search = this.stringArgument(arguments, 1);
             if (search == null) {
@@ -1015,6 +1053,22 @@ export class StandardFletModule : IFletHostModule {
             if (oldValue == null || newValue == null || oldValue.length == 0) {
                 return vm.fail("FLET3002", "replace expects two Strings and a non-empty search value.");
             }
+            if (newValue.length > oldValue.length && value.length / oldValue.length > 65536 / newValue.length) {
+                // Each place found grows the text: as many as there can be, counted before the memory is asked for.
+                var found = 0;
+                var rest = value.indexOf(oldValue);
+                if (rest >= 0) {
+                    found = (value.length - value.replace(oldValue, "").length) / oldValue.length;
+                }
+                Int length = value.length + found * (newValue.length - oldValue.length);
+                if (length > 1073741791) {
+                    return vm.fail("FLET3002", "replace would make a String longer than the longest String.");
+                }
+                vm.charge(length);
+                if (!vm.reserve(length)) {
+                    return null;
+                }
+            }
             return value.replace(oldValue, newValue);
         }
         if (id == 108) {
@@ -1048,6 +1102,11 @@ export class StandardFletModule : IFletHostModule {
             if (count > 1073741791 / value.length) {
                 return vm.fail("FLET3002", "repeat would make a String longer than the longest String.");
             }
+            // The copies are pointers in a list first, then the text.
+            vm.charge(count * 8 + count * value.length);
+            if (count * (value.length + 16) > 65536 && !vm.reserve(count * (value.length + 16))) {
+                return null;
+            }
             List<String> copies = [];
             for (i in 0..count) {
                 copies.add(value);
@@ -1078,6 +1137,10 @@ export class StandardFletModule : IFletHostModule {
                 return vm.fail("FLET3002", "${name} would make a String longer than the longest String.");
             }
             Int need = width - value.length;
+            vm.charge(width * 8);
+            if (width > 4096 && !vm.reserve(width * 18)) {
+                return null;
+            }
             List<String> pieces = [];
             var have = 0;
             while (have + fill.length <= need) {
@@ -1112,6 +1175,7 @@ export class StandardFletModule : IFletHostModule {
             return list.removeAtIndex(position);
         }
         if (id == 203 || id == 204) {
+            vm.charge(list.items.length * 8);
             var found = -1;
             for (index in 0..list.items.length) {
                 if (vm.valuesEqual(list.items[index], arguments[1])) {
@@ -1146,6 +1210,11 @@ export class StandardFletModule : IFletHostModule {
                 return vm.fail("FLET3002", "resize expects a length from 0 to 2147483591.");
             }
             if (!list.truncateTo(length)) {
+                Int added = length - list.items.length;
+                vm.charge(added * 4);
+                if (added > 4096 && !vm.reserve(added * 16)) {
+                    return null;
+                }
                 while (list.items.length < length) {
                     list.append(arguments[2]);
                 }
@@ -1179,6 +1248,16 @@ export class StandardFletModule : IFletHostModule {
                 return vm.fail("FLET3002", "join expects a String separator.");
             }
             separator = given;
+        }
+        var length = 0;
+        for (item in list.items) {
+            if (item is String text) {
+                length += text.length + separator.length;
+            }
+        }
+        vm.charge(list.items.length * 8 + length);
+        if (length > 65536 && !vm.reserve(length * 2)) {
+            return null;
         }
         var joined = "";
         for (index in 0..list.items.length) {
@@ -1362,6 +1441,7 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1000) {
             return pl.count();
         }
+        vm.charge(pl.count() * 2);
         if (id == 1001) {
             if (pl.count() == 0) {
                 return vm.fail("FLET2507", "last requires a non-empty PersistentList.");
@@ -1396,6 +1476,7 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1100) {
             return pm.count();
         }
+        vm.charge(pm.count() * 2);
         if (id == 1101) {
             return vm.mapFind(pm.table, arguments[1]) >= 0;
         }
@@ -1423,6 +1504,7 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1200) {
             return ss.count();
         }
+        vm.charge(ss.count());
         if (id == 1201) {
             if (ss.count() == 0) {
                 return vm.fail("FLET2507", "first requires a non-empty SortedSet.");
@@ -1477,6 +1559,7 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1300) {
             return smap.count();
         }
+        vm.charge(smap.count());
         if (id == 1301) {
             if (smap.count() == 0) {
                 return vm.fail("FLET2507", "first requires a non-empty SortedMap.");

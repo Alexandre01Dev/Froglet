@@ -362,6 +362,8 @@ export class DebugSession : DebugClient {
         BytecodeModule module = readBytecodeForDebugger(bytes);
         DebugHostModule host = DebugHostModule(ProgramOutput(this, "stdout"), ProgramOutput(this, "stderr"), getFullPath(folder ?? currentDirectory()), programArguments);
         FletVirtualMachine vm = FletVirtualMachine(module, host);
+        // This thread is the program's own, of 8 MB.
+        vm.maxNesting = 4000;
         FletRuntimeError? unready = vm.loadError;
         DebugTable? table = module.debugTable;
         if (unready != null || table == null) {

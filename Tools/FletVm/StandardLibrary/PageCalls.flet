@@ -1,0 +1,59 @@
+// What the std.dom runner (PageDom.flet) and its module (PageDomModule.flet) share to call the page's code: the call
+// itself, the failure told with its place in the author's file, and where the page's `print` goes.
+include std.dom;
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletPlace};
+import Runtime.Values.{FletClosure, FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+
+/// The place of the last failure of the page's code, for a host that wants it apart from the message.
+var failedPlace: FletPlace? = null;
+
+export fun lastPlace(): FletPlace? {
+    return failedPlace;
+}
+
+/// The message of a failure of the page's code, with its place in the author's file.
+export fun describeFailure(vm: FletVirtualMachine, error: FletRuntimeError): String {
+    FletPlace place = vm.placeOf(error);
+    failedPlace = place;
+    return "${error.message} (${place.text()})";
+}
+
+/// A call of the page by its host: fails with the page's error, so that the host sees the call fail (a listener's
+/// error on its console, start's as the page's failure).
+export fun callPage(vm: FletVirtualMachine, closure: FletClosure, arguments: List<Any?>) {
+    FletExecutionResult result = vm.callFromHost(closure, arguments);
+    if (!result.isSuccess) {
+        FletRuntimeError? error = result.error;
+        if (error != null) {
+            String code = error.code;
+            if (code.startsWith("FLET9") || code == "FLET5001" || code == "FLET5002") {
+                // The native runtime keeps these for its own failures and builds no Error of them.
+                throw Error("FLETVM05", code + ": " + describeFailure(vm, error));
+            }
+            throw Error(code, describeFailure(vm, error));
+        }
+        throw Error("FLETVM05", "the page's function failed");
+    }
+}
+
+/// `print` of a page: a line of its console, as console.log. Before the page is attached (the top level) there is none:
+/// the standard output, or nowhere for a page in a sandbox.
+export class PageConsole : FletTextOutput {
+    var standard: StandardFletModule;
+
+    init(standard: StandardFletModule) {
+        this.standard = standard;
+    }
+
+    fun write(text: String) {
+        String line = if (text.endsWith("\n")) text.substring(0, text.length - 1) else text;
+        try {
+            console.log(line);
+        } catch (error: Error) {
+            if (!this.standard.sandboxed) {
+                print(line);
+            }
+        }
+    }
+}

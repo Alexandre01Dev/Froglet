@@ -46,6 +46,9 @@ fun start(): Int {
     }
     if (outcome.status == 1) {
         writeErrorLine("error ${outcome.code}: ${outcome.message}");
+        if (outcome.place != "") {
+            writeErrorLine("  --> ${outcome.place}");
+        }
         exitProcess(if (outcome.code.startsWith("FLETVM")) 1 else 2);
     }
     return 0;

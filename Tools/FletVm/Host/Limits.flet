@@ -1,0 +1,56 @@
+// What a host lets the programs it opens spend and reach, for the libraries that run bytecode in it (PageDom.flet,
+// PageLogic.flet, Embed.flet). Read from the environment when the library's runtime is made, since a host that opens
+// the library through another one has no other way to say it, then changed by the library's own exports:
+//
+//   FLETVM_STEPS=<n>     a call ends with FLET5006 past n steps (a step is a turn of a loop, or a call)
+//   FLETVM_MEMORY=<n>    a call ends with FLET5007 when the runtime would hold more than n bytes
+//   FLETVM_SANDBOX=1     nothing of the machine: StandardFletModule.sandboxed
+//   FLETVM_NESTING=<n>   how deep values and value methods may nest, a level taking about 1 KB of the host's thread
+//                        (FletVirtualMachine.nest): 300 when not set, which a thread of 512 KB holds
+//
+// Not set or empty: no limit, no sandbox. Written wrong, the runtime is not made (FLETVM06): a limit that was meant
+// must not be missing in silence. (FLET5001 and FLET5002 are the native runtime's own budgets, which no Error of a
+// program may carry: a page's failure reaches its host as one.)
+import Host.Files.{environmentVariable, numberSetting};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine};
+
+export class HostLimits {
+    var steps: Int = 0;
+    var memory: Int = 0;
+    var sandbox: Bool = false;
+    var nesting: Int = 300;
+
+    init() {}
+
+    /// What the program run by `machine` may spend from its next call on.
+    fun apply(machine: FletVirtualMachine) {
+        machine.limit(this.steps, this.memory);
+        machine.sandboxed = this.sandbox;
+        machine.maxNesting = this.nesting;
+    }
+
+    /// Why a machine for `module` would pass the memory limit before it runs anything, or null: its tables take about
+    /// 1000 bytes an instruction (650 to 1000 measured), which a file far under the limit may announce.
+    fun refusal(module: BytecodeModule): String? {
+        Int needed = module.instructionCount() * 1000;
+        if (this.memory > 0 && needed > this.memory) {
+            return "FLET5007: The program's ${module.instructionCount()} instructions would take about ${needed} bytes, past the limit of ${this.memory}.";
+        }
+        return null;
+    }
+}
+
+/// The limits of the environment.
+export fun limitsOfEnvironment(): HostLimits {
+    HostLimits limits = HostLimits();
+    limits.steps = numberSetting("FLETVM_STEPS") ?? 0;
+    limits.memory = numberSetting("FLETVM_MEMORY") ?? 0;
+    limits.nesting = numberSetting("FLETVM_NESTING") ?? 300;
+    String sandbox = (environmentVariable("FLETVM_SANDBOX") ?? "").trim();
+    if (sandbox != "" && sandbox != "0" && sandbox != "1") {
+        throw Error("FLETVM06", "FLETVM_SANDBOX is '${sandbox}', where 1 or 0 is expected.");
+    }
+    limits.sandbox = sandbox == "1";
+    return limits;
+}
