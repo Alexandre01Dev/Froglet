@@ -1,0 +1,36 @@
+// Port of Froglet/Hosting/FletFeatureRegistry.cs.
+import Hosting.FletHost.{FletFeatureManifest};
+import Host.Ordinal.{orderByOrdinal};
+
+/// Immutable view of feature manifests activated by a Froglet compilation.
+export class FletFeatureRegistry {
+    var features: List<FletFeatureManifest> = [];
+    var featuresByName: Map<String, FletFeatureManifest> = {};
+
+    /// The features ordered by name (ordinal), the first of each name kept.
+    init(features: List<FletFeatureManifest>) {
+        List<FletFeatureManifest> ordered = orderByOrdinal(features, fun(feature: FletFeatureManifest): String => feature.name);
+        List<FletFeatureManifest> kept = [];
+        for (feature in ordered) {
+            if (!this.featuresByName.containsKey(feature.name)) {
+                this.featuresByName[feature.name] = feature;
+                kept.add(feature);
+            }
+        }
+        this.features = kept;
+    }
+
+    /// FletFeatureRegistry.Empty.
+    static fun empty(): FletFeatureRegistry {
+        List<FletFeatureManifest> none = [];
+        return FletFeatureRegistry(none);
+    }
+
+    fun count(): Int {
+        return this.features.length;
+    }
+
+    fun tryGetFeature(name: String): FletFeatureManifest? {
+        return this.featuresByName.get(name);
+    }
+}

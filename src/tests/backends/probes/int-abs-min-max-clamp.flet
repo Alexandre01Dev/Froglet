@@ -1,0 +1,4 @@
+include std.math as math
+print(math.abs(-3), math.abs(3))
+print(max(3, 7), min(3, 7))
+print(clamp(-5, 0, 100), clamp(50, 0, 100), clamp(150, 0, 100))

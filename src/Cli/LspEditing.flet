@@ -1,0 +1,1124 @@
+// Editing help in `frog lsp` (Cli/Lsp.flet): completion, signature help, rename and quick fixes. Like navigation
+// (Cli/LspNavigation.flet) they read the syntax tree, so they answer while the code does not compile. The quick fixes
+// are `frog fix`'s repairs, the certain ones preferred, carried by each diagnostic's `data` (Cli/LspAnalysis.flet), and
+// the imports of a name another file of the project exports, as the C# server offers them (Tools/FrogletLanguageServer).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
+import Host.Files.{listDir, readTextAlone};
+import Diagnostics.FixTable.{splitOn, isWordChar};
+import Dew.DewLanguage.{dewExtension};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
+import Cli.Json.{JsonValue};
+import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspDocuments.{rangeJson, offsetIn};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
+import Cli.LspModules.{moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
+import Cli.LspNames.{NameTarget, calleeOf};
+
+// ---- completion ----
+
+/// The words of the language a completion offers (the C# server's FrogletKeywords, the same order).
+fun keywords(): List<String> {
+    return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "extern", "handle", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
+}
+
+/// The completion items built so far, one per kind and label.
+class Completions {
+    var items: List<String> = [];
+    var seen: Map<String, Bool> = {};
+    /// How the editor shows a name that cannot be used struck out: 1 a tag, 2 the older `deprecated`, 0 not at all.
+    var strikes: Int = 0;
+    /// Whether the list was cut: the editor then asks again at the next letter.
+    var isCut = false;
+
+    fun add(label: String, kind: Int, detail: String?, documentation: String?, sortText: String?) {
+        if (label.length == 0) {
+            return;
+        }
+        String key = str(kind) + ":" + label;
+        if (this.seen.containsKey(key)) {
+            return;
+        }
+        this.seen[key] = true;
+        List<String> fields = [stringField("label", label), intField("kind", kind)];
+        if (detail != null) {
+            fields.add(stringField("detail", detail as String));
+        }
+        if (documentation != null) {
+            fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", documentation as String)])));
+        }
+        if (sortText != null) {
+            fields.add(stringField("sortText", sortText as String));
+        }
+        this.items.add(jsonObject(fields));
+    }
+
+    /// The names of a module or a type. Of a long list (sqlite3.h has 900), those that start as `typed` and then those that
+    /// hold it, up to a thousand.
+    fun members(all: List<MemberItem>, workspace: LspWorkspace, order: String, typed: String) {
+        String wanted = typed.toLower();
+        List<MemberItem> starting = [];
+        List<MemberItem> holding = [];
+        for (item in all) {
+            Int at = if (all.length <= 1000 || wanted == "") 0 else item.name.toLower().indexOf(wanted);
+            if (at == 0) {
+                starting.add(item);
+            } else if (at > 0) {
+                holding.add(item);
+            }
+        }
+        for (group in [starting, holding]) {
+            for (item in group) {
+                if (this.items.length >= 1000) {
+                    this.isCut = true;
+                    return;
+                }
+                this.item(item, workspace, order);
+            }
+        }
+        this.isCut = this.isCut || all.length > 1000;
+    }
+
+    /// A name a module offers or a type's member, with its comment; `order` comes before its name in the sort. A name that
+    /// cannot be used comes last.
+    fun item(item: MemberItem, workspace: LspWorkspace, order: String?) {
+        Declaration? d = item.declaration;
+        ParsedFile? holder = item.file;
+        if (item.refused == null) {
+            String? detail = if (d == null || holder == null) item.detail else detailOf(d, holder, workspace);
+            this.add(item.name, item.kind, detail, documentationOf(item), if (order == null) null else order + item.name);
+            return;
+        }
+        Int count = this.items.length;
+        this.add(item.name, item.kind, item.detail, item.documentation, "9" + item.name);
+        if (this.items.length > count && this.strikes > 0) {
+            String struck = this.items[count];
+            this.items[count] = struck.substring(0, struck.length - 1) + (if (this.strikes == 1) ",\"tags\":[1]}" else ",\"deprecated\":true}");
+        }
+    }
+
+    /// A snippet: `body` is inserted with its placeholders ($1, ${1:name}, $0).
+    fun snippet(label: String, body: String, detail: String) {
+        String key = "15:" + label;
+        if (this.seen.containsKey(key)) {
+            return;
+        }
+        this.seen[key] = true;
+        this.items.add(jsonObject([stringField("label", label), intField("kind", 15), stringField("detail", detail), stringField("insertText", body), intField("insertTextFormat", 2), stringField("sortText", "5" + label)]));
+    }
+
+    /// A module's name, after what is already typed of it: `std.` typed, std.cli is offered as `cli`.
+    fun moduleName(name: String, typed: String, detail: String?, documentation: String?, order: String) {
+        if (!name.startsWith(typed)) {
+            return;
+        }
+        String rest = name.substring(typed.length);
+        if (rest.length > 0) {
+            this.add(rest, 9, detail ?? name, documentation, order + rest);
+        }
+    }
+
+    fun json(): String {
+        return jsonObject([boolField("isIncomplete", this.isCut), jsonField("items", jsonArray(this.items))]);
+    }
+}
+
+/// Where the word under the caret starts.
+fun wordStart(text: String, offset: Int): Int {
+    var start = if (offset > text.length) text.length else offset;
+    while (start > 0 && isWordChar(text.substring(start - 1, 1))) {
+        start -= 1;
+    }
+    return start;
+}
+
+/// The last character before `offset` that is not a space or a tab, or "" at the start of the text.
+fun previousCharacter(text: String, offset: Int): String {
+    var at = offset - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c != " " && c != "\t") {
+            return c;
+        }
+        at -= 1;
+    }
+    return "";
+}
+
+/// What an editor asks a completion with: the character typed that asks it, or "", and how it shows a name struck out
+/// (Completions.strikes).
+export class CompletionAsked {
+    var trigger: String = "";
+    var strikes: Int = 0;
+}
+
+/// Whether a completion asked by `trigger` is worth reading the file: a space and a `{` ask it only in an import.
+export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool {
+    if (trigger != " " && trigger != "{") {
+        return true;
+    }
+    return importAt(text, if (offset > text.length) text.length else offset) != null;
+}
+
+/// The completion list at `offset` (Ctrl+Space as well as a trigger character). By what precedes the word under the
+/// caret:
+/// - in a comment, nothing; in a string, nothing, but the files an `include "…"` or an `import c "…"` can name;
+/// - in an import or an include, the modules, the languages, or the names the module offers (importNames);
+/// - after a dot, the members of what the chain before it is (Cli/LspTypes.flet): an included page's elements, a
+///   module's names, a type's fields and methods, a library type's members;
+/// - where a type goes (`x: `, `-> `, `as `, `is `, `extends `, `List<`), the types;
+/// - after `<` in markup (.fletx), the tags and the components;
+/// - elsewhere, the names in scope (locals and parameters first), the file's and the imported names, the modules, the
+///   library's functions, the types, the words of the language and, where a statement starts, snippets.
+export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
+    Completions found = Completions();
+    found.strikes = asked.strikes;
+    String text = file.text;
+    Int at = if (offset > text.length) text.length else offset;
+    Int start = wordStart(text, at);
+    Int context = codeContext(text, start);
+    String line = lineBefore(text, start);
+    String trimmedLine = line.trim();
+    if (context == 2) {
+        return found.json();
+    }
+    if (context == 1) {
+        filesInString(file, workspace, found, trimmedLine);
+        return found.json();
+    }
+    ImportWritten? written = importAt(text, start);
+    if (written != null) {
+        importNames(file, workspace, found, written, text, at);
+        return found.json();
+    }
+    if (importKeyword(trimStart(line)) != "" && !line.contains(";")) {
+        // The rest of an import: the name after `as` is a new one.
+        return found.json();
+    }
+    String before = previousCharacter(text, start);
+    if (before == ".") {
+        Int dot = previousCharacterAt(text, start);
+        if (dot > 0 && text.substring(dot - 1, 1) == ".") {
+            // A range (`0..`): a value follows.
+            valuesInScope(file, at, workspace, found, false, "");
+            return found.json();
+        }
+        Receiver? receiver = receiverBeforeDot(file, dot, workspace);
+        found.members(if (receiver == null) membersBefore(file, start, workspace) else membersOfReceiver(file, receiver, workspace), workspace, "0", text.substring(start, at - start));
+        return found.json();
+    }
+    if (before == "<" && isMarkupFile(file.path) && isTagStart(text, previousCharacterAt(text, start))) {
+        markupTags(file, at, workspace, found);
+        return found.json();
+    }
+    if (isTypePosition(text, start)) {
+        typesInScope(file, workspace, found);
+        return found.json();
+    }
+    Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r" || trimmedLine.length == 0;
+    valuesInScope(file, at, workspace, found, statementStart, text.substring(start, at - start));
+    return found.json();
+}
+
+/// The members of what is before the dot when it is not a chain of names: `(x as Point).`.
+fun membersBefore(file: ParsedFile, start: Int, workspace: LspWorkspace): List<MemberItem> {
+    MemberAccessExpressionSyntax? access = accessEndingAt(file.tree.root, start);
+    String? type = if (access == null) null else typeOfExpression(access.receiver, file, start, workspace);
+    return if (type == null) List<MemberItem>() else membersOfType(file, type, workspace, false, file);
+}
+
+// ---- in an import or an include ----
+
+/// The import or the include being written around an offset: what is written of its module, whether the names of the module
+/// are asked for, between braces, and whether the word is past the module's name (`as`).
+class ImportWritten {
+    var isImport: Bool = true;
+    var module: String = "";
+    var inBraces: Bool = false;
+    var isDone: Bool = false;
+}
+
+/// The keyword an import or an include starts with, or "".
+fun importKeyword(trimmed: String): String {
+    for (keyword in ["import ", "include ", "export import "]) {
+        if (trimmed.startsWith(keyword)) {
+            return keyword;
+        }
+    }
+    return "";
+}
+
+/// The import or include whose module or whose names are being written at `offset`, or null. A list between braces may be
+/// over several lines.
+fun importAt(text: String, offset: Int): ImportWritten? {
+    String line = lineBefore(text, offset);
+    String trimmed = trimStart(line);
+    ImportWritten written = ImportWritten();
+    if (importKeyword(trimmed) == "") {
+        Int open = lastOf(text, "{", offset);
+        if (open < 0 || lastOf(text, "}", offset) > open || lastOf(text, ";", offset) > open) {
+            return null;
+        }
+        trimmed = trimStart(lineBefore(text, open)) + "{";
+        if (importKeyword(trimmed) == "") {
+            return null;
+        }
+    }
+    written.isImport = !trimmed.startsWith("include ");
+    String rest = trimmed.substring(importKeyword(trimmed).length);
+    if (rest.contains(";") || rest.contains("}") || rest.contains("\"")) {
+        return null;
+    }
+    Int brace = rest.indexOf("{");
+    String name = if (brace < 0) rest else rest.substring(0, brace);
+    written.inBraces = brace >= 0;
+    written.isDone = brace < 0 && trimStart(name).contains(" ");
+    name = name.trim();
+    written.module = if (written.inBraces && name.endsWith(".")) name.substring(0, name.length - 1) else name;
+    return written;
+}
+
+/// Where `value` is last written in `text` before `offset`, or -1: by blocks from there, since a file is long and the answer
+/// near.
+fun lastOf(text: String, value: String, offset: Int): Int {
+    var end = offset;
+    while (end > 0) {
+        Int start = if (end > 2000) end - 2000 else 0;
+        String block = text.substring(start, end - start);
+        var found = -1;
+        var next = block.indexOf(value);
+        while (next >= 0) {
+            found += next + 1;
+            next = block.substring(found + 1).indexOf(value);
+        }
+        if (found >= 0) {
+            return start + found;
+        }
+        // One that begins in a block may end in the next.
+        end = if (start == 0) 0 else start + value.length - 1;
+    }
+    return -1;
+}
+
+fun trimStart(text: String): String {
+    var at = 0;
+    while (at < text.length && (text.substring(at, 1) == " " || text.substring(at, 1) == "\t")) {
+        at += 1;
+    }
+    return text.substring(at);
+}
+
+/// Inside `import m.{ }`, the names m offers but those already written; after `import m.`, those and the modules under m;
+/// after `import ` or `include `, the modules, and after `import ` the languages whose files a string can name.
+fun importNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, written: ImportWritten, text: String, offset: Int) {
+    if (written.isDone) {
+        return;
+    }
+    String after = lineAfter(text, offset);
+    if (written.isImport && !written.inBraces && written.module == "") {
+        Bool isString = trimStart(after).startsWith("\"");
+        for (language in foreignLanguages()) {
+            found.add(language.name, 14, "${language.shown}", "`import ${language.name} \"file${language.extensions[0]}\" as name;`: a ${language.shown} file, or what ${language.shown} calls by that name.", (if (isString) "0" else "6") + language.name);
+        }
+        if (isString) {
+            return;
+        }
+    }
+    String asked = if (written.module.endsWith(".")) written.module.substring(0, written.module.length - 1) else written.module;
+    if (written.isImport && asked != "") {
+        ModuleUse named = ModuleUse(TextSpan(0, 0), asked, TextSpan(0, 0));
+        NamedModule behind = moduleNamed(file, named, workspace);
+        ParsedFile? module = behind.module;
+        List<String> already = if (written.inBraces) namesInBraces(text, offset) else List<String>();
+        List<MemberItem> left = [];
+        for (item in if (module == null) libraryNames(behind.library, workspace) else membersOfModule(module, workspace)) {
+            if (!already.contains(item.name)) {
+                left.add(item);
+            }
+        }
+        Int start = wordStart(text, offset);
+        found.members(left, workspace, "0", text.substring(start, offset - start));
+    }
+    if (!written.inBraces) {
+        moduleNames(file, workspace, found, written.module);
+    }
+}
+
+fun libraryNames(library: String?, workspace: LspWorkspace): List<MemberItem> {
+    if (library == null) {
+        return List<MemberItem>();
+    }
+    Receiver r = Receiver();
+    r.libraryModule = library;
+    return membersOfReceiver(workspace.emptyFile(), r, workspace);
+}
+
+/// The text of the line from `offset` to its end.
+fun lineAfter(text: String, offset: Int): String {
+    String rest = text.substring(offset);
+    Int end = rest.indexOf("\n");
+    return if (end < 0) rest else rest.substring(0, end);
+}
+
+/// The names written between the braces around `offset`, but the one under the caret.
+fun namesInBraces(text: String, offset: Int): List<String> {
+    Int open = lastOf(text, "{", offset) + 1;
+    Int start = wordStart(text, offset);
+    String rest = text.substring(offset);
+    Int close = rest.indexOf("}");
+    Int line = rest.indexOf("\n\n");
+    String after = if (close >= 0 && (line < 0 || close < line)) rest.substring(0, close) else "";
+    List<String> names = [];
+    for (part in splitOn(text.substring(open, start - open) + "," + after, ",")) {
+        names.add(part.trim());
+    }
+    return names;
+}
+
+/// In the string of an `include "…"` or an `import c "…"`: the files it can name.
+fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions, before: String) {
+    if (before.startsWith("include \"")) {
+        List<String> extensions = [".html", ".css", ".moss", ".fletx", ".flet", dewExtension];
+        for (language in foreignLanguages()) {
+            for (extension in language.extensions) {
+                extensions.add(extension);
+            }
+        }
+        filesUnder(file, found, extensions, before.substring(9));
+        return;
+    }
+    for (language in foreignLanguages()) {
+        String start = "import ${language.name} \"";
+        if (before.startsWith(start)) {
+            filesUnder(file, found, language.extensions, before.substring(start.length));
+            for (name in if (before.length > start.length) List<String>() else workspace.installedFiles(language.name)) {
+                found.add(name, 17, "installed", null, "1" + name);
+            }
+            return;
+        }
+    }
+}
+
+/// The files of these extensions, and the folders, in the folder that `typed` names from the file's own.
+fun filesUnder(file: ParsedFile, found: Completions, extensions: List<String>, typed: String) {
+    String folder = getFullPath(combine(getDirectoryName(file.path) ?? ".", typed.substring(0, lastIndexOf(typed, "/") + 1)));
+    List<String> none = [];
+    for (name in listDir(folder) ?? none) {
+        for (extension in extensions) {
+            if (endsWithIgnoreCase(name, extension) && combine(folder, name) != file.path) {
+                found.add(name, 17, null, null, "0" + name);
+            }
+        }
+        if (!name.contains(".")) {
+            found.add(name + "/", 19, null, null, "2" + name);
+        }
+    }
+}
+
+/// 0 in code, 1 in a string, 2 in a comment, at `offset`: the line is read from its start (a string's `${…}` is
+/// code), and a block comment opened before and not closed.
+fun codeContext(text: String, offset: Int): Int {
+    Int opened = lastOf(text, "/*", offset);
+    if (opened >= 0 && lastOf(text, "*/", offset) < opened) {
+        return 2;
+    }
+    var i = offset - 1;
+    while (i >= 0 && text.substring(i, 1) != "\n") {
+        i -= 1;
+    }
+    i += 1;
+    var inString = false;
+    var holes = 0;
+    while (i < offset) {
+        String c = text.substring(i, 1);
+        if (inString) {
+            if (c == "\\") {
+                i += 2;
+                continue;
+            }
+            if (c == "\"") {
+                inString = false;
+            } else if (c == "$" && i + 1 < offset && text.substring(i + 1, 1) == "{") {
+                inString = false;
+                holes += 1;
+                i += 2;
+                continue;
+            }
+        } else {
+            if (c == "\"") {
+                inString = true;
+            } else if (c == "/" && i + 1 < offset && text.substring(i + 1, 1) == "/") {
+                return 2;
+            } else if (c == "}" && holes > 0) {
+                holes -= 1;
+                inString = true;
+            }
+        }
+        i += 1;
+    }
+    return if (inString) 1 else 0;
+}
+
+/// The text of the line from its start to `offset`.
+fun lineBefore(text: String, offset: Int): String {
+    var i = offset - 1;
+    while (i >= 0 && text.substring(i, 1) != "\n") {
+        i -= 1;
+    }
+    return text.substring(i + 1, offset - i - 1);
+}
+
+/// Where the last character before `offset` that is not a space or a tab is, or -1.
+fun previousCharacterAt(text: String, offset: Int): Int {
+    var at = offset - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c != " " && c != "\t") {
+            return at;
+        }
+        at -= 1;
+    }
+    return -1;
+}
+
+/// The word before `offset`, spaces skipped (`return <` gives return).
+fun wordBefore(text: String, offset: Int): String {
+    var end = offset;
+    while (end > 0 && (text.substring(end - 1, 1) == " " || text.substring(end - 1, 1) == "\t")) {
+        end -= 1;
+    }
+    Int begin = wordStart(text, end);
+    return text.substring(begin, end - begin);
+}
+
+fun isMarkupFile(path: String): Bool {
+    return endsWithIgnoreCase(path, ".fletx");
+}
+
+/// Whether the `<` at `at` opens a tag: it follows no name, number or closing bracket (`a < b`, `List<`).
+fun isTagStart(text: String, at: Int): Bool {
+    Int previous = previousCharacterAt(text, at);
+    if (previous < 0) {
+        return true;
+    }
+    String c = text.substring(previous, 1);
+    if (c == ")" || c == "]" || isWordChar(c)) {
+        String word = wordBefore(text, at);
+        return word == "return" || word == "yield";
+    }
+    return true;
+}
+
+/// Where a type goes: after a declaration's colon, a return type's, `as`, `is`, `extends`, `implements`, or inside
+/// the angle brackets of a type's arguments.
+fun isTypePosition(text: String, start: Int): Bool {
+    Int at = previousCharacterAt(text, start);
+    if (at < 0) {
+        return false;
+    }
+    String c = text.substring(at, 1);
+    String word = wordBefore(text, start);
+    if (word == "as" || word == "is" || word == "extends" || word == "implements") {
+        return true;
+    }
+    if (c == "<" || (c == "," && insideAngles(text, start))) {
+        String owner = wordBefore(text, at);
+        return owner.length > 0 && owner.substring(0, 1) != owner.substring(0, 1).toLower();
+    }
+    if (c != ":") {
+        return false;
+    }
+    Int before = previousCharacterAt(text, at);
+    if (before < 0) {
+        return false;
+    }
+    if (text.substring(before, 1) == ")") {
+        return true;
+    }
+    // `var x:`, a field, a parameter of a declaration (`fun f(a:`), not a named argument of a call (`f(a: 1)`).
+    String name = wordBefore(text, at);
+    Int nameStart = wordStart(text, before + 1);
+    String keyword = wordBefore(text, nameStart);
+    if (keyword == "var" || keyword == "const" || keyword == "let" || keyword == "val") {
+        return true;
+    }
+    String line = lineBefore(text, nameStart);
+    if (name.length > 0 && (line.contains("fun ") || line.contains("init(") || line.contains("record ") || line.contains("on "))) {
+        String last = previousCharacter(text, nameStart);
+        return last == "(" || last == ",";
+    }
+    return false;
+}
+
+/// The types a file can name: the built-in ones, its own, those of its imports and includes, the library's.
+fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) {
+    for (name in builtInTypes()) {
+        found.add(name, 22, null, null, "2" + name);
+    }
+    for (d in flatten(file.declarations)) {
+        if (isTypeKind(d.kind)) {
+            found.add(d.name, completionKindOf(d.kind), d.detail, null, "0" + d.name);
+        }
+    }
+    for (module in modulesSeenBy(file, workspace)) {
+        for (d in module.offered()) {
+            if (isTypeKind(d.kind)) {
+                found.item(declarationItem(d, module), workspace, "1");
+            }
+        }
+    }
+    for (named in file.uses) {
+        String? alias = named.alias;
+        if (alias != null) {
+            found.add(alias, if (named.single == "") 9 else 7, named.written, null, "1" + alias);
+        }
+    }
+    for (name in workspace.typeNames) {
+        found.add(name, 7, null, "*native*", "3" + name);
+    }
+    for (name in workspace.membersByType) {
+        found.add(name, 7, null, "*library*", "3" + name);
+    }
+}
+
+/// The words of the language that start an expression.
+fun expressionKeywords(): List<String> {
+    return ["true", "false", "null", "this", "super", "if", "match", "fun", "await", "move", "is", "as", "in"];
+}
+
+/// What a statement can start with, written out: the snippet's label, its body (with placeholders) and a detail.
+fun snippets(): List<List<String>> {
+    return [
+        ["fun", "fun \${1:name}(\${2}) {\n\t\$0\n}", "function"],
+        ["if", "if (\${1:condition}) {\n\t\$0\n}", "if statement"],
+        ["ifelse", "if (\${1:condition}) {\n\t\$2\n} else {\n\t\$0\n}", "if / else"],
+        ["for", "for (\${1:item} in \${2:items}) {\n\t\$0\n}", "for loop"],
+        ["fori", "for (\${1:i} in 0..\${2:count}) {\n\t\$0\n}", "for over a range"],
+        ["while", "while (\${1:condition}) {\n\t\$0\n}", "while loop"],
+        ["match", "match (\${1:value}) {\n\t\${2:pattern} => \$0\n}", "match"],
+        ["try", "try {\n\t\$1\n} catch (\${2:error}: Error) {\n\t\$0\n}", "try / catch"],
+        ["class", "class \${1:Name} {\n\tinit(\${2}) {\n\t\t\$0\n\t}\n}", "class"],
+        ["record", "record \${1:Name}(\${2:field}: \${3:Int});", "record"],
+        ["enum", "enum \${1:Name} { \${2:First}, \${0:Second} }", "enum"]
+    ];
+}
+
+/// The names a value can be written with at `offset`; `typed`: what is written of one.
+fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions, statementStart: Bool, typed: String) {
+    // Locals and parameters first, then the file's own names.
+    for (d in inScopeAt(file.declarations, offset)) {
+        if (d.kind == DeclarationKind.Constructor) {
+            continue;
+        }
+        MemberItem? named = if (d.kind == DeclarationKind.Import) classBehind(file, d.name, workspace) else null;
+        if (named != null) {
+            found.add(d.name, named.kind, named.detail, documentationOf(named), "1" + d.name);
+            continue;
+        }
+        Bool local = !isTopLevel(file, d);
+        found.add(d.name, completionKindOf(d.kind), detailOf(d, file, workspace), documentationOf(declarationItem(d, file)), (if (local) "0" else "1") + d.name);
+    }
+    // The names that imports and includes bring; the library's functions of the prelude and of the modules brought.
+    List<String> libraries = ["std"];
+    for (one in modulesNamedBy(file, workspace)) {
+        ParsedFile? module = one.module;
+        String? library = one.library;
+        if (library != null && one.named.alias == null && !libraries.contains(library)) {
+            libraries.add(library);
+        }
+        if (module == null || (one.named.alias != null && one.named.single == "")) {
+            continue;
+        }
+        List<MemberItem> brought = [];
+        for (item in membersOfModule(module, workspace)) {
+            if (item.refused == null && one.named.brings(item.name)) {
+                brought.add(item);
+            }
+        }
+        found.members(brought, workspace, "2", typed);
+    }
+    for (name in workspace.globals) {
+        LibraryEntry entry = workspace.globals[name];
+        if (libraries.contains(entry.owner)) {
+            found.add(entry.name, 3, entry.signature, "*" + entry.owner + "*", "3" + entry.name);
+        }
+    }
+    for (name in builtInTypes()) {
+        found.add(name, 22, null, null, "3" + name);
+    }
+    if (statementStart) {
+        for (word in keywords()) {
+            found.add(word, 14, null, null, "4" + word);
+        }
+        for (s in snippets()) {
+            found.snippet(s[0], s[1], s[2]);
+        }
+    } else {
+        for (word in expressionKeywords()) {
+            found.add(word, 14, null, null, "4" + word);
+        }
+    }
+}
+
+/// Whether a declaration is one of the file's top level (not a local).
+fun isTopLevel(file: ParsedFile, d: Declaration): Bool {
+    for (top in file.declarations) {
+        if (top == d) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether another of `files` is the module that `path` would be: `physics.h` before `physics.c`, `physics.flet` before both.
+fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool {
+    String stem = path.substring(0, lastIndexOf(path, "."));
+    if (files.contains(stem + ".flet")) {
+        return true;
+    }
+    for (extension in language.extensions) {
+        if (path.endsWith(extension)) {
+            return false;
+        }
+        if (files.contains(stem + extension)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:
+/// what is written of the name.
+fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
+    String root = projectRootOf(file.path);
+    String folder = getDirectoryName(file.path) ?? root;
+    List<String> files = workspace.moduleFilesOf(file.path);
+    for (path in files) {
+        ForeignLanguage? language = foreignLanguageOf(path);
+        if (path == file.path || (language != null && isSecond(path, language, files))) {
+            continue;
+        }
+        // Named from the file's own folder, else from the root of the project.
+        for (start in [folder, root]) {
+            if (path.startsWith(start + separator())) {
+                String relative = path.substring(start.length + 1);
+                String name = relative.substring(0, lastIndexOf(relative, ".")).replace(separator(), ".");
+                if (!name.contains("-") && !name.contains(" ")) {
+                    found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
+                }
+                break;
+            }
+        }
+    }
+    for (name in workspace.functionsByModule) {
+        // What the library's own Froglet is written on, `nativemath`, is not a program's to name.
+        if (name != "std" && !name.startsWith("native")) {
+            found.moduleName(name, typed, null, "*library*", "2");
+        }
+    }
+    for (name in ["std.ui", "std.dom", "std.workers", "std.parallel", "std.sync", "std.json", "std.fs", "std.cli", "std.http"]) {
+        found.moduleName(name, typed, null, "*library*", "2");
+    }
+}
+
+/// After `<` in markup: the components the file can use (its functions and the fragments it includes, by their
+/// names) and the HTML tags.
+fun markupTags(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions) {
+    for (d in file.declarations) {
+        if ((d.kind == DeclarationKind.Function || d.kind == DeclarationKind.Method) && d.name.length > 0 && d.name.substring(0, 1) != d.name.substring(0, 1).toLower()) {
+            found.add(d.name, 7, d.detail, null, "0" + d.name);
+        }
+    }
+    for (statement in file.tree.root.statements) {
+        if (statement is IncludeDeclarationSyntax includeNode) {
+            if (includeNode.alias != null) {
+                String alias = (includeNode.alias as SyntaxToken).text;
+                if (alias.length > 0 && alias.substring(0, 1) != alias.substring(0, 1).toLower()) {
+                    found.add(alias, 7, includeNode.moduleQualifiedName(), null, "0" + alias);
+                }
+            }
+        }
+    }
+    for (tag in ["div", "span", "p", "a", "button", "input", "label", "form", "img", "ul", "ol", "li", "h1", "h2", "h3", "section", "header", "footer", "nav", "main", "article", "table", "tr", "td", "th", "textarea", "select", "option", "slot"]) {
+        found.add(tag, 10, null, null, "1" + tag);
+    }
+}
+
+fun insideAngles(text: String, start: Int): Bool {
+    var depth = 0;
+    var at = start - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c == ">") {
+            depth += 1;
+        } else if (c == "<") {
+            if (depth == 0) {
+                return true;
+            }
+            depth -= 1;
+        } else if (c == "(" || c == ")" || c == ";" || c == "{" || c == "}" || c == "=" || c == "\n") {
+            return false;
+        }
+        at -= 1;
+    }
+    return false;
+}
+
+/// The access whose dot ends at `start`: the receiver of the member being written.
+fun accessEndingAt(root: SyntaxNode, start: Int): MemberAccessExpressionSyntax? {
+    for (node in root.descendantsAndSelf()) {
+        if (node is MemberAccessExpressionSyntax access) {
+            if (access.dotToken.span().end() == start) {
+                return access;
+            }
+        }
+    }
+    return null;
+}
+
+// ---- signature help ----
+
+/// The call around `offset` whose parentheses hold it.
+fun callAround(root: SyntaxNode, offset: Int): CallExpressionSyntax? {
+    List<SyntaxNode> path = pathTo(root, offset);
+    var index = path.length - 1;
+    while (index >= 0) {
+        SyntaxNode node = path[index];
+        if (node is CallExpressionSyntax call) {
+            Int open = call.openParenthesisToken.span().end();
+            SyntaxToken close = call.closeParenthesisToken;
+            Bool closed = close.text.length > 0;
+            if (offset >= open && (!closed || offset <= close.span().start)) {
+                return call;
+            }
+        }
+        index -= 1;
+    }
+    return null;
+}
+
+/// Which argument `offset` is in: the commas before it at the call's own depth.
+fun argumentIndex(text: String, from: Int, offset: Int): Int {
+    var depth = 0;
+    var commas = 0;
+    var inString = false;
+    var at = from;
+    Int end = if (offset > text.length) text.length else offset;
+    while (at < end) {
+        String c = text.substring(at, 1);
+        if (inString) {
+            if (c == "\\") {
+                at += 1;
+            } else if (c == "\"") {
+                inString = false;
+            }
+        } else if (c == "\"") {
+            inString = true;
+        } else if (c == "(" || c == "[" || c == "{") {
+            depth += 1;
+        } else if (c == ")" || c == "]" || c == "}") {
+            depth -= 1;
+        } else if (c == "," && depth == 0) {
+            commas += 1;
+        }
+        at += 1;
+    }
+    return commas;
+}
+
+/// One signature; a parameter that a line of the documentation speaks of (`` `at`: where it is ``) carries that line.
+fun signatureJson(label: String, parameters: List<String>, documentation: String?): String {
+    List<String> items = [];
+    for (p in parameters) {
+        List<String> fields = [stringField("label", p)];
+        String about = parameterAbout(p, documentation ?? "");
+        if (about != "") {
+            fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", about)])));
+        }
+        items.add(jsonObject(fields));
+    }
+    List<String> fields = [stringField("label", label), jsonField("parameters", jsonArray(items))];
+    if (documentation != null) {
+        fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", documentation as String)])));
+    }
+    return jsonObject(fields);
+}
+
+/// `ref speed: Vec2` is `speed`.
+fun parameterName(shown: String): String {
+    String name = if (shown.startsWith("ref ")) shown.substring(4) else shown;
+    Int end = name.indexOf(":");
+    return (if (end < 0) name else name.substring(0, end)).replace("?", "").trim();
+}
+
+fun parameterAbout(shown: String, documentation: String): String {
+    String start = "`${parameterName(shown)}`: ";
+    for (line in splitOn(documentation, "\n")) {
+        if (line.startsWith(start)) {
+            return line.substring(start.length);
+        }
+    }
+    return "";
+}
+
+/// What a name can be called with: a function's signature, those of a class's `init`s, a record's fields, an enum's variant.
+fun signaturesOf(target: NameTarget, file: ParsedFile, workspace: LspWorkspace, parameters: List<List<String>>): List<String> {
+    List<String> signatures = [];
+    MemberItem? item = target.item;
+    LibraryEntry? entry = item?.library;
+    if (entry != null) {
+        parameters.add(entry.parameters);
+        signatures.add(signatureJson(entry.signature, entry.parameters, "*" + entry.owner + "*"));
+        return signatures;
+    }
+    Declaration? d = target.declared();
+    if (d == null) {
+        return signatures;
+    }
+    ParsedFile holder = item?.file ?? file;
+    List<Declaration> called = [];
+    if (d.kind == DeclarationKind.Record || (d.detail ?? "").startsWith("(")) {
+        called = overloadsOf(d, holder.declarations);
+    }
+    if (isTypeKind(d.kind)) {
+        for (child in d.children) {
+            if (child.kind == DeclarationKind.Constructor) {
+                called.add(child);
+            }
+        }
+    }
+    for (one in called) {
+        String detail = one.detail ?? "()";
+        List<String> given = one.parameters;
+        if (one.kind == DeclarationKind.EnumMember) {
+            given = splitOn(detail.substring(1, detail.length - 2), ", ");
+        }
+        parameters.add(given);
+        String? about = documentationOf(declarationItem(one, holder)) ?? documentationOf(declarationItem(d, holder));
+        signatures.add(signatureJson((if (one.kind == DeclarationKind.Constructor && one.name != "init") d.name + "." + one.name else d.name) + detail, given, about));
+    }
+    return signatures;
+}
+
+/// textDocument/signatureHelp: the signatures of the function a call names, and the argument the caret is in.
+export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    CallExpressionSyntax? call = callAround(file.tree.root, offset);
+    NameTarget? target = if (call == null) null else calleeOf(file, call, workspace);
+    if (call == null || target == null) {
+        return null;
+    }
+    List<List<String>> parameters = [];
+    List<String> signatures = signaturesOf(target, file, workspace, parameters);
+    if (signatures.length == 0) {
+        return null;
+    }
+    Int from = call.openParenthesisToken.span().end();
+    Int active = argumentIndex(file.text, from, offset);
+    // An argument given by its name is that parameter, wherever it is written.
+    for (argument in call.arguments) {
+        if (argument is NamedArgumentSyntax named) {
+            if (named.nameToken.span().start <= offset && argumentIndex(file.text, from, named.nameToken.span().start) == active) {
+                for (k in 0..parameters[0].length) {
+                    if (parameterName(parameters[0][k]) == named.nameToken.text) {
+                        active = k;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", 0), intField("activeParameter", active)]);
+}
+
+// ---- quick fixes ----
+
+fun indentLength(line: String): Int {
+    var n = 0;
+    while (n < line.length && (line.substring(n, 1) == " " || line.substring(n, 1) == "\t")) {
+        n += 1;
+    }
+    return n;
+}
+
+fun lineText(source: SourceText, lineIndex: Int): String {
+    Int start = source.getLineStart(lineIndex);
+    Int end = source.getLineEnd(lineIndex);
+    return source.toString().substring(start, end - start);
+}
+
+fun editJson(source: SourceText, span: TextSpan, newText: String): String {
+    return jsonObject([jsonField("range", rangeJson(source, span)), stringField("newText", newText)]);
+}
+
+fun actionJson(title: String, diagnostic: JsonValue, uri: String, edits: List<String>, preferred: Bool): String {
+    String changes = "{" + lspQuote(uri) + ":" + jsonArray(edits) + "}";
+    List<String> fields = [stringField("title", title), stringField("kind", "quickfix"), jsonField("diagnostics", "[" + diagnostic.encode() + "]")];
+    if (preferred) {
+        fields.add(boolField("isPreferred", true));
+    }
+    fields.add(jsonField("edit", jsonObject([jsonField("changes", changes)])));
+    return jsonObject(fields);
+}
+
+/// The line `frog fix` would write for a diagnostic, its `write`, on the diagnostic's line after its indentation, the
+/// next line emptied when the write joins it: preferred when certain, marked "to check" when frog fix only proposes it.
+fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? {
+    JsonValue? data = member(diagnostic, "data");
+    String? write = stringMember(data, "write");
+    if (write == null) {
+        return null;
+    }
+    // frog fix applies the certain repairs and proposes the others ("to check"): the editor offers both, the certain
+    // one preferred, as a person picks the quick fix.
+    Bool certain = boolMember(data, "certain") ?? false;
+    Int line = intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
+    SourceText source = file.source;
+    if (line < 0 || line >= source.lineCount()) {
+        return null;
+    }
+    String before = lineText(source, line);
+    if (before.trim() == write) {
+        return null;
+    }
+    Int lineStart = source.getLineStart(line);
+    List<String> edits = [editJson(source, TextSpan(lineStart + indentLength(before), before.length - indentLength(before)), write as String)];
+    if (boolMember(data, "joinsNext") ?? false) {
+        if (line + 1 >= source.lineCount()) {
+            return null;
+        }
+        Int nextStart = source.getLineStart(line + 1);
+        edits.add(editJson(source, TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart), ""));
+    }
+    String shown = if ((write as String).length > 60) (write as String).substring(0, 57) + "..." else write as String;
+    return actionJson(if (certain) "Write `" + shown + "`" else "Write `" + shown + "` (to check)", diagnostic, uri, edits, certain);
+}
+
+/// The module name another project file has for `file`: its path from the file's folder, dots for separators, when
+/// it lies under that folder (AutoImportHelper.ComputeModuleName). The file may be of another language: physics.h is physics.
+fun moduleNameFor(file: ParsedFile, target: String): String? {
+    String? folder = getDirectoryName(getFullPath(file.path));
+    if (folder == null || !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, dewExtension) || foreignLanguageOf(target) != null)) {
+        return null;
+    }
+    String root = folder as String;
+    String full = getFullPath(target);
+    if (full.length <= root.length + 1 || full.substring(0, root.length).toLower() != root.toLower()) {
+        return null;
+    }
+    String rest = full.substring(root.length + 1, lastIndexOf(full, ".") - root.length - 1);
+    String name = rest.replace("\\", ".").replace("/", ".");
+    if (name.length == 0 || name.startsWith(".") || name.contains("..")) {
+        return null;
+    }
+    return name;
+}
+
+/// The edit that imports `name` from `moduleName` (AutoImportHelper.CreateImportEdit): into the module's grouped
+/// import when there is one, else a new import after the last, else at the top.
+fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
+    String newline = if (file.text.contains("\r\n")) "\r\n" else "\n";
+    ImportDeclarationSyntax? last = null;
+    for (statement in file.tree.root.statements) {
+        if (statement is ImportDeclarationSyntax importNode) {
+            last = importNode;
+            SyntaxToken? close = importNode.closeBraceToken;
+            if (importNode.isGrouped() && close != null && importNode.moduleQualifiedName() == moduleName) {
+                if (importNode.importedNames.length > 0) {
+                    SyntaxToken lastName = importNode.importedNames[importNode.importedNames.length - 1];
+                    return editJson(file.source, TextSpan(lastName.span().end(), 0), ", " + name);
+                }
+                return editJson(file.source, TextSpan((close as SyntaxToken).span().start, 0), name);
+            }
+        }
+    }
+    String statement = "import " + moduleName + ".{" + name + "};";
+    if (last != null) {
+        Int end = (last as ImportDeclarationSyntax).span().end();
+        Int line = file.source.getPosition(end).line - 1;
+        if (line + 1 < file.source.lineCount()) {
+            return editJson(file.source, TextSpan(file.source.getLineStart(line + 1), 0), statement + newline);
+        }
+        return editJson(file.source, TextSpan(file.text.length, 0), newline + statement + newline);
+    }
+    return editJson(file.source, TextSpan(0, 0), statement + newline);
+}
+
+/// The imports that would declare the unknown name of a FLET1202, FLET1204 or FLET1214: an exported declaration of
+/// another project file under the file's folder, not already declared or imported here.
+fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: String, files: List<String>, workspace: LspWorkspace, offered: Map<String, Bool>): List<String> {
+    List<String> actions = [];
+    JsonValue? start = member(member(diagnostic, "range"), "start");
+    Int offset = offsetIn(file.source, intMember(start, "line") ?? 0, intMember(start, "character") ?? 0);
+    SyntaxToken? identifier = identifierAt(file.tree.root, offset);
+    if (identifier == null) {
+        return actions;
+    }
+    String name = (identifier as SyntaxToken).text;
+    for (d in file.declarations) {
+        if (d.name == name) {
+            return actions;
+        }
+    }
+    Bool typesOnly = code == "FLET1214";
+    List<String> all = files[:];
+    List<String> modules = workspace.moduleFilesOf(file.path);
+    for (path in modules) {
+        ForeignLanguage? language = foreignLanguageOf(path);
+        if (endsWithIgnoreCase(path, dewExtension) || (language != null && !isSecond(path, language, modules))) {
+            all.add(path);
+        }
+    }
+    for (path in all) {
+        if (path == file.path) {
+            continue;
+        }
+        String? moduleName = moduleNameFor(file, path);
+        if (moduleName == null || offered.containsKey((moduleName as String) + "." + name)) {
+            continue;
+        }
+        // A file that does not write the name is not read further; one of another language may write it otherwise.
+        String text = readTextAlone(path) ?? "";
+        ParsedFile? other = if (foreignLanguageOf(path) != null || text.contains(name)) workspace.includedModule(path) else null;
+        if (other == null) {
+            continue;
+        }
+        for (d in other.offered()) {
+            if (d.name != name || d.kind == DeclarationKind.Variable || (typesOnly && !isTypeKind(d.kind))) {
+                continue;
+            }
+            String qualified = (moduleName as String) + "." + name;
+            offered[qualified] = true;
+            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, [importEdit(file, moduleName as String, name)], false));
+            break;
+        }
+    }
+    return actions;
+}
+
+/// textDocument/codeAction: for each diagnostic of the request, `frog fix`'s repair and the imports that
+/// would declare an unknown name.
+export fun codeActionsJson(file: ParsedFile, uri: String, params: JsonValue?, files: List<String>, workspace: LspWorkspace): String {
+    List<String> actions = [];
+    Map<String, Bool> offered = {};
+    for (diagnostic in arrayMember(member(params, "context"), "diagnostics")) {
+        String? repaired = repairAction(file, uri, diagnostic);
+        if (repaired != null) {
+            actions.add(repaired as String);
+        }
+        String code = stringMember(diagnostic, "code") ?? "";
+        if (code == "FLET1202" || code == "FLET1204" || code == "FLET1214") {
+            for (action in importActions(file, uri, diagnostic, code, files, workspace, offered)) {
+                actions.add(action);
+            }
+        }
+    }
+    return jsonArray(actions);
+}

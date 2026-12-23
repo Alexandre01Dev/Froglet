@@ -1,0 +1,488 @@
+// Diagnostic formatter and built-in `frog explain` catalog for the pure Froglet CLI.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Diagnostics.Hints.{withHints, spellTokenKinds};
+import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
+import Diagnostics.ScreenChecks.{withoutScreenRepeats};
+include std.cli as cli;
+
+fun splitSourceLines(text: String): List<String> {
+    List<String> out = [];
+    var start = 0;
+    var i = 0;
+    while (i <= text.length) {
+        if (i == text.length || text.substring(i, 1) == "\n") {
+            var line = text.substring(start, i - start);
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length - 1);
+            }
+            out.add(line);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fun repeatStr(unit: String, count: Int): String {
+    if (count <= 0) {
+        return "";
+    }
+    List<String> parts = [];
+    for (i in 0..count) {
+        parts.add(unit);
+    }
+    return parts.join("");
+}
+
+fun readSource(path: String): SourceText? {
+    FileText? ft = readAllText(path);
+    if (ft == null) {
+        return null;
+    }
+    return SourceText.fromCodes(ft.text, ft.codes, path);
+}
+
+/// Prints the diagnostics in `format`: "human" (the default: message, location, source line, caret) or "agent" (one
+/// line per diagnostic, `file:line:col CODE message`, then `  write: <line>` when a hint knows the corrected line).
+/// A hint (Diagnostics/Hints.flet) adds a sentence after the message; after a parse error recognised as a foreign
+/// construct, the file's later parse errors, which follow from it, are not printed. Returns the errors printed.
+export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, format: String = "human"): Int {
+    if (format == "agent" || format == "agent-line") {
+        List<Diagnostic> none = [];
+        List<String> noLines = [];
+        return printAgentReport(agentDiagnostics(diagnostics), none, noLines, showWarnings, format == "agent-line");
+    }
+    List<Diagnostic> shown = hintedDiagnostics(diagnostics);
+    Map<String, List<String>> fileCache = {};
+    var errors = 0;
+    var warnings = 0;
+    for (d in shown) {
+        String sevStr = str(d.severity);
+        Bool isError = sevStr.endsWith("Error");
+        if (isError) {
+            errors += 1;
+        } else {
+            warnings += 1;
+            if (!showWarnings) {
+                continue;
+            }
+        }
+        String label = if (isError) "error" else "warning";
+        cli.eprint("${label} ${d.code}: ${d.message}");
+        Int lineNo = d.position.line;
+        Int colNo = d.position.column;
+        cli.eprint("  --> ${d.filePath}:${lineNo}:${colNo}");
+        if (!fileCache.containsKey(d.filePath)) {
+            FileText? ft = readAllText(d.filePath);
+            if (ft != null) {
+                fileCache[d.filePath] = splitSourceLines(ft.text);
+            } else {
+                List<String> empty = [];
+                fileCache[d.filePath] = empty;
+            }
+        }
+        List<String> srcLines = fileCache[d.filePath];
+        if (lineNo >= 1 && lineNo <= srcLines.length) {
+            String srcLine = srcLines[lineNo - 1];
+            String numStr = "${lineNo}";
+            String pad = repeatStr(" ", numStr.length);
+            cli.eprint("${pad} |");
+            cli.eprint("${numStr} | ${srcLine}");
+            Int caretLen = if (d.span.length > 0) d.span.length else 1;
+            Int caretPad = if (colNo > 1) colNo - 1 else 0;
+            cli.eprint("${pad} | ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
+        }
+        String? help = d.help;
+        if (help != null) {
+            cli.eprint("  = help: ${help}");
+        }
+        String? write = d.write;
+        if (write != null) {
+            cli.eprint("  = write: ${write}");
+        }
+        cli.eprint("");
+    }
+    return errors;
+}
+
+/// The diagnostics but those repeating one before them in file, place, code and message, as the C# frog's check prints
+/// them (Cli.Check.cs): two expressions that start at the same place give one line (Flint's no-any on `x * 2` and `x`).
+export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    Map<String, Bool> printed = {};
+    List<Diagnostic> kept = [];
+    for (d in diagnostics) {
+        String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";
+        if (!printed.containsKey(key)) {
+            printed[key] = true;
+            kept.add(d);
+        }
+    }
+    return kept;
+}
+
+/// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
+export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+}
+
+/// The diagnostics as the agent formats print them: hinted, and one line per MOSS mistake (oneLinePerMossMistake).
+export fun agentDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    return withoutScreenRepeats(oneLinePerMossMistake(hintedDiagnostics(diagnostics), diagnostics, fun(path: String): SourceText? => readSource(path)), diagnostics);
+}
+
+/// A source line as `--format agent-line` prints it: trimmed, 120 characters at most.
+fun shownLine(line: String): String {
+    String trimmed = line.trim();
+    return if (trimmed.length > 120) trimmed.substring(0, 120) else trimmed;
+}
+
+/// `--format agent`: `file:line:col CODE message hint`, token kinds spelled as source text, then the `write:` line;
+/// then the diagnostics of the later rounds (`later`, Cli.Fix.laterRounds), in the same form. `--format agent-line`
+/// (`withLines`): the same, and a diagnostic with no hint is followed by `  line: <the source line it points at>`
+/// (`laterLines` for the later rounds, read from the repaired text).
+export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, laterLines: List<String>, showWarnings: Bool, withLines: Bool): Int {
+    Map<String, List<String>> fileCache = {};
+    List<Diagnostic> diagnostics = shown[:];
+    for (d in later) {
+        diagnostics.add(d);
+    }
+    var errors = 0;
+    var index = -1;
+    for (d in diagnostics) {
+        index += 1;
+        Bool isError = str(d.severity).endsWith("Error");
+        if (isError) {
+            errors += 1;
+        } else if (!showWarnings) {
+            continue;
+        }
+        String message = spellTokenKinds(d.message);
+        String? help = d.help;
+        String text = if (help != null) "${message} ${help}" else message;
+        cli.eprint("${d.filePath}:${d.position.line}:${d.position.column} ${d.code} ${text}");
+        String? write = d.write;
+        if (write != null) {
+            cli.eprint("  write: ${write}");
+        }
+        if (withLines && help == null) {
+            var source = "";
+            if (index >= shown.length) {
+                source = laterLines[index - shown.length];
+            } else {
+                if (!fileCache.containsKey(d.filePath)) {
+                    FileText? ft = readAllText(d.filePath);
+                    if (ft != null) {
+                        fileCache[d.filePath] = splitSourceLines(ft.text);
+                    } else {
+                        List<String> empty = [];
+                        fileCache[d.filePath] = empty;
+                    }
+                }
+                List<String> srcLines = fileCache[d.filePath];
+                Int lineNo = d.position.line;
+                if (lineNo >= 1 && lineNo <= srcLines.length) {
+                    source = srcLines[lineNo - 1];
+                }
+            }
+            cli.eprint("  line: ${shownLine(source)}");
+        }
+    }
+    return errors;
+}
+
+/// The codes of a .dew file (Docs/froglet/shader.md).
+fun explainDewDiagnostic(c: String): String? {
+    if (c == "FLET1380") {
+        return "FLET1380: A .dew file is not written as DEW reads it.\nThe message says what was expected at this place. A shader is `shader Name(parameters) { ... }`, with `vertex { }`, `pixel { }` and the pieces it uses inside. A statement ends with its line.\n\n    export shader Red() {\n        pixel { color = #f00 }\n    }";
+    }
+    if (c == "FLET1381") {
+        return "FLET1381: A name that DEW does not know here.\nDeclare it, import it (`import noise.{Noise}`, and `export` before it there), or correct it. There is no hidden value: a time is a parameter, `time: Float`. A name of DEW's own (dew..., gl_..., `__`) cannot be declared.\n\n    shader Wave(time: Float) {\n        vertex { position.y += sin(time) }\n    }";
+    }
+    if (c == "FLET1382") {
+        return "FLET1382: A value of a type that does not fit.\nAn Int becomes a Float by itself; nothing else does. A Color is made with rgb(...), rgba(...) or #3af. A matrix stands before what it moves.\n\n    color = rgb(1.0, 0.5, 0.0)\n    const moved = matrix * vec4(position, 1.0)";
+    }
+    if (c == "FLET1383") {
+        return "FLET1383: Arguments that do not match the parameters.\nThe message lists the parameters. A value goes between parentheses, with or without its name; a slot (a parameter of type `shader`) is filled between braces.\n\n    Mask(amount: 0.5) {\n        below { Ocean(time: time) }\n        above { Terrain() }\n    }";
+    }
+    if (c == "FLET1384") {
+        return "FLET1384: Something of one stage is needed in the other.\nThe vertex stage runs once for each point and moves it; the pixel stage runs once for each pixel and colors it. A `vary` carries a value from the first to the second. `dFdx`, `dFdy` and `fwidth` compare neighbours: compute them before an `if` that only some pixels enter.\n\n    vary height: Float\n    vertex { height = position.y }\n    pixel { color.rgb *= height }";
+    }
+    if (c == "FLET1385") {
+        return "FLET1385: A loop whose end the compiler cannot see.\nA graphics card that loops for ever stops the machine, so every loop has ends that are numbers, or that are held between numbers.\n\n    for i in 0..min(count, 8) { ... }";
+    }
+    if (c == "FLET1386") {
+        return "FLET1386: A shader that uses itself.\nThe message gives the chain. A graphics card has no recursion: write a `for`, or a second shader for what both need.\n\n    for i in 0..4 { Ring(radius: Float(i)) }";
+    }
+    if (c == "FLET1387") {
+        return "FLET1387: Reading or changing the finished picture in the wrong kind of shader.\nA `shader` colors a surface; an `effect` changes a picture already drawn, and only an effect has picture().\n\n    export effect Dim() {\n        pixel { color = picture(uv) * 0.5 }\n    }";
+    }
+    if (c == "FLET1388") {
+        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad.";
+    }
+    if (c == "FLET1389") {
+        return "FLET1389: A warning: something is written and never seen.\nThe shader still works. Use the value, or remove what computes it.";
+    }
+    return null;
+}
+
+
+/// The codes of `requires` and `ensures` (DESIGN-CONTRACTS.md §6): the Froglet-written compiler's own, not in the
+/// frozen C# registry.
+fun explainContractDiagnostic(c: String): String? {
+    String example = "\n\n    fun divide(a: Int, b: Int): Int\n        requires b != 0\n        ensures result * b + a % b == a\n    {\n        return a / b;\n    }";
+    if (c == "FLET1370") {
+        return "FLET1370: A requires or ensures clause is not a Bool.\nEach clause is one Bool expression: `requires xs.length > 0`, not `requires xs.length`." + example;
+    }
+    if (c == "FLET1371") {
+        return "FLET1371: requires or ensures where they cannot be checked.\nContracts go on functions with a body: module functions, local functions and methods. Not on an interface method, an abstract fun, an extern, a lambda (name it as a local function), a constructor or an async fun, in this version." + example;
+    }
+    if (c == "FLET1372") {
+        return "FLET1372: An override adds a requires.\nA caller of the base method does not know a condition the override adds. Put the condition on the base method, or check it in the override's body; an override may add ensures.";
+    }
+    if (c == "FLET1373") {
+        return "FLET1373: 'result' cannot name the returned value here.\nIn an ensures, `result` is the value being returned. A function that returns nothing has none: state what it changed (`ensures xs.length == before(xs.length) + 1`). A parameter named `result` would hide it: rename the parameter.";
+    }
+    if (c == "FLET1374") {
+        return "FLET1374: Write before(...) for a value at the entry.\nIn an ensures, `before(e)` is `e` as it was when the function was entered, evaluated once at the entry: `ensures xs.length == before(xs.length) + 1`. Froglet does not write `old(e)`, and `before` takes one expression. It keeps the value, not a copy: compare `before(xs.length)`, not `before(xs).length`.";
+    }
+    if (c == "FLET1375") {
+        return "FLET1375: A return inside a try with a catch, in a function with ensures.\nThe catch would intercept a failed ensures. Keep the value in a variable and return it after the try:\n\n    var value = 0;\n    try { value = parse(text); } catch (e: Error) { value = -1; }\n    return value;";
+    }
+    if (c == "FLET2016") {
+        return "FLET2016: A requires was false when the function was called.\nThe caller broke the function's contract: the message names the function, its arguments and the clause. Fix the call, or the requires if it asks too much. Checks are on unless the program was built with --no-contracts; a catch sees error.code == \"FLET2016\".";
+    }
+    if (c == "FLET2017") {
+        return "FLET2017: An ensures was false when the function returned.\nThe function broke its promise: the message names the function, its arguments, the clause and the value returned (`result`). Fix the body, or the ensures if it promises too much. `frog test --contracts file.flet` tries the function on drawn inputs and prints the smallest one that fails.";
+    }
+    return null;
+}
+
+/// The codes of files of other languages used as modules (Docs/froglet/interop.md): `import physics.{step}` beside physics.h.
+fun explainForeignDiagnostic(c: String): String? {
+    if (c == "FLET1730" || c == "FLET1732" || c == "FLET1733") {
+        String what = if (c == "FLET1730") "The project asks for packages, and has no frog.lock." else if (c == "FLET1732") "frog.lock was written for another project.pad: a line was added, taken out or changed since."
+            else "A package that frog.lock pins is not on this machine, as in a project just cloned.";
+        return "${c}: ${what}\nfrog.lock says the exact version of every package and the hash of what it holds, so that every machine builds the same program. `frog install` " +
+            "${if (c == "FLET1733") "downloads what is pinned, and refuses a file whose hash is another" else "writes it, and downloads what it pins"}. `frog check`, `build`, `run`, `test` and the editor never download. Keep frog.lock in version control.";
+    }
+    if (c == "FLET1390") {
+        return "FLET1390: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
+    }
+    if (c == "FLET1391") {
+        return "FLET1391: A name of a file of another language that Froglet cannot use.\nThe message says where it is declared and why. Most often it takes something that no Froglet value is: a variable number of arguments (`...`), a union, a pointer to a pointer. Write a small function in that language that takes what you have and calls it, and call that one.\n\n    /* logging.h: log_all(const char *format, ...) cannot be called; this can */\n    void log_line(const char *line);\n\nThe editor lists these names last, struck out, with the reason.";
+    }
+    if (c == "FLET1392") {
+        return "FLET1392: A program needed to build a file of another language is missing.\n`frog check` and the editor only read the file; `frog build`, `frog run` and `frog test` compile it with its own language's compiler, rustc for a Rust file. The message names what is missing and how to install it.";
+    }
+    if (c == "FLET1393") {
+        return "FLET1393: A header that the C compiler refuses, or that is C++, or a Cargo.toml that cargo refuses, for the reason it gives.\nThe header stops with `#error`, most often because a macro has to be defined before it is included: write a header of your own that defines it and includes the other one, and import yours.\n\n    /* regex.h */\n    #define PCRE2_CODE_UNIT_WIDTH 8\n    #include <pcre2.h>\n\nFor C++, write a header in C that declares the functions you need, and define them in a .cpp file beside it with `extern \"C\"`: frog compiles that file with the header.";
+    }
+    if (c == "FLET1394") {
+        return "FLET1394: Two files could be this module.\n`import physics.{step}` finds physics.flet, else the file of another language with that name; here there are two, in two languages. Name the one you mean by its file:\n\n    import c \"physics.h\" as physics\n    import rust \"physics.rs\" as physics\n\nphysics.h and physics.c are one module, not two.";
+    }
+    if (c == "FLET1395") {
+        return "FLET1395: A file of another language that cannot be called here.\nA web page runs no C, Rust, Python, Java nor C#: leave the module out of the web program, with a file for each platform (physics.native.flet, physics.web.flet) or a `when platform` arm. The message says so too when this frog does not read that language yet.";
+    }
+    if (c == "FLET3107") {
+        return "FLET3107: An object of another language, or a handle of an extern block, that is no longer there.\nIt was let go with dispose(), it was moved into a Rust function that keeps it, or it was made with an empty constructor (`World()`) instead of by the function that gives one. Use the object before it is let go, and make a new one after.\n\n    World world = world_new() ?? throw Error(\"no world\");\n    world.dispose();\n    world_add(world, body);   // FLET3107";
+    }
+    if (c == "FLET3108") {
+        return "FLET3108: A Froglet function called by another language when it cannot be.\nA function given to C or Rust is kept while the call it was given to runs. It is kept for ever when the name of what takes it says that it will be called later: `on_`, `set_`, `add_`, `register_`. Here it was called after it was let go, or from another thread than the one that gave it, or it failed with nothing there to catch its error. The program stops, since going on would run memory that is gone. Have the other side call it before it returns and on the same thread, and catch errors inside it.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
+    }
+    if (c == "FLET3109") {
+        return "FLET3109: An object of another language let go or changed while a call uses it.\ndispose() was called on an object from inside a function given to a call on that object, or a Rust method that changes the object (`&mut self`) was called while another of its methods ran. The first would free memory in use. Rust lets one call change an object (`&mut self`) while nothing else reads it. Froglet cannot check it when compiling, so it is checked when the call is made: a method called from inside a function given to another method of the same object breaks the rule. Take what you need out of the object first, and call it after the first call ends.";
+    }
+    return null;
+}
+
+export fun explainDiagnostic(code: String): String? {
+    String c = code.trim().toUpper();
+    String? foreign = explainForeignDiagnostic(c);
+    if (foreign != null) {
+        return foreign;
+    }
+    String? contract = explainContractDiagnostic(c);
+    if (contract != null) {
+        return contract;
+    }
+    String? shader = explainDewDiagnostic(c);
+    if (shader != null) {
+        return shader;
+    }
+    if (c == "FLET1001" || c == "FLET1002") {
+        return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
+    }
+    if (c == "FLET1003") {
+        return "FLET1003: An escape sequence of a string literal, or a dollar that is not an interpolation.\nAs an error: an unknown or unterminated escape (`\\q`), or a `\\u{...}` that names no Unicode scalar value. As a warning: `\"Hello \$name\"` where `name` is a variable in scope prints `\$name` as it is, since Froglet interpolates with braces only; write `\"\${name}\"` for the value (`frog fix` shows it as a repair to check), or `\\\$name` when the dollar sign is meant, which silences the warning.";
+    }
+    if (c == "FLET1101") {
+        return "FLET1101: Expected ';' or a line break between statements.\nSeparate statements on the same line with ';' or put each statement on its own line.";
+    }
+    if (c == "FLET1102" || c == "FLET1103") {
+        return "${c}: Syntax error — unexpected token in expression or declaration.\nCheck matching parentheses '()', brackets '[]', braces '{}', and Froglet expression syntax (if/else instead of ternary '?:').";
+    }
+    if (c == "FLET1201" || c == "FLET1204") {
+        return "${c}: Undefined variable or function.\nVerify the spelling, import/include declaration, and scope of the symbol.";
+    }
+    if (c == "FLET1213" || c == "FLET1218") {
+        return "${c}: Undefined member (property or method) on this type.\nCheck the receiver's static type and available methods in Docs/froglet.";
+    }
+    if (c == "FLET1936") {
+        return "FLET1936: A screen's App is not exported.\nA screen (a .fletx file) is built into a page from its exported App: `fun App(): Node` without `export` compiles, and the build writes no page. Write `export fun App(): Node {`. A file with no App (components that other screens include) is not concerned. `frog fix` adds the `export`.";
+    }
+    if (c == "FLET1937") {
+        return "FLET1937: Markup built and not returned.\nMarkup is a value, like a call: written as a statement, it is built and thrown away, and a component whose last statement it is returns nothing (the page then fails with FLET2006 when it opens). Put `return` before the `<`: `return <div>...</div>;`. `frog fix` does it when the markup is the last statement of a function returning Node with no `return`; elsewhere it shows the line to check. `return` alone on its line, the markup below it, is FLET1217: start the markup on the line of `return`.";
+    }
+    if (c == "FLET1215") {
+        return "FLET1215: Type mismatch in assignment or return.\nEnsure the assigned value matches the declared type or use an explicit conversion / cast.";
+    }
+    if (c == "FLET1471") {
+        return "FLET1471: Redundant cast.\nThe expression already has the target static type; remove the redundant 'as T'.";
+    }
+    if (c == "FLET2002") {
+        return "FLET2002: Division by zero.\nDivision or remainder by 0 fails when running, for an Int and a Float alike; guard the divisor before dividing. When compiling, `x / 0` and `x % 0` (and `/=`, `%=`) with the literal 0 or 0.0 as the divisor are refused, since they fail whenever they run; inside a `try` body they are left alone, where the failure may be the point.";
+    }
+    if (c == "FLET2003") {
+        return "FLET2003: Integer arithmetic overflow.\nFroglet checks 64-bit signed integer arithmetic for overflow.";
+    }
+    if (c == "FLET2005" || c == "FLET2012") {
+        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type. For the bytecode backend (`frog build --bytecode`), a lambda passed to a parameter typed as a function is refused with FLET2005 when compiling if its own signature is not that type (`x -> x * 2` for `fun(Int): Int`): FletVm checks it whenever the call runs. Write the type on the lambda, `fun(x: Int): Int => x * 2`; `frog fix --bytecode` writes it.";
+    }
+    if (c == "FLET2006") {
+        return "FLET2006: A function returned a value of another type than it declares.\nWhen running: the value returned is not the declared return type. For the bytecode backend (`frog build --bytecode`), a lambda returned from a function whose return type is a function type is refused when compiling if its own signature is not that type (`return () -> { ... }` for `fun(): Int`): FletVm checks it whenever the return runs. Write the type on the lambda, `return fun(): Int { ... }`; `frog fix --bytecode` writes it.";
+    }
+    if (c == "FLET2503") {
+        return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run. For the bytecode backend (`frog build --bytecode`, `frog check --bytecode`), `s[i]` on a String is refused too: FletVm cannot index a String, where LLVM and the web give the one-letter String; write `s.substring(i, 1)`, which `frog fix --bytecode` writes.";
+    }
+    if (c == "FLET3002") {
+        return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
+    }
+    if (c == "FLET1396") {
+        return "FLET1396: A Java library is not the file frog.lock pins.\nA library that `frog add java <group>:<artifact>` added has its jar's SHA-256 in frog.lock. The jar that frog's cache holds now (~/.frog/maven) has another content, and is not put in the program. Delete it and run `frog install`: a published version never changes, so if the hash still differs, do not use the library before you know why.";
+    }
+    if (c == "FLET1875") {
+        return "FLET1875: A line of python/<module>.fleti that frog does not understand.\nThis file gives types to a Python module that says none: `module math;`, then `native fun sqrt(x: Float): Float;` for a function and `native let pi: Float;` for a variable. Its types are Int, Float, Bool, String, Any, PyObject, and a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result. Docs/froglet/python.md.";
+    }
+    if (c == "FLET3110") {
+        return "FLET3110: The runtime of another language was not found, or does not start.\nWhen running: a program that calls Python, Java or C# looks for its runtime at the first call. The message says where it looked. Python: the libpython its build found, else the one that FROG_PYTHON names, a .venv beside the program, VIRTUAL_ENV, or the newest that Homebrew, python.org, uv or pyenv installed; 3.9 or later, with its library (libpython3.13 on Debian); when FROG_PYTHON is set, no other is taken. .NET: the folder DOTNET_ROOT names, else where its installers put it. Install what is missing, or set the variable. Docs/froglet/python.md, java.md, csharp.md.";
+    }
+    if (c == "FLET3111") {
+        return "FLET3111: A function of another language gave null, and its type says it never does.\nWhen running: Froglet has a `String` from a C# `string` or a Java `String`, and a `String?` from a `string?` or a `@Nullable String`. Write the `?` in the file of the other language, or give a value.";
+    }
+    if (c == "FLET4202") {
+        return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
+    }
+    if (c == "FLET6001" || c == "FLET6002") {
+        return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
+    }
+    String? html = explainHtmlInclude(c);
+    if (html != null) {
+        return html;
+    }
+    if (c == "FLETC1515") {
+        return "FLETC1515: An exported function takes or gives what no other language can be given.\n`frog build --lib` makes a function of the library of each `export fun`. Any, a function that is given back, a generic or async function, a `ref` parameter, a parameter without a type, a struct and a Result as a parameter have no counterpart outside Froglet. Give it a type of Docs/froglet/libraries.md, or leave out `export`: a function that an exported one calls is in the library all the same.";
+    }
+    if (c == "FLETC1516") {
+        return "FLETC1516: The library has nothing to export, or two things of one name.\n`frog build --lib` needs one `export fun` or exported class at least, a name that C can write (`--name`), and a symbol for each export. Rename one of the two the message gives, or choose its symbol with @symbol(\"...\").";
+    }
+    if (c == "FLETC1517") {
+        return "FLETC1517: A program called a Froglet library wrongly; the library did nothing.\nThe message says what: an object that was let go, a runtime that is gone, text that is not UTF-8, bytes that are not the value they should be. A package written by `frog build --lib --for` does none of it; in C, see Docs/froglet/c-abi.md.";
+    }
+    if (c == "FLETC1518") {
+        return "FLETC1518: Something exported is not in the library.\nA method or a field that no other language can be given is left out of its class, and an exported variable or struct is left out; the rest of the library is built. The message names it and says why; `frog explain FLETC1515` lists what cannot cross.";
+    }
+    if (c.startsWith("FLETC15")) {
+        return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
+    }
+    if (c == "FLET1340") {
+        return "FLET1340: An included CSS file does not parse.\n`include \"app.css\" as css;` reads the file's selectors as a browser does; a block never closed, a `}` that closes no block or a comment never closed stops it. The diagnostic gives the line and column in the CSS file.";
+    }
+    if (c == "FLET1341") {
+        return "FLET1341: Two names of an included CSS file give the same Froglet name, or one gives a keyword.\nEach class is a member in camelCase (`.card-title` is `css.cardTitle`), each `[data-tone=\"...\"]` of a class a parameter `tone` of an enum such as `BadgeTone`, each value an option. Rename one of the two names in the CSS file; the message names both.";
+    }
+    if (c == "FLET1342") {
+        return "FLET1342: Two CSS files included by one program define the same class.\nClasses are never renamed (the files are served as written), so a page serving both mixes their rules for the class. Keep the class in one file or rename it in one.";
+    }
+    if (c == "FLET1343") {
+        return "FLET1343: The included CSS file has no class that gives this member.\n`css.card` reads the class `.card` of the file included `as css`; the help lists the nearest classes. Fix the name in the code, or add the class to the CSS file.";
+    }
+    if (c == "FLET1344") {
+        return "FLET1344: A style of an included CSS file has no parameter of this name.\nA class that only appears beside another (`.badge.strong`) is a yes/no variant, `css.badge(strong: true)`; a `[data-tone=\"green\"]` on its element is a choice, `css.badge(tone: BadgeTone.green)`. The help lists what the style takes.";
+    }
+    if (c == "FLET1345") {
+        return "FLET1345: A choice of an included CSS file has no option of this name.\nThe options of `BadgeTone` are the values the CSS file gives `[data-tone=\"...\"]` on `.badge`, in camelCase. The help lists the nearest options.";
+    }
+    String? java = explainJavaDiagnostic(c);
+    if (java != null) {
+        return java;
+    }
+    if (c.startsWith("FLETVM0")) {
+        return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";
+    }
+    if (c == "FLETLLVM1001") {
+        return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
+fun explainJavaDiagnostic(c: String): String? {
+    if (c == "FLETJVM1001") {
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. `std.json`, `std.http` and `std.trace` are not in the Java runtime yet. What no code of the program reaches is not refused.";
+    }
+    if (c == "FLETJVM1003") {
+        return "FLETJVM1003: A function is too large for Java's machine.\nA method of a class file holds 65535 bytes: some thousands of lines, or of items of a list written in the code. The message names the function, or the top-level code. Split it, or read a large table from a file.";
+    }
+    if (c.startsWith("FLETJVM9")) {
+        return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
+    }
+    if (c == "FLETJ1001") {
+        return "FLETJ1001: An export is not in the Java classes of a library.\n`frog build --lib --target jvm` and `--for java` offer functions, classes, interfaces, records and enums whose types Java has: numbers, Bool, String, lists, sets and maps of those, functions of at most four parameters, `T?`, a Result as what a function gives. A struct, a generic function or `Any` has no Java type here. The rest of the library is built; the message says which export is left out and why.";
+    }
+    if (c == "FLETJ1002") {
+        return "FLETJ1002: Two exports would be the same Java method.\nJava tells two methods of one name apart by the types of their parameters, and `Int` and `Int64` are both `long` there. The second is left out: give it another name.";
+    }
+    if (c == "FLET3112") {
+        return "FLET3112: An async function called from Java waits for a Future that nothing will complete.\nThe Java call of an async function runs what it waits for until its result is there. Nothing is left to run, no timer and no worker, and the Future is still pending: complete it, or do not await it.";
+    }
+    if (c == "FLET4110") {
+        return "FLET4110: The file is for another target than this command's.\nA file headed `target jvm` is a program for Java's machine: `frog run` and `frog build` see the header and build a jar, and a command that names another target (`--native`, `--lib`, `--target web`) refuses it instead of compiling nothing. Name the target the file is for, or remove the header.";
+    }
+    return null;
+}
+
+/// The codes of `include "page.html" as page;` (Tools/FletSelfHost/Html).
+fun explainHtmlInclude(c: String): String? {
+    if (c == "FLET1770") {
+        return "FLET1770: An included HTML file cannot be read.\nA tag, a quoted attribute value or a comment is never closed, or an element whose end tag matters (a <div>, a <span>) is closed by another element's end tag or not at all. The diagnostic is at its place in the HTML file. Example: <div id=\"a\"><span>1</div> -> write <div id=\"a\"><span>1</span></div>.";
+    }
+    if (c == "FLET1771") {
+        return "FLET1771: The included page has no element with this id.\n`include \"counter.html\" as page;` gives one member per id of the page: page.more is the element with id=\"more\" (an id such as main-title is the member mainTitle). Check the id in the HTML file; the message lists the nearest ids. Example: page.mroe.onClick(...) -> page.more.onClick(...).";
+    }
+    if (c == "FLET1772") {
+        return "FLET1772: Two names of an included HTML file collide, or one cannot be a Froglet name.\nIn a page: the same id twice, two ids giving the same member (main-title and mainTitle), an id that is a keyword (class) or the name of a handle type. In a fragment: two parameters of the same name, a second unnamed <slot>. The message gives both places in the HTML file: rename one.";
+    }
+    if (c == "FLET1773") {
+        return "FLET1773: The component an HTML fragment gives has no such parameter.\n`include \"badge.html\" as Badge;` makes <Badge .../> a component: each named <slot> of the file and each data- attribute of its root element is a String parameter (data-tone is tone), an unnamed <slot> takes the children. Example: <Badge labl=\"Ready\"/> -> <Badge label=\"Ready\"/>.";
+    }
+    if (c == "FLET1774") {
+        return "FLET1774: An included HTML file is neither a page nor a fragment a component can return.\nA page has a doctype, an <html> or a <body>; a fragment has one root element and no text beside it, and holds nothing a .fletx file refuses (<script>, <style>, <iframe>, <template>...). Give the fragment one root element, or make the file a page.";
+    }
+    if (c == "FLET1775") {
+        return "FLET1775: A page handle's value is read and written with methods.\nFroglet has no property getters or setters: page.line.text is page.line.text(), page.line.text = \"Hi\" is page.line.setText(\"Hi\"). The same holds for hidden, disabled, value, checked, src, alt and href. `frog fix` rewrites the line.";
+    }
+    if (c == "FLET1776") {
+        return "FLET1776: A program that includes an HTML page runs in a browser.\nIts handles find their elements in the page's document, which `frog run` does not have. Build it with `frog build --target web main.flet -o out` and open the page written in out/ (served over http, as a module script requires).";
+    }
+    if (c == "FLET1777") {
+        return "FLET1777: A component's data- parameter takes a value its CSS file does not style.\nWhen the root of an included fragment has a class that an included CSS file styles with a choice on the same data- attribute (.badge[data-tone=green]), the parameter takes one of the values the CSS file writes. Example: <Badge tone=\"gren\"/> -> <Badge tone=\"green\"/>.";
+    }
+    if (c == "FLET1778") {
+        return "FLET1778: A class of an included page is one letter away from a class its stylesheets define (a warning, shown with --warnings).\nThe page uses a class that none of the local stylesheets it links defines, and exactly one class they define is one edit away. Example: class=\"crad\" -> class=\"card\".";
+    }
+    return null;
+}

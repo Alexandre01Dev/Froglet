@@ -1,0 +1,2 @@
+candidate.flet:4:13 FLET1424 Type 'Animal' is not an interface.
+error: Compilation failed: 1 error(s)

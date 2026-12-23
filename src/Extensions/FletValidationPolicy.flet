@@ -1,0 +1,1132 @@
+// Port of Froglet/Extensions/FletValidationPolicy.cs and FletImportUsage.cs (Packages/flint: opt-in validation
+// profiles), with the part of FletPackageJsonReader.cs and FletPackageResolver.cs (LoadProjectPackages, Resolve) that
+// they need, same codes and messages. A project lists descriptors in `extensions = ["flint/froglet-package.json"]` and
+// enables a feature in `features { flint.strict = [declarative] }` (ProjectSystem/FletSyntaxSettings.flet reads both);
+// the feature's `validationRules` and `forbiddenSyntax` then hold in the project's entry and the source modules it
+// imports (SourceModule.validationTree), never in a library package's or a generated module.
+//
+// Where the checks run, as in C#: checkSyntax over each such module's tree, before the bytecode compiler's first pass;
+// `no-any` on each expression's type, `must-use-result`, `nullable-loop` and `no-implicit-numeric-conversions` in
+// Compilation/BytecodeCompiler.flet; FLET1601 (an enabled feature no descriptor declares) where the module graph
+// would report it.
+//
+// Not read from a descriptor (this compiler installs no syntax package, Compilation/SourceModuleGraph.flet's header):
+// dependencies (FLET1703), the minimum Froglet version (FLET1702), `syntaxLevel`, `requiredModules`,
+// `incompatibleFeatures`, the syntaxes and annotations beyond whether a feature declares any, the limits of
+// FletPackageLimits (FLET1740 to FLET1742, FLET1744), links inside the project. A document System.Text.Json refuses is
+// refused here too (FLET1701), with this reader's words after "invalid JSON: ". The JSON reader is the compiler's own:
+// its native runtimes bind no std.json.
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import Hosting.FletHost.{FletHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, StatementSyntax, VariableDeclarationSyntax, ParameterSyntax, FunctionDeclarationSyntax, TypeReferenceSyntax, ReferenceExpressionSyntax, ClassDeclarationSyntax, TryStatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, AnonymousFunctionExpressionSyntax, ImportDeclarationSyntax, MemberAccessExpressionSyntax, IndexExpressionSyntax, CastExpressionSyntax, AwaitExpressionSyntax, ForStatementSyntax, NameExpressionSyntax};
+import Lexing.Lexer.{Lexer};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, getFullPath, combine, isPathRooted, getDirectoryName};
+import Host.Chars.{stringFromUtf8};
+import Extensions.FletPackageModel.{FletSlotCategory, FletSlotSyntax, FletSlotFeature};
+
+/// Declarative, project-wide checks: packages select rules but never supply executable validators.
+///
+///     project game {
+///         extensions = ["flint/froglet-package.json"]
+///         features { flint.strict = [declarative] }
+///     }
+export class FletValidationPolicy {
+    static var unusedImportCode: String = "FROG2201";
+
+    var rules: List<String>;
+    var syntax: List<String>;
+    /// FLET1601 for each enabled feature that no descriptor declares and the host does not know: reported where the
+    /// module graph is built, as C#'s SourceModuleGraphBuilder.ValidateFeatureAuthorizations reports it.
+    var missingFeatures: List<Diagnostic> = [];
+    /// The features of the project's descriptors that bring library-syntax slots (`function-clause`,
+    /// `module-declaration`, `class-member`), gated and lowered by Extensions/LibrarySlotsPass.flet.
+    var slotFeatures: List<FletSlotFeature> = [];
+
+    init(rules: List<String>, syntax: List<String>) {
+        this.rules = rules;
+        this.syntax = syntax;
+    }
+
+    static fun empty(): FletValidationPolicy {
+        List<String> noRules = [];
+        List<String> noSyntax = [];
+        return FletValidationPolicy(noRules, noSyntax);
+    }
+
+    static fun supportedRules(): List<String> {
+        return ["explicit-types", "no-any", "explicit-mutability", "no-ref", "unused-imports", "must-use-result",
+            "no-implicit-numeric-conversions"];
+    }
+
+    static fun supportedSyntax(): List<String> {
+        return ["class", "inheritance", "async", "throw", "try", "lambda", "wildcard-import", "type-first-declaration",
+            "name-first-declaration", "nullable-loop", "safe-access", "cast", "fat-arrow-lambda"];
+    }
+
+    static fun isRule(rule: String): Bool {
+        return FletValidationPolicy.supportedRules().contains(rule);
+    }
+
+    static fun isSyntax(syntax: String): Bool {
+        return FletValidationPolicy.supportedSyntax().contains(syntax);
+    }
+
+    fun has(rule: String): Bool {
+        return this.rules.contains(rule);
+    }
+
+    fun forbids(syntax: String): Bool {
+        return this.syntax.contains(syntax);
+    }
+
+    fun isEmpty(): Bool {
+        return this.rules.length == 0 && this.syntax.length == 0;
+    }
+
+    /// The policy of the project `settings` describes: its descriptors read (FLET1706, FLET1701, FLET1743, FLET1705 into
+    /// `diagnostics`), then each feature its manifest enables (FletValidationPolicy.Resolve: FLET1701, FLET1603).
+    static fun load(settings: FletSyntaxSettings, host: FletHost, entry: SourceText, diagnostics: DiagnosticBag): FletValidationPolicy {
+        FletValidationPolicy none = FletValidationPolicy.empty();
+        String? directory = settings.projectDirectory;
+        if (directory == null || (settings.packagePaths.length == 0 && settings.authorizedFeatures.length == 0)) {
+            return none;
+        }
+        List<FletValidationFeature> features = [];
+        if (settings.packagePaths.length > 0) {
+            List<FletValidationPackage> packages = FletValidationPackages.loadProjectPackages(settings.packagePaths, directory as String, entry, diagnostics);
+            if (diagnostics.count() > 0) {
+                return none;
+            }
+            features = FletValidationPackages.resolve(packages, entry, diagnostics);
+            if (diagnostics.count() > 0) {
+                return none;
+            }
+        }
+        List<String> rules = [];
+        List<String> syntax = [];
+        List<Diagnostic> missing = [];
+        for (authorization in settings.authorizedFeatures) {
+            FletValidationFeature? found = null;
+            for (feature in features) {
+                if (feature.name == authorization.name) {
+                    found = feature;
+                    break;
+                }
+            }
+            if (found == null) {
+                if (host.tryGetFeatureManifest(authorization.name) == null && !FletValidationPolicy.isBundledFeature(authorization.name)) {
+                    missing.add(FletValidationPolicy.diagnosticAt("FLET1601", "Feature manifest '${authorization.name}' is not installed in this host.", authorization.source, authorization.span));
+                }
+                continue;
+            }
+            FletValidationFeature feature = found as FletValidationFeature;
+            if (feature.validationRules.length == 0 && feature.forbiddenSyntax.length == 0) {
+                continue;
+            }
+            var valid = !feature.bringsSyntax;
+            for (rule in feature.validationRules) {
+                if (!FletValidationPolicy.isRule(rule)) { valid = false; }
+            }
+            for (name in feature.forbiddenSyntax) {
+                if (!FletValidationPolicy.isSyntax(name)) { valid = false; }
+            }
+            if (!valid) {
+                diagnostics.report("FLET1701", "Validation feature '${feature.name}' has an invalid rule definition.", authorization.source, authorization.span);
+                continue;
+            }
+            if (!FletValidationPolicy.grants(authorization.permissions, feature.permissions)) {
+                diagnostics.report("FLET1603", "Validation feature '${feature.name}' lacks its required permissions.", authorization.source, authorization.span);
+                continue;
+            }
+            for (rule in feature.validationRules) {
+                if (!rules.contains(rule)) { rules.add(rule); }
+            }
+            for (name in feature.forbiddenSyntax) {
+                if (!syntax.contains(name)) { syntax.add(name); }
+            }
+        }
+        FletValidationPolicy policy = FletValidationPolicy(rules, syntax);
+        policy.missingFeatures = missing;
+        policy.slotFeatures = FletValidationPackages.slotFeaturesOf(features);
+        return policy;
+    }
+
+    /// A feature of a package bundled with Froglet (`std.*`, `froglet.*`), which this compiler does not read as a
+    /// descriptor and therefore cannot say is missing.
+    static fun isBundledFeature(name: String): Bool {
+        return name.startsWith("std.") || name.startsWith("froglet.");
+    }
+
+    /// Whether the permission flags `granted` include every flag of `required` (C#: `(granted & required) == required`).
+    static fun grants(granted: Int, required: Int): Bool {
+        var flag = 1;
+        while (flag <= 16) {
+            if ((required / flag) % 2 == 1 && (granted / flag) % 2 == 0) {
+                return false;
+            }
+            flag = flag * 2;
+        }
+        return true;
+    }
+
+    static fun diagnosticAt(code: String, message: String, source: SourceText, span: TextSpan): Diagnostic {
+        DiagnosticBag bag = DiagnosticBag();
+        bag.report(code, message, source, span);
+        return bag.items[0];
+    }
+
+    /// CheckSyntax: the rules and forbidden syntax read from the tree alone, then the unused imports, one diagnostic per
+    /// code and span.
+    fun checkSyntax(tree: SyntaxTree): List<Diagnostic> {
+        List<Diagnostic> found = [];
+        if (this.isEmpty()) {
+            return found;
+        }
+        DiagnosticBag bag = DiagnosticBag();
+        SourceText text = tree.text;
+        Bool explicitTypes = this.has("explicit-types");
+        Bool noAny = this.has("no-any");
+        Bool explicitMutability = this.has("explicit-mutability");
+        Bool noRef = this.has("no-ref");
+        for (node in tree.root.descendantsAndSelf()) {
+            if (explicitTypes) {
+                if (node is VariableDeclarationSyntax variable) {
+                    if (variable.type == null) {
+                        bag.report("FLINT1001", "An explicit variable type is required.", text, variable.identifier.span());
+                    }
+                }
+                if (node is ParameterSyntax parameter) {
+                    if (parameter.type == null) {
+                        bag.report("FLINT1001", "An explicit parameter type is required.", text, parameter.identifier.span());
+                    }
+                }
+                if (node is FunctionDeclarationSyntax function) {
+                    if (function.returnType == null) {
+                        bag.report("FLINT1001", "An explicit function return type is required (Void included).", text, function.identifier.span());
+                    }
+                }
+            }
+            if (noAny) {
+                if (node is TypeReferenceSyntax type) {
+                    String baseName = type.baseName();
+                    if (baseName == "Any" || ((baseName == "List" || baseName == "Map") && type.typeArguments.length == 0)) {
+                        bag.report("FLINT1002", "Any and untyped collections are forbidden by this profile.", text, type.span());
+                    }
+                }
+            }
+            if (explicitMutability) {
+                if (node is VariableDeclarationSyntax mutable) {
+                    if (mutable.keyword == null && !mutable.isReadonly()) {
+                        bag.report("FLINT1003", "Declare mutability explicitly with var, const or readonly.", text, mutable.identifier.span());
+                    }
+                }
+            }
+            if (noRef && FletValidationPolicy.isReference(node)) {
+                bag.report("FLINT1004", "References are forbidden by this profile.", text, node.span());
+            }
+            String? syntax = FletValidationPolicy.syntaxOf(node);
+            if (syntax != null && this.forbids(syntax as String)) {
+                bag.report("FLINT1005", "Syntax '${syntax as String}' is forbidden by this profile.", text, node.span());
+            }
+            // `->` is the lambda arrow; `=>` stays an alias for older code (FROGLET_SPEC.md §10). Match and `when
+            // platform` arms keep `=>` and are other nodes, so only a function value's arrow is checked.
+            if (node is AnonymousFunctionExpressionSyntax anonymous) {
+                SyntaxToken? arrow = anonymous.arrowToken;
+                if (arrow != null && (arrow as SyntaxToken).text == "=>" && this.forbids("fat-arrow-lambda")) {
+                    bag.report("FLINT1005", "Write the lambda arrow as '->': the '=>' alias is forbidden by this profile.", text, (arrow as SyntaxToken).span());
+                }
+            }
+            if (node is ClassDeclarationSyntax inherited) {
+                TypeReferenceSyntax? baseType = inherited.baseType;
+                if (baseType != null && this.forbids("inheritance")) {
+                    bag.report("FLINT1005", "Inheritance is forbidden by this profile.", text, (baseType as TypeReferenceSyntax).span());
+                }
+            }
+            if (this.forbids("async") && FletValidationPolicy.isAsync(node)) {
+                bag.report("FLINT1005", "Async syntax is forbidden by this profile.", text, node.span());
+            }
+        }
+        if (this.has("unused-imports")) {
+            bag.addRange(FletValidationPolicy.findUnusedImports(tree));
+        }
+        Set<String> seen = Set<String>();
+        for (diagnostic in bag.items) {
+            String key = "${diagnostic.code}|${diagnostic.span.start}|${diagnostic.span.length}";
+            if (!seen.contains(key)) {
+                seen.add(key);
+                found.add(diagnostic);
+            }
+        }
+        return found;
+    }
+
+    static fun isReference(node: SyntaxNode): Bool {
+        if (node is ReferenceExpressionSyntax) {
+            return true;
+        }
+        if (node is VariableDeclarationSyntax variable) {
+            return variable.isReference();
+        }
+        if (node is ParameterSyntax parameter) {
+            return parameter.isReference();
+        }
+        return false;
+    }
+
+    static fun isAsync(node: SyntaxNode): Bool {
+        if (node is AwaitExpressionSyntax) {
+            return true;
+        }
+        if (node is FunctionDeclarationSyntax function) {
+            return function.isAsync();
+        }
+        if (node is ForStatementSyntax loop) {
+            return loop.awaitKeyword != null;
+        }
+        return false;
+    }
+
+    /// The forbidden-syntax name a node is written in, or null.
+    static fun syntaxOf(node: SyntaxNode): String? {
+        if (node is ClassDeclarationSyntax) { return "class"; }
+        if (node is TryStatementSyntax) { return "try"; }
+        if (node is ThrowExpressionSyntax || node is ThrowStatementSyntax) { return "throw"; }
+        if (node is AnonymousFunctionExpressionSyntax) { return "lambda"; }
+        if (node is ImportDeclarationSyntax declaration) {
+            if (declaration.isWildcard()) { return "wildcard-import"; }
+            return null;
+        }
+        if (node is VariableDeclarationSyntax variable) {
+            if (variable.isTypeFirst()) { return "type-first-declaration"; }
+            return "name-first-declaration";
+        }
+        if (node is MemberAccessExpressionSyntax member) {
+            if (member.isSafe()) { return "safe-access"; }
+            return null;
+        }
+        if (node is IndexExpressionSyntax index) {
+            if (index.isSafe()) { return "safe-access"; }
+            return null;
+        }
+        if (node is CastExpressionSyntax) { return "cast"; }
+        return null;
+    }
+
+    /// FletImportUsage.FindUnusedImports: conservative and name-based. A name counts as used when it appears as an
+    /// identifier outside the imports (comments and plain string text do not count) or as a name in an interpolation.
+    static fun findUnusedImports(tree: SyntaxTree): List<Diagnostic> {
+        List<ImportDeclarationSyntax> imports = [];
+        for (statement in tree.root.statements) {
+            if (statement is ImportDeclarationSyntax declaration) {
+                imports.add(declaration);
+            }
+        }
+        List<Diagnostic> found = [];
+        if (imports.length == 0) {
+            return found;
+        }
+        Set<String> mentioned = Set<String>();
+        var importIndex = 0;
+        for (token in Lexer(tree.text).lexAll()) {
+            if (token.kind == SyntaxKind.EndOfFileToken) {
+                break;
+            }
+            TextSpan span = token.span();
+            while (importIndex < imports.length && imports[importIndex].span().end() <= span.start) {
+                importIndex += 1;
+            }
+            if (token.kind == SyntaxKind.IdentifierToken && (importIndex == imports.length || span.end() <= imports[importIndex].span().start)) {
+                mentioned.add(token.text);
+            }
+        }
+        // Interpolation expressions are children in the tree but inside a string token for the lexer.
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is NameExpressionSyntax name) {
+                mentioned.add(name.identifierToken.text);
+            }
+        }
+        DiagnosticBag bag = DiagnosticBag();
+        for (declaration in imports) {
+            if (declaration.isWildcard()) {
+                continue;
+            }
+            List<SyntaxToken> names = [];
+            if (declaration.isGrouped()) {
+                names = declaration.importedNames;
+            } else if (declaration.pathSegments.length > 0) {
+                names.add(declaration.pathSegments[declaration.pathSegments.length - 1]);
+            }
+            for (name in names) {
+                if (name.text.length == 0 || mentioned.contains(name.text)) {
+                    continue;
+                }
+                bag.report(FletValidationPolicy.unusedImportCode, "Import '${declaration.moduleQualifiedName()}.${name.text}' is not used in this file.", tree.text, name.span());
+            }
+        }
+        return bag.items;
+    }
+
+    /// Whether an inferred type names Any: `Any`, `List<Any>`, `Result<Int, Any>`, `fun(Any): Int`.
+    static fun containsAny(type: String): Bool {
+        var start = 0;
+        for (i in 0..(type.length + 1)) {
+            Bool boundary = i == type.length || "<>,?() -".contains(type.substring(i, 1));
+            if (boundary) {
+                if (i - start == 3 && type.substring(start, 3) == "Any") {
+                    return true;
+                }
+                start = i + 1;
+            }
+        }
+        return false;
+    }
+}
+
+/// One feature of a descriptor, as far as validation reads it.
+export class FletValidationFeature {
+    var name: String;
+    /// FletFeaturePermission's flags; declarative (1) always.
+    var permissions: Int = 1;
+    var validationRules: List<String> = [];
+    var forbiddenSyntax: List<String> = [];
+    /// Whether the feature also declares syntaxes or annotations, which a validation feature may not.
+    var bringsSyntax: Bool = false;
+    var packageId: String = "";
+    /// The library-syntax slots of its `syntaxes` (FletSlotCategory), the name a project writes to turn them on (its
+    /// `syntaxName`, "" for the package id) and its package's `syntaxLevel` ("optional" unless written).
+    var slotSyntaxes: List<FletSlotSyntax> = [];
+    var syntaxName: String = "";
+    var syntaxLevel: String = "optional";
+
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+/// A descriptor read: its id, its file and its features.
+export class FletValidationPackage {
+    var id: String;
+    var sourcePath: String;
+    var features: List<FletValidationFeature>;
+
+    init(id: String, sourcePath: String, features: List<FletValidationFeature>) {
+        this.id = id;
+        this.sourcePath = sourcePath;
+        this.features = features;
+    }
+}
+
+/// One problem of a descriptor, with its code (FletPackageReadIssue).
+class PackageIssue {
+    var code: String;
+    var message: String;
+
+    init(code: String, message: String) {
+        this.code = code;
+        this.message = message;
+    }
+}
+
+/// One JSON value: kind 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object. `text` holds a string's value, a
+/// number's or a bool's text; an object's keys are in `keys`, its values in `items`, in the same order.
+class PackageJsonValue {
+    var kind: Int = 0;
+    var text: String = "";
+    var items: List<PackageJsonValue> = [];
+    var keys: List<String> = [];
+
+    fun get(key: String): PackageJsonValue? {
+        var i = 0;
+        while (i < this.keys.length) {
+            if (this.keys[i] == key) {
+                return this.items[i];
+            }
+            i += 1;
+        }
+        return null;
+    }
+
+    /// JsonElement.ToString: a string's value, any other value's JSON text (approximately: numbers and words as written).
+    fun display(): String {
+        if (this.kind == 0) { return "null"; }
+        if (this.kind == 4) { return "[...]"; }
+        if (this.kind == 5) { return "{...}"; }
+        return this.text;
+    }
+}
+
+/// A JSON reader that accepts what FletPackageJsonReader's JsonDocument options accept: comments and trailing commas.
+class PackageJsonReader {
+    var text: String;
+    var pos: Int = 0;
+    var error: String? = null;
+    var depth: Int = 0;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun fail(message: String) {
+        if (this.error == null) {
+            this.error = "${message} at offset ${this.pos}";
+        }
+    }
+
+    fun peek(): String {
+        if (this.pos >= this.text.length) {
+            return "";
+        }
+        return this.text.substring(this.pos, 1);
+    }
+
+    fun startsWith(word: String): Bool {
+        return this.pos + word.length <= this.text.length && this.text.substring(this.pos, word.length) == word;
+    }
+
+    /// Skips white space and comments.
+    fun skip() {
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+                this.pos += 1;
+            } else if (this.startsWith("//")) {
+                while (this.pos < this.text.length && this.text.substring(this.pos, 1) != "\n") {
+                    this.pos += 1;
+                }
+            } else if (this.startsWith("/*")) {
+                this.pos += 2;
+                while (this.pos < this.text.length && !this.startsWith("*/")) {
+                    this.pos += 1;
+                }
+                if (this.pos >= this.text.length) {
+                    this.fail("an unterminated comment");
+                    return;
+                }
+                this.pos += 2;
+            } else {
+                return;
+            }
+        }
+    }
+
+    fun hex4(): Int {
+        var value = 0;
+        for (k in 0..4) {
+            Int digit = if (this.pos < this.text.length) "0123456789abcdef".indexOf(this.text.substring(this.pos, 1).toLower()) else -1;
+            if (digit < 0) {
+                this.fail("an invalid \\u escape");
+                return 0;
+            }
+            value = value * 16 + digit;
+            this.pos += 1;
+        }
+        return value;
+    }
+
+    /// At the opening quote: the string's value.
+    fun stringBody(): String {
+        this.pos += 1;
+        List<String> parts = [];
+        var start = this.pos;
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == "\"") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                return parts.join("");
+            }
+            if (c == "\n" || c == "\r") {
+                this.fail("a line break inside a string");
+                return parts.join("");
+            }
+            if (c == "\\") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                String e = this.peek();
+                this.pos += 1;
+                if (e == "n") { parts.add("\n"); }
+                else if (e == "t") { parts.add("\t"); }
+                else if (e == "r") { parts.add("\r"); }
+                else if (e == "b") { parts.add(PackageJsonReader.utf8Of(8)); }
+                else if (e == "f") { parts.add(PackageJsonReader.utf8Of(12)); }
+                else if (e == "\"" || e == "\\" || e == "/") { parts.add(e); }
+                else if (e == "u") { parts.add(PackageJsonReader.utf8Of(this.hex4())); }
+                else { this.fail("an invalid escape"); }
+                start = this.pos;
+                continue;
+            }
+            this.pos += 1;
+        }
+        this.fail("an unterminated string");
+        return parts.join("");
+    }
+
+    /// The UTF-8 text of one code (a lone surrogate becomes U+FFFD, as .NET decodes it).
+    static fun utf8Of(code: Int): String {
+        Int point = if (code >= 55296 && code < 57344) 65533 else code;
+        List<UInt8> bytes = [];
+        if (point < 128) {
+            PackageJsonReader.pushByte(bytes, point);
+        } else if (point < 2048) {
+            PackageJsonReader.pushByte(bytes, 192 + point / 64);
+            PackageJsonReader.pushByte(bytes, 128 + point % 64);
+        } else {
+            PackageJsonReader.pushByte(bytes, 224 + point / 4096);
+            PackageJsonReader.pushByte(bytes, 128 + (point / 64) % 64);
+            PackageJsonReader.pushByte(bytes, 128 + point % 64);
+        }
+        return stringFromUtf8(bytes, 0, bytes.length);
+    }
+
+    static fun pushByte(bytes: List<UInt8>, value: UInt8) {
+        bytes.add(value);
+    }
+
+    fun value(): PackageJsonValue {
+        this.skip();
+        String c = this.peek();
+        PackageJsonValue v = PackageJsonValue();
+        if (c == "{" || c == "[") {
+            this.depth += 1;
+            if (this.depth > 64) {
+                this.fail("too deep a nesting");
+                return v;
+            }
+            v.kind = if (c == "{") 5 else 4;
+            String close = if (c == "{") "}" else "]";
+            this.pos += 1;
+            while (this.error == null) {
+                this.skip();
+                if (this.peek() == close) {
+                    this.pos += 1;
+                    this.depth -= 1;
+                    return v;
+                }
+                if (v.kind == 5) {
+                    if (this.peek() != "\"") {
+                        this.fail("a property name expected");
+                        return v;
+                    }
+                    v.keys.add(this.stringBody());
+                    this.skip();
+                    if (this.peek() != ":") {
+                        this.fail("':' expected");
+                        return v;
+                    }
+                    this.pos += 1;
+                }
+                v.items.add(this.value());
+                this.skip();
+                String separator = this.peek();
+                if (separator == ",") {
+                    this.pos += 1;
+                } else if (separator != close) {
+                    this.fail("',' or '${close}' expected");
+                }
+            }
+            return v;
+        }
+        if (c == "\"") {
+            v.kind = 3;
+            v.text = this.stringBody();
+            return v;
+        }
+        for (word in ["true", "false", "null"]) {
+            if (this.startsWith(word)) {
+                v.kind = if (word == "null") 0 else 1;
+                v.text = word;
+                this.pos += word.length;
+                return v;
+            }
+        }
+        Int begin = this.pos;
+        if (this.peek() == "-") {
+            this.pos += 1;
+        }
+        Int digits = this.pos;
+        while (this.pos < this.text.length && "0123456789.eE+-".contains(this.text.substring(this.pos, 1))) {
+            this.pos += 1;
+        }
+        if (this.pos == digits || !"0123456789".contains(this.text.substring(digits, 1))) {
+            this.fail("a value expected");
+            return v;
+        }
+        v.kind = 2;
+        v.text = this.text.substring(begin, this.pos - begin);
+        return v;
+    }
+}
+
+/// The descriptors of a project's `extensions`, read and resolved as far as validation needs.
+export class FletValidationPackages {
+    /// FletPackageResolver.LoadProjectPackages: each path, project-relative (FLET1706 otherwise), a JSON file or a folder
+    /// holding `froglet-package.json`, read into a package or reported (FLET1706, FLET1701, FLET1743) at the entry's start.
+    static fun loadProjectPackages(paths: List<String>, projectDirectory: String, entry: SourceText, diagnostics: DiagnosticBag): List<FletValidationPackage> {
+        List<FletValidationPackage> packages = [];
+        TextSpan at = TextSpan(0, 0);
+        String root = getFullPath(projectDirectory);
+        for (path in paths) {
+            if (isPathRooted(path) || FletValidationPackages.hasDotSegment(path)) {
+                diagnostics.report("FLET1706", "Package path '${path}' must be a project-relative path without '.' or '..' segments.", entry, at);
+                continue;
+            }
+            String full = getFullPath(combine(root, path));
+            FileText? file = null;
+            if (fileExists(full)) {
+                file = readAllText(full);
+                // Something that exists and reads as no text is a folder (Directory.Exists): its froglet-package.json.
+                if (file == null || ((file as FileText).text.length == 0 && fileExists(combine(full, "froglet-package.json")))) {
+                    full = combine(full, "froglet-package.json");
+                    file = if (fileExists(full)) readAllText(full) else null;
+                }
+            }
+            if (file == null) {
+                String? folder = getDirectoryName(full);
+                String reason = if (folder != null && fileExists(folder as String)) "Could not find file '${full}'." else "Could not find a part of the path '${full}'.";
+                diagnostics.report("FLET1706", "Package file '${path}' is unsafe or could not be read: ${reason}", entry, at);
+                continue;
+            }
+            List<PackageIssue> issues = [];
+            FletValidationPackage? package = FletValidationPackages.read((file as FileText).text, full, issues);
+            if (package == null || issues.length > 0) {
+                for (issue in issues) {
+                    diagnostics.report(issue.code, "Package file '${path}' is invalid: ${issue.message}", entry, at);
+                }
+                continue;
+            }
+            packages.add(package as FletValidationPackage);
+        }
+        return packages;
+    }
+
+    static fun hasDotSegment(path: String): Bool {
+        for (segment in FletValidationPackages.segments(path.replace("\\", "/"), "/")) {
+            if (segment == "." || segment == "..") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// `text` cut at each `separator` (one character), empty parts kept.
+    static fun segments(text: String, separator: String): List<String> {
+        List<String> parts = [];
+        var start = 0;
+        for (i in 0..(text.length + 1)) {
+            if (i == text.length || text.substring(i, 1) == separator) {
+                parts.add(text.substring(start, i - start));
+                start = i + 1;
+            }
+        }
+        return parts;
+    }
+
+    /// FletPackageResolver.Resolve, for what validation reads: a package id given twice and a feature declared by two
+    /// packages are FLET1705. Returns every feature, packages ordered by id and features by name.
+    static fun resolve(packages: List<FletValidationPackage>, entry: SourceText, diagnostics: DiagnosticBag): List<FletValidationFeature> {
+        TextSpan at = TextSpan(0, 0);
+        List<FletValidationPackage> byId = [];
+        for (package in FletValidationPackages.sortedPackages(packages)) {
+            FletValidationPackage? earlier = null;
+            for (kept in byId) {
+                if (kept.id == package.id) { earlier = kept; }
+            }
+            if (earlier != null) {
+                diagnostics.report("FLET1705", "Package '${package.id}' is installed more than once (from '${(earlier as FletValidationPackage).sourcePath}' and '${package.sourcePath}').", entry, at);
+                continue;
+            }
+            byId.add(package);
+        }
+        List<FletValidationFeature> features = [];
+        for (package in byId) {
+            for (feature in FletValidationPackages.sortedFeatures(package.features)) {
+                FletValidationFeature? earlier = null;
+                for (kept in features) {
+                    if (kept.name == feature.name) { earlier = kept; }
+                }
+                if (earlier != null) {
+                    diagnostics.report("FLET1705", "Feature '${feature.name}' is declared by packages '${(earlier as FletValidationFeature).packageId}' and '${package.id}'.", entry, at);
+                    continue;
+                }
+                features.add(feature);
+            }
+        }
+        return features;
+    }
+
+    /// The packages by id, in ordinal order, equal ids in the order given (a stable selection sort).
+    static fun sortedPackages(packages: List<FletValidationPackage>): List<FletValidationPackage> {
+        List<FletValidationPackage> sorted = [];
+        List<Bool> taken = [];
+        for (package in packages) { taken.add(false); }
+        while (sorted.length < packages.length) {
+            var best = -1;
+            for (i in 0..packages.length) {
+                if (!taken[i] && (best < 0 || FletValidationPackages.ordinalLess(packages[i].id, packages[best].id))) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            sorted.add(packages[best]);
+        }
+        return sorted;
+    }
+
+    /// The features by name, in ordinal order (a stable selection sort).
+    static fun sortedFeatures(features: List<FletValidationFeature>): List<FletValidationFeature> {
+        List<FletValidationFeature> sorted = [];
+        List<Bool> taken = [];
+        for (feature in features) { taken.add(false); }
+        while (sorted.length < features.length) {
+            var best = -1;
+            for (i in 0..features.length) {
+                if (!taken[i] && (best < 0 || FletValidationPackages.ordinalLess(features[i].name, features[best].name))) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            sorted.add(features[best]);
+        }
+        return sorted;
+    }
+
+    /// StringComparer.Ordinal's order on the names descriptors use (ASCII).
+    static fun ordinalLess(a: String, b: String): Bool {
+        String alphabet = "-.0123456789_abcdefghijklmnopqrstuvwxyz";
+        Int count = if (a.length < b.length) a.length else b.length;
+        for (i in 0..count) {
+            String x = a.substring(i, 1);
+            String y = b.substring(i, 1);
+            if (x != y) {
+                return alphabet.indexOf(x) < alphabet.indexOf(y);
+            }
+        }
+        return a.length < b.length;
+    }
+
+    /// FletPackageJsonReader.Read, for what validation reads; the problems, in the order found, into `issues`.
+    static fun read(json: String, sourcePath: String, issues: List<PackageIssue>): FletValidationPackage? {
+        PackageJsonReader reader = PackageJsonReader(json);
+        PackageJsonValue root = reader.value();
+        reader.skip();
+        if (reader.error == null && reader.pos < json.length) {
+            reader.fail("text after the document");
+        }
+        if (reader.error != null) {
+            issues.add(PackageIssue("FLET1701", "invalid JSON: ${reader.error as String}"));
+            return null;
+        }
+        if (root.kind != 5) {
+            issues.add(PackageIssue("FLET1701", "the package document must be a JSON object"));
+            return null;
+        }
+        PackageJsonValue? schema = root.get("schemaVersion");
+        if (schema == null) {
+            issues.add(PackageIssue("FLET1701", "'schemaVersion' is required"));
+        } else if ((schema as PackageJsonValue).kind != 2 || !FletValidationPackages.isInt32((schema as PackageJsonValue).text)) {
+            issues.add(PackageIssue("FLET1701", "'schemaVersion' must be an integer"));
+        } else if ((schema as PackageJsonValue).text != "1") {
+            issues.add(PackageIssue("FLET1701", "schemaVersion ${(schema as PackageJsonValue).text} is not supported; expected 1"));
+        }
+        String? id = FletValidationPackages.readString(root, "id", null, issues);
+        if (id != null && !FletValidationPackages.isStrictName(id as String)) {
+            issues.add(PackageIssue("FLET1743", "id '${id as String}' is not a valid package id; ids use [a-z0-9._-]"));
+        }
+        String? version = FletValidationPackages.readString(root, "version", null, issues);
+        if (version != null && !FletValidationPackages.isVersion(version as String)) {
+            issues.add(PackageIssue("FLET1701", "'version' has invalid SemVer version '${version as String}'"));
+        }
+        PackageJsonValue? froglet = root.get("froglet");
+        if (froglet != null && (froglet as PackageJsonValue).kind != 5) {
+            issues.add(PackageIssue("FLET1701", "'froglet' must be an object"));
+        }
+        PackageJsonValue? dependencies = root.get("dependencies");
+        if (dependencies != null && (dependencies as PackageJsonValue).kind != 4) {
+            issues.add(PackageIssue("FLET1701", "'dependencies' must be an array"));
+        }
+        List<FletValidationFeature> features = [];
+        PackageJsonValue? list = root.get("features");
+        if (list != null && (list as PackageJsonValue).kind != 4) {
+            issues.add(PackageIssue("FLET1701", "'features' must be an array"));
+        } else if (list != null) {
+            for (element in (list as PackageJsonValue).items) {
+                FletValidationFeature? feature = FletValidationPackages.readFeature(element, issues);
+                if (feature == null) {
+                    continue;
+                }
+                FletValidationFeature read = feature as FletValidationFeature;
+                var twice = false;
+                for (existing in features) {
+                    if (existing.name == read.name) { twice = true; }
+                }
+                if (twice) {
+                    issues.add(PackageIssue("FLET1701", "feature '${read.name}' is declared more than once"));
+                    continue;
+                }
+                features.add(read);
+            }
+        }
+        if (features.length == 0) {
+            var limitIssue = false;
+            for (issue in issues) {
+                if (issue.code != "FLET1701") { limitIssue = true; }
+            }
+            if (!limitIssue) {
+                issues.add(PackageIssue("FLET1701", "a package must declare at least one feature"));
+            }
+        }
+        if (issues.length > 0 || id == null || version == null) {
+            return null;
+        }
+        PackageJsonValue? level = root.get("syntaxLevel");
+        for (feature in features) {
+            feature.packageId = id as String;
+            if (level != null && (level as PackageJsonValue).kind == 3) {
+                feature.syntaxLevel = (level as PackageJsonValue).text;
+            }
+        }
+        return FletValidationPackage(id as String, sourcePath, features);
+    }
+
+    /// The features of a descriptor's text that bring library-syntax slots, or none when it does not read (a bundled
+    /// manifest compiled into this compiler, Extensions/LibrarySlotsRegistry.flet).
+    static fun readSlotFeatures(json: String, sourcePath: String): List<FletSlotFeature> {
+        List<PackageIssue> issues = [];
+        FletValidationPackage? package = FletValidationPackages.read(json, sourcePath, issues);
+        if (package == null) {
+            List<FletSlotFeature> none = [];
+            return none;
+        }
+        return FletValidationPackages.slotFeaturesOf((package as FletValidationPackage).features);
+    }
+
+    /// The features among `features` that declare slots, as the slots pass reads them.
+    static fun slotFeaturesOf(features: List<FletValidationFeature>): List<FletSlotFeature> {
+        List<FletSlotFeature> found = [];
+        for (feature in features) {
+            if (feature.slotSyntaxes.length == 0) {
+                continue;
+            }
+            String name = if (feature.syntaxName.length > 0) feature.syntaxName else feature.packageId;
+            FletSlotFeature slot = FletSlotFeature(feature.packageId, feature.name, name, feature.syntaxLevel);
+            slot.syntaxes = feature.slotSyntaxes;
+            found.add(slot);
+        }
+        return found;
+    }
+
+    static fun readFeature(element: PackageJsonValue, issues: List<PackageIssue>): FletValidationFeature? {
+        if (element.kind != 5) {
+            issues.add(PackageIssue("FLET1701", "every feature must be a JSON object"));
+            return null;
+        }
+        String? name = FletValidationPackages.readString(element, "name", "features", issues);
+        if (name == null) {
+            return null;
+        }
+        if (!FletValidationPackages.isFeatureName(name as String)) {
+            issues.add(PackageIssue("FLET1743", "feature name '${name as String}' must be a dotted lower-case name such as 'vendor.feature' ([a-z0-9_] segments)"));
+            return null;
+        }
+        String path = "features['${name as String}']";
+        FletValidationFeature feature = FletValidationFeature(name as String);
+        PackageJsonValue? permissions = element.get("permissions");
+        if (permissions != null) {
+            if ((permissions as PackageJsonValue).kind != 4) {
+                issues.add(PackageIssue("FLET1701", "${path}.permissions must be an array of permission names"));
+            } else {
+                for (entry in (permissions as PackageJsonValue).items) {
+                    Int flag = if (entry.kind == 3) FletSyntaxSettings.permissionFlag(entry.text) else 0;
+                    if (flag == 0) {
+                        issues.add(PackageIssue("FLET1701", "${path}.permissions contains an unknown permission '${FletValidationPackages.shorten(entry.display())}'"));
+                        continue;
+                    }
+                    if ((feature.permissions / flag) % 2 == 0) {
+                        feature.permissions += flag;
+                    }
+                }
+            }
+        }
+        for (key in ["syntaxes", "annotations"]) {
+            PackageJsonValue? declared = element.get(key);
+            if (declared != null && (declared as PackageJsonValue).kind == 4 && (declared as PackageJsonValue).items.length > 0) {
+                feature.bringsSyntax = true;
+            }
+        }
+        // The library-syntax slots (FROGLET_SPEC.md §15.1): `{ "category": "function-clause", "keyword": "requires" }`.
+        PackageJsonValue? syntaxes = element.get("syntaxes");
+        if (syntaxes != null && (syntaxes as PackageJsonValue).kind == 4) {
+            for (entry in (syntaxes as PackageJsonValue).items) {
+                PackageJsonValue? category = entry.get("category");
+                PackageJsonValue? keyword = entry.get("keyword");
+                if (entry.kind != 5 || category == null || (category as PackageJsonValue).kind != 3 ||
+                    !FletSlotCategory.isSlot((category as PackageJsonValue).text)) {
+                    continue;
+                }
+                if (keyword == null || (keyword as PackageJsonValue).kind != 3 ||
+                    !FletValidationPackages.isStrictName((keyword as PackageJsonValue).text)) {
+                    issues.add(PackageIssue("FLET1701", "${path}: a '${(category as PackageJsonValue).text}' syntax needs a 'keyword', a lower-case word"));
+                    continue;
+                }
+                feature.slotSyntaxes.add(FletSlotSyntax((category as PackageJsonValue).text, (keyword as PackageJsonValue).text));
+            }
+        }
+        PackageJsonValue? syntaxName = element.get("syntaxName");
+        if (syntaxName != null && (syntaxName as PackageJsonValue).kind == 3) {
+            feature.syntaxName = (syntaxName as PackageJsonValue).text;
+        }
+        feature.validationRules = FletValidationPackages.readNames(element, "validationRules", path, true, issues);
+        feature.forbiddenSyntax = FletValidationPackages.readNames(element, "forbiddenSyntax", path, false, issues);
+        if (FletValidationPackages.hasRepeat(feature.validationRules) || FletValidationPackages.hasRepeat(feature.forbiddenSyntax)) {
+            issues.add(PackageIssue("FLET1701", "${path}: validation rules and syntax restrictions must not contain duplicates"));
+        }
+        if ((feature.validationRules.length > 0 || feature.forbiddenSyntax.length > 0) && feature.bringsSyntax) {
+            issues.add(PackageIssue("FLET1701", "${path}: validation features must be separate from syntax and annotation features"));
+        }
+        return feature;
+    }
+
+    /// ReadNameArray for `validationRules` (rules) or `forbiddenSyntax`: an unsupported name is FLET1743.
+    static fun readNames(element: PackageJsonValue, property: String, path: String, rules: Bool, issues: List<PackageIssue>): List<String> {
+        List<String> values = [];
+        PackageJsonValue? array = element.get(property);
+        if (array == null) {
+            return values;
+        }
+        if ((array as PackageJsonValue).kind != 4) {
+            issues.add(PackageIssue("FLET1701", "${path}.${property} must be an array of strings"));
+            return values;
+        }
+        for (entry in (array as PackageJsonValue).items) {
+            if (entry.kind != 3 || entry.text.trim().length == 0) {
+                issues.add(PackageIssue("FLET1701", "${path}.${property} must contain only non-empty strings"));
+                continue;
+            }
+            Bool valid = if (rules) FletValidationPolicy.isRule(entry.text) else FletValidationPolicy.isSyntax(entry.text);
+            if (!valid) {
+                String expected = if (rules) "a supported validation rule" else "a supported syntax restriction";
+                issues.add(PackageIssue("FLET1743", "${path}.${property} entry '${FletValidationPackages.shorten(entry.text)}' is not ${expected}"));
+                continue;
+            }
+            values.add(entry.text);
+        }
+        return values;
+    }
+
+    /// ReadString: a required or optional non-empty string property; `path` prefixes it in messages.
+    static fun readString(element: PackageJsonValue, property: String, path: String?, issues: List<PackageIssue>): String? {
+        String prefix = if (path == null) property else "${path as String}.${property}";
+        PackageJsonValue? value = element.get(property);
+        if (value == null) {
+            issues.add(PackageIssue("FLET1701", "'${prefix}' is required"));
+            return null;
+        }
+        if ((value as PackageJsonValue).kind != 3 || (value as PackageJsonValue).text.trim().length == 0) {
+            issues.add(PackageIssue("FLET1701", "'${prefix}' must be a non-empty string"));
+            return null;
+        }
+        return (value as PackageJsonValue).text;
+    }
+
+    static fun hasRepeat(names: List<String>): Bool {
+        for (i in 0..names.length) {
+            for (j in 0..i) {
+                if (names[i] == names[j]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static fun shorten(value: String): String {
+        return if (value.length <= 64) value else value.substring(0, 64) + "…";
+    }
+
+    /// JsonElement.TryGetInt32: an integer without fraction or exponent, within Int32.
+    static fun isInt32(text: String): Bool {
+        Bool negative = text.startsWith("-");
+        String digits = if (negative) text.substring(1) else text;
+        if (digits.length == 0 || digits.length > 10) {
+            return false;
+        }
+        var value = 0;
+        for (i in 0..digits.length) {
+            Int digit = "0123456789".indexOf(digits.substring(i, 1));
+            if (digit < 0) {
+                return false;
+            }
+            value = value * 10 + digit;
+        }
+        return value <= 2147483647 || (negative && value == 2147483648);
+    }
+
+    /// FletSemanticVersion or System.Version, approximately: one to four dot-separated numbers, then an optional `-`
+    /// or `+` suffix.
+    static fun isVersion(text: String): Bool {
+        var core = text;
+        Int dash = core.indexOf("-");
+        if (dash >= 0) { core = core.substring(0, dash); }
+        Int plus = core.indexOf("+");
+        if (plus >= 0) { core = core.substring(0, plus); }
+        List<String> parts = FletValidationPackages.segments(core, ".");
+        if (parts.length == 0 || parts.length > 4) {
+            return false;
+        }
+        for (part in parts) {
+            if (part.length == 0) {
+                return false;
+            }
+            for (i in 0..part.length) {
+                if (!"0123456789".contains(part.substring(i, 1))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// FletPackageNames.IsStrictName: [a-z0-9._-], starting and ending with a letter or digit, no `..`.
+    static fun isStrictName(value: String): Bool {
+        if (value.length == 0 || value.length > 128 || value.contains("..")) {
+            return false;
+        }
+        String alphanumeric = "abcdefghijklmnopqrstuvwxyz0123456789";
+        if (!alphanumeric.contains(value.substring(0, 1)) || !alphanumeric.contains(value.substring(value.length - 1, 1))) {
+            return false;
+        }
+        for (i in 0..value.length) {
+            if (!"abcdefghijklmnopqrstuvwxyz0123456789._-".contains(value.substring(i, 1))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// FletPackageNames.IsFeatureName: a strict name with a dot, each segment a lower-case identifier.
+    static fun isFeatureName(value: String): Bool {
+        if (!FletValidationPackages.isStrictName(value) || !value.contains(".")) {
+            return false;
+        }
+        for (segment in FletValidationPackages.segments(value, ".")) {
+            if (segment.length == 0 || !"abcdefghijklmnopqrstuvwxyz_".contains(segment.substring(0, 1))) {
+                return false;
+            }
+            for (i in 0..segment.length) {
+                if (!"abcdefghijklmnopqrstuvwxyz0123456789_".contains(segment.substring(i, 1))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}

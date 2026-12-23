@@ -1,0 +1,7 @@
+class Animal {
+    var legs: Int = 4
+}
+class Dog : Animal {
+    var name: String = "rex"
+}
+print(Dog().name)

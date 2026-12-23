@@ -1,0 +1,9 @@
+struct Point {
+    Int x = 0;
+    Int y = 0;
+}
+Point a = Point();
+a.x = 1;
+Point b = a;
+Map<Point, String> labels = {(a): "found"};
+print(labels.containsKey(b), labels.get(b) ?? "missing");

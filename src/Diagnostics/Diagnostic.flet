@@ -1,0 +1,71 @@
+// Port of Froglet/Diagnostics/Diagnostic.cs and of the types it uses from FletAnalyzerDiagnostic.cs
+// (FletDiagnosticSeverity, FletDiagnosticOrigin, FletDiagnosticEdit, FletDiagnosticFix).
+// A C# record with init-only properties becomes a class whose optional members have defaults.
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+
+/// Severity assigned to a diagnostic produced by a host analyzer.
+export enum FletDiagnosticSeverity { Error, Warning, Information, Hint }
+
+/// Provenance distinguishes suppressible host-analyzer findings from compiler errors.
+export enum FletDiagnosticOrigin { Compiler, Analyzer }
+
+/// One source edit offered as a diagnostic fix.
+export record FletDiagnosticEdit { filePath: String, span: TextSpan, newText: String }
+
+/// A named, potentially multi-file fix for an analyzer diagnostic.
+export record FletDiagnosticFix { title: String, edits: List<FletDiagnosticEdit> }
+
+export class Diagnostic {
+    var code: String;
+    var message: String;
+    var filePath: String;
+    var span: TextSpan;
+    var position: TextPosition;
+    /// Compiler diagnostics are errors; analyzers may choose a quieter severity.
+    var severity: FletDiagnosticSeverity;
+    /// Only diagnostics with analyzer provenance may be suppressed by `@allow`.
+    var origin: FletDiagnosticOrigin;
+    var help: String? = null;
+    /// The line as Froglet wants it, when a hint knows it (Diagnostics/Hints.flet); `frog check` prints it after the
+    /// message. Not part of the C# Diagnostic: the parity dumps do not show it.
+    var write: String? = null;
+    /// The level of `write`, set by the hint's rule: true when it is certain (for every program that reaches the rule,
+    /// it is the line the author meant, and nothing else could be meant), false when it is to check. `frog fix`
+    /// applies the certain ones only. Not part of the C# Diagnostic either.
+    var writeIsCertain: Bool = false;
+    /// `write` replaces the diagnostic's line and the next one, joined into one line (Hints.returnThenMarkup).
+    var writeJoinsNext: Bool = false;
+    /// FLET1202 on `name = value`: set by the bytecode compiler when it found the name nowhere (no local, parameter,
+    /// field or top-level name) and no name in scope near it; the hint's `var` is then certain (Hints.checkHint).
+    var nameIsNew: Bool = false;
+    /// FLET1202 on `name = value`: the names in scope near the name, when there are some.
+    var nearNames: List<String> = [];
+    /// FLET1213, FLET1218, FLET1205 and FLET1403 on a member: the runtime type of the receiver as the compiler checked it (List,
+    /// String, a class's name), and where the receiver and the member's name are; `frog fix` matches the rows of the
+    /// tables of foreign forms by it (Diagnostics/FixTable.flet). Not part of the C# Diagnostic either.
+    var receiverType: String? = null;
+    var receiverStart: Int = 0;
+    var receiverEnd: Int = 0;
+    var memberStart: Int = 0;
+    var memberEnd: Int = 0;
+    var memberIsCall: Bool = false;
+    var notes: List<String> = [];
+    var fixes: List<FletDiagnosticFix> = [];
+    /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only.
+    var platforms: List<String> = [];
+
+    init(code: String, message: String, filePath: String, span: TextSpan, position: TextPosition) {
+        this.code = code;
+        this.message = message;
+        this.filePath = filePath;
+        this.span = span;
+        this.position = position;
+        this.severity = FletDiagnosticSeverity.Error;
+        this.origin = FletDiagnosticOrigin.Compiler;
+    }
+
+    fun toString(): String {
+        return "${this.filePath}:${this.position.line}:${this.position.column} ${this.code}: ${this.message}";
+    }
+}

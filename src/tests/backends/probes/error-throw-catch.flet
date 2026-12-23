@@ -1,0 +1,13 @@
+fun check(n: Int): Int {
+    if (n < 0) {
+        throw Error("Negative", "got ${n}")
+    }
+    return n
+}
+try {
+    print(check(3))
+    print(check(-1))
+    print("not here")
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

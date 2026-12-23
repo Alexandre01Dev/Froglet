@@ -1,0 +1,568 @@
+// `frog check --watch [file | folder]`: checks the project, then again each time one of its files changes, and prints
+// only what changed: the diagnostics that are new, fixed or moved, and one status line. It never writes a file (no
+// repairs: `frog check` applies them, the `write:` lines show them).
+//
+// Incremental. A changed .flet or .fletx file is checked again, with the files that import it, directly or not (an
+// import or include naming it), when its declarations changed (a change inside a body is seen by no other file); every
+// other module is read without its function bodies (Host.Files.setReadInstead),
+// so the compiler checks only the bodies that can have changed, and their diagnostics replace those files' old ones.
+// The other files' diagnostics cannot have changed: they import none of the changed files. A body is kept when its
+// function has no return type and returns a value (its type is read from the body), and the compilation is the one
+// `frog check` runs (CompileDriver.compileSource). Checked whole: the first time, after a change to project.pad, a
+// style, page or interface file, a file added or removed, and after a check that stopped before the bodies (a parse
+// or import error). Not seen by an incremental check: what the whole-program analyses (moves, reference aliases,
+// workers) would find through a body read empty; the next whole check finds it.
+//
+// Files are polled (every 100 ms, longer for a large project): read and compared, so an editor's save is seen
+// whatever the file system. Output on standard error, as `frog check`'s diagnostics: `--format agent` gives one line
+// per diagnostic, `+` new, `-` fixed, `~` moved, then `watch key=value...`; `--verbose` adds the compiler's phase times
+// (`  phase ...`). Stops with Ctrl+C.
+//
+//     frog check --watch                       # the project of the current folder
+//     frog check --watch --format agent main.flet
+import Host.Files.{readAllText, listDir, setReadInstead, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, lastIndexOf};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, BlockStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, TypeReferenceSyntax};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Hints.{spellTokenKinds};
+import Diagnostics.FixTable.{splitOn};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
+import Cli.CliArgs.{CliArguments};
+import Cli.Diagnostics.{agentDiagnostics};
+import Cli.ProjectManifest.{findProjectRoot};
+include std.cli as cli;
+
+/// What a watched source says about the others: the module names it imports or includes (`Cli.Fix` as `Cli/Fix`) and
+/// the files it includes by path (made relative to the project), and its text without function bodies.
+class SourceFacts {
+    var text: String;
+    var targets: List<String> = [];
+    var stub: String = "";
+    /// The text without bodies and without their line breaks: what the other files see of it, wherever it sits.
+    var shape: String = "";
+
+    init(text: String) {
+        this.text = text;
+    }
+}
+
+/// One diagnostic as the watch shows and compares it.
+class Shown {
+    var diagnostic: Diagnostic;
+    /// File, code and message: the same mistake, wherever it moved.
+    var key: String;
+    /// The key and the place.
+    var exact: String;
+
+    init(diagnostic: Diagnostic, key: String, exact: String) {
+        this.diagnostic = diagnostic;
+        this.key = key;
+        this.exact = exact;
+    }
+}
+
+fun normalized(path: String): String {
+    return getFullPath(path).replace("\\", "/");
+}
+
+fun relativeTo(root: String, path: String): String {
+    String full = normalized(path);
+    String base = normalized(root);
+    if (full.length > base.length + 1 && full.startsWith(base + "/")) {
+        return full.substring(base.length + 1);
+    }
+    return full;
+}
+
+fun withoutExtension(path: String): String {
+    Int slash = lastIndexOf(path, "/");
+    Int dot = lastIndexOf(path, ".");
+    return if (dot > slash) path.substring(0, dot) else path;
+}
+
+fun isSource(path: String): Bool {
+    return path.endsWith(".flet") || path.endsWith(".fletx");
+}
+
+fun isWatched(name: String): Bool {
+    return isSource(name) || name.endsWith(".fleti") || name.endsWith(".moss") || name.endsWith(".css") ||
+        name.endsWith(".html") || name.endsWith(".dew") || name == "project.pad";
+}
+
+/// The files under `dir` the watch reads: sources, interface files, styles, pages, manifests; no hidden folder or
+/// build output.
+fun collectWatched(dir: String, out: List<String>) {
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return;
+    }
+    List<String> names = entries[:];
+    names.sort();
+    for (entry in names) {
+        if (entry.startsWith(".") || entry == "build" || entry == "bin" || entry == "obj" || entry == "node_modules") {
+            continue;
+        }
+        String full = combine(dir, entry);
+        if (isDirectory(full)) {
+            collectWatched(full, out);
+        } else if (isWatched(entry)) {
+            out.add(full);
+        }
+    }
+}
+
+/// `text` without the inside of each body (`ends` maps a body's opening brace to its closing one): the braces kept, and
+/// with `keepBreaks`, the line breaks, so that every line keeps its number.
+fun withoutBodies(text: String, ends: Map<Int, Int>, keepBreaks: Bool): String {
+    List<Int> starts = [];
+    for (start in ends) {
+        starts.add(start);
+    }
+    starts.sort();
+    List<String> pieces = [];
+    var from = 0;
+    for (start in starts) {
+        Int close = ends[start];
+        pieces.add(text.substring(from, start + 1 - from));
+        Int breaks = if (keepBreaks) splitOn(text.substring(start + 1, close - start - 1), "\n").length - 1 else 0;
+        for (b in 0..breaks) {
+            pieces.add("\n");
+        }
+        from = close;
+    }
+    pieces.add(text.substring(from));
+    return pieces.join("");
+}
+
+fun bodyEnd(span: TextSpan): Int {
+    return span.start + span.length - 1;
+}
+
+/// Whether the body of a function with no return type returns a value: then its type comes from the body, and the
+/// body is kept.
+fun returnsValue(body: String): Bool {
+    var at = body.indexOf("return");
+    while (at >= 0) {
+        String rest = body.substring(at + 6).trim();
+        if (!rest.startsWith(";") && !rest.startsWith("}")) {
+            return true;
+        }
+        Int next = body.substring(at + 6).indexOf("return");
+        at = if (next < 0) -1 else at + 6 + next;
+    }
+    return false;
+}
+
+/// Reads one source: its import targets and its text without function bodies.
+fun readFacts(root: String, path: String, text: String): SourceFacts {
+    SourceFacts facts = SourceFacts(text);
+    SourceText source = SourceText.from(text, path);
+    SyntaxTree tree = SyntaxTree.parse(source);
+    Map<Int, Int> ends = {};
+    String folder = getDirectoryName(path) ?? root;
+    List<SyntaxNode> stack = [];
+    stack.add(tree.root);
+    while (stack.length > 0) {
+        SyntaxNode node = stack[stack.length - 1];
+        stack.removeAt(stack.length - 1);
+        if (node is FunctionDeclarationSyntax fn) {
+            BlockStatementSyntax? body = fn.body;
+            if (body != null && !fn.isExtern()) {
+                Bool inferred = fn.returnType == null && returnsValue(source.getText(body.span()));
+                if (!inferred) {
+                    ends[body.span().start] = bodyEnd(body.span());
+                }
+            }
+            continue;
+        }
+        if (node is ConstructorDeclarationSyntax ctor) {
+            ends[ctor.body.span().start] = bodyEnd(ctor.body.span());
+            continue;
+        }
+        if (node is ImportDeclarationSyntax imported) {
+            facts.targets.add(imported.moduleQualifiedName().replace(".", "/"));
+        } else if (node is IncludeDeclarationSyntax included) {
+            if (included.isPathInclude()) {
+                String? given = included.filePath();
+                if (given != null) {
+                    facts.targets.add(relativeTo(root, combine(folder, given)));
+                }
+            } else {
+                facts.targets.add(included.moduleQualifiedName().replace(".", "/"));
+            }
+        }
+        for (child in node.getChildren()) {
+            stack.add(child);
+        }
+    }
+    facts.stub = withoutBodies(text, ends, true);
+    facts.shape = withoutBodies(text, ends, false);
+    return facts;
+}
+
+/// Whether `target` (a module as a path, `Cli/Fix`, or an included file's path) names the file at `relative`.
+fun names(target: String, relative: String): Bool {
+    if (target == relative) {
+        return true;
+    }
+    String bare = withoutExtension(relative);
+    return bare == target || bare.endsWith("/" + target);
+}
+
+fun milliseconds(start: Duration): Int {
+    Any elapsed = now() - start;
+    return Int((elapsed as Float) * 1000.0);
+}
+
+export class WatchState {
+    var args: CliArguments;
+    var entryPath: String;
+    var root: String;
+    var host: FletHost;
+    var agent: Bool;
+    var showWarnings: Bool;
+    /// Each watched file's text when last read (relative path to text).
+    var texts: Map<String, String> = {};
+    var facts: Map<String, SourceFacts> = {};
+    /// The diagnostics of the last check, merged: every file's.
+    var current: List<Diagnostic> = [];
+    var shown: List<Shown> = [];
+    var needWhole: Bool = true;
+    var interval: Duration = 100ms;
+    /// Of the last check, the time the compiler took (the rest: reading the files, finding the importers).
+    var compileMs: Int = 0;
+
+    init(args: CliArguments, entryPath: String, host: FletHost) {
+        this.args = args;
+        this.entryPath = entryPath;
+        this.host = host;
+        String? dir = getDirectoryName(getFullPath(entryPath));
+        String folder = dir ?? ".";
+        this.root = findProjectRoot(folder) ?? folder;
+        this.agent = (args.getValue("format") ?? "human").startsWith("agent");
+        this.showWarnings = args.hasFlag("warnings");
+    }
+
+    /// The watched files now, relative path to text (a file that cannot be read is left out).
+    fun readAll(): Map<String, String> {
+        List<String> paths = [];
+        collectWatched(this.root, paths);
+        Map<String, String> found = {};
+        for (path in paths) {
+            FileText? read = readAllText(path);
+            if (read != null) {
+                found[relativeTo(this.root, path)] = read.text;
+            }
+        }
+        return found;
+    }
+
+    fun factsOf(relative: String, text: String): SourceFacts {
+        SourceFacts? known = this.facts.get(relative);
+        if (known != null && known.text == text) {
+            return known;
+        }
+        SourceFacts fresh = readFacts(this.root, combine(this.root, relative), text);
+        this.facts[relative] = fresh;
+        return fresh;
+    }
+
+    /// The changed files, and every file that imports one of them, directly or not, when its declarations changed (its
+    /// text without bodies): a change inside a body is seen by no other file.
+    fun affectedBy(changed: List<String>): Map<String, Bool> {
+        Map<String, Bool> affected = {};
+        List<String> queue = [];
+        for (c in changed) {
+            affected[c] = true;
+            SourceFacts? before = this.facts.get(c);
+            SourceFacts after = this.factsOf(c, this.texts[c]);
+            if (before == null || before.shape != after.shape) {
+                queue.add(c);
+            }
+        }
+        while (queue.length > 0) {
+            String file = queue[queue.length - 1];
+            queue.removeAt(queue.length - 1);
+            for (other in this.texts) {
+                if (affected.containsKey(other) || !isSource(other)) {
+                    continue;
+                }
+                SourceFacts facts = this.factsOf(other, this.texts[other]);
+                for (target in facts.targets) {
+                    if (names(target, file)) {
+                        affected[other] = true;
+                        queue.add(other);
+                        break;
+                    }
+                }
+            }
+        }
+        return affected;
+    }
+
+    fun compileEntry(): CompiledSource {
+        FileText? read = readAllText(this.entryPath);
+        String text = if (read != null) read.text else "";
+        List<Int> codes = [];
+        if (read != null) {
+            codes = read.codes;
+        }
+        return compileSource(SourceText.fromCodes(text, codes, this.entryPath), this.host);
+    }
+
+    /// A check of `affected`: every other module read without its bodies; their diagnostics kept from the last check.
+    fun checkPart(affected: Map<String, Bool>): List<Diagnostic> {
+        Map<String, String> instead = {};
+        for (relative in this.texts) {
+            if (!isSource(relative) || affected.containsKey(relative)) {
+                continue;
+            }
+            SourceFacts facts = this.factsOf(relative, this.texts[relative]);
+            String full = combine(this.root, relative);
+            instead[full] = facts.stub;
+            instead[getFullPath(full)] = facts.stub;
+        }
+        setReadInstead(instead);
+        CompiledSource compiled = this.compileEntry();
+        Map<String, String> none = {};
+        setReadInstead(none);
+        if (this.stoppedEarly(compiled.diagnostics)) {
+            this.needWhole = true;
+        }
+        List<Diagnostic> merged = [];
+        for (d in compiled.diagnostics) {
+            if (!this.isOwn(d.filePath) || affected.containsKey(relativeTo(this.root, d.filePath))) {
+                merged.add(d);
+            }
+        }
+        for (d in this.current) {
+            if (this.isOwn(d.filePath) && !affected.containsKey(relativeTo(this.root, d.filePath))) {
+                merged.add(d);
+            }
+        }
+        return merged;
+    }
+
+    fun isOwn(path: String): Bool {
+        return this.texts.containsKey(relativeTo(this.root, path));
+    }
+
+    /// Whether a check stopped before the bodies: a parse, lowering or import error (FLET10xx, FLET11xx, FLET13xx).
+    fun stoppedEarly(diagnostics: List<Diagnostic>): Bool {
+        for (d in diagnostics) {
+            if (str(d.severity).endsWith("Error") && (d.code.startsWith("FLET10") || d.code.startsWith("FLET11") || d.code.startsWith("FLET13"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The first check, whole; prints every diagnostic.
+    fun start() {
+        var started = now();
+        this.texts = this.readAll();
+        CompiledSource compiled = this.compileEntry();
+        this.current = compiled.diagnostics;
+        this.needWhole = this.stoppedEarly(compiled.diagnostics);
+        Int count = this.texts.length;
+        this.compileMs = milliseconds(started);
+        this.report("started", count, count, milliseconds(started));
+        // Every source's imports and stub now, so that the first change does not wait for them.
+        for (relative in this.texts) {
+            if (isSource(relative)) {
+                this.factsOf(relative, this.texts[relative]);
+            }
+        }
+    }
+
+    /// One poll: reads the files; when one changed, checks again and prints what changed.
+    fun poll() {
+        var started = now();
+        Map<String, String> latest = this.readAll();
+        List<String> changed = [];
+        var whole = this.needWhole;
+        for (relative in latest) {
+            String? before = this.texts.get(relative);
+            if (before == null) {
+                changed.add(relative);
+                whole = true;
+            } else if (before != latest[relative]) {
+                changed.add(relative);
+                if (!isSource(relative)) {
+                    whole = true;
+                }
+            }
+        }
+        for (relative in this.texts) {
+            if (!latest.containsKey(relative)) {
+                changed.add(relative);
+                whole = true;
+            }
+        }
+        if (changed.length == 0) {
+            // Reading the files takes at most a fifth of the time.
+            Int spent = milliseconds(started);
+            this.interval = if (spent * 4 > 100) 4ms * spent else 100ms;
+            return;
+        }
+        this.texts = latest;
+        var checked = latest.length;
+        var compiling = now();
+        if (whole) {
+            this.needWhole = false;
+            CompiledSource compiled = this.compileEntry();
+            this.current = compiled.diagnostics;
+            this.needWhole = this.stoppedEarly(compiled.diagnostics);
+            // The declarations the whole check saw, for the next change to be compared with.
+            for (relative in changed) {
+                if (isSource(relative) && latest.containsKey(relative)) {
+                    this.factsOf(relative, latest[relative]);
+                }
+            }
+        } else {
+            Map<String, Bool> affected = this.affectedBy(changed);
+            checked = affected.length;
+            this.current = this.checkPart(affected);
+        }
+        this.compileMs = milliseconds(compiling);
+        if (this.args.hasFlag("verbose")) {
+            // The compiler's phases, as `frog check --verbose` prints them: where the time went.
+            for (line in lastPhaseTimes()) {
+                cli.eprint("  phase " + line);
+            }
+        }
+        changed.sort();
+        this.report(changed.join(","), checked, latest.length, milliseconds(started));
+    }
+
+    fun place(d: Diagnostic): String {
+        String file = if (this.agent) d.filePath else relativeTo(this.root, d.filePath);
+        return "${file}:${d.position.line}:${d.position.column}";
+    }
+
+    /// Prints what changed since the last report: new, fixed and moved diagnostics, then the status line.
+    fun report(what: String, checked: Int, total: Int, ms: Int) {
+        List<Shown> next = [];
+        Map<String, Bool> seen = {};
+        for (d in agentDiagnostics(this.current)) {
+            Bool isError = str(d.severity).endsWith("Error");
+            if (!isError && !this.showWarnings) {
+                continue;
+            }
+            String key = "${normalized(d.filePath)}|${d.code}|${d.message}";
+            String exact = "${key}|${d.position.line}|${d.position.column}";
+            if (seen.containsKey(exact)) {
+                continue;
+            }
+            seen[exact] = true;
+            next.add(Shown(d, key, exact));
+        }
+        List<Bool> oldUsed = [];
+        for (s in this.shown) {
+            oldUsed.add(false);
+        }
+        List<String> marks = [];
+        // Same place first, then the same mistake elsewhere (moved).
+        for (s in next) {
+            var mark = "+";
+            for (i in 0..this.shown.length) {
+                if (!oldUsed[i] && this.shown[i].exact == s.exact) {
+                    oldUsed[i] = true;
+                    mark = "=";
+                    break;
+                }
+            }
+            marks.add(mark);
+        }
+        for (k in 0..next.length) {
+            if (marks[k] != "+") {
+                continue;
+            }
+            for (i in 0..this.shown.length) {
+                if (!oldUsed[i] && this.shown[i].key == next[k].key) {
+                    oldUsed[i] = true;
+                    marks[k] = "~";
+                    break;
+                }
+            }
+        }
+        var added = 0;
+        var moved = 0;
+        var fixed = 0;
+        var errors = 0;
+        var warnings = 0;
+        for (k in 0..next.length) {
+            Diagnostic d = next[k].diagnostic;
+            if (str(d.severity).endsWith("Error")) {
+                errors += 1;
+            } else {
+                warnings += 1;
+            }
+            if (marks[k] == "=") {
+                continue;
+            }
+            if (marks[k] == "+") {
+                added += 1;
+            } else {
+                moved += 1;
+            }
+            this.printOne(marks[k], d);
+        }
+        for (i in 0..this.shown.length) {
+            if (!oldUsed[i]) {
+                fixed += 1;
+                this.printOne("-", this.shown[i].diagnostic);
+            }
+        }
+        this.shown = next;
+        if (this.agent) {
+            cli.eprint("watch changed=${what} checked=${checked}/${total} ms=${ms} compile_ms=${this.compileMs} errors=${errors} warnings=${warnings} new=${added} fixed=${fixed} moved=${moved}");
+        } else {
+            String head = if (what == "started") "watching ${total} files under ${this.root} (Ctrl+C to stop); checked" else "${what} changed; ${checked} of ${total} files checked";
+            String counts = if (added + fixed + moved == 0) "no change" else "${added} new, ${fixed} fixed, ${moved} moved";
+            cli.eprint("watch: ${head} in ${ms} ms: ${errors} error(s), ${warnings} warning(s) (${counts})");
+        }
+    }
+
+    fun printOne(mark: String, d: Diagnostic) {
+        String message = spellTokenKinds(d.message);
+        String? help = d.help;
+        String text = if (help != null) "${message} ${help}" else message;
+        if (this.agent) {
+            cli.eprint("${mark} ${this.place(d)} ${d.code} ${text}");
+            String? write = d.write;
+            if (write != null && mark != "-") {
+                cli.eprint("  write: ${write}");
+            }
+            return;
+        }
+        String label = if (mark == "+") "new  " else (if (mark == "-") "fixed" else "moved");
+        String kind = if (str(d.severity).endsWith("Error")) "error" else "warning";
+        cli.eprint("  ${label} ${kind} ${d.code} ${this.place(d)} ${text}");
+        String? write = d.write;
+        if (write != null && mark != "-") {
+            cli.eprint("        write: ${write}");
+        }
+    }
+}
+
+async fun watchLoop(state: WatchState): Void {
+    while (true) {
+        await sleep(state.interval);
+        state.poll();
+    }
+}
+
+/// `frog check --watch`: the first check, then the loop; the program runs until it is stopped.
+export fun runCheckWatch(args: CliArguments, entryPath: String, host: FletHost): Int {
+    WatchState state = WatchState(args, entryPath, host);
+    state.start();
+    watchLoop(state).detach();
+    return 0;
+}

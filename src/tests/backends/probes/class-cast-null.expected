@@ -1,0 +1,3 @@
+caught FLET2012 Cannot cast null to 'Dog'.
+caught FLET2012 Cannot cast an 'Int' to 'String'.
+[exit 0]

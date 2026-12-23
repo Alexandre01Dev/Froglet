@@ -1,0 +1,568 @@
+// The page writer of `frog build --target web` for a screen (.fletx): the page (<name>.html, with the templates its
+// markup clones), the module (<name>.js: the screen's bytecode, which the page runs) and the page runtime
+// (froglet-vm.js: an interpreter of the bytecode and std.dom's natives, Cli/PageRuntime.flet), and <name>.css, the CSS
+// of the .moss files the screen includes (Moss/MossCss.flet). The C# frog writes JavaScript from the bytecode instead (Froglet.Js/Web); this one runs
+// the bytecode the Froglet compiler made, so what a value is, and its members, are found when the page runs.
+// Each module is written by writePageModule (the page of a program that includes an HTML file, Cli/WebEmitter.flet,
+// uses it too) and the runtime once per build by writePageRuntime: every page of a build loads the same froglet-vm.js,
+// cut to what the build's modules use (Cli/PageShake.flet; --keep-all writes all of it).
+import Host.Files.{writeAllText, createFolder, readAllText, FileText};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
+import Host.Chars.{utf8Bytes, stringFromUtf8};
+import Moss.MossText.{MossDiagnosticBag};
+import Moss.MossParser.{mossParse};
+import Moss.MossResolver.{mossResolve};
+import Moss.MossCss.{mossCss};
+import Text.SourceText.{SourceText};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod};
+import Runtime.FletValue.{FletValue};
+import Lexing.Lexer.{Lexer};
+import Cli.PageRuntime.{pageRuntimeScript};
+import Cli.PageShake.{PageUsage, cutRuntime, addExistingUsage};
+
+/// The text after the last dot: `OpCode.LoadConstant` is LoadConstant (str of an enum value).
+fun lastName(text: String): String {
+    var rest = text;
+    var at = rest.indexOf(".");
+    while (at >= 0) {
+        rest = rest.substring(at + 1);
+        at = rest.indexOf(".");
+    }
+    return rest;
+}
+
+/// A JSON string literal: `\` and `"` escaped, and every other character below U+0020 (a record's type name holds
+/// U+001F) written \u00XX, so that a module is JSON as well as JavaScript.
+export fun jsonText(text: String): String {
+    var s = text.replace("\\", "\\\\");
+    s = s.replace("\"", "\\\"");
+    s = s.replace("\n", "\\n");
+    s = s.replace("\r", "\\r");
+    s = s.replace("\t", "\\t");
+    return "\"" + escapeControls(s) + "\"";
+}
+
+/// `text` with each character below U+0020 written \u00XX (they are single bytes in UTF-8).
+fun escapeControls(text: String): String {
+    List<UInt8> bytes = utf8Bytes(text);
+    var found = false;
+    for (b in bytes) {
+        if (b < 32) { found = true; }
+    }
+    if (!found) { return text; }
+    String hex = "0123456789abcdef";
+    List<UInt8> out = [];
+    for (b in bytes) {
+        if (b < 32) {
+            Int v = Int(b);
+            for (u in utf8Bytes("\\u00" + hex.substring(v / 16, 1) + hex.substring(v % 16, 1))) { out.add(u); }
+        } else {
+            out.add(b);
+        }
+    }
+    return stringFromUtf8(out, 0, out.length);
+}
+
+fun jsonList(items: List<String>): String {
+    return "[" + items.join(",") + "]";
+}
+
+fun jsonInts(items: List<Int>): String {
+    List<String> texts = [];
+    for (i in items) { texts.add(str(i)); }
+    return jsonList(texts);
+}
+
+fun isFloatType(name: String?): Bool {
+    return name != null && (name == "Float" || name == "Float?");
+}
+
+/// A constant as the page runtime reads it: null, a Bool, an Int (a number, or {"I": text} past 2^53), a String,
+/// a Float ({"F": text}); another kind (a length) is null.
+fun constantJson(value: FletValue): String {
+    String kind = lastName(str(value.kind));
+    if (kind == "Bool") { return if (value.boolValue) "true" else "false"; }
+    if (kind == "Integer") {
+        Int n = value.integerValue;
+        if (n > 9007199254740991 || n < -9007199254740991) { return "{\"I\":\"" + str(n) + "\"}"; }
+        return str(n);
+    }
+    if (kind == "Float") { return "{\"F\":\"" + str(value.floatValue) + "\"}"; }
+    if (kind == "String") { return jsonText(value.stringValue); }
+    return "null";
+}
+
+fun functionJson(f: FletFunction, entry: Int): String {
+    List<String> captures = [];
+    for (capture in f.captures) {
+        String source = lastName(str(capture.source));
+        Int kind = if (source == "Local") 0 else (if (source == "Upvalue") 1 else 2);
+        captures.add("[${kind},${capture.slot}]");
+    }
+    List<Int> floats = [];
+    for (i in 0..f.parameters.length) {
+        FletParameterInfo parameter = f.parameters[i];
+        if (!parameter.isReference && isFloatType(parameter.runtimeTypeName ?? parameter.typeName)) { floats.add(i); }
+    }
+    Int returnsFloat = if (isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName)) 1 else 0;
+    return "[${jsonText(f.name)},${entry},${f.parameters.length},${f.localCount},${jsonInts(f.capturedLocals)}," +
+        "${jsonList(captures)},${jsonInts(floats)},${returnsFloat}]";
+}
+
+/// The class and its bases, the class first.
+fun classChain(mod: BytecodeModule, cls: FletClass): List<FletClass> {
+    List<FletClass> chain = [];
+    FletClass? at = cls;
+    var guard = 0;
+    while (at != null && guard < 64) {
+        FletClass current = at as FletClass;
+        chain.add(current);
+        Int? base = current.baseClassId;
+        at = if (base != null && (base as Int) >= 0 && (base as Int) < mod.classes.length) mod.classes[base as Int] else null;
+        guard += 1;
+    }
+    return chain;
+}
+
+/// A class as the runtime takes it; its methods by their function's new index (a method whose function was left out
+/// is left out too: nothing in the module calls it).
+fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): String {
+    List<String> names = [];
+    for (name in cls.assignableTypeNames) { names.add(jsonText(name)); }
+    for (name in cls.interfaceNames) { names.add(jsonText(name)); }
+    List<String> fields = [];
+    for (field in cls.fields) {
+        String kind = lastName(str(field.defaultKind));
+        Int empty = if (kind == "EmptyList") 1 else (if (kind == "EmptyMap") 2 else 0);
+        // The default itself, not a constant's index (froglet-vm.js reads it as it reads a constant); an Int written
+        // for a Float field starts as that Float, as FletField.StoredDefaultValue makes it.
+        FletValue initial = field.defaultValue;
+        String value = constantJson(initial);
+        if (lastName(str(initial.kind)) == "Integer" && isFloatType(field.runtimeTypeName ?? field.typeName)) {
+            value = "{\"F\":\"" + str(initial.integerValue) + "\"}";
+        }
+        fields.add("[${jsonText(field.name)},${value},${empty}]");
+    }
+    // The methods of the class and of its bases, the class's own last (an override replaces the base's).
+    List<FletClass> chain = classChain(mod, cls);
+    Map<String, Int> methods = {};
+    var level = chain.length - 1;
+    while (level >= 0) {
+        FletClass c = chain[level];
+        level -= 1;
+        for (method in c.methods) {
+            if (method.functionId >= 0 && method.functionId < newFunction.length && newFunction[method.functionId] >= 0) {
+                methods[method.name] = newFunction[method.functionId];
+            }
+        }
+    }
+    List<String> entries = [];
+    for (name in methods) { entries.add("${jsonText(name)}:${methods[name]}"); }
+    Int structFlag = if (cls.isStruct) 1 else 0;
+    return "[${jsonText(cls.name)},${jsonList(names)},${jsonList(fields)},{${entries.join(",")}},${structFlag}]";
+}
+
+/// Whether an operation's first operand is the index of a constant (the runtime reads K[a]).
+fun takesConstant(op: String): Bool {
+    return op == "LoadConstant" || op == "CheckType" || op == "TypeIs" || op == "CastType" || namesMember(op);
+}
+
+/// The new index of constant `old`, given one the first time it is named.
+fun constantSlot(old: Int, index: Map<Int, Int>, order: List<Int>): Int {
+    if (old < 0) { return old; }
+    Int? known = index.get(old);
+    if (known != null) { return known as Int; }
+    index[old] = order.length;
+    order.add(old);
+    return order.length - 1;
+}
+
+/// Whether an operation names a member by a constant (the String of its first operand).
+fun namesMember(op: String): Bool {
+    return op == "CallObjectMethod" || op == "CallNativeMethod" || op == "GetNativeProperty" || op == "CreateNativePropertyReference";
+}
+
+/// The functions of the module a page can run: those the top-level code and App/start reach through CallFlet and
+/// MakeClosure, the methods named by a member call or read anywhere in what is reached (a method of any class with
+/// that name), and every method of a class whose object is created (CreateObject). A function reached only through a
+/// name computed at run time does not exist in Froglet: a member's name is always a constant of the instruction.
+/// `all`: every function (`--keep-all`). The answer: for each function, whether it is kept.
+fun reachedFunctions(mod: BytecodeModule, opNames: List<String>, firstEntry: Int, ends: List<Int>, roots: List<Int>, all: Bool): List<Bool> {
+    List<Bool> reached = [];
+    for (f in mod.functions) { reached.add(all); }
+    if (all) { return reached; }
+    Map<String, List<Int>> methodsByName = {};
+    for (cls in mod.classes) {
+        for (method in cls.methods) {
+            if (method.functionId < 0) { continue; }
+            if (!methodsByName.containsKey(method.name)) {
+                List<Int> none = [];
+                methodsByName[method.name] = none;
+            }
+            methodsByName[method.name].add(method.functionId);
+        }
+    }
+    List<Int> work = [];
+    for (r in roots) { work.add(r); }
+    List<Int> range = [0, firstEntry];
+    var next = -1;
+    while (true) {
+        for (i in range[0]..range[1]) {
+            String op = opNames[i];
+            Instruction instruction = mod.instructions[i];
+            if (op == "CallFlet" || op == "MakeClosure") {
+                work.add(instruction.operand);
+            } else if (namesMember(op) && instruction.operand >= 0 && instruction.operand < mod.constants.length) {
+                FletValue name = mod.constants[instruction.operand];
+                if (lastName(str(name.kind)) == "String") {
+                    List<Int>? ids = methodsByName.get(name.stringValue);
+                    if (ids != null) { for (id in ids as List<Int>) { work.add(id); } }
+                }
+            } else if (op == "CreateObject" && instruction.operand >= 0 && instruction.operand < mod.classes.length) {
+                for (c in classChain(mod, mod.classes[instruction.operand])) {
+                    for (method in c.methods) { if (method.functionId >= 0) { work.add(method.functionId); } }
+                }
+            }
+        }
+        next = -1;
+        while (work.length > 0 && next < 0) {
+            Int f = work[work.length - 1];
+            work.removeAt(work.length - 1);
+            if (f >= 0 && f < reached.length && !reached[f]) { next = f; }
+        }
+        if (next < 0) { break; }
+        reached[next] = true;
+        range = [mod.functions[next].entryPoint, ends[next]];
+    }
+    return reached;
+}
+
+/// The module as the page runtime takes it (froglet-vm.js, run), and what it uses of the runtime added to `usage`.
+/// showsScreen: after the top-level code, the runtime runs `start` or shows `App` in the body (a screen); false for a
+/// program, whose top-level code is all that runs. Unless `usage.all`, the functions nothing reaches
+/// (reachedFunctions) are left out: the kept code is moved up, its jumps and function indexes renumbered.
+export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, usage: PageUsage): String {
+    Int n = mod.instructions.length;
+    List<String> ops = [];
+    for (instruction in mod.instructions) { ops.add(lastName(str(instruction.opCode))); }
+    // Where each function ends: at the next function's entry, the last one at the end of the code; the top-level code
+    // runs from 0 to the first entry.
+    List<Int> entries = [];
+    for (f in mod.functions) { entries.add(f.entryPoint); }
+    List<Int> sorted = [];
+    for (e in entries) { sorted.add(e); }
+    sorted.sort();
+    Int firstEntry = if (sorted.length > 0) sorted[0] else n;
+    List<Int> ends = [];
+    var distinct = true;
+    for (k in 1..sorted.length) {
+        if (sorted[k] == sorted[k - 1]) { distinct = false; }
+    }
+    for (e in entries) {
+        var end = n;
+        for (s in sorted) {
+            if (s > e && s < end) { end = s; }
+        }
+        ends.add(end);
+    }
+    Int app = -1;
+    Int start = -1;
+    for (i in 0..mod.functions.length) {
+        FletFunction f = mod.functions[i];
+        if (showsScreen && f.name == "App" && app < 0) { app = i; }
+        if (showsScreen && f.name == "start" && start < 0) { start = i; }
+    }
+    List<Int> roots = [];
+    if (app >= 0) { roots.add(app); }
+    if (start >= 0) { roots.add(start); }
+    // Two functions at one entry: the layout is not understood, so nothing is left out.
+    List<Bool> keep = reachedFunctions(mod, ops, firstEntry, ends, roots, usage.all || !distinct);
+    // The kept instructions: the top-level code and the kept functions, in their order; newAt[i] is where
+    // instruction i goes (a left-out instruction: where the next kept one goes).
+    List<Bool> keptInstruction = [];
+    for (i in 0..n) { keptInstruction.add(i < firstEntry); }
+    for (f in 0..mod.functions.length) {
+        if (keep[f]) {
+            for (i in entries[f]..ends[f]) { keptInstruction[i] = true; }
+        }
+    }
+    List<Int> newAt = [];
+    var count = 0;
+    for (i in 0..n) {
+        newAt.add(count);
+        if (keptInstruction[i]) { count += 1; }
+    }
+    newAt.add(count);
+    List<Int> newFunction = [];
+    var kept = 0;
+    for (f in 0..mod.functions.length) {
+        if (keep[f]) {
+            newFunction.add(kept);
+            kept += 1;
+        } else {
+            newFunction.add(-1);
+        }
+    }
+
+    List<String> out = [];
+    Map<String, Int> opIndex = {};
+    List<String> opNames = [];
+    Map<Int, String> natives = {};
+    List<String> code = [];
+    Int topLocals = 1;
+    var written = 0;
+    // The constants the kept code names, in the order it names them, renumbered. A class's field defaults are values
+    // (classJson), not constant indexes, so a module with classes is renumbered too.
+    Bool compact = !usage.all;
+    Map<Int, Int> constantIndex = {};
+    List<Int> constantOrder = [];
+    for (i in 0..n) {
+        if (!keptInstruction[i]) { continue; }
+        Instruction instruction = mod.instructions[i];
+        String name = ops[i];
+        Int? known = opIndex.get(name);
+        Int op = 0;
+        if (known == null) {
+            op = opNames.length;
+            opIndex[name] = op;
+            opNames.add(jsonText(name));
+            usage.ops[name] = true;
+        } else {
+            op = known as Int;
+        }
+        Int operand = instruction.operand;
+        if (name == "Jump" || name == "JumpIfFalse" || name == "EnterTry") {
+            operand = if (operand >= 0 && operand <= n) newAt[operand] else operand;
+        } else if (name == "CallFlet" || name == "MakeClosure") {
+            operand = if (operand >= 0 && operand < newFunction.length) newFunction[operand] else operand;
+        }
+        if (name == "CallNative" && !natives.containsKey(instruction.operand)) {
+            NativeFunctionDescriptor native = host.getFunction(instruction.operand);
+            natives[instruction.operand] = native.qualifiedName;
+            usage.natives[native.qualifiedName] = true;
+        }
+        if (namesMember(name) && instruction.operand >= 0 && instruction.operand < mod.constants.length) {
+            FletValue member = mod.constants[instruction.operand];
+            if (lastName(str(member.kind)) == "String") { usage.members[member.stringValue] = true; }
+        }
+        if (i < firstEntry && (name == "LoadLocal" || name == "StoreLocal") && instruction.operand + 1 > topLocals) {
+            topLocals = instruction.operand + 1;
+        }
+        Int operand2 = instruction.operand2;
+        if (compact && takesConstant(name)) { operand = constantSlot(operand, constantIndex, constantOrder); }
+        if (compact && name == "EnterTry") { operand2 = constantSlot(operand2, constantIndex, constantOrder); }
+        String triple = str(op) + "," + str(operand) + "," + str(operand2);
+        if (code.length > 0 && written % 64 != 0) {
+            code[code.length - 1] = code[code.length - 1] + "," + triple;
+        } else {
+            code.add(triple);
+        }
+        written += 1;
+    }
+    List<String> consts = [];
+    if (compact) {
+        for (k in constantOrder) { consts.add(constantJson(mod.constants[k])); }
+    } else {
+        for (c in mod.constants) { consts.add(constantJson(c)); }
+    }
+    List<String> funcs = [];
+    for (i in 0..mod.functions.length) {
+        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]])); }
+    }
+    List<String> records = [];
+    for (record in mod.records) {
+        List<String> names = [];
+        List<Int> floats = [];
+        for (i in 0..record.fields.length) {
+            FletRecordFieldDefinition field = record.fields[i];
+            names.add(jsonText(field.name));
+            if (isFloatType(field.runtimeTypeName ?? field.typeName)) { floats.add(i); }
+        }
+        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)}]");
+    }
+    List<String> enums = [];
+    for (definition in mod.enums) {
+        List<String> names = [];
+        List<Int> payloads = [];
+        for (variant in definition.variants) {
+            names.add(jsonText(variant.name));
+            payloads.add(variant.payloadTypes.length);
+        }
+        enums.add("[${jsonText(definition.name)},${jsonList(names)},${jsonInts(payloads)}]");
+    }
+    List<String> classes = [];
+    for (cls in mod.classes) { classes.add(classJson(mod, cls, newFunction)); }
+    List<String> nativeEntries = [];
+    for (id in natives) { nativeEntries.add("\"${id}\":${jsonText(natives[id])}"); }
+    Int newApp = if (app >= 0) newFunction[app] else -1;
+    Int newStart = if (start >= 0) newFunction[start] else -1;
+    // Concatenated, not interpolated: the C# virtual machine that hosts this frog shortens an interpolated value
+    // past 16 KB ("<output-limit>").
+    out.add("{\"ops\":" + jsonList(opNames) + ",");
+    out.add("\"globals\":" + str(mod.globalNames.length) + ",\"top\":0,\"topLocals\":" + str(topLocals) + ",\"app\":" + str(newApp) + ",\"start\":" + str(newStart) + ",");
+    out.add("\"natives\":{" + nativeEntries.join(",") + "},");
+    out.add("\"records\":" + jsonList(records) + ",");
+    out.add("\"enums\":" + jsonList(enums) + ",");
+    out.add("\"classes\":" + jsonList(classes) + ",");
+    out.add("\"consts\":" + jsonList(consts) + ",");
+    out.add("\"funcs\":[\n" + funcs.join(",\n") + "],");
+    out.add("\"code\":[" + code.join(",\n") + "]}");
+    return out.join("\n");
+}
+
+/// The templates the module's markup clones, from every .fletx source, by id.
+export fun templatesOfModule(mod: BytecodeModule): Map<String, String> {
+    Map<String, String> all = {};
+    for (source in mod.sources) {
+        Map<String, String> found = Lexer.templatesOf(source);
+        for (id in found) { all[id] = found[id]; }
+    }
+    return all;
+}
+
+/// Templates as a page holds them, in the order of their names.
+export fun templatesHtml(templates: Map<String, String>): String {
+    List<String> ids = [];
+    for (id in templates) { ids.add(id); }
+    ids.sort();
+    List<String> out = ["<!--fletx-templates-->"];
+    for (id in ids) { out.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
+    out.add("<!--/fletx-templates-->");
+    return out.join("\n") + "\n";
+}
+
+fun escapeHtmlText(text: String): String {
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+}
+
+/// The page: the templates, the style sheet when there is one, the module.
+export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: String?): String {
+    List<String> ids = [];
+    for (id in templates) { ids.add(id); }
+    ids.sort();
+    List<String> out = [];
+    out.add("<!-- generated by frog build: do not edit, the next build writes it again -->");
+    out.add("<!doctype html>");
+    out.add("<html>");
+    out.add("<head>");
+    out.add("<meta charset=\"utf-8\">");
+    out.add("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+    out.add("<title>${escapeHtmlText(name)}</title>");
+    if (styleSheet != null) {
+        out.add("<link rel=\"stylesheet\" href=\"${styleSheet as String}\">");
+    }
+    out.add("</head>");
+    out.add("<body>");
+    if (ids.length > 0) {
+        out.add("<!--fletx-templates-->");
+        for (id in ids) { out.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
+        out.add("<!--/fletx-templates-->");
+    }
+    out.add("<script type=\"module\" src=\"${name}.js\"></script>");
+    out.add("</body>");
+    out.add("</html>");
+    return out.join("\n") + "\n";
+}
+
+/// Writes <name>.js, the module, which imports the runtime and hands it the module, into outDir, and adds what it
+/// uses of the runtime to `usage`: what a page of a screen and a page of a program both load. The runtime is written
+/// once per build, after every module, by writePageRuntime. `call` is exported, so a function of the module can be
+/// called from the browser's console: `(await import("./app.js")).call("name", …)` (a function the page never reaches
+/// is left out unless the build has --keep-all). `runtime` is where the module finds froglet-vm.js from its own folder
+/// (`../froglet-vm.js` for a page of a subfolder of the build). Answers null, or what went wrong.
+export fun writePageModule(mod: BytecodeModule, host: FletHost, name: String, outDir: String, showsScreen: Bool, usage: PageUsage, runtime: String = "./froglet-vm.js"): String? {
+    List<String> parts = ["// Generated by frog build --target web (the frog written in Froglet). Do not edit.",
+        "import {run} from " + jsonText(runtime) + ";", "export const {call} = run(" + moduleJson(mod, host, showsScreen, usage) + ");", ""];
+    if (!writeAllText(combine(outDir, "${name}.js"), parts.join("\n"))) { return "cannot write ${name}.js"; }
+    return null;
+}
+
+/// Writes froglet-vm.js into outDir: the runtime cut to what the build's modules use (Cli/PageShake.flet), together
+/// with what the froglet-vm.js already there was cut for, so that the pages of an earlier build into the same folder
+/// still find what they call. The whole runtime with --keep-all. Answers null, or what went wrong.
+export fun writePageRuntime(outDir: String, usage: PageUsage): String? {
+    String whole = pageRuntimeScript();
+    String target = combine(outDir, "froglet-vm.js");
+    if (!usage.all) {
+        FileText? existing = readAllText(target);
+        if (existing != null) { addExistingUsage((existing as FileText).text, whole, usage); }
+    }
+    if (!writeAllText(target, cutRuntime(whole, usage))) { return "cannot write froglet-vm.js"; }
+    return null;
+}
+
+/// Writes <name>.html and <name>.js into outDir (the caller writes froglet-vm.js once, writePageRuntime); styleSheet
+/// names the CSS file the page links (written by the caller), or null; `runtime` as writePageModule's. Answers null, or
+/// what went wrong.
+export fun writeScreenPage(mod: BytecodeModule, host: FletHost, name: String, outDir: String, styleSheet: String?, usage: PageUsage, runtime: String = "./froglet-vm.js"): String? {
+    if (!createFolder(outDir)) { return "cannot create the folder '${outDir}'"; }
+    Bool hasApp = false;
+    for (f in mod.functions) {
+        if (f.name == "App" || f.name == "start") { hasApp = true; }
+    }
+    if (!hasApp) { return "the screen has no App to show: a screen declares export fun App(): Node"; }
+    String? failure = writePageModule(mod, host, name, outDir, true, usage, runtime);
+    if (failure != null) { return failure; }
+    if (!writeAllText(combine(outDir, "${name}.html"), pageHtml(name, templatesOfModule(mod), styleSheet))) {
+        return "cannot write ${name}.html";
+    }
+    return null;
+}
+
+/// The CSS of the .moss files the module includes (its sources named `<x.moss>`), read from the screen's folder; null
+/// when it includes none.
+export fun screenCss(mod: BytecodeModule, folder: String): String? {
+    List<String> sheets = [];
+    for (source in mod.sources) {
+        String path = source.filePath;
+        if (!path.startsWith("<") || !path.endsWith(".moss>")) { continue; }
+        String file = combine(folder, path.substring(1, path.length - 2));
+        FileText? loaded = readAllText(file);
+        if (loaded == null) { continue; }
+        FileText text = loaded as FileText;
+        MossDiagnosticBag diagnostics = MossDiagnosticBag();
+        sheets.add(mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics)));
+    }
+    if (sheets.length == 0) { return null; }
+    return sheets.join("\n");
+}
+
+/// The style sheets of the .moss files the module's sources include, as the C# frog writes them beside a site's page
+/// (FletPage.StyleSheetsOf): `<name>.css` for `<name>.moss`, by name, each .moss file found from the source that
+/// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too.
+export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
+    Map<String, String> sheets = {};
+    Set<String> seen = Set<String>();
+    for (source in mod.sources) {
+        String path = source.filePath;
+        if (path.startsWith("<") || (!path.endsWith(".fletx") && !path.endsWith(".flet"))) { continue; }
+        String folder = getDirectoryName(path) ?? "";
+        String whole = source.toString();
+        var lineStart = 0;
+        for (i in 0..whole.length + 1) {
+            if (i < whole.length && whole.substring(i, 1) != "\n") { continue; }
+            String trimmed = whole.substring(lineStart, i - lineStart).trim();
+            lineStart = i + 1;
+            if (!trimmed.startsWith("include \"")) { continue; }
+            String rest = trimmed.substring(9);
+            Int quote = rest.indexOf("\"");
+            if (quote <= 0) { continue; }
+            String relative = rest.substring(0, quote);
+            if (!relative.toLower().endsWith(".moss")) { continue; }
+            String file = getFullPath(combine(folder, relative));
+            if (seen.contains(file)) { continue; }
+            seen.add(file);
+            FileText? loaded = readAllText(file);
+            if (loaded == null) { continue; }
+            FileText text = loaded as FileText;
+            MossDiagnosticBag diagnostics = MossDiagnosticBag();
+            String name = getFileName(file);
+            sheets[name.substring(0, name.length - 5) + ".css"] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+        }
+    }
+    return sheets;
+}

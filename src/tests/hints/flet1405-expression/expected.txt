@@ -1,0 +1,2 @@
+candidate.flet:2:24 FLET1405 Class field defaults must be literals or empty collection expressions. Declare 'var text: String' and set 'this.text = "a" + "b"' in init.
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,4 @@
+candidate.fletx:5:41 FLET1213 Undefined native method 'sorted'. List has no method 'sorted': copy it with xs[:], then sort() sorts the copy in place.
+candidate.fletx:7:48 FLET1213 Undefined native method 'reverse'. List has no method 'reverse'; a reversed copy is the slice xs[::-1].
+  write: <button onClick={fun(e: Event) { items = items[::-1]; }}>Flip</button>
+error: Compilation failed: 2 error(s)

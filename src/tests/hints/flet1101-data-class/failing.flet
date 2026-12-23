@@ -1,0 +1,2 @@
+data class Pair(val left: Int, val right: Int)
+print(Pair(left: 1, right: 2).left)

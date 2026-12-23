@@ -1,0 +1,1228 @@
+// `frog lsp`: the Language Server Protocol server of the frog written in Froglet, over the standard input and output
+// (Content-Length framing, JSON-RPC 2.0), for any editor that speaks the protocol. Its diagnostics are `frog check
+// --no-fix`'s (Cli/LspAnalysis.flet), so the editor and the command line never disagree. It never writes a file: the
+// texts the editor holds open are read from memory (Host/Files.flet's setOpenText).
+//
+// The standard output carries the protocol and nothing else; logs go to the standard error (--verbose for each
+// analysis and its time).
+import Host.Files.{FileText, setOpenText};
+import Host.InputLog.{Observation, observeInto};
+import Foreign.ForeignModel.{foreignLanguages, ForeignLanguage, ForeignModule};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
+import Cli.LspForeign.{KeptForeignUnits, stillObserved};
+import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getFileName, getFullPath};
+import Hosting.FletHost.{FletHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.SourceText.{SourceText};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
+import Cli.LspNavigation.{NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
+import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
+import Cli.LspModules.{modulesNamedBy, modulesSeenBy, namesBrought};
+import Cli.LspTypes.{MemberItem, offeredBy};
+import Cli.LspRename.{RenameEdit, renameEdits, renameTargetRefusal};
+import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
+import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompletion, sheetDiagnostics};
+import Cli.LspSymbols.{Declaration, ModuleUse, flatten, renameRefusal};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
+import Cli.LspInput.{lspReader, lspTimer};
+include std.cli as cli;
+include std.memory as memory;
+
+export fun lspServerVersion(): String {
+    return "0.1.0-selfhost";
+}
+
+/// Whether the file is one the server checks: Froglet source (.flet, .fletx). Other files an editor opens are held in memory
+/// for the checks of the programs that name them (a page, a header). A contract (.fleti) is one of them: it describes what a
+/// host implements, in lines that a program cannot hold, so that compiling it finds errors that are none.
+fun isFrogletSource(path: String): Bool {
+    return endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx");
+}
+
+/// Whether requests about the file are answered from its Froglet tree: a contract's too, for what of it reads as Froglet.
+fun hasFrogletTree(path: String): Bool {
+    return isFrogletSource(path) || endsWithIgnoreCase(path, ".fleti");
+}
+
+export class LspServer {
+    var documents: Map<String, LspDocument> = {};
+    var host: FletHost? = null;
+    var initialized = false;
+    var shutdownAsked = false;
+    var exitAsked = false;
+    var verbose = false;
+    /// The settings (workspace/configuration, section "froglet", its "lsp" object; or initializationOptions).
+    var showWarnings = true;
+    var checkOnChange = true;
+    var supportsConfiguration = false;
+    /// Whether the editor can be asked to watch files, and to send the text of files of more kinds (registerFiles).
+    var canWatch = false;
+    var canFollow = false;
+    /// How the editor shows a completion that cannot be used struck out (LspEditing.CompletionAsked).
+    var strikes = 0;
+    /// Whether it shows the other places an error speaks of.
+    var showsRelated = false;
+    /// What the checks found in files other than the one checked (an imported file's errors), written: by the URI of the
+    /// file, then by that of the document checked. Two programs that import one header both speak of it.
+    var foundIn: Map<String, Map<String, List<String>>> = {};
+    /// The documents to check before the next message is read.
+    var dirty: List<String> = [];
+    var nextRequestId = 1;
+    /// The time of each analysis, for --verbose and the tests.
+    var lastAnalysisMillis = 0;
+    /// For each document: its analyses, the last, the slowest and the total time (froglet/introspect/analysis).
+    var timings: Map<String, List<Int>> = {};
+    /// The parsed files and the library, for navigation and editing.
+    var workspace: LspWorkspace;
+    /// The error a request answers with, set by the request's handler (a refused rename).
+    var failureCode = 0;
+    var failureMessage = "";
+    /// The inbox the reader fills (Cli/LspInput.flet), and the delays the timer is asked for.
+    var inbox: WorkerChannel<String>? = null;
+    var delays: WorkerChannel<Int>? = null;
+    var inputEnded = false;
+    var timerArmed = false;
+    /// The ids of the requests cancelled in the batch being handled.
+    var cancelled: List<String> = [];
+    /// When the last edit came (now()), for the pause a slow check waits for.
+    var lastEdit: Duration;
+
+    init() {
+        this.workspace = LspWorkspace();
+        this.lastEdit = now();
+    }
+
+    fun fail(code: Int, message: String): String {
+        this.failureCode = code;
+        this.failureMessage = message;
+        return "null";
+    }
+
+    fun log(text: String) {
+        if (this.verbose) {
+            cli.eprint("frog lsp: " + text);
+        }
+    }
+
+    // ---- framing ----
+
+    /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
+    /// print does.
+    fun send(json: String) {
+        cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
+    }
+
+    fun reply(id: String, result: String) {
+        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
+    }
+
+    fun replyError(id: String, code: Int, message: String) {
+        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
+    }
+
+    fun notify(method: String, params: String) {
+        this.send("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+    }
+
+    fun request(method: String, params: String): String {
+        String id = lspQuote("frog-" + str(this.nextRequestId));
+        this.nextRequestId += 1;
+        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        return id;
+    }
+
+    // ---- the loop ----
+
+    /// Serves until `exit` or the end of the input. A worker reads the input (Cli/LspInput.flet), so every message
+    /// already sent is in the inbox before a check starts: a burst of edits is applied at once, the requests are
+    /// answered first, and only the last text is checked. A check never waits behind another one.
+    fun run(): Int {
+        WorkerChannel<String> inbox = WorkerChannel<String>();
+        WorkerChannel<Int> delays = WorkerChannel<Int>();
+        this.inbox = inbox;
+        this.delays = delays;
+        var reader = Worker.spawn(lspReader, inbox);
+        var timer = Worker.spawn(lspTimer, delays, inbox);
+        this.log("reading on " + reader.placement() + ", timer on " + timer.placement());
+        while (!this.inputEnded && !this.exitAsked) {
+            String first = inbox.receiveBlocking();
+            this.take(first);
+            this.drainInbox();
+            if (!this.inputEnded && !this.exitAsked) {
+                this.checkDue();
+            }
+        }
+        delays.close();
+        inbox.close();
+        if (this.inputEnded && !this.exitAsked) {
+            this.log("the input ended");
+        }
+        return if (this.shutdownAsked) 0 else 1;
+    }
+
+    /// Handles every item already in the inbox, without waiting for more. The `$/cancelRequest`s among them are read
+    /// first: a request cancelled before it was answered is refused (RequestCancelled) without being computed.
+    fun drainInbox() {
+        List<String> waiting = [];
+        while (this.inbox != null && (this.inbox as WorkerChannel<String>).size() > 0) {
+            String item = (this.inbox as WorkerChannel<String>).receiveBlocking();
+            waiting.add(item);
+        }
+        for (item in waiting) {
+            if (item.startsWith("m") && item.contains("$/cancelRequest")) {
+                this.noteCancel(item.substring(1));
+            }
+        }
+        for (item in waiting) {
+            if (this.inputEnded || this.exitAsked) {
+                return;
+            }
+            this.take(item);
+        }
+        List<String> none = [];
+        this.cancelled = none;
+    }
+
+    fun take(item: String) {
+        this.workspace.startTurn();
+        if (item == "e") {
+            this.inputEnded = true;
+        } else if (item == "t") {
+            this.timerArmed = false;
+        } else if (item.startsWith("m")) {
+            this.handle(item.substring(1));
+        }
+    }
+
+    fun noteCancel(body: String) {
+        JsonValue? parsed = parseJson(body);
+        if (parsed == null || stringMember(parsed, "method") != "$/cancelRequest") {
+            return;
+        }
+        JsonValue? id = member(member(parsed, "params"), "id");
+        if (id != null) {
+            this.cancelled.add((id as JsonValue).encode());
+        }
+    }
+
+    /// Whether more input waits: a check should not start, and a check's result may be outdated.
+    fun inputWaiting(): Bool {
+        return this.inbox != null && (this.inbox as WorkerChannel<String>).size() > 0;
+    }
+
+    /// Asks the timer for a wake in `millis`, unless one is already coming.
+    fun wakeIn(millis: Int) {
+        if (this.timerArmed || this.delays == null) {
+            return;
+        }
+        this.timerArmed = true;
+        (this.delays as WorkerChannel<Int>).sendBlocking(if (millis < 1) 1 else millis);
+    }
+
+    fun handle(body: String) {
+        JsonValue? parsed = parseJson(body);
+        if (parsed == null || (parsed as JsonValue).kind != 5) {
+            this.replyError("null", -32700, "Parse error: the message is not a JSON object.");
+            return;
+        }
+        JsonValue message = parsed as JsonValue;
+        JsonValue? idValue = message.get("id");
+        String? method = stringMember(message, "method");
+        if (method == null) {
+            if (idValue != null) {
+                this.handleResponse((idValue as JsonValue).encode(), message);
+            }
+            return;
+        }
+        String name = method as String;
+        JsonValue? params = message.get("params");
+        if (idValue == null) {
+            this.handleNotification(name, params);
+            return;
+        }
+        String id = (idValue as JsonValue).encode();
+        if (!this.initialized && name != "initialize") {
+            this.replyError(id, -32002, "The server is not initialized: send initialize first.");
+            return;
+        }
+        if (this.shutdownAsked) {
+            this.replyError(id, -32600, "The server is shut down: only exit is accepted.");
+            return;
+        }
+        if (this.cancelled.contains(id)) {
+            this.replyError(id, -32800, "Cancelled before it was answered.");
+            return;
+        }
+        try {
+            this.failureCode = 0;
+            String? result = this.answer(name, params);
+            if (result == null) {
+                this.replyError(id, -32601, "Method not found: " + name);
+            } else if (this.failureCode != 0) {
+                this.replyError(id, this.failureCode, this.failureMessage);
+            } else {
+                this.reply(id, result as String);
+            }
+        } catch (error: Error) {
+            this.replyError(id, -32603, "frog lsp failed on " + name + ": " + error.message);
+        }
+    }
+
+    /// The result of a request, or null when the server does not answer that method.
+    fun answer(method: String, params: JsonValue?): String? {
+        if (method == "initialize") {
+            return this.initialize(params);
+        }
+        if (method == "shutdown") {
+            this.shutdownAsked = true;
+            return "null";
+        }
+        if (method == "froglet/introspect/document") {
+            return this.introspectDocument(params);
+        }
+        if (method == "froglet/introspect/analysis") {
+            return this.introspectAnalysis(params);
+        }
+        if (method == "froglet/contractAccess") {
+            return this.contractAccess(params);
+        }
+        if (!method.startsWith("textDocument/")) {
+            return null;
+        }
+        LspDocument? found = this.document(params);
+        if (found != null && isIncludedSheet((found as LspDocument).path)) {
+            return this.answerSheet(method, params, found as LspDocument);
+        }
+        if (found == null) {
+            return this.emptyAnswer(method);
+        }
+        if (!hasFrogletTree((found as LspDocument).path)) {
+            // A header, a Rust file: held for the programs that name it. `null`, not an empty list, leaves what its own
+            // server says of it alone.
+            return if (this.emptyAnswer(method) == null) null else "null";
+        }
+        LspDocument doc = found as LspDocument;
+        JsonValue? position = member(params, "position");
+        Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/completion" && !isCompletionWanted(doc.text, offset, this.completionAsked(params).trigger)) {
+            return "null";
+        }
+        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
+        if (method == "textDocument/hover") {
+            return hoverAnswer(file, offset, this.workspace) ?? "null";
+        }
+        if (method == "textDocument/definition") {
+            return this.locations(definitionsAt(file, offset, this.filesFor(doc), this.workspace));
+        }
+        if (method == "textDocument/typeDefinition") {
+            return this.locations(typeDefinitionsAt(file, offset, this.workspace));
+        }
+        if (method == "textDocument/references") {
+            Bool withDeclaration = boolMember(member(params, "context"), "includeDeclaration") ?? true;
+            NameTarget? named = targetAt(file, offset, this.workspace);
+            return if (named == null) "[]" else this.locations(this.withoutDeclarations(usesOf(file, named, this.filesFor(doc), this.workspace), withDeclaration));
+        }
+        if (method == "textDocument/documentHighlight") {
+            NameTarget? named = targetAt(file, offset, this.workspace);
+            List<String> items = [];
+            for (hit in if (named == null) List<ProjectHit>() else usesOf(file, named, [file.path], this.workspace)) {
+                if (hit.path == file.path) {
+                    items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+                }
+            }
+            return jsonArray(items);
+        }
+        if (method == "textDocument/documentSymbol") {
+            return documentSymbolsJson(file);
+        }
+        if (method == "textDocument/foldingRange") {
+            return foldingRangesJson(file);
+        }
+        if (method == "textDocument/semanticTokens/full") {
+            return semanticTokensJson(file, namesBrought(file, this.workspace));
+        }
+        if (method == "textDocument/completion") {
+            return completionJson(file, offset, this.workspace, this.completionAsked(params));
+        }
+        if (method == "textDocument/signatureHelp") {
+            return signatureHelpJson(file, offset, this.workspace) ?? "null";
+        }
+        if (method == "textDocument/prepareRename") {
+            return this.prepareRename(file, offset, doc);
+        }
+        if (method == "textDocument/rename") {
+            return this.rename(file, offset, doc, stringMember(params, "newName") ?? "");
+        }
+        if (method == "textDocument/codeAction") {
+            return codeActionsJson(file, doc.uri, params, this.filesFor(doc), this.workspace);
+        }
+        return null;
+    }
+
+    fun completionAsked(params: JsonValue?): CompletionAsked {
+        CompletionAsked asked = CompletionAsked();
+        asked.trigger = stringMember(member(params, "context"), "triggerCharacter") ?? "";
+        asked.strikes = this.strikes;
+        return asked;
+    }
+
+    /// A request on a file a program includes (a page, a style sheet, a MOSS sheet): Cli/LspPages.flet. Its colours
+    /// stay the editor's own (no semantic tokens).
+    fun answerSheet(method: String, params: JsonValue?, doc: LspDocument): String? {
+        JsonValue? position = member(params, "position");
+        Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/hover") {
+            return sheetHover(doc.source, doc.text, offset) ?? "null";
+        }
+        if (method == "textDocument/definition") {
+            return sheetDefinition(doc.source, doc.text, offset, this.openUris());
+        }
+        if (method == "textDocument/completion") {
+            return sheetCompletion(doc.source, doc.text, offset);
+        }
+        if (method == "textDocument/semanticTokens/full") {
+            return "null";
+        }
+        return this.emptyAnswer(method);
+    }
+
+    /// The URI each open document was opened by, by its path.
+    fun openUris(): Map<String, String> {
+        Map<String, String> byPath = {};
+        for (uri in this.documents) {
+            byPath[this.documents[uri].path] = uri;
+        }
+        return byPath;
+    }
+
+    /// The open Froglet documents that depend on the file at `path`: their last check read it, or looked for it.
+    fun dependentsOf(path: String): List<LspDocument> {
+        List<LspDocument> found = [];
+        for (uri in this.documents) {
+            LspDocument doc = this.documents[uri];
+            if (doc.path != path && isFrogletSource(doc.path) && doc.looksAt(path)) {
+                found.add(doc);
+            }
+        }
+        return found;
+    }
+
+    /// The file at `path` may have changed, in the editor or on the disk, or was made or removed: the open documents that
+    /// saw it otherwise are checked again.
+    fun fileChanged(path: String) {
+        for (doc in this.dependentsOf(path)) {
+            if (doc.isStale || doc.sawOtherwise(path)) {
+                this.markStale(doc);
+            }
+        }
+    }
+
+    /// The diagnostics of an open page, style sheet or MOSS sheet, from the compiler's own reader: a MOSS sheet always,
+    /// a page or a CSS file once an open Froglet document includes it (an HTML file of another kind of project is
+    /// left alone).
+    fun checkSheet(doc: LspDocument) {
+        List<String> items = [];
+        if (endsWithIgnoreCase(doc.path, ".moss") || this.dependentsOf(doc.path).length > 0) {
+            items = sheetDiagnostics(doc.source);
+        }
+        this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(items))]));
+    }
+
+    fun checkOpenSheets() {
+        for (uri in this.documents) {
+            if (isIncludedSheet(this.documents[uri].path)) {
+                this.checkSheet(this.documents[uri]);
+            }
+        }
+    }
+
+    /// What a request on a document the server does not analyse (an unknown one, an included page) answers.
+    fun emptyAnswer(method: String): String? {
+        if (method == "textDocument/semanticTokens/full") {
+            return "{\"data\":[]}";
+        }
+        List<String> listed = ["textDocument/definition", "textDocument/typeDefinition", "textDocument/references", "textDocument/documentHighlight", "textDocument/documentSymbol", "textDocument/foldingRange", "textDocument/codeAction"];
+        if (listed.contains(method)) {
+            return "[]";
+        }
+        List<String> known = ["textDocument/hover", "textDocument/completion", "textDocument/signatureHelp", "textDocument/prepareRename", "textDocument/rename"];
+        return if (known.contains(method)) "null" else null;
+    }
+
+    // ---- navigation and editing ----
+
+    /// The project's Froglet files for a request on `doc`, the open documents among them.
+    fun filesFor(doc: LspDocument): List<String> {
+        List<String> open = [];
+        for (uri in this.documents) {
+            open.add(this.documents[uri].path);
+        }
+        return this.workspace.projectFilesOf(doc.path, open);
+    }
+
+    fun locations(hits: List<ProjectHit>): String {
+        List<String> items = [];
+        for (hit in hits) {
+            items.add(locationJson(this.uriOfPath(hit.path), hit.source, hit.span));
+        }
+        return jsonArray(items);
+    }
+
+    /// The hits but those that declare the name, when the client asked for the uses only.
+    fun withoutDeclarations(hits: List<ProjectHit>, keep: Bool): List<ProjectHit> {
+        if (keep) {
+            return hits;
+        }
+        List<ProjectHit> uses = [];
+        for (hit in hits) {
+            ParsedFile? parsed = this.workspace.parsedFiles.get(hit.path);
+            var declares = false;
+            if (parsed != null) {
+                for (d in flatten((parsed as ParsedFile).declarations)) {
+                    if (d.nameSpan.start == hit.span.start) {
+                        declares = true;
+                    }
+                }
+            }
+            if (!declares) {
+                uses.add(hit);
+            }
+        }
+        return uses;
+    }
+
+    fun prepareRename(file: ParsedFile, offset: Int, doc: LspDocument): String {
+        NameTarget? target = targetAt(file, offset, this.workspace);
+        if (target == null) {
+            return "null";
+        }
+        String? refused = renameTargetRefusal(file, target);
+        if (refused != null) {
+            return this.fail(-32803, refused);
+        }
+        return jsonObject([jsonField("range", rangeJson(file.source, target.span)), stringField("placeholder", target.name)]);
+    }
+
+    /// textDocument/rename: every place the project names the same thing, renamed (Cli/LspRename.flet).
+    fun rename(file: ParsedFile, offset: Int, doc: LspDocument, newName: String): String {
+        NameTarget? target = targetAt(file, offset, this.workspace);
+        if (target == null) {
+            return "null";
+        }
+        String? refused = renameRefusal(newName);
+        if (refused != null) {
+            return this.fail(-32602, refused as String);
+        }
+        refused = renameTargetRefusal(file, target);
+        if (refused != null) {
+            return this.fail(-32803, refused as String);
+        }
+        Map<String, List<String>> byUri = {};
+        List<String> order = [];
+        for (edit in renameEdits(file, target, newName, this.filesFor(doc), this.workspace)) {
+            ProjectHit hit = edit.place;
+            String uri = this.uriOfPath(hit.path);
+            if (!byUri.containsKey(uri)) {
+                List<String> none = [];
+                byUri[uri] = none;
+                order.add(uri);
+            }
+            byUri[uri].add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span)), stringField("newText", edit.text)]));
+        }
+        List<String> changes = [];
+        for (uri in order) {
+            changes.add(lspQuote(uri) + ":" + jsonArray(byUri[uri]));
+        }
+        return jsonObject([jsonField("changes", "{" + changes.join(",") + "}")]);
+    }
+
+    // ---- Froglet's own requests ----
+
+    /// froglet/introspect/document: the text the server holds for a URI and, for a position, the offset it maps to
+    /// and back (IntrospectionEndpoints in the C# server).
+    fun introspectDocument(params: JsonValue?): String {
+        String uri = stringMember(params, "uri") ?? "";
+        LspDocument? found = this.documents.get(uri);
+        if (found == null) {
+            return jsonObject([boolField("open", false), intField("version", 0), intField("length", 0), intField("lineCount", 0), stringField("encoding", "utf-16")]);
+        }
+        LspDocument doc = found as LspDocument;
+        List<String> fields = [boolField("open", true), intField("version", doc.version), intField("length", doc.text.length), intField("lineCount", doc.source.lineCount()), stringField("encoding", "utf-16"), stringField("content", doc.text)];
+        Int? line = intMember(params, "line");
+        Int? character = intMember(params, "character");
+        if (line != null && character != null) {
+            Int offset = offsetIn(doc.source, line as Int, character as Int);
+            fields.add(intField("offset", offset));
+            Int roundLine = doc.source.getPosition(offset).line - 1;
+            fields.add(intField("roundTripLine", roundLine));
+            fields.add(intField("roundTripCharacter", offset - doc.source.getLineStart(roundLine)));
+            if (offset < doc.text.length) {
+                Int width = if (offset + 1 < doc.text.length && isHighSurrogate(doc.codes[offset])) 2 else 1;
+                fields.add(stringField("characterAtOffset", doc.text.substring(offset, width)));
+            } else {
+                fields.add(jsonField("characterAtOffset", "null"));
+            }
+        }
+        return jsonObject(fields);
+    }
+
+    /// froglet/introspect/analysis: how long the checks of a document have taken.
+    fun introspectAnalysis(params: JsonValue?): String {
+        String uri = stringMember(params, "uri") ?? "";
+        if (!this.timings.containsKey(uri)) {
+            return jsonObject([intField("runs", 0), intField("lastMilliseconds", 0), intField("maxMilliseconds", 0), intField("averageMilliseconds", 0)]);
+        }
+        List<Int> t = this.timings[uri];
+        return jsonObject([intField("runs", t[0]), intField("lastMilliseconds", t[1]), intField("maxMilliseconds", t[2]), intField("averageMilliseconds", t[3] / t[0]), intField("heldBytes", memory.bytes())]);
+    }
+
+    fun recordTiming(uri: String, millis: Int) {
+        if (!this.timings.containsKey(uri)) {
+            this.timings[uri] = [0, 0, 0, 0];
+        }
+        List<Int> t = this.timings[uri];
+        t[0] = t[0] + 1;
+        t[1] = millis;
+        if (millis > t[2]) {
+            t[2] = millis;
+        }
+        t[3] = t[3] + millis;
+    }
+
+    /// froglet/contractAccess: which documents an editor opens read-only (ContractAccess in the C# server). A contract
+    /// (.fleti) a build generated, a package installed or the repository bundles is read-only; the rest is the user's.
+    fun contractAccess(params: JsonValue?): String {
+        List<String> entries = [];
+        for (value in arrayMember(params, "uris")) {
+            String uri = if (value.kind == 3) value.text else "";
+            entries.add(contractAccessEntry(uri, this.pathOf(uri)));
+        }
+        return jsonObject([jsonField("contracts", jsonArray(entries))]);
+    }
+
+    fun handleNotification(method: String, params: JsonValue?) {
+        if (method == "exit") {
+            this.exitAsked = true;
+            return;
+        }
+        if (!this.initialized) {
+            return;
+        }
+        try {
+            if (method == "initialized") {
+                this.requestConfiguration();
+                this.registerFiles();
+            } else if (method == "textDocument/didOpen") {
+                this.didOpen(params);
+            } else if (method == "textDocument/didChange") {
+                this.didChange(params);
+            } else if (method == "textDocument/didSave") {
+                this.didSave(params);
+            } else if (method == "textDocument/didClose") {
+                this.didClose(params);
+            } else if (method == "workspace/didChangeConfiguration") {
+                JsonValue? settings = memberAt(params, ["settings", "froglet"]);
+                if (settings != null) {
+                    this.applySettings(member(settings, "lsp"));
+                }
+                this.requestConfiguration();
+                this.markAllDirty();
+            } else if (method == "workspace/didChangeWatchedFiles") {
+                this.workspace.forgetProjectFiles();
+                for (change in arrayMember(params, "changes")) {
+                    this.fileChanged(this.pathOf(stringMember(change, "uri") ?? ""));
+                }
+            }
+        } catch (error: Error) {
+            cli.eprint("frog lsp: " + method + " failed: " + error.message);
+        }
+    }
+
+    fun handleResponse(id: String, message: JsonValue) {
+        // The answer to workspace/configuration: one item, the "froglet" section.
+        List<JsonValue> items = arrayMember(message, "result");
+        if (items.length > 0) {
+            this.applySettings(member(items[0], "lsp"));
+            this.markAllDirty();
+        }
+    }
+
+    // ---- lifecycle and settings ----
+
+    fun initialize(params: JsonValue?): String {
+        this.initialized = true;
+        this.supportsConfiguration = boolMember(memberAt(params, ["capabilities", "workspace"]), "configuration") ?? false;
+        this.canWatch = boolMember(memberAt(params, ["capabilities", "workspace", "didChangeWatchedFiles"]), "dynamicRegistration") ?? false;
+        this.canFollow = boolMember(memberAt(params, ["capabilities", "textDocument", "synchronization"]), "dynamicRegistration") ?? false;
+        this.showsRelated = boolMember(memberAt(params, ["capabilities", "textDocument", "publishDiagnostics"]), "relatedInformation") ?? false;
+        JsonValue? completionItem = memberAt(params, ["capabilities", "textDocument", "completion", "completionItem"]);
+        this.strikes = if (arrayMember(member(completionItem, "tagSupport"), "valueSet").length > 0) 1 else if (boolMember(completionItem, "deprecatedSupport") ?? false) 2 else 0;
+        JsonValue? options = member(params, "initializationOptions");
+        if (options != null) {
+            this.applySettings(memberAt(options, ["froglet", "lsp"]) ?? options);
+        }
+        this.host = checkHost();
+        this.workspace.loadLibrary(this.host as FletHost);
+        String sync = jsonObject([boolField("openClose", true), intField("change", 2), jsonField("save", jsonObject([boolField("includeText", false)]))]);
+        List<String> capabilities = [
+            stringField("positionEncoding", "utf-16"),
+            jsonField("textDocumentSync", sync),
+            boolField("hoverProvider", true),
+            boolField("definitionProvider", true),
+            boolField("typeDefinitionProvider", true),
+            boolField("referencesProvider", true),
+            boolField("documentHighlightProvider", true),
+            boolField("documentSymbolProvider", true),
+            boolField("foldingRangeProvider", true),
+            jsonField("semanticTokensProvider", jsonObject([jsonField("legend", semanticTokensLegendJson()), boolField("full", true), boolField("range", false)])),
+            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\",\"{\",\" \"]"), boolField("resolveProvider", false)])),
+            jsonField("signatureHelpProvider", jsonObject([jsonField("triggerCharacters", "[\"(\",\",\"]")])),
+            jsonField("renameProvider", jsonObject([boolField("prepareProvider", true)])),
+            jsonField("codeActionProvider", jsonObject([jsonField("codeActionKinds", "[\"quickfix\"]"), boolField("resolveProvider", false)])),
+            jsonField("experimental", jsonObject([boolField("frogletContractAccess", true)])),
+            jsonField("workspace", jsonObject([jsonField("workspaceFolders", jsonObject([boolField("supported", true)]))]))
+        ];
+        String info = jsonObject([stringField("name", "frog"), stringField("version", lspServerVersion())]);
+        return jsonObject([jsonField("capabilities", jsonObject(capabilities)), jsonField("serverInfo", info)]);
+    }
+
+    /// Asks the editor for what this server cannot see by itself: which files changed on the disk, and the text of the open
+    /// files that are not Froglet and that a program can name. Every extension comes from the compiler's own list, so an
+    /// editor needs no update for a new language. The editor's other servers go on serving those files.
+    fun registerFiles() {
+        List<String> others = ["html", "htm", "css", "dew"];
+        for (language in foreignLanguages()) {
+            for (extension in language.extensions) {
+                others.add(extension.substring(1));
+            }
+        }
+        List<String> registrations = [];
+        if (this.canWatch) {
+            String files = "**/*.{flet,fletx,fleti,pad,lock,moss," + others.join(",") + "}";
+            registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray([jsonObject([stringField("globPattern", files)])]))));
+        }
+        if (this.canFollow) {
+            String selector = jsonField("documentSelector", jsonArray([jsonObject([stringField("scheme", "file"), stringField("pattern", "**/*.{" + others.join(",") + "}")])]));
+            registrations.add(registration("textDocument/didOpen", selector));
+            registrations.add(registration("textDocument/didChange", selector + "," + intField("syncKind", 2)));
+            registrations.add(registration("textDocument/didSave", selector));
+            registrations.add(registration("textDocument/didClose", selector));
+        }
+        if (registrations.length > 0) {
+            this.request("client/registerCapability", jsonObject([jsonField("registrations", jsonArray(registrations))]));
+        }
+    }
+
+    fun requestConfiguration() {
+        if (this.supportsConfiguration) {
+            this.request("workspace/configuration", "{\"items\":[{\"section\":\"froglet\"}]}");
+        }
+    }
+
+    /// `warnings` (Bool, default true): whether warnings are shown. `check` ("change", the default, or "save"): when
+    /// a document is checked.
+    fun applySettings(settings: JsonValue?) {
+        if (settings == null) {
+            return;
+        }
+        Bool? warnings = boolMember(settings, "warnings");
+        if (warnings != null && warnings as Bool != this.showWarnings) {
+            this.showWarnings = warnings as Bool;
+            for (uri in this.documents) {
+                this.documents[uri].isStale = true;
+            }
+        }
+        String? check = stringMember(settings, "check");
+        if (check != null) {
+            this.checkOnChange = check != "save";
+        }
+    }
+
+    // ---- documents ----
+
+    fun pathOf(uri: String): String {
+        if (uri.toLower().startsWith("file:")) {
+            return uriToPath(uri);
+        }
+        // An editor's unsaved buffer (untitled:Untitled-1): checked as a file of the current folder.
+        Int colon = uri.indexOf(":");
+        String name = if (colon >= 0) uri.substring(colon + 1) else uri;
+        String safe = name.replace("/", "_").replace("\\", "_").replace(":", "_");
+        return combine(currentDirectory(), if (isFrogletSource(safe)) safe else safe + ".flet");
+    }
+
+    fun document(params: JsonValue?): LspDocument? {
+        String? uri = stringMember(member(params, "textDocument"), "uri");
+        if (uri == null) {
+            return null;
+        }
+        return this.documents.get(uri as String);
+    }
+
+    fun holdText(doc: LspDocument) {
+        setOpenText(doc.path, FileText(doc.text, doc.codes));
+    }
+
+    fun didOpen(params: JsonValue?) {
+        JsonValue? item = member(params, "textDocument");
+        String? uri = stringMember(item, "uri");
+        String? text = stringMember(item, "text");
+        if (uri == null || text == null) {
+            return;
+        }
+        LspDocument doc = LspDocument(uri as String, this.pathOf(uri as String), stringMember(item, "languageId") ?? "froglet", intMember(item, "version") ?? 0, text as String);
+        this.documents[doc.uri] = doc;
+        this.holdText(doc);
+        this.workspace.forgetProjectFiles();
+        this.documentChanged(doc);
+        this.fileChanged(doc.path);
+    }
+
+    fun didChange(params: JsonValue?) {
+        LspDocument? found = this.document(params);
+        if (found == null) {
+            return;
+        }
+        LspDocument doc = found as LspDocument;
+        for (change in arrayMember(params, "contentChanges")) {
+            String? text = stringMember(change, "text");
+            if (text == null) {
+                continue;
+            }
+            JsonValue? range = member(change, "range");
+            if (range == null) {
+                doc.setText(text as String);
+            } else {
+                JsonValue? start = member(range, "start");
+                JsonValue? end = member(range, "end");
+                Int from = offsetIn(doc.source, intMember(start, "line") ?? 0, intMember(start, "character") ?? 0);
+                Int to = offsetIn(doc.source, intMember(end, "line") ?? 0, intMember(end, "character") ?? 0);
+                doc.applyChange(from, to, text as String);
+            }
+        }
+        doc.version = intMember(member(params, "textDocument"), "version") ?? doc.version;
+        this.holdText(doc);
+        this.lastEdit = now();
+        doc.isStale = true;
+        for (other in this.dependentsOf(doc.path)) {
+            other.isStale = true;
+        }
+        if (this.checkOnChange) {
+            this.documentChanged(doc);
+            this.fileChanged(doc.path);
+        }
+    }
+
+    fun didSave(params: JsonValue?) {
+        LspDocument? found = this.document(params);
+        if (found == null) {
+            return;
+        }
+        LspDocument doc = found as LspDocument;
+        // Saving changes nothing a check reads: an open buffer is read before the disk. But a file of another language that
+        // does not read, whose last interface was kept while it was being edited, is now as its author wants it.
+        ForeignUnitSource? units = this.host?.foreignUnits;
+        if (units is KeptForeignUnits kept) {
+            if (kept.keepsEarlier(doc.path)) {
+                for (other in this.dependentsOf(doc.path)) {
+                    other.isStale = true;
+                }
+            }
+        }
+        // Not every editor tells of the files that change on the disk: at a save, what the checks saw is looked at again.
+        this.workspace.forgetProjectFiles();
+        for (uri in this.documents) {
+            LspDocument one = this.documents[uri];
+            if (one.isStale || !stillObserved(one.observed)) {
+                this.markStale(one);
+            }
+        }
+    }
+
+    fun didClose(params: JsonValue?) {
+        LspDocument? found = this.document(params);
+        if (found == null) {
+            return;
+        }
+        LspDocument doc = found as LspDocument;
+        this.documents.remove(doc.uri);
+        setOpenText(doc.path, null);
+        List<String> next = [];
+        for (uri in this.dirty) {
+            if (uri != doc.uri) {
+                next.add(uri);
+            }
+        }
+        this.dirty = next;
+        // What its check found goes away with it; what others found in it stays.
+        this.publishFound(doc.uri);
+        Map<String, List<String>> nothing = {};
+        this.keepFound(doc.uri, nothing);
+        this.fileChanged(doc.path);
+        if (isFrogletSource(doc.path)) {
+            this.checkOpenSheets();
+        }
+    }
+
+    /// A document's text changed: it is checked, before the others. A page or a sheet has a check of its own.
+    fun documentChanged(doc: LspDocument) {
+        if (!isFrogletSource(doc.path)) {
+            if (isIncludedSheet(doc.path)) {
+                this.checkSheet(doc);
+            }
+            return;
+        }
+        this.markStale(doc);
+        if (this.dirty.length > 1 && this.dirty[0] != doc.uri) {
+            List<String> ordered = [doc.uri];
+            for (uri in this.dirty) {
+                if (uri != doc.uri) {
+                    ordered.add(uri);
+                }
+            }
+            this.dirty = ordered;
+        }
+    }
+
+    /// Something a document is made of changed: it is checked again.
+    fun markStale(doc: LspDocument) {
+        doc.isStale = true;
+        this.markDirty(doc);
+    }
+
+    fun markDirty(doc: LspDocument) {
+        if (!isFrogletSource(doc.path)) {
+            return;
+        }
+        if (!this.dirty.contains(doc.uri)) {
+            this.dirty.add(doc.uri);
+        }
+    }
+
+    fun markAllDirty() {
+        for (uri in this.documents) {
+            this.markDirty(this.documents[uri]);
+        }
+    }
+
+    // ---- diagnostics ----
+
+    /// How long a check of `doc` waits after the last edit: none for a file that checks fast; for one whose last check
+    /// was slow, a pause in the typing, so that the requests typing sends (completion, tokens, symbols) are answered
+    /// at once instead of after a check whose text is already outdated.
+    fun pauseFor(doc: LspDocument): Int {
+        if (!this.timings.containsKey(doc.uri)) {
+            return 0;
+        }
+        Int last = this.timings[doc.uri][1];
+        if (last < 120) {
+            return 0;
+        }
+        return if (last > 1500) 400 else 250;
+    }
+
+    /// Checks the dirty documents, the one edited last first, while no input waits. A document whose last check was
+    /// slow waits for a pause in the typing (LspServer.pauseFor): the timer wakes the loop when it is over.
+    fun checkDue() {
+        while (this.dirty.length > 0) {
+            if (this.inputWaiting()) {
+                return;
+            }
+            String uri = this.dirty[0];
+            LspDocument? found = this.documents.get(uri);
+            if (found == null) {
+                this.dirty.removeAt(0);
+                continue;
+            }
+            LspDocument doc = found as LspDocument;
+            Int pause = this.pauseFor(doc);
+            if (pause > 0) {
+                Int since = millisSince(this.lastEdit);
+                if (since < pause) {
+                    this.wakeIn(pause - since);
+                    return;
+                }
+            }
+            this.dirty.removeAt(0);
+            this.check(doc);
+        }
+    }
+
+    /// Publishes what the checks of the open documents found in a file that has no check of its own.
+    fun publishFound(uri: String) {
+        List<String> items = [];
+        Map<String, List<String>>? found = this.foundIn.get(uri);
+        if (found != null) {
+            for (checked in found) {
+                for (item in found[checked]) {
+                    if (!items.contains(item)) {
+                        items.add(item);
+                    }
+                }
+            }
+        }
+        this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", uri), jsonField("diagnostics", jsonArray(items))]));
+    }
+
+    /// Keeps what the check of the document `checked` found in other files, by their URIs, and publishes what that changes.
+    fun keepFound(checked: String, items: Map<String, List<String>>) {
+        List<String> changed = [];
+        for (uri in this.foundIn) {
+            if (this.foundIn[uri].containsKey(checked)) {
+                this.foundIn[uri].remove(checked);
+                changed.add(uri);
+            }
+        }
+        for (uri in items) {
+            Map<String, List<String>> none = {};
+            Map<String, List<String>> known = this.foundIn.get(uri) ?? none;
+            known[checked] = items[uri];
+            this.foundIn[uri] = known;
+            if (!changed.contains(uri)) {
+                changed.add(uri);
+            }
+        }
+        for (uri in changed) {
+            if (!this.hasOwnCheck(uri)) {
+                this.publishFound(uri);
+            }
+        }
+    }
+
+    /// Whether the file at `uri` is open and checked for itself.
+    fun hasOwnCheck(uri: String): Bool {
+        LspDocument? doc = this.documents.get(uri);
+        return doc != null && (isFrogletSource(doc.path) || isIncludedSheet(doc.path));
+    }
+
+    /// The URI to publish a file's diagnostics to: the one the editor opened it by, else its file URI.
+    fun uriOfPath(path: String): String {
+        for (uri in this.documents) {
+            LspDocument doc = this.documents[uri];
+            if (doc.path == path) {
+                return doc.uri;
+            }
+        }
+        return pathToUri(path);
+    }
+
+    /// Checks `doc` and publishes its diagnostics, unless what came in during the check made them outdated (its text
+    /// changed, or something every document reads): then it is checked again, from its new text, once the input is
+    /// handled.
+    fun check(doc: LspDocument) {
+        if (!doc.isStale) {
+            // Nothing it reads changed since its last check (a save, the same settings again): same diagnostics.
+            return;
+        }
+        if (this.host == null) {
+            this.host = checkHost();
+        }
+        Duration started = now();
+        LspAnalysis? made = null;
+        List<Observation> observed = [];
+        doc.isStale = false;
+        try {
+            observeInto(observed, fun() { made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost); });
+        } catch (error: Error) {
+            cli.eprint("frog lsp: the check of " + doc.path + " failed: " + error.message);
+        }
+        doc.observed = observed;
+        this.workspace.forgetModuleFiles();
+        this.workspace.startTurn();
+        if (made == null) {
+            // What was published stays; the next edit is checked as any other.
+            return;
+        }
+        LspAnalysis analysis = made as LspAnalysis;
+        this.lastAnalysisMillis = millisSince(started);
+        this.recordTiming(doc.uri, this.lastAnalysisMillis);
+        this.log("checked " + doc.path + " v" + str(doc.version) + " in " + str(this.lastAnalysisMillis) + " ms");
+        for (phase in analysis.phases) {
+            this.log("  " + phase);
+        }
+        // The requests that came during the check are answered before its result is published.
+        this.drainInbox();
+        LspDocument? still = this.documents.get(doc.uri);
+        if (still == null || this.inputEnded || this.exitAsked) {
+            return;
+        }
+        if (doc.isStale) {
+            this.log("dropped the check of " + doc.path + ": outdated by what came during it");
+            this.markDirty(doc);
+            this.collectAfterCheck();
+            return;
+        }
+        this.publishDocument(doc, analysis);
+        Map<String, List<String>> elsewhere = {};
+        for (path in analysis.files) {
+            List<Diagnostic> shown = this.visible(analysis.of(path));
+            if (path == doc.path || shown.length == 0) {
+                continue;
+            }
+            SourceText? source = sourceOf(path);
+            if (source == null) {
+                this.log(str(shown.length) + " diagnostic(s) for " + path + ", whose text cannot be read, are not shown");
+                continue;
+            }
+            List<String> items = [];
+            for (d in shown) {
+                items.add(diagnosticJson(d, source, []));
+            }
+            elsewhere[this.uriOfPath(path)] = items;
+        }
+        this.keepFound(doc.uri, elsewhere);
+        this.checkOpenSheets();
+        this.collectAfterCheck();
+    }
+
+    /// A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past
+    /// millions of candidates, a threshold made for one compile per process: a server that compiles at each edit
+    /// collects them here, or it grows by megabytes per edit (tests/LspMemory.sh).
+    fun collectAfterCheck() {
+        Duration collecting = now();
+        Int freed = memory.collect();
+        this.log("collected " + str(freed) + " cells in " + str(millisSince(collecting)) + " ms; " + str(memory.bytes() / 1048576) + " MiB held");
+    }
+
+    fun visible(diagnostics: List<Diagnostic>): List<Diagnostic> {
+        if (this.showWarnings) {
+            return diagnostics;
+        }
+        List<Diagnostic> errors = [];
+        for (d in diagnostics) {
+            if (!isQuiet(d)) {
+                errors.add(d);
+            }
+        }
+        return errors;
+    }
+
+    /// Publishes what the check of a document found in it, and at its imports what it found in the files of other languages
+    /// they name: who reads the program may not have the header open.
+    fun publishDocument(doc: LspDocument, analysis: LspAnalysis) {
+        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
+        List<String> items = [];
+        for (d in this.visible(analysis.of(doc.path))) {
+            items.add(diagnosticJson(d, doc.source, this.relatedOf(d, file)));
+        }
+        List<String> said = [];
+        for (one in modulesNamedBy(file, this.workspace)) {
+            ForeignUnit? unit = one.module?.foreign;
+            for (path in if (unit == null) List<String>() else unit.module.files) {
+                List<Diagnostic> found = this.visible(analysis.of(path));
+                SourceText? source = if (found.length == 0 || said.contains(path)) null else sourceOf(path);
+                if (source == null) {
+                    continue;
+                }
+                said.add(path);
+                List<String> related = [];
+                for (d in found) {
+                    related.add(this.relatedJson(ProjectHit(path, source, d.span), d.message));
+                }
+                Diagnostic shown = Diagnostic(found[0].code, "${getFileName(path)}:${found[0].position.line}: ${found[0].message}" +
+                    (if (found.length == 1) "" else " And ${found.length - 1} more in that file."), doc.path, one.named.writtenSpan, found[0].position);
+                shown.severity = found[0].severity;
+                items.add(diagnosticJson(shown, doc.source, if (this.showsRelated) related else List<String>()));
+            }
+        }
+        this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(items))]));
+    }
+
+    fun relatedJson(place: ProjectHit, message: String): String {
+        return jsonObject([jsonField("location", locationJson(this.uriOfPath(place.path), place.source, place.span)), stringField("message", message)]);
+    }
+
+    /// Where a name that cannot be used is declared, for the error that says why (FLET1391).
+    fun relatedOf(d: Diagnostic, file: ParsedFile): List<String> {
+        List<String> related = [];
+        if (d.code != "FLET1391" || !this.showsRelated) {
+            return related;
+        }
+        String name = d.message.substring(1);
+        name = name.substring(0, name.indexOf("`"));
+        for (module in modulesSeenBy(file, this.workspace)) {
+            MemberItem? item = offeredBy(module, name);
+            for (place in if (item == null || item.refused == null) List<ProjectHit>() else placesOfItem(item, this.workspace)) {
+                related.add(this.relatedJson(place, "`${name}` is declared here."));
+            }
+        }
+        return related;
+    }
+}
+
+/// One registration of client/registerCapability; its method is its id.
+fun registration(method: String, options: String): String {
+    return jsonObject([stringField("id", "frog " + method), stringField("method", method), jsonField("registerOptions", "{" + options + "}")]);
+}
+
+fun isHighSurrogate(code: Int): Bool {
+    return code >= 55296 && code <= 56319;
+}
+
+fun pathSegments(path: String): List<String> {
+    List<String> segments = [];
+    String unified = path.replace("\\", "/") + "/";
+    var start = 0;
+    for (i in 0..unified.length) {
+        if (unified.substring(i, 1) == "/") {
+            if (i > start) {
+                segments.add(unified.substring(start, i - start).toLower());
+            }
+            start = i + 1;
+        }
+    }
+    return segments;
+}
+
+/// One entry of froglet/contractAccess.
+fun contractAccessEntry(uri: String, path: String): String {
+    var readOnly = false;
+    var owner = "user";
+    var reason = "A source file of this workspace.";
+    if (endsWithIgnoreCase(path, ".fleti")) {
+        List<String> segments = pathSegments(getFullPath(path));
+        for (i in 0..segments.length) {
+            if (i + 1 < segments.length && segments[i] == "obj" && segments[i + 1] == "froglet") {
+                readOnly = true;
+                owner = "generated";
+                reason = "Generated by the build from the host's native modules; regenerate it rather than editing it.";
+            } else if (!readOnly && i + 3 < segments.length && segments[i] == ".frog" && segments[i + 1] == "packages") {
+                readOnly = true;
+                owner = "package";
+                reason = "Shipped by the package '" + segments[i + 2] + "', installed with frog; it changes when the package does.";
+            } else if (!readOnly && i + 2 < segments.length && segments[i] == "bundled") {
+                readOnly = true;
+                owner = "bundled";
+                reason = "A first-party contract bundled with Froglet: it describes natives the host implements.";
+            }
+        }
+    }
+    return jsonObject([stringField("uri", uri), boolField("readOnly", readOnly), stringField("owner", owner), stringField("reason", reason)]);
+}
+
+fun printLspHelp() {
+    cli.eprint("Usage: frog lsp [--stdio] [--verbose]");
+    cli.eprint("");
+    cli.eprint("Serves the Language Server Protocol over the standard input and output, for any editor that speaks it.");
+    cli.eprint("Its diagnostics are frog check --no-fix's. --verbose logs each check and its time to the standard error.");
+}
+
+/// `frog lsp [--stdio] [--verbose]`. Other arguments an editor adds (--clientProcessId=…) are accepted and ignored.
+export fun runLspServer(args: List<String>): Int {
+    LspServer server = LspServer();
+    for (arg in args) {
+        if (arg == "--help" || arg == "-h") {
+            printLspHelp();
+            return 0;
+        }
+        if (arg == "--verbose") {
+            server.verbose = true;
+        }
+    }
+    server.log("frog lsp " + lspServerVersion() + " serving on stdio");
+    return server.run();
+}

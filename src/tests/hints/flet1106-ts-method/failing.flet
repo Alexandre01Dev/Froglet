@@ -1,0 +1,6 @@
+class Greeter {
+    greet(name: String): String {
+        return "hi " + name
+    }
+}
+print(Greeter().greet("tad"))

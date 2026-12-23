@@ -1,0 +1,87 @@
+// What the entry point runs for the lex and parse stages, apart from reading the environment, so that a host can
+// call it directly (the parity tests in Tests/Froglet.Tests/SelfHost compile `runList(...)` against this module).
+// The compile stage is CompileDriver.flet: kept apart so that the lex and parse stages do not import, and their tests
+// do not compile, the bytecode compiler. Not a port of a C# file.
+import Host.Files.{readAllText, writeAllText, FileText};
+import Text.SourceText.{SourceText};
+import Lexing.Lexer.{Lexer};
+import Dump.DumpWriter.{DumpWriter};
+import Dump.TreeDump.{dumpTree};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Diagnostic.{Diagnostic};
+
+/// The tokens of `source`, then the lexer's diagnostics (FletSelfHostDump.Lex).
+export fun lexDump(source: SourceText): String {
+    Lexer lexer = Lexer(source);
+    var tokens = lexer.lexAll();
+    DumpWriter writer = DumpWriter();
+    for (token in tokens) {
+        writer.token(token);
+    }
+    for (diagnostic in lexer.diagnostics.items) {
+        writer.diagnostic(diagnostic);
+    }
+    return writer.toString();
+}
+
+/// The tree of `source`, then the parse's diagnostics (FletSelfHostDump.Parse).
+export fun parseDump(source: SourceText): String {
+    SyntaxTree tree = SyntaxTree.parse(source);
+    return dumpTree(tree.root, tree.diagnostics);
+}
+
+/// Reads the list file `listPath` (one "input<TAB>output" per line), runs `stage` on each input and writes the dump
+/// it returns to the output. Returns 0 when every file was read and written, 1 otherwise, 2 when the list cannot be
+/// read.
+export fun processList(listPath: String, stage: fun(SourceText): String): Int {
+    FileText? list = readAllText(listPath);
+    if (list == null) {
+        print("Cannot read ${listPath}.");
+        return 2;
+    }
+    var failures = 0;
+    var count = 0;
+    String remaining = list.text;
+    while (remaining.length > 0) {
+        Int newline = remaining.indexOf("\n");
+        String line = if (newline >= 0) remaining.substring(0, newline) else remaining;
+        remaining = if (newline >= 0) remaining.substring(newline + 1) else "";
+        line = line.trim();
+        if (line.length == 0) {
+            continue;
+        }
+        Int tab = line.indexOf("\t");
+        String input = line.substring(0, tab);
+        String output = line.substring(tab + 1);
+        FileText? file = readAllText(input);
+        if (file == null) {
+            print("Cannot read ${input}.");
+            failures += 1;
+            continue;
+        }
+        SourceText source = SourceText.fromCodes(file.text, file.codes, input);
+        String dump = stage(source);
+        if (!writeAllText(output, dump)) {
+            print("Cannot write ${output}.");
+            failures += 1;
+        }
+        count += 1;
+    }
+    print("${count} file(s), ${failures} failure(s).");
+    return if (failures == 0) 0 else 1;
+}
+
+/// The lex or parse stage over a list file (see processList).
+export fun runList(listPath: String, mode: String): Int {
+    if (mode == "lex") {
+        return processList(listPath, fun(source: SourceText): String => lexDump(source));
+    }
+    if (mode == "parse") {
+        return processList(listPath, fun(source: SourceText): String => parseDump(source));
+    }
+    print("Unknown mode ${mode}.");
+    return 2;
+}

@@ -1,0 +1,130 @@
+// CCMEL's language: what the self-hosted compiler accepts beyond the C# compiler's Froglet (Tools/Ccmel/DECISIONS.md
+// D12). Off by default, so that the parity tests compare this port with the C# compiler on the same language; CCMEL
+// turns it on (Tools/Ccmel/src/Ccmel/Compiler.flet), and so do the tests of the extensions
+// (CompileDriver.runCcmelCompileList, Tests/Froglet.Tests/Ccmel/CcmelLanguageTests.cs).
+//
+// The extensions, each lowered to what the bytecode already has:
+// - String escapes \0 (U+0000) and \u{X...} (a code point of 1 to 6 hexadecimal digits).
+// - Float literals with an exponent: 1e3, 2.5e-3, 6E+23.
+// - `a ?: b`, the same operator as `a ?? b`.
+// - `<`, `<=`, `>`, `>=` on two Strings, ordered by code point (UTF-8 bytes).
+// - `import M.a as b` and `import M.{a as b}`.
+// - `UInt8(x)`, `Int8(x)`, `UInt16(x)`, `Int16(x)`, `UInt32(x)`, `Int32(x)`: x wrapped into the type's range.
+// - A bare name as a match arm on a subject that is not an enum (`null => ..., n => ...`): the type pattern `T n`.
+// - Bit operators on Int: `&`, `|`, `^`, `~`, `<<`, `>>` (arithmetic; the shift count taken modulo 64).
+//
+// String comparisons and the binary bit operators call a helper function written in Froglet (helperSource) that the
+// compiler appends to each module that needs it: the module asks for it (requestHelper) and the driver compiles the
+// program again (CompileDriver.compileSource). A program that needs none is compiled once, as the C# compiler would.
+import Text.SourceText.{SourceText};
+
+var extensionsOn = false;
+var helpersByModule: Map<String, List<String>> = {};
+var newRequests = 0;
+
+/// Whether CCMEL's extensions are accepted.
+export fun ccmelExtensions(): Bool {
+    return extensionsOn;
+}
+
+/// Accepts CCMEL's extensions from now on.
+export fun enableCcmelExtensions() {
+    extensionsOn = true;
+}
+
+/// The helper a String comparison calls: -1, 0 or 1.
+export fun compareStringsName(): String {
+    return "__ccmelCompareStrings";
+}
+
+/// The helper a binary bit operator calls: __ccmelBits(operation, left, right).
+export fun bitsName(): String {
+    return "__ccmelBits";
+}
+
+/// Whether the module at `filePath` has the helper `name` appended already.
+export fun hasHelper(filePath: String, name: String): Bool {
+    List<String>? helpers = helpersByModule.get(filePath);
+    return helpers != null && helpers.contains(name);
+}
+
+/// The module at `filePath` calls the helper `name`: its next compilation appends it.
+export fun requestHelper(filePath: String, name: String) {
+    if (!helpersByModule.containsKey(filePath)) {
+        List<String> fresh = [];
+        helpersByModule[filePath] = fresh;
+    }
+    List<String> helpers = helpersByModule[filePath];
+    if (!helpers.contains(name)) {
+        helpers.add(name);
+        newRequests += 1;
+    }
+}
+
+/// How many helpers were asked for since the last call; the driver compiles again when it is not zero.
+export fun takeNewHelperRequests(): Int {
+    Int count = newRequests;
+    newRequests = 0;
+    return count;
+}
+
+/// `text` with the helpers its module asked for appended.
+export fun withCcmelHelpers(text: SourceText): SourceText {
+    if (!extensionsOn) {
+        return text;
+    }
+    List<String>? helpers = helpersByModule.get(text.filePath);
+    if (helpers == null) {
+        return text;
+    }
+    var appended = "";
+    for (name in helpers) {
+        appended = appended + "\n" + helperSource(name);
+    }
+    return text.append(appended);
+}
+
+fun helperSource(name: String): String {
+    if (name == compareStringsName()) {
+        // -1, 0 or 1 as `left` sorts before, with or after `right`, by UTF-8 bytes (code point order).
+        return "fun __ccmelCompareStrings(left: String, right: String): Int {\n" +
+            "    if (left == right) {\n        return 0;\n    }\n" +
+            "    List<UInt8> a = toUtf8(left);\n    List<UInt8> b = toUtf8(right);\n" +
+            "    Int count = if (a.length < b.length) a.length else b.length;\n" +
+            "    for (i in 0..count) {\n        Int x = a[i];\n        Int y = b[i];\n" +
+            "        if (x != y) {\n            return if (x < y) -1 else 1;\n        }\n    }\n" +
+            "    return if (a.length < b.length) -1 else 1;\n}\n";
+    }
+    // Two's complement on Int by arithmetic. operation: 0 &, 1 |, 2 ^, 3 <<, 4 >> (the count modulo 64).
+    // A bit at a time from the lowest, until both values are 0 or -1 (all their higher bits alike); `weight` is
+    // -(2^i), so that it reaches -2^63 without overflowing.
+    return "fun __ccmelBits(operation: Int, left: Int, right: Int): Int {\n" +
+        "    if (operation >= 3) {\n" +
+        "        Int count = ((right % 64) + 64) % 64;\n" +
+        "        var value = left;\n" +
+        "        for (i in 0..count) {\n" +
+        "            if (operation == 3) {\n" +
+        "                Int low = ((value % 4611686018427387904) + 4611686018427387904) % 4611686018427387904;\n" +
+        "                Int high = ((((value - low) / 4611686018427387904) % 2) + 2) % 2;\n" +
+        "                value = low * 2;\n" +
+        "                if (high == 1) {\n                    value = value + (-9223372036854775807 - 1);\n                }\n" +
+        "            } else {\n" +
+        "                Int bit = ((value % 2) + 2) % 2;\n" +
+        "                value = (value - bit) / 2;\n" +
+        "            }\n" +
+        "        }\n" +
+        "        return value;\n" +
+        "    }\n" +
+        "    var a = left;\n    var b = right;\n    var result = 0;\n    var weight = -1;\n" +
+        "    while (!((a == 0 || a == -1) && (b == 0 || b == -1))) {\n" +
+        "        Int x = ((a % 2) + 2) % 2;\n        Int y = ((b % 2) + 2) % 2;\n" +
+        "        if (__ccmelBit(operation, x, y)) {\n            result = result - weight;\n        }\n" +
+        "        a = (a - x) / 2;\n        b = (b - y) / 2;\n        weight = weight * 2;\n" +
+        "    }\n" +
+        "    if (__ccmelBit(operation, if (a == -1) 1 else 0, if (b == -1) 1 else 0)) {\n        result = result + weight;\n    }\n" +
+        "    return result;\n}\n" +
+        "fun __ccmelBit(operation: Int, x: Int, y: Int): Bool {\n" +
+        "    if (operation == 0) {\n        return x == 1 && y == 1;\n    }\n" +
+        "    if (operation == 1) {\n        return x == 1 || y == 1;\n    }\n" +
+        "    return x != y;\n}\n";
+}

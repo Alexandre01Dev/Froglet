@@ -1,0 +1,4 @@
+Any? a = null
+print(a == null)
+Any b = 3
+print(b is Int)

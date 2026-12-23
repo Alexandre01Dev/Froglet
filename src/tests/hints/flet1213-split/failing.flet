@@ -1,0 +1,2 @@
+var csv = "a,b"
+var parts = csv.split(",")

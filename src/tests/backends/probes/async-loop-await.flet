@@ -1,0 +1,12 @@
+fun square(n: Int): Int {
+    var v = await Future.resolved(n)
+    return v * v
+}
+fun main() {
+    var total = 0
+    for (i in 0..5) {
+        total += await square(i)
+    }
+    print(total)
+}
+main().detach()

@@ -1,0 +1,4 @@
+print("tab:\tend")
+print("quote:\" back:\\")
+print("line1\nline2")
+print("uni:é")

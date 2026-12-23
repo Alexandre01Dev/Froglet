@@ -1,0 +1,122 @@
+// Crossing. Written by DEW from crossing.dew: change that file, not this text.
+// The pieces are already merged: each one stands in a scope that has its name.
+// A matrix is held with its columns as rows, so mul(v, m) here is m * v there.
+
+struct DewShape {
+    float3 position;
+    float3 normal;
+    float2 uv;
+};
+
+struct DewSurface {
+    float4 color;
+    float3 normal;
+    float2 uv;
+};
+
+cbuffer Dew {
+    row_major float4x4 dewModel;
+    row_major float4x4 dewCamera;
+    row_major float3x3 turn;
+    float dewLine;
+};
+
+Texture2D<float4> grid;
+SamplerState dewSampler_grid;
+
+static float3 dewVertexPosition;
+static float3 dewVertexNormal;
+static float2 dewVertexUv;
+static float3 dewNormal;
+static float2 dewUv;
+static float4 dewClip;
+static float4 dewColor;
+
+// a direction of the object, in the world
+float3 dewTurn(float4x4 model, float3 direction) {
+    return mul(direction, float3x3(cross(model[1].xyz, model[2].xyz), cross(model[2].xyz, model[0].xyz), cross(model[0].xyz, model[1].xyz)));
+}
+
+void dewVertices() {
+    DewShape surface = { dewVertexPosition, dewVertexNormal, dewVertexUv };
+    float4 dewPlace = mul(float4(surface.position, 1.0), dewModel);
+    dewNormal = dewTurn(dewModel, surface.normal);
+    dewUv = surface.uv;
+    dewClip = mul(dewPlace, dewCamera);
+}
+
+float3x3 dewInverse(float3x3 m) {
+    float3x3 rows = float3x3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    return transpose(rows) * (1.0 / dot(m[0], rows[0]));
+}
+
+float dewMod(float a, float b) {
+    return a - b * floor(a / b);
+}
+
+float2 dewSizeOf(Texture2D<float4> image) {
+    uint width;
+    uint height;
+    image.GetDimensions(width, height);
+    return float2(float(width), float(height));
+}
+
+void dewPixels() {
+    DewSurface surface = { float4(1.0, 1.0, 1.0, 1.0), normalize(dewNormal), dewUv };
+    { // Crossing, crossing.dew:2
+        float3 lerp_2 = mul(surface.normal, turn);
+        float3 back_2 = mul(lerp_2, dewInverse(turn));
+        __target_switch {
+        case metal:
+            surface.color.r = dewMod(surface.uv.x, dewLine);
+            break;
+        default:
+            surface.color.r = 0.5;
+            break;
+        }
+        // on web: no such target in Slang.
+        {
+            surface.color.g = back_2.y;
+        }
+        surface.color.b = dewSizeOf(grid).x * float(sign(back_2.x));
+        if (all(back_2 == surface.normal)) {
+            discard;
+        }
+    }
+    dewColor = float4(surface.color.rgb * surface.color.a, surface.color.a);
+}
+
+struct DewVertex {
+    float3 dewVertexPosition : POSITION;
+    float3 dewVertexNormal : NORMAL;
+    float2 dewVertexUv : TEXCOORD0;
+};
+
+struct DewPixel {
+    float4 dewClip : SV_Position;
+    float3 dewNormal : DEW0;
+    float2 dewUv : DEW1;
+};
+
+[shader("vertex")]
+DewPixel vertexMain(DewVertex dewIn) {
+    dewVertexPosition = dewIn.dewVertexPosition;
+    dewVertexNormal = dewIn.dewVertexNormal;
+    dewVertexUv = dewIn.dewVertexUv;
+    dewVertices();
+    DewPixel dewOut;
+    dewOut.dewClip = dewClip;
+    dewOut.dewNormal = dewNormal;
+    dewOut.dewUv = dewUv;
+    return dewOut;
+}
+
+[shader("fragment")]
+float4 fragmentMain(DewPixel dewIn) : SV_Target {
+    dewNormal = dewIn.dewNormal;
+    dewUv = dewIn.dewUv;
+    dewPixels();
+    return dewColor;
+}
+error: Stopped cannot be written in Slang: a break inside 'on metal' would leave the exception and not the loop around it.
+error: Stopped cannot be written in Slang: the glsl block at crossing.dew:18 is GLSL, which Slang does not read.

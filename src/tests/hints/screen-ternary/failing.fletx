@@ -1,0 +1,8 @@
+include std.dom;
+
+export fun App(): Node {
+    state open = false;
+    return <div>
+        <button onClick={fun(e: Event) { open = !open; }}>{open ? "Hide" : "Show"}</button>
+    </div>;
+}

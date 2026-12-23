@@ -1,0 +1,27 @@
+// What a native build makes for the files of other languages a program calls (Tools/FletSelfHost/Foreign/): the steps of each
+// language, in its own file. An Error thrown here is the build's: its code, and what to do.
+import Llvm.Bytecode.Module.{ShimDef};
+import Llvm.Ir.ExternCalls.{shimTables};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.ForeignC.{cSteps};
+import Cli.ForeignRust.{rustSteps};
+import Cli.ForeignPython.{pythonSteps};
+import Cli.ForeignJava.{javaSteps};
+import Cli.ForeignCSharp.{csharpSteps};
+import Host.FileSystem.{combine};
+
+/// The steps for `shims`, the units of one program. `runtime`: the folder of fletllvm-foreign.h.
+export fun foreignSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    // The numbers the program gives the types the shims make, apart so that a shim is the same whatever else changes.
+    String path = combine(folder, "shims.c");
+    String object = combine(folder, "shims.o");
+    steps.add(ForeignStep(path, object, shimTables(shims), "${quotedPath(clang)} -O2 -ffreestanding -c ${quotedPath(path)} -o ${quotedPath(object)}"));
+    for (made in [cSteps(shims, clang, runtime, folder), rustSteps(shims, clang, runtime, folder), pythonSteps(shims, clang, runtime, folder),
+            javaSteps(shims, clang, runtime, folder), csharpSteps(shims, clang, runtime, folder)]) {
+        for (step in made) {
+            steps.add(step);
+        }
+    }
+    return steps;
+}

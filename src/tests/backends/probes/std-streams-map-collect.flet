@@ -1,0 +1,6 @@
+import std.streams.{ Stream, streamOf, map, filter, collect }
+fun main() {
+    Stream<Int> s = streamOf([1, 2, 3, 4])
+    print(await collect(map(filter(s, fun(n: Int): Bool { return n % 2 == 0 }), fun(n: Int): Int { return n * 10 })))
+}
+main().detach()

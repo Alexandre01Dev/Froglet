@@ -1,0 +1,568 @@
+// The Python package of a library: `<name>/__init__.py`, typed and documented, over `<name>/_library.py`, which calls the
+// shared library beside it through ctypes. Nothing to compile, no package needed, Python 3.10 and later.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, wordsOf, snakeCase, upperSnakeCase, pascalCase, docLines, isWhole, isReal, rangeOf};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.LibTypes.{LibType};
+
+fun pythonWords(): List<String> {
+    return ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
+        "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or",
+        "pass", "raise", "return", "try", "while", "with", "yield", "self", "_l", "_lib"];
+}
+
+fun pythonName(name: String): String {
+    return if (pythonWords().contains(name)) name + "_" else name;
+}
+
+/// A text in Python's quotes.
+export fun pythonText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+class PythonWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    var out: List<String> = [];
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+    }
+
+    /// The type as an annotation; `given`: of a parameter, which takes more than what a result is.
+    fun annotation(type: LibType, given: Bool): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            Int last = type.parts.length - 1;
+            for (k in 0..last) { takes.add(this.annotation(type.parts[k], false)); }
+            return "Callable[[${takes.join(", ")}], ${if (type.parts[last].name == "Void") "object" else this.annotation(type.parts[last], true)}]";
+        }
+        String core = if (isWhole(type)) "int" else if (isReal(type)) "float" else if (type.name == "Bool") "bool" else if (type.name == "String") "str" else
+            if (type.isBytes()) "bytes" else if (type.name == "List") "${if (given) "Iterable" else "list"}[${this.annotation(type.parts[0], given)}]" else
+            if (type.name == "Set") "${if (given) "Iterable" else "set"}[${this.annotation(type.parts[0], given)}]" else
+            if (type.name == "Map") "${if (given) "Mapping" else "dict"}[${this.annotation(type.parts[0], given)}, ${this.annotation(type.parts[1], given)}]" else type.name;
+        return core + (if (type.isNullable) " | None" else "");
+    }
+
+    /// The function that reads, or writes, a value of `type` in bytes: `_l.read_text`, `_l.write_many(_write_player)`.
+    fun converter(type: LibType, way: String): String {
+        if (type.isNullable && this.library.boundClass(type.name) == null) {
+            return "_l.${way}_maybe(${this.converter(type.present(), way)})";
+        }
+        if (isWhole(type)) {
+            List<String> range = rangeOf(type);
+            return if (type.name == "Int" || type.name == "Int64" || way == "read") "_l.${way}_whole" else "_l.write_within(${range[0]}, ${range[1]})";
+        }
+        if (isReal(type)) { return "_l.${way}_real"; }
+        if (type.name == "Bool") { return "_l.${way}_truth"; }
+        if (type.name == "String") { return "_l.${way}_text"; }
+        if (type.isBytes()) { return "_l.${way}_data"; }
+        if (type.name == "List") { return "_l.${way}_many(${this.converter(type.parts[0], way)})"; }
+        if (type.name == "Set") { return "_l.${way}_set(${this.converter(type.parts[0], way)})"; }
+        if (type.name == "Map") { return "_l.${way}_map(${this.converter(type.parts[0], way)}, ${this.converter(type.parts[1], way)})"; }
+        if (this.library.boundClass(type.name) != null) {
+            return "_l.${way}_object(lambda: ${type.name}${if (type.isNullable) ", True" else ""})";
+        }
+        return "_${way}_${snakeCase(type.name)}";
+    }
+
+    fun comment(doc: String, indent: String, more: List<String>) {
+        List<String> lines = [];
+        for (line in docLines(doc)) { lines.add(line.replace("\\", "\\\\").replace("\"\"\"", "\\\"\\\"\\\"")); }
+        for (line in more) { lines.add(line); }
+        if (lines.length == 0) { return; }
+        if (lines.length == 1) {
+            this.out.add("${indent}\"\"\"${lines[0]}${if (lines[0].endsWith("\"")) " " else ""}\"\"\"");
+            return;
+        }
+        this.out.add("${indent}\"\"\"${lines[0]}");
+        for (k in 1..lines.length) { this.out.add(if (lines[k] == "") "" else indent + lines[k]); }
+        this.out.add("${indent}\"\"\"");
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    /// struct's letter for a number in a C struct.
+    fun letterOf(type: LibType): String {
+        return match (type.name) {
+            "Bool" => "?",
+            "Int8" => "b",
+            "Int16" => "h",
+            "Int32" => "i",
+            "UInt8" => "B",
+            "UInt16" => "H",
+            "UInt32" => "I",
+            "UInt64" => "Q",
+            "Float32" => "f",
+            "Float" => "d",
+            "Float64" => "d",
+            _ => "q"
+        };
+    }
+
+    fun widthOf(type: LibType): Int {
+        BoundRecord? inner = this.library.boundRecord(type.name);
+        if (inner != null) { return inner.size; }
+        return match (this.letterOf(type)) {
+            "?" => 1,
+            "b" => 1,
+            "B" => 1,
+            "h" => 2,
+            "H" => 2,
+            "i" => 4,
+            "I" => 4,
+            "f" => 4,
+            _ => 8
+        };
+    }
+
+    /// The letters of a struct's fields, with those of the structs in it, and an `x` for each byte between two.
+    fun lettersOf(record: BoundRecord): String {
+        var letters = "";
+        var at = 0;
+        for (k in 0..record.fields.length) {
+            LibType type = record.fields[k].type;
+            BoundRecord? inner = this.library.boundRecord(type.name);
+            letters += "x".repeat(record.offsets[k] - at) + (if (inner == null) this.letterOf(type) else this.lettersOf(inner));
+            at = record.offsets[k] + this.widthOf(type);
+        }
+        return letters + "x".repeat(record.size - at);
+    }
+
+    /// How many numbers a struct holds.
+    fun countOf(record: BoundRecord): Int {
+        var count = 0;
+        for (field in record.fields) {
+            BoundRecord? inner = this.library.boundRecord(field.type.name);
+            count += if (inner == null) 1 else this.countOf(inner);
+        }
+        return count;
+    }
+
+    fun writeRecord(record: BoundRecord) {
+        this.out.add("@dataclass(frozen=True, slots=True)");
+        this.out.add("class ${record.name}:");
+        List<String> about = [];
+        this.comment(record.doc, "    ", about);
+        if (record.doc != "") { this.out.add(""); }
+        for (field in record.fields) {
+            this.out.add("    ${pythonName(snakeCase(field.name))}: ${this.annotation(field.type, false)}");
+            this.comment(field.doc, "    ", about);
+        }
+        if (record.fields.length == 0) { this.out.add("    pass"); }
+        this.out.add("");
+        this.out.add("");
+        String own = snakeCase(record.name);
+        if (record.isStruct) {
+            List<String> parts = [];
+            List<String> made = [];
+            var at = 0;
+            for (field in record.fields) {
+                String name = "value.${pythonName(snakeCase(field.name))}";
+                BoundRecord? inner = this.library.boundRecord(field.type.name);
+                if (inner == null) {
+                    parts.add(name);
+                    made.add("parts[${at}]");
+                    at += 1;
+                } else {
+                    parts.add("*_parts_of_${snakeCase(inner.name)}(${name})");
+                    made.add("_${snakeCase(inner.name)}_of(parts[${at}:${at + this.countOf(inner)}])");
+                    at += this.countOf(inner);
+                }
+            }
+            this.out.add("_${own.toUpper()} = _l.Layout(\"<${this.lettersOf(record)}\")");
+            this.out.add("");
+            this.out.add("");
+            this.out.add("def _parts_of_${own}(value: ${record.name}) -> tuple:");
+            this.out.add("    return (${parts.join(", ")}${if (parts.length == 1) "," else ""})");
+            this.out.add("");
+            this.out.add("");
+            this.out.add("def _${own}_of(parts: tuple) -> ${record.name}:");
+            this.out.add("    return ${record.name}(${made.join(", ")})");
+            this.out.add("");
+            this.out.add("");
+        }
+        this.writeConverters(own, record.name, record.fields, "");
+    }
+
+    /// The functions that write and read the values of a record, or one case of an enum, in bytes.
+    fun writeConverters(own: String, made: String, fields: List<BoundValue>, indent: String) {
+        this.out.add("${indent}def _write_${own}(out: _l.Writer, value: ${made}) -> None:");
+        if (fields.length == 0) { this.out.add("${indent}    _l.write_truth(out, False)"); }
+        for (field in fields) {
+            this.out.add("${indent}    ${this.converter(field.type, "write")}(out, value.${pythonName(snakeCase(field.name))})");
+        }
+        this.out.add("");
+        this.out.add("");
+        this.out.add("${indent}def _read_${own}(data: _l.Reader) -> ${made}:");
+        if (fields.length == 0) { this.out.add("${indent}    _l.read_truth(data)"); }
+        List<String> parts = [];
+        for (field in fields) { parts.add("${this.converter(field.type, "read")}(data)"); }
+        this.out.add("${indent}    return ${made}(${parts.join(", ")})");
+        this.out.add("");
+        this.out.add("");
+    }
+
+    fun writePlainEnum(one: BoundEnum) {
+        this.out.add("class ${one.name}(enum.Enum):");
+        List<String> about = [];
+        this.comment(one.doc, "    ", about);
+        if (one.doc != "") { this.out.add(""); }
+        for (case in one.cases) {
+            this.out.add("    ${pythonName(upperSnakeCase(case.name))} = ${case.value}");
+            this.comment(case.doc, "    ", about);
+        }
+        this.out.add("");
+        this.out.add("");
+        String own = snakeCase(one.name);
+        this.out.add("_write_${own} = _l.write_member(${one.name})");
+        this.out.add("_read_${own} = _l.read_member(${one.name})");
+        this.out.add("");
+        this.out.add("");
+    }
+
+    /// An enum whose cases hold something: a class, and a class or a value of it for each case.
+    fun writeRichEnum(one: BoundEnum) {
+        List<String> shown = [];
+        for (case in one.cases) {
+            List<String> names = [];
+            for (field in case.fields) { names.add(field.name); }
+            shown.add("`${one.name}.${pythonName(case.name)}${if (names.length == 0) "" else "(${names.join(", ")})"}`");
+        }
+        this.out.add("class ${one.name}:");
+        this.comment(one.doc, "    ", if (one.doc == "") ["One of ${shown.join(", ")}."] else ["", "One of ${shown.join(", ")}."]);
+        this.out.add("");
+        this.out.add("    __slots__ = ()");
+        for (case in one.cases) {
+            this.out.add("    ${pythonName(case.name)}: ClassVar[${if (case.fields.length == 0) one.name else "type[_${one.name}${case.name}]"}]");
+        }
+        this.out.add("");
+        this.out.add("");
+        List<String> none = [];
+        for (case in one.cases) {
+            this.out.add("@dataclass(frozen=True, slots=True)");
+            this.out.add("class _${one.name}${case.name}(${one.name}):");
+            this.comment(case.doc, "    ", none);
+            for (field in case.fields) { this.out.add("    ${snakeCase(field.name)}: ${this.annotation(field.type, false)}"); }
+            if (case.fields.length == 0) {
+                this.out.add("    def __repr__(self) -> str:");
+                this.out.add("        return \"${one.name}.${pythonName(case.name)}\"");
+            }
+            this.out.add("");
+            this.out.add("");
+            this.out.add("${one.name}.${pythonName(case.name)} = _l.case(_${one.name}${case.name}, \"${one.name}.${pythonName(case.name)}\")${if (case.fields.length == 0) "()" else ""}");
+            this.out.add("");
+            this.out.add("");
+        }
+        String own = snakeCase(one.name);
+        List<String> ways = [];
+        for (case in one.cases) {
+            List<String> writes = [];
+            List<String> reads = [];
+            for (field in case.fields) {
+                writes.add("(\"${snakeCase(field.name)}\", lambda out, value: ${this.converter(field.type, "write")}(out, value))");
+                reads.add("lambda data: ${this.converter(field.type, "read")}(data)");
+            }
+            ways.add("    (_${one.name}${case.name}, (${writes.join(", ")}${if (writes.length == 1) "," else ""}), (${reads.join(", ")}${if (reads.length == 1) "," else ""})),");
+        }
+        this.out.add("_write_${own}, _read_${own} = _l.cases(${one.name}, (");
+        for (way in ways) { this.out.add(way); }
+        this.out.add("))");
+        this.out.add("");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun defaultText(value: BoundValue): String {
+        if (value.given == null) { return "None"; }
+        String text = value.given ?? "";
+        if (value.type.name == "String") { return pythonText(text); }
+        return if (value.type.name == "Bool") pascalCase(text) else text;
+    }
+
+    fun parameterList(function: BoundFunction, first: String): String {
+        List<String> shown = [];
+        if (first != "") { shown.add(first); }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            // One that may be left out is so only when all that follow it may be too.
+            var optional = true;
+            for (after in k..function.params.length) { optional = optional && function.params[after].isOptional; }
+            shown.add("${pythonName(snakeCase(p.name))}: ${this.annotation(p.type, true)}${if (optional) " = ${this.defaultText(p)}" else ""}");
+        }
+        return shown.join(", ");
+    }
+
+    /// What is passed for a parameter.
+    fun argument(p: BoundValue): String {
+        String name = pythonName(snakeCase(p.name));
+        if (p.cross == "function") {
+            List<String> reads = [];
+            Int last = p.type.parts.length - 1;
+            for (k in 0..last) { reads.add(this.converter(p.type.parts[k], "read")); }
+            String write = if (p.type.parts[last].name == "Void") "" else ", ${this.converter(p.type.parts[last], "write")}";
+            return "_l.given(${name}, \"${name}\", (${reads.join(", ")}${if (reads.length == 1) "," else ""})${write})";
+        }
+        if (p.cross == "bytes") { return "*_l.bytes_of(${this.converter(p.type, "write")}, ${name})"; }
+        if (p.cross == "text") { return "*_l.text(${name}, \"${name}\")"; }
+        if (p.cross == "struct") { return "_${upperSnakeCase(p.type.name)}.pack(_parts_of_${snakeCase(p.type.name)}(${name}), \"${name}\")"; }
+        if (p.cross == "object") { return "_l.number_of(${name}, ${p.type.name}, \"${name}\"${if (p.type.isNullable) ", True" else ""})"; }
+        if (p.type.name == "Bool") { return "_l.truth(${name}, \"${name}\")"; }
+        if (isReal(p.type)) { return "_l.real(${name}, \"${name}\")"; }
+        if (isWhole(p.type)) {
+            List<String> range = rangeOf(p.type);
+            return if (p.type.name == "Int" || p.type.name == "Int64") "_l.whole(${name}, \"${name}\")" else "_l.whole(${name}, \"${name}\", ${range[0]}, ${range[1]})";
+        }
+        return "_l.member(${name}, ${p.type.name}, \"${name}\")";
+    }
+
+    /// The line that calls `function`, `first` being its object, and gives its result.
+    fun callLine(function: BoundFunction, first: String): String {
+        List<String> given = ["_lib.${function.link}"];
+        if (first != "") { given.add(first); }
+        for (p in function.params) { given.add(this.argument(p)); }
+        if (function.returns == null) { return "_l.call(${given.join(", ")})"; }
+        BoundValue returns = function.returns as BoundValue;
+        LibType type = returns.type;
+        if (returns.cross == "bytes") { return "return _l.call_bytes(${this.converter(type, "read")}, ${given.join(", ")})"; }
+        if (returns.cross == "text") { return "return _l.call_text(${given.join(", ")})"; }
+        if (returns.cross == "struct") { return "return _${snakeCase(type.name)}_of(_l.call_struct(_${upperSnakeCase(type.name)}, ${given.join(", ")}))"; }
+        if (returns.cross == "object") { return "return _l.call_object(${type.name}, ${given.join(", ")})"; }
+        String made = "_l.call_number(_l.${this.cTypeOf(type)}, ${given.join(", ")})";
+        return if (this.library.boundEnum(type.name) != null) "return ${type.name}(${made})" else "return ${made}";
+    }
+
+    /// The name in _library of the C type of a number.
+    fun cTypeOf(type: LibType): String {
+        if (this.library.boundEnum(type.name) != null) { return "INT32"; }
+        return if (type.name == "Int") "INT64" else if (type.name == "Float" || type.name == "Float64") "FLOAT64" else type.name.toUpper();
+    }
+
+    fun nameOf(function: BoundFunction): String {
+        return pythonName(snakeCase(function.name) + (if (function.overload == "") "" else "_${function.overload}"));
+    }
+
+    fun returnsOf(function: BoundFunction): String {
+        return if (function.returns == null) "None" else this.annotation((function.returns as BoundValue).type, false);
+    }
+
+    fun writeFunction(function: BoundFunction) {
+        List<String> none = [];
+        this.out.add("def ${this.nameOf(function)}(${this.parameterList(function, "")}) -> ${this.returnsOf(function)}:");
+        this.comment(function.doc, "    ", none);
+        this.out.add("    ${this.callLine(function, "")}");
+        this.out.add("");
+        this.out.add("");
+    }
+
+    fun writeMember(klass: BoundClass, member: BoundFunction, isFirst: Bool) {
+        List<String> none = [];
+        String self = "_l.number_of(self, ${klass.name}, \"self\")";
+        String name = this.nameOf(member);
+        if (member.role == "new" && isFirst) {
+            this.out.add("    def __init__(${this.parameterList(member, "self")}) -> None:");
+            this.comment(member.doc, "        ", none);
+            this.out.add("        self._number = ${this.callLine(member, "").replace("return _l.call_object(${klass.name}, ", "_l.call_number(_l.POINTER, ")}");
+        } else if (member.role == "new" || (member.isStatic && member.role == "")) {
+            this.out.add("    @staticmethod");
+            this.out.add("    def ${if (member.role == "new" && member.name == "new") "new_${member.overload}" else name}(${this.parameterList(member, "")}) -> ${this.returnsOf(member)}:");
+            this.comment(member.doc, "        ", none);
+            this.out.add("        ${this.callLine(member, "")}");
+        } else if (member.isStatic) {
+            // A class has no properties of its own in Python.
+            this.out.add("    @staticmethod");
+            this.out.add("    def ${member.role}_${name}(${this.parameterList(member, "")}) -> ${this.returnsOf(member)}:");
+            this.comment(member.doc, "        ", none);
+            this.out.add("        ${this.callLine(member, "")}");
+        } else if (member.role != "") {
+            this.out.add("    ${if (member.role == "get") "@property" else "@${name}.setter"}");
+            this.out.add("    def ${name}(${this.parameterList(member, "self")}) -> ${this.returnsOf(member)}:");
+            this.comment(member.doc, "        ", none);
+            this.out.add("        ${this.callLine(member, self)}");
+        } else {
+            this.out.add("    def ${name}(${this.parameterList(member, "self")}) -> ${this.returnsOf(member)}:");
+            this.comment(member.doc, "        ", none);
+            this.out.add("        ${this.callLine(member, self)}");
+        }
+        this.out.add("");
+    }
+
+    fun writeClass(klass: BoundClass) {
+        List<String> none = [];
+        this.out.add("class ${klass.name}(${if (klass.bases.length == 0) "_l.Object" else klass.bases.join(", ")}):");
+        this.comment(klass.doc, "    ", none);
+        this.out.add("");
+        this.out.add("    __slots__ = ()");
+        this.out.add("    _release = _lib.${klass.release}");
+        this.out.add("    _type = ${klass.number}");
+        if (this.library.below(klass.name).length > 0) { this.out.add("    _others = True"); }
+        this.out.add("");
+        var made = false;
+        for (member in inOrder(klass.members)) {
+            this.writeMember(klass, member, member.role == "new" && member.name == "new" && !made);
+            made = made || (member.role == "new" && member.name == "new");
+        }
+        if (!made) {
+            this.out.add("    def __init__(self) -> None:");
+            this.out.add("        raise TypeError(\"a ${klass.name} is not made this way: the library gives it\")");
+            this.out.add("");
+        }
+        this.out.add("");
+    }
+
+    // ───────────────────────────── the package ─────────────────────────────
+
+    /// A class after those it extends.
+    fun orderedClasses(): List<BoundClass> {
+        List<BoundClass> ordered = [];
+        List<String> done = [];
+        var more = true;
+        while (more) {
+            more = false;
+            for (klass in this.library.classes) {
+                var ready = !done.contains(klass.name);
+                for (base in klass.bases) { ready = ready && done.contains(base); }
+                if (ready) {
+                    done.add(klass.name);
+                    ordered.add(klass);
+                    more = true;
+                }
+            }
+        }
+        return ordered;
+    }
+
+    fun errorName(): String {
+        return "${pascalCase(this.library.name)}Error";
+    }
+
+    fun publicModule(): List<String> {
+        this.out = List<String>();
+        String made = "Written by `frog build --lib --for python` from ${this.library.source}: change that file and build again.";
+        this.comment(this.library.doc, "", if (this.library.doc == "") [made] else ["", made]);
+        this.out.add("");
+        this.out.add("from __future__ import annotations");
+        this.out.add("");
+        this.out.add("import enum");
+        this.out.add("from collections.abc import Callable, Iterable, Mapping");
+        this.out.add("from dataclasses import dataclass");
+        this.out.add("from typing import ClassVar");
+        this.out.add("");
+        this.out.add("from . import _library as _l");
+        this.out.add("from ._library import ${this.errorName()}, library as _lib");
+        this.out.add("");
+        List<String> names = [pythonText(this.errorName())];
+        for (one in this.library.enums) { names.add(pythonText(one.name)); }
+        for (record in this.library.records) { names.add(pythonText(record.name)); }
+        for (klass in this.library.classes) { names.add(pythonText(klass.name)); }
+        for (function in this.library.functions) { names.add(pythonText(this.nameOf(function))); }
+        this.out.add("__all__ = [${names.join(", ")}]");
+        this.out.add("__version__ = ${pythonText(this.target.version)}");
+        this.out.add("");
+        this.out.add("");
+        for (one in this.library.enums) {
+            if (one.isPlain) { this.writePlainEnum(one); } else { this.writeRichEnum(one); }
+        }
+        for (record in this.library.records) { this.writeRecord(record); }
+        for (klass in this.orderedClasses()) { this.writeClass(klass); }
+        for (function in this.library.functions) { this.writeFunction(function); }
+        if (this.library.skipped.length > 0) { this.out.add("# Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("# - ${reason}"); }
+        return trimmed(this.out);
+    }
+
+    /// The parameters of each function of the library, for ctypes: P a pointer, N a length, and the numbers.
+    fun signatureOf(function: BoundFunction, hasSelf: Bool): String {
+        List<String> letters = ["P"];
+        if (hasSelf) { letters.add("P"); }
+        for (p in function.params) {
+            if (p.cross == "text" || p.cross == "bytes") {
+                letters.add("S, N");
+            } else if (p.cross == "struct") {
+                letters.add("S");
+            } else if (p.cross == "object" || p.cross == "function") {
+                letters.add("P");
+            } else {
+                letters.add(this.cTypeOf(p.type));
+            }
+        }
+        if (function.returns != null) { letters.add("P"); }
+        return letters.join(", ");
+    }
+
+    fun privateModule(): List<String> {
+        this.out = List<String>();
+        this.out.add(this.target.template("python", this.library, {"ERROR": this.errorName()}));
+        this.out.add("");
+        if (this.library.takesFunctions()) {
+            this.out.add("");
+            this.out.add(this.target.template("python-functions", this.library, {}));
+            this.out.add("");
+        }
+        this.out.add("");
+        this.out.add("_declare({");
+        for (function in this.library.functions) { this.out.add("    \"${function.link}\": (${this.signatureOf(function, false)}),"); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.out.add("    \"${member.link}\": (${this.signatureOf(member, member.role != "new" && !member.isStatic)}),"); }
+        }
+        this.out.add("})");
+        for (klass in this.library.classes) {
+            this.out.add("library.${klass.release}.argtypes, library.${klass.release}.restype = (P,), None");
+        }
+        if (this.library.classes.length > 0) {
+            this.out.add("library.${this.library.own["type"]}.argtypes, library.${this.library.own["type"]}.restype = (P,), INT32");
+        }
+        return this.out;
+    }
+}
+
+/// The members of a class as one reads them: how it is made, what it holds, what it does.
+fun inOrder(members: List<BoundFunction>): List<BoundFunction> {
+    List<BoundFunction> ordered = [];
+    for (turn in ["new", "held", ""]) {
+        for (member in members) {
+            if ((if (member.role == "get" || member.role == "set") "held" else member.role) == turn) { ordered.add(member); }
+        }
+    }
+    return ordered;
+}
+
+/// Without the empty lines at the end.
+fun trimmed(lines: List<String>): List<String> {
+    var end = lines.length;
+    while (end > 0 && lines[end - 1] == "") { end -= 1; }
+    return lines[:end];
+}
+
+/// What pip reads to install the package `library.name`, which holds `files`, as `distribution`, and the program that makes its
+/// wheel. `program`: the file of the command it installs, or "".
+export fun pythonWheel(made: BindingPackage, library: BoundLibrary, target: BindingTarget, distribution: String, about: String, files: List<String>, program: String) {
+    made.add("pyproject.toml", ["[build-system]", "requires = []", "build-backend = \"make_wheel\"", "backend-path = [\".\"]", "",
+        "[project]", "name = ${pythonText(distribution)}", "version = ${pythonText(target.version)}", "description = ${pythonText(about)}", "requires-python = \">=3.10\""]);
+    List<String> quoted = [];
+    for (file in files) { quoted.add(pythonText(file)); }
+    made.add("make_wheel.py", [target.template("python-wheel", library, {
+        "DISTRIBUTION": pythonText(distribution),
+        "PACKAGE_VERSION": pythonText(target.version),
+        "SUMMARY": pythonText(about),
+        "FILES": "(${quoted.join(", ")})",
+        "PROGRAM": program,
+        "SYSTEM": if (target.system == "macos") "macosx" else if (target.system == "windows") "win" else "linux",
+        "PROCESSORS": if (target.processor == "arm64") "(\"arm64\", \"aarch64\", \"universal2\")" else "(\"x86_64\", \"amd64\", \"universal2\")"
+    })]);
+}
+
+/// The Python package of `library`.
+export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    String name = library.name;
+    made.add("${name}/__init__.py", PythonWriter(library, target).publicModule());
+    made.add("${name}/_library.py", PythonWriter(library, target).privateModule());
+    made.add("${name}/py.typed", []);
+    made.copy(target.sharedFile, "${name}/${target.sharedFile}");
+    String about = if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0];
+    pythonWheel(made, library, target, name, about, ["__init__.py", "_library.py", "py.typed", target.sharedFile], "");
+    made.tryIt = ["PYTHONPATH={} python3 -c \"import ${name}; help(${name})\""];
+    return made;
+}

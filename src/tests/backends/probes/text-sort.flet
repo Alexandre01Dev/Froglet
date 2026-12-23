@@ -1,0 +1,3 @@
+List<String> words = ["pear", "Apple", "banana", "apple", "Éclair", "zoo", "10", "9"]
+words.sort()
+print(words)

@@ -1,0 +1,3 @@
+candidate.flet:2:26 FLET1102 Expected an expression, found 'return'. After '=>' a lambda takes one expression, not a '{ }' block: write 'x -> expression' (or fun(x: T): R { ... }).
+  write: var sums = xs.map(x -> x + 10)
+error: Compilation failed: 1 error(s)

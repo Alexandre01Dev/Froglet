@@ -1,0 +1,43 @@
+// The probe driver of foreign_forms.sh, hosted on the C# `frog run --il`: for each probe file, the Froglet-written
+// compiler's diagnostics as `frog check --format agent` computes them (Cli.Diagnostics.agentDiagnostics), one line
+// each, with the level of the write line. foreign_forms.sh appends one `probe(id, path);` call per probe.
+import Cli.Diagnostics.{agentDiagnostics};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import CompileDriver.{compileSource, CompiledSource};
+import Hosting.FletHost.{FletHost};
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
+
+fun flat(text: String): String {
+    return text.replace("\n", " ").replace("\t", " ").replace("\r", " ");
+}
+
+/// Prints `=== id`, a `D` line per error (code, line, level of the write: none, certain or check, the write, the
+/// message, the help), then `module true` when the probe compiled.
+fun probe(id: String, path: String) {
+    print("=== ${id}");
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.mossProvider = true;
+    host.cssProvider = true;
+    FileText? ft = readAllText(path);
+    if (ft == null) {
+        print("unreadable");
+        return;
+    }
+    FileText file = ft as FileText;
+    SourceText source = SourceText.fromCodes(file.text, file.codes, path);
+    CompiledSource compiled = compileSource(source, host);
+    for (d in agentDiagnostics(compiled.diagnostics)) {
+        if (!str(d.severity).endsWith("Error")) {
+            continue;
+        }
+        String w = d.write ?? "";
+        String h = d.help ?? "";
+        String level = if (d.write == null) "none" else if (d.writeIsCertain) "certain" else "check";
+        print("D\t${d.code}\t${d.position.line}\t${level}\t${flat(w)}\t${flat(d.message)}\t${flat(h)}");
+    }
+    print("module ${compiled.module != null}");
+}
+

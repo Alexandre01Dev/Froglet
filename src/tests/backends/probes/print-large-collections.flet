@@ -1,0 +1,5 @@
+List<Int> xs = []
+for (i in 0..30) {
+    xs.add(i)
+}
+print(xs)

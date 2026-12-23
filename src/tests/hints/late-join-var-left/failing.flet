@@ -1,0 +1,5 @@
+fun describe(width: Int, height: Int): String {
+    var area = width * height
+    return area + " square metres"
+}
+print(describe(3, 4))

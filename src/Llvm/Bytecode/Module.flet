@@ -1,0 +1,766 @@
+// Full reader of a .fletbc file (FROGLET_SPEC.md §15.9) for FletLlvm: strings, sources, natives, constants, code,
+// globals, functions (with captures and cell types), classes, enums, records, events and declared local types.
+import Llvm.Bytecode.ByteSource.{ByteSource, formatError};
+
+// Constant kinds, the file's tags: 0 null, 1 false, 2 true, 3 Int, 4 Float, 5 String, 6 Length, 7 LengthUnit.
+export class Constant {
+    var kind: Int;
+    var intValue: Int;
+    /// A Float (or Length value) as LLVM writes it exactly (0x and 16 hex digits); a String's text.
+    var text: String;
+    /// Length unit tag (for kind == 6 or 7).
+    var unit: Int = 0;
+
+    init(kind: Int, intValue: Int, text: String) {
+        this.kind = kind;
+        this.intValue = intValue;
+        this.text = text;
+    }
+}
+
+export class Parameter {
+    var name: String;
+    var typeName: String?;
+    var runtimeTypeName: String? = null;
+    var isReference: Bool;
+
+    init(name: String, typeName: String?, isReference: Bool) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isReference = isReference;
+    }
+}
+
+export class Capture {
+    var source: Int;
+    var index: Int;
+
+    init(source: Int, index: Int) {
+        this.source = source;
+        this.index = index;
+    }
+}
+
+export class Function {
+    var name: String;
+    var entryPoint: Int;
+    var parameters: List<Parameter>;
+    var localCount: Int;
+    var returnTypeName: String?;
+    var runtimeReturnTypeName: String? = null;
+    var capturedLocalCount: Int;
+    var captureCount: Int;
+    var capturedLocals: List<Int> = [];
+    var captures: List<Capture> = [];
+    var cellTypeSlots: List<Int> = [];
+    var cellTypeNames: List<String> = [];
+    var localTypeSlots: List<Int> = [];
+    var localTypeNames: List<String> = [];
+
+    init(name: String, entryPoint: Int, parameters: List<Parameter>, localCount: Int, returnTypeName: String?, capturedLocalCount: Int, captureCount: Int) {
+        this.name = name;
+        this.entryPoint = entryPoint;
+        this.parameters = parameters;
+        this.localCount = localCount;
+        this.returnTypeName = returnTypeName;
+        this.capturedLocalCount = capturedLocalCount;
+        this.captureCount = captureCount;
+    }
+
+    /// The type the file declares for a local slot, or null.
+    fun declaredLocalType(slot: Int): String? {
+        for (k in 0..this.localTypeSlots.length) {
+            if (this.localTypeSlots[k] == slot) {
+                return this.localTypeNames[k];
+            }
+        }
+        return null;
+    }
+}
+
+export class ExportedGlobal {
+    var name: String;
+    var slot: Int;
+    var typeName: String?;
+
+    init(name: String, slot: Int, typeName: String?) {
+        this.name = name;
+        this.slot = slot;
+        this.typeName = typeName;
+    }
+}
+
+export class ClassField {
+    var name: String;
+    var typeName: String?;
+    var runtimeTypeName: String?;
+    var isReadOnly: Bool;
+    var isMutable: Bool;
+    var isPrivate: Bool;
+    var defaultKind: Int;
+    var defaultConstant: Constant;
+
+    init(name: String, typeName: String?, runtimeTypeName: String?, isReadOnly: Bool, isMutable: Bool, isPrivate: Bool, defaultKind: Int, defaultConstant: Constant) {
+        this.name = name;
+        this.typeName = typeName;
+        this.runtimeTypeName = runtimeTypeName;
+        this.isReadOnly = isReadOnly;
+        this.isMutable = isMutable;
+        this.isPrivate = isPrivate;
+        this.defaultKind = defaultKind;
+        this.defaultConstant = defaultConstant;
+    }
+}
+
+export class ClassStaticField {
+    var name: String;
+    var typeName: String?;
+    var runtimeTypeName: String?;
+    var isReadOnly: Bool;
+    var isMutable: Bool;
+    var isPrivate: Bool;
+    var slot: Int;
+
+    init(name: String, typeName: String?, runtimeTypeName: String?, isReadOnly: Bool, isMutable: Bool, isPrivate: Bool, slot: Int) {
+        this.name = name;
+        this.typeName = typeName;
+        this.runtimeTypeName = runtimeTypeName;
+        this.isReadOnly = isReadOnly;
+        this.isMutable = isMutable;
+        this.isPrivate = isPrivate;
+        this.slot = slot;
+    }
+}
+
+export class ClassMethod {
+    var name: String;
+    var sourceName: String;
+    var functionId: Int;
+    var parameterCount: Int;
+    var returnTypeName: String?;
+    var runtimeReturnTypeName: String?;
+    var isAbstract: Bool;
+
+    init(name: String, sourceName: String, functionId: Int, parameterCount: Int, returnTypeName: String?, runtimeReturnTypeName: String?, isAbstract: Bool) {
+        this.name = name;
+        this.sourceName = sourceName;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+        this.returnTypeName = returnTypeName;
+        this.runtimeReturnTypeName = runtimeReturnTypeName;
+        this.isAbstract = isAbstract;
+    }
+}
+
+export class ClassConstructor {
+    var functionId: Int;
+    var parameters: List<Parameter>;
+    var name: String?;
+
+    init(functionId: Int, parameters: List<Parameter>, name: String?) {
+        this.functionId = functionId;
+        this.parameters = parameters;
+        this.name = name;
+    }
+}
+
+export class ClassDef {
+    var id: Int;
+    var name: String;
+    var isAbstract: Bool;
+    var isInterface: Bool;
+    var isStruct: Bool;
+    var isError: Bool;
+    var baseClassId: Int;
+    var interfaces: List<String>;
+    var compatibleClassIds: List<Int>;
+    var assignableNames: List<String>;
+    var fields: List<ClassField>;
+    var staticFields: List<ClassStaticField>;
+    var constructors: List<ClassConstructor>;
+    var unnamedConstructor: ClassConstructor?;
+    var methods: List<ClassMethod>;
+    var staticMethods: List<ClassMethod>;
+    /// What the emitter knows of a new instance (FullEmitter.newInstance), when it was worked out elsewhere; else "?".
+    var made: String = "?";
+    /// Whether an instance is never part of a cycle (Kinds.markPlain).
+    var plain: Bool = false;
+
+    init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, isError: Bool, baseClassId: Int, interfaces: List<String>, compatibleClassIds: List<Int>, assignableNames: List<String>, fields: List<ClassField>, staticFields: List<ClassStaticField>, constructors: List<ClassConstructor>, unnamedConstructor: ClassConstructor?, methods: List<ClassMethod>, staticMethods: List<ClassMethod>) {
+        this.id = id;
+        this.name = name;
+        this.isAbstract = isAbstract;
+        this.isInterface = isInterface;
+        this.isStruct = isStruct;
+        this.isError = isError;
+        this.baseClassId = baseClassId;
+        this.interfaces = interfaces;
+        this.compatibleClassIds = compatibleClassIds;
+        this.assignableNames = assignableNames;
+        this.fields = fields;
+        this.staticFields = staticFields;
+        this.constructors = constructors;
+        this.unnamedConstructor = unnamedConstructor;
+        this.methods = methods;
+        this.staticMethods = staticMethods;
+    }
+}
+
+export class EnumVariantDef {
+    var name: String;
+    var payloadTypes: List<String>;
+    var runtimePayloadTypes: List<String>?;
+
+    init(name: String, payloadTypes: List<String>, runtimePayloadTypes: List<String>?) {
+        this.name = name;
+        this.payloadTypes = payloadTypes;
+        this.runtimePayloadTypes = runtimePayloadTypes;
+    }
+}
+
+export class EnumDef {
+    var id: Int;
+    var name: String;
+    var variants: List<EnumVariantDef>;
+    /// The number of its first variant among those of every enum of the module (FullEmitter.firstVariant); -1: not worked out.
+    var firstValue: Int;
+
+    init(id: Int, name: String, variants: List<EnumVariantDef>) {
+        this.firstValue = -1;
+        this.id = id;
+        this.name = name;
+        this.variants = variants;
+    }
+}
+
+export class RecordFieldDef {
+    var name: String;
+    var typeName: String;
+    var runtimeTypeName: String?;
+
+    init(name: String, typeName: String, runtimeTypeName: String?) {
+        this.name = name;
+        this.typeName = typeName;
+        this.runtimeTypeName = runtimeTypeName;
+    }
+}
+
+export class RecordDef {
+    var id: Int;
+    var name: String;
+    var key: String;
+    var fields: List<RecordFieldDef>;
+
+    init(id: Int, name: String, key: String, fields: List<RecordFieldDef>) {
+        this.id = id;
+        this.name = name;
+        this.key = key;
+        this.fields = fields;
+    }
+}
+
+export class EventHandlerDef {
+    var name: String;
+    var functionId: Int;
+    var parameterCount: Int;
+
+    init(name: String, functionId: Int, parameterCount: Int) {
+        this.name = name;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+    }
+}
+
+/// A parameter of an extern: its name and its type as declared, and its record, or -1.
+export class ExternParameter {
+    var name: String;
+    var typeName: String;
+    var record: Int;
+
+    init(name: String, typeName: String, record: Int) {
+        this.name = name;
+        this.typeName = typeName;
+        this.record = record;
+    }
+}
+
+/// A function of a native library that the module calls (CallExtern). It is not in the bytecode file format: only a
+/// module made in memory has any (Tools/FrogCliSelfHost/src/Cli/NativeModule.flet).
+export class ExternDef {
+    /// The C name of its descriptor in the program's extern file (Ir/ExternCalls.flet), which the code calls it by.
+    var handle: String;
+    var name: String;
+    /// The library as written, the C symbol, and the function that releases the String it gives.
+    var library: String;
+    var symbol: String;
+    var release: String? = null;
+    /// The library's file when it is written as a path; else the folder of the source, the first one searched.
+    var file: String? = null;
+    var folder: String? = null;
+    /// How the result and the parameters cross, one after the other: a scalar by its letter (v Void, b Bool, a s i l
+    /// Int8 to Int64, h t j m UInt8 to UInt64, f Float32, d Float64, p Pointer, z String), `?` before one that may be
+    /// null, `&` before a ref, `[` before a list's element, which its count's letter follows unless it is a ref, and a
+    /// record's fields between braces.
+    var returns: String;
+    var parameters: String;
+    var takes: List<ExternParameter> = [];
+    /// The record it gives, or -1.
+    var record: Int;
+    /// For the jvm target, the Java method it is: `static java/lang/Math max (JJ)J`; "" for a function of a native library.
+    var jvm: String = "";
+
+    init(handle: String, name: String, library: String, symbol: String, returns: String, parameters: String) {
+        this.record = -1;
+        this.handle = handle;
+        this.name = name;
+        this.library = library;
+        this.symbol = symbol;
+        this.returns = returns;
+        this.parameters = parameters;
+    }
+}
+
+/// Whether an extern's descriptor is a function of a shim: ExternDef.handle is then the function itself.
+export fun isShimHandle(handle: String): Bool {
+    return !handle.startsWith("fletx_");
+}
+
+/// The C a program is compiled with to call a file of another language (Tools/FletSelfHost/Foreign/): the shim's name and
+/// text, the numbers its tables hold, the project's file it is about, and the language.
+export class ShimDef {
+    var name: String;
+    var text: String;
+    var language: String;
+    var path: String;
+    /// What makes the calls of one function, by the symbol the program calls: compiled after `text` when it does.
+    var partNames: List<String> = [];
+    var partTexts: List<String> = [];
+    /// A second file, in C++ (ForeignUnit.beside), and what each part adds to it.
+    var beside: String = "";
+    var partsBeside: List<String> = [];
+    /// The project's files its text depends on.
+    var files: List<String> = [];
+    /// What its build takes besides (ForeignUnit.needs).
+    var needs: List<String> = [];
+    var records: List<Int> = [];
+    var classes: List<Int> = [];
+    var enums: List<Int> = [];
+
+    init(name: String, text: String, language: String, path: String) {
+        this.name = name;
+        this.text = text;
+        this.language = language;
+        this.path = path;
+    }
+}
+
+export class Module {
+    var strings: List<String> = [];
+    var sourcePaths: List<String> = [];
+    var nativeNames: List<String> = [];
+    var nativeIsGlobal: List<Bool> = [];
+    var constants: List<Constant> = [];
+    var ops: List<Int> = [];
+    var operands: List<Int> = [];
+    var operands2: List<Int> = [];
+    var globalNames: List<String> = [];
+    var exportedGlobals: List<ExportedGlobal> = [];
+    var functions: List<Function> = [];
+    var classes: List<ClassDef> = [];
+    var enums: List<EnumDef> = [];
+    var records: List<RecordDef> = [];
+    var events: List<EventHandlerDef> = [];
+    var externs: List<ExternDef> = [];
+    var shims: List<ShimDef> = [];
+    var hasSourceText: Bool = false;
+    /// Kept for compatibility with earlier callers.
+    var skippedSections: List<Int> = [];
+}
+
+fun hasBit(flags: Int, bit: Int): Bool {
+    return (flags / bit) % 2 == 1;
+}
+
+export fun readModule(bytes: List<UInt8>): Module {
+    Module module = Module();
+    ByteSource file = ByteSource(bytes, 0, bytes.length);
+    if (bytes.length < 12 || bytes[0] != 70 || bytes[1] != 76 || bytes[2] != 66 || bytes[3] != 67) {
+        throw formatError("this is not a Froglet bytecode file (no 'FLBC' header).", 0);
+    }
+    file.skip(4);
+    Int major = file.readUInt16();
+    file.readUInt16();
+    if (major != 1) {
+        throw formatError("bytecode format ${major}; this backend reads format 1.", 4);
+    }
+    Int flags = file.readUInt32();
+    module.hasSourceText = flags >= 2;
+    while (!file.atEnd()) {
+        Int tag = file.readByte();
+        Int length = file.readCount();
+        ByteSource section = file.slice(length);
+        if (tag == 1) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.strings.add(section.readUtf8());
+            }
+        } else if (tag == 2) {
+            readSources(module, section);
+        } else if (tag == 3) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.nativeNames.add(str(module, section));
+                module.nativeIsGlobal.add(section.readBool());
+            }
+        } else if (tag == 4) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.constants.add(readConstant(module, section));
+            }
+        } else if (tag == 5) {
+            readCode(module, section);
+        } else if (tag == 6) {
+            readGlobals(module, section);
+        } else if (tag == 7) {
+            readFunctions(module, section);
+        } else if (tag == 8) {
+            readClasses(module, section);
+        } else if (tag == 9) {
+            readEnums(module, section);
+        } else if (tag == 10) {
+            readRecords(module, section);
+        } else if (tag == 11) {
+            readEvents(module, section);
+        } else if (tag == 131) {
+            readLocalTypes(module, section);
+        }
+    }
+    return module;
+}
+
+fun str(module: Module, source: ByteSource): String {
+    Int id = source.readIndex();
+    if (id >= module.strings.length) {
+        throw formatError("string ${id} of ${module.strings.length}.", source.position);
+    }
+    return module.strings[id];
+}
+
+fun optStr(module: Module, source: ByteSource): String? {
+    Int id = source.readIndex();
+    if (id == 0) {
+        return null;
+    }
+    return module.strings[id - 1];
+}
+
+fun readStringList(module: Module, source: ByteSource): List<String> {
+    Int count = source.readCount();
+    List<String> out = [];
+    for (i in 0..count) {
+        out.add(str(module, source));
+    }
+    return out;
+}
+
+fun readSources(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        String path = str(module, source);
+        if (module.hasSourceText) {
+            source.readUtf8();
+        }
+        module.sourcePaths.add(path);
+    }
+}
+
+fun readConstant(module: Module, source: ByteSource): Constant {
+    Int tag = source.readByte();
+    if (tag == 3) {
+        // Stored into the field rather than passed to init: when the C# IL tier hosts this code with every function
+        // compiled uniform, it passes an Int argument through a Float, which overflows within 512 of Int's maximum.
+        Constant integer = Constant(3, 0, "");
+        integer.intValue = source.readLong();
+        return integer;
+    }
+    if (tag == 4) {
+        return Constant(4, 0, source.readDoubleHex());
+    }
+    if (tag == 5) {
+        return Constant(5, 0, str(module, source));
+    }
+    if (tag == 6) {
+        String hex = source.readDoubleHex();
+        Int unit = source.readIndex();
+        Constant c = Constant(6, 0, hex);
+        c.unit = unit;
+        return c;
+    }
+    if (tag == 7) {
+        Int unit = source.readIndex();
+        Constant c = Constant(7, 0, "");
+        c.unit = unit;
+        return c;
+    }
+    if (tag > 7) {
+        throw formatError("unknown constant tag ${tag}.", source.position);
+    }
+    return Constant(tag, 0, "");
+}
+
+fun readCode(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        module.ops.add(source.readIndex());
+        module.operands.add(source.readLong());
+        module.operands2.add(source.readLong());
+        source.readIndex();
+        if (module.hasSourceText) {
+            source.readIndex();
+            source.readIndex();
+        }
+    }
+}
+
+fun readGlobals(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        module.globalNames.add(str(module, source));
+    }
+    if (!source.atEnd()) {
+        Int exportedCount = source.readCount();
+        for (i in 0..exportedCount) {
+            String name = str(module, source);
+            Int slot = source.readIndex();
+            String? typeName = optStr(module, source);
+            module.exportedGlobals.add(ExportedGlobal(name, slot, typeName));
+        }
+    }
+}
+
+fun readParameters(module: Module, source: ByteSource): List<Parameter> {
+    List<Parameter> parameters = [];
+    Int parameterCount = source.readCount();
+    for (p in 0..parameterCount) {
+        String parameterName = str(module, source);
+        String? typeName = optStr(module, source);
+        String? runtimeTypeName = optStr(module, source);
+        Bool isReference = source.readBool();
+        Parameter param = Parameter(parameterName, typeName, isReference);
+        param.runtimeTypeName = runtimeTypeName;
+        parameters.add(param);
+    }
+    return parameters;
+}
+
+fun readFunctions(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        String name = str(module, source);
+        Int entry = source.readIndex();
+        List<Parameter> parameters = readParameters(module, source);
+        Int localCount = source.readIndex();
+        String? returnType = optStr(module, source);
+        String? runtimeReturnType = optStr(module, source);
+        Int capturedCount = source.readCount();
+        List<Int> capturedLocals = [];
+        for (slot in 0..capturedCount) {
+            capturedLocals.add(source.readIndex());
+        }
+        Int captureCount = source.readCount();
+        List<Capture> captures = [];
+        for (capture in 0..captureCount) {
+            Int src = source.readIndex();
+            Int idx = source.readIndex();
+            captures.add(Capture(src, idx));
+        }
+        Int cellCount = source.readCountPlusOne();
+        List<Int> cellSlots = [];
+        List<String> cellTypes = [];
+        if (cellCount >= 0) {
+            for (cell in 0..cellCount) {
+                cellSlots.add(source.readIndex());
+                cellTypes.add(str(module, source));
+            }
+        }
+        Int captureTypeCount = source.readCountPlusOne();
+        if (captureTypeCount >= 0) {
+            for (capture in 0..captureTypeCount) {
+                optStr(module, source);
+            }
+        }
+        Function fn = Function(name, entry, parameters, localCount, returnType, capturedCount, captureCount);
+        fn.runtimeReturnTypeName = runtimeReturnType;
+        fn.capturedLocals = capturedLocals;
+        fn.captures = captures;
+        fn.cellTypeSlots = cellSlots;
+        fn.cellTypeNames = cellTypes;
+        module.functions.add(fn);
+    }
+}
+
+fun readMethod(module: Module, source: ByteSource): ClassMethod {
+    String name = str(module, source);
+    String sourceName = str(module, source);
+    Int functionId = source.readLong();
+    Int parameterCount = source.readIndex();
+    String? returnType = optStr(module, source);
+    String? runtimeReturnType = optStr(module, source);
+    Bool isAbstract = source.readBool();
+    return ClassMethod(name, sourceName, functionId, parameterCount, returnType, runtimeReturnType, isAbstract);
+}
+
+fun readConstructor(module: Module, source: ByteSource): ClassConstructor {
+    Int functionId = source.readIndex();
+    List<Parameter> parameters = readParameters(module, source);
+    String? name = optStr(module, source);
+    return ClassConstructor(functionId, parameters, name);
+}
+
+fun readClasses(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        Int id = source.readIndex();
+        String name = str(module, source);
+        Int classFlags = source.readByte();
+        Int baseId = source.readIndex();
+        List<String> interfaces = readStringList(module, source);
+        List<Int> compatible = [];
+        Int compatibleCount = source.readCount();
+        for (item in 0..compatibleCount) {
+            compatible.add(source.readIndex());
+        }
+        List<String> assignable = readStringList(module, source);
+
+        List<ClassField> fields = [];
+        Int fieldCount = source.readCount();
+        for (field in 0..fieldCount) {
+            String fieldName = str(module, source);
+            String? typeName = optStr(module, source);
+            String? runtimeType = optStr(module, source);
+            Int fieldFlags = source.readByte();
+            Int defaultKind = source.readIndex();
+            Constant defaultConstant = readConstant(module, source);
+            fields.add(ClassField(fieldName, typeName, runtimeType, hasBit(fieldFlags, 1), hasBit(fieldFlags, 2), hasBit(fieldFlags, 4), defaultKind, defaultConstant));
+        }
+
+        List<ClassStaticField> staticFields = [];
+        Int staticCount = source.readCount();
+        for (field in 0..staticCount) {
+            String fieldName = str(module, source);
+            String? typeName = optStr(module, source);
+            String? runtimeType = optStr(module, source);
+            Int fieldFlags = source.readByte();
+            Int slot = source.readIndex();
+            staticFields.add(ClassStaticField(fieldName, typeName, runtimeType, hasBit(fieldFlags, 1), hasBit(fieldFlags, 2), hasBit(fieldFlags, 4), slot));
+        }
+
+        List<ClassConstructor> constructors = [];
+        Int constructorCount = source.readCount();
+        for (item in 0..constructorCount) {
+            constructors.add(readConstructor(module, source));
+        }
+        Int form = source.readIndex();
+        ClassConstructor? unnamed = null;
+        if (form == 1) {
+            Int index = source.readIndex();
+            unnamed = constructors[index];
+        } else if (form == 2) {
+            unnamed = readConstructor(module, source);
+        }
+
+        List<ClassMethod> methods = [];
+        Int methodCount = source.readCount();
+        for (item in 0..methodCount) {
+            methods.add(readMethod(module, source));
+        }
+        List<ClassMethod> staticMethods = [];
+        Int staticMethodCount = source.readCount();
+        for (item in 0..staticMethodCount) {
+            staticMethods.add(readMethod(module, source));
+        }
+
+        Int baseClassId = baseId - 1;
+        module.classes.add(ClassDef(id, name, hasBit(classFlags, 1), hasBit(classFlags, 2), hasBit(classFlags, 4), hasBit(classFlags, 8), baseClassId, interfaces, compatible, assignable, fields, staticFields, constructors, unnamed, methods, staticMethods));
+    }
+}
+
+fun readEnums(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        Int id = source.readIndex();
+        String name = str(module, source);
+        List<EnumVariantDef> variants = [];
+        Int variantCount = source.readCount();
+        for (v in 0..variantCount) {
+            String variantName = str(module, source);
+            List<String> payload = readStringList(module, source);
+            List<String>? runtimePayload = null;
+            Int runtimeCount = source.readCountPlusOne();
+            if (runtimeCount >= 0) {
+                List<String> types = [];
+                for (item in 0..runtimeCount) {
+                    types.add(str(module, source));
+                }
+                runtimePayload = types;
+            }
+            variants.add(EnumVariantDef(variantName, payload, runtimePayload));
+        }
+        module.enums.add(EnumDef(id, name, variants));
+    }
+}
+
+fun readRecords(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        Int id = source.readIndex();
+        String name = str(module, source);
+        String key = str(module, source);
+        List<RecordFieldDef> fields = [];
+        Int fieldCount = source.readCount();
+        for (f in 0..fieldCount) {
+            String fieldName = str(module, source);
+            String typeName = str(module, source);
+            String? runtimeType = optStr(module, source);
+            fields.add(RecordFieldDef(fieldName, typeName, runtimeType));
+        }
+        module.records.add(RecordDef(id, name, key, fields));
+    }
+}
+
+fun readEvents(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        String name = str(module, source);
+        Int functionId = source.readIndex();
+        Int parameterCount = source.readIndex();
+        source.readIndex();
+        if (module.hasSourceText) {
+            source.readIndex();
+            source.readIndex();
+        }
+        module.events.add(EventHandlerDef(name, functionId, parameterCount));
+    }
+}
+
+fun readLocalTypes(module: Module, source: ByteSource) {
+    Int layout = source.readIndex();
+    if (layout != 1) {
+        return;
+    }
+    Int count = source.readCount();
+    for (index in 0..count) {
+        Int typed = source.readCountPlusOne();
+        if (typed < 0) {
+            continue;
+        }
+        for (local in 0..typed) {
+            Int slot = source.readIndex();
+            String typeName = str(module, source);
+            if (index < module.functions.length) {
+                module.functions[index].localTypeSlots.add(slot);
+                module.functions[index].localTypeNames.add(typeName);
+            }
+        }
+    }
+}

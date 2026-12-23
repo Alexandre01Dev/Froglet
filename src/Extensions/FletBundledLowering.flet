@@ -1,0 +1,366 @@
+// The syntax of the bundled packages that offer it at the "recommended" level, on in every project as the C# engine
+// has it (FletSyntaxLevel.Recommended): today std.parallel's `pool for` and `pool together`
+// (Bundled/std.parallel/froglet-package.json, FROGLET_SPEC.md §15.1).
+//
+// C# parses each construct with the package's pattern and runs the package's own Froglet lowering on its virtual
+// machine (FletFrogletLowering.cs). This compiler has no virtual machine to run a package's code, so the lowering is
+// compiled in (Extensions/ParallelLowering.flet, a copy of the package's lower.flet), and a construct is found on the
+// token stream by the package's patterns, before the module is parsed:
+//
+//     pool [ ( options ) ] for [ await ] ( head ) { body }
+//     pool [ ( options ) ] together { body }
+//
+// A construct where a statement starts is lowered as a statement ("async" in a function declared async or that
+// awaits, "sync" elsewhere); anywhere else, as an expression ("expression"). Its text is replaced by the Froglet the
+// lowering answers, padded with line breaks so that the lines after it keep their numbers; the includes the answer
+// starts with are written once, at the head of the first line. A construct the lowering copies into its answer (one
+// nested in a body) is lowered on the next pass. Under a project's `syntax.deny` naming std.parallel
+// (Extensions/FletSyntaxPolicy.flet), each construct is FLET1759 at its keyword instead, and its text is blanked (a
+// statement) or replaced by `null` (an expression), its line breaks kept, so that nothing else is reported about it.
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{getFileName};
+import Extensions.ParallelLowering.{lower};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+
+/// One `pool` construct: its text's bounds and where it stands.
+class PoolConstruct {
+    var start: Int;
+    var end: Int;
+    var where: String;
+
+    init(start: Int, end: Int, where: String) {
+        this.start = start;
+        this.end = end;
+        this.where = where;
+    }
+}
+
+/// The braces of one function's body, and whether it is async (declared so, or awaiting).
+class FunctionBody {
+    var open: Int;
+    var close: Int;
+    var isAsync: Bool;
+
+    init(open: Int, close: Int, isAsync: Bool) {
+        this.open = open;
+        this.close = close;
+        this.isAsync = isAsync;
+    }
+}
+
+export class FletBundledLowering {
+    /// The source with every `pool` construct lowered, or the source itself when it has none.
+    ///
+    ///     SyntaxTree tree = SyntaxTree.parse(FletBundledLowering.lowerSource(source, diagnostics));
+    ///
+    /// `deny`: the project's `syntax.deny` entry that turns std.parallel's syntax off, or null.
+    static fun lowerSource(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting? = null): SourceText {
+        if (deny != null) {
+            return FletBundledLowering.refuse(source, diagnostics, deny as FletSyntaxSetting) ?? source;
+        }
+        var current = source;
+        // A construct nested in a body is copied into the answer, then lowered on the next pass.
+        for (pass in 0..8) {
+            SourceText? lowered = FletBundledLowering.lowerOnce(current, diagnostics);
+            if (lowered == null) {
+                return current;
+            }
+            current = lowered as SourceText;
+        }
+        return current;
+    }
+
+    /// Under a denial: FLET1759 at each construct's keyword, its text blanked (a statement) or `null` (an
+    /// expression), its line breaks kept; null when the source has none.
+    static fun refuse(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting): SourceText? {
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+        if (found == null) {
+            return null;
+        }
+        List<PoolConstruct> constructs = found as List<PoolConstruct>;
+        String message = FletSyntaxPolicy.deniedPoolMessage(deny);
+        var kept = "";
+        var last = 0;
+        for (construct in constructs) {
+            diagnostics.report("FLET1759", message, source, TextSpan(construct.start, 4));
+            kept = kept + source.getText(TextSpan.fromBounds(last, construct.start));
+            String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
+            var blank = if (construct.where == "expression") "null" else "";
+            var breaks = FletBundledLowering.lineBreaks(original);
+            while (breaks > 0) {
+                blank = blank + "\n";
+                breaks -= 1;
+            }
+            kept = kept + blank;
+            last = construct.end;
+        }
+        kept = kept + source.getText(TextSpan.fromBounds(last, source.length()));
+        return SourceText.from(kept, source.filePath);
+    }
+
+    /// Whether the source may hold a `pool` construct, looked for in its text without lexing it: false when no "pool"
+    /// in it is followed, after spaces, tabs and form feeds, by what can start the token after a construct's `pool`:
+    /// `(`, `for`, `together`, or a block comment before one of them. Sources that only name the package (a
+    /// "pool" in a string, a comment or a longer name) are not lexed a second time.
+    static fun mayHoldConstruct(source: SourceText): Bool {
+        String text = source.toString();
+        if (!text.contains("pool")) {
+            return false;
+        }
+        if (source.filePath.toLower().endsWith(".fletx")) {
+            return true;
+        }
+        List<Int> codes = source.codeUnits();
+        // String.indexOf has no start index: each search reads the text after the last "pool" found. Past a few dozen
+        // occurrences the source is lexed, as it always was.
+        var at = text.indexOf("pool");
+        var seen = 0;
+        while (at >= 0) {
+            seen += 1;
+            if (seen > 64) {
+                return true;
+            }
+            at += 4;
+            var next = at;
+            while (next < codes.length && (codes[next] == 32 || codes[next] == 9 || codes[next] == 12)) {  // ' ', '\t', '\f'
+                next += 1;
+            }
+            if (next < codes.length) {
+                var c = codes[next];
+                if (c == 40 || c == 47) {                                                       // '(', '/'
+                    return true;
+                }
+                if (c == 102 && next + 3 <= codes.length && text.substring(next, 3) == "for") {
+                    return true;
+                }
+                if (c == 116 && next + 8 <= codes.length && text.substring(next, 8) == "together") {
+                    return true;
+                }
+            }
+            var found = text.substring(at).indexOf("pool");
+            at = if (found < 0) -1 else at + found;
+        }
+        return false;
+    }
+
+    /// The `pool` constructs of the source, outermost first, or null when it has none.
+    static fun constructsOf(source: SourceText): List<PoolConstruct>? {
+        if (!FletBundledLowering.mayHoldConstruct(source)) {
+            return null;
+        }
+        List<SyntaxToken> tokens = [];
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.BadToken) {
+                tokens.add(token);
+            }
+        }
+        List<FunctionBody> bodies = FletBundledLowering.functionBodies(tokens);
+        List<PoolConstruct> constructs = [];
+        var index = 0;
+        while (index < tokens.length) {
+            SyntaxToken token = tokens[index];
+            Int end = if (token.kind == SyntaxKind.IdentifierToken && token.text == "pool") FletBundledLowering.constructEnd(tokens, index) else -1;
+            if (end < 0) {
+                index += 1;
+                continue;
+            }
+            var where = "expression";
+            if (index == 0 || FletBundledLowering.endsStatement(tokens[index - 1].kind)) {
+                FunctionBody? body = FletBundledLowering.innermost(bodies, token.position);
+                where = if (body != null && (body as FunctionBody).isAsync) "async" else "sync";
+            }
+            constructs.add(PoolConstruct(token.position, tokens[end].position + 1, where));
+            index = end + 1;
+        }
+        if (constructs.length == 0) {
+            return null;
+        }
+        return constructs;
+    }
+
+    static fun lowerOnce(source: SourceText, diagnostics: DiagnosticBag): SourceText? {
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+        if (found == null) {
+            return null;
+        }
+        List<PoolConstruct> constructs = found as List<PoolConstruct>;
+
+        String fileName = getFileName(source.filePath);
+        List<String> includes = [];
+        var lowered = "";
+        var last = 0;
+        for (construct in constructs) {
+            lowered = lowered + source.getText(TextSpan.fromBounds(last, construct.start));
+            String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
+            var answer = lower(original, fileName, construct.where);
+            if (answer.startsWith("!")) {
+                // "!line:column: message", the lowering's own diagnostics: reported at the keyword.
+                var rest = answer;
+                while (rest.length > 0) {
+                    Int lineEnd = rest.indexOf("\n");
+                    String line = if (lineEnd < 0) rest else rest.substring(0, lineEnd);
+                    rest = if (lineEnd < 0) "" else rest.substring(lineEnd + 1);
+                    if (line.startsWith("!")) {
+                        diagnostics.report("FLET1752", "${line.substring(1).trim()} (feature 'std.parallel.pool')", source, TextSpan(construct.start, 4));
+                    }
+                }
+                answer = "";
+            }
+            while (answer.startsWith("include ") && answer.indexOf("\n") > 0) {
+                Int lineEnd = answer.indexOf("\n");
+                String directive = answer.substring(0, lineEnd).trim();
+                if (!includes.contains(directive)) {
+                    includes.add(directive);
+                }
+                answer = answer.substring(lineEnd + 1);
+            }
+            var missing = FletBundledLowering.lineBreaks(original) - FletBundledLowering.lineBreaks(answer);
+            while (missing > 0) {
+                answer = answer + "\n";
+                missing -= 1;
+            }
+            lowered = lowered + answer;
+            last = construct.end;
+        }
+        lowered = lowered + source.getText(TextSpan.fromBounds(last, source.length()));
+        var head = "";
+        for (directive in includes) {
+            head = head + directive + " ";
+        }
+        return SourceText.from(head + lowered, source.filePath);
+    }
+
+    /// The index of the token that closes the construct `pool` starts at `start`, or -1 when the tokens there do not
+    /// follow one of the package's patterns.
+    static fun constructEnd(tokens: List<SyntaxToken>, start: Int): Int {
+        var at = start + 1;
+        if (at < tokens.length && tokens[at].kind == SyntaxKind.OpenParenthesisToken) {
+            at = FletBundledLowering.closing(tokens, at) + 1;
+            if (at == 0) {
+                return -1;
+            }
+        }
+        if (at >= tokens.length) {
+            return -1;
+        }
+        if (tokens[at].kind == SyntaxKind.ForKeyword) {
+            at += 1;
+            if (at < tokens.length && tokens[at].kind == SyntaxKind.IdentifierToken && tokens[at].text == "await") {
+                at += 1;
+            }
+            if (at >= tokens.length || tokens[at].kind != SyntaxKind.OpenParenthesisToken) {
+                return -1;
+            }
+            at = FletBundledLowering.closing(tokens, at) + 1;
+            if (at == 0) {
+                return -1;
+            }
+        } else if (tokens[at].kind == SyntaxKind.IdentifierToken && tokens[at].text == "together") {
+            at += 1;
+        } else {
+            return -1;
+        }
+        if (at >= tokens.length || tokens[at].kind != SyntaxKind.OpenBraceToken) {
+            return -1;
+        }
+        return FletBundledLowering.closing(tokens, at);
+    }
+
+    /// The index of the token that closes the parenthesis or brace at `open`, or -1.
+    static fun closing(tokens: List<SyntaxToken>, open: Int): Int {
+        SyntaxKind opener = tokens[open].kind;
+        SyntaxKind closer = if (opener == SyntaxKind.OpenBraceToken) SyntaxKind.CloseBraceToken else SyntaxKind.CloseParenthesisToken;
+        var depth = 0;
+        for (index in open..tokens.length) {
+            if (tokens[index].kind == opener) {
+                depth += 1;
+            } else if (tokens[index].kind == closer) {
+                depth -= 1;
+                if (depth == 0) {
+                    return index;
+                }
+            }
+        }
+        return -1;
+    }
+
+    static fun endsStatement(kind: SyntaxKind): Bool {
+        return kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken ||
+            kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.CloseBraceToken;
+    }
+
+    /// The bodies of the functions of the tokens, named or anonymous: each from its `fun` to the first brace outside
+    /// its parentheses, async when `async` comes before `fun` or an `await` stands in it outside a nested function.
+    static fun functionBodies(tokens: List<SyntaxToken>): List<FunctionBody> {
+        List<FunctionBody> bodies = [];
+        for (index in 0..tokens.length) {
+            if (tokens[index].kind != SyntaxKind.FunKeyword) {
+                continue;
+            }
+            var at = index + 1;
+            var depth = 0;
+            var open = -1;
+            while (at < tokens.length && open < 0) {
+                SyntaxKind kind = tokens[at].kind;
+                if (kind == SyntaxKind.OpenParenthesisToken) {
+                    depth += 1;
+                } else if (kind == SyntaxKind.CloseParenthesisToken) {
+                    depth -= 1;
+                } else if (depth == 0 && kind == SyntaxKind.OpenBraceToken) {
+                    open = at;
+                } else if (depth == 0 && (kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.ArrowToken || kind == SyntaxKind.CloseBraceToken)) {
+                    break;
+                }
+                at += 1;
+            }
+            if (open < 0) {
+                continue;
+            }
+            Int close = FletBundledLowering.closing(tokens, open);
+            if (close < 0) {
+                continue;
+            }
+            Bool declaredAsync = index > 0 && tokens[index - 1].kind == SyntaxKind.IdentifierToken && tokens[index - 1].text == "async";
+            bodies.add(FunctionBody(tokens[open].position, tokens[close].position, declaredAsync));
+        }
+        for (token in tokens) {
+            if (token.kind == SyntaxKind.IdentifierToken && token.text == "await") {
+                FunctionBody? body = FletBundledLowering.innermost(bodies, token.position);
+                if (body != null) {
+                    (body as FunctionBody).isAsync = true;
+                }
+            }
+        }
+        return bodies;
+    }
+
+    /// The innermost function body holding `position`, or null at module level.
+    static fun innermost(bodies: List<FunctionBody>, position: Int): FunctionBody? {
+        FunctionBody? found = null;
+        for (body in bodies) {
+            if (body.open < position && position < body.close) {
+                if (found == null || (found as FunctionBody).open < body.open) {
+                    found = body;
+                }
+            }
+        }
+        return found;
+    }
+
+    static fun lineBreaks(text: String): Int {
+        var count = 0;
+        var from = text.indexOf("\n");
+        while (from >= 0) {
+            count += 1;
+            Int next = text.substring(from + 1).indexOf("\n");
+            from = if (next < 0) -1 else from + 1 + next;
+        }
+        return count;
+    }
+}

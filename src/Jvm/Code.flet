@@ -1,0 +1,180 @@
+// A method body being assembled: its bytes, the operand stack depth (for max_stack), labels with their 16-bit branch
+// offsets patched at the end, and the StackMapTable frames recorded where labels are bound.
+//
+// A verification type is an Int: its JVMS tag (0 Top, 1 Integer, 3 Double, 4 Long, 5 Null), or 1000 plus the
+// constant pool index of an object's class.
+
+export fun vTop(): Int { return 0; }
+export fun vInt(): Int { return 1; }
+export fun vDouble(): Int { return 3; }
+export fun vLong(): Int { return 4; }
+
+/// The slots a verification type takes in the locals or on the stack: Long and Double take two.
+export fun vSlots(v: Int): Int {
+    if (v == 3 || v == 4) {
+        return 2;
+    }
+    return 1;
+}
+
+export class Code {
+    var bytes: List<Int> = [];
+    var depth: Int = 0;
+    var maxStack: Int = 0;
+    var maxLocals: Int = 0;
+    var labelOffsets: List<Int> = [];
+    var fixupOpcode: List<Int> = [];
+    var fixupAt: List<Int> = [];
+    var fixupLabel: List<Int> = [];
+    var frameOffsets: List<Int> = [];
+    var frameLocals: List<List<Int>> = [];
+    var frameStacks: List<List<Int>> = [];
+    /// The exception table, in the order the JVM searches it: the code from `tryStart` to before `tryEnd` (byte
+    /// offsets) goes to the label `tryHandler` when it throws an instance of the class `tryType` (a pool index).
+    var tryStart: List<Int> = [];
+    var tryEnd: List<Int> = [];
+    var tryHandler: List<Int> = [];
+    var tryType: List<Int> = [];
+    /// The lines of the source: from which byte on, which line.
+    var lineOffsets: List<Int> = [];
+    var lineNumbers: List<Int> = [];
+
+    init(maxLocals: Int) {
+        this.maxLocals = maxLocals;
+    }
+
+    fun offset(): Int {
+        return this.bytes.length;
+    }
+
+    /// The code from here on is of this line of the source; the format holds lines up to 65535.
+    fun markLine(number: Int) {
+        Int count = this.lineNumbers.length;
+        if (number < 1 || number > 65535 || (count > 0 && this.lineNumbers[count - 1] == number)) {
+            return;
+        }
+        if (count > 0 && this.lineOffsets[count - 1] == this.bytes.length) {
+            this.lineNumbers[count - 1] = number;
+            return;
+        }
+        this.lineOffsets.add(this.bytes.length);
+        this.lineNumbers.add(number);
+    }
+
+    /// An opcode that changes the stack depth by `delta` slots.
+    fun op(opcode: Int, delta: Int) {
+        this.bytes.add(opcode);
+        this.depth += delta;
+        if (this.depth > this.maxStack) {
+            this.maxStack = this.depth;
+        }
+        if (this.depth < 0) {
+            throw Error("FLETJVM9002", "the operand stack goes below zero at byte ${this.bytes.length - 1}.");
+        }
+    }
+
+    fun u1(value: Int) {
+        this.bytes.add(value);
+    }
+
+    fun u2(value: Int) {
+        this.bytes.add(value / 256);
+        this.bytes.add(value % 256);
+    }
+
+    /// An opcode with a one-byte local index, or its wide form above 255.
+    fun local(opcode: Int, index: Int, delta: Int) {
+        if (index < 4 && opcode >= 21 && opcode <= 25) {
+            // iload_0 .. aload_3: 26 + 4 * (opcode - 21) + index.
+            this.op(26 + 4 * (opcode - 21) + index, delta);
+            return;
+        }
+        if (index < 4 && opcode >= 54 && opcode <= 58) {
+            // istore_0 .. astore_3: 59 + 4 * (opcode - 54) + index.
+            this.op(59 + 4 * (opcode - 54) + index, delta);
+            return;
+        }
+        if (index > 255) {
+            this.op(196, 0);
+            this.op(opcode, delta);
+            this.u2(index);
+            return;
+        }
+        this.op(opcode, delta);
+        this.u1(index);
+    }
+
+    fun newLabel(): Int {
+        this.labelOffsets.add(-1);
+        return this.labelOffsets.length - 1;
+    }
+
+    /// A branch (goto or if*) to `label`, its offset written by finish.
+    fun jump(opcode: Int, label: Int, delta: Int) {
+        this.fixupOpcode.add(this.bytes.length);
+        this.op(opcode, delta);
+        this.fixupAt.add(this.bytes.length);
+        this.fixupLabel.add(label);
+        this.u2(0);
+    }
+
+    fun bind(label: Int) {
+        this.labelOffsets[label] = this.bytes.length;
+    }
+
+    /// The frame of the code that starts here; the stack depth becomes the frame's. A second frame at the same offset
+    /// is the same frame (two labels bound together), so it is not written twice.
+    fun frame(locals: List<Int>, stack: List<Int>) {
+        Int at = this.bytes.length;
+        var depth = 0;
+        for (v in stack) {
+            depth += vSlots(v);
+        }
+        this.depth = depth;
+        if (depth > this.maxStack) {
+            this.maxStack = depth;
+        }
+        Int count = this.frameOffsets.length;
+        if (count > 0 && this.frameOffsets[count - 1] == at) {
+            return;
+        }
+        // Trailing Tops are left out: they are what the verifier assumes past the listed locals.
+        List<Int> trimmed = [];
+        var last = locals.length - 1;
+        while (last >= 0 && locals[last] == 0) {
+            last -= 1;
+        }
+        for (k in 0..last + 1) {
+            trimmed.add(locals[k]);
+        }
+        this.frameOffsets.add(at);
+        this.frameLocals.add(trimmed);
+        List<Int> copy = [];
+        for (v in stack) {
+            copy.add(v);
+        }
+        this.frameStacks.add(copy);
+    }
+
+    fun finish() {
+        for (k in 0..this.fixupAt.length) {
+            Int target = this.labelOffsets[this.fixupLabel[k]];
+            if (target < 0) {
+                throw Error("FLETJVM9003", "a branch to a label never bound.");
+            }
+            var distance = target - this.fixupOpcode[k];
+            if (distance < -32768 || distance > 32767) {
+                throw Error("FLETJVM1003", "a branch of ${distance} bytes, more than a 16-bit offset reaches (a function too large).");
+            }
+            if (distance < 0) {
+                distance += 65536;
+            }
+            Int at = this.fixupAt[k];
+            this.bytes[at] = distance / 256;
+            this.bytes[at + 1] = distance % 256;
+        }
+        if (this.bytes.length > 65535) {
+            throw Error("FLETJVM1003", "a method of ${this.bytes.length} bytes, more than the JVM's 65535.");
+        }
+    }
+}

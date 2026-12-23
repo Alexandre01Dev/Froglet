@@ -1,0 +1,10 @@
+class Inventory {
+    var items: List<String> = List<String>()
+
+    fun add(name: String) {
+        items.add(name)
+    }
+}
+var inv = Inventory()
+inv.add("a")
+print(inv.items.length)

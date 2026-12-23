@@ -1,0 +1,7 @@
+class Box {
+    var size: Int = 3
+}
+print(Box())
+print("${Box()}")
+List<Box> boxes = [Box()]
+print(boxes)

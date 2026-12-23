@@ -1,0 +1,1494 @@
+// What a C# file offers: its types and their members, read from the text without .NET. Bodies are skipped. The glue frog
+// writes (Foreign/CSharpPlan.flet) is compiled by the SDK's compiler with the file itself, which holds every type read here
+// to its own.
+import Foreign.ForeignModel.{ForeignPlace};
+import Host.Chars.{codeUnitsOf};
+import Diagnostics.FixTable.{splitOn};
+
+export enum CSharpTokenKind { End, Name, Number, Text, Char, Symbol }
+
+export class CSharpToken {
+    var kind: CSharpTokenKind;
+    var text: String;
+    var line: Int;
+    var column: Int;
+    /// The `///` lines above it.
+    var doc: String = "";
+    /// `#nullable disable` is in force: a type written here says nothing of null.
+    var isOblivious: Bool = false;
+    /// Written `@class`: a name, whatever the word.
+    var isEscaped: Bool = false;
+
+    init(kind: CSharpTokenKind, text: String, line: Int, column: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.line = line;
+        this.column = column;
+    }
+}
+
+/// Named: `int`, `List<string>`, `Shop.Cart`. Other: one that no value of Froglet can be, whose name says what it is.
+export enum CSharpKind { Named, Array, Nullable, Tuple, Other }
+
+export class CSharpType {
+    var kind: CSharpKind;
+    /// Named: as written, without its arguments.
+    var name: String = "";
+    /// A named type's arguments; what an array or a nullable is of; a tuple's items.
+    var parts: List<CSharpType> = [];
+    /// A tuple's names, "" for an item without one.
+    var names: List<String> = [];
+    /// Array: how many indexes it takes.
+    var rank: Int = 1;
+    var isOblivious: Bool = false;
+    var written: String = "";
+
+    init(kind: CSharpKind, name: String = "") {
+        this.kind = kind;
+        this.name = name;
+    }
+}
+
+export class CSharpParameter {
+    var name: String;
+    var type: CSharpType;
+    /// "", "ref", "out", "in", "params" or "this".
+    var way: String = "";
+    /// The caller may leave it out: its value, in tokens.
+    var isOptional: Bool = false;
+    var value: List<CSharpToken> = [];
+    var place: ForeignPlace;
+
+    init(name: String, type: CSharpType, place: ForeignPlace) {
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+export enum CSharpMemberKind { Method, Constructor, Property, Indexer, Field, Constant, Event }
+
+export class CSharpMember {
+    var kind: CSharpMemberKind;
+    var name: String;
+    /// What a method gives, or the type of the others.
+    var type: CSharpType;
+    var parameters: List<CSharpParameter> = [];
+    var isPublic: Bool = false;
+    var isStatic: Bool = false;
+    var isOverride: Bool = false;
+    var isGeneric: Bool = false;
+    /// Read and written by anyone; `isInit`: written only while the object is made.
+    var isRead: Bool = false;
+    var isWritten: Bool = false;
+    var isInit: Bool = false;
+    var isRequired: Bool = false;
+    /// A property without a body: it is what it holds.
+    var isStored: Bool = false;
+    /// Constant: its value, in tokens.
+    var value: List<CSharpToken> = [];
+    var attributes: List<String> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(kind: CSharpMemberKind, name: String, type: CSharpType, place: ForeignPlace) {
+        this.kind = kind;
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+export class CSharpValue {
+    var name: String;
+    var value: List<CSharpToken> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+export enum CSharpForm { Class, Struct, Interface, Enum, Delegate }
+
+export class CSharpDeclaration {
+    var form: CSharpForm;
+    var name: String;
+    /// The namespace and the types it is in: `Shop.Cart` for the `Line` of a Cart; "" for none. `nesting`: how many are types.
+    var home: String = "";
+    var nesting: Int = 0;
+    var isPublic: Bool = false;
+    var isStatic: Bool = false;
+    var isAbstract: Bool = false;
+    var isPartial: Bool = false;
+    /// `record`, `record struct`.
+    var isRecord: Bool = false;
+    /// `ref struct`: a value that no variable of another language can hold.
+    var isByRef: Bool = false;
+    /// An interface with `static abstract` members: C# takes no value of its type.
+    var isContract: Bool = false;
+    var isGeneric: Bool = false;
+    var bases: List<CSharpType> = [];
+    /// `class Counter(long start)`, `record Point(double X, double Y)`; a delegate's.
+    var hasParameters: Bool = false;
+    var parameters: List<CSharpParameter> = [];
+    var members: List<CSharpMember> = [];
+    var values: List<CSharpValue> = [];
+    /// Delegate: what it gives. Enum: the type of its numbers.
+    var result: CSharpType;
+    var attributes: List<String> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(form: CSharpForm, name: String, place: ForeignPlace) {
+        this.form = form;
+        this.name = name;
+        this.place = place;
+        this.result = CSharpType(CSharpKind.Named, "void");
+    }
+
+    /// Its name in C#, whole.
+    fun fullName(): String {
+        return if (this.home == "") this.name else "${this.home}.${this.name}";
+    }
+
+    /// Whether Froglet can have one.
+    fun isOffered(): Bool {
+        return this.isPublic && !this.isGeneric && !this.isByRef && !this.isContract && !this.attributes.contains("Refused");
+    }
+
+    /// The public data of a record or of a struct, in the order it is written: what it is made of, then its other fields and
+    /// properties.
+    fun data(): List<CSharpMember> {
+        List<CSharpMember> data = [];
+        if (this.isRecord) {
+            for (parameter in this.parameters) {
+                CSharpMember made = CSharpMember(CSharpMemberKind.Property, parameter.name, parameter.type, parameter.place);
+                made.isWritten = true;
+                data.add(made);
+            }
+        }
+        for (member in this.members) {
+            Bool stored = member.kind == CSharpMemberKind.Field || (member.kind == CSharpMemberKind.Property && member.isStored);
+            if (!stored || member.isStatic || !member.isPublic) {
+                continue;
+            }
+            var known = false;
+            for (other in data) {
+                known = known || other.name == member.name;
+            }
+            if (!known) {
+                data.add(member);
+            }
+        }
+        return data;
+    }
+}
+
+export class CSharpFile {
+    var path: String;
+    var declarations: List<CSharpDeclaration> = [];
+    /// `#:package Name@1.2.3`.
+    var packages: List<String> = [];
+    /// The namespaces its `using` lines open.
+    var usings: List<String> = [];
+    /// `using Money = System.Decimal;`
+    var aliases: Map<String, CSharpType> = {};
+    /// It holds `global using` lines, which count in every file: the names that these give.
+    var isGlobal: Bool = false;
+    var globals: Map<String, CSharpType> = {};
+    /// Every name written in it, and the names of the methods it adds to other types (`this string text`).
+    var names: Set<String>;
+    var extensions: List<String> = [];
+    /// The functions that are in no class, of a program that starts in this file.
+    var loose: List<CSharpMember> = [];
+
+    init(path: String) {
+        this.path = path;
+        this.names = Set<String>();
+    }
+}
+
+/// The symbols `#if` sees, as the SDK defines them for .NET 10.
+export fun csharpSymbols(): List<String> {
+    List<String> symbols = ["TRACE", "RELEASE", "NET", "NETCOREAPP", "NET10_0"];
+    for (version in ["1_0", "1_1", "2_0", "2_1", "2_2", "3_0", "3_1"]) {
+        symbols.add("NETCOREAPP${version}_OR_GREATER");
+    }
+    for (version in 5..11) {
+        symbols.add("NET${version}_0_OR_GREATER");
+    }
+    return symbols;
+}
+
+class CSharpTokens {
+    var text: String;
+    var codes: List<Int>;
+    var at: Int = 0;
+    var line: Int = 1;
+    var lineStart: Int = 0;
+    var tokens: List<CSharpToken> = [];
+    var doc: List<String> = [];
+    var symbols: List<String>;
+    var packages: List<String> = [];
+    var isOblivious: Bool = false;
+    /// For each `#if` that is open: whether one of its branches was read.
+    var branches: List<Bool> = [];
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+        this.symbols = csharpSymbols();
+    }
+
+    fun code(offset: Int): Int {
+        return if (offset < this.codes.length) this.codes[offset] else 0;
+    }
+
+    fun keep(kind: CSharpTokenKind, start: Int, line: Int, column: Int): CSharpToken {
+        if (this.at > this.codes.length) {
+            // A backslash was the last of the file.
+            this.at = this.codes.length;
+        }
+        CSharpToken token = CSharpToken(kind, this.text.substring(start, this.at - start), line, column);
+        if (this.doc.length > 0) {
+            token.doc = this.doc.join("\n");
+            List<String> none = [];
+            this.doc = none;
+        }
+        token.isOblivious = this.isOblivious;
+        this.tokens.add(token);
+        return token;
+    }
+
+    fun isNameCode(c: Int): Bool {
+        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57) || c > 127;
+    }
+
+    fun nextLine() {
+        this.line += 1;
+        this.lineStart = this.at;
+    }
+
+    /// The rest of the line, which is left at its end.
+    fun restOfLine(): String {
+        Int start = this.at;
+        while (this.at < this.codes.length && this.codes[this.at] != 10) {
+            this.at += 1;
+        }
+        return this.text.substring(start, this.at - start);
+    }
+
+    /// Whether only spaces come before this place on its line.
+    fun startsLine(): Bool {
+        for (k in this.lineStart..this.at) {
+            if (this.codes[k] != 32 && this.codes[k] != 9 && this.codes[k] != 65279) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun readAll(): List<CSharpToken> {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                this.at += 1;
+                this.nextLine();
+                continue;
+            }
+            if (c == 32 || c == 9 || c == 13 || c == 65279) {
+                this.at += 1;
+                continue;
+            }
+            if (c == 35 && this.startsLine()) {
+                this.directive();
+                continue;
+            }
+            if (c == 47 && this.code(this.at + 1) == 47) {
+                String comment = this.restOfLine();
+                if (comment.startsWith("///") && !comment.startsWith("////")) {
+                    this.doc.add(comment.substring(3).trim());
+                }
+                continue;
+            }
+            if (c == 47 && this.code(this.at + 1) == 42) {
+                this.blockComment();
+                continue;
+            }
+            Int start = this.at;
+            Int line = this.line;
+            Int column = this.at - this.lineStart;
+            if (this.skipsText()) {
+                this.keep(CSharpTokenKind.Text, start, line, column);
+                continue;
+            }
+            if (c == 39) {
+                this.at += 1;
+                this.quoted(39);
+                this.keep(CSharpTokenKind.Char, start, line, column);
+                continue;
+            }
+            if (c == 64 && this.isNameCode(this.code(this.at + 1))) {
+                this.at += 1;
+                start = this.at;
+                while (this.isNameCode(this.code(this.at))) {
+                    this.at += 1;
+                }
+                this.keep(CSharpTokenKind.Name, start, line, column + 1).isEscaped = true;
+                continue;
+            }
+            if ((c >= 48 && c <= 57) || (c == 46 && this.code(this.at + 1) >= 48 && this.code(this.at + 1) <= 57)) {
+                Bool hexadecimal = c == 48 && (this.code(this.at + 1) == 120 || this.code(this.at + 1) == 88);
+                this.at += 1;
+                while (this.isNameCode(this.code(this.at)) || (this.code(this.at) == 46 && this.code(this.at + 1) >= 48 && this.code(this.at + 1) <= 57) ||
+                        (!hexadecimal && (this.code(this.at) == 45 || this.code(this.at) == 43) && (this.codes[this.at - 1] == 101 || this.codes[this.at - 1] == 69))) {
+                    this.at += 1;
+                }
+                this.keep(CSharpTokenKind.Number, start, line, column);
+                continue;
+            }
+            if (this.isNameCode(c)) {
+                while (this.isNameCode(this.code(this.at))) {
+                    this.at += 1;
+                }
+                this.keep(CSharpTokenKind.Name, start, line, column);
+                continue;
+            }
+            Int next = this.code(this.at + 1);
+            // `=>`, `::`, `==`, `??`; the others are single: `>>` closes two lists of types.
+            this.at += if ((c == 61 && (next == 62 || next == 61)) || (c == 58 && next == 58) || (c == 63 && next == 63)) 2 else 1;
+            this.keep(CSharpTokenKind.Symbol, start, line, column);
+        }
+        this.keep(CSharpTokenKind.End, this.at, this.line, 0);
+        return this.tokens;
+    }
+
+    fun blockComment() {
+        Int start = this.at;
+        this.at += 2;
+        while (this.at < this.codes.length && !(this.codes[this.at] == 42 && this.code(this.at + 1) == 47)) {
+            this.at += 1;
+            if (this.codes[this.at - 1] == 10) {
+                this.nextLine();
+            }
+        }
+        this.at = if (this.at + 2 > this.codes.length) this.codes.length else this.at + 2;
+        String comment = this.text.substring(start, this.at - start);
+        if (comment.startsWith("/**") && comment.length > 5) {
+            for (row in splitOn(comment.substring(3, comment.length - 5), "\n")) {
+                String shown = row.trim();
+                this.doc.add(if (shown.startsWith("*")) shown.substring(1).trim() else shown);
+            }
+        }
+    }
+
+    /// Past the end of a text that starts here, of any of C#'s forms: "a", @"a", $"a{b}", """a""", $$"""a{{b}}""".
+    fun skipsText(): Bool {
+        var ahead = this.at;
+        var dollars = 0;
+        var verbatim = false;
+        while (this.code(ahead) == 36 || (this.code(ahead) == 64 && !verbatim)) {
+            if (this.code(ahead) == 36) {
+                dollars += 1;
+            } else {
+                verbatim = true;
+            }
+            ahead += 1;
+        }
+        if (this.code(ahead) != 34) {
+            return false;
+        }
+        var quotes = 0;
+        while (this.code(ahead + quotes) == 34) {
+            quotes += 1;
+        }
+        if (quotes == 2 || verbatim || quotes == 1) {
+            this.at = ahead + 1;
+            if (quotes == 2 && !(verbatim && this.code(ahead + 2) == 34)) {
+                this.at = ahead + 2;
+                return true;
+            }
+            if (dollars == 0 && !verbatim) {
+                this.quoted(34);
+            } else {
+                this.textBody(dollars, 1, verbatim);
+            }
+            return true;
+        }
+        this.at = ahead + quotes;
+        this.textBody(dollars, quotes, true);
+        return true;
+    }
+
+    /// The inside of a text and its end. `quotes`: how many close it, three or more for a raw one.
+    fun textBody(dollars: Int, quotes: Int, verbatim: Bool) {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 34) {
+                var run = 0;
+                while (this.code(this.at + run) == 34) {
+                    run += 1;
+                }
+                if (quotes == 1 && verbatim && run > 1) {
+                    this.at += 2;
+                    continue;
+                }
+                this.at += if (quotes == 1) 1 else run;
+                if (run >= quotes) {
+                    return;
+                }
+                continue;
+            }
+            if (c == 92 && !verbatim) {
+                this.at += 2;
+                continue;
+            }
+            if (c == 123 && dollars > 0) {
+                var run = 0;
+                while (this.code(this.at + run) == 123) {
+                    run += 1;
+                }
+                this.at += run;
+                if (if (quotes == 1) run % 2 == 1 else run >= dollars) {
+                    this.hole(if (quotes == 1) 1 else dollars);
+                }
+                continue;
+            }
+            this.at += 1;
+            if (c == 10) {
+                this.nextLine();
+                if (!verbatim) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Past `{b}` of an interpolated text, its opening read: `braces` of them close it.
+    fun hole(braces: Int) {
+        var depth = 0;
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 125 && depth == 0) {
+                this.at += braces;
+                return;
+            }
+            if (this.skipsText()) {
+                continue;
+            }
+            this.at += 1;
+            if (c == 39) {
+                this.quoted(39);
+            } else if (c == 123 || c == 40 || c == 91) {
+                depth += 1;
+            } else if (c == 125 || c == 41 || c == 93) {
+                depth -= 1;
+            } else if (c == 10) {
+                this.nextLine();
+            }
+        }
+    }
+
+    fun quoted(quote: Int) {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                return;
+            }
+            this.at += if (c == 92) 2 else 1;
+            if (c == quote) {
+                return;
+            }
+        }
+    }
+
+    // ── Lines that start with # ──
+
+    fun directive() {
+        this.at += 1;
+        String line = this.restOfLine().trim();
+        if (line.startsWith(":package")) {
+            String package = line.substring(8).trim();
+            if (package != "") {
+                this.packages.add(package);
+            }
+            return;
+        }
+        if (line.startsWith("nullable")) {
+            // `#nullable disable warnings` changes no type.
+            String word = line.substring(8).trim();
+            if (word == "disable" || word == "disable annotations") {
+                this.isOblivious = true;
+            } else if (word == "enable" || word == "enable annotations" || word == "restore" || word == "restore annotations") {
+                this.isOblivious = false;
+            }
+            return;
+        }
+        if (line.startsWith("define ")) {
+            this.symbols.add(directiveWord(line.substring(7)));
+            return;
+        }
+        if (line.startsWith("undef ")) {
+            Int known = this.symbols.indexOf(directiveWord(line.substring(6)));
+            if (known >= 0) {
+                this.symbols.removeAt(known);
+            }
+            return;
+        }
+        if (line.startsWith("if")) {
+            Bool taken = this.holds(line.substring(2));
+            this.branches.add(taken);
+            if (!taken) {
+                this.skipBranch();
+            }
+            return;
+        }
+        if (line.startsWith("elif") || line.startsWith("else")) {
+            // The branch before was read: this one is not.
+            this.skipBranch();
+            return;
+        }
+        if (line.startsWith("endif") && this.branches.length > 0) {
+            this.branches.pop();
+        }
+    }
+
+    /// Past the lines of a branch that is not read, to the one that is, or to the end.
+    fun skipBranch() {
+        var depth = 0;
+        while (this.at < this.codes.length) {
+            this.at += 1;
+            this.nextLine();
+            String line = this.restOfLine().trim();
+            if (!line.startsWith("#")) {
+                continue;
+            }
+            String word = line.substring(1).trim();
+            if (word.startsWith("if")) {
+                depth += 1;
+            } else if (word.startsWith("endif")) {
+                if (depth == 0) {
+                    if (this.branches.length > 0) {
+                        this.branches.pop();
+                    }
+                    return;
+                }
+                depth -= 1;
+            } else if (depth == 0 && this.branches.length > 0 && !this.branches[this.branches.length - 1] && (word.startsWith("else") || (word.startsWith("elif") && this.holds(word.substring(4))))) {
+                this.branches[this.branches.length - 1] = true;
+                return;
+            }
+        }
+    }
+
+    /// The condition of an `#if`: names, `!`, `&&`, `||`, `==`, `!=` and parentheses.
+    fun holds(condition: String): Bool {
+        CSharpCondition reader = CSharpCondition(condition, this.symbols);
+        return reader.readOr();
+    }
+}
+
+fun directiveWord(text: String): String {
+    String line = text.trim();
+    for (stop in [" ", "\t", "/"]) {
+        Int end = line.indexOf(stop);
+        if (end >= 0) {
+            line = line.substring(0, end);
+        }
+    }
+    return line;
+}
+
+class CSharpCondition {
+    var words: List<String> = [];
+    var at: Int = 0;
+    var symbols: List<String>;
+
+    init(text: String, symbols: List<String>) {
+        this.symbols = symbols;
+        Int end = text.indexOf("//");
+        String line = if (end >= 0) text.substring(0, end) else text;
+        var word = "";
+        for (k in 0..line.length) {
+            String c = line.substring(k, 1);
+            if ("()!&|= \t".contains(c)) {
+                if (word != "") {
+                    this.words.add(word);
+                    word = "";
+                }
+                if (c != " " && c != "\t") {
+                    this.words.add(c);
+                }
+            } else {
+                word += c;
+            }
+        }
+        if (word != "") {
+            this.words.add(word);
+        }
+    }
+
+    fun accepts(first: String, second: String): Bool {
+        if (this.at + 1 < this.words.length && this.words[this.at] == first && this.words[this.at + 1] == second) {
+            this.at += 2;
+            return true;
+        }
+        return false;
+    }
+
+    fun readOr(): Bool {
+        var value = this.readAnd();
+        while (this.accepts("|", "|")) {
+            Bool other = this.readAnd();
+            value = value || other;
+        }
+        return value;
+    }
+
+    fun readAnd(): Bool {
+        var value = this.readEqual();
+        while (this.accepts("&", "&")) {
+            Bool other = this.readEqual();
+            value = value && other;
+        }
+        return value;
+    }
+
+    fun readEqual(): Bool {
+        Bool value = this.readOne();
+        if (this.accepts("=", "=")) {
+            return value == this.readOne();
+        }
+        if (this.accepts("!", "=")) {
+            return value != this.readOne();
+        }
+        return value;
+    }
+
+    fun readOne(): Bool {
+        if (this.at >= this.words.length) {
+            return false;
+        }
+        String word = this.words[this.at];
+        this.at += 1;
+        if (word == "!") {
+            return !this.readOne();
+        }
+        if (word == "(") {
+            Bool value = this.readOr();
+            this.at += 1;
+            return value;
+        }
+        return word == "true" || this.symbols.contains(word);
+    }
+}
+
+/// The words before a declaration.
+class CSharpModifiers {
+    var words: List<String> = [];
+
+    fun has(word: String): Bool {
+        return this.words.contains(word);
+    }
+
+    /// Whether anyone sees it; `otherwise`, when no word says so.
+    fun isPublic(otherwise: Bool): Bool {
+        if (this.has("private") || this.has("protected") || this.has("internal") || this.has("file")) {
+            return false;
+        }
+        return otherwise || this.has("public");
+    }
+}
+
+class CSharpParser {
+    var tokens: List<CSharpToken>;
+    var at: Int = 0;
+    var file: CSharpFile;
+    var space: String = "";
+
+    init(tokens: List<CSharpToken>, path: String) {
+        this.tokens = tokens;
+        this.file = CSharpFile(path);
+    }
+
+    fun token(): CSharpToken {
+        return this.tokens[this.at];
+    }
+
+    fun ahead(count: Int): CSharpToken {
+        return if (this.at + count < this.tokens.length) this.tokens[this.at + count] else this.tokens[this.tokens.length - 1];
+    }
+
+    fun atEnd(): Bool {
+        return this.token().kind == CSharpTokenKind.End;
+    }
+
+    fun isWord(token: CSharpToken, text: String): Bool {
+        return token.text == text && !token.isEscaped && (token.kind == CSharpTokenKind.Symbol || token.kind == CSharpTokenKind.Name);
+    }
+
+    fun sees(text: String): Bool {
+        return this.isWord(this.token(), text);
+    }
+
+    fun skipOne() {
+        if (this.at < this.tokens.length - 1) {
+            this.at += 1;
+        }
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.skipOne();
+            return true;
+        }
+        return false;
+    }
+
+    fun placeOf(token: CSharpToken): ForeignPlace {
+        return ForeignPlace(this.file.path, token.line, token.column, token.text.length);
+    }
+
+    /// Past `(...)`, `[...]` or `{...}`, whatever is in it.
+    fun skipBrackets() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                depth += 1;
+            } else if (this.sees(")") || this.sees("]") || this.sees("}")) {
+                depth -= 1;
+            }
+            this.skipOne();
+            if (depth <= 0) {
+                return;
+            }
+        }
+    }
+
+    /// Past a `;`, whatever comes before it, or to the `}` that closes what holds this.
+    fun skipToEnd() {
+        while (!this.atEnd() && !this.sees("}")) {
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                this.skipBrackets();
+            } else if (this.accepts(";")) {
+                return;
+            } else {
+                this.skipOne();
+            }
+        }
+    }
+
+    /// Past the rest of a declaration (`where T : class`) and its body: `{ ... }`, `=> value;`, or the `;` of one without.
+    /// Whether there was a body.
+    fun skipBody(): Bool {
+        while (!this.atEnd() && !this.sees("{") && !this.sees("=>") && !this.sees(";") && !this.sees("}")) {
+            if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+            } else {
+                this.skipOne();
+            }
+        }
+        if (this.sees("{")) {
+            this.skipBrackets();
+            this.accepts(";");
+            return true;
+        }
+        Bool given = this.sees("=>");
+        this.skipToEnd();
+        return given;
+    }
+
+    fun skipAngles() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            if (this.sees("<")) {
+                depth += 1;
+            } else if (this.sees(">")) {
+                depth -= 1;
+            } else if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+                continue;
+            }
+            this.skipOne();
+            if (depth <= 0) {
+                return;
+            }
+        }
+    }
+
+    // ── The file ──
+
+    fun readFile(): CSharpFile {
+        for (token in this.tokens) {
+            if (token.kind == CSharpTokenKind.Name) {
+                this.file.names.add(token.text);
+            }
+        }
+        this.readDeclarations(false);
+        return this.file;
+    }
+
+    fun readDeclarations(inBraces: Bool) {
+        while (!this.atEnd() && !(inBraces && this.sees("}"))) {
+            Int before = this.at;
+            this.readTopLevel();
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+    }
+
+    fun readTopLevel() {
+        if (this.sees("using") || (this.sees("global") && this.isWord(this.ahead(1), "using"))) {
+            this.readUsing();
+            return;
+        }
+        if (this.sees("extern") && this.isWord(this.ahead(1), "alias")) {
+            this.skipToEnd();
+            return;
+        }
+        if (this.accepts("namespace")) {
+            String name = this.readDotted();
+            String outer = this.space;
+            this.space = if (outer == "") name else "${outer}.${name}";
+            if (this.accepts("{")) {
+                this.readDeclarations(true);
+                this.accepts("}");
+                this.accepts(";");
+                this.space = outer;
+            } else {
+                this.accepts(";");
+            }
+            return;
+        }
+        String doc = this.token().doc;
+        List<String> attributes = this.readAttributes();
+        if (this.sees("namespace")) {
+            // Those before were of the assembly.
+            return;
+        }
+        if (doc == "") {
+            doc = this.token().doc;
+        }
+        CSharpModifiers modifiers = this.readModifiers();
+        if (this.readsType(doc, attributes, modifiers, null)) {
+            return;
+        }
+        this.readStatement();
+    }
+
+    /// A statement of a program that starts in this file, or a function of it.
+    fun readStatement() {
+        Int start = this.at;
+        CSharpType type = this.readType();
+        CSharpToken name = this.token();
+        if (this.at > start && name.kind == CSharpTokenKind.Name && this.isWord(this.ahead(1), "(")) {
+            this.skipOne();
+            this.skipBrackets();
+            if (this.sees("{") || this.sees("=>")) {
+                this.file.loose.add(CSharpMember(CSharpMemberKind.Method, name.text, type, this.placeOf(name)));
+                this.skipBody();
+                return;
+            }
+        }
+        this.at = start;
+        while (!this.atEnd() && !this.sees("}") && !this.accepts(";")) {
+            Bool isBlock = this.sees("{");
+            if (isBlock || this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+                if (isBlock && this.token().kind == CSharpTokenKind.Name) {
+                    // `if (ready) { ... }` ends there, `new Point { X = 1 };` does not.
+                    return;
+                }
+            } else {
+                this.skipOne();
+            }
+        }
+    }
+
+    fun readUsing() {
+        Bool isGlobal = this.accepts("global");
+        this.file.isGlobal = isGlobal || this.file.isGlobal;
+        this.skipOne();
+        if (this.sees("(") || this.sees("var") || this.sees("await")) {
+            this.skipToEnd();
+            return;
+        }
+        Bool isStatic = this.accepts("static");
+        this.accepts("unsafe");
+        if (this.token().kind == CSharpTokenKind.Name && this.isWord(this.ahead(1), "=")) {
+            String name = this.token().text;
+            this.skipOne();
+            this.skipOne();
+            CSharpType meant = this.readType();
+            this.file.aliases[name] = meant;
+            if (isGlobal) {
+                this.file.globals[name] = meant;
+            }
+            this.skipToEnd();
+            return;
+        }
+        String name = this.readDotted();
+        if (!isStatic && this.sees(";")) {
+            this.file.usings.add(name);
+        }
+        this.skipToEnd();
+    }
+
+    /// `global::System.Text`: `System.Text`.
+    fun readDotted(): String {
+        if (this.isWord(this.ahead(1), "::")) {
+            this.skipOne();
+            this.skipOne();
+        }
+        List<String> words = [];
+        while (this.token().kind == CSharpTokenKind.Name) {
+            words.add(this.token().text);
+            this.skipOne();
+            if (!this.accepts(".")) {
+                break;
+            }
+        }
+        return words.join(".");
+    }
+
+    /// Past `[Obsolete("...")]`: the names, without `Attribute`.
+    fun readAttributes(): List<String> {
+        List<String> names = [];
+        while (this.sees("[")) {
+            Int from = this.at;
+            this.skipBrackets();
+            var depth = 0;
+            for (k in from..this.at) {
+                CSharpToken token = this.tokens[k];
+                if (this.isWord(token, "(") || this.isWord(token, "[")) {
+                    depth += 1;
+                } else if (this.isWord(token, ")") || this.isWord(token, "]")) {
+                    depth -= 1;
+                } else if (depth == 1 && token.kind == CSharpTokenKind.Name && !this.isWord(this.tokens[k + 1], ".") && !this.isWord(this.tokens[k + 1], ":")) {
+                    names.add(if (token.text.endsWith("Attribute")) token.text.substring(0, token.text.length - 9) else token.text);
+                } else if (this.isWord(token, "true") && names.length > 0 && names[names.length - 1] == "Obsolete") {
+                    // [Obsolete("...", true)]: C# refuses every call.
+                    names.add("Refused");
+                }
+            }
+        }
+        return names;
+    }
+
+    fun readModifiers(): CSharpModifiers {
+        CSharpModifiers modifiers = CSharpModifiers();
+        while (this.token().kind == CSharpTokenKind.Name && !this.token().isEscaped) {
+            String word = this.token().text;
+            Bool always = ["public", "private", "protected", "internal", "static", "readonly", "const", "virtual", "override", "abstract", "sealed", "new", "extern", "unsafe",
+                "volatile", "fixed"].contains(word);
+            // Words that are names elsewhere: a modifier when another word follows.
+            Bool sometimes = ["partial", "async", "required", "file", "ref"].contains(word) && this.ahead(1).kind == CSharpTokenKind.Name;
+            if (!always && !sometimes) {
+                break;
+            }
+            modifiers.words.add(word);
+            this.skipOne();
+        }
+        return modifiers;
+    }
+
+    // ── Types declared ──
+
+    /// Reads the type declared here, when one is; `owner`: the type it is in.
+    fun readsType(doc: String, attributes: List<String>, modifiers: CSharpModifiers, owner: CSharpDeclaration?): Bool {
+        CSharpForm? form = null;
+        var isRecord = false;
+        if (this.sees("class")) {
+            form = CSharpForm.Class;
+        } else if (this.sees("struct")) {
+            form = CSharpForm.Struct;
+        } else if (this.sees("interface")) {
+            form = CSharpForm.Interface;
+        } else if (this.sees("enum")) {
+            form = CSharpForm.Enum;
+        } else if (this.sees("delegate") && !this.isWord(this.ahead(1), "*")) {
+            form = CSharpForm.Delegate;
+        } else if (this.sees("record") && this.ahead(1).kind == CSharpTokenKind.Name) {
+            isRecord = true;
+            form = CSharpForm.Class;
+            if (this.isWord(this.ahead(1), "struct") || this.isWord(this.ahead(1), "class")) {
+                this.skipOne();
+                form = if (this.sees("struct")) CSharpForm.Struct else CSharpForm.Class;
+            }
+        }
+        if (form == null) {
+            return false;
+        }
+        this.skipOne();
+        CSharpType gives = CSharpType(CSharpKind.Named, if (form == CSharpForm.Enum) "int" else "void");
+        if (form == CSharpForm.Delegate) {
+            gives = this.readType();
+        }
+        CSharpToken name = this.token();
+        if (name.kind != CSharpTokenKind.Name) {
+            // Half written.
+            return true;
+        }
+        this.skipOne();
+        CSharpDeclaration made = CSharpDeclaration(form, name.text, this.placeOf(name));
+        made.doc = doc;
+        made.attributes = attributes;
+        made.result = gives;
+        made.home = if (owner == null) this.space else owner.fullName();
+        made.nesting = if (owner == null) 0 else owner.nesting + 1;
+        made.isPublic = modifiers.isPublic(owner != null && owner.form == CSharpForm.Interface) && (owner == null || owner.isPublic);
+        made.isStatic = modifiers.has("static");
+        made.isAbstract = modifiers.has("abstract");
+        made.isPartial = modifiers.has("partial");
+        made.isByRef = modifiers.has("ref");
+        made.isRecord = isRecord;
+        made.isGeneric = this.sees("<") || (owner != null && owner.isGeneric);
+        if (this.sees("<")) {
+            this.skipAngles();
+        }
+        if (this.sees("(")) {
+            made.hasParameters = true;
+            made.parameters = this.readParameters("(", ")");
+        }
+        if (this.accepts(":")) {
+            while (!this.atEnd()) {
+                CSharpType base = this.readType();
+                if (this.sees("(")) {
+                    this.skipBrackets();
+                }
+                made.bases.add(base);
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+        }
+        if (form == CSharpForm.Enum && made.bases.length > 0) {
+            made.result = made.bases[0];
+        }
+        while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
+            // where T : ...
+            this.skipOne();
+        }
+        this.file.declarations.add(made);
+        if (this.accepts("{")) {
+            if (form == CSharpForm.Enum) {
+                this.readValues(made);
+            } else {
+                while (!this.atEnd() && !this.sees("}")) {
+                    Int before = this.at;
+                    this.readMember(made);
+                    if (this.at == before) {
+                        this.skipOne();
+                    }
+                }
+            }
+            this.accepts("}");
+        }
+        this.accepts(";");
+        return true;
+    }
+
+    fun readValues(made: CSharpDeclaration) {
+        while (!this.atEnd() && !this.sees("}")) {
+            String doc = this.token().doc;
+            this.readAttributes();
+            if (doc == "") {
+                doc = this.token().doc;
+            }
+            CSharpToken name = this.token();
+            if (name.kind == CSharpTokenKind.Name) {
+                this.skipOne();
+                CSharpValue value = CSharpValue(name.text, this.placeOf(name));
+                value.doc = doc;
+                if (this.accepts("=")) {
+                    value.value = this.readValue("}");
+                }
+                made.values.add(value);
+            } else {
+                this.readValue("}");
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+    }
+
+    /// The tokens of a value, to the `,`, the `;` or the `close` after it.
+    fun readValue(close: String): List<CSharpToken> {
+        List<CSharpToken> value = [];
+        while (!this.atEnd() && !this.sees(",") && !this.sees(";") && !this.sees(close)) {
+            Int from = this.at;
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                this.skipBrackets();
+            } else if (this.sees("<") && this.isTypeArguments()) {
+                this.skipAngles();
+            } else {
+                this.skipOne();
+            }
+            for (k in from..this.at) {
+                value.add(this.tokens[k]);
+            }
+        }
+        return value;
+    }
+
+    /// Whether the `<` here opens the types of `new Dictionary<string, int>()`, and is no comparison: as C# tells them apart, by
+    /// what is between it and its `>`, and what follows.
+    fun isTypeArguments(): Bool {
+        var depth = 0;
+        for (k in this.at..this.tokens.length) {
+            CSharpToken token = this.tokens[k];
+            if (this.isWord(token, "<")) {
+                depth += 1;
+            } else if (this.isWord(token, ">")) {
+                depth -= 1;
+                if (depth == 0) {
+                    return ["(", ")", "]", "}", ":", ";", ",", ".", "?", "==", "!", "[", "{"].contains(this.tokens[k + 1].text);
+                }
+            } else if (token.kind != CSharpTokenKind.Name && ![",", ".", "?", "::", "(", ")", "[", "]"].contains(token.text)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // ── Members ──
+
+    fun readMember(owner: CSharpDeclaration) {
+        String doc = this.token().doc;
+        List<String> attributes = this.readAttributes();
+        if (doc == "") {
+            doc = this.token().doc;
+        }
+        CSharpModifiers modifiers = this.readModifiers();
+        if (this.readsType(doc, attributes, modifiers, owner)) {
+            return;
+        }
+        if (this.sees("~") || this.sees("implicit") || this.sees("explicit")) {
+            this.skipBody();
+            return;
+        }
+        if (owner.form == CSharpForm.Interface && modifiers.has("static") && modifiers.has("abstract")) {
+            owner.isContract = true;
+        }
+        Bool isEvent = this.accepts("event");
+        CSharpToken first = this.token();
+        CSharpMember made = CSharpMember(CSharpMemberKind.Constructor, first.text, CSharpType(CSharpKind.Named, "void"), this.placeOf(first));
+        made.doc = doc;
+        made.attributes = attributes;
+        made.isPublic = modifiers.isPublic(owner.form == CSharpForm.Interface);
+        made.isStatic = modifiers.has("static") || modifiers.has("const");
+        made.isOverride = modifiers.has("override");
+        made.isRequired = modifiers.has("required");
+        if (first.text == owner.name && this.isWord(this.ahead(1), "(")) {
+            this.skipOne();
+            made.parameters = this.readParameters("(", ")");
+            if (this.accepts(":")) {
+                this.skipOne();
+                this.skipBrackets();
+            }
+            this.skipBody();
+            // A static one makes nothing.
+            if (!made.isStatic) {
+                owner.members.add(made);
+            }
+            return;
+        }
+        made.type = this.readType();
+        if (modifiers.has("ref")) {
+            CSharpType reference = CSharpType(CSharpKind.Other, "a reference");
+            reference.written = "ref ${made.type.written}";
+            made.type = reference;
+        }
+        if (this.accepts("operator")) {
+            this.skipBody();
+            return;
+        }
+        // `IShape.Area`: a member of the interface, not of the type.
+        var isHidden = false;
+        while (this.token().kind == CSharpTokenKind.Name && !this.sees("this") && (this.isWord(this.ahead(1), ".") || this.isWord(this.ahead(1), "<"))) {
+            Int start = this.at;
+            this.skipOne();
+            if (this.sees("<")) {
+                this.skipAngles();
+            }
+            if (!this.accepts(".")) {
+                this.at = start;
+                break;
+            }
+            isHidden = true;
+        }
+        CSharpToken name = this.token();
+        if (name.kind != CSharpTokenKind.Name) {
+            // Half written.
+            this.skipBody();
+            return;
+        }
+        this.skipOne();
+        made.name = name.text;
+        made.place = this.placeOf(name);
+        if (isEvent) {
+            made.kind = CSharpMemberKind.Event;
+            this.keepMember(owner, made, isHidden);
+            while (this.accepts(",")) {
+                this.skipOne();
+            }
+            this.skipBody();
+            return;
+        }
+        if (this.isWord(name, "this") && this.sees("[")) {
+            made.kind = CSharpMemberKind.Indexer;
+            made.name = "Item";
+            made.parameters = this.readParameters("[", "]");
+            this.readAccessors(made);
+            this.keepMember(owner, made, isHidden);
+            return;
+        }
+        if (this.sees("(") || this.sees("<")) {
+            made.kind = CSharpMemberKind.Method;
+            made.isGeneric = this.sees("<");
+            if (this.sees("<")) {
+                this.skipAngles();
+            }
+            made.parameters = this.readParameters("(", ")");
+            if (made.parameters.length > 0 && made.parameters[0].way == "this") {
+                this.file.extensions.add(made.name);
+            }
+            this.skipBody();
+            this.keepMember(owner, made, isHidden);
+            return;
+        }
+        if (this.sees("{") || this.sees("=>")) {
+            made.kind = CSharpMemberKind.Property;
+            this.readAccessors(made);
+            this.keepMember(owner, made, isHidden);
+            return;
+        }
+        // Fields: `int a = 1, b;`
+        Bool isConstant = modifiers.has("const");
+        while (true) {
+            made.kind = if (isConstant) CSharpMemberKind.Constant else CSharpMemberKind.Field;
+            made.isRead = true;
+            made.isStored = true;
+            made.isWritten = !isConstant && !modifiers.has("readonly");
+            if (this.accepts("=")) {
+                List<CSharpToken> value = this.readValue(";");
+                if (isConstant) {
+                    made.value = value;
+                }
+            }
+            this.keepMember(owner, made, isHidden);
+            if (!this.accepts(",")) {
+                break;
+            }
+            CSharpToken next = this.token();
+            if (next.kind != CSharpTokenKind.Name) {
+                break;
+            }
+            this.skipOne();
+            CSharpMember other = CSharpMember(made.kind, next.text, made.type, this.placeOf(next));
+            other.doc = made.doc;
+            other.isPublic = made.isPublic;
+            other.isStatic = made.isStatic;
+            made = other;
+        }
+        this.skipToEnd();
+    }
+
+    fun keepMember(owner: CSharpDeclaration, made: CSharpMember, isHidden: Bool) {
+        if (!isHidden) {
+            owner.members.add(made);
+        }
+    }
+
+    /// `{ get; private set; } = 1;`, `=> value;`
+    fun readAccessors(made: CSharpMember) {
+        if (this.sees("=>")) {
+            made.isRead = true;
+            this.skipToEnd();
+            return;
+        }
+        this.accepts("{");
+        made.isStored = true;
+        while (!this.atEnd() && !this.sees("}")) {
+            Int before = this.at;
+            this.readAttributes();
+            CSharpModifiers modifiers = this.readModifiers();
+            Bool open = modifiers.isPublic(true);
+            if (this.accepts("get")) {
+                made.isRead = open;
+            } else if (this.sees("set") || this.sees("init")) {
+                made.isInit = this.sees("init");
+                made.isWritten = open;
+                this.skipOne();
+            }
+            if (this.skipBody()) {
+                made.isStored = false;
+            }
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.accepts("}");
+        if (this.accepts("=")) {
+            this.skipToEnd();
+        }
+    }
+
+    fun readParameters(open: String, close: String): List<CSharpParameter> {
+        List<CSharpParameter> parameters = [];
+        this.accepts(open);
+        while (!this.atEnd() && !this.sees(close)) {
+            this.readAttributes();
+            var way = "";
+            while (["ref", "out", "in", "params", "this", "scoped", "readonly"].contains(this.token().text) && !this.token().isEscaped && !this.isWord(this.ahead(1), ",") &&
+                    !this.isWord(this.ahead(1), close)) {
+                if (!this.sees("scoped") && !this.sees("readonly")) {
+                    way = this.token().text;
+                }
+                this.skipOne();
+            }
+            CSharpType type = this.readType();
+            CSharpToken name = this.token();
+            CSharpParameter made = CSharpParameter(if (name.kind == CSharpTokenKind.Name) name.text else "", type, this.placeOf(name));
+            made.way = way;
+            if (name.kind == CSharpTokenKind.Name) {
+                this.skipOne();
+            }
+            if (this.accepts("=")) {
+                made.isOptional = true;
+                made.value = this.readValue(close);
+            }
+            parameters.add(made);
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        this.accepts(close);
+        return parameters;
+    }
+
+    // ── Types used ──
+
+    fun readType(): CSharpType {
+        Int from = this.at;
+        Bool isOblivious = this.token().isOblivious;
+        var type = this.readTypeHere();
+        while (true) {
+            CSharpType? outer = null;
+            if (this.sees("?")) {
+                this.skipOne();
+                outer = CSharpType(CSharpKind.Nullable);
+            } else if (this.sees("*")) {
+                this.skipOne();
+                outer = CSharpType(CSharpKind.Other, "a pointer");
+            } else if (this.sees("[") && (this.isWord(this.ahead(1), "]") || this.isWord(this.ahead(1), ","))) {
+                this.skipOne();
+                CSharpType array = CSharpType(CSharpKind.Array);
+                while (this.accepts(",")) {
+                    array.rank += 1;
+                }
+                this.accepts("]");
+                outer = array;
+            }
+            if (outer == null) {
+                break;
+            }
+            type.written = this.writtenFrom(from, this.at - 1);
+            outer.parts.add(type);
+            outer.isOblivious = isOblivious;
+            type = outer;
+        }
+        type.written = this.writtenFrom(from, this.at);
+        return type;
+    }
+
+    fun writtenFrom(from: Int, to: Int): String {
+        List<String> words = [];
+        for (k in from..to) {
+            CSharpToken token = this.tokens[k];
+            Bool apart = (token.text == "," && !(k + 1 < to && (this.tokens[k + 1].text == "]" || this.tokens[k + 1].text == ","))) || (k + 1 < to && token.kind == CSharpTokenKind.Name && this.tokens[k + 1].kind == CSharpTokenKind.Name) ||
+                (k + 1 < to && (token.text == ">" || token.text == "?" || token.text == "]" || token.text == ")") && this.tokens[k + 1].kind == CSharpTokenKind.Name);
+            words.add(if (apart) token.text + " " else token.text);
+        }
+        return words.join("");
+    }
+
+    fun readTypeHere(): CSharpType {
+        Bool isOblivious = this.token().isOblivious;
+        if (this.sees("ref")) {
+            this.skipOne();
+            this.accepts("readonly");
+            this.readType();
+            return CSharpType(CSharpKind.Other, "a reference");
+        }
+        if (this.accepts("(")) {
+            CSharpType tuple = CSharpType(CSharpKind.Tuple);
+            while (!this.atEnd() && !this.sees(")")) {
+                tuple.parts.add(this.readType());
+                var name = "";
+                if (this.token().kind == CSharpTokenKind.Name) {
+                    name = this.token().text;
+                    this.skipOne();
+                }
+                tuple.names.add(name);
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(")");
+            return tuple;
+        }
+        if (this.sees("delegate") && this.isWord(this.ahead(1), "*")) {
+            while (!this.atEnd() && !this.sees("<")) {
+                this.skipOne();
+            }
+            this.skipAngles();
+            return CSharpType(CSharpKind.Other, "a pointer");
+        }
+        CSharpType named = CSharpType(CSharpKind.Named);
+        named.isOblivious = isOblivious;
+        if (this.token().kind == CSharpTokenKind.Name && this.isWord(this.ahead(1), "::")) {
+            this.skipOne();
+            this.skipOne();
+        }
+        List<String> words = [];
+        while (this.token().kind == CSharpTokenKind.Name) {
+            words.add(this.token().text);
+            this.skipOne();
+            if (this.accepts("<")) {
+                List<CSharpType> given = [];
+                while (!this.atEnd() && !this.sees(">")) {
+                    this.readAttributes();
+                    given.add(this.readType());
+                    if (!this.accepts(",")) {
+                        break;
+                    }
+                }
+                this.accepts(">");
+                if (named.parts.length > 0) {
+                    return CSharpType(CSharpKind.Other, "a type of a generic type");
+                }
+                named.parts = given;
+            }
+            if (!this.sees(".") || this.ahead(1).kind != CSharpTokenKind.Name) {
+                break;
+            }
+            this.skipOne();
+        }
+        named.name = words.join(".");
+        return named;
+    }
+}
+
+export fun readCSharp(text: String, path: String): CSharpFile {
+    CSharpTokens tokens = CSharpTokens(text);
+    CSharpParser parser = CSharpParser(tokens.readAll(), path);
+    CSharpFile file = parser.readFile();
+    file.packages = tokens.packages;
+    return file;
+}

@@ -1,0 +1,2 @@
+candidate.flet:2:9 FLET1213 Undefined native method 'substr'. String has no method 'substr'. Nearest String members: substring(start: Int, [length: Int]): String, length: Int, isEmpty: Bool, toUpper(): String, padStart(width: Int, [fill: String]): String.
+error: Compilation failed: 1 error(s)

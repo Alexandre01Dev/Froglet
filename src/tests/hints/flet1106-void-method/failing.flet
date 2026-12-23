@@ -1,0 +1,6 @@
+class Runner {
+    void run() {
+        print("run")
+    }
+}
+Runner().run()

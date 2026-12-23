@@ -1,0 +1,2 @@
+var e = Error("Code", "the message")
+print(e)

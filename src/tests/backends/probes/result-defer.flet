@@ -1,0 +1,12 @@
+fun step(name: String, ok: Bool): Result<String, String> {
+    return if (ok) Ok(name) else Err("${name} failed")
+}
+fun install(fail: Bool): Result<String, String> {
+    print("lock")
+    defer print("unlock")
+    var a = step("download", true)?
+    var b = step("unpack", !fail)?
+    return Ok("${a} + ${b}")
+}
+print(install(false))
+print(install(true))

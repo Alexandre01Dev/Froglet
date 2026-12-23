@@ -1,0 +1,1391 @@
+// Port of LilyFrame's Moss/Semantics/MossResolver.cs (src/LilyFrame.Style, C#), with what it reads of
+// Semantics/ResolvedStyleSheet.cs, MossSelectors.cs, MossPlatforms.cs, StyleState.cs and TokenCssNames.cs: tokens and
+// themes, breakpoints, keyframes, styles with `extends`, their condition blocks, variants and `when` combinations,
+// ancestor terms and page rules, each declaration checked against the property registry and its grammar. It reports
+// the LF11xx diagnostics with the C# messages, in the C# order, and keeps what a module needs of the result: each
+// style's variants, options and combinations, and each token's CSS text. Not kept, because only the CSS emitter
+// reads them: the markers and selectors of ancestor terms. A declaration that reads a themed token is restated
+// under the theme (MossBlockRecord.themed), as the C# does, for the CSS. The
+// declarations of each block are kept (MossBlockRecord.properties and values) for the page writer's CSS
+// (Moss/MossCss.flet).
+import Text.TextSpan.{TextSpan};
+import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize};
+import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
+import Moss.MossParser.{mossStructuralCss, mossStateBlockNames, mossVariantKeywords};
+import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander};
+import Moss.MossValueParser.{MossValue, mossParseValue};
+import Moss.MossRegistry.{MossRegistry, MossProperty};
+import Host.Chars.{codeUnitsOf};
+import Host.Ordinal.{compareOrdinal};
+
+// ---------------------------------------------------------------- selectors, platforms, states
+
+/// MossSelectors.Elements: the pseudo-elements by their MOSS name, in ordinal order.
+export fun mossElementNames(): List<String> {
+    return ["after", "before", "details-marker", "marker", "placeholder", "scrollbar", "scrollbar-button", "scrollbar-corner", "scrollbar-thumb", "scrollbar-track", "selection"];
+}
+
+export fun mossElementCss(name: String): String? {
+    if (name == "before" || name == "after" || name == "placeholder" || name == "selection" || name == "marker") {
+        return "::" + name;
+    }
+    if (name == "details-marker") {
+        return "::-webkit-details-marker";
+    }
+    if (name == "scrollbar" || name == "scrollbar-thumb" || name == "scrollbar-track" || name == "scrollbar-corner" || name == "scrollbar-button") {
+        return "::-webkit-" + name;
+    }
+    return null;
+}
+
+/// MossSelectors.Attribute.
+fun attributeCss(name: String, value: String?): String {
+    if (value == null) {
+        return "[" + name + "]";
+    }
+    return "[" + name + "=" + cssStringSerialize(value as String) + "]";
+}
+
+/// MossPlatforms.Names.
+export fun mossPlatformNames(): List<String> {
+    return ["windows", "macos", "linux", "android", "ios", "windows10", "windows11", "mobile", "tablet", "desktop",
+        "web", "native", "light", "dark", "reduced-motion", "print"];
+}
+
+fun isTheme(name: String): Bool {
+    return name == "light" || name == "dark";
+}
+
+/// StyleStates.CssPseudoClass of a state's MOSS name.
+export fun statePseudo(state: String): String {
+    if (state == "hover") { return ":hover"; }
+    if (state == "focus") { return ":focus-visible"; }
+    if (state == "active") { return ":active"; }
+    if (state == "focused") { return ":focus"; }
+    return ":disabled";
+}
+
+/// StyleCondition: where a block applies. Its text is the C# Key, or "base".
+export class MossCondition {
+    var breakpoint: String? = null;
+    var state: String? = null;
+    var platform: String? = null;
+    var qualifier: String? = null;
+    var element: String? = null;
+
+    init() {
+    }
+
+    fun copy(): MossCondition {
+        MossCondition c = MossCondition();
+        c.breakpoint = this.breakpoint;
+        c.state = this.state;
+        c.platform = this.platform;
+        c.qualifier = this.qualifier;
+        c.element = this.element;
+        return c;
+    }
+
+    fun key(): String {
+        var text = "";
+        String? platform = this.platform;
+        if (platform != null) { text = text + "@" + platform; }
+        String? breakpoint = this.breakpoint;
+        if (breakpoint != null) { text = text + "@" + breakpoint; }
+        text = text + (this.qualifier ?? "");
+        String? state = this.state;
+        if (state != null) { text = text + ":" + state; }
+        return text + (this.element ?? "");
+    }
+
+    fun text(): String {
+        if (this.breakpoint == null && this.state == null && this.platform == null && this.qualifier == null && this.element == null) {
+            return "base";
+        }
+        return this.key();
+    }
+}
+
+/// A block of declarations: its condition, the declaration that comes first by property order (for the checks), and
+/// its declarations in the order written (for the CSS).
+export class MossBlockRecord {
+    var condition: MossCondition;
+    var count: Int = 0;
+    var properties: List<MossProperty> = [];
+    var values: List<MossValue> = [];
+    /// For each declaration, whether the resolver restated it under a theme (a value that reads a themed token)
+    /// rather than the author writing it in a theme block (ResolvedDeclaration.Themed).
+    var themed: List<Bool> = [];
+    var firstOrder: Int = 0;
+    var firstSpan: TextSpan;
+
+    init(condition: MossCondition, span: TextSpan) {
+        this.condition = condition;
+        this.firstSpan = span;
+    }
+}
+
+/// Where a block sets a property (its Froglet name), or -1.
+fun propertyIndex(record: MossBlockRecord, name: String): Int {
+    for (i in 0..record.properties.length) {
+        if (record.properties[i].name == name) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// ---------------------------------------------------------------- resolved parts
+
+/// ResolvedVariant: a yes/no variant or a choice, and the style that declares it.
+export class MossResolvedVariant {
+    var name: String = "";
+    var isChoice: Bool = false;
+    var options: List<String> = [];
+    var defaultOption: String? = null;
+    var declaredIn: String = "";
+    /// The blocks of a yes/no variant, and of each option of a choice (for the CSS).
+    var blocks: Map<String, MossBlockRecord> = {};
+    var optionBlocks: Map<String, Map<String, MossBlockRecord>> = {};
+
+    init(name: String, isChoice: Bool, options: List<String>, defaultOption: String?, declaredIn: String) {
+        this.name = name;
+        this.isChoice = isChoice;
+        this.options = options;
+        this.defaultOption = defaultOption;
+        this.declaredIn = declaredIn;
+    }
+}
+
+/// ResolvedVariantTerm.
+export class MossResolvedTerm {
+    var variant: String = "";
+    var option: String? = null;
+    var negated: Bool = false;
+
+    init(variant: String, option: String?, negated: Bool) {
+        this.variant = variant;
+        this.option = option;
+        this.negated = negated;
+    }
+
+    fun text(): String {
+        String prefix = if (this.negated) "not " else "";
+        String? option = this.option;
+        if (option == null) {
+            return prefix + this.variant;
+        }
+        return prefix + this.variant + "." + option;
+    }
+}
+
+/// ResolvedAncestor.
+export class MossResolvedAncestor {
+    var style: String = "";
+    var terms: List<MossResolvedTerm> = [];
+    var state: String? = null;
+    var attribute: String? = null;
+    var span: TextSpan;
+
+    init(style: String, terms: List<MossResolvedTerm>, state: String?, attribute: String?, span: TextSpan) {
+        this.style = style;
+        this.terms = terms;
+        this.state = state;
+        this.attribute = attribute;
+        this.span = span;
+    }
+
+    fun text(): String {
+        var text = this.style;
+        if (this.terms.length > 0) {
+            List<String> parts = [];
+            for (term in this.terms) {
+                parts.add(term.text());
+            }
+            text = text + "(" + parts.join(" and ") + ")";
+        }
+        return text + (this.state ?? "") + (this.attribute ?? "");
+    }
+}
+
+/// ResolvedCombination: a `when` of a style.
+export class MossResolvedCombination {
+    var terms: List<MossResolvedTerm> = [];
+    var ancestors: List<MossResolvedAncestor> = [];
+    var declaredIn: String = "";
+    var blocks: Map<String, MossBlockRecord> = {};
+
+    init(terms: List<MossResolvedTerm>, ancestors: List<MossResolvedAncestor>, declaredIn: String) {
+        this.terms = terms;
+        this.ancestors = ancestors;
+        this.declaredIn = declaredIn;
+    }
+}
+
+/// ResolvedStyle, without its blocks.
+export class MossResolvedStyle {
+    var name: String = "";
+    var extendsName: String? = null;
+    var variants: List<MossResolvedVariant> = [];
+    var combinations: List<MossResolvedCombination> = [];
+    /// The style's own blocks, by condition (for the CSS); a parent's are its parent's.
+    var blocks: Map<String, MossBlockRecord> = {};
+
+    init(name: String, extendsName: String?) {
+        this.name = name;
+        this.extendsName = extendsName;
+    }
+
+    fun findVariant(name: String): MossResolvedVariant? {
+        for (variant in this.variants) {
+            if (variant.name == name) {
+                return variant;
+            }
+        }
+        return null;
+    }
+}
+
+/// ResolvedToken: a token and its value as CSS text.
+export class MossResolvedToken {
+    var name: String = "";
+    var cssText: String = "";
+
+    init(name: String, cssText: String) {
+        this.name = name;
+        this.cssText = cssText;
+    }
+}
+
+/// What resolving a sheet gives: its styles in ordinal order and its tokens in ordinal order.
+export class MossResolvedSheet {
+    var styles: List<MossResolvedStyle> = [];
+    var tokens: List<MossResolvedToken> = [];
+    /// Whether the sheet has a `page { }` section, and its rules: the selectors and the blocks of each (for the CSS).
+    var hasPage: Bool = false;
+    var pageSelectors: List<List<String>> = [];
+    var pageBlocks: List<Map<String, MossBlockRecord>> = [];
+    /// The breakpoints, in ascending order, and the px width each one starts at (for the CSS's media queries).
+    var breakpoints: List<String> = [];
+    var breakpointWidths: List<Float> = [];
+
+    init() {
+    }
+
+    fun findStyle(name: String): MossResolvedStyle? {
+        for (style in this.styles) {
+            if (style.name == name) {
+                return style;
+            }
+        }
+        return null;
+    }
+}
+
+/// MossResolver.ThemeScope: an expander that sees a theme's values, and where it reports.
+class MossThemeScope {
+    var expander: MossValueExpander;
+    var diagnostics: MossDiagnosticBag;
+
+    init(expander: MossValueExpander, diagnostics: MossDiagnosticBag) {
+        this.expander = expander;
+        this.diagnostics = diagnostics;
+    }
+}
+
+/// MossResolver.BodyContext.
+class MossBodyContext {
+    var styleName: String = "";
+
+    init(styleName: String) {
+        this.styleName = styleName;
+    }
+}
+
+/// Copies what `scratch` reported from `from` on.
+fun forwardDiagnostics(scratch: MossDiagnosticBag, from: Int, diagnostics: MossDiagnosticBag) {
+    for (index in from..scratch.items.length) {
+        diagnostics.add(scratch.items[index]);
+    }
+}
+
+/// MossResolver.Resolve: resolves a parsed file, reporting into `diagnostics`.
+export fun mossResolve(file: MossFile, diagnostics: MossDiagnosticBag): MossResolvedSheet {
+    MossResolver resolver = MossResolver(file, diagnostics);
+    return resolver.resolve();
+}
+
+class MossResolver {
+    var file: MossFile;
+    var diagnostics: MossDiagnosticBag;
+    var registry: MossRegistry;
+    var tokenEntries: Map<String, MossTokenEntry> = {};
+    var keyframeNames: Set<String>;
+    var expander: MossValueExpander;
+    var themes: Map<String, MossThemeScope> = {};
+    var breakpoints: List<String> = [];
+    var breakpointWidths: List<Float> = [];
+    var styleNodes: Map<String, StyleNode> = {};
+    var resolved: Map<String, MossResolvedStyle> = {};
+    var settled: Set<String>;
+    var resolving: Set<String>;
+
+    init(file: MossFile, diagnostics: MossDiagnosticBag) {
+        this.file = file;
+        this.diagnostics = diagnostics;
+        this.registry = MossRegistry.get();
+        this.keyframeNames = Set<String>();
+        this.settled = Set<String>();
+        this.resolving = Set<String>();
+        this.expander = MossValueExpander(diagnostics, this.tokenEntries, this.keyframeNames);
+    }
+
+    fun resolve(): MossResolvedSheet {
+        this.collectTokens();
+        this.validateTokenCssNames();
+        Map<String, KeyframesNode> keyframeNodes = this.collectKeyframes();
+        for (name in keyframeNodes) {
+            this.keyframeNames.add(name);
+        }
+        this.collectThemes();
+        MossResolvedSheet sheet = MossResolvedSheet();
+        List<String> tokenNames = [];
+        for (name in this.tokenEntries) {
+            tokenNames.add(name);
+        }
+        sortOrdinal(tokenNames);
+        for (name in tokenNames) {
+            MossAtomList? value = this.expander.resolveToken(name);
+            if (value != null) {
+                sheet.tokens.add(MossResolvedToken(name, (value as MossAtomList).text()));
+            }
+        }
+        this.breakpoints = this.resolveBreakpoints();
+        sheet.breakpoints = this.breakpoints;
+        sheet.breakpointWidths = this.breakpointWidths;
+        this.collectStyles();
+        this.resolveKeyframes(keyframeNodes);
+        List<String> styleNames = [];
+        for (name in this.styleNodes) {
+            styleNames.add(name);
+        }
+        sortOrdinal(styleNames);
+        for (name in styleNames) {
+            this.resolveStyle(name);
+        }
+        List<String> resolvedNames = [];
+        for (name in this.resolved) {
+            resolvedNames.add(name);
+        }
+        sortOrdinal(resolvedNames);
+        for (name in resolvedNames) {
+            sheet.styles.add(this.resolved.get(name) as MossResolvedStyle);
+        }
+        // Ancestor terms name other styles: they are checked once every style is known.
+        for (style in sheet.styles) {
+            for (combination in style.combinations) {
+                if (combination.ancestors.length > 0) {
+                    this.checkAncestors(combination.ancestors, sheet, combination.declaredIn == style.name);
+                }
+            }
+        }
+        this.resolvePageRules(sheet);
+        return sheet;
+    }
+
+    // ------------------------------------------------------------ tokens, themes, breakpoints, keyframes
+
+    fun collectTokens() {
+        for (item in this.file.items) {
+            if (item is TokensNode tokens) {
+                if (tokens.theme != null) {
+                    continue;
+                }
+                for (declaration in tokens.body.declarations()) {
+                    if (this.tokenEntries.containsKey(declaration.name)) {
+                        this.diagnostics.report("LF1109", declaration.nameSpan, "token `${declaration.name}` is declared more than once", "keep one declaration for each token name");
+                        continue;
+                    }
+                    this.tokenEntries[declaration.name] = MossTokenEntry(declaration);
+                }
+            }
+        }
+    }
+
+    /// TokenCssNames.Validate: two tokens whose CSS custom properties would be the same.
+    fun validateTokenCssNames() {
+        List<String> names = [];
+        for (name in this.tokenEntries) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        Map<String, String> owners = {};
+        for (name in names) {
+            String cssName = "--lf-" + name.replace(".", "-");
+            String? previous = owners.get(cssName);
+            if (previous != null) {
+                MossTokenEntry entry = this.tokenEntries.get(name) as MossTokenEntry;
+                this.diagnostics.report("LF1124", entry.declaration.nameSpan, "tokens `${previous as String}` and `${name}` both normalize to CSS `${cssName}`",
+                    "rename one token and update its references so their names remain distinct after dots " + "are replaced by hyphens; no automatic fix can choose the intended public name");
+            } else {
+                owners[cssName] = name;
+            }
+        }
+    }
+
+    fun collectThemes() {
+        Map<String, Map<String, DeclarationNode>> overrides = {};
+        for (item in this.file.items) {
+            if (item is TokensNode tokens) {
+                String? themeName = tokens.theme;
+                if (themeName == null) {
+                    continue;
+                }
+                String theme = themeName as String;
+                if (!isTheme(theme)) {
+                    this.diagnostics.report("LF1142", tokens.themeSpan, "tokens cannot be restated under `@${theme}`", "the themes are `@dark` and `@light`");
+                    continue;
+                }
+                if (!overrides.containsKey(theme)) {
+                    Map<String, DeclarationNode> fresh = {};
+                    overrides[theme] = fresh;
+                }
+                Map<String, DeclarationNode> declarations = overrides.get(theme) as Map<String, DeclarationNode>;
+                for (declaration in tokens.body.declarations()) {
+                    if (!this.tokenEntries.containsKey(declaration.name)) {
+                        List<String> candidates = [];
+                        for (name in this.tokenEntries) {
+                            candidates.add(name);
+                        }
+                        String? suggestion = suggestBest(declaration.name, candidates);
+                        String help = if (suggestion == null) "declare it in a plain `tokens { }` block first: that is its value outside the theme" else "did you mean `${suggestion as String}`?";
+                        this.diagnostics.report("LF1142", declaration.nameSpan, "token `${declaration.name}` is restated under `@${theme}` but is not declared", help);
+                    } else if (declarations.containsKey(declaration.name)) {
+                        this.diagnostics.report("LF1109", declaration.nameSpan, "token `${declaration.name}` is restated more than once under `@${theme}`", "keep one value for each token and theme");
+                    } else {
+                        declarations[declaration.name] = declaration;
+                    }
+                }
+            }
+        }
+        for (theme in overrides) {
+            Map<String, DeclarationNode> declarations = overrides.get(theme) as Map<String, DeclarationNode>;
+            Map<String, MossTokenEntry> entries = {};
+            for (name in this.tokenEntries) {
+                DeclarationNode? restated = declarations.get(name);
+                DeclarationNode declared = restated ?? (this.tokenEntries.get(name) as MossTokenEntry).declaration;
+                entries[name] = MossTokenEntry(declared);
+            }
+            MossDiagnosticBag scratch = MossDiagnosticBag();
+            MossThemeScope scope = MossThemeScope(MossValueExpander(scratch, entries, this.keyframeNames), scratch);
+            List<String> names = [];
+            for (name in declarations) {
+                names.add(name);
+            }
+            sortOrdinal(names);
+            for (name in names) {
+                scope.expander.resolveToken(name);
+            }
+            forwardDiagnostics(scratch, 0, this.diagnostics);
+            this.themes[theme] = scope;
+        }
+    }
+
+    fun resolveBreakpoints(): List<String> {
+        List<DeclarationNode> declarations = [];
+        var any = false;
+        for (item in this.file.items) {
+            if (item is BreakpointsNode node) {
+                any = true;
+                for (declaration in node.body.declarations()) {
+                    declarations.add(declaration);
+                }
+            }
+        }
+        List<String> defaults = ["compact", "medium", "wide"];
+        List<Float> widths = [0.0, 768.0, 1200.0];
+        this.breakpointWidths = widths;
+        if (!any) {
+            return defaults;
+        }
+        List<String> breakpoints = [];
+        List<Float> starts = [];
+        Set<String> names = Set<String>();
+        var previous = -1.0;
+        for (declaration in declarations) {
+            if (names.contains(declaration.name)) {
+                this.diagnostics.report("LF1113", declaration.nameSpan, "breakpoint `${declaration.name}` is declared more than once", "use unique breakpoint names");
+                continue;
+            }
+            names.add(declaration.name);
+            if (mossPlatformNames().contains(declaration.name)) {
+                String what = if (isTheme(declaration.name)) "theme" else "platform";
+                this.diagnostics.report("LF1113", declaration.nameSpan, "`${declaration.name}` names a ${what}, " + "not a breakpoint",
+                    "give the breakpoint another name; `@" + declaration.name + " { }` in a style is that platform's block");
+                continue;
+            }
+            MossAtomList? atoms = null;
+            ValueListNode? value = declaration.value;
+            if (value != null) {
+                atoms = this.expander.expand(value as ValueListNode);
+            }
+            var valid = false;
+            var width = 0.0;
+            if (atoms != null) {
+                MossAtomList got = atoms as MossAtomList;
+                if (got.isSingle()) {
+                    MossAtom number = got.items[0][0];
+                    width = number.number;
+                    valid = number.kind == "number" && (number.unit == "px" || number.unit == "") && number.number >= 0.0 && !(number.unit.length == 0 && number.number != 0.0) && number.number > previous;
+                }
+            }
+            if (!valid) {
+                this.diagnostics.report("LF1113", declaration.span, "breakpoint `${declaration.name}` must have a strictly increasing non-negative px width",
+                    "write widths in ascending order, for example `compact: 0px`, `medium: 768px`");
+                continue;
+            }
+            previous = width;
+            breakpoints.add(declaration.name);
+            starts.add(width);
+        }
+        if (breakpoints.length == 0) {
+            return defaults;
+        }
+        this.breakpointWidths = starts;
+        return breakpoints;
+    }
+
+    fun collectStyles() {
+        for (item in this.file.items) {
+            if (item is StyleNode style) {
+                if (this.styleNodes.containsKey(style.name)) {
+                    this.diagnostics.report("LF1106", style.nameSpan, "style `${style.name}` is declared more than once", "keep one declaration for each style name");
+                    continue;
+                }
+                this.styleNodes[style.name] = style;
+            }
+        }
+    }
+
+    fun collectKeyframes(): Map<String, KeyframesNode> {
+        Map<String, KeyframesNode> keyframes = {};
+        for (item in this.file.items) {
+            if (item is KeyframesNode keyframe) {
+                if (keyframes.containsKey(keyframe.name)) {
+                    this.diagnostics.report("LF1116", keyframe.nameSpan, "keyframes `${keyframe.name}` is declared more than once", "use a unique keyframes name");
+                    continue;
+                }
+                keyframes[keyframe.name] = keyframe;
+            }
+        }
+        return keyframes;
+    }
+
+    fun resolveKeyframes(nodes: Map<String, KeyframesNode>) {
+        List<String> names = [];
+        for (name in nodes) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        for (name in names) {
+            KeyframesNode node = nodes.get(name) as KeyframesNode;
+            var frames = 0;
+            for (frame in node.frames) {
+                var offsets = 0;
+                var valid = true;
+                for (selector in frame.selectors) {
+                    var good = false;
+                    if (selector is IdentifierNode identifier) {
+                        good = identifier.name == "from" || identifier.name == "to";
+                    }
+                    if (selector is NumberNode number) {
+                        good = number.unit == "%" && number.value >= 0.0 && number.value <= 100.0;
+                    }
+                    if (good) {
+                        offsets += 1;
+                    } else {
+                        this.diagnostics.report("LF1116", selector.span, "invalid keyframe selector", "use `from`, `to` or a percentage from 0% to 100%");
+                        valid = false;
+                    }
+                }
+                this.resolveDeclarations(frame.body, "@keyframes " + node.name, true);
+                if (valid && offsets > 0) {
+                    frames += 1;
+                }
+            }
+            if (frames == 0) {
+                this.diagnostics.report("LF1116", node.span, "keyframes `${node.name}` has no valid frames", "add at least one valid frame selector");
+            }
+        }
+    }
+
+    fun resolveDeclarations(block: BlockNode, context: String, inKeyframes: Bool) {
+        Set<String> declared = Set<String>();
+        for (declaration in block.declarations()) {
+            MossProperty? found = this.registry.find(declaration.name);
+            if (found == null) {
+                this.reportUnknownProperty(declaration);
+                continue;
+            }
+            MossProperty property = found as MossProperty;
+            if (declared.contains(property.name)) {
+                this.diagnostics.report("LF1114", declaration.nameSpan, "`${property.mossName}` is set more than once in ${context}", "remove the duplicate declaration");
+                continue;
+            }
+            ValueListNode? value = declaration.value;
+            if (value == null) {
+                continue;
+            }
+            MossAtomList? atoms = this.expander.expand(value as ValueListNode);
+            if (atoms == null) {
+                continue;
+            }
+            MossValue? parsed = mossParseValue(property, atoms as MossAtomList, this.diagnostics, inKeyframes);
+            if (parsed != null) {
+                declared.add(property.name);
+            }
+        }
+    }
+
+    fun reportUnknownProperty(declaration: DeclarationNode) {
+        String? suggestion = suggestBest(declaration.name, this.registry.allNames());
+        String help = if (suggestion == null) "use a property from the LilyFrame style registry" else "did you mean `${suggestion as String}`?";
+        this.diagnostics.report("LF1101", declaration.nameSpan, "unknown style property `${declaration.name}`", help);
+    }
+
+    // ------------------------------------------------------------ styles
+
+    fun resolveStyle(name: String): MossResolvedStyle? {
+        if (this.settled.contains(name)) {
+            return this.resolved.get(name);
+        }
+        StyleNode node = this.styleNodes.get(name) as StyleNode;
+        if (this.resolving.contains(name)) {
+            this.diagnostics.report("LF1108", node.nameSpan, "style `${name}` participates in an extends cycle", "remove one `extends` clause from the cycle");
+            this.settled.add(name);
+            this.resolved.remove(name);
+            return null;
+        }
+        this.resolving.add(name);
+        List<MossResolvedVariant> variants = [];
+        List<MossResolvedCombination> combinations = [];
+        String? parentName = node.extendsName;
+        if (parentName != null) {
+            String parent = parentName as String;
+            if (!this.styleNodes.containsKey(parent)) {
+                List<String> candidates = [];
+                for (candidate in this.styleNodes) {
+                    candidates.add(candidate);
+                }
+                String? suggestion = suggestBest(parent, candidates);
+                String help = if (suggestion == null) "declare the parent style or remove `extends`" else "did you mean `${suggestion as String}`?";
+                this.diagnostics.report("LF1107", node.extendsSpan, "style `${parent}` does not exist", help);
+            } else {
+                this.resolveStyle(parent);
+                MossResolvedStyle? resolvedParent = this.resolved.get(parent);
+                if (resolvedParent != null) {
+                    // The child inherits its parent's variants and combinations, before its own.
+                    for (variant in (resolvedParent as MossResolvedStyle).variants) {
+                        variants.add(variant);
+                    }
+                    for (combination in (resolvedParent as MossResolvedStyle).combinations) {
+                        combinations.add(combination);
+                    }
+                }
+            }
+        }
+        MossBodyContext context = MossBodyContext(node.name);
+        Map<String, MossBlockRecord> blocks = {};
+        this.walk(node.body, MossCondition(), blocks, context);
+        this.resolveVariants(node, variants, context);
+        this.resolveCombinations(node, variants, combinations, context);
+        this.resolving.remove(name);
+        MossResolvedStyle result = MossResolvedStyle(node.name, node.extendsName);
+        result.variants = variants;
+        result.combinations = combinations;
+        result.blocks = blocks;
+        this.resolved[name] = result;
+        this.settled.add(name);
+        return result;
+    }
+
+    /// MossResolver.Walk: a body's declarations and those of the blocks nested in it, by condition.
+    fun walk(body: BlockNode, condition: MossCondition, blocks: Map<String, MossBlockRecord>, context: MossBodyContext) {
+        this.addBlock(body, condition, blocks, context);
+        for (member in body.members) {
+            if (member is StateBlockNode state) {
+                String? structural = mossStructuralCss(state.state);
+                String? element = condition.element;
+                if (structural != null) {
+                    MossCondition nested = condition.copy();
+                    nested.qualifier = (condition.qualifier ?? "") + (structural as String);
+                    this.walk(state.body, nested, blocks, context);
+                } else if (element != null) {
+                    String elementCss = element as String;
+                    if (!elementCss.startsWith("::-webkit-scrollbar") || elementCss.substring(2, elementCss.length - 2).contains(":")) {
+                        this.diagnostics.report("LF1013", state.stateSpan, "`${elementCss}` cannot be in a state of its own",
+                            "put the pseudo-element inside the state: `:${state.state} { ::… { … } }`; only " + "the scrollbar's parts take states themselves");
+                        continue;
+                    }
+                    MossCondition nested = condition.copy();
+                    nested.element = elementCss + statePseudo(state.state);
+                    this.walk(state.body, nested, blocks, context);
+                } else {
+                    MossCondition nested = condition.copy();
+                    nested.state = state.state;
+                    this.walk(state.body, nested, blocks, context);
+                }
+            } else if (member is AttributeBlockNode attribute) {
+                MossCondition nested = condition.copy();
+                nested.qualifier = (condition.qualifier ?? "") + attributeCss(attribute.name, attribute.value);
+                this.walk(attribute.body, nested, blocks, context);
+            } else if (member is ElementBlockNode pseudo) {
+                String? pseudoCss = mossElementCss(pseudo.element);
+                if (pseudoCss == null) {
+                    String? nearest = suggestBest(pseudo.element, mossElementNames());
+                    List<String> all = [];
+                    for (k in mossElementNames()) {
+                        all.add("::" + k);
+                    }
+                    String help = if (nearest == null) "use one of " + all.join(", ") else "did you mean `::${nearest as String}`?";
+                    this.diagnostics.report("LF1143", pseudo.nameSpan, "unknown pseudo-element `::${pseudo.element}`", help);
+                    // Still check the declarations.
+                    Map<String, MossBlockRecord> scratch = {};
+                    this.walk(pseudo.body, MossCondition(), scratch, context);
+                    continue;
+                }
+                if (condition.element != null) {
+                    this.diagnostics.report("LF1013", pseudo.nameSpan, "a pseudo-element has no pseudo-element of its own", "write the two pseudo-element blocks side by side");
+                    continue;
+                }
+                MossCondition nested = condition.copy();
+                nested.element = pseudoCss;
+                this.walk(pseudo.body, nested, blocks, context);
+            } else if (member is BreakpointBlockNode block) {
+                if (mossPlatformNames().contains(block.breakpoint)) {
+                    if (block.breakpoint == "windows10" || block.breakpoint == "windows11") {
+                        this.diagnostics.report("LF1134", block.nameSpan, "`@${block.breakpoint}` applies natively only: no host sets its attribute on the web",
+                            "use `@windows` for a rule that every Windows host applies; the rule emitted for " + "`@${block.breakpoint}` waits for `data-platform-version` on the root " + "element");
+                    }
+                    MossCondition nested = condition.copy();
+                    nested.platform = block.breakpoint;
+                    this.walk(block.body, nested, blocks, context);
+                    continue;
+                }
+                if (!this.breakpoints.contains(block.breakpoint)) {
+                    List<String> candidates = [];
+                    for (b in this.breakpoints) { candidates.add(b); }
+                    for (p in mossPlatformNames()) { candidates.add(p); }
+                    String? suggestion = suggestBest(block.breakpoint, candidates);
+                    String help = if (suggestion == null) "declare it in `breakpoints { }`" else "did you mean `@${suggestion as String}`?";
+                    this.diagnostics.report("LF1112", block.nameSpan, "unknown breakpoint `@${block.breakpoint}`", help);
+                    continue;
+                }
+                MossCondition nested = condition.copy();
+                nested.breakpoint = block.breakpoint;
+                this.walk(block.body, nested, blocks, context);
+            }
+        }
+    }
+
+    /// MossResolver.AddBlock: the declarations of one block, checked.
+    fun addBlock(block: BlockNode, condition: MossCondition, blocks: Map<String, MossBlockRecord>, context: MossBodyContext) {
+        MossThemeScope? own = null;
+        String? platform = condition.platform;
+        if (platform != null) {
+            own = this.themes.get(platform as String);
+        }
+        MossValueExpander expander = this.expander;
+        if (own != null) {
+            expander = (own as MossThemeScope).expander;
+        }
+        String key = condition.key();
+        Set<String> declaredInThisBlock = Set<String>();
+        for (declaration in block.declarations()) {
+            MossProperty? found = this.registry.find(declaration.name);
+            if (found == null) {
+                this.reportUnknownProperty(declaration);
+                continue;
+            }
+            MossProperty property = found as MossProperty;
+            if (declaredInThisBlock.contains(property.name)) {
+                this.diagnostics.report("LF1114", declaration.nameSpan, "`${property.mossName}` is set more than once in ${condition.text()}",
+                    "remove the duplicate declaration; use a child style or a condition block to override it");
+                continue;
+            }
+            declaredInThisBlock.add(property.name);
+            ValueListNode? valueNode = declaration.value;
+            if (valueNode == null) {
+                continue;
+            }
+            var reported = 0;
+            if (own != null) {
+                reported = (own as MossThemeScope).diagnostics.count();
+            }
+            MossAtomList? atoms = expander.expand(valueNode as ValueListNode);
+            if (own != null) {
+                forwardDiagnostics((own as MossThemeScope).diagnostics, reported, this.diagnostics);
+            }
+            if (atoms == null) {
+                continue;
+            }
+            MossAtomList list = atoms as MossAtomList;
+            MossValue? parsed = mossParseValue(property, list, this.diagnostics, false);
+            if (parsed == null) {
+                continue;
+            }
+            MossValue value = parsed as MossValue;
+            if (value.kind == "animation" && !this.keyframeNames.contains(value.keyframes)) {
+                List<String> candidates = [];
+                for (k in this.keyframeNames) {
+                    candidates.add(k);
+                }
+                String? suggestion = suggestBest(value.keyframes, candidates);
+                String help = if (suggestion == null) "declare `@keyframes " + value.keyframes + " { … }`" else "did you mean `${suggestion as String}`?";
+                this.diagnostics.report("LF1115", list.span, "keyframes `${value.keyframes}` does not exist", help);
+                continue;
+            }
+            if (property.tier == 2) {
+                this.diagnostics.report("LF1118", declaration.nameSpan, "`${property.mossName}` is web-only in LilyFrame 0.1", "the native renderer does not guarantee this property's behaviour yet");
+            }
+            MossBlockRecord? record = blocks.get(key);
+            if (record == null) {
+                MossBlockRecord made = MossBlockRecord(condition, declaration.span);
+                made.firstOrder = property.order;
+                blocks[key] = made;
+                record = made;
+            }
+            MossBlockRecord got = record as MossBlockRecord;
+            if (got.count == 0 || property.order < got.firstOrder) {
+                got.firstOrder = property.order;
+                got.firstSpan = declaration.span;
+            }
+            got.count += 1;
+            // A theme block the author writes has the last word over what a themed token restated there.
+            Int restated = propertyIndex(got, property.name);
+            if (restated >= 0 && got.themed[restated]) {
+                got.values[restated] = value;
+                got.themed[restated] = false;
+            } else {
+                got.properties.add(property);
+                got.values.add(value);
+                got.themed.add(false);
+            }
+            if (own == null) {
+                this.addThemed(declaration, property, value, condition, blocks);
+            }
+        }
+        if (own == null && condition.platform == null && condition.breakpoint == null) {
+            this.keepPartsUnderThemes(condition, blocks);
+        }
+    }
+
+    /// MossResolver.KeepPartsUnderThemes: a whole restated under a theme (`border: 1px solid line`, `line` themed)
+    /// would reset there the parts written beside it; they are restated under the theme with it.
+    fun keepPartsUnderThemes(condition: MossCondition, blocks: Map<String, MossBlockRecord>) {
+        MossBlockRecord? plain = blocks.get(condition.key());
+        if (plain == null) {
+            return;
+        }
+        MossBlockRecord parts = plain as MossBlockRecord;
+        for (theme in this.themes) {
+            MossCondition under = condition.copy();
+            under.platform = theme;
+            MossBlockRecord? found = blocks.get(under.key());
+            if (found == null) {
+                continue;
+            }
+            MossBlockRecord themed = found as MossBlockRecord;
+            Int wholes = themed.properties.length;
+            for (w in 0..wholes) {
+                if (!themed.themed[w]) {
+                    continue;
+                }
+                String whole = themed.properties[w].name;
+                for (p in 0..parts.properties.length) {
+                    MossProperty part = parts.properties[p];
+                    if (part.refines.contains(whole) && propertyIndex(themed, part.name) < 0) {
+                        themed.properties.add(part);
+                        themed.values.add(parts.values[p]);
+                        themed.themed.add(true);
+                    }
+                }
+            }
+        }
+    }
+
+    /// MossResolver.AddThemed: a declaration whose value reads a themed token says a value for each theme; where the
+    /// theme's value differs, the declaration is restated under the theme (`@dark`), as if written in a theme block.
+    /// Inside a breakpoint or a platform block that is an error.
+    fun addThemed(declaration: DeclarationNode, property: MossProperty, value: MossValue, condition: MossCondition, blocks: Map<String, MossBlockRecord>) {
+        ValueListNode? valueNode = declaration.value;
+        if (valueNode == null) {
+            return;
+        }
+        List<String> names = [];
+        for (theme in this.themes) {
+            names.add(theme);
+        }
+        sortOrdinal(names);
+        for (theme in names) {
+            MossThemeScope scope = this.themes.get(theme) as MossThemeScope;
+            Int reported = scope.diagnostics.count();
+            MossAtomList? atoms = scope.expander.expand(valueNode as ValueListNode);
+            MossValue? themed = null;
+            if (atoms != null) {
+                themed = mossParseValue(property, atoms as MossAtomList, scope.diagnostics, false);
+            }
+            forwardDiagnostics(scope.diagnostics, reported, this.diagnostics);
+            if (themed == null || (themed as MossValue).css == value.css) {
+                continue;
+            }
+            if (condition.platform != null || condition.breakpoint != null) {
+                this.diagnostics.report("LF1142", declaration.span, "`${property.mossName}` reads a token that `@${theme}` restates, inside ${condition.text()}",
+                    "a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint " + "or a platform block, write the `@${theme}` value in a theme block of its own");
+                continue;
+            }
+            MossCondition under = condition.copy();
+            under.platform = theme;
+            String key = under.key();
+            MossBlockRecord? found = blocks.get(key);
+            if (found == null) {
+                MossBlockRecord made = MossBlockRecord(under, declaration.span);
+                made.firstOrder = property.order;
+                blocks[key] = made;
+                found = made;
+            }
+            MossBlockRecord record = found as MossBlockRecord;
+            Int previous = propertyIndex(record, property.name);
+            if (previous < 0) {
+                record.properties.add(property);
+                record.values.add(themed as MossValue);
+                record.themed.add(true);
+            } else if (record.themed[previous]) {
+                record.values[previous] = themed as MossValue;
+            }
+        }
+    }
+
+    /// MossResolver.ResolveBody: a part's blocks (checked), as records.
+    fun resolveBody(body: BlockNode, context: MossBodyContext): Map<String, MossBlockRecord> {
+        Map<String, MossBlockRecord> blocks = {};
+        this.walk(body, MossCondition(), blocks, context);
+        return blocks;
+    }
+
+    fun isValidVariantName(name: String, span: TextSpan, what: String, isVariant: Bool): Bool {
+        String? reason = null;
+        if (name.contains(".")) {
+            reason = "contains a dot, which separates a variant from its option in `when`";
+        } else if (mossVariantKeywords().contains(name)) {
+            reason = "is a word of the variant syntax";
+        } else if (isVariant && this.registry.find(name) != null) {
+            reason = "is the name of a style property";
+        }
+        if (reason == null) {
+            return true;
+        }
+        this.diagnostics.report("LF1127", span, "${what} name `${name}` ${reason as String}", "choose a plain name that is not a property and not `variant`, `when`, `and` or `default`");
+        return false;
+    }
+
+    fun resolveVariants(node: StyleNode, variants: List<MossResolvedVariant>, context: MossBodyContext) {
+        for (member in node.body.members) {
+            if (member is VariantNode variant) {
+                var valid = this.isValidVariantName(variant.name, variant.nameSpan, "variant", true);
+                if (valid) {
+                    MossResolvedVariant? existing = null;
+                    for (candidate in variants) {
+                        if (existing == null && candidate.name == variant.name) {
+                            existing = candidate;
+                        }
+                    }
+                    if (existing != null) {
+                        MossResolvedVariant found = existing as MossResolvedVariant;
+                        String message = if (found.declaredIn == node.name) "variant `${variant.name}` is declared more than once in style `${node.name}`" else "variant `${variant.name}` is already declared by `${found.declaredIn}`, which " + "`${node.name}` extends";
+                        this.diagnostics.report("LF1126", variant.nameSpan, message,
+                            "keep one declaration; to change what an inherited variant does, give this style a variant " + "of another name or a `when` on the inherited one");
+                        valid = false;
+                    }
+                }
+                if (!variant.isChoice) {
+                    Map<String, MossBlockRecord> body = this.resolveBody(variant.body, context);
+                    if (valid) {
+                        MossResolvedVariant made = MossResolvedVariant(variant.name, false, [], null, node.name);
+                        made.blocks = body;
+                        variants.add(made);
+                    }
+                    continue;
+                }
+                List<String> options = [];
+                String? defaultOption = null;
+                for (option in variant.options) {
+                    if (!this.isValidVariantName(option.name, option.span, "option", false)) {
+                        valid = false;
+                        continue;
+                    }
+                    if (options.contains(option.name)) {
+                        this.diagnostics.report("LF1128", option.span, "option `${option.name}` is listed more than once in variant `${variant.name}`", "list each option once");
+                        continue;
+                    }
+                    options.add(option.name);
+                    if (!option.isDefault) {
+                        continue;
+                    }
+                    if (defaultOption != null) {
+                        this.diagnostics.report("LF1132", option.span, "variant `${variant.name}` marks both `${defaultOption as String}` and `${option.name}` as default", "keep `default` before one option only");
+                        continue;
+                    }
+                    defaultOption = option.name;
+                }
+                Set<String> withBlocks = Set<String>();
+                Map<String, Map<String, MossBlockRecord>> optionBlocks = {};
+                for (inner in variant.body.members) {
+                    if (inner is VariantOptionBlockNode block) {
+                        Map<String, MossBlockRecord> optionBody = this.resolveBody(block.body, context);
+                        if (!options.contains(block.option)) {
+                            String? suggestion = suggestBest(block.option, options);
+                            String help = if (suggestion == null) "list `${block.option}` in the header: `variant ${variant.name}: … | ${block.option}`" else "did you mean `${suggestion as String}`?";
+                            this.diagnostics.report("LF1129", block.nameSpan, "variant `${variant.name}` has no option `${block.option}`", help);
+                            continue;
+                        }
+                        if (withBlocks.contains(block.option)) {
+                            this.diagnostics.report("LF1128", block.nameSpan, "option `${block.option}` of variant `${variant.name}` has more than one block", "merge the blocks into one");
+                            continue;
+                        }
+                        withBlocks.add(block.option);
+                        optionBlocks[block.option] = optionBody;
+                    }
+                }
+                if (valid && options.length > 0) {
+                    MossResolvedVariant made = MossResolvedVariant(variant.name, true, options, defaultOption ?? options[0], node.name);
+                    made.optionBlocks = optionBlocks;
+                    variants.add(made);
+                }
+            }
+        }
+    }
+
+    /// MossResolver.CheckTerm: one `[not] name[.option]` against a style's variants; null after a diagnostic, which
+    /// is reported only when `report` is set.
+    fun checkTerm(term: WhenTermSyntax, variants: List<MossResolvedVariant>, styleName: String, seen: List<MossResolvedTerm>, report: Bool): MossResolvedTerm? {
+        MossResolvedVariant? found = null;
+        for (candidate in variants) {
+            if (found == null && candidate.name == term.variant) {
+                found = candidate;
+            }
+        }
+        if (found == null) {
+            List<String> names = [];
+            for (candidate in variants) {
+                names.add(candidate.name);
+            }
+            String? suggestion = suggestBest(term.variant, names);
+            String help = if (suggestion == null) "declare `variant ${term.variant} { … }` in that style or in the one it extends" else "did you mean `${suggestion as String}`?";
+            if (report) {
+                this.diagnostics.report("LF1130", term.span, "style `${styleName}` has no variant `${term.variant}`", help);
+            }
+            return null;
+        }
+        MossResolvedVariant variant = found as MossResolvedVariant;
+        for (other in seen) {
+            if (other.variant == term.variant && !(other.negated && term.negated)) {
+                String message = if (variant.isChoice) "`when` names choice `${term.variant}` twice; two of its options are never active " + "together" else "`when` names variant `${term.variant}` twice";
+                if (report) {
+                    this.diagnostics.report("LF1131", term.span, message, "name each variant once; write one `when` block per option");
+                }
+                return null;
+            }
+        }
+        String? option = term.option;
+        if (!variant.isChoice && option != null) {
+            if (report) {
+                this.diagnostics.report("LF1131", term.span, "`${term.variant}` is a yes/no variant and has no option `${option as String}`", "write `${term.variant}` alone");
+            }
+            return null;
+        }
+        if (variant.isChoice && option == null) {
+            List<String> forms = [];
+            for (o in variant.options) {
+                forms.add("`${term.variant}.${o}`");
+            }
+            if (report) {
+                this.diagnostics.report("LF1131", term.span, "`${term.variant}` is a choice: say which option", "write one of " + forms.join(", "));
+            }
+            return null;
+        }
+        if (option != null && !variant.options.contains(option as String)) {
+            String? suggestion = suggestBest(option as String, variant.options);
+            List<String> forms = [];
+            for (o in variant.options) {
+                forms.add("`${o}`");
+            }
+            String help = if (suggestion == null) "use one of " + forms.join(", ") else "did you mean `${term.variant}.${suggestion as String}`?";
+            if (report) {
+                this.diagnostics.report("LF1129", term.span, "variant `${term.variant}` has no option `${option as String}`", help);
+            }
+            return null;
+        }
+        MossResolvedTerm resolved = MossResolvedTerm(term.variant, term.option, term.negated);
+        seen.add(resolved);
+        return resolved;
+    }
+
+    /// MossResolver.ReadAncestors: the ancestor terms as written, their state checked; null after a diagnostic.
+    fun readAncestors(ancestors: List<WhenAncestorSyntax>): List<MossResolvedAncestor>? {
+        List<MossResolvedAncestor> result = [];
+        var valid = true;
+        for (ancestor in ancestors) {
+            String? state = null;
+            String? stateName = ancestor.state;
+            if (stateName != null) {
+                String name = stateName as String;
+                String? structural = mossStructuralCss(name);
+                if (structural != null) {
+                    state = structural;
+                } else if (mossStateBlockNames().contains(name)) {
+                    state = statePseudo(name);
+                } else {
+                    String? suggestion = suggestBest(name, mossStateBlockNames());
+                    String help = if (suggestion == null) "use :hover, :focus, :focused, :active or :disabled" else "did you mean `:${suggestion as String}`?";
+                    this.diagnostics.report("LF1014", ancestor.span, "unknown state `:${name}`", help);
+                    valid = false;
+                }
+            }
+            List<MossResolvedTerm> terms = [];
+            for (term in ancestor.terms) {
+                terms.add(MossResolvedTerm(term.variant, term.option, term.negated));
+            }
+            String? attribute = null;
+            String? attributeName = ancestor.attributeName;
+            if (attributeName != null) {
+                attribute = attributeCss(attributeName as String, ancestor.attributeValue);
+            }
+            result.add(MossResolvedAncestor(ancestor.style, terms, state, attribute, ancestor.span));
+        }
+        if (!valid) {
+            return null;
+        }
+        return result;
+    }
+
+    fun combinationKey(terms: List<MossResolvedTerm>, ancestors: List<MossResolvedAncestor>): String {
+        List<String> texts = [];
+        for (term in terms) {
+            texts.add(term.text());
+        }
+        sortOrdinal(texts);
+        List<String> ancestorTexts = [];
+        for (ancestor in ancestors) {
+            ancestorTexts.add(ancestor.text());
+        }
+        return texts.join("\n") + "\n\n" + ancestorTexts.join("\n");
+    }
+
+    fun resolveCombinations(node: StyleNode, variants: List<MossResolvedVariant>, combinations: List<MossResolvedCombination>, context: MossBodyContext) {
+        for (member in node.body.members) {
+            if (member is WhenNode whenNode) {
+                Map<String, MossBlockRecord> whenBlocks = this.resolveBody(whenNode.body, context);
+                List<MossResolvedTerm> terms = [];
+                var valid = true;
+                for (term in whenNode.terms) {
+                    if (this.checkTerm(term, variants, node.name, terms, true) == null) {
+                        valid = false;
+                    }
+                }
+                List<MossResolvedAncestor>? given = this.readAncestors(whenNode.ancestors);
+                if (!valid || given == null) {
+                    continue;
+                }
+                List<MossResolvedAncestor> ancestors = given as List<MossResolvedAncestor>;
+                String key = this.combinationKey(terms, ancestors);
+                var duplicate = false;
+                for (existing in combinations) {
+                    if (this.combinationKey(existing.terms, existing.ancestors) == key) {
+                        duplicate = true;
+                    }
+                }
+                if (duplicate) {
+                    TextSpan span = if (whenNode.terms.length == 0) whenNode.ancestors[0].span else whenNode.terms[0].span;
+                    List<String> parts = [];
+                    for (term in terms) {
+                        parts.add(term.text());
+                    }
+                    for (ancestor in ancestors) {
+                        parts.add("in " + ancestor.text());
+                    }
+                    this.diagnostics.report("LF1133", span, "style `${node.name}` already has a `when` for " + parts.join(" and "), "merge the two blocks into one");
+                    continue;
+                }
+                MossResolvedCombination made = MossResolvedCombination(terms, ancestors, node.name);
+                made.blocks = whenBlocks;
+                combinations.add(made);
+            }
+        }
+    }
+
+    /// MossResolver.AncestorSelector, as far as it checks: each ancestor names a style, and its terms that style's
+    /// variants. False after a diagnostic (reported only when `report` is set).
+    fun checkAncestors(ancestors: List<MossResolvedAncestor>, sheet: MossResolvedSheet, report: Bool): Bool {
+        var valid = true;
+        for (ancestor in ancestors) {
+            MossResolvedStyle? target = sheet.findStyle(ancestor.style);
+            if (target == null) {
+                List<String> names = [];
+                for (style in sheet.styles) {
+                    names.add(style.name);
+                }
+                String? suggestion = suggestBest(ancestor.style, names);
+                String help = if (suggestion == null) "an ancestor term names a style of the same file" else "did you mean `in ${suggestion as String}`?";
+                if (report) {
+                    this.diagnostics.report("LF1140", ancestor.span, "`in ${ancestor.style}` names a style that does not exist", help);
+                }
+                valid = false;
+                continue;
+            }
+            MossResolvedStyle style = target as MossResolvedStyle;
+            List<MossResolvedTerm> seen = [];
+            for (term in ancestor.terms) {
+                WhenTermSyntax syntax = WhenTermSyntax(term.variant, term.option, ancestor.span, term.negated);
+                if (this.checkTerm(syntax, style.variants, style.name, seen, report) == null) {
+                    valid = false;
+                }
+            }
+        }
+        return valid;
+    }
+
+    /// MossResolver.ResolvePageRules: the rules of the `page` sections, checked.
+    fun resolvePageRules(sheet: MossResolvedSheet) {
+        MossBodyContext context = MossBodyContext("page");
+        for (item in this.file.items) {
+            if (item is PageNode page) {
+                sheet.hasPage = true;
+                for (member in page.body.members) {
+                    if (member is PageRuleNode rule) {
+                        this.resolvePageRule(rule, sheet, context);
+                    }
+                }
+            }
+        }
+    }
+
+    fun resolvePageRule(rule: PageRuleNode, sheet: MossResolvedSheet, context: MossBodyContext) {
+        var pseudo = false;
+        for (selector in rule.selectors) {
+            if (selector.startsWith("::")) {
+                String name = selector.substring(2, selector.length - 2);
+                if (mossElementCss(name) != null) {
+                    pseudo = true;
+                    continue;
+                }
+                String? suggestion = suggestBest(name, mossElementNames());
+                List<String> all = [];
+                for (k in mossElementNames()) {
+                    all.add("::" + k);
+                }
+                String help = if (suggestion == null) "use one of " + all.join(", ") else "did you mean `::${suggestion as String}`?";
+                this.diagnostics.report("LF1143", rule.selectorSpan, "unknown pseudo-element `${selector}`", help);
+            } else if (selector != "*" && !isTagName(selector)) {
+                this.diagnostics.report("LF1141", rule.selectorSpan, "`${selector}` is not an element name",
+                    "a page rule names elements by their tag, in lower case (`button`, `td`), `*` for every " + "element, or a pseudo-element of the page (`::scrollbar`)");
+            }
+        }
+        sheet.pageSelectors.add(rule.selectors);
+        sheet.pageBlocks.add(this.checkPageRuleBody(rule.body, pseudo, context));
+        for (member in rule.body.members) {
+            if (member is WhenNode whenNode) {
+                if (whenNode.terms.length > 0 || whenNode.ancestors.length == 0) {
+                    this.diagnostics.report("LF1141", whenNode.span, "a page rule has no variants: its `when` takes ancestor terms only", "write `when in style(variant) { … }`");
+                    this.resolveBody(whenNode.body, context);
+                    continue;
+                }
+                List<MossResolvedAncestor>? given = this.readAncestors(whenNode.ancestors);
+                if (given != null) {
+                    if (this.checkAncestors(given as List<MossResolvedAncestor>, sheet, true)) {
+                        this.checkPageRuleBody(whenNode.body, pseudo, context);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The `Add` of ResolvePageRules: a pseudo-element of the page takes declarations and states only.
+    fun checkPageRuleBody(body: BlockNode, pseudo: Bool, context: MossBodyContext): Map<String, MossBlockRecord> {
+        Map<String, MossBlockRecord> blocks = this.resolveBody(body, context);
+        if (!pseudo) {
+            return blocks;
+        }
+        MossBlockRecord? nested = null;
+        for (key in blocks) {
+            MossBlockRecord block = blocks.get(key) as MossBlockRecord;
+            if (block.count == 0 || (block.condition.qualifier == null && block.condition.element == null)) {
+                continue;
+            }
+            if (nested == null) {
+                nested = block;
+            } else if (blockBefore(block, nested as MossBlockRecord, this.breakpoints)) {
+                nested = block;
+            }
+        }
+        if (nested != null) {
+            this.diagnostics.report("LF1141", (nested as MossBlockRecord).firstSpan, "a pseudo-element of the page takes declarations and states only",
+                "write the structural condition, the attribute or the other pseudo-element in a rule of " + "its own");
+        }
+        return blocks;
+    }
+}
+
+/// A page rule's selector naming an element: lower-case ASCII letters, digits and hyphens.
+fun isTagName(selector: String): Bool {
+    for (code in codeUnitsOf(selector)) {
+        if (!((code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 45)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// MossResolver.OrderBlocks' scope: none, each breakpoint, each platform.
+fun blockScope(condition: MossCondition, breakpoints: List<String>): Int {
+    String? platform = condition.platform;
+    if (platform != null) {
+        return 100000 + mossPlatformNames().indexOf(platform as String);
+    }
+    String? breakpoint = condition.breakpoint;
+    if (breakpoint != null) {
+        return breakpoints.indexOf(breakpoint as String) + 1;
+    }
+    return 0;
+}
+
+export fun stateIndex(state: String?): Int {
+    if (state == null) {
+        return 0;
+    }
+    List<String> order = ["hover", "focused", "focus", "active", "disabled"];
+    return order.indexOf(state as String) + 1;
+}
+
+/// Whether `a` comes before `b` in OrderBlocks' order: scope, qualifier, element, state, key.
+fun blockBefore(a: MossBlockRecord, b: MossBlockRecord, breakpoints: List<String>): Bool {
+    Int scopeA = blockScope(a.condition, breakpoints);
+    Int scopeB = blockScope(b.condition, breakpoints);
+    if (scopeA != scopeB) {
+        return scopeA < scopeB;
+    }
+    Int q = compareOrdinal(a.condition.qualifier ?? "", b.condition.qualifier ?? "");
+    if (q != 0) {
+        return q < 0;
+    }
+    Int e = compareOrdinal(a.condition.element ?? "", b.condition.element ?? "");
+    if (e != 0) {
+        return e < 0;
+    }
+    Int sa = stateIndex(a.condition.state);
+    Int sb = stateIndex(b.condition.state);
+    if (sa != sb) {
+        return sa < sb;
+    }
+    return compareOrdinal(a.condition.key(), b.condition.key()) < 0;
+}

@@ -1,0 +1,5 @@
+candidate.flet:4:19 FLET1213 Undefined native property 'crad'. app.moss has no style `crad`; the nearest: `s.card`, `s.badge`, `s.tokens`.
+  write: print(className(s.card), className(s.badge(tone: BadgeTone.gren)))
+candidate.flet:4:60 FLET1213 Undefined native property 'gren'. `BadgeTone` has no option `gren`; the nearest: `BadgeTone.green`, `BadgeTone.plain`, `BadgeTone.amber`.
+  write: print(className(s.crad), className(s.badge(tone: BadgeTone.green)))
+error: Compilation failed: 2 error(s)

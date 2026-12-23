@@ -1,0 +1,3 @@
+candidate.flet:1:1 FLET1302 Unable to read imported module 'std/jsn.flet'. No module 'std.jsn'. Nearest: std.json, std.csv, std.fs.
+  write: include std.json as json;
+error: Compilation failed: 1 error(s)

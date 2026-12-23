@@ -1,0 +1,11 @@
+CODE text
+Error(CODE): text
+got Error(CODE): text
+Error(CODE): text
+[Error(CODE): text]
+MINE thrown here
+Error(MINE): thrown here
+FLET2501
+FLET2002 Division by zero.
+[ok, NEGATIVE/got -2, ok]
+[exit 0]

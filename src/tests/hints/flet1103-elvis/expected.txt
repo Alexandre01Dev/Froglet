@@ -1,0 +1,3 @@
+candidate.flet:2:19 FLET1103 Expected ')', found ':'. Froglet's fallback for null is '??', not '?:'.
+  write: print(m.get("b") ?? 0)
+error: Compilation failed: 1 error(s)

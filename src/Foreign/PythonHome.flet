@@ -1,0 +1,262 @@
+// Which Python a program uses, and where its modules are. Found by reading files: the language server asks too, and opening a
+// folder starts no process (Docs/froglet/security.md). A program that no longer finds what its build found looks again, by the
+// same tables (pythonPlaces, pythonLibraries), which its C holds (Tools/FletLlvm/runtime/fletllvm-python.h).
+import Host.Files.{environmentVariable, listDir, readAllText, FileText};
+import Host.FileSystem.{combine, fileExists, isDirectory, getDirectoryName, getFileName, getFullPath, isPathRooted};
+import Host.System.{runsOnWindows};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.CTokens.{wholeNumber};
+
+/// 3.9 has every function of libpython that a program calls; the versions looked for stop well after today's.
+const oldestMinor = 9;
+const newestMinor = 30;
+
+/// The folders of installations, the usual ones first: `%` is the minor version, `~` the home folder, `*` the end of a name.
+export fun pythonPlaces(): List<String> {
+    // On a Mac, looking under /home asks the network for it, 15 ms each time.
+    return if (pythonSystem() == "darwin")
+        ["/opt/homebrew/opt/python@3.%", "/usr/local/opt/python@3.%", "/Library/Frameworks/Python.framework/Versions/3.%",
+            "~/.local/share/uv/python/cpython-3.%.*", "~/.pyenv/versions/3.%.*"]
+        else ["/usr", "/usr/local", "~/.local/share/uv/python/cpython-3.%.*", "~/.pyenv/versions/3.%.*", "/home/linuxbrew/.linuxbrew/opt/python@3.%"];
+}
+
+/// libpython in one of those folders.
+export fun pythonLibraries(): List<String> {
+    return ["Frameworks/Python.framework/Versions/3.%/Python", "Python", "lib/libpython3.%.dylib", "lib/x86_64-linux-gnu/libpython3.%.so.1.0",
+        "lib/aarch64-linux-gnu/libpython3.%.so.1.0", "lib64/libpython3.%.so.1.0", "lib/libpython3.%.so.1.0", "lib/libpython3.%.so"];
+}
+
+export class PythonHome {
+    var library: String;
+    /// The python of the installation, or of the virtual environment: it tells Python where its packages are.
+    var executable: String;
+    var minor: Int;
+    /// Where modules are looked for, in the order of Python's own sys.path.
+    var folders: List<String> = [];
+
+    init(library: String, executable: String, minor: Int) {
+        this.library = library;
+        this.executable = executable;
+        this.minor = minor;
+    }
+}
+
+/// sys.platform, here.
+export fun pythonSystem(): String {
+    return if (runsOnWindows()) "win32" else if (isDirectory("/System/Library")) "darwin" else "linux";
+}
+
+fun homeFolder(): String {
+    return environmentVariable("HOME") ?? "";
+}
+
+/// The folders `place` stands for with this minor version, the highest name first.
+fun foldersOf(place: String, minor: Int): List<String> {
+    var path = place.replace("%", str(minor));
+    if (path.startsWith("~")) {
+        path = homeFolder() + path.substring(1);
+    }
+    if (!path.endsWith("*")) {
+        return [path];
+    }
+    List<String> found = [];
+    String parent = getDirectoryName(path) ?? "";
+    String start = getFileName(path);
+    start = start.substring(0, start.length - 1);
+    if (!fileExists(parent)) {
+        return found;
+    }
+    List<String> names = listDir(parent) ?? found;
+    names.sort();
+    for (k in 0..names.length) {
+        String name = getFileName(names[names.length - 1 - k]);
+        if (name.startsWith(start)) {
+            found.add(combine(parent, name));
+        }
+    }
+    return found;
+}
+
+/// Whether `folder` may hold that Python: asked for thirty versions in ten places, before looking for a library there.
+fun mayHold(folder: String, minor: Int): Bool {
+    String standard = "/lib/python3.${minor}";
+    return if (folder == "/usr" || folder == "/usr/local") fileExists(folder + standard) || fileExists("${folder}/lib64/python3.${minor}") else fileExists(folder);
+}
+
+/// The Python 3.`minor` installed in `folder`, or null.
+fun homeIn(folder: String, minor: Int): PythonHome? {
+    if (!mayHold(folder, minor)) {
+        return null;
+    }
+    for (pattern in pythonLibraries()) {
+        String library = combine(folder, pattern.replace("%", str(minor)));
+        if (!fileExists(library)) {
+            continue;
+        }
+        // A framework holds its own bin and lib.
+        String prefix = if (pattern.endsWith("/Python")) getDirectoryName(library) ?? folder else folder;
+        PythonHome home = PythonHome(library, combine(combine(folder, "bin"), "python3.${minor}"), minor);
+        String standard = combine(combine(prefix, "lib"), "python3.${minor}");
+        for (path in [standard, combine(standard, "lib-dynload")]) {
+            home.folders.add(path);
+        }
+        String user = homeFolder();
+        for (path in [combine(user, "Library/Python/3.${minor}/lib/python/site-packages"), combine(user, ".local/lib/python3.${minor}/site-packages"),
+                combine(standard, "site-packages"), "/usr/local/lib/python3.${minor}/dist-packages", "/usr/lib/python3/dist-packages"]) {
+            if (isDirectory(path)) {
+                home.folders.add(path);
+                for (added in foldersAddedIn(path)) {
+                    home.folders.add(added);
+                }
+            }
+        }
+        return home;
+    }
+    return null;
+}
+
+/// The folders that the .pth files of the folder `packages` add to it: a package installed from where it is written (`pip install
+/// -e`, `uv sync`). A line that is code runs when Python starts, and is not followed.
+fun foldersAddedIn(packages: String): List<String> {
+    List<String> none = [];
+    List<String> added = [];
+    for (name in listDir(packages) ?? none) {
+        FileText? text = if (name.endsWith(".pth")) readAllText(combine(packages, name)) else null;
+        for (line in splitOn(if (text == null) "" else text.text, "\n")) {
+            String path = line.trim();
+            if (path != "" && !path.startsWith("#") && !path.startsWith("import")) {
+                String full = if (isPathRooted(path)) path else combine(packages, path);
+                if (isDirectory(full) && !added.contains(full)) {
+                    added.add(full);
+                }
+            }
+        }
+    }
+    return added;
+}
+
+/// The value of a line `name = value` of an environment's pyvenv.cfg.
+fun settingOf(text: String, name: String): String? {
+    for (line in splitOn(text, "\n")) {
+        Int at = line.indexOf("=");
+        if (at > 0 && line.substring(0, at).trim() == name) {
+            return line.substring(at + 1).trim();
+        }
+    }
+    return null;
+}
+
+/// The installation that the virtual environment in `folder` was made with, as it says; null when `folder` is none, or that Python is gone.
+export fun environmentBase(folder: String): PythonHome? {
+    FileText? settings = if (folder == "") null else readAllText(combine(folder, "pyvenv.cfg"));
+    if (settings == null) {
+        return null;
+    }
+    String base = getDirectoryName(settingOf(settings.text, "home") ?? "") ?? "";
+    List<String> version = splitOn(settingOf(settings.text, "version_info") ?? settingOf(settings.text, "version") ?? "", ".");
+    return homeIn(base, if (version.length > 1) wholeNumber(version[1]) ?? 0 else 0);
+}
+
+/// The virtual environment in `folder`, with the Python it was made from; null when it is not one, or that Python is gone.
+export fun environmentIn(folder: String): PythonHome? {
+    FileText? settings = if (folder == "") null else readAllText(combine(folder, "pyvenv.cfg"));
+    PythonHome? found = environmentBase(folder);
+    if (settings == null || found == null) {
+        return null;
+    }
+    Int minor = found.minor;
+    PythonHome made = PythonHome(found.library, combine(folder, "bin/python"), minor);
+    // The packages of the installation are seen only when the environment was made so.
+    Bool shares = (settingOf(settings.text, "include-system-site-packages") ?? "") == "true";
+    made.folders.add(found.folders[0]);
+    made.folders.add(found.folders[1]);
+    String packages = combine(folder, "lib/python3.${minor}/site-packages");
+    made.folders.add(packages);
+    for (added in if (isDirectory(packages)) foldersAddedIn(packages) else List<String>()) {
+        made.folders.add(added);
+    }
+    for (k in 2..found.folders.length) {
+        if (shares) {
+            made.folders.add(found.folders[k]);
+        }
+    }
+    return made;
+}
+
+/// The Python FROG_PYTHON names: a python, an environment's folder, an installation's folder.
+fun namedHome(named: String): PythonHome? {
+    String path = getFullPath(named);
+    String above = if (isDirectory(path)) path else getDirectoryName(getDirectoryName(path) ?? "") ?? "";
+    PythonHome? environment = environmentIn(above);
+    if (environment != null) {
+        return environment;
+    }
+    // python3.14: that one; python3, python: the newest of its folder.
+    String name = getFileName(path);
+    Int? asked = if (name.startsWith("python3.")) wholeNumber(name.substring(8)) else null;
+    if (asked != null) {
+        return homeIn(above, asked as Int);
+    }
+    for (k in 0..newestMinor - oldestMinor + 1) {
+        PythonHome? found = homeIn(above, newestMinor - k);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+/// The Python of a program whose sources are in `folder`: FROG_PYTHON; the project's virtual environment; the active one
+/// (VIRTUAL_ENV); then the newest installed. Null when there is none.
+export fun findPython(folder: String): PythonHome? {
+    if (runsOnWindows()) {
+        return null;
+    }
+    // Another one is not taken in its place. FROGLET_PYTHON is its name before.
+    for (name in ["FROG_PYTHON", "FROGLET_PYTHON"]) {
+        String asked = environmentVariable(name) ?? "";
+        if (asked != "") {
+            return namedHome(asked);
+        }
+    }
+    var project = folder;
+    while (project != "") {
+        for (name in [".venv", "venv"]) {
+            PythonHome? own = environmentIn(combine(project, name));
+            if (own != null) {
+                return own;
+            }
+        }
+        // Up to the folder of project.pad; a program without one looks beside itself only.
+        String? parent = getDirectoryName(project);
+        project = if (parent == null || parent == project || !belowProject(project)) "" else parent;
+    }
+    PythonHome? active = environmentIn(environmentVariable("VIRTUAL_ENV") ?? "");
+    if (active != null) {
+        return active;
+    }
+    for (k in 0..newestMinor - oldestMinor + 1) {
+        for (place in pythonPlaces()) {
+            for (candidate in foldersOf(place, newestMinor - k)) {
+                PythonHome? found = homeIn(candidate, newestMinor - k);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Whether a folder above `folder` holds the project.pad it belongs to.
+fun belowProject(folder: String): Bool {
+    var at = folder;
+    while (!fileExists(combine(at, "project.pad"))) {
+        String? parent = getDirectoryName(at);
+        if (parent == null || parent == at || parent == "") {
+            return false;
+        }
+        at = parent;
+    }
+    return at != folder;
+}

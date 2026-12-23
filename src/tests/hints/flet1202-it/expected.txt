@@ -1,0 +1,3 @@
+candidate.flet:2:17 FLET1202 Undefined name 'it'. Froglet has no implicit 'it': a lambda names its parameter, x -> x * 2.
+  write: var ys = xs.map(x -> x * 2)
+error: Compilation failed: 1 error(s)

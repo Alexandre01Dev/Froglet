@@ -1,0 +1,4 @@
+var e = Error("Code", "the message")
+print(e)
+print("${e}")
+print(e.code, e.message)

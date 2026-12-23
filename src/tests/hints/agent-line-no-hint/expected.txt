@@ -1,0 +1,5 @@
+candidate.flet:2:13 FLET1213 Undefined native method 'frobnicate'.
+  line: print(count.frobnicate(2))
+candidate.flet:3:21 FLET1215 Cannot assign a value of type 'Int' to variable 'label' of type 'String'.
+  line: var label: String = 4
+error: Compilation failed: 2 error(s)

@@ -1,0 +1,2332 @@
+// Native LLVM + Clang toolchain driver in pure Froglet (zero .NET dependency).
+import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariable};
+import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
+import Host.Chars.{codeUnitsOf};
+import Host.InputLog.{noteToolInput, noteUnknownInputs};
+import Llvm.Bytecode.Module.{Module, Function, readModule};
+import Llvm.Ir.Kinds.{Facts};
+import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
+import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
+import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
+import Llvm.Ir.ExternCalls.{externFile};
+import Llvm.Bytecode.Module.{ExternDef, ShimDef, isShimHandle};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.ForeignBuild.{foreignSteps};
+include std.cli as cli;
+include std.fs as fs;
+include std.process as process;
+
+export class ToolchainPaths {
+    var clang: String = "";
+    var vcvars: String? = null;
+    var nativeRtDir: String = "";
+    var llvmRtDir: String = "";
+    var cacheDir: String = "";
+    var error: String? = null;
+    // --clang: clang compiles the program's units and lld links them, where frog would write them itself (unitWriterSource).
+    var clangAsked: Bool = false;
+}
+
+export fun isWindowsHost(): Bool {
+    String? windir = environmentVariable("WINDIR");
+    return windir != null && windir.length > 0;
+}
+
+export fun findClang(requested: String?): String? {
+    if (requested != null && requested.length > 0) {
+        return requested;
+    }
+    String? envCc = environmentVariable("FROGLET_CC") ?? environmentVariable("CC");
+    if (envCc != null && envCc.length > 0) {
+        return envCc;
+    }
+    if (isWindowsHost()) {
+        List<String> candidates = [
+            "C:\\Program Files\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files (x86)\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\Llvm\\x64\\bin\\clang.exe"
+        ];
+        for (c in candidates) {
+            if (fileExists(c)) {
+                return c;
+            }
+        }
+        return "clang.exe";
+    }
+    return "clang";
+}
+
+export fun findVcVars(): String? {
+    if (!isWindowsHost()) {
+        return null;
+    }
+    String? inc = environmentVariable("INCLUDE");
+    if (inc != null && inc.length > 0) {
+        return null;
+    }
+    List<String> candidates = [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat"
+    ];
+    for (c in candidates) {
+        if (fileExists(c)) {
+            return c;
+        }
+    }
+    return null;
+}
+
+fun findRepoRootFrom(start: String?): String? {
+    if (start == null || start.length == 0) {
+        return null;
+    }
+    var dir: String? = start;
+    var guard = 0;
+    while (dir != null && guard < 32) {
+        String current = dir as String;
+        String rtC = combine(combine(combine(current, "Froglet"), "Native"), "froglet-rt.c");
+        String llvmC = combine(combine(combine(combine(current, "Tools"), "FletLlvm"), "runtime"), "fletllvm-full-rt.c");
+        if (fileExists(rtC) && fileExists(llvmC)) {
+            return current;
+        }
+        String? parent = getDirectoryName(current);
+        if (parent == null || parent == current) {
+            return null;
+        }
+        dir = parent;
+        guard += 1;
+    }
+    return null;
+}
+
+/// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
+fun pathFolders(): List<String>? {
+    var path = "";
+    var readable = true;
+    try {
+        path = environmentVariable("PATH") ?? "";
+    } catch (e: Error) {
+        readable = false;
+    }
+    if (!readable) {
+        return null;
+    }
+    List<String> folders = [];
+    String sep = if (isWindowsHost()) ";" else ":";
+    var rest = path;
+    while (rest.length > 0) {
+        Int at = rest.indexOf(sep);
+        var folder = rest;
+        var next = "";
+        if (at >= 0) {
+            folder = rest.substring(0, at);
+            next = rest.substring(at + 1);
+        }
+        if (folder.length > 0) {
+            folders.add(folder);
+        }
+        rest = next;
+    }
+    return folders;
+}
+
+/// The first `name` on PATH, or null.
+fun findOnPath(name: String): String? {
+    List<String>? folders = pathFolders();
+    if (folders == null) {
+        return null;
+    }
+    for (folder in folders as List<String>) {
+        String candidate = combine(folder, name);
+        if (fileExists(candidate)) {
+            return candidate;
+        }
+    }
+    return null;
+}
+
+/// Whether the compiler `cc` can be started: a path that exists, or a name found on PATH. True when PATH cannot be
+/// read, so that a host that hides it is not refused.
+fun compilerFound(cc: String): Bool {
+    if (cc.contains("/") || cc.contains("\\")) {
+        return fileExists(cc);
+    }
+    List<String>? folders = pathFolders();
+    if (folders == null) {
+        return true;
+    }
+    return findOnPath(cc) != null || (isWindowsHost() && findOnPath(cc + ".exe") != null);
+}
+
+/// The folder of the running frog: the one its host names (std.cli.frogPath), else its own program's (FROGLET_PROGRAM,
+/// which the runtime of a native program answers on Windows and Linux), else, outside Windows, the executable of this
+/// process (the parent of a shell it starts: /proc on Linux, ps on macOS), else the first frog on PATH.
+fun frogFolder(): String? {
+    String? named = cli.frogPath();
+    if (named != null && named.length > 0) {
+        return getDirectoryName(named);
+    }
+    String own = textVariable("FROGLET_PROGRAM");
+    if (own != "" && fileExists(own)) {
+        return getDirectoryName(own);
+    }
+    if (!isWindowsHost()) {
+        var exe = "";
+        try {
+            exe = process.output("sh", ["-c", "readlink /proc/\$PPID/exe 2>/dev/null || ps -o comm= -p \$PPID"]).trim();
+        } catch (e: Error) {
+            // No shell, or no way to name the executable: PATH below.
+            exe = "";
+        }
+        if (exe.startsWith("/") && fileExists(exe)) {
+            return getDirectoryName(exe);
+        }
+    }
+    String? onPath = findOnPath(if (isWindowsHost()) "frog.exe" else "frog");
+    if (onPath != null) {
+        return getDirectoryName(onPath);
+    }
+    return null;
+}
+
+/// Points tc at the runtime under `root`: an install's runtime folder (native/ and llvm/, laid out by
+/// installer/runtime/assemble.sh) or a checkout (Froglet/Native and Tools/FletLlvm/runtime). False when it holds neither.
+fun useRuntimeIn(tc: ToolchainPaths, root: String): Bool {
+    String installedNative = combine(root, "native");
+    String installedLlvm = combine(root, "llvm");
+    if (fileExists(combine(installedNative, "froglet-rt.c")) && fileExists(combine(installedLlvm, "fletllvm-full-rt.c"))) {
+        tc.nativeRtDir = installedNative;
+        tc.llvmRtDir = installedLlvm;
+        return true;
+    }
+    String repoNative = combine(combine(root, "Froglet"), "Native");
+    String repoLlvm = combine(combine(combine(root, "Tools"), "FletLlvm"), "runtime");
+    if (fileExists(combine(repoNative, "froglet-rt.c")) && fileExists(combine(repoLlvm, "fletllvm-full-rt.c"))) {
+        tc.nativeRtDir = repoNative;
+        tc.llvmRtDir = repoLlvm;
+        return true;
+    }
+    return false;
+}
+
+/// The runtime is looked for in --runtime, then FROG_REPO_ROOT, then beside the executable (<folder of frog>/../runtime,
+/// where an installer puts it), then in a checkout above the executable or the current folder.
+export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?, clangAsked: Bool = false): ToolchainPaths {
+    ToolchainPaths tc = ToolchainPaths();
+    tc.clangAsked = clangAsked;
+    String? given = requestedRuntime;
+    String givenBy = "--runtime";
+    if (given == null) {
+        given = environmentVariable("FROG_REPO_ROOT");
+        givenBy = "FROG_REPO_ROOT";
+    }
+    if (given != null) {
+        if (!useRuntimeIn(tc, given as String)) {
+            tc.error = "${givenBy} names ${given}, which holds no Froglet runtime (native/froglet-rt.c and llvm/fletllvm-full-rt.c, or a checkout's Froglet/Native and Tools/FletLlvm/runtime).";
+            return tc;
+        }
+    } else {
+        String? selfDir = frogFolder();
+        String? installed = null;
+        if (selfDir != null) {
+            String? prefix = getDirectoryName(selfDir as String);
+            if (prefix != null) {
+                installed = combine(prefix as String, "runtime");
+            }
+        }
+        var found = installed != null && useRuntimeIn(tc, installed as String);
+        if (!found && selfDir != null) {
+            String? repoRoot = findRepoRootFrom(selfDir);
+            found = repoRoot != null && useRuntimeIn(tc, repoRoot as String);
+        }
+        if (!found) {
+            String? repoRoot = findRepoRootFrom(currentDirectory());
+            found = repoRoot != null && useRuntimeIn(tc, repoRoot as String);
+        }
+        if (!found) {
+            String where = installed ?? "the runtime folder beside frog's bin folder";
+            tc.error = "The Froglet runtime is missing from this install: frog run, frog test and frog build need it (frog check and frog build --bytecode do not).\n  Looked in: ${where}\n  Fix: reinstall Froglet, then run `frog doctor`.";
+            return tc;
+        }
+    }
+
+    String? cc = findClang(requestedCc);
+    if (cc != null && compilerFound(cc as String)) {
+        tc.clang = cc as String;
+        tc.vcvars = findVcVars();
+    } else if (clangAsked || !runtimeShipped(tc)) {
+        String name = cc ?? "clang";
+        tc.error = "No C compiler found: frog run, frog test and frog build compile your program with clang, and `${name}` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers";
+        return tc;
+    }
+
+    tc.cacheDir = toolchainCacheDir();
+    createFolder(tc.cacheDir);
+    return tc;
+}
+
+/// The native build's caches: ~/.frog/cache/selfhost-rt (USERPROFILE, else HOME). The runtime objects, the LLVM units'
+/// objects (work_<name>-<tag>, workFolder) and the build cache (builds, Cli/BuildCache.flet) are all under it.
+export fun toolchainCacheDir(): String {
+    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
+    return combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
+}
+
+/// The folder where a build of the program at `entryPath` keeps its units: `<kind>_<name>-<a hash of the path>`, for two
+/// programs of the same name are two programs. On Windows, when another running frog has it (this one's own watch, a
+/// second terminal), the first free one of `…-2`, `…-3`…: never the same files at once, and each keeps its units.
+/// Elsewhere buildNativeFromModule takes a lock.
+export fun workFolder(tc: ToolchainPaths, kind: String, name: String, entryPath: String): String {
+    String folder = combine(tc.cacheDir, "${kind}_${name}-${textTag(entryPath)}");
+    if (aloneIn(folder)) {
+        return folder;
+    }
+    for (n in 2..64) {
+        if (aloneIn("${folder}-${n}")) {
+            return "${folder}-${n}";
+        }
+    }
+    return folder;
+}
+
+/// FROG_RUNTIME_GC_THRESHOLD, internal to the toolchain: when it holds a positive number of candidates, the program's
+/// own froglet-rt object is compiled with that collector threshold (-DFROGLET_DEFAULT_GC_THRESHOLD, an object of its
+/// own name, froglet-rt-<rel|dev>-gc<n>.o) instead of the adaptive default. selfcompile.sh sets 4000000 for the frog:
+/// a compile keeps a large live heap and ends soon (15 to 25 % less time, about 230 MB more at its peak on the
+/// compiler's tree). FROGLET_GC_THRESHOLD at run time still wins. Null when unset, empty or not a positive number.
+export fun runtimeGcThreshold(): String? {
+    String? value = environmentVariable("FROG_RUNTIME_GC_THRESHOLD");
+    if (value == null) {
+        return null;
+    }
+    String text = (value as String).trim();
+    if (text.length == 0 || text.length > 15) {
+        return null;
+    }
+    var nonZero = false;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (!"0123456789".contains(c)) {
+            return null;
+        }
+        if (c != "0") {
+            nonZero = true;
+        }
+    }
+    return if (nonZero) text else null;
+}
+
+var clangVersionOf: Map<String, String> = {};
+
+/// `clang --version` of `clang`, asked once per process (a build asks it for its cache key and for its objects'
+/// stamps); throws as process.output does when it cannot be asked. On Windows, where starting clang takes 80 ms, its
+/// last answer is kept in <cache>/clang-<tag of its path and of the names in its lib/clang folder>.txt: a newer clang
+/// installed in the same place under the same major version is noticed by the first build it compiles something for
+/// (clangUsed), and nothing else depends on it.
+export fun clangVersion(tc: ToolchainPaths): String {
+    String? known = clangVersionOf.get(tc.clang);
+    if (known != null) {
+        return known as String;
+    }
+    String? kept = clangVersionPath(tc);
+    if (kept != null && !cachesDisabled() && fs.exists(kept as String)) {
+        try {
+            String said = fs.readText(kept as String);
+            if (said.startsWith(tc.clang + "\n") && said.endsWith("\nend")) {
+                String before = said.substring(tc.clang.length + 1, said.length - tc.clang.length - 5);
+                clangVersionOf[tc.clang] = before;
+                return before;
+            }
+        } catch (e: Error) {
+            // Unreadable: asked again.
+        }
+    }
+    return askedClangVersion(tc);
+}
+
+/// What clang says its version is, asked now, and kept for the next builds.
+fun askedClangVersion(tc: ToolchainPaths): String {
+    if (tc.clang == "") {
+        return "";
+    }
+    String version = process.output(tc.clang, ["--version"]).trim();
+    clangVersionOf[tc.clang] = version;
+    String? kept = clangVersionPath(tc);
+    if (kept != null) {
+        createFolder(tc.cacheDir);
+        writeAllText(kept as String, "${tc.clang}\n${version}\nend");
+    }
+    return version;
+}
+
+/// Where clang's version is kept (clangVersion); null elsewhere than on Windows, or when its folder is not known.
+fun clangVersionPath(tc: ToolchainPaths): String? {
+    String? folder = getDirectoryName(tc.clang);
+    if (!isWindowsHost() || folder == null || folder == "") {
+        return null;
+    }
+    List<String> names = [];
+    try {
+        for (entry in fs.list(combine(combine(getDirectoryName(folder as String) ?? "", "lib"), "clang"))) {
+            names.add(entry);
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    names.sort();
+    return combine(tc.cacheDir, "clang-${textTag(tc.clang + "\n" + names.join("\n"))}.txt");
+}
+
+/// The rest of an error when clang is needed and there is none.
+fun clangMissing(): String {
+    return "clang is not installed: `winget install LLVM.LLVM` and the Visual Studio Build Tools (C++ workload), then `frog doctor`";
+}
+
+/// Called before clang compiles something: its kept version is asked again. When it is another, what this build stamps
+/// carries the former one, which no later build matches.
+fun clangUsed(tc: ToolchainPaths): Void {
+    if (clangVersionPath(tc) == null) {
+        return;
+    }
+    try {
+        askedClangVersion(tc);
+    } catch (e: Error) {
+        // clang then fails to compile, and the build says so.
+    }
+}
+
+/// What a native build's result depends on besides the bytecode: the code writer (unitWriterSource) or clang's
+/// optimization, clang (its path and its version) and the text of every runtime source, and
+/// FROG_RUNTIME_GC_THRESHOLD when it is set. Part of the build cache's key (Cli/BuildCache.flet).
+export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
+    String version = "";
+    try {
+        version = clangVersion(tc);
+    } catch (e: Error) {
+        version = "";
+    }
+    String? gcThreshold = runtimeGcThreshold();
+    String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
+    String? writer = unitWriterSource(tc);
+    String devLine = if (writer != null) "fletobj " + textTag(writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
+    String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
+    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
+}
+
+/// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
+/// calling it; none when no vcvars64.bat is used.
+fun environmentLines(tc: ToolchainPaths): List<String> {
+    List<String> bat = [];
+    if (tc.vcvars == null) {
+        return bat;
+    }
+    List<String>? saved = windowsToolEnvironment(tc);
+    if (saved == null) {
+        bat.add("call \"${tc.vcvars}\" >nul 2>&1");
+        bat.add("if errorlevel 1 exit /b 1");
+        return bat;
+    }
+    for (entry in saved as List<String>) {
+        if (entry.startsWith("PATH+=")) {
+            bat.add("set \"PATH=${entry.substring(6)};%PATH%\"");
+        } else {
+            bat.add("set \"${entry}\"");
+        }
+    }
+    return bat;
+}
+
+export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
+    if (isWindowsHost()) {
+        List<String> bat = ["@echo off"];
+        for (line in environmentLines(tc)) {
+            bat.add(line);
+        }
+        for (cmd in commands) {
+            bat.add(cmd);
+            bat.add("if errorlevel 1 exit /b 1");
+        }
+        String batPath = combine(workDir, "build_step.cmd");
+        if (!writeAllText(batPath, bat.join("\r\n") + "\r\n")) {
+            return 1;
+        }
+        return process.run("cmd", ["/c", batPath]);
+    }
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    for (cmd in commands) {
+        sh.add(cmd);
+    }
+    String shPath = combine(workDir, "build_step.sh");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
+/// The order the compiles start in: longest processing time first, so that the largest unit is not the last one left
+/// (`sizes`: the length of each one's IR, 0 for a runtime object); equal ones in their order.
+fun longestFirstOrder(sizes: List<Int>): List<Int> {
+    List<Int> order = [];
+    for (i in 0..sizes.length) {
+        var at = order.length;
+        while (at > 0 && sizes[order[at - 1]] < sizes[i]) {
+            at -= 1;
+        }
+        order.add(i);
+        var k = order.length - 1;
+        while (k > at) {
+            order[k] = order[k - 1];
+            k -= 1;
+        }
+        order[at] = i;
+    }
+    return order;
+}
+
+/// The memory, in MB, one compile may take, from the length of its IR (0: a runtime object). Measured with clang 23
+/// on the frog's own units: 46 MB at most for one of 0.1 MB of IR, 156 for 1.1 MB, 336 for 1.8 MB, 369 for the
+/// 6.6 MB init unit (its tables are cheap), at -O1 and -O2 alike; -O0 takes about half.
+fun compileMemory(size: Int): Int {
+    if (size == 0) {
+        return 200;
+    }
+    Int estimate = 40 + size / 5000;
+    return if (estimate > 450) 450 else estimate;
+}
+
+/// The memory, in MB, kept free beside the compiles: they start only while their estimates (compileMemory) fit in
+/// the memory free at the start less this. -1 (no such rule) when FROG_JOBS gives the number of compiles.
+fun compileMemoryReserve(): Int {
+    return if (digitsVariable("FROG_JOBS") > 0) -1 else 512;
+}
+
+/// The value of a variable of decimal digits; 0 when unset, not a number, or not granted by the host (the hosted test
+/// scripts' manifests grant a fixed list: read as unset).
+fun digitsVariable(name: String): Int {
+    return digitsValue(textVariable(name));
+}
+
+/// The value of a variable, "" when unset or not granted by the host.
+fun textVariable(name: String): String {
+    try {
+        return (environmentVariable(name) ?? "").trim();
+    } catch (error: Error) {
+        return "";
+    }
+}
+
+/// How many compiles run at once: FROG_JOBS, else the processors the machine has, else 4.
+fun parallelJobs(): Int {
+    Int given = digitsVariable("FROG_JOBS");
+    if (given > 0) {
+        return given;
+    }
+    Int processors = digitsVariable("NUMBER_OF_PROCESSORS");
+    return if (processors > 0) processors else 4;
+}
+
+/// Runs `compiles`, which do not depend on one another, then `finals` (none: an empty list) in order. The compiles run at once, the largest
+/// first, as many as the machine has processors and free memory for (FROG_JOBS overrides both): through xargs
+/// outside Windows, through a PowerShell script on Windows (runWindowsCompiles), which leaves in
+/// <workDir>/compiles.report how many ran at once and the memory free at the start.
+export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
+    List<Int> order = longestFirstOrder(sizes);
+    List<String> lines = [];
+    List<Int> needs = [];
+    for (i in order) {
+        lines.add(compiles[i]);
+        needs.add(compileMemory(sizes[i]));
+    }
+    // A host that stops a child process after a time limit (the C# virtual machine stops one after 30 s) gets the
+    // compiles in groups of FROG_STEP_JOBS, each group its own process, then the link in another.
+    Int stepJobs = digitsVariable("FROG_STEP_JOBS");
+    if (isWindowsHost()) {
+        Int jobs = if (stepJobs > 0) stepJobs else parallelJobs();
+        String reportPath = combine(workDir, "compiles.report");
+        writeAllText(reportPath, "");
+        // vcvars64.bat's environment, for the runtime objects' headers; none needed when INCLUDE is already set.
+        List<String>? environment = windowsToolEnvironment(tc);
+        if (lines.length > 1 && jobs > 1 && environment != null) {
+            String envPath = combine(workDir, "build_env.txt");
+            String scriptPath = combine(workDir, "build_compiles.ps1");
+            if (!writeAllText(envPath, (environment as List<String>).join("\n") + "\n") || !writeAllText(scriptPath, compileRunnerScript())) {
+                return 1;
+            }
+            // FROG_STEP_JOBS groups are small: no memory rule for them.
+            Int reserve = if (stepJobs > 0) -1 else compileMemoryReserve();
+            var first = 0;
+            var group = 0;
+            while (first < lines.length) {
+                Int count = if (stepJobs > 0) stepJobs else lines.length;
+                List<String> part = [];
+                var k = first;
+                while (k < lines.length && k < first + count) {
+                    part.add("${needs[k]}\t${lines[k]}");
+                    k += 1;
+                }
+                String listPath = combine(workDir, if (stepJobs > 0) "compiles_${group}.txt" else "compiles.txt");
+                Int rc = runWindowsCompiles(part, jobs, reserve, listPath, scriptPath, envPath, reportPath);
+                if (rc != 0) {
+                    return rc;
+                }
+                first = k;
+                group += 1;
+            }
+            return if (finals.length == 0) 0 else runBuildBatch(tc, finals, workDir);
+        }
+        // One compile, one job at a time, or vcvars64.bat's environment not captured: one batch, in order.
+        List<String> all = [];
+        for (cmd in lines) {
+            all.add(cmd);
+        }
+        for (cmd in finals) {
+            all.add(cmd);
+        }
+        return runBuildBatch(tc, all, workDir);
+    }
+    if (stepJobs > 0) {
+        var first = 0;
+        var group = 0;
+        while (first < lines.length) {
+            List<String> part = [];
+            var k = first;
+            while (k < lines.length && k < first + stepJobs) {
+                part.add(lines[k]);
+                k += 1;
+            }
+            Int rc = runCompileGroup(part, stepJobs, combine(workDir, "compiles_${group}.txt"), combine(workDir, "build_step_${group}.sh"));
+            if (rc != 0) {
+                return rc;
+            }
+            first = k;
+            group += 1;
+        }
+        return runBuildBatch(tc, finals, workDir);
+    }
+    String listPath = combine(workDir, "compiles.txt");
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    // One command a line; xargs -0 takes no quote from them, and each runs as `sh -c <line>`.
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    sh.add("max=\${FROG_JOBS:-\$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}");
+    // Without FROG_JOBS, no more at once than the free memory holds of the largest compile's estimate (compileMemory)
+    // after 512 MB kept free, where /proc/meminfo tells.
+    Int largest = if (needs.length > 0) needs[0] else 450;
+    sh.add("free=\$(awk '/^MemAvailable:/ { print int(\$2 / 1024) }' /proc/meminfo 2>/dev/null || true)");
+    sh.add("if [ -z \"\${FROG_JOBS:-}\" ] && [ -n \"\$free\" ]; then");
+    sh.add("    fit=\$(( (free - 512) / ${largest} ))");
+    sh.add("    if [ \"\$fit\" -lt 1 ]; then fit=1; fi");
+    sh.add("    if [ \"\$fit\" -lt \"\$max\" ]; then max=\$fit; fi");
+    sh.add("fi");
+    if (compiles.length > 0) {
+        sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P \"\$max\" sh -c");
+    }
+    for (cmd in finals) {
+        sh.add(cmd);
+    }
+    String shPath = combine(workDir, "build_step.sh");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
+/// The value of a string of decimal digits; 0 when it is empty or holds anything else.
+fun digitsValue(text: String): Int {
+    String digits = "0123456789";
+    var value = 0;
+    for (i in 0..text.length) {
+        Int digit = digits.indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return 0;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+/// Runs independent compiles in one child process, `jobs` at a time.
+fun runCompileGroup(lines: List<String>, jobs: Int, listPath: String, shPath: String): Int {
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P ${jobs} sh -c");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
+/// Windows PowerShell, which every Windows has: in System32 under WINDIR, else the one on PATH.
+fun powershellPath(): String {
+    String? windir = environmentVariable("WINDIR");
+    if (windir != null) {
+        String inWindows = combine(combine(combine(combine(windir as String, "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe");
+        if (fileExists(inWindows)) {
+            return inWindows;
+        }
+    }
+    return "powershell";
+}
+
+/// Runs independent compiles on Windows, `jobs` at a time and within the free memory less `reserve` MB (-1: no such
+/// rule), through the script of compileRunnerScript: one `<MB>\t<command>` a line of `listPath`, the environment of
+/// `envPath` set first. Its exit code: 0 when every compile succeeded.
+fun runWindowsCompiles(lines: List<String>, jobs: Int, reserve: Int, listPath: String, scriptPath: String, envPath: String, reportPath: String): Int {
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    List<String> args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-List", listPath, "-Jobs", "${jobs}", "-EnvFile", envPath, "-Report", reportPath];
+    if (reserve >= 0) {
+        args.add("-ReserveMB");
+        args.add("${reserve}");
+    }
+    return process.run(powershellPath(), args);
+}
+
+/// The PowerShell script that runs the compiles of a list file, `-Jobs` at a time, each started directly (a line
+/// `"<program>" <arguments>`, else through cmd), and stops starting new ones after the first failure. `-EnvFile` holds
+/// `NAME=VALUE` lines set before (`PATH+=<folders>` puts folders before PATH). A line may start with `<MB>` and a tab:
+/// the memory that compile may take; with `-ReserveMB` 0 or more, a compile starts only while the ones running and it
+/// fit in the memory free at the start less that reserve (one always runs). `-Report`: a file that gets
+/// `<most at once> <free MB>`.
+fun compileRunnerScript(): String {
+    List<String> s = [];
+    s.add("param([string]\$List, [int]\$Jobs, [string]\$EnvFile, [int]\$ReserveMB = -1, [string]\$Report = '')");
+    s.add("\$ErrorActionPreference = 'Stop'");
+    s.add("if (\$EnvFile -ne '' -and (Test-Path -LiteralPath \$EnvFile)) {");
+    s.add("    foreach (\$line in [System.IO.File]::ReadAllLines(\$EnvFile)) {");
+    s.add("        \$at = \$line.IndexOf('=')");
+    s.add("        if (\$at -lt 1) { continue }");
+    s.add("        \$name = \$line.Substring(0, \$at)");
+    s.add("        \$value = \$line.Substring(\$at + 1)");
+    s.add("        if (\$name -eq 'PATH+') { \$env:PATH = \$value + ';' + \$env:PATH }");
+    s.add("        else { [System.Environment]::SetEnvironmentVariable(\$name, \$value, 'Process') }");
+    s.add("    }");
+    s.add("}");
+    s.add("\$commands = New-Object System.Collections.Generic.List[string]");
+    s.add("\$needs = New-Object System.Collections.Generic.List[int]");
+    s.add("foreach (\$line in [System.IO.File]::ReadAllLines(\$List)) {");
+    s.add("    if (\$line.Length -eq 0) { continue }");
+    s.add("    if (\$line -match '^(\\d+)\\t(.*)\$') { \$needs.Add([int]\$Matches[1]); \$commands.Add(\$Matches[2]) }");
+    s.add("    else { \$needs.Add(0); \$commands.Add(\$line) }");
+    s.add("}");
+    s.add("\$free = -1");
+    s.add("\$budget = [int]::MaxValue");
+    s.add("if (\$ReserveMB -ge 0) {");
+    s.add("    try {");
+    s.add("        Add-Type -AssemblyName Microsoft.VisualBasic");
+    s.add("        \$free = [int]((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory / 1MB)");
+    s.add("        \$budget = \$free - \$ReserveMB");
+    s.add("    } catch { \$free = -1 }");
+    s.add("}");
+    s.add("\$running = New-Object System.Collections.Generic.List[System.Diagnostics.Process]");
+    s.add("\$needOf = @{}");
+    s.add("\$inUse = 0");
+    s.add("\$most = 0");
+    s.add("\$next = 0");
+    s.add("\$failed = 0");
+    s.add("while ((\$next -lt \$commands.Count -and \$failed -eq 0) -or \$running.Count -gt 0) {");
+    s.add("    while (\$next -lt \$commands.Count -and \$failed -eq 0 -and \$running.Count -lt \$Jobs -and (\$running.Count -eq 0 -or \$inUse + \$needs[\$next] -le \$budget)) {");
+    s.add("        \$command = \$commands[\$next]");
+    s.add("        \$need = \$needs[\$next]");
+    s.add("        \$next += 1");
+    s.add("        \$info = New-Object System.Diagnostics.ProcessStartInfo");
+    s.add("        if (\$command -match '^\"([^\"]+)\"\\s*(.*)\$') {");
+    s.add("            \$info.FileName = \$Matches[1]");
+    s.add("            \$info.Arguments = \$Matches[2]");
+    s.add("        } else {");
+    s.add("            \$info.FileName = 'cmd.exe'");
+    s.add("            \$info.Arguments = '/d /s /c \"' + \$command + '\"'");
+    s.add("        }");
+    s.add("        \$info.UseShellExecute = \$false");
+    s.add("        \$started = [System.Diagnostics.Process]::Start(\$info)");
+    s.add("        \$running.Add(\$started)");
+    s.add("        \$needOf[\$started.Id] = \$need");
+    s.add("        \$inUse += \$need");
+    s.add("        if (\$running.Count -gt \$most) { \$most = \$running.Count }");
+    s.add("    }");
+    s.add("    \$done = \$null");
+    s.add("    foreach (\$p in \$running) { if (\$p.HasExited) { \$done = \$p; break } }");
+    s.add("    if (\$null -eq \$done) { Start-Sleep -Milliseconds 10; continue }");
+    s.add("    \$done.WaitForExit()");
+    s.add("    if (\$done.ExitCode -ne 0) { \$failed = \$done.ExitCode }");
+    s.add("    \$inUse -= \$needOf[\$done.Id]");
+    s.add("    [void]\$running.Remove(\$done)");
+    s.add("    \$done.Dispose()");
+    s.add("}");
+    s.add("if (\$Report -ne '') { [System.IO.File]::WriteAllText(\$Report, \"\$most \$free\") }");
+    s.add("if (\$failed -ne 0) { exit 1 }");
+    s.add("exit 0");
+    return s.join("\r\n") + "\r\n";
+}
+
+/// `text` cut at each `separator` (one character).
+fun splitOn(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    var start = 0;
+    for (index in 0..text.length) {
+        if (text.substring(index, 1) == separator) {
+            parts.add(text.substring(start, index - start));
+            start = index + 1;
+        }
+    }
+    parts.add(text.substring(start, text.length - start));
+    return parts;
+}
+
+/// The environment vcvars64.bat makes, as `NAME=VALUE` lines (`PATH+=<folders>`: the folders it puts before PATH):
+/// what it changes, captured once (one `cmd` that prints `set` before and after it) and kept in
+/// <cache>/vcvars64.env, used again while it names the same vcvars64.bat and every folder of its INCLUDE and LIB
+/// exists. Empty when no vcvars64.bat is used (INCLUDE already set); null when it cannot be captured or kept as plain
+/// text (then vcvars64.bat runs, as before).
+fun windowsToolEnvironment(tc: ToolchainPaths): List<String>? {
+    if (tc.vcvars == null) {
+        List<String> none = [];
+        return none;
+    }
+    String vcvars = tc.vcvars as String;
+    String keptPath = combine(tc.cacheDir, "vcvars64.env");
+    String header = "vcvars ${vcvars}";
+    try {
+        if (fileExists(keptPath)) {
+            List<String> kept = splitOn(fs.readText(keptPath), "\n");
+            if (kept.length > 1 && kept[0] == header) {
+                List<String> entries = [];
+                var usable = true;
+                for (i in 1..kept.length) {
+                    String entry = kept[i];
+                    if (entry.length == 0) {
+                        continue;
+                    }
+                    entries.add(entry);
+                    if (entry.startsWith("INCLUDE=") || entry.startsWith("LIB=")) {
+                        for (folder in splitOn(entry.substring(entry.indexOf("=") + 1, entry.length - entry.indexOf("=") - 1), ";")) {
+                            if (folder.length > 0 && !fileExists(folder)) {
+                                usable = false;
+                            }
+                        }
+                    }
+                }
+                if (usable && entries.length > 0) {
+                    return entries;
+                }
+            }
+        }
+    } catch (e: Error) {
+        // Unreadable: captured again below.
+    }
+    String capturePath = combine(tc.cacheDir, "vcvars64-capture.cmd");
+    String marker = "==== vcvars64.bat ====";
+    List<String> bat = ["@echo off", "set", "echo ${marker}", "call \"${vcvars}\" >nul 2>&1", "if errorlevel 1 exit /b 1", "set"];
+    if (!writeAllText(capturePath, bat.join("\r\n") + "\r\n")) {
+        return null;
+    }
+    var out = "";
+    try {
+        out = process.output("cmd", ["/d", "/c", capturePath]);
+    } catch (e: Error) {
+        return null;
+    }
+    Map<String, String> before = {};
+    Map<String, String> after = {};
+    Map<String, String> names = {};
+    var seenMarker = false;
+    for (raw in splitOn(out, "\n")) {
+        String line = if (raw.endsWith("\r")) raw.substring(0, raw.length - 1) else raw;
+        if (line == marker) {
+            seenMarker = true;
+            continue;
+        }
+        Int at = line.indexOf("=");
+        if (at < 1) {
+            continue;
+        }
+        String upper = line.substring(0, at).toUpper();
+        if (seenMarker) {
+            after[upper] = line.substring(at + 1);
+            names[upper] = line.substring(0, at);
+        } else {
+            before[upper] = line.substring(at + 1);
+        }
+    }
+    if (!seenMarker || !after.containsKey("INCLUDE")) {
+        return null;
+    }
+    List<String> keys = [];
+    for (key in after) {
+        keys.add(key);
+    }
+    keys.sort();
+    List<String> entries = [];
+    for (key in keys) {
+        String value = after[key];
+        // A name starting with __ is vcvars64.bat's own bookkeeping (__VSCMD_PREINIT_PATH: PATH as it was, with
+        // whatever % it holds): no compiler reads it.
+        if (before.get(key) == value || key.startsWith("__")) {
+            continue;
+        }
+        if (key == "PATH") {
+            Map<String, Bool> old = {};
+            for (folder in splitOn(before.get("PATH") ?? "", ";")) {
+                old[folder.toUpper()] = true;
+            }
+            List<String> added = [];
+            for (folder in splitOn(value, ";")) {
+                if (folder.length > 0 && !old.containsKey(folder.toUpper())) {
+                    added.add(folder);
+                }
+            }
+            if (added.length > 0) {
+                entries.add("PATH+=" + added.join(";"));
+            }
+            continue;
+        }
+        entries.add(names[key] + "=" + value);
+    }
+    // Kept only as plain text a batch file can set as it is: no %, no quote, nothing outside printable ASCII.
+    for (entry in entries) {
+        for (code in toUtf8(entry)) {
+            if (code < 32 || code > 126 || code == 34 || code == 37) {
+                return null;
+            }
+        }
+    }
+    writeAllText(keptPath, header + "\n" + entries.join("\n") + "\n");
+    return entries;
+}
+
+/// What putUnitIr gives instead of the length of an IR it wrote: the file already held it, and its object is good; or
+/// the file could not be written.
+const Int unitUnchanged = -1;
+const Int unitUnwritten = -2;
+
+/// Puts the IR of a unit in `llPath`; its length. Left as it is when `comparable` (IrObjectCache.comparable) and the
+/// same; else the object's stamp is emptied before the IR is replaced: an interrupted or failed compile must never
+/// associate an older object with the new input.
+fun putUnitIr(ir: String, llPath: String, stamp: String, comparable: Bool): Int {
+    if (comparable) {
+        try {
+            if (fs.readText(llPath) == ir) {
+                return unitUnchanged;
+            }
+        } catch (e: Error) {
+            // An unreadable snapshot: written again.
+        }
+    }
+    try {
+        fs.writeText(stamp, "");
+        fs.writeText(llPath, ir);
+        return ir.length;
+    } catch (e: Error) {
+        return unitUnwritten;
+    }
+}
+
+/// A thread: writes the IR of the units of a share (Llvm/Ir/UnitShares.flet), each as putUnitIr does and with its
+/// result, in order. `places`: two lines a unit, 1 (comparable) or 0 and the IR's path, then the path of its object's
+/// stamp.
+fun writeShare(places: String, numbers: List<Int>, texts: List<String>): List<Int> {
+    List<String> lines = splitOn(places, "\n");
+    ShareReader share = ShareReader(numbers, texts);
+    List<Int> results = [];
+    for (k in 0..share.units) {
+        String place = lines[2 * k];
+        results.add(putUnitIr(share.unitIr(), place.substring(1), lines[2 * k + 1], place.startsWith("1")));
+    }
+    return results;
+}
+
+/// The function units of `which` shared out between threads, about the same work each: as many shares as compiles may
+/// run at once (parallelJobs), 16 at most, of 4,000 instructions at least. None when one share would do, or in a frog
+/// that the C# frog runs.
+fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
+    List<List<Int>> shares = [];
+    List<Int> loads = [];
+    var total = 0;
+    for (i in which) {
+        if (units.holdsFunctions(i)) {
+            total += units.size(i);
+        }
+    }
+    var count = total / 4000;
+    if (count > parallelJobs()) {
+        count = parallelJobs();
+    }
+    if (count > 16) {
+        count = 16;
+    }
+    if (count < 2 || cli.frogPath() != null) {
+        return shares;
+    }
+    for (s in 0..count) {
+        List<Int> none = [];
+        shares.add(none);
+        loads.add(0);
+    }
+    for (i in which) {
+        if (!units.holdsFunctions(i)) {
+            continue;
+        }
+        var lightest = 0;
+        for (s in 1..count) {
+            if (loads[s] < loads[lightest]) {
+                lightest = s;
+            }
+        }
+        shares[lightest].add(i);
+        loads[lightest] = loads[lightest] + units.size(i);
+    }
+    return shares;
+}
+
+/// One batch of LLVM units. The generated .ll file is the exact input snapshot.
+export class IrObjectCache {
+    var compiler: String = "";
+    var stamps: List<String> = [];
+    var keys: List<String> = [];
+    var sizes: List<Int> = [];
+    var reused: Int = 0;
+    var runtimeReused: Int = 0;
+    // Units reused on their key alone, their IR not written (scheduleUnit).
+    var unwritten: Int = 0;
+    // The code writer (fletobj): its program, and the tag of its source; "" when clang compiles the units.
+    var writer: String = "";
+    var writerTag: String = "";
+    // The link it does once the units are written (writeLinkList): the file that names the program and its objects, ""
+    // for none. Then whether the program was made, and why not.
+    var linkList: String = "";
+    var linked: Bool = false;
+    var unlinked: String = "";
+    // The units left to it: their IR, their object, clang's command for one it refuses and the length of their IR.
+    var writerUnits: List<String> = [];
+    var writerObjects: List<String> = [];
+    var writerCommands: List<String> = [];
+    var writerSizes: List<Int> = [];
+    // The SHA-256 of each object it wrote, by path.
+    var writtenDigests: Map<String, String> = {};
+    // A --dev build: its identity is cheaper to know (Cli/BuildCache.flet, emitterIdentity).
+    var dev: Bool = false;
+    // What each unit compiled in this build was written from (`<object>.from`), written with its stamp by publish.
+    var sourcePaths: List<String> = [];
+    var sourceKeys: List<String> = [];
+
+    init(tc: ToolchainPaths) {
+        if (tc.clang == "") {
+            this.compiler = "none";
+            return;
+        }
+        try {
+            this.compiler = clangVersion(tc);
+        } catch (e: Error) {
+            // A wrapper may support compilation but not version queries.
+            this.compiler = "";
+        }
+    }
+
+    /// clang's command for one unit.
+    fun unitCommand(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): String {
+        return "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
+    }
+
+    /// The stamp of a unit's object: what compiled it. With the code writer, its tag and clang's command for a unit it
+    /// refuses: the same writer refuses the same unit again.
+    fun unitStamp(cmd: String): String {
+        return if (this.writer == "") this.compiler + "\n" + cmd else this.compiler + "\nfletobj " + this.writerTag + "\n" + cmd;
+    }
+
+    /// The IR `ir` in `llPath`, for `objPath`: reused when it is what that object was compiled from, else written and
+    /// left to compile.
+    fun schedule(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, ir: String, cmds: List<String>): Bool {
+        Int size = putUnitIr(ir, llPath, objPath + ".key", this.comparable(tc, optFlag, llPath, objPath));
+        return this.note(tc, optFlag, llPath, objPath, size, cmds);
+    }
+
+    /// The C file of the program's externs, compiled by clang whatever writes the units: reused when its text, the
+    /// command, the compiler and the runtime's sources (`tag`; it includes one of its headers) are those of the last build.
+    fun scheduleExterns(tc: ToolchainPaths, cPath: String, objPath: String, text: String, tag: String?, cmds: List<String>): Bool {
+        String stamp = objPath + ".key";
+        return this.scheduleC(cPath, objPath, "\"${tc.clang}\" -std=c11 -O2 -ffreestanding -I\"${tc.llvmRtDir}\" -c \"${cPath}\" -o \"${objPath}\"", text, tag, cmds);
+    }
+
+    /// `text`, a C file frog writes at `cPath`, compiled by `cmd`: reused when its text, the command, the compiler and `tag`,
+    /// which stands for the other files it depends on, are those of the last build.
+    fun scheduleC(cPath: String, objPath: String, cmd: String, text: String, tag: String?, cmds: List<String>): Bool {
+        String stamp = objPath + ".key";
+        String key = this.compiler + "\n" + cmd + "\n" + (tag ?? "");
+        var comparable = false;
+        if (this.compiler != "" && !cachesDisabled() && tag != null && fileExists(objPath) && fileExists(stamp) && fileExists(cPath)) {
+            try {
+                comparable = fs.readText(stamp) == key;
+            } catch (e: Error) {
+                // An unreadable stamp: a miss.
+            }
+        }
+        Int size = putUnitIr(text, cPath, stamp, comparable);
+        if (size == unitUnwritten) {
+            cli.eprint("error: cannot prepare ${cPath}");
+            return false;
+        }
+        if (size != unitUnchanged) {
+            cmds.add(cmd);
+            this.sizes.add(size);
+            this.stamps.add(stamp);
+            this.keys.add(if (tag == null) "" else key);
+        }
+        return true;
+    }
+
+    /// Whether `objPath` was compiled from the IR now in `llPath` by this build's compiler and command: it is then
+    /// reused when the unit's IR has not changed.
+    fun comparable(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): Bool {
+        String stamp = objPath + ".key";
+        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(llPath)) {
+            return false;
+        }
+        try {
+            return fs.readText(stamp) == this.unitStamp(this.unitCommand(tc, optFlag, llPath, objPath));
+        } catch (e: Error) {
+            // An unreadable stamp: a miss.
+            return false;
+        }
+    }
+
+    /// Notes what putUnitIr did of a unit's IR: its object reused, or to compile, by clang (`cmds`) or the code writer.
+    fun note(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, size: Int, cmds: List<String>): Bool {
+        if (size == unitUnchanged) {
+            this.reused += 1;
+            return true;
+        }
+        if (size == unitUnwritten) {
+            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
+            return false;
+        }
+        String cmd = this.unitCommand(tc, optFlag, llPath, objPath);
+        if (this.writer == "") {
+            cmds.add(cmd);
+            this.sizes.add(size);
+        } else {
+            this.writerUnits.add(llPath);
+            this.writerObjects.add(objPath);
+            this.writerCommands.add(cmd);
+            this.writerSizes.add(size);
+        }
+        this.stamps.add(objPath + ".key");
+        this.keys.add(this.unitStamp(cmd));
+        return true;
+    }
+
+    /// One runtime object (froglet-rt or fletllvm-full-rt). Its stamp holds the compiler, the command and the text of
+    /// every runtime source it can include (runtimeSources), so that an object built from other sources, or by an older
+    /// frog that wrote no stamp, is compiled again and never linked. Without sources (unreadable) it is never reused.
+    fun scheduleRuntime(objPath: String, cmd: String, sources: String?, cmds: List<String>): Bool {
+        String stamp = objPath + ".key";
+        String key = this.compiler + "\n" + cmd + "\n" + (sources ?? "");
+        if (this.compiler != "" && !cachesDisabled() && sources != null && fileExists(objPath) && fileExists(stamp)) {
+            try {
+                if (fs.readText(stamp) == key) {
+                    this.runtimeReused += 1;
+                    return true;
+                }
+            } catch (e: Error) {
+                // Treat an unreadable stamp as a miss.
+            }
+        }
+        // Invalidate first: an interrupted or failed compile must never leave the old stamp beside a new object.
+        if (!writeAllText(stamp, "")) {
+            cli.eprint("error: cannot prepare runtime object ${objPath}");
+            return false;
+        }
+        cmds.add(cmd);
+        this.sizes.add(0);
+        this.stamps.add(stamp);
+        this.keys.add(if (sources == null) "" else key);
+        return true;
+    }
+
+    /// The key of function unit `i` (FullUnits.key) with the frog's identity, or null when the unit has none or the
+    /// frog's identity is unknown: such a unit's IR is always written and compared with the last one (schedule).
+    fun unitKey(units: FullUnits, i: Int): String? {
+        String? identity = emitterIdentity(this.dev);
+        if (identity == null || !units.holdsFunctions(i) || this.compiler == "" || cachesDisabled()) {
+            return null;
+        }
+        return "frog ${identity}\n" + units.key(i);
+    }
+
+    /// What `<object>.from` records of a unit's object: the key it was compiled for ("" for a unit without one) and
+    /// the SHA-256 of the object as it was compiled, when its stamp (clang and the command) is this build's; null when
+    /// a file is missing, unreadable, truncated or written for another command. The object's digest is checked
+    /// afterwards for every unit at once: no object is reused, on its key or on an unchanged IR, unless it is the
+    /// object compiled then, byte for byte.
+    fun recorded(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): List<String>? {
+        String stamp = objPath + ".key";
+        String fromPath = objPath + ".from";
+        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
+            return null;
+        }
+        try {
+            if (fs.readText(stamp) != this.unitStamp(this.unitCommand(tc, optFlag, llPath, objPath))) {
+                return null;
+            }
+            String text = fs.readText(fromPath);
+            // "<key>\nobject <64 hexadecimal digits>"
+            if (text.length < 72 || text.substring(text.length - 72, 8) != "\nobject ") {
+                return null;
+            }
+            return [text.substring(0, text.length - 72), text.substring(text.length - 64, 64)];
+        } catch (e: Error) {
+            return null;
+        }
+    }
+
+    /// The LLVM units `which`, not reused on their key: their IR is written and compared with the last one, whose object
+    /// is reused only when `trusted` (its digest checked). Their key files are emptied first, so that an interrupted
+    /// build never leaves one beside another object; publish writes them again, with the digest of the object. The IR
+    /// of a large program is written on several threads (shareUnits).
+    fun writeIr(tc: ToolchainPaths, optFlag: String, units: FullUnits, which: List<Int>, llPaths: List<String>, objPaths: List<String>, froms: List<String?>, trusted: List<Bool>, verbose: Bool, cmds: List<String>): Bool {
+        List<Bool> comparable = [];
+        for (i in 0..units.count()) {
+            comparable.add(false);
+        }
+        for (i in which) {
+            String fromPath = objPaths[i] + ".from";
+            String stamp = objPaths[i] + ".key";
+            if ((fileExists(fromPath) && !writeAllText(fromPath, "")) || (!trusted[i] && fileExists(stamp) && !writeAllText(stamp, ""))) {
+                cli.eprint("error: cannot prepare LLVM unit ${llPaths[i]}");
+                return false;
+            }
+            comparable[i] = trusted[i] && this.comparable(tc, optFlag, llPaths[i], objPaths[i]);
+        }
+        Map<Int, Int> sizes = {};
+        List<List<Int>> shares = shareUnits(units, which);
+        List<Worker<List<Int>>> workers = [];
+        for (part in shares) {
+            UnitShare share = shareOf(units, part);
+            List<Int> numbers = share.numbers[:];
+            List<String> texts = share.texts[:];
+            List<String> places = [];
+            for (i in part) {
+                places.add((if (comparable[i]) "1" else "0") + llPaths[i] + "\n" + objPaths[i] + ".key");
+            }
+            workers.add(Worker.spawn(writeShare, places.join("\n"), move numbers, move texts));
+        }
+        // This thread writes what no share holds: the top-level code and the initialization at least.
+        Map<Int, Bool> shared = {};
+        for (part in shares) {
+            for (i in part) {
+                shared[i] = true;
+            }
+        }
+        for (i in which) {
+            if (!shared.containsKey(i)) {
+                sizes[i] = putUnitIr(units.unitIr(i), llPaths[i], objPaths[i] + ".key", comparable[i]);
+            }
+        }
+        for (w in 0..workers.length) {
+            List<Int> written = [];
+            try {
+                written = workers[w].joinBlocking();
+            } catch (e: Error) {
+                cli.eprint("warning: a thread writing LLVM units failed (${e.message}): written again");
+            }
+            for (k in 0..shares[w].length) {
+                Int i = shares[w][k];
+                sizes[i] = if (k < written.length) written[k] else putUnitIr(units.unitIr(i), llPaths[i], objPaths[i] + ".key", false);
+            }
+        }
+        if (verbose && shares.length > 0) {
+            print("  LLVM IR of ${shared.length} units written by ${shares.length} threads");
+        }
+        for (i in which) {
+            if (!this.note(tc, optFlag, llPaths[i], objPaths[i], sizes[i], cmds)) {
+                return false;
+            }
+            if (this.compiler != "" && !cachesDisabled()) {
+                this.sourcePaths.add(objPaths[i]);
+                this.sourceKeys.add(froms[i] ?? "");
+            }
+        }
+        return true;
+    }
+
+    /// Has the code writer link the objects of `linkList`, in a process of its own: what writeUnits did not do.
+    fun link(workDir: String): Void {
+        String reportPath = combine(workDir, "fletobj.report");
+        this.unlinked = "it did not run";
+        if (!writeAllText(reportPath, "")) {
+            return;
+        }
+        try {
+            if (process.run(this.writer, ["-j", "${parallelJobs()}", "-link", this.linkList, "-report", reportPath]) == 0) {
+                this.linkReported(fs.readText(reportPath));
+            }
+        } catch (e: Error) {
+            // Not started, or no report: as above.
+        }
+    }
+
+    fun linkReported(line: String): Void {
+        this.linked = line == "linked";
+        this.unlinked = if (line.startsWith("unlinked ")) line.substring(9) else "";
+    }
+
+    /// Has the code writer write the objects of the units left to it, all in one process, and link the program when
+    /// clang has nothing to compile (linkList). A unit it refuses (a shape of
+    /// IR it does not read) goes to clang: its command is added to `cmds`. So do all of them when it cannot run.
+    fun writeUnits(workDir: String, verbose: Bool, cmds: List<String>): Bool {
+        if (this.writerUnits.length == 0) {
+            return true;
+        }
+        List<Int> order = longestFirstOrder(this.writerSizes);
+        List<String> jobs = [];
+        for (i in order) {
+            jobs.add("${this.writerUnits[i]}\t${this.writerObjects[i]}");
+        }
+        String listPath = combine(workDir, "fletobj.txt");
+        String reportPath = combine(workDir, "fletobj.report");
+        List<String> report = [];
+        if (writeAllText(listPath, jobs.join("\n") + "\n") && writeAllText(reportPath, "")) {
+            try {
+                List<String> words = ["-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath];
+                if (this.linkList != "" && cmds.length == 0) {
+                    words.add("-link");
+                    words.add(this.linkList);
+                }
+                if (process.run(this.writer, words) == 0) {
+                    report = splitOn(fs.readText(reportPath), "\n");
+                    if (words.length > 6 && report.length == order.length + 2) {
+                        this.linkReported(report[order.length]);
+                        report.removeAt(order.length);
+                    }
+                }
+            } catch (e: Error) {
+                // Not started, or no report: said below.
+            }
+        }
+        // One line a unit, and the empty text after the last line end.
+        var said = report.length == order.length + 1;
+        if (!said) {
+            cli.eprint("warning: ${this.writer} did not run: clang compiles the units");
+        }
+        var refused = 0;
+        for (k in 0..order.length) {
+            Int i = order[k];
+            String line = if (said) report[k] else "";
+            if (line.startsWith("ok ") && line.length == 67) {
+                this.writtenDigests[this.writerObjects[i]] = line.substring(3);
+                continue;
+            }
+            if (line.startsWith("failed ")) {
+                cli.eprint("error: fletobj ${line}");
+                return false;
+            }
+            if (verbose && line != "") {
+                print("  clang compiles ${getFileName(this.writerUnits[i])}: fletobj ${line}");
+            }
+            refused += 1;
+            cmds.add(this.writerCommands[i]);
+            this.sizes.add(this.writerSizes[i]);
+        }
+        if (verbose) {
+            print("  fletobj wrote ${order.length - refused} of ${order.length} objects");
+        }
+        return true;
+    }
+
+    fun publish(): Void {
+        if (this.compiler != "" && !cachesDisabled()) {
+            for (i in 0..this.stamps.length) {
+                if (!writeAllText(this.stamps[i], this.keys[i])) {
+                    cli.eprint("warning: cannot cache LLVM unit ${this.stamps[i]}");
+                }
+            }
+            List<String> asked = [];
+            for (path in this.sourcePaths) {
+                if (!this.writtenDigests.containsKey(path)) {
+                    asked.add(path);
+                }
+            }
+            List<String?> digests = objectDigests(asked, this.writer);
+            var next = 0;
+            for (i in 0..this.sourcePaths.length) {
+                String? digest = this.writtenDigests.get(this.sourcePaths[i]);
+                if (digest == null) {
+                    digest = digests[next];
+                    next += 1;
+                }
+                if (digest != null) {
+                    writeAllText(this.sourcePaths[i] + ".from", this.sourceKeys[i] + "\nobject " + (digest as String));
+                }
+            }
+        }
+    }
+}
+
+/// FROG_DEV_OPT when it is 0, 1 or 2: the level clang compiles a --dev build's own units at; else "".
+fun askedDevOpt(): String {
+    var asked = "";
+    try {
+        asked = environmentVariable("FROG_DEV_OPT") ?? "";
+    } catch (e: Error) {
+        asked = "";
+    }
+    return if (asked == "0" || asked == "1" || asked == "2") asked else "";
+}
+
+/// clang's level for a --dev build's own units: -O1, or FROG_DEV_OPT. Its runtime objects are the release ones (-O2),
+/// compiled once.
+fun devOptLevel(): String {
+    String asked = askedDevOpt();
+    return if (asked == "") "-O1" else "-O${asked}";
+}
+
+/// FROG_CHECK_KINDS=1: the program checks, each time it loads a value whose kind the emitter takes for granted
+/// (Tools/FletLlvm/Ir/Kinds.flet), that it is of that kind, and stops at the first that is not. A test of the emitter.
+fun factsChecked(): Bool {
+    String asked = textVariable("FROG_CHECK_KINDS");
+    return asked != "" && asked != "0";
+}
+
+/// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units, and links
+/// them on Windows, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, a machine fletobj does
+/// not write for, or a runtime folder without it. On Linux it is asked for (FROG_FLETOBJ=1): what it writes for
+/// Linux has been tested on Windows only (HANDOVER-fast-native.md).
+fun unitWriterSource(tc: ToolchainPaths): String? {
+    if (tc.clangAsked || askedDevOpt() != "") {
+        return null;
+    }
+    try {
+        Bool here = if (isWindowsHost()) hostIsWindowsX64() && (tc.clang == "" || forWindowsX64(tc))
+            else textVariable("FROG_FLETOBJ") == "1" && forLinux(tc);
+        return if (here) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
+    } catch (e: Error) {
+        return null;
+    }
+}
+
+/// Whether clang makes objects for a Linux that fletobj writes for: x86-64, ARM64.
+fun forLinux(tc: ToolchainPaths): Bool {
+    String version = clangVersion(tc);
+    return (version.contains("Target: x86_64-") || version.contains("Target: aarch64-")) && version.contains("-linux");
+}
+
+/// Whether this frog runs on Windows for x86-64: its programs are for the same machine.
+export fun hostIsWindowsX64(): Bool {
+    return isWindowsHost() && textVariable("PROCESSOR_ARCHITECTURE") == "AMD64";
+}
+
+/// Whether the install ships its runtime compiled (prebuiltPath): it then builds without clang.
+export fun runtimeShipped(tc: ToolchainPaths): Bool {
+    String? root = getDirectoryName(tc.llvmRtDir);
+    if (root == null || !hostIsWindowsX64()) {
+        return false;
+    }
+    try {
+        for (entry in fs.list(combine(root as String, "prebuilt"))) {
+            if (getFileName(entry).startsWith("fletobj-")) {
+                return true;
+            }
+        }
+    } catch (e: Error) {
+        return false;
+    }
+    return false;
+}
+
+/// Whether clang makes objects for x86-64 Windows with Microsoft's ABI: those fletobj writes and an install ships.
+fun forWindowsX64(tc: ToolchainPaths): Bool {
+    if (tc.clang == "") {
+        return false;
+    }
+    try {
+        return isWindowsHost() && clangVersion(tc).contains("Target: x86_64-pc-windows-msvc");
+    } catch (e: Error) {
+        return false;
+    }
+}
+
+/// The program of the code writer: the install's (prebuiltPath), else the one in the cache, compiled there once by clang
+/// under another name, then renamed: it never exists half written. Null when it cannot be compiled.
+fun unitWriterProgram(tc: ToolchainPaths, tag: String, workDir: String): String? {
+    String name = "fletobj-${tag}${if (isWindowsHost()) ".exe" else ""}";
+    String? given = prebuiltPath(tc, name);
+    if (given != null) {
+        return given;
+    }
+    String program = combine(tc.cacheDir, name);
+    if (fileExists(program) && !cachesDisabled()) {
+        return program;
+    }
+    if (tc.clang == "") {
+        return null;
+    }
+    String made = "${program}.${slotNumber("${now()} ${workDir}")}.exe";
+    String source = combine(tc.llvmRtDir, "fletobj.c");
+    List<String> steps = if (isWindowsHost())
+        ["\"${tc.clang}\" -std=c11 -O2 -D_CRT_SECURE_NO_WARNINGS \"${source}\" -o \"${made}\"", "move /y \"${made}\" \"${program}\" >nul 2>&1 || del \"${made}\""]
+        else ["\"${tc.clang}\" -std=c11 -O2 \"${source}\" -lpthread -o \"${made}\"", "mv -f \"${made}\" \"${program}\""];
+    // The one that is there is right whoever put it: Windows refuses to replace a program that another frog runs.
+    runBuildBatch(tc, steps, workDir);
+    if (!fileExists(program)) {
+        cli.eprint("warning: cannot compile fletobj: clang compiles the units");
+        return null;
+    }
+    return program;
+}
+
+/// The file `name` of the runtime's prebuilt folder (beside the install's native and llvm folders), or null: what an
+/// install for Windows ships compiled, named after the text it was compiled from (installer/runtime/assemble.sh, which
+/// has a build fill it: FROG_PREBUILT, keepPrebuilt).
+fun prebuiltPath(tc: ToolchainPaths, name: String): String? {
+    String? root = getDirectoryName(tc.llvmRtDir);
+    if (root == null || (cachesDisabled() && tc.clang != "") || !hostIsWindowsX64()) {
+        return null;
+    }
+    String path = combine(combine(root as String, "prebuilt"), name);
+    return if (fileExists(path)) path else null;
+}
+
+/// The runtime object `name` that the install ships compiled from these sources with these flags (prebuiltPath), or
+/// null. `sources`: the tag of runtimeSources, null when they cannot be read.
+fun runtimeGiven(tc: ToolchainPaths, name: String, sources: String?, flags: String): String? {
+    return if (sources == null) null else prebuiltPath(tc, runtimePrebuiltName(name, sources as String, flags));
+}
+
+/// The runtime object `name` in the cache, named after its sources, its flags and clang's path ("unknown" when the
+/// sources cannot be read: never reused).
+fun runtimeInCache(tc: ToolchainPaths, name: String, sources: String?, flags: String): String {
+    String tag = if (sources == null) "unknown" else textTag(tc.clang + "\n" + flags + "\n" + (sources as String));
+    return combine(tc.cacheDir, "${name}-${tag}.o");
+}
+
+/// FROG_PREBUILT=<folder>, for installer/runtime/assemble.sh: a Windows build also copies there what it compiled once
+/// (the two runtime objects and fletobj) under the names prebuiltPath looks for. False when a copy fails.
+fun keepPrebuilt(tc: ToolchainPaths, files: Map<String, String>): Bool {
+    var folder = "";
+    try {
+        folder = environmentVariable("FROG_PREBUILT") ?? "";
+    } catch (e: Error) {
+        folder = "";
+    }
+    if (folder == "" || !hostIsWindowsX64()) {
+        return true;
+    }
+    createFolder(folder);
+    for (name in files) {
+        if (!copyFile(files[name], combine(folder, name), true)) {
+            cli.eprint("error: cannot write ${combine(folder, name)}");
+            return false;
+        }
+    }
+    return true;
+}
+
+fun runtimePrebuiltName(name: String, sources: String, flags: String): String {
+    return "${name}-${textTag(flags + "\n" + sources)}.o";
+}
+
+/// Whether lld is installed beside clang (lld-link.exe on Windows, ld.lld elsewhere): `-fuse-ld=lld` then finds it.
+fun lldBesideClang(tc: ToolchainPaths): Bool {
+    String? folder = getDirectoryName(tc.clang);
+    if (folder == null || folder == "") {
+        return false;
+    }
+    return fileExists(combine(folder as String, if (isWindowsHost()) "lld-link.exe" else "ld.lld"));
+}
+
+/// The arguments of lld-link that clang gives it for a program on Windows (the libraries, their folders, the options of
+/// every program), as clang prints them (-###), so that the link needs no clang; null when they cannot be known (clang
+/// then links, as it does without lld). Asked once and kept in <cache>/linker-<tag of clang and of what it finds them
+/// with>.txt while each library folder exists. `object`: any object that exists, for clang to accept the command.
+fun linkerArguments(tc: ToolchainPaths, object: String, workDir: String): List<String>? {
+    if (!isWindowsHost() || !lldBesideClang(tc)) {
+        return null;
+    }
+    var known = "";
+    try {
+        known = clangVersion(tc);
+        for (name in ["LIB", "INCLUDE", "VCINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir"]) {
+            known = known + "\n" + (environmentVariable(name) ?? "");
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    String keptPath = combine(tc.cacheDir, "linker-${textTag("1\n${tc.clang}\n${tc.vcvars ?? ""}\n${known}")}.txt");
+    try {
+        if (fileExists(keptPath) && !cachesDisabled()) {
+            List<String> kept = [];
+            var usable = true;
+            for (line in splitOn(fs.readText(keptPath), "\n")) {
+                if (line == "") {
+                    continue;
+                }
+                kept.add(line);
+                if (line.startsWith("-libpath:") && !fileExists(line.substring(9))) {
+                    usable = false;
+                }
+            }
+            // "end": the file was written whole.
+            if (usable && kept.length > 1 && kept[kept.length - 1] == "end") {
+                kept.removeAt(kept.length - 1);
+                return kept;
+            }
+        }
+    } catch (e: Error) {
+        // Unreadable: asked again below.
+    }
+    String saidPath = combine(workDir, "linker.said");
+    String probe = object.replace("\\", "/");
+    String ask = "\"${tc.clang}\" -### -fuse-ld=lld \"${probe}\" -Wl,/Brepro -Wl,/STACK:8388608 -o frog-linker.exe 2> \"${saidPath}\"";
+    if (runBuildBatch(tc, [ask], workDir) != 0) {
+        return null;
+    }
+    List<String> arguments = [];
+    try {
+        for (line in splitOn(fs.readText(saidPath), "\n")) {
+            if (!line.contains("lld-link") || !line.trim().startsWith("\"")) {
+                continue;
+            }
+            List<String> words = quotedWords(line);
+            for (k in 1..words.length) {
+                String word = words[k];
+                if (word.startsWith("-out:") || word == probe) {
+                    continue;
+                }
+                if (word.startsWith("-libpath:") && !fileExists(word.substring(9))) {
+                    continue;
+                }
+                arguments.add(word);
+            }
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    if (!arguments.contains("/Brepro") || !arguments.contains("-defaultlib:libcmt")) {
+        return null;
+    }
+    if (tc.vcvars != null) {
+        // LIB, which the linker would read, is set for the build's own commands only.
+        List<String>? environment = windowsToolEnvironment(tc);
+        if (environment == null) {
+            return null;
+        }
+        for (entry in environment as List<String>) {
+            if (entry.startsWith("LIB=")) {
+                for (folder in splitOn(entry.substring(4), ";")) {
+                    if (folder != "" && fileExists(folder)) {
+                        arguments.add("-libpath:" + folder);
+                    }
+                }
+            }
+        }
+    }
+    writeAllText(keptPath, arguments.join("\n") + "\nend\n");
+    return arguments;
+}
+
+/// The words of a command clang prints: each between quotes, a backslash before a quote or a backslash.
+fun quotedWords(line: String): List<String> {
+    List<String> words = [];
+    List<String> word = [];
+    var inside = false;
+    var i = 0;
+    while (i < line.length) {
+        String c = line.substring(i, 1);
+        if (inside && c == "\\" && i + 1 < line.length) {
+            i += 1;
+            word.add(line.substring(i, 1));
+        } else if (c == "\"") {
+            if (inside) {
+                words.add(word.join(""));
+                List<String> none = [];
+                word = none;
+            }
+            inside = !inside;
+        } else if (inside) {
+            word.add(c);
+        }
+        i += 1;
+    }
+    return words;
+}
+
+/// What the runtime objects are built from: the two runtime .c files and every header of the two runtime folders,
+/// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
+fun runtimeSources(tc: ToolchainPaths): String? {
+    List<String> parts = [];
+    try {
+        for (dir in [tc.nativeRtDir, tc.llvmRtDir]) {
+            List<String> names = [];
+            for (entry in fs.list(dir)) {
+                String name = getFileName(entry);
+                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c") {
+                    names.add(name);
+                }
+            }
+            names.sort();
+            for (name in names) {
+                parts.add(name);
+                parts.add(fs.readText(combine(dir, name)));
+            }
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    return parts.join("\n");
+}
+
+/// The SHA-256 of each file, in order (null: unreadable), from the code writer when there is one (`writer`), else from
+/// one `sha256sum` (null for every file when it fails).
+fun objectDigests(paths: List<String>, writer: String): List<String?> {
+    List<String?> digests = [];
+    for (path in paths) {
+        digests.add(null);
+    }
+    if (paths.length == 0) {
+        return digests;
+    }
+    if (writer != "") {
+        return writerDigests(paths, writer) ?? windowsDigests(paths);
+    }
+    if (isWindowsHost()) {
+        return windowsDigests(paths);
+    }
+    try {
+        // One line a file, in the order given: "<64 hex digits>  <path>"; a file it cannot read gives no line.
+        List<String> command = ["-c", "sha256sum -- \"\$@\" 2>/dev/null; true", "sh"];
+        for (path in paths) {
+            command.add(path);
+        }
+        String out = process.output("sh", command);
+        Map<String, String> byPath = {};
+        var rest = out;
+        while (rest.length > 0) {
+            Int end = rest.indexOf("\n");
+            String line = if (end < 0) rest else rest.substring(0, end);
+            rest = if (end < 0) "" else rest.substring(end + 1, rest.length - end - 1);
+            if (line.length > 66 && line.substring(64, 2) == "  ") {
+                byPath[line.substring(66, line.length - 66)] = line.substring(0, 64);
+            }
+        }
+        for (i in 0..paths.length) {
+            digests[i] = byPath.get(paths[i]);
+        }
+    } catch (e: Error) {
+        return digests;
+    }
+    return digests;
+}
+
+/// objectDigests by the code writer, on its threads; null when it cannot say.
+fun writerDigests(paths: List<String>, writer: String): List<String?>? {
+    String folder = getDirectoryName(paths[0]) ?? "";
+    String listPath = combine(folder, "digests.txt");
+    String reportPath = combine(folder, "digests.report");
+    try {
+        if (!writeAllText(listPath, paths.join("\n") + "\n") || !writeAllText(reportPath, "") || process.run(writer, ["-j", "${parallelJobs()}", "-digest", listPath, "-report", reportPath]) != 0) {
+            return null;
+        }
+        List<String> said = splitOn(fs.readText(reportPath), "\n");
+        if (said.length != paths.length + 1) {
+            return null;
+        }
+        List<String?> digests = [];
+        for (i in 0..paths.length) {
+            digests.add(if (said[i].startsWith("ok ") && said[i].length == 67) said[i].substring(3) else null);
+        }
+        return digests;
+    } catch (e: Error) {
+        return null;
+    }
+}
+
+/// objectDigests on Windows without the code writer: sha256sum when one is on PATH (Git's), given the paths with '/' so that it prints them as
+/// they are, 100 a call (a command line stays under 32,767 characters); else PowerShell's Get-FileHash, one call.
+/// A file that cannot be read keeps null (with sha256sum: every file of its call).
+fun windowsDigests(paths: List<String>): List<String?> {
+    List<String?> digests = [];
+    Map<String, Int> indexOf = {};
+    for (i in 0..paths.length) {
+        digests.add(null);
+        indexOf[paths[i].replace("\\", "/")] = i;
+    }
+    String? sha = findOnPath("sha256sum.exe");
+    List<String> outputs = [];
+    if (sha != null) {
+        var first = 0;
+        while (first < paths.length) {
+            List<String> arguments = ["--"];
+            var k = first;
+            while (k < paths.length && k < first + 100) {
+                arguments.add(paths[k].replace("\\", "/"));
+                k += 1;
+            }
+            try {
+                outputs.add(process.output(sha as String, arguments));
+            } catch (e: Error) {
+                // A file it cannot read fails the call: those digests stay null.
+            }
+            first = k;
+        }
+    } else {
+        String? folder = getDirectoryName(paths[0]);
+        if (folder == null) {
+            return digests;
+        }
+        String listPath = combine(folder as String, "digests.txt");
+        if (!writeAllText(listPath, paths.join("\n") + "\n")) {
+            return digests;
+        }
+        try {
+            String script = "Get-Content -LiteralPath '${listPath}' | Where-Object { \$_.Length -gt 0 } | ForEach-Object { \$h = Get-FileHash -Algorithm SHA256 -LiteralPath \$_ -ErrorAction SilentlyContinue; if (\$h) { \$h.Hash.ToLower() + ' ' + \$_ } }";
+            outputs.add(process.output(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]));
+        } catch (e: Error) {
+            return digests;
+        }
+    }
+    // "<64 hexadecimal digits> <path>", or sha256sum's "<digits> *<path>" (binary mode).
+    for (out in outputs) {
+        for (raw in splitOn(out, "\n")) {
+            String line = if (raw.endsWith("\r")) raw.substring(0, raw.length - 1) else raw;
+            if (line.length < 66 || line.substring(64, 1) != " ") {
+                continue;
+            }
+            var path = line.substring(65);
+            if (path.startsWith("*") || path.startsWith(" ")) {
+                path = path.substring(1);
+            }
+            Int? at = indexOf.get(path.replace("\\", "/"));
+            if (at != null) {
+                digests[at as Int] = line.substring(0, 64).toLower();
+            }
+        }
+    }
+    return digests;
+}
+
+/// The process id of this frog (the shell's parent: process.output starts the program directly).
+export fun ownProcessId(): String {
+    if (isWindowsHost()) {
+        // No lock is taken on Windows (lockWorkDir: workFolder has given a folder nothing else uses), and no shell is started for an id nothing uses.
+        return "0";
+    }
+    try {
+        return process.output("sh", ["-c", "echo \$PPID"]).trim();
+    } catch (e: Error) {
+        return "0";
+    }
+}
+
+/// Takes `<workDir>.lock` for this build: a folder holding the frog's process id, made under a temporary name and
+/// renamed into place, so that it never exists without its id. A lock whose process has ended is taken over. False
+/// when another running build holds it. Windows: true, workFolder has seen to it.
+fun lockWorkDir(workDir: String, pid: String): Bool {
+    if (isWindowsHost()) {
+        return true;
+    }
+    String lock = workDir + ".lock";
+    for (attempt in 0..3) {
+        if (process.run("sh", ["-c", "d=\"\$1.\$2\"; mkdir -p \"\$d\" && echo \"\$2\" > \"\$d/pid\" && mv -T \"\$d\" \"\$1\" 2>/dev/null || { rm -rf \"\$d\"; exit 1; }", "sh", lock, pid]) == 0) {
+            return true;
+        }
+        String holder = "";
+        try {
+            holder = fs.readText(combine(lock, "pid")).trim();
+        } catch (e: Error) {
+            holder = "";
+        }
+        if (holder != "" && process.run("sh", ["-c", "kill -0 \"\$1\" 2>/dev/null", "sh", holder]) == 0) {
+            return false;
+        }
+        // Its build has ended without removing it: taken over.
+        process.run("rm", ["-rf", lock]);
+    }
+    return false;
+}
+
+fun unlockWorkDir(workDir: String): Void {
+    if (!isWindowsHost()) {
+        process.run("rm", ["-rf", workDir + ".lock"]);
+    }
+}
+
+/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt (buildNativeFromModule).
+export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    return buildNativeFromModule(tc, readModule(bytecodeBytes), bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
+}
+
+/// Builds a standalone native executable from the module FletLlvm's emitter reads (made in memory by
+/// Cli/NativeModule.flet, or read from a bytecode file). `bytecode`, when given, is kept beside the units as
+/// module.fletbc. The LLVM units are kept in `workDir` for the next build; two builds of the same program at once do
+/// not share it: the second one works in a folder of its own, removed after, and reuses nothing.
+export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    String pid = ownProcessId();
+    if (lockWorkDir(workDir, pid)) {
+        Bool built = false;
+        try {
+            built = buildNativeIn(tc, mod, bytecode, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
+        } finally {
+            unlockWorkDir(workDir);
+        }
+        return built;
+    }
+    String own = "${workDir}-${pid}";
+    if (verbose) {
+        print("  another build is using ${workDir}: this one compiles every unit in ${own}");
+    }
+    Bool built = false;
+    try {
+        built = buildNativeIn(tc, mod, bytecode, outputExePath, entryFuncName, devMode, chunksPerUnit, own, verbose);
+    } finally {
+        process.run("rm", ["-rf", own]);
+    }
+    return built;
+}
+
+/// The flags of the two runtime objects: -O2 for every build, compiled once per machine and per runtime source.
+/// `own`: for a program that fletobj links, which reads no library: the C library is Windows' own ucrtbase.dll (-D_DLL),
+/// the start-up code is the runtime's (FROGLET_START) and each function has a section, so that what a program does not
+/// call is left out of it.
+fun runtimeFlags(own: Bool): String {
+    // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
+    // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run.
+    String defines = if (isWindowsHost()) "" else " -D_GNU_SOURCE";
+    String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1 -ffunction-sections -fdata-sections" else "";
+    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1${defines}${linkedAlone}";
+}
+
+/// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt: the install's (runtimeGiven), else the
+/// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
+/// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
+/// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
+fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources: String?, tag: String?, cmds: List<String>): List<String>? {
+    List<String> objects = [];
+    for (name in ["fletllvm-full-rt", "froglet-rt"]) {
+        String? given = runtimeGiven(tc, name, tag, flags);
+        if (given != null) {
+            cache.runtimeReused += 1;
+            objects.add(given as String);
+            continue;
+        }
+        String object = runtimeInCache(tc, name, tag, flags);
+        String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
+        if (!cache.scheduleRuntime(object, "\"${tc.clang}\" ${flags} -I\"${tc.nativeRtDir}\" -c \"${source}\" -o \"${object}\"", sources, cmds)) {
+            return null;
+        }
+        objects.add(object);
+    }
+    return objects;
+}
+
+/// A tag of the texts of `files`, or null when one cannot be read.
+fun filesTag(files: List<String>): String? {
+    List<String> texts = [];
+    for (file in files) {
+        try {
+            texts.add(file + "\n" + fs.readText(file));
+        } catch (e: Error) {
+            return null;
+        }
+    }
+    return textTag(texts.join("\n"));
+}
+
+/// The functions of the shims that the code of `units` calls: a function nothing reaches is not written.
+fun shimsOfUnits(units: FullUnits): Set<String> {
+    Module mod = units.module;
+    Set<String> called = Set<String>();
+    Facts facts = units.facts;
+    for (f in 0..mod.functions.length) {
+        Function function = mod.functions[f];
+        Int call = function.entryPoint + function.parameters.length;
+        if (facts.reached[f] && call < mod.ops.length && mod.ops[call] == callExtern) {
+            called.add(mod.externs[mod.operands[call]].handle);
+        }
+    }
+    return called;
+}
+
+const callExtern = 74;
+
+/// The same for a module in one unit, whose IR declares each.
+export fun shimsOfText(ir: String): Set<String> {
+    const start = "declare void @";
+    Set<String> called = Set<String>();
+    for (line in splitOn(ir, "\n")) {
+        if (line.startsWith(start)) {
+            Int end = line.indexOf("(");
+            called.add(line.substring(start.length, (if (end < 0) line.length else end) - start.length));
+        }
+    }
+    return called;
+}
+
+/// The files of other languages the program calls (Cli/ForeignBuild.flet): each step compiled when what it is made from has
+/// changed, and its product linked. `extra`: more options for those clang compiles.
+export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, called: Set<String>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>, extra: String = ""): Bool {
+    if (shims.length == 0) {
+        return true;
+    }
+    for (shim in shims) {
+        for (k in 0..shim.partNames.length) {
+            if (called.contains(shim.partNames[k])) {
+                shim.text += shim.partTexts[k] + "\n";
+                shim.beside += shim.partsBeside[k];
+            }
+        }
+    }
+    List<ForeignStep> steps = [];
+    try {
+        steps = foreignSteps(shims, tc.clang, tc.llvmRtDir, workDir);
+    } catch (e: Error) {
+        cli.eprint("error ${e.code}: ${e.message}");
+        return false;
+    }
+    for (step in steps) {
+        if (step.knowsInputs) {
+            for (input in step.inputs) {
+                noteToolInput(input);
+            }
+        } else {
+            noteUnknownInputs();
+        }
+        for (library in step.built) {
+            noteToolInput(library);
+        }
+        String? own = if (step.knowsInputs) filesTag(step.inputs) else null;
+        String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}\n${step.needs}";
+        String clang = quotedPath(tc.clang);
+        String command = if (step.command.startsWith(clang)) clang + extra + step.command.substring(clang.length) else step.command;
+        if (!cache.scheduleC(step.path, step.product, command, step.text, tag, cmds)) {
+            return false;
+        }
+        if (step.isLinked) {
+            objects.add(step.product);
+        }
+        for (library in step.links) {
+            if (!objects.contains(library)) {
+                objects.add(library);
+            }
+        }
+    }
+    return true;
+}
+
+fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    if (chunksPerUnit < 1) {
+        cli.eprint("error: --chunks must be positive");
+        return false;
+    }
+    createFolder(workDir);
+    // The bytecode the LLVM units were written from, when the caller has it, kept beside them: what tests/RebuildTime.sh
+    // compares with a build from scratch (FROG_KEEP_BYTECODE=1 makes `frog build` write it).
+    if (bytecode != null && !writeAllBytes(combine(workDir, "module.fletbc"), bytecode as List<UInt8>)) {
+        cli.eprint("warning: cannot keep the bytecode in ${workDir}");
+    }
+    List<String> cmds = [];
+    IrObjectCache cache = IrObjectCache(tc);
+    cache.dev = devMode;
+    // The program's own units are written by fletobj, and linked by it, where it can (unitWriterSource); else compiled by
+    // clang: -O2, or the dev level (devOptLevel) with --dev. A unit fletobj refuses is compiled -O2 whatever the build:
+    // --dev or not, the program is the same.
+    String? writerSource = unitWriterSource(tc);
+    if (writerSource != null) {
+        String writerTag = textTag(writerSource as String);
+        String? program = unitWriterProgram(tc, writerTag, workDir);
+        if (program != null) {
+            cache.writer = program as String;
+            cache.writerTag = writerTag;
+        }
+    }
+    if (cache.writer == "" && tc.clang == "") {
+        cli.eprint("error: the runtime folder ships no fletobj for its sources, and ${clangMissing()}.");
+        return false;
+    }
+    String optFlag = if (devMode && cache.writer == "") devOptLevel() else "-O2";
+    String? rtSources = runtimeSources(tc);
+    String? rtTag = null;
+    if (rtSources != null) {
+        rtTag = textTag(rtSources as String);
+    }
+    Bool linksItself = cache.writer != "" && isWindowsHost();
+    String rtFlags = runtimeFlags(linksItself);
+    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
+    if (runtime == null) {
+        return false;
+    }
+    List<String> rtObjs = runtime as List<String>;
+    Int collector = digitsValue(runtimeGcThreshold() ?? "");
+    if (verbose && collector > 0) {
+        print("  the program's collector threshold: ${collector} (FROG_RUNTIME_GC_THRESHOLD)");
+    }
+    var emitStarted = now();
+    List<String> objFiles = [];
+    // The externs' object, when the program has any.
+    List<String> externObjects = [];
+    Set<String> calledShims = Set<String>();
+    if (mod.functions.length <= chunksPerUnit) {
+        String llPath = combine(workDir, "module.ll");
+        String objPath = combine(workDir, "module.o");
+        String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfText(ir);
+        }
+        if (!cache.schedule(tc, optFlag, llPath, objPath, ir, cmds)) {
+            return false;
+        }
+        objFiles.add(objPath);
+    } else {
+        FullUnits units = FullUnits(mod, chunksPerUnit, entryFuncName);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfUnits(units);
+        }
+        units.collectorThreshold(collector);
+        if (factsChecked()) {
+            units.checkFacts();
+        }
+        if (verbose) {
+            print("  emitting ${units.count()} LLVM IR units (${mod.functions.length} functions)...");
+        }
+        List<String?> keys = [];
+        List<String> candidatePaths = [];
+        List<String> candidateDigests = [];
+        List<String> candidateKeys = [];
+        List<Int> candidateUnits = [];
+        for (i in 0..units.count()) {
+            String llPath = combine(workDir, "${units.unitName(i)}.ll");
+            String objPath = combine(workDir, "${units.unitName(i)}.o");
+            objFiles.add(objPath);
+            keys.add(cache.unitKey(units, i));
+            List<String>? record = cache.recorded(tc, optFlag, llPath, objPath);
+            if (record != null) {
+                candidatePaths.add(objPath);
+                candidateKeys.add(record[0]);
+                candidateDigests.add(record[1]);
+                candidateUnits.add(i);
+            }
+        }
+        // An object is trusted when it is, byte for byte, the one compiled then; reused without writing its IR when it
+        // was also compiled for this key.
+        List<Bool> trusted = [];
+        List<Bool> onKey = [];
+        for (i in 0..units.count()) {
+            trusted.add(false);
+            onKey.add(false);
+        }
+        List<String?> found = objectDigests(candidatePaths, cache.writer);
+        for (c in 0..candidatePaths.length) {
+            if (found[c] != null && found[c] == candidateDigests[c]) {
+                Int unit = candidateUnits[c];
+                trusted[unit] = true;
+                String? key = keys[unit];
+                onKey[unit] = key != null && key == candidateKeys[c];
+            }
+        }
+        if (verbose) {
+            print("  unit keys computed in ${now() - emitStarted}");
+        }
+        List<Int> left = [];
+        List<String> llPaths = [];
+        for (i in 0..units.count()) {
+            llPaths.add(combine(workDir, "${units.unitName(i)}.ll"));
+            if (onKey[i]) {
+                cache.reused += 1;
+                cache.unwritten += 1;
+            } else {
+                left.add(i);
+            }
+        }
+        if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
+            return false;
+        }
+    }
+
+    if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
+        return false;
+    }
+    var callsLibraries = false;
+    for (definition in mod.externs) {
+        callsLibraries = callsLibraries || !isShimHandle(definition.handle);
+    }
+    if (callsLibraries) {
+        String externObject = combine(workDir, "externs.o");
+        if (!cache.scheduleExterns(tc, combine(workDir, "externs.c"), externObject, externFile(mod.externs), rtTag, cmds)) {
+            return false;
+        }
+        externObjects.add(externObject);
+    }
+
+    if (verbose) {
+        print("  reused ${cache.runtimeReused} of 2 runtime objects");
+        print("  reused ${cache.reused} of ${objFiles.length} LLVM objects (${cache.unwritten} on their key, their IR not written)");
+        print("  LLVM IR written in ${now() - emitStarted}");
+    }
+
+    // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
+    List<String> rspLines = [];
+    for (o in objFiles) {
+        rspLines.add("\"${o.replace("\\", "/")}\"");
+    }
+    for (o in externObjects) {
+        rspLines.add("\"${o.replace("\\", "/")}\"");
+    }
+    for (o in rtObjs) {
+        rspLines.add("\"${o.replace("\\", "/")}\"");
+    }
+    String rspPath = combine(workDir, "link.rsp");
+    if (!writeAllText(rspPath, rspLines.join("\n") + "\n")) {
+        cli.eprint("error: cannot write ${rspPath}");
+        return false;
+    }
+
+    String? outParent = getDirectoryName(getFullPath(outputExePath));
+    if (outParent != null) {
+        createFolder(outParent);
+    }
+    if (linksItself) {
+        // The program, then its objects, one a line.
+        List<String> names = [getFullPath(outputExePath).replace("\\", "/")];
+        for (line in rspLines) {
+            names.add(line.substring(1, line.length - 2));
+        }
+        String linkList = combine(workDir, "fletobj.link");
+        if (!writeAllText(linkList, names.join("\n") + "\n")) {
+            cli.eprint("error: cannot write ${linkList}");
+            return false;
+        }
+        cache.linkList = linkList;
+    }
+    // Windows: /Brepro, a program whose header carries no link time: the same objects give the same bytes; an 8 MB
+    // stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it compiling its own tree).
+    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread -ldl";
+    // lld when it is installed beside clang (faster on a large program), else clang's default linker.
+    String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
+
+    var writeStarted = now();
+    if (!cache.writeUnits(workDir, verbose, cmds)) {
+        return false;
+    }
+    if (verbose && cache.writer != "") {
+        print("  objects written in ${now() - writeStarted}");
+    }
+    var clangStarted = now();
+    if (cmds.length > 0 && tc.clang == "") {
+        cli.eprint("error: this program needs clang: it calls extern functions, or fletobj does not write one of its units, or the runtime folder does not ship its objects, and ${clangMissing()}.");
+        return false;
+    }
+    if (cmds.length > 0) {
+        clangUsed(tc);
+        Int rc = runParallelBuild(tc, cmds, cache.sizes, [], workDir);
+        if (rc != 0) {
+            // javac, rustc and the others run among the compiles.
+            cli.eprint(if (mod.shims.length > 0) "error: a compiler of this program failed with exit code ${rc}: what it says is above." else "error: clang failed with exit code ${rc}");
+            return false;
+        }
+    }
+    if (verbose) {
+        print("  ${cmds.length} files compiled by clang in ${now() - clangStarted}");
+    }
+    var linkStarted = now();
+    if (linksItself && !cache.linked && (cmds.length > 0 || cache.unlinked == "")) {
+        cache.link(workDir);
+    }
+    if (linksItself && !cache.linked) {
+        if (cache.unlinked.startsWith("cannot write") || tc.clang == "") {
+            cli.eprint("error: fletobj does not make the program: ${cache.unlinked}${if (tc.clang == "") ", and ${clangMissing()}" else ""}");
+            return false;
+        }
+        if (verbose) {
+            print("  lld links the program: fletobj ${cache.unlinked}");
+        }
+        // lld takes the C library from its files: it links the runtime objects made for that.
+        List<String> more = [];
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false), rtSources, rtTag, more);
+        if (other == null) {
+            return false;
+        }
+        if (more.length > 0) {
+            clangUsed(tc);
+            List<Int> sizes = [];
+            for (command in more) {
+                sizes.add(0);
+            }
+            if (runParallelBuild(tc, more, sizes, [], workDir) != 0) {
+                cli.eprint("error: clang cannot compile the runtime");
+                return false;
+            }
+        }
+        for (k in 0..2) {
+            rspLines[rspLines.length - 2 + k] = "\"${(other as List<String>)[k].replace("\\", "/")}\"";
+        }
+        rtObjs = other as List<String>;
+        if (!writeAllText(rspPath, rspLines.join("\n") + "\n")) {
+            cli.eprint("error: cannot write ${rspPath}");
+            return false;
+        }
+    }
+    if (!cache.linked) {
+        if (verbose && linker != "") {
+            print("  linking with lld");
+        }
+        List<String>? linkerArgs = linkerArguments(tc, rtObjs[0], workDir);
+        Int linked = 1;
+        if (linkerArgs != null) {
+            List<String> words = ["\"-out:${outputExePath}\""];
+            for (argument in linkerArgs as List<String>) {
+                // A backslash before the closing quote would escape it.
+                words.add("\"${if (argument.endsWith("\\")) argument.substring(0, argument.length - 1) else argument}\"");
+            }
+            for (line in rspLines) {
+                words.add(line);
+            }
+            String linkerRsp = combine(workDir, "linker.rsp");
+            if (!writeAllText(linkerRsp, words.join("\n") + "\n")) {
+                cli.eprint("error: cannot write ${linkerRsp}");
+                return false;
+            }
+            linked = process.run(combine(getDirectoryName(tc.clang) ?? "", "lld-link.exe"), ["@" + linkerRsp]);
+        } else {
+            linked = runBuildBatch(tc, ["\"${tc.clang}\" ${optFlag} ${linker}@\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\""], workDir);
+        }
+        if (linked != 0) {
+            cli.eprint("error: the link failed with exit code ${linked}");
+            return false;
+        }
+    }
+    if (verbose) {
+        print("  linked${if (cache.linked) " by fletobj" else ""} in ${now() - linkStarted}");
+        String report = "";
+        try {
+            report = if (fileExists(combine(workDir, "compiles.report"))) fs.readText(combine(workDir, "compiles.report")).trim() else "";
+        } catch (e: Error) {
+            report = "";
+        }
+        List<String> parts = splitOn(report, " ");
+        if (parts.length == 2 && parts[0] != "0") {
+            String free = if (parts[1] == "-1") "" else " (${parts[1]} MB free at the start)";
+            print("  at most ${parts[0]} compiles at once${free}");
+        }
+    }
+    cache.publish();
+    Map<String, String> compiled = {};
+    if (rtTag != null && cache.linked) {
+        compiled[runtimePrebuiltName("fletllvm-full-rt", rtTag as String, rtFlags)] = rtObjs[0];
+        compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags)] = rtObjs[1];
+    }
+    if (cache.writer != "") {
+        compiled[getFileName(cache.writer)] = cache.writer;
+    }
+    return keepPrebuilt(tc, compiled);
+}

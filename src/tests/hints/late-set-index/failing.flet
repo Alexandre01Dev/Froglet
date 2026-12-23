@@ -1,0 +1,6 @@
+fun first(seen: Set<String>): String {
+    return seen[0]
+}
+Set<String> seen = Set<String>()
+seen.add("frog")
+print(first(seen))

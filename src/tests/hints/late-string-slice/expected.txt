@@ -1,0 +1,3 @@
+candidate.flet:2:12 FLET2503 Type 'String' does not support slicing: a slice takes a List, and this one fails whenever the program runs. A String's characters are taken with substring(start, length): word.substring(1, 2).
+  write: return word.substring(1, 2)
+error: Compilation failed: 1 error(s)

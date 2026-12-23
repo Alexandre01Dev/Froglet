@@ -1,0 +1,4 @@
+class Engine { var power: Int = 3 }
+class Car {
+    var engine: Engine = Engine()
+}

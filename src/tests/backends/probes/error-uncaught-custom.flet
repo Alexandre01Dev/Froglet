@@ -1,0 +1,8 @@
+class SaveError extends Error {
+    init(path: String) {
+        this.code = "SAVE"
+        this.message = "cannot save ${path}"
+    }
+}
+print("before")
+throw SaveError("x.txt")

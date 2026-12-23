@@ -1,0 +1,104 @@
+// Port of Froglet/Syntax/SyntaxFacts.cs. C#'s `A or B` patterns become comparisons: a Froglet match arm has one
+// pattern (GAPS.md §5).
+import Syntax.SyntaxKind.{SyntaxKind};
+
+export class SyntaxFacts {
+    /// The keywords by their text, filled on the first call: one lookup per identifier instead of comparing it
+    /// with each keyword in turn (most of the lexer's time on identifiers).
+    static var keywordKinds: Map<String, SyntaxKind> = {};
+
+    static fun getKeywordKind(text: String): SyntaxKind {
+        if (SyntaxFacts.keywordKinds.length == 0) {
+            Map<String, SyntaxKind> kinds = {};
+            kinds["var"] = SyntaxKind.VarKeyword;
+            kinds["const"] = SyntaxKind.ConstKeyword;
+            kinds["ref"] = SyntaxKind.RefKeyword;
+            kinds["if"] = SyntaxKind.IfKeyword;
+            kinds["else"] = SyntaxKind.ElseKeyword;
+            kinds["while"] = SyntaxKind.WhileKeyword;
+            kinds["for"] = SyntaxKind.ForKeyword;
+            kinds["in"] = SyntaxKind.InKeyword;
+            kinds["is"] = SyntaxKind.IsKeyword;
+            kinds["break"] = SyntaxKind.BreakKeyword;
+            kinds["continue"] = SyntaxKind.ContinueKeyword;
+            kinds["defer"] = SyntaxKind.DeferKeyword;
+            kinds["using"] = SyntaxKind.UsingKeyword;
+            kinds["try"] = SyntaxKind.TryKeyword;
+            kinds["catch"] = SyntaxKind.CatchKeyword;
+            kinds["finally"] = SyntaxKind.FinallyKeyword;
+            kinds["throw"] = SyntaxKind.ThrowKeyword;
+            kinds["fun"] = SyntaxKind.FunKeyword;
+            kinds["return"] = SyntaxKind.ReturnKeyword;
+            kinds["on"] = SyntaxKind.OnKeyword;
+            kinds["event"] = SyntaxKind.EventKeyword;
+            kinds["emit"] = SyntaxKind.EmitKeyword;
+            kinds["import"] = SyntaxKind.ImportKeyword;
+            kinds["include"] = SyntaxKind.IncludeKeyword;
+            kinds["use"] = SyntaxKind.UseKeyword;
+            kinds["as"] = SyntaxKind.AsKeyword;
+            kinds["exclude"] = SyntaxKind.ExcludeKeyword;
+            kinds["export"] = SyntaxKind.ExportKeyword;
+            kinds["abstract"] = SyntaxKind.AbstractKeyword;
+            kinds["static"] = SyntaxKind.StaticKeyword;
+            kinds["override"] = SyntaxKind.OverrideKeyword;
+            kinds["class"] = SyntaxKind.ClassKeyword;
+            kinds["struct"] = SyntaxKind.StructKeyword;
+            kinds["interface"] = SyntaxKind.InterfaceKeyword;
+            kinds["enum"] = SyntaxKind.EnumKeyword;
+            kinds["extends"] = SyntaxKind.ExtendsKeyword;
+            kinds["init"] = SyntaxKind.InitKeyword;
+            kinds["private"] = SyntaxKind.PrivateKeyword;
+            kinds["readonly"] = SyntaxKind.ReadonlyKeyword;
+            kinds["this"] = SyntaxKind.ThisKeyword;
+            kinds["super"] = SyntaxKind.SuperKeyword;
+            kinds["true"] = SyntaxKind.TrueKeyword;
+            kinds["false"] = SyntaxKind.FalseKeyword;
+            kinds["null"] = SyntaxKind.NullKeyword;
+            SyntaxFacts.keywordKinds = kinds;
+        }
+        return SyntaxFacts.keywordKinds.get(text) ?? SyntaxKind.IdentifierToken;
+    }
+
+    /// The precedence of `as` and `as?`: above every binary operator, at the level of a prefix operator, so a
+    /// prefix operator's operand stops before `as` and the cast applies to the whole prefix expression.
+    // Precedences are the C# compiler's times ten, so that CCMEL's bit operators fit between them: a shift between
+    // `+` and a comparison, then `&`, `^`, `|` between `==` and `&&`, as in C.
+    static var castPrecedence: Int = 70;
+
+    // The two precedence tables match on the kind: a match arm tests the variant without making an enum value, where
+    // `kind == SyntaxKind.X` makes one for each comparison (the parser asks these for every operand).
+    static fun getUnaryOperatorPrecedence(kind: SyntaxKind): Int {
+        return match (kind) {
+            SyntaxKind.PlusToken => 70,
+            SyntaxKind.MinusToken => 70,
+            SyntaxKind.BangToken => 70,
+            SyntaxKind.TildeToken => 70,
+            _ => 0
+        };
+    }
+
+    static fun getBinaryOperatorPrecedence(kind: SyntaxKind): Int {
+        return match (kind) {
+            SyntaxKind.StarToken => 60,
+            SyntaxKind.SlashToken => 60,
+            SyntaxKind.PercentToken => 60,
+            SyntaxKind.PlusToken => 50,
+            SyntaxKind.MinusToken => 50,
+            SyntaxKind.LessLessToken => 45,
+            SyntaxKind.GreaterGreaterToken => 45,
+            SyntaxKind.LessToken => 40,
+            SyntaxKind.LessOrEqualsToken => 40,
+            SyntaxKind.GreaterToken => 40,
+            SyntaxKind.GreaterOrEqualsToken => 40,
+            SyntaxKind.EqualsEqualsToken => 30,
+            SyntaxKind.BangEqualsToken => 30,
+            SyntaxKind.AmpersandToken => 28,
+            SyntaxKind.CaretToken => 26,
+            SyntaxKind.PipeToken => 24,
+            SyntaxKind.AmpersandAmpersandToken => 20,
+            SyntaxKind.PipePipeToken => 10,
+            SyntaxKind.QuestionQuestionToken => 10,
+            _ => 0
+        };
+    }
+}

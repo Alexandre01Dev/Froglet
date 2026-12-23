@@ -1,0 +1,489 @@
+// What `frog new`, `frog init` and `frog ai skills` write for an AI agent (AGENTS.md, CLAUDE.md, the skill,
+// .mcp.json), the skill `frog ai skills --user` writes in the person's own folder, the one line a failed compilation
+// adds outside any project an agent was told about, the screen template of `frog new --ui`, and the one line said
+// where this frog cannot build a screen into a page.
+// The texts point at `~/.frog/ai`, the folder the installer lays out (installer/ai/README.md).
+import Host.Files.{readAllText, writeAllText, createFolder, environmentVariable, FileText};
+import Host.FileSystem.{fileExists, combine, getDirectoryName, getFullPath, separator};
+import Cli.SkillSheets.{GeneratedFile, SheetSet, loadSheetSources, buildSheets, writeGeneratedFolder};
+include std.cli as cli;
+
+/// The relative path of the skill `frog ai skills` writes (agents that read `.agents/skills`).
+export fun skillRelativePath(): String {
+    return ".agents/skills/froglet/SKILL.md";
+}
+
+/// The same skill where Claude Code looks for it: `.claude/skills/<name>/SKILL.md`, in a project or in the home folder.
+export fun claudeSkillRelativePath(): String {
+    return ".claude/skills/froglet/SKILL.md";
+}
+
+/// CLAUDE.md: Claude Code reads it, and reads AGENTS.md by itself only when no CLAUDE.md is in the folder or above,
+/// so the project's CLAUDE.md imports AGENTS.md (an import of a file inside the project asks nothing).
+export fun claudeText(): String {
+    List<String> lines = [
+        "This file is here for Claude Code, which reads CLAUDE.md and not AGENTS.md: the line below loads AGENTS.md, this project's instructions for writing Froglet.",
+        "",
+        "@AGENTS.md",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// CLAUDE.md: written when absent; an existing one is never changed, and when it does not import AGENTS.md the line
+/// to add is said.
+export fun writeClaudeEntry(dir: String): String {
+    FileText? existing = readAllText(combine(dir, "CLAUDE.md"));
+    if (existing == null) {
+        return writeIfAbsent(dir, "CLAUDE.md", claudeText());
+    }
+    if (existing.text.contains("@AGENTS.md")) {
+        return "kept CLAUDE.md (it imports AGENTS.md)";
+    }
+    return "kept CLAUDE.md: add the line @AGENTS.md to it, so that Claude Code reads AGENTS.md";
+}
+
+/// The skill's files: SKILL.md with the rules text and the index of its sheets, and the sheets the AI folder `ai`
+/// gives; no rules, no sheet and no index when the folder is missing.
+fun skillFiles(ai: String): List<GeneratedFile> {
+    SheetSet set = SheetSet();
+    var sources = loadSheetSources(ai);
+    if (sources != null) {
+        set = buildSheets(sources);
+    }
+    List<GeneratedFile> files = [GeneratedFile("SKILL.md", skillTextWith(set.index, set.rules))];
+    for (f in set.files) {
+        files.add(f);
+    }
+    return files;
+}
+
+/// The one line said when the AI folder is missing: what is not written and how to get it.
+fun missingAiNote(ai: String): String? {
+    if (loadSheetSources(ai) != null) {
+        return null;
+    }
+    return "note: no AI folder at ${ai}: the skill is written without its sheets; run the Froglet installer again (it writes that folder), or set FROG_AI_HOME to an AI folder, then frog ai skills again";
+}
+
+fun skillFolderOf(relativeSkill: String): String {
+    return getDirectoryName(relativeSkill) ?? relativeSkill;
+}
+
+/// The skill and its sheets, at both places a project holds them (`.agents/skills` and `.claude/skills`): the same
+/// text. `ai` is the AI folder the sheets come from.
+export fun writeProjectSkills(dir: String, ai: String): List<String> {
+    List<GeneratedFile> files = skillFiles(ai);
+    List<String> lines = [];
+    for (relative in [skillFolderOf(skillRelativePath()), skillFolderOf(claudeSkillRelativePath())]) {
+        for (line in writeGeneratedFolder(combine(dir, relative), relative, files)) {
+            lines.add(line);
+        }
+    }
+    String? note = missingAiNote(ai);
+    if (note != null) {
+        lines.add(note as String);
+    }
+    return lines;
+}
+
+fun envValue(name: String): String? {
+    try {
+        String? value = environmentVariable(name);
+        if (value != null && value.trim().length > 0) {
+            return value.trim();
+        }
+    } catch (error: Error) {
+        return null;
+    }
+    return null;
+}
+
+/// The person's own folder: HOME, or USERPROFILE on Windows (each falls back on the other).
+export fun userHome(): String? {
+    if (separator() == "\\") {
+        return envValue("USERPROFILE") ?? envValue("HOME");
+    }
+    return envValue("HOME") ?? envValue("USERPROFILE");
+}
+
+/// `frog ai skills --user`: the skill in `~/.claude/skills/froglet/SKILL.md`, read by Claude Code in every folder,
+/// one with no project too. Written only when asked; the lines say the full path and how to remove it.
+export fun writeUserSkill(ai: String): List<String> {
+    String? found = userHome();
+    if (found == null) {
+        return ["error: neither HOME nor USERPROFILE is set: no folder to write the skill in"];
+    }
+    String home = found as String;
+    String folder = getFullPath(combine(home, skillFolderOf(claudeSkillRelativePath())));
+    List<String> lines = writeGeneratedFolder(folder, folder, skillFiles(ai));
+    for (line in lines) {
+        if (line.startsWith("error:")) {
+            return lines;
+        }
+    }
+    String how = if (separator() == "\\") "Remove-Item -Recurse \"${folder}\"" else "rm -r '${folder}'";
+    lines.add("Claude Code reads it in every folder, one with no project.pad too. To remove it: ${how}");
+    String? note = missingAiNote(ai);
+    if (note != null) {
+        lines.add(note as String);
+    }
+    return lines;
+}
+
+var compileFailedAt: String? = null;
+
+/// Noted by a compilation that failed (human format): the file it compiled.
+export fun noteCompileFailure(path: String) {
+    compileFailedAt = path;
+}
+
+/// True when AGENTS.md or CLAUDE.md is in the folder or one above it.
+fun agentFileAbove(dir: String): Bool {
+    var at: String? = getFullPath(dir);
+    var guard = 0;
+    while (at != null && guard < 64) {
+        String current = at as String;
+        if (fileExists(combine(current, "AGENTS.md")) || fileExists(combine(current, "CLAUDE.md"))) {
+            return true;
+        }
+        String? parent = getDirectoryName(current);
+        if (parent == null || parent == current) {
+            return false;
+        }
+        at = parent;
+        guard += 1;
+    }
+    return false;
+}
+
+/// After `frog check`, `frog run` or `frog build`: when its compilation failed and no AGENTS.md nor CLAUDE.md told an
+/// agent where Froglet's rules are, one last line says it. Gives `code` back.
+export fun briefHintAfter(code: Int): Int {
+    String? failed = compileFailedAt;
+    compileFailedAt = null;
+    if (code != 0 && failed != null) {
+        String file = failed as String;
+        if (!agentFileAbove(getDirectoryName(getFullPath(file)) ?? ".")) {
+            cli.eprint("help: Froglet's rules in one page: frog brief");
+        }
+    }
+    return code;
+}
+
+/// Said once, in one line, where a screen would have to become a page: this frog checks a `.moss` style and the
+/// `.fletx` screens that include it (MOSS ported to Froglet), but writes no page nor CSS.
+export fun mossPageNote(): String {
+    return "note: this frog is the one written in Froglet: it checks a .moss style and the .fletx screens that include it, but has no page writer yet, so it does not build a screen into a page; the released frog builds a screen folder with `frog build --target web ui -o out`.";
+}
+
+/// The `.mcp.json` entry that registers `frog mcp` under the name the audit and `frog ai skills` use.
+export fun mcpJsonText(): String {
+    List<String> lines = [
+        "{",
+        "  \"mcpServers\": {",
+        "    \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }",
+        "  }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// AGENTS.md: read by the agent at every session, so it stays short and only points at the text on disk.
+export fun agentsText(name: String): String {
+    List<String> lines = [
+        "# ${name}",
+        "",
+        "This project is written in Froglet: `.flet` code, `.fletx` screens (markup), `.moss` styles (typed MOSS, not CSS).",
+        "Froglet is not Kotlin, Java, Haxe nor TypeScript: write only the forms its text shows.",
+        "",
+        "Before writing code, read `~/.frog/ai/README.md` (Windows: `%USERPROFILE%\\.frog\\ai\\README.md`), then follow",
+        "`~/.frog/ai/text/froglet-rules.md`. The same folder holds, with no network:",
+        "",
+        "- `~/.frog/ai/text/froglet-examples.md`: verified programs. Copy their forms.",
+        "- `~/.frog/ai/text/interfaces.md`: screens (`.fletx`) and their styles (`.moss`).",
+        "- `~/.frog/ai/starters/README.md`: small runnable projects by area. Copy one; do not start from an empty file.",
+        "- `~/.frog/ai/examples/site/`: one screen and its style, built into a web page.",
+        "",
+        "## Froglet lookup",
+        "",
+        "- Before you write a Froglet name you are not sure of, look it up in `~/.frog/ai/pack/` when it exists. Read one entry, not the whole pack.",
+        "- With frog, one short answer each: `frog example split` (examples for a word, or `frog example <id>`: code and output),",
+        "  `frog doc List`, `frog doc std.math`, `frog doc List.sort` (a type, a package, one member), `frog brief` (the rules).",
+        "  `frog new <name> --template <starter>` copies a starter; `frog new --template` lists them. Without frog, grep:",
+        "- A diagnostic code: `grep -n -A 40 \"^## FLET1217$\" ~/.frog/ai/pack/by-code.md`, or `frog explain FLET1217`.",
+        "- A need, or a word from another language: `grep -n -i -A 8 \"^## split\" ~/.frog/ai/pack/by-keyword.md`.",
+        "- A type's members: `~/.frog/ai/pack/types/<Type>.md`. A standard package: `~/.frog/ai/pack/packages/<package>.md`.",
+        "- What the pack does not cover: `~/.frog/ai/pack/NOT-GENERATED.md`.",
+        "",
+        "## Commands",
+        "",
+        "- `frog check` after every edit (a `.flet` or `.fletx` file, or the project): it applies the certain repairs itself,",
+        "  prints each changed line (`fixed file:line`, `- old`, `+ new`), then the errors left. `frog explain <code>` for a code.",
+        "- `frog fix <file|folder> [--dry-run]`: the same repairs without a check, and those to check; `frog check --no-fix` checks only.",
+        "- `frog run`, `frog test` (`*_test.flet`), `frog build` (the project's entry from `project.pad`). A LilyFrame site",
+        "  (`site = \"ui\"` in `project.pad`): `frog build` builds the screens of `ui/` into `build/web/`, `frog check` checks them.",
+        "  `frog build` and `frog run` never change a file: on an error they print the `write:` line to apply, or run `frog fix`.",
+        "- While working, `frog build --native --dev`: the fast native build (`frog run` builds so); without `--dev` for a release.",
+        "- The MCP server: `frog mcp`, registered in `.mcp.json` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`.",
+        "  Its tools: `frog_check` (diagnostics of a `.flet`/`.fletx` file or a folder), `frog_explain` (a code's explanation),",
+        "  `frog_example` and `frog_doc` (the answers of `frog example` and `frog doc`).",
+        "- `frog ai skills` writes the skill `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`, with one",
+        "  sheet per structure in `sheets/` (open only the one you need), and the skills and MCP servers of the project's tools.",
+        "- `CLAUDE.md` holds `@AGENTS.md`: Claude Code reads this file through it. In Claude Code, `.claude/settings.json` runs",
+        "  `frog fix --hook` after each Write or Edit of a `.flet`, `.fletx` or `.moss` file: it applies the certain repairs and",
+        "  gives you back what is left. Other agents: run `frog check` after each edit.",
+        "- frog installed with npm (`node_modules/froglet`): type `npx frog <command>`. The AI folder named above is then",
+        "  `node_modules/froglet/ai`; `frog brief`, `frog example` and `frog doc` find it by themselves.",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// The skill of `frog ai skills` (in a project) and `frog ai skills --user` (in the person's folder): when to use it,
+/// what to do with no project yet, what to read, the file kinds, the commands and tools of this frog. Its description
+/// is one plain YAML scalar: no ": " and no " #" in it.
+export fun skillText(): String {
+    return skillTextWith([], []);
+}
+
+/// The skill with Froglet's rules text and the index of its sheets (`rules`: text/froglet-rules.md without its tags;
+/// `index`: one line per sheet; both empty when the AI folder is missing). The rules come first, after a two-line
+/// opening, then the index: an agent that loads the skill reads the rules at once and opens a sheet only for depth.
+export fun skillTextWith(index: List<String>, rules: List<String>): String {
+    Bool withRules = rules.length > 0;
+    List<String> sheets = [];
+    if (withRules) {
+        sheets.add("These are Froglet's rules: read them before writing any Froglet (it is not Kotlin, Java, Haxe nor TypeScript).");
+        sheets.add("For checked examples of one structure, open its sheet in the index after the rules.");
+        sheets.add("");
+        for (line in rules) {
+            sheets.add(line);
+        }
+        sheets.add("");
+    }
+    if (index.length > 0) {
+        sheets.add("## Sheets: one per structure, open only the one you need");
+        sheets.add("");
+        sheets.add("Each holds the rules, two or three checked examples and the mistakes agents make there:");
+        sheets.add("");
+        for (line in index) {
+            sheets.add(line);
+        }
+        sheets.add("");
+    }
+    // With the rules above them, the steps and the list of what to read do not send an agent to read them again.
+    String readFirst = if (withRules) "2. Read the new project's `AGENTS.md` before writing any code; the rules are above." else "2. Read the new project's `AGENTS.md`, then `frog brief`, before writing any code.";
+    String rulesOnDisk = if (withRules) "2. `~/.frog/ai/text/froglet-rules.md`: the rules, already above." else "2. `~/.frog/ai/text/froglet-rules.md`: the rules. Write only the forms it lists.";
+    List<String> lines = [
+        "---",
+        "name: froglet",
+        "description: Use when asked to make, write, run, check, fix or build anything with Froglet or with frog (the Froglet command), and whenever you read or write .flet code, .fletx screens, .moss styles or a project.pad. Froglet is not a language you learned, so this says how to start a project, where its rules and examples are on disk (~/.frog/ai), and the frog commands and MCP tools.",
+        "---",
+        "",
+        "# Froglet",
+        "",
+        "Froglet is not Kotlin, Java, Haxe nor TypeScript. Do not write it from memory of another language: write only the",
+        "forms its rules and examples show. `frog brief` prints the rules in one page.",
+        "",
+        "## No project yet",
+        "",
+        "Asked to make something with Froglet in a folder that has no `project.pad`:",
+        "",
+        "1. Run `frog new <name>`, or `frog new <name> --template <starter>` to copy a small runnable project",
+        "   (`frog new --template` lists the starters). `frog new <name> --ui` adds a screen and its style.",
+        readFirst,
+        "3. After every edit, `frog check`; then `frog run` or `frog build`.",
+        "",
+        "Froglet is a statically checked language. A project is the folder holding `project.pad`; its entry is `main.flet`",
+        "unless `project.pad` says otherwise. File kinds:",
+        "",
+        "- `.flet`: code.",
+        "- `.fletx`: a screen, Froglet with markup (`<div class={s.card}>...</div>`); it includes its style with",
+        "  `include \"app.moss\" as s;` and reads each style as a value (`s.card`, `s.item(selected: true)`).",
+        "- `.moss`: typed MOSS styles (`tokens { ... }`, `style card { ... }`, `variant ...`). Never replace them with CSS.",
+        "",
+        "## The text and examples, on disk",
+        "",
+        "Read in this order, from `~/.frog/ai` (Windows: `%USERPROFILE%\\.frog\\ai`), which the installer wrote:",
+        "",
+        "1. `~/.frog/ai/README.md`: what is there and the traps of this frog.",
+        rulesOnDisk,
+        "3. `~/.frog/ai/text/froglet-examples.md`: verified programs. Copy their forms.",
+        "4. `~/.frog/ai/text/interfaces.md`: screens (`.fletx`) and their MOSS styles (`.moss`).",
+        "5. `~/.frog/ai/starters/README.md`: small runnable projects by area.",
+        "6. `~/.frog/ai/examples/site/`: one screen and its style built into a page.",
+        "7. `~/.frog/ai/pack/`, when present: the lookup pack; grep one entry (`by-code.md`, `by-keyword.md`, `types/`, `packages/`).",
+        "",
+        "## Commands",
+        "",
+        "- `frog check [file|folder]`: run it after every edit. It applies the certain repairs itself and prints each changed",
+        "  line (`fixed file:line`, `- old`, `+ new`), then the diagnostics left, each with a stable code. `frog explain <code>`.",
+        "  `--no-fix`: check only; `--dry-run`: print the repairs, write nothing.",
+        "- `frog fix <file|folder> [--dry-run]`: the same repairs without a check (for a workflow that only runs), and those to check.",
+        "- `frog run`, `frog test`, `frog build` (the project's entry), `frog build --target web`.",
+        "- While working, `frog build --native --dev`: the fast native build (`frog run` builds so); without `--dev` for a release.",
+        "- `frog new <name> [--ui]`: a project; `--ui` adds `ui/app.fletx` and its style `ui/app.moss`.",
+        "- `frog new <name> --template <starter>`: a copy of a starter (`frog new --template` lists them).",
+        "- `frog example <word>`, `frog doc <Type|package|Type.member>`, `frog brief`: one short answer from `~/.frog/ai`.",
+        "- `frog ai skills`: this skill and its sheets in a project, with the skills and MCP servers of the project's tools;",
+        "  `frog ai skills --user`: in `~/.claude/skills`, for every folder.",
+        "",
+        "## MCP",
+        "",
+        "`.mcp.json` registers `frog mcp` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`. Tools:",
+        "`frog_check` (a `.flet` or `.fletx` file, or a folder), `frog_explain` (a diagnostic code), `frog_example` (a word or",
+        "an example id) and `frog_doc` (a type, a package or `Type.member`).",
+        "",
+        "## This frog",
+        "",
+        "`frog version` says which frog runs. The frog written in Froglet (`-selfhost`) checks a `.moss` style and the",
+        "`.fletx` screens that include it, but does not build a screen into a page yet. Say so; do not drop the styles.",
+        ""
+    ];
+    if (sheets.length > 0) {
+        // The opening and the rules replace the two lines that follow the title; the index goes before "No project yet".
+        Int at = lines.indexOf("## No project yet");
+        Int cut = if (withRules) lines.indexOf("# Froglet") + 2 else at;
+        List<String> out = lines[:cut];
+        for (line in sheets) {
+            out.add(line);
+        }
+        for (line in lines[at:]) {
+            out.add(line);
+        }
+        return out.join("\n");
+    }
+    return lines.join("\n");
+}
+
+/// `frog new --ui`: the screen and its style, as the released frog writes them.
+export fun uiFletxText(name: String): String {
+    List<String> lines = [
+        "// The interface of '${name}': components in Froglet with markup, no HTML or CSS file.",
+        "// In a browser: frog build --target web ui -o out.",
+        "include std.dom;",
+        "include \"app.moss\" as s;",
+        "",
+        "export fun App(): Node {",
+        "    state clicks = 0;",
+        "    return <main class={s.page}>",
+        "        <h1 class={s.title}>${name}</h1>",
+        "        <button class={s.button(primary: true)} onClick={fun(e: Event) { clicks += 1; }}>Hop</button>",
+        "        <p>The frog hopped {clicks} times.</p>",
+        "    </main>;",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+export fun uiMossText(): String {
+    List<String> lines = [
+        "// The look of the interface, in typed MOSS: app.fletx reads each style as a value (s.page, s.button(...)).",
+        "tokens {",
+        "    color.text: #1b2130",
+        "    color.accent: #2f9e44",
+        "    color.panel: #f6fbf4",
+        "}",
+        "",
+        "style page {",
+        "    display: flex",
+        "    direction: column",
+        "    gap: 12px",
+        "    padding: 24px",
+        "    background: color.panel",
+        "    color: color.text",
+        "}",
+        "",
+        "style title {",
+        "    font-size: 22px",
+        "    font-weight: 600",
+        "}",
+        "",
+        "style button {",
+        "    padding: 6px 14px",
+        "    radius: 6px",
+        "    variant primary {",
+        "        background: color.accent",
+        "        color: #ffffff",
+        "    }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// Writes `text` at `dir/relative` unless a file is already there. Returns a line saying what happened.
+export fun writeIfAbsent(dir: String, relative: String, text: String): String {
+    String path = combine(dir, relative);
+    if (fileExists(path)) {
+        return "kept ${relative} (already there)";
+    }
+    String? parent = getDirectoryName(path);
+    if (parent != null) {
+        createFolder(parent);
+    }
+    if (!writeAllText(path, text)) {
+        return "error: could not write ${path}";
+    }
+    return "wrote ${relative}";
+}
+
+/// The project's `.claude/settings.json` (DESIGN-ZERO-CONFIG.md): Claude Code runs `frog fix --hook` after each Write or
+/// Edit (the hook acts on .flet, .fletx and .moss files only), and the commands Claude runs print diagnostics in the
+/// agent format (FROG_FORMAT). Nothing outside the project is written.
+export fun claudeSettingsText(): String {
+    List<String> lines = [
+        "{",
+        "  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",",
+        "  \"env\": { \"FROG_FORMAT\": \"agent\" },",
+        "  \"hooks\": {",
+        "    \"PostToolUse\": [",
+        "      {",
+        "        \"matcher\": \"Write|Edit|MultiEdit\",",
+        "        \"hooks\": [",
+        "          { \"type\": \"command\", \"command\": \"frog fix --hook\", \"timeout\": 120 }",
+        "        ]",
+        "      }",
+        "    ]",
+        "  }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// `.claude/settings.json`: written when absent; an existing one is never changed (the person's or the team's), and
+/// when it does not run the hook the lines to add are said.
+export fun writeClaudeSettings(dir: String): String {
+    String relative = ".claude/settings.json";
+    FileText? existing = readAllText(combine(dir, relative));
+    if (existing == null) {
+        return writeIfAbsent(dir, relative, claudeSettingsText());
+    }
+    if (existing.text.contains("frog fix --hook")) {
+        return "kept ${relative} (it runs frog fix --hook)";
+    }
+    return "kept ${relative}: add under \"hooks\": \"PostToolUse\": [{ \"matcher\": \"Write|Edit|MultiEdit\", \"hooks\": [{ \"type\": \"command\", \"command\": \"frog fix --hook\" }] }]";
+}
+
+/// The agent files of a new project, in the project only: AGENTS.md, CLAUDE.md, .mcp.json, .claude/settings.json.
+/// `frog new --no-agent-files` writes none of them.
+export fun writeAgentFiles(dir: String, name: String): List<String> {
+    return [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeClaudeEntry(dir), writeMcpEntry(dir), writeClaudeSettings(dir)];
+}
+
+/// `.mcp.json`: written when absent; an existing one without a `froglet` server is kept and the entry to add is said.
+export fun writeMcpEntry(dir: String): String {
+    String path = combine(dir, ".mcp.json");
+    FileText? existing = readAllText(path);
+    if (existing == null) {
+        return writeIfAbsent(dir, ".mcp.json", mcpJsonText());
+    }
+    if (existing.text.contains("\"froglet\"")) {
+        return "kept .mcp.json (it registers froglet)";
+    }
+    return "kept .mcp.json: add under \"mcpServers\": \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }";
+}

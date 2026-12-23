@@ -91,7 +91,7 @@ try {
 
 Its types, its overloads and the comments of the Froglet file are there for TypeScript, which was tried with 6.0, and for the
 editors. It is for Node 18 or later (tried with 22 and 24), and Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with
-2.9). Bun loads such packages as well, but this was not tried there.
+2.9). The same programs give the same answers in Bun 1.5.
 
 | Froglet | JavaScript |
 |---|---|

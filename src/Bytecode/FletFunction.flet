@@ -1,0 +1,179 @@
+// Port of Froglet/Bytecode/FletFunction.cs, FletParameterInfo.cs, FletCapture.cs, FletExportedGlobal.cs,
+// FletEnum.cs, FletEventHandler.cs and FletRecord.cs: the small descriptions a module is made of. C#'s records with
+// `init` members become classes whose constructor takes the positional members; the `init` members are fields set
+// after construction, with C#'s defaults.
+import Text.TextSpan.{TextSpan};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+
+// ==== Froglet/Bytecode/FletParameterInfo.cs ====
+
+/// Describes a Froglet function parameter and its optional runtime type contract.
+export class FletParameterInfo {
+    var name: String = "";
+    var typeName: String? = null;
+    var isReference: Bool = false;
+    /// Nominal runtime type contract, separate from the source-visible type name.
+    var runtimeTypeName: String? = null;
+
+    init(name: String, typeName: String?, isReference: Bool) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isReference = isReference;
+    }
+}
+
+// ==== Froglet/Bytecode/FletCapture.cs ====
+
+/// Location of a captured cell in the enclosing activation or module initializer.
+export enum FletCaptureSource { Local, Upvalue, Global }
+
+/// A closure's cell binding, indexed in the enclosing frame.
+export class FletCapture {
+    var source: FletCaptureSource;
+    var slot: Int = 0;
+
+    init(source: FletCaptureSource, slot: Int) {
+        this.source = source;
+        this.slot = slot;
+    }
+}
+
+// ==== Froglet/Bytecode/FletFunction.cs ====
+
+export class FletFunction {
+    var name: String = "";
+    var entryPoint: Int = 0;
+    var parameters: List<FletParameterInfo> = [];
+    var localCount: Int = 0;
+    var returnTypeName: String? = null;
+    /// Nominal runtime return contract, separate from the source-visible return type.
+    var runtimeReturnTypeName: String? = null;
+    /// Local slots promoted to shared cells for closures.
+    var capturedLocals: List<Int> = [];
+    /// Cell bindings copied from the enclosing activation when this function is created.
+    var captures: List<FletCapture> = [];
+    /// The type each captured local slot is declared with (null in C# when no slot has one).
+    var cellTypeNames: Map<Int, String>? = null;
+    /// The same declared type for each capture of this function (by capture index), or null where unknown.
+    var captureTypeNames: List<String?>? = null;
+    /// The declared type of every local slot that has one (null in C# when no slot has one).
+    var localTypeNames: Map<Int, String>? = null;
+
+    init(name: String, entryPoint: Int, parameters: List<FletParameterInfo>, localCount: Int, returnTypeName: String?) {
+        this.name = name;
+        this.entryPoint = entryPoint;
+        this.parameters = parameters;
+        this.localCount = localCount;
+        this.returnTypeName = returnTypeName;
+    }
+
+    fun parameterCount(): Int {
+        return this.parameters.length;
+    }
+}
+
+// ==== Froglet/Bytecode/FletExportedGlobal.cs ====
+
+export class FletExportedGlobal {
+    var name: String = "";
+    var slot: Int = 0;
+    var typeName: String? = null;
+
+    init(name: String, slot: Int, typeName: String?) {
+        this.name = name;
+        this.slot = slot;
+        this.typeName = typeName;
+    }
+}
+
+// ==== Froglet/Bytecode/FletEnum.cs ====
+
+/// One enum case and the types of its positional payload.
+export class FletEnumVariantDefinition {
+    var name: String = "";
+    var payloadTypes: List<String> = [];
+    /// Nominal runtime payload contracts, separate from source-visible payload types.
+    var runtimePayloadTypes: List<String>? = null;
+
+    init(name: String, payloadTypes: List<String>) {
+        this.name = name;
+        this.payloadTypes = payloadTypes;
+    }
+}
+
+/// Compile-time declaration metadata for a closed Froglet enum.
+export class FletEnumDefinition {
+    var id: Int = 0;
+    var name: String = "";
+    var variants: List<FletEnumVariantDefinition> = [];
+
+    init(id: Int, name: String, variants: List<FletEnumVariantDefinition>) {
+        this.id = id;
+        this.name = name;
+        this.variants = variants;
+    }
+}
+
+// ==== Froglet/Bytecode/FletEventHandler.cs ====
+
+export class FletEventHandler {
+    var eventName: String = "";
+    var functionId: Int = 0;
+    var parameterCount: Int = 0;
+    var span: TextSpan;
+    var sourceIndex: Int = 0;
+
+    init(eventName: String, functionId: Int, parameterCount: Int, span: TextSpan, sourceIndex: Int) {
+        this.eventName = eventName;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+        this.span = span;
+        this.sourceIndex = sourceIndex;
+    }
+}
+
+// ==== Froglet/Bytecode/FletRecord.cs ====
+
+/// One required typed record field.
+export class FletRecordFieldDefinition {
+    var name: String = "";
+    var typeName: String = "";
+    /// Nominal runtime type contract, separate from the source-visible field type.
+    var runtimeTypeName: String? = null;
+
+    init(name: String, typeName: String) {
+        this.name = name;
+        this.typeName = typeName;
+    }
+}
+
+/// Compile-time metadata for a nongeneric immutable Froglet record.
+export class FletRecordDefinition {
+    var id: Int = 0;
+    var name: String = "";
+    var fields: List<FletRecordFieldDefinition> = [];
+    /// A deterministic key resolved within a module; the definition object is nominal identity.
+    var runtimeTypeKey: String = "";
+
+    init(id: Int, name: String, fields: List<FletRecordFieldDefinition>) {
+        this.id = id;
+        this.name = name;
+        this.fields = fields;
+    }
+
+    /// The internal constructor that also takes the runtime type key.
+    static fun withKey(id: Int, name: String, runtimeTypeKey: String, fields: List<FletRecordFieldDefinition>): FletRecordDefinition {
+        FletRecordDefinition definition = FletRecordDefinition(id, name, fields);
+        definition.runtimeTypeKey = runtimeTypeKey;
+        return definition;
+    }
+
+    /// RuntimeTypeDisplaySeparator, U+001E.
+    static fun runtimeTypeDisplaySeparator(): String {
+        return FletTypeFacts.charOf(30);
+    }
+
+    static fun createRuntimeTypeKey(sourceIndex: Int, recordId: Int): String {
+        return "${FletTypeFacts.charOf(31)}record:${sourceIndex}:${recordId}";
+    }
+}

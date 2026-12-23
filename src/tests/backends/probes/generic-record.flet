@@ -1,0 +1,3 @@
+record Pair<A, B> { first: A, second: B }
+var p = Pair<Int, String>(first: 1, second: "one")
+print(p, p.first, p.second)

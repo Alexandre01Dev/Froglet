@@ -1,0 +1,13 @@
+interface Animal {
+    fun speak(): String
+}
+class Dog extends Animal {
+    age: Int
+    init(age: Int) {
+        this.age = age
+    }
+    fun speak(): String {
+        return "woof"
+    }
+}
+print(Dog(3).speak())

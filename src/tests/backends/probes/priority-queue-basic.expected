@@ -1,0 +1,5 @@
+PriorityQueue[outage: 1, email: 3, backup: 5]
+outage
+email
+backup
+[exit 0]

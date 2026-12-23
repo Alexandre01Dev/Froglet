@@ -1,0 +1,19 @@
+import graphic.shader.{Color, Vec2, Vec3, Vec4};
+import functions.{Pair, Placed, angles, ends, mixed, rounded, steps, turned};
+
+fun shown(p: Vec3): String {
+    return "${p.x.toFixed(5)} ${p.y.toFixed(5)} ${p.z.toFixed(5)}";
+}
+
+print(shown(angles(0.3)));
+print(shown(turned(Vec3(1.0, 2.0, 3.0))));
+print(shown(turned(Vec3(1.0, 2.0, 3.0), 1.25)));
+const pair = ends(Vec4(3.0, -2.0, 7.5, 0.0));
+print("${pair.low.toFixed(5)} ${pair.high.toFixed(5)}");
+print("${rounded(2.5).toFixed(5)} ${rounded(-2.5).toFixed(5)}");
+print("${steps(0).toFixed(5)} ${steps(2).toFixed(5)} ${steps(9).toFixed(5)}");
+const near = mixed(Vec2(1.0, 2.0), Vec2(3.0, 5.0), true);
+const far = mixed(Vec2(1.0, 2.0), Vec2(3.0, 5.0), false);
+print("${near.x.toFixed(5)} ${near.y.toFixed(5)} ${far.x.toFixed(5)} ${far.y.toFixed(5)}");
+const placed = Placed(2.5);
+print("${placed.strength.toFixed(5)} ${placed.weights.length} ${placed.picture == null} ${placed.tint.g.toFixed(5)}");

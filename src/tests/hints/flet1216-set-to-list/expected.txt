@@ -1,0 +1,3 @@
+candidate.flet:4:13 FLET1216 Argument for parameter 'xs' expects 'List<Int>', but received 'Set<Int>'. [1, 1, 2].toSet() is a 'Set<Int>'; 'xs' needs a 'List<Int>': convert it with toList().
+  write: print(count(([1, 1, 2].toSet()).toList()))
+error: Compilation failed: 1 error(s)

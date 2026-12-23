@@ -1,0 +1,697 @@
+// Writes a BytecodeModule as a .fletbc file (FROGLET_SPEC.md §15.9): port of FletBytecodeWriter.cs and of the tag
+// tables of FletBytecodeFile.cs (Froglet/Bytecode/Serialization). Byte for byte what the C# writer writes with its
+// default options (sources kept, paths as they are, debug information included): the bootstrap test compares the two.
+import Ccmel.ByteSink.{ByteSink};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.OpCode.{OpCode};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
+import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
+import Bytecode.FletDebugInfo.{FletDebugInfo, FletSequencePoint, FletValuePoint, FletLocalVariableInfo};
+
+/// FletBytecodeFile.FormatMajor and FormatMinor.
+export fun formatMajor(): Int {
+    return 1;
+}
+
+export fun formatMinor(): Int {
+    return 2;
+}
+
+// The section tags.
+fun sectionStrings(): Int { return 1; }
+fun sectionSources(): Int { return 2; }
+fun sectionNatives(): Int { return 3; }
+fun sectionConstants(): Int { return 4; }
+fun sectionCode(): Int { return 5; }
+fun sectionGlobals(): Int { return 6; }
+fun sectionFunctions(): Int { return 7; }
+fun sectionClasses(): Int { return 8; }
+fun sectionEnums(): Int { return 9; }
+fun sectionRecords(): Int { return 10; }
+fun sectionEvents(): Int { return 11; }
+/// 0x80 | 1: optional, a reader may skip it.
+fun sectionDebug(): Int { return 129; }
+/// 0x80 | 3: the declared local types (FletFunction.LocalTypeNames), optional.
+fun sectionLocalTypes(): Int { return 131; }
+
+/// FletBytecodeFile.OpCodeByTag, by name: the tag on disk is the position in this list, whatever the enum's order.
+export fun opCodeNames(): List<String> {
+    return ["LoadConstant", "LoadGlobal", "StoreGlobal", "LoadLocal", "StoreLocal", "CreateLocalReference",
+        "CreateGlobalReference", "CreateObjectFieldReference", "CreateNativePropertyReference", "CreateIndexReference",
+        "LoadReference", "StoreReference", "StoreReferenceDiscard", "CheckType", "TypeIs", "CopyValue", "Duplicate",
+        "Add", "Subtract", "Multiply", "Divide", "Remainder", "Negate", "Not", "Equal", "NotEqual", "Less",
+        "LessOrEqual", "Greater", "GreaterOrEqual", "ToBoolean", "Jump", "JumpIfFalse", "CallFlet",
+        "CallObjectMethod", "CallNative", "CreateObject", "CreateError", "GetObjectField", "SetObjectField",
+        "InitializeObjectField", "CreateList", "CreateMap", "GetIndex", "SetIndex", "SliceList",
+        "GetIterationVersion", "GetIterationCount", "GetIterationItem", "CheckRangeStep", "EnterTry", "LeaveTry",
+        "LeaveCatch", "Throw", "GetNativeProperty", "CallNativeMethod", "Return", "Pop", "Halt", "AppendChildren",
+        "MakeClosure", "LoadUpvalue", "StoreUpvalue", "CreateUpvalueReference", "CallValue", "FreshLocalCell",
+        "FreshGlobalCell", "MakeEnum", "IsEnumVariant", "GetEnumPayload", "MakeRecord", "CopyRecord",
+        "GetRecordField", "UpdateRecordField", "CallExtern", "CreateCollection", "CreateFuture", "CompleteFuture",
+        "CompletedFuture", "FutureThen", "CastType", "GetIterationValue"];
+}
+
+/// FletBytecodeFile.ValueKindByTag, by name. CreateCollection's operand is the C# FletValueKind number, which
+/// FletSelfHost's FletValueKind enum (and BytecodeCompiler.valueKindNumber) keeps in C#'s order.
+export fun valueKindNames(): List<String> {
+    return ["Null", "Bool", "Integer", "Float", "String", "NativeObject", "Object", "List", "Map", "Error",
+        "Reference", "Length", "LengthUnit", "Function", "Enum", "Record", "Future", "Set", "Deque", "PriorityQueue",
+        "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap", "Shared"];
+}
+
+export fun lengthUnitNames(): List<String> {
+    return ["Px", "Em", "Rem", "Vw", "Vh", "Percent", "Fr"];
+}
+
+export fun captureSourceNames(): List<String> {
+    return ["Local", "Upvalue", "Global"];
+}
+
+export fun fieldDefaultNames(): List<String> {
+    return ["Value", "EmptyList", "EmptyMap", "EmptySet", "EmptyDeque", "EmptyPriorityQueue", "EmptySortedSet",
+        "EmptySortedMap", "EmptySlotMap"];
+}
+
+fun valuePointNames(): List<String> {
+    return ["Assignment", "Argument", "Result"];
+}
+
+/// The tag of `name` in `table` (FletBytecodeFile.TagOf); a name with no tag cannot be written.
+export fun tagOf(table: List<String>, name: String, what: String): Int {
+    for (index in 0..table.length) {
+        if (table[index] == name) {
+            return index;
+        }
+    }
+    throw Error("CCMEL03", "${what}.${name} has no tag in the bytecode file format.");
+}
+
+/// The enum member's name: `str` of an enum value is `Type.Member` or `Member` depending on the tier; the part after
+/// the last dot is the name either way.
+export fun memberName(text: String): String {
+    var index = text.length - 1;
+    while (index >= 0) {
+        if (text.substring(index, 1) == ".") {
+            return text.substring(index + 1);
+        }
+        index -= 1;
+    }
+    return text;
+}
+
+/// Writes `module`, compiled against `host`, as the bytes of a .fletbc file. Fails with CCMEL04 (FLET6004 in C#) when
+/// the module holds what a file cannot carry: an extern function, or a constant the compiler never emits.
+export fun writeBytecode(module: BytecodeModule, host: FletHost): List<UInt8> {
+    BytecodeWriter writer = BytecodeWriter(module, host);
+    return writer.write();
+}
+
+export class BytecodeWriter {
+    var module: BytecodeModule;
+    var host: FletHost;
+    var strings: List<String> = [];
+    var stringIds: Map<String, Int> = {};
+    var natives: List<String> = [];
+    var nativeIds: Map<Int, Int> = {};
+    var nativeIsGlobal: List<Bool> = [];
+    var opCodeTags: Map<String, Int> = {};
+
+    init(module: BytecodeModule, host: FletHost) {
+        this.module = module;
+        this.host = host;
+        List<String> names = opCodeNames();
+        for (index in 0..names.length) {
+            this.opCodeTags[names[index]] = index;
+        }
+    }
+
+    fun write(): List<UInt8> {
+        if (this.module.externs.length > 0) {
+            throw Error("CCMEL04", "the module declares ${this.module.externs.length} extern function(s) ('${this.module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
+        }
+        // The sections that name strings are built first, so that the string table, written first, is complete.
+        ByteSink sources = ByteSink();
+        this.writeSources(sources);
+        ByteSink constants = ByteSink();
+        this.writeConstants(constants);
+        ByteSink code = ByteSink();
+        this.writeCode(code);
+        ByteSink nativeSection = ByteSink();
+        this.writeNatives(nativeSection);
+        ByteSink globals = ByteSink();
+        this.writeGlobals(globals);
+        ByteSink functions = ByteSink();
+        this.writeFunctions(functions);
+        ByteSink classes = ByteSink();
+        this.writeClasses(classes);
+        ByteSink enums = ByteSink();
+        this.writeEnums(enums);
+        ByteSink records = ByteSink();
+        this.writeRecords(records);
+        ByteSink events = ByteSink();
+        this.writeEvents(events);
+        ByteSink debug = ByteSink();
+        this.writeDebug(debug);
+        var hasLocalTypes = false;
+        for (function in this.module.functions) {
+            Map<Int, String>? typed = function.localTypeNames;
+            if (typed != null && (typed as Map<Int, String>).length > 0) {
+                hasLocalTypes = true;
+            }
+        }
+        ByteSink localTypes = ByteSink();
+        if (hasLocalTypes) {
+            this.writeLocalTypes(localTypes);
+        }
+        ByteSink stringSection = ByteSink();
+        this.writeStrings(stringSection);
+
+        ByteSink file = ByteSink();
+        // "FLBC"
+        file.byte(70);
+        file.byte(76);
+        file.byte(66);
+        file.byte(67);
+        file.uint16(formatMajor());
+        file.uint16(formatMinor());
+        // FlagHasDebugInfo | FlagHasSourceText.
+        file.uint32(3);
+        file.section(sectionStrings(), stringSection);
+        file.section(sectionSources(), sources);
+        file.section(sectionNatives(), nativeSection);
+        file.section(sectionConstants(), constants);
+        file.section(sectionCode(), code);
+        file.section(sectionGlobals(), globals);
+        file.section(sectionFunctions(), functions);
+        file.section(sectionClasses(), classes);
+        file.section(sectionEnums(), enums);
+        file.section(sectionRecords(), records);
+        file.section(sectionEvents(), events);
+        file.section(sectionDebug(), debug);
+        if (hasLocalTypes) {
+            file.section(sectionLocalTypes(), localTypes);
+        }
+        return file.bytes;
+    }
+
+    /// FletBytecodeWriter.WriteLocalTypes: the layout (1), then per function its typed slots plus one (0: none),
+    /// each slot ascending with its type.
+    fun writeLocalTypes(sink: ByteSink) {
+        sink.uint(1);
+        sink.uint(this.module.functions.length);
+        for (function in this.module.functions) {
+            Map<Int, String>? typed = function.localTypeNames;
+            if (typed == null) {
+                sink.uint(0);
+            } else {
+                Map<Int, String> localMap = typed as Map<Int, String>;
+                sink.uint(localMap.length + 1);
+                List<Int> slots = [];
+                for (slot in localMap) {
+                    slots.add(slot);
+                }
+                slots.sort();
+                for (slot in slots) {
+                    sink.uint(slot);
+                    this.putString(sink, localMap.get(slot) as String);
+                }
+            }
+        }
+    }
+
+    fun stringId(value: String): Int {
+        Int? known = this.stringIds.get(value);
+        if (known != null) {
+            return known as Int;
+        }
+        Int id = this.strings.length;
+        this.strings.add(value);
+        this.stringIds[value] = id;
+        return id;
+    }
+
+    fun putString(sink: ByteSink, value: String) {
+        sink.uint(this.stringId(value));
+    }
+
+    /// A string that may be null: 0 is null, otherwise its id plus one.
+    fun putOptString(sink: ByteSink, value: String?) {
+        if (value == null) {
+            sink.uint(0);
+        } else {
+            sink.uint(this.stringId(value as String) + 1);
+        }
+    }
+
+    fun flag(sink: ByteSink, value: Bool) {
+        sink.byte(if (value) 1 else 0);
+    }
+
+    fun writeStrings(sink: ByteSink) {
+        sink.uint(this.strings.length);
+        for (value in this.strings) {
+            sink.utf8(value);
+        }
+    }
+
+    fun writeSources(sink: ByteSink) {
+        sink.uint(this.module.sources.length);
+        for (source in this.module.sources) {
+            this.putString(sink, source.filePath);
+            sink.utf8(source.toString());
+        }
+    }
+
+    fun nativeIndex(hostId: Int): Int {
+        Int? known = this.nativeIds.get(hostId);
+        if (known != null) {
+            return known as Int;
+        }
+        NativeFunctionDescriptor function = this.host.getFunction(hostId);
+        Int index = this.natives.length;
+        this.natives.add(function.qualifiedName);
+        this.nativeIsGlobal.add(function.isGlobalValue);
+        this.nativeIds[hostId] = index;
+        return index;
+    }
+
+    fun writeNatives(sink: ByteSink) {
+        sink.uint(this.natives.length);
+        for (index in 0..this.natives.length) {
+            this.putString(sink, this.natives[index]);
+            this.flag(sink, this.nativeIsGlobal[index]);
+        }
+    }
+
+    fun writeConstants(sink: ByteSink) {
+        sink.uint(this.module.constants.length);
+        for (value in this.module.constants) {
+            this.constant(sink, value);
+        }
+    }
+
+    fun constant(sink: ByteSink, value: FletValue) {
+        String kind = memberName(str(value.kind));
+        match (kind) {
+            "Null" => { sink.byte(0); }
+            "Bool" => { sink.byte(if (value.boolValue) 2 else 1); }
+            "Integer" => {
+                sink.byte(3);
+                // ByteSink.int, written out: when the C# IL tier hosts this code with every function compiled uniform
+                // (FROGLET_IL_TRACE says so), it passes the Int argument of a method call through a Float, which
+                // rounds it above 2^53 and overflows (FLET2003) within 512 of Int's maximum.
+                Int integer = value.integerValue;
+                var m = integer;
+                var b = 0;
+                if (integer < 0) {
+                    m = 0 - (integer + 1);
+                    b = 1;
+                }
+                Int low = 2 * (m % 64) + b;
+                var rest = m / 64;
+                if (rest == 0) {
+                    sink.byte(low);
+                } else {
+                    sink.byte(low + 128);
+                    // ByteSink.uint, written out too: rest can exceed 2^53, which a Float does not hold exactly.
+                    while (rest >= 128) {
+                        sink.byte(rest % 128 + 128);
+                        rest = rest / 128;
+                    }
+                    sink.byte(rest);
+                }
+            }
+            "Float" => {
+                sink.byte(4);
+                sink.double(value.floatValue);
+            }
+            "String" => {
+                sink.byte(5);
+                this.putString(sink, value.stringValue);
+            }
+            "Length" => {
+                sink.byte(6);
+                sink.double(value.floatValue);
+                sink.uint(tagOf(lengthUnitNames(), memberName(str(value.lengthUnit)), "LengthUnit"));
+            }
+            "LengthUnit" => {
+                sink.byte(7);
+                sink.uint(tagOf(lengthUnitNames(), memberName(str(value.lengthUnit)), "LengthUnit"));
+            }
+            _ => {
+                throw Error("CCMEL04", "a constant of kind ${kind} cannot be written: the compiler never emits one.");
+            }
+        }
+    }
+
+    fun writeCode(sink: ByteSink) {
+        sink.uint(this.module.instructions.length);
+        Int callNative = this.opCodeTag(OpCode.CallNative);
+        Int createCollection = this.opCodeTag(OpCode.CreateCollection);
+        for (instruction in this.module.instructions) {
+            Int tag = this.opCodeTag(instruction.opCode);
+            sink.uint(tag);
+            var operand = instruction.operand;
+            if (tag == callNative) {
+                operand = this.nativeIndex(instruction.operand);
+            } else if (tag == createCollection) {
+                List<String> kinds = valueKindNames();
+                if (operand < 0 || operand >= kinds.length) {
+                    throw Error("CCMEL03", "FletValueKind ${operand} has no tag in the bytecode file format.");
+                }
+                // The tag table lists the kinds in the enum's order: the tag is the number.
+                operand = tagOf(kinds, kinds[operand], "FletValueKind");
+            }
+            sink.int(operand);
+            sink.int(instruction.operand2);
+            sink.uint(instruction.sourceIndex);
+            this.span(sink, instruction.span, instruction.sourceIndex);
+        }
+    }
+
+    fun opCodeTag(opCode: OpCode): Int {
+        String name = memberName(str(opCode));
+        Int? tag = this.opCodeTags.get(name);
+        if (tag == null) {
+            throw Error("CCMEL03", "OpCode.${name} has no tag in the bytecode file format.");
+        }
+        return tag as Int;
+    }
+
+    /// The calls that markup becomes are named after its end: near the end of a file such a name runs past it, and a
+    /// reader refuses a place that is not in the source.
+    fun span(sink: ByteSink, span: TextSpan, sourceIndex: Int) {
+        const end = this.module.sources[sourceIndex].length();
+        const start = if (span.start < end) span.start else end;
+        sink.uint(start);
+        sink.uint(if (span.length < end - start) span.length else end - start);
+    }
+
+    fun writeGlobals(sink: ByteSink) {
+        sink.uint(this.module.globalNames.length);
+        for (name in this.module.globalNames) {
+            this.putString(sink, name);
+        }
+        sink.uint(this.module.exportedGlobals.length);
+        for (global in this.module.exportedGlobals) {
+            this.putString(sink, global.name);
+            sink.uint(global.slot);
+            this.putOptString(sink, global.typeName);
+        }
+    }
+
+    fun parameters(sink: ByteSink, parameters: List<FletParameterInfo>) {
+        sink.uint(parameters.length);
+        for (parameter in parameters) {
+            this.putString(sink, parameter.name);
+            this.putOptString(sink, parameter.typeName);
+            this.putOptString(sink, parameter.runtimeTypeName);
+            this.flag(sink, parameter.isReference);
+        }
+    }
+
+    fun writeFunctions(sink: ByteSink) {
+        sink.uint(this.module.functions.length);
+        for (function in this.module.functions) {
+            this.putString(sink, function.name);
+            sink.uint(function.entryPoint);
+            this.parameters(sink, function.parameters);
+            sink.uint(function.localCount);
+            this.putOptString(sink, function.returnTypeName);
+            this.putOptString(sink, function.runtimeReturnTypeName);
+            sink.uint(function.capturedLocals.length);
+            for (slot in function.capturedLocals) {
+                sink.uint(slot);
+            }
+            sink.uint(function.captures.length);
+            for (capture in function.captures) {
+                sink.uint(tagOf(captureSourceNames(), memberName(str(capture.source)), "FletCaptureSource"));
+                sink.uint(capture.slot);
+            }
+            // Counts plus one, so that 0 keeps "absent" apart from "empty".
+            Map<Int, String>? cells = function.cellTypeNames;
+            if (cells == null) {
+                sink.uint(0);
+            } else {
+                Map<Int, String> cellMap = cells as Map<Int, String>;
+                sink.uint(cellMap.length + 1);
+                List<Int> slots = [];
+                for (slot in cellMap) {
+                    slots.add(slot);
+                }
+                slots.sort();
+                for (slot in slots) {
+                    sink.uint(slot);
+                    this.putString(sink, cellMap.get(slot) as String);
+                }
+            }
+            List<String?>? captureTypes = function.captureTypeNames;
+            if (captureTypes == null) {
+                sink.uint(0);
+            } else {
+                List<String?> names = captureTypes as List<String?>;
+                sink.uint(names.length + 1);
+                for (name in names) {
+                    this.putOptString(sink, name);
+                }
+            }
+        }
+    }
+
+    fun method(sink: ByteSink, method: FletMethod) {
+        this.putString(sink, method.name);
+        this.putString(sink, method.sourceName);
+        sink.int(method.functionId);
+        sink.uint(method.parameterCount);
+        this.putOptString(sink, method.returnTypeName);
+        this.putOptString(sink, method.runtimeReturnTypeName);
+        this.flag(sink, method.isAbstract);
+    }
+
+    fun fieldFlags(isConst: Bool, isReadOnly: Bool, isPrivate: Bool): Int {
+        var flags = 0;
+        if (isConst) {
+            flags += 1;
+        }
+        if (isReadOnly) {
+            flags += 2;
+        }
+        if (isPrivate) {
+            flags += 4;
+        }
+        return flags;
+    }
+
+    fun writeClasses(sink: ByteSink) {
+        sink.uint(this.module.classes.length);
+        for (definition in this.module.classes) {
+            sink.uint(definition.id);
+            this.putString(sink, definition.name);
+            var flags = 0;
+            if (definition.isAbstract) {
+                flags += 1;
+            }
+            if (definition.isInterface) {
+                flags += 2;
+            }
+            if (definition.isStruct) {
+                flags += 4;
+            }
+            if (definition.isExported) {
+                flags += 8;
+            }
+            sink.byte(flags);
+            Int? baseId = definition.baseClassId;
+            if (baseId == null) {
+                sink.uint(0);
+            } else {
+                sink.uint((baseId as Int) + 1);
+            }
+            this.putStrings(sink, definition.interfaceNames);
+            sink.uint(definition.compatibleClassIds.length);
+            for (id in definition.compatibleClassIds) {
+                sink.uint(id);
+            }
+            this.putStrings(sink, definition.assignableTypeNames);
+            sink.uint(definition.fields.length);
+            for (field in definition.fields) {
+                this.putString(sink, field.name);
+                this.putOptString(sink, field.typeName);
+                this.putOptString(sink, field.runtimeTypeName);
+                sink.byte(this.fieldFlags(field.isConst, field.isReadOnly, field.isPrivate));
+                sink.uint(tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind"));
+                this.constant(sink, field.defaultValue);
+            }
+            sink.uint(definition.staticFields.length);
+            for (field in definition.staticFields) {
+                this.putString(sink, field.name);
+                this.putOptString(sink, field.typeName);
+                this.putOptString(sink, field.runtimeTypeName);
+                sink.byte(this.fieldFlags(field.isConst, field.isReadOnly, field.isPrivate));
+                sink.uint(field.globalSlot);
+            }
+            sink.uint(definition.constructors.length);
+            for (constructor in definition.constructors) {
+                this.constructorOf(sink, constructor);
+            }
+            // Constructor: 0 none, 1 then an index into Constructors, 2 then one outside the list.
+            FletConstructor? chosen = definition.constructor;
+            if (chosen == null) {
+                sink.uint(0);
+            } else {
+                var index = -1;
+                for (position in 0..definition.constructors.length) {
+                    if (index < 0 && definition.constructors[position] == chosen) {
+                        index = position;
+                    }
+                }
+                if (index >= 0) {
+                    sink.uint(1);
+                    sink.uint(index);
+                } else {
+                    sink.uint(2);
+                    this.constructorOf(sink, chosen as FletConstructor);
+                }
+            }
+            sink.uint(definition.methods.length);
+            for (method in definition.methods) {
+                this.method(sink, method);
+            }
+            sink.uint(definition.staticMethods.length);
+            for (method in definition.staticMethods) {
+                this.method(sink, method);
+            }
+        }
+    }
+
+    fun constructorOf(sink: ByteSink, constructor: FletConstructor) {
+        sink.uint(constructor.functionId);
+        this.parameters(sink, constructor.parameters);
+        this.putOptString(sink, constructor.name);
+    }
+
+    fun putStrings(sink: ByteSink, values: List<String>) {
+        sink.uint(values.length);
+        for (value in values) {
+            this.putString(sink, value);
+        }
+    }
+
+    fun writeEnums(sink: ByteSink) {
+        sink.uint(this.module.enums.length);
+        for (definition in this.module.enums) {
+            sink.uint(definition.id);
+            this.putString(sink, definition.name);
+            sink.uint(definition.variants.length);
+            for (variant in definition.variants) {
+                this.putString(sink, variant.name);
+                this.putStrings(sink, variant.payloadTypes);
+                List<String>? runtime = variant.runtimePayloadTypes;
+                if (runtime == null) {
+                    sink.uint(0);
+                } else {
+                    List<String> types = runtime as List<String>;
+                    sink.uint(types.length + 1);
+                    for (type in types) {
+                        this.putString(sink, type);
+                    }
+                }
+            }
+        }
+    }
+
+    fun writeRecords(sink: ByteSink) {
+        sink.uint(this.module.records.length);
+        for (definition in this.module.records) {
+            sink.uint(definition.id);
+            this.putString(sink, definition.name);
+            this.putString(sink, definition.runtimeTypeKey);
+            sink.uint(definition.fields.length);
+            for (field in definition.fields) {
+                this.putString(sink, field.name);
+                this.putString(sink, field.typeName);
+                this.putOptString(sink, field.runtimeTypeName);
+            }
+        }
+    }
+
+    fun writeEvents(sink: ByteSink) {
+        sink.uint(this.module.eventHandlers.length);
+        for (handler in this.module.eventHandlers) {
+            this.putString(sink, handler.eventName);
+            sink.uint(handler.functionId);
+            sink.uint(handler.parameterCount);
+            sink.uint(handler.sourceIndex);
+            this.span(sink, handler.span, handler.sourceIndex);
+        }
+    }
+
+    fun locals(sink: ByteSink, locals: List<FletLocalVariableInfo>) {
+        sink.uint(locals.length);
+        for (local in locals) {
+            this.putString(sink, local.name);
+            sink.uint(local.slot);
+            var flags = 0;
+            if (local.isGlobalSlot) {
+                flags += 1;
+            }
+            if (local.isParameter) {
+                flags += 2;
+            }
+            sink.byte(flags);
+            this.putOptString(sink, local.typeName);
+            sink.uint(local.startInstruction);
+            sink.uint(local.endInstruction);
+        }
+    }
+
+    fun writeDebug(sink: ByteSink) {
+        FletDebugInfo debug = this.module.debugInfo;
+        sink.uint(debug.sequencePoints.length);
+        for (point in debug.sequencePoints) {
+            sink.uint(point.instruction);
+            sink.uint(point.sourceIndex);
+            sink.uint(point.line);
+            sink.uint(point.column);
+        }
+        sink.uint(debug.valuePoints.length);
+        for (point in debug.valuePoints) {
+            sink.uint(point.instruction);
+            sink.uint(point.sourceIndex);
+            sink.uint(point.line);
+            this.putOptString(sink, point.name);
+            sink.uint(tagOf(valuePointNames(), memberName(str(point.kind)), "FletValuePointKind"));
+            sink.int(point.resultInstruction);
+        }
+        this.locals(sink, debug.moduleLocals);
+        Int functionCount = this.module.functions.length;
+        sink.uint(functionCount);
+        for (function in 0..functionCount) {
+            // FletDebugInfo.GetLocals and GetUpvalueNames: an id past the tables has none.
+            List<FletLocalVariableInfo> noLocals = [];
+            List<FletLocalVariableInfo> locals = if (function < debug.functionLocals.length) debug.functionLocals[function] else noLocals;
+            this.locals(sink, locals);
+            List<String?> noNames = [];
+            List<String?> upvalues = if (function < debug.upvalueNames.length) debug.upvalueNames[function] else noNames;
+            sink.uint(upvalues.length);
+            for (name in upvalues) {
+                this.putOptString(sink, name);
+            }
+        }
+        Int globalCount = this.module.globalNames.length;
+        sink.uint(globalCount);
+        for (slot in 0..globalCount) {
+            // GetGlobalTypeName and GetGlobalDeclarationInstruction: null and 0 past the tables.
+            String? typeName = if (slot < debug.globalTypeNames.length) debug.globalTypeNames[slot] else null;
+            this.putOptString(sink, typeName);
+            Int declaration = if (slot < debug.globalDeclarations.length) debug.globalDeclarations[slot] else 0;
+            sink.uint(declaration);
+        }
+    }
+}

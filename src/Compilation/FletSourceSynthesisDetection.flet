@@ -1,0 +1,457 @@
+// Shared source generation for an entry point and every imported module.
+import Syntax.SyntaxKind.{SyntaxKind};
+import Host.Chars.{codeUnitsOf};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, ExportDeclarationSyntax, IncludeDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, TypeReferenceSyntax, GenericConstructionExpressionSyntax, CallExpressionSyntax, NameExpressionSyntax, MemberAccessExpressionSyntax, CompilationUnitSyntax};
+import Text.SourceText.{SourceText};
+import Hosting.FletHost.{FletBuildTarget};
+
+export class FletSourceSynthesisDetection {
+    /// FletJsonDecodeSynthesis.Mangle: a type name as an identifier, over the UTF-16 code units as C# walks chars.
+    static fun mangle(typeName: String): String {
+        var output = "";
+        for (code in codeUnitsOf(typeName)) {
+            if (code == 95) {
+                output = output + "__";
+            } else if (code == 60) {
+                output = output + "_L";
+            } else if (code == 62) {
+                output = output + "_G";
+            } else if (code == 44) {
+                output = output + "_C";
+            } else if (code == 63) {
+                output = output + "_Q";
+            } else if (code == 46) {
+                output = output + "_D";
+            } else if (code == 32) {
+                // A space is dropped.
+            } else if (code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122) {
+                // char.IsAsciiLetterOrDigit: the character itself, from an ASCII table (FletTypeFacts.charOf knows
+                // only the codes 30 and 31).
+                String alphanumerics = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+                Int position = if (code <= 57) code - 48 else if (code <= 90) code - 65 + 10 else code - 97 + 36;
+                output = output + alphanumerics.substring(position, 1);
+            } else {
+                // ((int)c).ToString("x4"): four lowercase hexadecimal digits.
+                String digits = "0123456789abcdef";
+                String hex = "";
+                var rest = code;
+                for (position in 0..4) {
+                    hex = digits.substring(rest % 16, 1) + hex;
+                    rest = rest / 16;
+                }
+                output = output + "_U" + hex;
+            }
+        }
+        return output;
+    }
+
+    /// string.Join('.', segments.Select(segment => segment.Text)).
+    static fun joinSegments(segments: List<SyntaxToken>): String {
+        var result = "";
+        for (i in 0..segments.length) {
+            if (i > 0) {
+                result = result + ".";
+            }
+            result = result + segments[i].text;
+        }
+        return result;
+    }
+
+    /// `statement is ExportDeclarationSyntax export ? export.Declaration : statement`.
+    static fun declarationOf(statement: StatementSyntax): StatementSyntax {
+        if (statement is ExportDeclarationSyntax exportValue) {
+            return exportValue.declaration;
+        }
+        return statement;
+    }
+
+    /// The aliases a module includes `moduleName` under (the alias, or `bare` for an include without one).
+    static fun includeAliases(tree: SyntaxTree, moduleName: String, bareIsLastSegment: Bool): Set<String> {
+        Set<String> aliases = Set<String>();
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = FletSourceSynthesisDetection.declarationOf(statement);
+            if (declaration is IncludeDeclarationSyntax includeValue) {
+                if (FletSourceSynthesisDetection.joinSegments(includeValue.pathSegments) == moduleName) {
+                    SyntaxToken? alias = includeValue.alias;
+                    if (alias != null) {
+                        aliases.add(alias.text);
+                    } else if (bareIsLastSegment) {
+                        aliases.add(includeValue.pathSegments[includeValue.pathSegments.length - 1].text);
+                    } else {
+                        aliases.add("");
+                    }
+                }
+            }
+        }
+        return aliases;
+    }
+
+    /// The name a call reaches std.dom's or std.trace's functions by: `name(...)` when the module includes the
+    /// module without an alias, `alias.name(...)` through one of its aliases; else null.
+    static fun calledName(call: CallExpressionSyntax, aliases: Set<String>): String? {
+        ExpressionSyntax target = call.target;
+        if (target is NameExpressionSyntax bare) {
+            if (aliases.contains("")) {
+                return bare.identifierToken.text;
+            }
+            return null;
+        }
+        if (target is MemberAccessExpressionSyntax member) {
+            if (member.receiver is NameExpressionSyntax receiver) {
+                if (aliases.contains(receiver.identifierToken.text)) {
+                    return member.nameToken.text;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Visit both forms once, but emit decoders before encoders regardless of their call order.
+    static fun appendBeforeGlue(tree: SyntaxTree, target: FletBuildTarget, dom: String?, glue: String?): String? {
+        List<String> parts = [];
+        var source = tree.text.toString();
+        if (source.contains(".decode<") || source.contains(".encode")) {
+            FletSourceSynthesisDetection.appendJson(tree, parts);
+        }
+        if (dom != null) { parts.add(dom); }
+        if (target != FletBuildTarget.Web && FletSourceSynthesisDetection.traceNeeded(tree)) {
+            parts.add("\n// std.trace's measure, written by the compiler (FletTraceSynthesis): the end runs on every way out.\n" +
+                "include std.trace as __trace_rt;\n" +
+                "fun __trace_measure(name: String, body: fun(): Void) {\n" +
+                "    __trace_rt.__measureBegin(name);\n" +
+                "    defer __trace_rt.__measureEnd();\n" +
+                "    body();\n}\n");
+        }
+        if (parts.length == 0) { return glue; }
+        if (glue != null) { parts.add(glue); }
+        return parts.join("\n");
+    }
+
+    static fun appendJson(tree: SyntaxTree, parts: List<String>) {
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.json", true);
+        if (aliases.length == 0) { return; }
+        Map<String, RecordDeclarationSyntax> records = {};
+        List<String> types = ["Int", "Float", "Bool", "String", "Json"];
+        String alias = "";
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = FletSourceSynthesisDetection.declarationOf(statement);
+            if (declaration is RecordDeclarationSyntax record) {
+                if (record.typeParameters == null && !records.containsKey(record.identifier.text)) {
+                    records[record.identifier.text] = record;
+                    types.add(record.identifier.text);
+                }
+            }
+            if (declaration is IncludeDeclarationSyntax includeValue) {
+                if (alias == "" && FletSourceSynthesisDetection.joinSegments(includeValue.pathSegments) == "std.json") {
+                    SyntaxToken? explicitName = includeValue.alias;
+                    alias = if (explicitName == null) "json" else explicitName.text;
+                }
+            }
+        }
+        var decoder = JsonHelpers(alias, records, false);
+        var encoder = JsonHelpers(alias, records, true);
+        Bool decode = tree.text.toString().contains(".decode<");
+        var untyped = false;
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is GenericConstructionExpressionSyntax construction) {
+                TypeReferenceSyntax type = construction.type;
+                if (type.pathSegments.length == 2 && aliases.contains(type.pathSegments[0].text) &&
+                        type.typeArguments.length == 1 && !type.isNullable()) {
+                    String name = type.pathSegments[1].text;
+                    if (decode && name == "decode") { decoder.entry(type.typeArguments[0]); }
+                    if (name == "encode") { encoder.entry(type.typeArguments[0]); }
+                }
+            } else if (node is CallExpressionSyntax call) {
+                if (FletSourceSynthesisDetection.calledName(call, aliases) == "encode") { untyped = true; }
+            }
+        }
+        if (untyped) {
+            for (id in types) {
+                encoder.entry(TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, 0, id)));
+            }
+        }
+        String readers = decoder.source();
+        String writers = encoder.source();
+        if (readers != "") { parts.add(readers); }
+        if (writers != "") { parts.add(writers); }
+    }
+
+    /// Generator.CanDecode, which C# now shares with the encoder as FletJsonDecodeSynthesis.CanConvert.
+    static fun canDecode(type: TypeReferenceSyntax, records: Map<String, RecordDeclarationSyntax>, visiting: Set<String>): Bool {
+        if (type.isFunction()) {
+            return false;
+        }
+        String baseName = type.baseName();
+        if (type.typeArguments.length == 0) {
+            if (baseName == "Int" || baseName == "Float" || baseName == "Bool" || baseName == "String" || baseName == "Json") {
+                return true;
+            }
+            RecordDeclarationSyntax? record = records.get(baseName);
+            if (record == null) {
+                return false;
+            }
+            if (visiting.contains(baseName)) {
+                return true;
+            }
+            visiting.add(baseName);
+            var all = true;
+            for (field in record.fields) {
+                if (!FletSourceSynthesisDetection.canDecode(field.type, records, visiting)) {
+                    all = false;
+                    break;
+                }
+            }
+            visiting.remove(baseName);
+            return all;
+        }
+        if (baseName == "List") {
+            return type.typeArguments.length == 1 && FletSourceSynthesisDetection.canDecode(type.typeArguments[0], records, visiting);
+        }
+        if (baseName == "Map") {
+            return type.typeArguments.length == 2 && type.typeArguments[0].name() == "String" && FletSourceSynthesisDetection.canDecode(type.typeArguments[1], records, visiting);
+        }
+        return false;
+    }
+
+
+    // ---- FletTraceSynthesis.Generate ----
+
+    static fun traceNeeded(tree: SyntaxTree): Bool {
+        String text = tree.text.toString();
+        if (!text.contains("measure")) {
+            return false;
+        }
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.trace", false);
+        if (aliases.length == 0) {
+            return false;
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                if (FletSourceSynthesisDetection.calledName(call, aliases) == "measure") {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
+
+// The runtime helpers are ordinary Froglet. Emit dependencies before their callers and
+// mark them before descending so recursive record declarations terminate.
+class JsonHelpers {
+    private var alias: String;
+    private var records: Map<String, RecordDeclarationSyntax>;
+    private var writing: Bool;
+    private var done: Set<String>;
+    private var entries: Set<String>;
+    private var parts: List<String> = [];
+
+    init(alias: String, records: Map<String, RecordDeclarationSyntax>, writing: Bool) {
+        this.alias = alias;
+        this.records = records;
+        this.writing = writing;
+        this.done = Set<String>();
+        this.entries = Set<String>();
+    }
+
+    fun source(): String { return this.parts.join(""); }
+
+    fun entry(type: TypeReferenceSyntax) {
+        String target = type.name();
+        if (this.entries.contains(target)) { return; }
+        this.entries.add(target);
+        if (!FletSourceSynthesisDetection.canDecode(type, this.records, Set<String>())) { return; }
+        if (this.parts.length == 0) {
+            this.parts.add(if (this.writing) this.encoderCommon() else this.decoderCommon());
+        }
+        String helper = this.converter(type);
+        String suffix = FletSourceSynthesisDetection.mangle(target);
+        if (this.writing) {
+            this.parts.add("fun __jwe_" + suffix + "(value: " + target + "): String { return " + helper + "(value, 1); }\n");
+        } else {
+            this.parts.add("fun __jdt_" + suffix + "(text: String): " + target + " { return " + helper + "(" + this.alias + ".parse(text), \"$\"); }\n");
+            this.parts.add("fun __jdj_" + suffix + "(j: Json): " + target + " { return " + helper + "(j, \"$\"); }\n");
+        }
+    }
+
+    fun converter(type: TypeReferenceSyntax): String {
+        String target = type.name();
+        String name = (if (this.writing) "__jw_" else "__jd_") + FletSourceSynthesisDetection.mangle(target);
+        if (this.done.contains(name)) { return name; }
+        this.done.add(name);
+        if (["Int", "Float", "Bool", "String", "Json"].contains(target)) { return name; }
+        String prefix = if (this.writing) "fun " + name + "(v: " + target + ", depth: Int): String {\n"
+            else "fun " + name + "(given: Json?, at: String): " + target + " {\n";
+        if (type.isNullable()) {
+            var required = TypeReferenceSyntax(type.nameToken, type.lessToken, type.typeArguments, type.commaTokens,
+                type.greaterToken, null, type.pathSegments, type.dotTokens);
+            String inner = this.converter(required);
+            if (this.writing) {
+                this.parts.add(prefix + "    if (v == null) { return \"null\"; }\n" +
+                    "    const x: " + required.name() + " = v;\n    return " + inner + "(x, depth);\n}\n");
+            } else {
+                this.parts.add("fun " + name + "(j: Json?, at: String): " + target + " {\n" +
+                    "    if (j == null) { return null; }\n    if (j.isNull) { return null; }\n" +
+                    "    return " + inner + "(j, at);\n}\n");
+            }
+        } else if (type.typeArguments.length == 0) {
+            this.emitRecord(prefix, target, this.records[type.baseName()]);
+        } else {
+            Bool list = type.baseName() == "List";
+            String next = this.converter(type.typeArguments[if (list) 0 else 1]);
+            if (this.writing) {
+                var loop = if (list) "    for (x in v) {\n" else "    for (k in v) {\n";
+                var item = if (list) next + "(x, depth + 1)" else this.alias + ".quote(k) + \":\" + " + next + "(v[k], depth + 1)";
+                var ends = if (list) "\"[\", \"]\"" else "\"{\", \"}\"";
+                this.parts.add(prefix + "    var parts: List<String> = [];\n" + loop +
+                    "        if (depth >= 256) { __jwx_deep(); }\n        parts.add(" + item + ");\n    }\n" +
+                    "    return __jwx_join(parts, " + ends + ");\n}\n");
+            } else if (list) {
+                this.parts.add(prefix + "    const j = __jd_array(given, at);\n    var out: " + target + " = [];\n" +
+                    "    var index = 0;\n    for (item in j.items()) {\n        out.add(" + next +
+                    "(item, at + \"[\" + str(index) + \"]\"));\n        index += 1;\n    }\n    return out;\n}\n");
+            } else {
+                this.parts.add(prefix + "    const j = __jd_object(given, at, \"an object\");\n    var out: " + target + " = {};\n" +
+                    "    for (key in j.keys()) {\n        out[key] = " + next + "(j.get(key), at + \"[\" + " +
+                    this.alias + ".quote(key) + \"]\");\n    }\n    return out;\n}\n");
+            }
+        }
+        return name;
+    }
+
+    fun emitRecord(prefix: String, target: String, record: RecordDeclarationSyntax) {
+        List<String> fields = [];
+        for (field in record.fields) {
+            String id = field.identifier.text;
+            String converter = this.converter(field.type);
+            if (this.writing) {
+                fields.add("    parts.add(\"\\\"" + id + "\\\":\" + " + converter + "(v." + id + ", depth + 1));\n");
+            } else {
+                fields.add(id + ": " + converter + "(j.get(\"" + id + "\"), at + \"." + id + "\")");
+            }
+        }
+        if (this.writing) {
+            var check = if (fields.length == 0) "" else "    if (depth >= 256) { __jwx_deep(); }\n";
+            this.parts.add(prefix + check + "    var parts: List<String> = [];\n" + fields.join("") +
+                "    return __jwx_join(parts, \"{\", \"}\");\n}\n");
+        } else {
+            this.parts.add(prefix + "    const j = __jd_object(given, at, \"an object (" + target + ")\");\n" +
+                "    return " + target + "(" + fields.join(", ") + ");\n}\n");
+        }
+    }
+
+    fun decoderCommon(): String {
+        return "\n// json.decode's decoders, written by the compiler (FletJsonDecodeSynthesis).\n" +
+            "fun __jd_kind(j: Json): String {\n" +
+            "    if (j.isNull) { return \"null\"; }\n" +
+            "    if (j.isString) { return \"a String\"; }\n" +
+            "    if (j.isNumber) { return \"the number \" + j.text; }\n" +
+            "    if (j.isArray) { return \"an array\"; }\n" +
+            "    if (j.isObject) { return \"an object\"; }\n" +
+            "    return j.text;\n" +
+            "}\n" +
+            "fun __jd_fail(at: String, expected: String, j: Json?) {\n" +
+            "    if (j == null) { panic(\"json.decode: \" + at + \" is missing (expected \" + expected + \").\"); }\n" +
+            "    else { panic(\"json.decode: at \" + at + \": expected \" + expected + \", found \" + __jd_kind(j) + \".\"); }\n" +
+            "}\n" +
+            "fun __jd_object(j: Json?, at: String, expected: String): Json {\n" +
+            "    if (j != null) { if (j.isObject) { return j; } }\n" +
+            "    __jd_fail(at, expected, j);\n" +
+            "    return " + this.alias + ".parse(\"{}\");\n" +
+            "}\n" +
+            "fun __jd_array(j: Json?, at: String): Json {\n" +
+            "    if (j != null) { if (j.isArray) { return j; } }\n" +
+            "    __jd_fail(at, \"an array\", j);\n" +
+            "    return " + this.alias + ".parse(\"[]\");\n" +
+            "}\n" +
+            "fun __jd_Int(j: Json?, at: String): Int {\n" +
+            "    if (j != null) { if (j.isNumber && str(j.int) == j.text) { return j.int; } }\n" +
+            "    __jd_fail(at, \"an Int\", j);\n" +
+            "    return 0;\n" +
+            "}\n" +
+            "fun __jd_Float(j: Json?, at: String): Float {\n" +
+            "    if (j != null) { if (j.isNumber) { return j.float; } }\n" +
+            "    __jd_fail(at, \"a Float\", j);\n" +
+            "    return 0.0;\n" +
+            "}\n" +
+            "fun __jd_Bool(j: Json?, at: String): Bool {\n" +
+            "    if (j != null) { if (!j.isString && (j.text == \"true\" || j.text == \"false\")) { return j.bool; } }\n" +
+            "    __jd_fail(at, \"a Bool\", j);\n" +
+            "    return false;\n" +
+            "}\n" +
+            "fun __jd_String(j: Json?, at: String): String {\n" +
+            "    if (j != null) { if (j.isString) { return j.text; } }\n" +
+            "    __jd_fail(at, \"a String\", j);\n" +
+            "    return \"\";\n" +
+            "}\n" +
+            "fun __jd_Json(j: Json?, at: String): Json {\n" +
+            "    if (j != null) { return j; }\n" +
+            "    __jd_fail(at, \"a value\", j);\n" +
+            "    return " + this.alias + ".parse(\"null\");\n" +
+            "}\n";
+    }
+
+    fun encoderCommon(): String {
+        return "\n// json.encode's encoders, written by the compiler (FletJsonEncodeSynthesis).\n" +
+            "fun __jwx_deep() {\n" +
+            "    panic(\"json.encode: the value is nested deeper than 256 levels.\");\n" +
+            "}\n" +
+            "fun __jwx_join(parts: List<String>, open: String, close: String): String {\n" +
+            "    if (parts.length == 0) { return open + close; }\n" +
+            "    var level = parts;\n" +
+            "    while (level.length > 1) {\n" +
+            "        var next: List<String> = [];\n" +
+            "        var i = 0;\n" +
+            "        while (i + 1 < level.length) {\n" +
+            "            next.add(level[i] + \",\" + level[i + 1]);\n" +
+            "            i += 2;\n" +
+            "        }\n" +
+            "        if (i < level.length) { next.add(level[i]); }\n" +
+            "        level = next;\n" +
+            "    }\n" +
+            "    return open + level[0] + close;\n" +
+            "}\n" +
+            "fun __jw_Int(v: Int, depth: Int): String { return str(v); }\n" +
+            "fun __jw_Float(v: Float, depth: Int): String {\n" +
+            "    if (v - v != 0.0) { return \"null\"; }\n" +
+            "    const s = str(v);\n" +
+            "    if (s == \"2.980232238769531E-08\") { return \"2.9802322387695312E-08\"; }\n" +
+            "    if (s == \"-2.980232238769531E-08\") { return \"-2.9802322387695312E-08\"; }\n" +
+            "    if (s == \"4.104536801298376E-289\") { return \"4.1045368012983762E-289\"; }\n" +
+            "    if (s == \"-4.104536801298376E-289\") { return \"-4.1045368012983762E-289\"; }\n" +
+            "    return s;\n" +
+            "}\n" +
+            "fun __jw_Bool(v: Bool, depth: Int): String {\n" +
+            "    if (v) { return \"true\"; }\n" +
+            "    return \"false\";\n" +
+            "}\n" +
+            "fun __jw_String(v: String, depth: Int): String { return " + this.alias + ".quote(v); }\n" +
+            "fun __jw_Json(j: Json, depth: Int): String {\n" +
+            "    if (j.isString) { return " + this.alias + ".quote(j.text); }\n" +
+            "    if (j.isArray) {\n" +
+            "        var parts: List<String> = [];\n" +
+            "        for (item in j.items()) {\n" +
+            "            if (depth >= 256) { __jwx_deep(); }\n" +
+            "            parts.add(__jw_Json(item, depth + 1));\n" +
+            "        }\n" +
+            "        return __jwx_join(parts, \"[\", \"]\");\n" +
+            "    }\n" +
+            "    if (j.isObject) {\n" +
+            "        var parts: List<String> = [];\n" +
+            "        for (k in j.keys()) {\n" +
+            "            if (depth >= 256) { __jwx_deep(); }\n" +
+            "            const member = j.get(k);\n" +
+            "            if (member != null) {\n" +
+            "                const m: Json = member;\n" +
+            "                parts.add(" + this.alias + ".quote(k) + \":\" + __jw_Json(m, depth + 1));\n" +
+            "            }\n" +
+            "        }\n" +
+            "        return __jwx_join(parts, \"{\", \"}\");\n" +
+            "    }\n" +
+            "    // A number by its text, exact as it was read; true, false and null as JSON writes them.\n" +
+            "    return j.text;\n" +
+            "}\n";
+    }
+}

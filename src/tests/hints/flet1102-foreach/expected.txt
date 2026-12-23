@@ -1,0 +1,3 @@
+candidate.flet:2:10 FLET1102 Expected an expression, found 'var'. Froglet has no 'foreach': a loop over a collection is 'for (x in xs)', with no 'var' in its header.
+  write: for (name in names) {
+error: Compilation failed: 1 error(s)

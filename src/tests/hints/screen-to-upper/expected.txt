@@ -1,0 +1,7 @@
+candidate.fletx:5:33 FLET1213 Undefined native method 'toUpperCase'. String has no method 'toUpperCase'; Froglet's is 'toUpper()'.
+  write: derived loud: String = text.toUpper();
+candidate.fletx:7:18 FLET1213 Undefined native method 'toLowerCase'. String has no method 'toLowerCase'; Froglet's is 'toLower()'.
+  write: <p>{text.toLower()}</p>
+candidate.fletx:8:54 FLET1213 Undefined native method 'toUpperCase'. String has no method 'toUpperCase'; Froglet's is 'toUpper()'.
+  write: <button onClick={fun(e: Event) { text = text.toUpper(); }}>Up</button>
+error: Compilation failed: 3 error(s)

@@ -1,0 +1,8 @@
+include std.parallel as parallel
+fun cube(n: Int): Int {
+    return n * n * n
+}
+fun main() {
+    print(await parallel.map([1, 2, 3, 4], cube))
+}
+main().detach()

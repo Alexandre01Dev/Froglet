@@ -1,0 +1,74 @@
+// Port of Froglet/Compilation/Semantics/TypeAnalysisFacts.cs.
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Lexing.UnitLiteralTokenValue.{UnitLiteralTokenValue, UnitLiteralDimension};
+
+/// Pure, state-free type-analysis facts extracted from the bytecode compiler. Every member is a deterministic
+/// function of its inputs so the compiler, the lowered model, and future backends share one implementation.
+export class TypeAnalysisFacts {
+    /// Makes a member-access result nullable when it was reached through `?.`.
+    static fun makeSafeResultType(typeName: String, isSafe: Bool): String {
+        if (!isSafe || typeName == FletTypeFacts.any || typeName == FletTypeFacts.void ||
+            FletTypeFacts.isNullableType(typeName)) {
+            return typeName;
+        }
+        return typeName + "?";
+    }
+
+    /// True when a numeric value flowing into differently annotated numeric storage needs its runtime range/type
+    /// contract check.
+    static fun requiresNumericRuntimeTypeCheck(sourceType: String, targetType: String?): Bool {
+        return targetType != null &&
+            sourceType != targetType &&
+            FletTypeFacts.isNumericType(sourceType) &&
+            FletTypeFacts.isNumericType(targetType);
+    }
+
+    /// The static Froglet type of a literal syntax value (C#'s `long`, `double`, `bool` and `string` are Froglet's
+    /// Int, Float, Bool and String, told apart by typeOf).
+    static fun inferLiteralType(value: Any?): String {
+        if (value == null) {
+            return FletTypeFacts.nullType;
+        }
+        String type = typeOf(value);
+        if (type == "Int") {
+            return FletTypeFacts.int;
+        }
+        if (type == "Float") {
+            return FletTypeFacts.float;
+        }
+        if (value is UnitLiteralTokenValue unitLiteral) {
+            return match (unitLiteral.dimension) {
+                UnitLiteralDimension.Length => FletTypeFacts.length,
+                UnitLiteralDimension.Duration => FletTypeFacts.duration,
+                UnitLiteralDimension.Angle => FletTypeFacts.angle
+            };
+        }
+        if (type == "Bool") {
+            return FletTypeFacts.bool;
+        }
+        if (type == "String") {
+            return FletTypeFacts.string;
+        }
+        return FletTypeFacts.any;
+    }
+
+    /// Splits `List<Int>, Map<K, V>`-style argument lists at top-level commas.
+    static fun splitTypeArguments(contents: String): List<String> {
+        List<String> arguments = [];
+        var depth = 0;
+        var start = 0;
+        for (index in 0..contents.length) {
+            String c = contents.substring(index, 1);
+            if (c == "<" || c == "(") {
+                depth += 1;
+            } else if (c == ">" || c == ")") {
+                depth -= 1;
+            } else if (c == "," && depth == 0) {
+                arguments.add(contents.substring(start, index - start).trim());
+                start = index + 1;
+            }
+        }
+        arguments.add(contents.substring(start, contents.length - start).trim());
+        return arguments;
+    }
+}

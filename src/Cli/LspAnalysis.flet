@@ -1,0 +1,148 @@
+// What `frog lsp` (Cli/Lsp.flet) reports on a document: the diagnostics `frog check --no-fix` prints for the same
+// file, from the same pipeline (CompileDriver.compileSource with the host `frog check` uses, the repeats dropped, the
+// hints of Diagnostics/Hints.flet and MossHints.flet added), read through Host/Files.flet, which answers with the
+// editor's text for the files it holds open. Nothing is written.
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{machinePlatform};
+import Cli.ForeignTools.{claimForeignFiles};
+import Cli.LspForeign.{KeptForeignUnits};
+import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Cli.LspDocuments.{rangeJson, visibleSpan};
+import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField};
+
+/// The host `frog check` compiles with (Commands.loadHost without --surface): the standard surface, and the .moss,
+/// .html and .css files claimed.
+export fun checkHost(): FletHost {
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.platform = machinePlatform();
+    host.mossProvider = true;
+    host.htmlProvider = true;
+    host.cssProvider = true;
+    // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
+    claimForeignFiles(host);
+    host.foreignUnits = KeptForeignUnits(host);
+    return host;
+}
+
+/// The milliseconds since `start`, a now().
+export fun millisSince(start: Duration): Int {
+    Any raw = now() - start;
+    Float seconds = raw;
+    return Int(seconds * 1000.0 + 0.5);
+}
+
+/// The diagnostics of one compilation, grouped by the file each belongs to, in the order the files first appear.
+export class LspAnalysis {
+    var files: List<String> = [];
+    var byFile: Map<String, List<Diagnostic>> = {};
+    var millis: Int = 0;
+    /// How long each phase of the compile took, for --verbose.
+    var phases: List<String> = [];
+    var compiled: Bool = false;
+
+    fun add(d: Diagnostic) {
+        if (!this.byFile.containsKey(d.filePath)) {
+            this.files.add(d.filePath);
+            List<Diagnostic> none = [];
+            this.byFile[d.filePath] = none;
+        }
+        this.byFile[d.filePath].add(d);
+    }
+
+    fun of(path: String): List<Diagnostic> {
+        if (!this.byFile.containsKey(path)) {
+            List<Diagnostic> none = [];
+            return none;
+        }
+        return this.byFile[path];
+    }
+}
+
+/// Checks the file `path` whose text is `text` (the editor's), as `frog check --no-fix <path>` does.
+export fun analyzeFile(path: String, text: FileText, host: FletHost): LspAnalysis {
+    Duration start = now();
+    CompiledSource compiled = compileSource(SourceText.fromCodes(text.text, text.codes, path), host);
+    List<Diagnostic> shown = hintedDiagnostics(withoutRepeats(compiled.diagnostics));
+    LspAnalysis analysis = LspAnalysis();
+    for (d in shown) {
+        analysis.add(d);
+    }
+    analysis.compiled = compiled.module != null;
+    analysis.phases = lastPhaseTimes();
+    analysis.millis = millisSince(start);
+    return analysis;
+}
+
+/// The text of a file a diagnostic names: the editor's when it is open, else the file's.
+export fun sourceOf(path: String): SourceText? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
+    }
+    return SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path);
+}
+
+fun severityNumber(d: Diagnostic): Int {
+    String severity = str(d.severity);
+    if (severity.endsWith("Warning")) {
+        return 2;
+    }
+    if (severity.endsWith("Information")) {
+        return 3;
+    }
+    if (severity.endsWith("Hint")) {
+        return 4;
+    }
+    return 1;
+}
+
+/// Whether `d` is a warning or quieter (not an error).
+export fun isQuiet(d: Diagnostic): Bool {
+    return severityNumber(d) != 1;
+}
+
+/// The message an editor shows: the compiler's, then its help and notes on their own lines, as the C# server
+/// writes it (DiagnosticTranslator.FormatMessage).
+export fun shownMessage(d: Diagnostic): String {
+    List<String> parts = [d.message];
+    String? help = d.help;
+    if (help != null && (help as String).trim().length > 0) {
+        parts.add("help: " + (help as String));
+    }
+    for (note in d.notes) {
+        parts.add("note: " + note);
+    }
+    return parts.join("\n");
+}
+
+/// One diagnostic as the protocol writes it, its range in `source`. The line `frog fix` would write, when a hint knows
+/// it, travels in `data` for the code actions (Cli/LspEditing.flet).
+/// `related`: other places it speaks of (relatedInformation), each written.
+export fun diagnosticJson(d: Diagnostic, source: SourceText, related: List<String>): String {
+    TextSpan span = visibleSpan(source, d.span);
+    List<String> fields = [
+        jsonField("range", rangeJson(source, span)),
+        intField("severity", severityNumber(d)),
+        stringField("code", d.code),
+        stringField("source", "froglet"),
+        stringField("message", shownMessage(d))
+    ];
+    if (related.length > 0) {
+        fields.add(jsonField("relatedInformation", jsonArray(related)));
+    }
+    String? write = d.write;
+    if (write != null) {
+        List<String> data = [stringField("write", write as String), jsonField("certain", if (d.writeIsCertain) "true" else "false")];
+        if (d.writeJoinsNext) {
+            data.add(jsonField("joinsNext", "true"));
+        }
+        fields.add(jsonField("data", jsonObject(data)));
+    }
+    return jsonObject(fields);
+}

@@ -1,0 +1,9 @@
+// Written by Tools/FrogCliSelfHost/assemble.sh: what this frog is built from (see src/Cli/BuildStamp.flet).
+
+export fun frogSourceStamp(): String {
+    return "609f9374312b456cfac160d55edce3fd63d906b0ac94d267a338361e8e5193e7";
+}
+
+export fun emitterSourceStamp(): String {
+    return "9152de331754bdc6d469b8c776eb260b6322d59573a2f98ab98bfd2e70a003de";
+}

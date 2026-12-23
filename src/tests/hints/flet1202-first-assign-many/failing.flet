@@ -1,0 +1,11 @@
+fun report(stock: Map<String, Int>): String {
+    apples = stock.get("apple") ?? 0
+    pears = stock.get("pear") ?? 0
+    plums = stock.get("plum") ?? 0
+    figs = stock.get("fig") ?? 0
+    kiwis = stock.get("kiwi") ?? 0
+    limes = stock.get("lime") ?? 0
+    total = apples + pears + plums + figs + kiwis + limes
+    return "${total}"
+}
+print(report({"apple": 1, "fig": 2}))

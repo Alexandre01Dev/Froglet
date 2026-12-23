@@ -1,0 +1,1208 @@
+// The public types of .NET, read from the reference assemblies of its SDK and their documentation, without starting it. An
+// assembly holds its declarations in tables (ECMA-335, partition II, chapters 22 to 25): this reads those that say what a
+// type offers, and describes it as Foreign/CSharpReader.flet describes a type of a file.
+import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpParameter, CSharpType, CSharpKind, CSharpToken, CSharpTokenKind, CSharpValue};
+import Foreign.ForeignModel.{ForeignPlace};
+import Host.Chars.{stringFromUtf8, codeUnitsOf};
+import Host.FileSystem.{combine, getFileName};
+import Diagnostics.FixTable.{splitOn};
+include std.fs as fs;
+
+/// The columns of each table: `2` and `4` bytes of number; `s` a name, `g` a GUID, `b` a blob; `t` and the number of a table, a
+/// row of it; a letter, a row of one of several tables (codedTables).
+fun tableColumns(): Map<Int, String> {
+    return {
+        0: "2 s g g g", 1: "R s s", 2: "4 s s D t4 t6", 3: "t4", 4: "2 s b", 5: "t6", 6: "4 2 2 s b t8", 7: "t8", 8: "2 2 s", 9: "t2 D", 10: "M s b", 11: "2 C b",
+        12: "A Y b", 13: "F b", 14: "2 S b", 15: "2 4 t2", 16: "4 t4", 17: "b", 18: "t2 t20", 19: "t20", 20: "2 s D", 21: "t2 t23", 22: "t23", 23: "2 s b", 24: "2 t6 H",
+        25: "t2 I I", 26: "s", 27: "b", 28: "2 W s t26", 29: "4 t4", 32: "4 2 2 2 2 4 b s s", 33: "4", 34: "4 4 4", 35: "2 2 2 2 4 b s s b", 36: "4 t35", 37: "4 4 4 t35",
+        38: "4 s b", 39: "4 4 s s P", 40: "4 4 s P", 41: "t2 t2", 42: "2 2 O s", 43: "I b", 44: "t42 D"
+    };
+}
+
+/// The tables a coded column chooses from, by the low bits of its number; -1 for a choice that is not used.
+fun codedTables(letter: String): List<Int> {
+    return match (letter) {
+        "R" => [0, 26, 35, 1],
+        "D" => [2, 1, 27],
+        "M" => [2, 1, 26, 6, 27],
+        "C" => [4, 8, 23],
+        "A" => [6, 4, 1, 2, 8, 9, 10, 0, 14, 23, 20, 17, 26, 27, 32, 35, 38, 39, 40, 42, 44, 43],
+        "Y" => [-1, -1, 6, 10, -1],
+        "F" => [4, 8],
+        "S" => [2, 6, 32],
+        "H" => [20, 23],
+        "I" => [6, 10],
+        "W" => [4, 6],
+        "P" => [38, 35, 39],
+        _ => [2, 6]
+    };
+}
+
+fun codedBits(tables: List<Int>): Int {
+    var bits = 0;
+    var room = 1;
+    while (room < tables.length) {
+        room = room * 2;
+        bits += 1;
+    }
+    return bits;
+}
+
+fun power(bits: Int): Int {
+    var value = 1;
+    for (k in 0..bits) {
+        value = value * 2;
+    }
+    return value;
+}
+
+/// One assembly.
+class MetadataFile {
+    var name: String;
+    var bytes: List<UInt8>;
+    var isRead: Bool = false;
+    var strings: Int = 0;
+    var blobs: Int = 0;
+    /// For each table: how many rows, where they are, how large each is, and where its columns are and how wide.
+    var counts: List<Int> = [];
+    var starts: List<Int> = [];
+    var sizes: List<Int> = [];
+    var offsets: List<List<Int>> = [];
+    var widths: List<List<Int>> = [];
+
+    init(name: String, bytes: List<UInt8>) {
+        this.name = name;
+        this.bytes = bytes;
+        this.readTables();
+    }
+
+    fun byte(at: Int): Int {
+        return if (at >= 0 && at < this.bytes.length) this.bytes[at] else 0;
+    }
+
+    fun two(at: Int): Int {
+        return this.byte(at) + this.byte(at + 1) * 256;
+    }
+
+    fun four(at: Int): Int {
+        return this.two(at) + this.two(at + 2) * 65536;
+    }
+
+    fun readTables() {
+        Int header = this.four(60);
+        if (this.byte(0) != 77 || this.byte(1) != 90 || this.four(header) != 17744) {
+            return;
+        }
+        Int sectionCount = this.two(header + 6);
+        Int optional = header + 24;
+        Int sections = optional + this.two(header + 20);
+        Int directories = optional + (if (this.two(optional) == 523) 112 else 96);
+        Int runtime = this.placeOf(this.four(directories + 112), sections, sectionCount);
+        Int root = if (runtime < 0) -1 else this.placeOf(this.four(runtime + 8), sections, sectionCount);
+        if (root < 0 || this.four(root) != 1112167234) {
+            return;
+        }
+        var at = root + 16 + this.four(root + 12);
+        Int streams = this.two(at + 2);
+        at += 4;
+        var tables = 0;
+        for (k in 0..streams) {
+            Int start = root + this.four(at);
+            var end = at + 8;
+            while (this.byte(end) != 0) {
+                end += 1;
+            }
+            String name = stringFromUtf8(this.bytes, at + 8, end);
+            if (name == "#~") {
+                tables = start;
+            } else if (name == "#Strings") {
+                this.strings = start;
+            } else if (name == "#Blob") {
+                this.blobs = start;
+            }
+            at = at + 8 + (end - at - 8) / 4 * 4 + 4;
+        }
+        if (tables == 0) {
+            return;
+        }
+        Int heaps = this.byte(tables + 6);
+        var place = tables + 24;
+        for (table in 0..64) {
+            Int bits = this.byte(tables + 8 + table / 8);
+            Bool present = bits / power(table % 8) % 2 == 1;
+            this.counts.add(if (present) this.four(place) else 0);
+            place += if (present) 4 else 0;
+        }
+        Map<Int, String> columns = tableColumns();
+        for (table in 0..64) {
+            List<Int> offsets = [];
+            List<Int> widths = [];
+            var size = 0;
+            String? row = columns.get(table);
+            for (column in if (row == null) List<String>() else splitOn(row, " ")) {
+                Int width = this.widthOf(column, heaps);
+                offsets.add(size);
+                widths.add(width);
+                size += width;
+            }
+            this.starts.add(place);
+            this.sizes.add(size);
+            this.offsets.add(offsets);
+            this.widths.add(widths);
+            place += this.counts[table] * size;
+        }
+        this.isRead = true;
+    }
+
+    fun placeOf(address: Int, sections: Int, count: Int): Int {
+        for (k in 0..count) {
+            Int section = sections + k * 40;
+            Int start = this.four(section + 12);
+            if (address >= start && address < start + this.four(section + 16)) {
+                return address - start + this.four(section + 20);
+            }
+        }
+        return -1;
+    }
+
+    fun widthOf(column: String, heaps: Int): Int {
+        if (column == "2" || column == "4") {
+            return if (column == "2") 2 else 4;
+        }
+        if (column == "s" || column == "g" || column == "b") {
+            Int bit = if (column == "s") 1 else if (column == "g") 2 else 4;
+            return if (heaps / bit % 2 == 1) 4 else 2;
+        }
+        if (column.startsWith("t")) {
+            var table = 0;
+            for (code in codeUnitsOf(column.substring(1))) {
+                table = table * 10 + code - 48;
+            }
+            return if (this.counts[table] < 65536) 2 else 4;
+        }
+        List<Int> tables = codedTables(column);
+        Int most = power(16 - codedBits(tables));
+        for (table in tables) {
+            if (table >= 0 && this.counts[table] >= most) {
+                return 4;
+            }
+        }
+        return 2;
+    }
+
+    /// A column of a row; rows count from 1.
+    fun cell(table: Int, row: Int, column: Int): Int {
+        if (row < 1 || row > this.counts[table]) {
+            return 0;
+        }
+        Int at = this.starts[table] + (row - 1) * this.sizes[table] + this.offsets[table][column];
+        return if (this.widths[table][column] == 2) this.two(at) else this.four(at);
+    }
+
+    fun text(offset: Int): String {
+        Int start = this.strings + offset;
+        var end = start;
+        while (this.byte(end) != 0) {
+            end += 1;
+        }
+        return stringFromUtf8(this.bytes, start, end);
+    }
+
+    fun isText(offset: Int, codes: List<Int>): Bool {
+        Int start = this.strings + offset;
+        for (k in 0..codes.length) {
+            if (this.byte(start + k) != codes[k]) {
+                return false;
+            }
+        }
+        return this.byte(start + codes.length) == 0;
+    }
+
+    /// The row of the type `space.name`, or 0.
+    fun typeRow(space: String, name: String): Int {
+        List<Int> spaceCodes = codeUnitsOf(space);
+        List<Int> nameCodes = codeUnitsOf(name);
+        for (row in 1..this.counts[2] + 1) {
+            if (this.isText(this.cell(2, row, 1), nameCodes) && this.isText(this.cell(2, row, 2), spaceCodes)) {
+                return row;
+            }
+        }
+        return 0;
+    }
+
+    /// The first row past those a row of `table` has in another, whose first is in `column`.
+    fun endOf(table: Int, row: Int, column: Int, other: Int): Int {
+        return if (row < this.counts[table]) this.cell(table, row + 1, column) else this.counts[other] + 1;
+    }
+
+    /// The rows of `table`, whose `column` holds `value`. A table that ECMA-335 has in the order of that column is looked
+    /// through by halves.
+    fun rowsWhere(table: Int, column: Int, value: Int, ordered: Bool): List<Int> {
+        List<Int> rows = [];
+        var first = 1;
+        if (ordered) {
+            var last = this.counts[table] + 1;
+            while (first < last) {
+                Int middle = (first + last) / 2;
+                if (this.cell(table, middle, column) < value) {
+                    first = middle + 1;
+                } else {
+                    last = middle;
+                }
+            }
+        }
+        for (row in first..this.counts[table] + 1) {
+            if (this.cell(table, row, column) == value) {
+                rows.add(row);
+            } else if (ordered) {
+                break;
+            }
+        }
+        return rows;
+    }
+
+    /// The name of the type that row `coded` of a TypeDef, TypeRef or TypeSpec column is; "" for one made of others.
+    fun nameOfType(coded: Int): String {
+        Int row = coded / 4;
+        if (coded % 4 == 0) {
+            List<Int> outer = this.rowsWhere(41, 0, row, true);
+            String own = this.text(this.cell(2, row, 1));
+            String space = this.text(this.cell(2, row, 2));
+            return if (outer.length > 0) "${this.nameOfType(this.cell(41, outer[0], 1) * 4)}.${own}" else if (space == "") own else "${space}.${own}";
+        }
+        if (coded % 4 == 1) {
+            Int scope = this.cell(1, row, 0);
+            String own = this.text(this.cell(1, row, 1));
+            String space = this.text(this.cell(1, row, 2));
+            return if (scope % 4 == 3) "${this.nameOfType(scope / 4 * 4 + 1)}.${own}" else if (space == "") own else "${space}.${own}";
+        }
+        return "";
+    }
+
+    /// The attributes of a row: their names, and the place of what each was given. `kind`: its place among those that have some.
+    fun attributes(kind: Int, row: Int): List<MetadataAttribute> {
+        List<MetadataAttribute> all = [];
+        for (found in this.rowsWhere(12, 0, row * 32 + kind, true)) {
+            Int maker = this.cell(12, found, 1);
+            Int method = maker / 8;
+            var owner = "";
+            var signature = 0;
+            if (maker % 8 == 3) {
+                signature = this.cell(10, method, 2);
+                Int parent = this.cell(10, method, 0);
+                owner = if (parent % 8 < 2) this.nameOfType(parent / 8 * 4 + parent % 8) else "";
+            } else if (maker % 8 == 2) {
+                signature = this.cell(6, method, 4);
+                owner = this.nameOfType(this.ownerOfMethod(method) * 4);
+            }
+            // Its length, the kind of call, then how many it takes.
+            all.add(MetadataAttribute(owner, this.cell(12, found, 2), if (signature == 0) 0 else this.byte(this.blobs + signature + 2)));
+        }
+        return all;
+    }
+
+    fun ownerOfMethod(method: Int): Int {
+        var first = 1;
+        var last = this.counts[2] + 1;
+        while (first < last) {
+            Int middle = (first + last) / 2;
+            if (this.cell(2, middle, 5) <= method) {
+                first = middle + 1;
+            } else {
+                last = middle;
+            }
+        }
+        return first - 1;
+    }
+}
+
+class MetadataAttribute {
+    var name: String;
+    /// Where its values are, and how many are given in their order.
+    var value: Int;
+    var count: Int;
+
+    init(name: String, value: Int, count: Int) {
+        this.name = name;
+        this.value = value;
+        this.count = count;
+    }
+}
+
+/// Reads one signature: its types, and for each in turn whether it may be null.
+class MetadataSignature {
+    var file: MetadataFile;
+    var at: Int;
+    /// What NullableAttribute says: a number for each type in the order it is written, or one for all.
+    var nullable: List<Int>;
+    var used: Int = 0;
+
+    init(file: MetadataFile, blob: Int, nullable: List<Int>) {
+        this.file = file;
+        this.at = file.blobs + blob;
+        this.nullable = nullable;
+        // The length of the blob.
+        this.number();
+    }
+
+    fun number(): Int {
+        Int first = this.file.byte(this.at);
+        if (first < 128) {
+            this.at += 1;
+            return first;
+        }
+        if (first < 192) {
+            this.at += 2;
+            return (first - 128) * 256 + this.file.byte(this.at - 1);
+        }
+        this.at += 4;
+        return (((first - 192) * 256 + this.file.byte(this.at - 3)) * 256 + this.file.byte(this.at - 2)) * 256 + this.file.byte(this.at - 1);
+    }
+
+    /// 0: nothing says; 1: never null; 2: it may be.
+    fun nextNull(): Int {
+        this.used += 1;
+        if (this.nullable.length == 0) {
+            return 0;
+        }
+        return if (this.nullable.length == 1) this.nullable[0] else if (this.used <= this.nullable.length) this.nullable[this.used - 1] else 0;
+    }
+
+    fun reference(type: CSharpType, null_: Int): CSharpType {
+        type.isOblivious = null_ == 0;
+        if (null_ != 2) {
+            return type;
+        }
+        CSharpType option = CSharpType(CSharpKind.Nullable);
+        option.parts.add(type);
+        option.written = type.written + "?";
+        return option;
+    }
+
+    fun named(name: String): CSharpType {
+        CSharpType type = CSharpType(CSharpKind.Named, name);
+        type.written = simpleTypeName(name);
+        return type;
+    }
+
+    fun other(what: String): CSharpType {
+        CSharpType type = CSharpType(CSharpKind.Other, what);
+        type.written = what;
+        return type;
+    }
+
+    /// The next type. One given by its address is of kind Other, `ref`, and holds what it is of.
+    fun read(): CSharpType {
+        Int element = this.number();
+        String simple = match (element) {
+            1 => "void",
+            2 => "bool",
+            3 => "char",
+            4 => "sbyte",
+            5 => "byte",
+            6 => "short",
+            7 => "ushort",
+            8 => "int",
+            9 => "uint",
+            10 => "long",
+            11 => "ulong",
+            12 => "float",
+            13 => "double",
+            24 => "nint",
+            25 => "nuint",
+            _ => ""
+        };
+        if (simple != "") {
+            return this.named(simple);
+        }
+        if (element == 14 || element == 28) {
+            return this.reference(this.named(if (element == 14) "string" else "object"), this.nextNull());
+        }
+        if (element == 17 || element == 18) {
+            String name = this.file.nameOfType(this.number());
+            CSharpType type = this.named(if (name == "System.Decimal") "decimal" else name);
+            return if (element == 17) type else this.reference(type, this.nextNull());
+        }
+        if (element == 29) {
+            Int null_ = this.nextNull();
+            CSharpType array = CSharpType(CSharpKind.Array);
+            array.parts.add(this.read());
+            array.written = "${array.parts[0].written}[]";
+            return this.reference(array, null_);
+        }
+        if (element == 21) {
+            Bool isValue = this.number() == 17;
+            String name = this.file.nameOfType(this.number());
+            // Nullable<int> has no number of its own.
+            Bool isOption = name == "System.Nullable`1";
+            Int null_ = if (isOption) 1 else this.nextNull();
+            Int count = this.number();
+            CSharpType type = this.named(name);
+            List<String> written = [];
+            for (k in 0..count) {
+                type.parts.add(this.read());
+                written.add(type.parts[k].written);
+            }
+            if (isOption) {
+                type.kind = CSharpKind.Nullable;
+                type.written = "${written[0]}?";
+                return type;
+            }
+            if (name.startsWith("System.ValueTuple`")) {
+                CSharpType tuple = CSharpType(CSharpKind.Tuple);
+                tuple.parts = type.parts;
+                for (part in type.parts) {
+                    tuple.names.add("");
+                }
+                tuple.written = "(${written.join(", ")})";
+                return tuple;
+            }
+            type.written = "${type.written}<${written.join(", ")}>";
+            return if (isValue) type else this.reference(type, null_);
+        }
+        if (element == 16) {
+            CSharpType address = this.other("ref");
+            address.parts.add(this.read());
+            address.written = "ref ${address.parts[0].written}";
+            return address;
+        }
+        if (element == 31 || element == 32) {
+            // A mark on the type that follows.
+            this.number();
+            return this.read();
+        }
+        if (element == 15) {
+            CSharpType pointed = this.read();
+            return this.other("${pointed.written}*");
+        }
+        if (element == 19 || element == 30) {
+            this.number();
+            this.nextNull();
+            return this.other("T");
+        }
+        if (element == 20) {
+            this.nextNull();
+            CSharpType item = this.read();
+            this.number();
+            for (list in 0..2) {
+                Int count = this.number();
+                for (k in 0..count) {
+                    this.number();
+                }
+            }
+            return this.other("${item.written}[,]");
+        }
+        return this.other("a type that Froglet does not read");
+    }
+}
+
+/// `System.Collections.Generic.List`1` as C# writes it: `List`.
+fun simpleTypeName(name: String): String {
+    List<String> words = splitOn(name, ".");
+    return withoutCount(words[words.length - 1]);
+}
+
+export fun withoutCount(name: String): String {
+    Int count = name.indexOf("`");
+    return if (count < 0) name else name.substring(0, count);
+}
+
+/// The reference assemblies of one SDK, read as they are asked for.
+export class DotnetTypes {
+    /// `packs/Microsoft.NETCore.App.Ref/10.0.16/ref/net10.0`.
+    var folder: String;
+    /// The libraries of the project's packages, each by its path: their types are found as .NET's own are.
+    var packages: List<String>;
+    var files: Map<String, MetadataFile> = {};
+    /// What the documentation says of a type and of its members, by its name: a part of a text of several megabytes.
+    var documents: Map<String, String> = {};
+    /// The types that were read, by their name and those the program had beside them.
+    var read: Map<String, CSharpFile> = {};
+
+    init(folder: String, packages: List<String>) {
+        this.folder = folder;
+        this.packages = packages;
+    }
+
+    /// Where the file `name` is: `System.Runtime.dll`, `Humanizer.xml`.
+    fun placeOf(name: String): String {
+        for (package in this.packages) {
+            if (getFileName(package) == name.replace(".xml", ".dll")) {
+                return package.substring(0, package.length - 4) + name.substring(name.length - 4);
+            }
+        }
+        return combine(this.folder, name);
+    }
+
+    fun fileNamed(name: String): MetadataFile? {
+        MetadataFile? known = this.files.get(name);
+        if (known != null) {
+            return if (known.isRead) known else null;
+        }
+        String path = this.placeOf(name);
+        if (!fs.exists(path)) {
+            return null;
+        }
+        // Not noted as an input of the build: a version of .NET does not change.
+        MetadataFile made = MetadataFile(name, fs.readBytes(path));
+        this.files[name] = made;
+        return if (made.isRead) made else null;
+    }
+
+    /// The assembly that declares `space.name`: one named after its namespace, or after a part of it, then the main one, then
+    /// any.
+    fun assemblyOf(space: String, name: String): MetadataFile? {
+        List<String> names = [];
+        List<String> words = splitOn(space, ".");
+        for (k in 0..words.length) {
+            List<String> kept = [];
+            for (w in 0..words.length - k) {
+                kept.add(words[w]);
+            }
+            names.add("${kept.join(".")}.dll");
+        }
+        names.add("System.Runtime.dll");
+        for (package in this.packages) {
+            names.add(getFileName(package));
+        }
+        for (candidate in names) {
+            MetadataFile? file = this.fileNamed(candidate);
+            if (file != null && file.typeRow(space, name) > 0) {
+                return file;
+            }
+        }
+        List<String> all = [];
+        for (entry in fs.list(this.folder)) {
+            String file = getFileName(entry);
+            if (file.endsWith(".dll") && !names.contains(file)) {
+                all.add(file);
+            }
+        }
+        all.sort();
+        for (candidate in all) {
+            MetadataFile? file = this.fileNamed(candidate);
+            if (file != null && file.typeRow(space, name) > 0) {
+                return file;
+            }
+        }
+        return null;
+    }
+
+    /// The type `fullName` as a file that declares it, and those in it; null when .NET has no such public type.
+    fun typeNamed(fullName: String, known: List<String>): CSharpFile? {
+        String key = "${fullName} ${known.join(" ")}";
+        CSharpFile? before = this.read.get(key);
+        if (before != null) {
+            return before;
+        }
+        if (fullName == "System.Void") {
+            // C# has no name for it but `void`.
+            return null;
+        }
+        List<String> words = splitOn(fullName, ".");
+        String name = words[words.length - 1];
+        String space = if (words.length == 1) "" else fullName.substring(0, fullName.length - name.length - 1);
+        MetadataFile? file = this.assemblyOf(space, name);
+        if (file == null) {
+            return null;
+        }
+        Int row = file.typeRow(space, name);
+        if (file.cell(2, row, 0) % 8 != 1) {
+            return null;
+        }
+        CSharpFile made = CSharpFile(fullName);
+        MetadataType reader = MetadataType(this, file, fullName, known);
+        if (reader.isForbidden(row)) {
+            return null;
+        }
+        reader.read(row, space, 0, made.declarations);
+        this.read[key] = made;
+        return made;
+    }
+
+    /// The public types of the libraries of packages, by their whole names, in order; the generic ones, which no import names, are left out.
+    fun packageTypes(): List<String> {
+        List<String> names = [];
+        for (package in this.packages) {
+            MetadataFile? file = this.fileNamed(getFileName(package));
+            for (row in 1..(if (file == null) 0 else file.counts[2]) + 1) {
+                if (file != null && file.cell(2, row, 0) % 8 == 1) {
+                    String space = file.text(file.cell(2, row, 2));
+                    String name = file.text(file.cell(2, row, 1));
+                    if (!name.contains("`")) {
+                        names.add(if (space == "") name else "${space}.${name}");
+                    }
+                }
+            }
+        }
+        names.sort();
+        return names;
+    }
+
+    /// The public types that have the last word of `fullName`, whatever their namespace: `System.Text.StringBuilder` for
+    /// `StringBuilder`.
+    fun namedLike(fullName: String): List<String> {
+        List<Int> name = codeUnitsOf(simpleTypeName(fullName));
+        List<String> found = [];
+        for (entry in fs.list(this.folder)) {
+            String file = getFileName(entry);
+            MetadataFile? assembly = if (file.endsWith(".dll")) this.fileNamed(file) else null;
+            if (assembly == null) {
+                continue;
+            }
+            for (row in 1..assembly.counts[2] + 1) {
+                if (assembly.cell(2, row, 0) % 8 == 1 && assembly.isText(assembly.cell(2, row, 1), name)) {
+                    String full = assembly.nameOfType(row * 4);
+                    if (!found.contains(full)) {
+                        found.add(full);
+                    }
+                }
+            }
+        }
+        found.sort();
+        return found;
+    }
+
+    /// What the documentation of the assembly `name` says of the members of `type`, which follow it there.
+    fun documentsOf(name: String, type: String): String {
+        String? known = this.documents.get(type);
+        if (known != null) {
+            return known;
+        }
+        String path = this.placeOf("${name.substring(0, name.length - 4)}.xml");
+        String text = if (fs.exists(path)) fs.readText(path) else "";
+        Int start = text.indexOf("<member name=\"T:${type}\">");
+        var found = "";
+        if (start >= 0) {
+            String rest = text.substring(start);
+            var end = rest.length;
+            var at = 1;
+            while (at < rest.length) {
+                Int next = rest.substring(at).indexOf("<member name=\"T:");
+                if (next < 0) {
+                    break;
+                }
+                at += next;
+                // A type in this one is part of it.
+                String inner = "<member name=\"T:${type}.";
+                if (at + inner.length > rest.length || rest.substring(at, inner.length) != inner) {
+                    end = at;
+                    break;
+                }
+                at += 1;
+            }
+            found = rest.substring(0, end);
+        }
+        this.documents[type] = found;
+        return found;
+    }
+
+    /// What is said of `member`: `M:System.Text.StringBuilder.Append(System.String)`, of `type`.
+    fun documentation(name: String, type: String, member: String): String {
+        String text = this.documentsOf(name, type);
+        Int start = text.indexOf("<member name=\"${member}\">");
+        if (start < 0) {
+            return "";
+        }
+        String rest = text.substring(start);
+        Int end = rest.indexOf("</member>");
+        return if (end < 0) "" else rest.substring(rest.indexOf(">") + 1, end - rest.indexOf(">") - 1);
+    }
+}
+
+/// Those of the last SDK asked for: an editor checks a program many times.
+var lastTypes: DotnetTypes? = null;
+
+export fun dotnetTypesIn(folder: String, packages: List<String>): DotnetTypes {
+    DotnetTypes? last = lastTypes;
+    if (last != null && last.folder == folder && last.packages.join("\n") == packages.join("\n")) {
+        return last;
+    }
+    DotnetTypes made = DotnetTypes(folder, packages);
+    lastTypes = made;
+    return made;
+}
+
+/// Reads one type, and the public ones in it.
+class MetadataType {
+    var types: DotnetTypes;
+    var file: MetadataFile;
+    var place: ForeignPlace;
+    /// The types the program has: one that is the base of this one is left to be it.
+    var known: List<String>;
+
+    init(types: DotnetTypes, file: MetadataFile, path: String, known: List<String>) {
+        this.types = types;
+        this.file = file;
+        this.place = ForeignPlace(path, 0, 0, 0);
+        this.known = known;
+    }
+
+    fun read(row: Int, home: String, nesting: Int, all: List<CSharpDeclaration>) {
+        Int flags = this.file.cell(2, row, 0);
+        String base = this.file.nameOfType(this.file.cell(2, row, 3));
+        String name = this.file.text(this.file.cell(2, row, 1));
+        CSharpForm form = if (flags / 32 % 2 == 1) CSharpForm.Interface else match (base) {
+            "System.Enum" => CSharpForm.Enum,
+            "System.ValueType" => if (name == "Enum") CSharpForm.Class else CSharpForm.Struct,
+            "System.MulticastDelegate" => CSharpForm.Delegate,
+            _ => CSharpForm.Class
+        };
+        CSharpDeclaration made = CSharpDeclaration(form, withoutCount(name), this.place);
+        made.home = home;
+        made.nesting = nesting;
+        made.isPublic = true;
+        made.isAbstract = flags / 128 % 2 == 1;
+        made.isStatic = made.isAbstract && flags / 256 % 2 == 1;
+        made.isGeneric = name.contains("`");
+        for (attribute in this.file.attributes(3, row)) {
+            made.isByRef = made.isByRef || attribute.name == "System.Runtime.CompilerServices.IsByRefLikeAttribute";
+            if (attribute.name == "System.FlagsAttribute") {
+                made.attributes.add("Flags");
+            }
+            if (attribute.name == "System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute") {
+                // For C#'s own `$"..."` alone.
+                made.isPublic = false;
+            }
+        }
+        made.doc = this.types.documentation(this.file.name, made.fullName(), "T:${made.fullName()}");
+        all.add(made);
+        if (made.isGeneric || made.isByRef) {
+            return;
+        }
+        if (form == CSharpForm.Enum) {
+            this.readValues(row, made);
+            return;
+        }
+        if (form == CSharpForm.Delegate) {
+            for (method in this.file.cell(2, row, 5)..this.file.endOf(2, row, 5, 6)) {
+                if (this.file.text(this.file.cell(6, method, 3)) == "Invoke") {
+                    CSharpMember invoke = this.readMethod(method, made, this.contextOf(3, row, 0));
+                    made.parameters = invoke.parameters;
+                    made.result = invoke.type;
+                }
+            }
+            return;
+        }
+        if (base != "System.Object" && this.known.contains(base)) {
+            made.bases.add(CSharpType(CSharpKind.Named, base));
+        }
+        for (found in this.file.rowsWhere(9, 0, row, true)) {
+            String one = this.file.nameOfType(this.file.cell(9, found, 1));
+            if (this.known.contains(one)) {
+                made.bases.add(CSharpType(CSharpKind.Named, one));
+            }
+        }
+        this.readMembers(row, made);
+        if (!this.known.contains(base)) {
+            this.readInherited(base, made);
+        }
+        for (found in this.file.rowsWhere(41, 1, row, false)) {
+            Int inner = this.file.cell(41, found, 0);
+            if (this.file.cell(2, inner, 0) % 8 == 2 && !this.isForbidden(inner)) {
+                this.read(inner, made.fullName(), nesting + 1, all);
+            }
+        }
+    }
+
+    /// The public members that a type has from what it is made from, but for those of every object.
+    fun readInherited(base: String, made: CSharpDeclaration) {
+        if (base == "" || base == "System.Object" || base == "System.ValueType" || made.isStatic) {
+            return;
+        }
+        String name = simpleTypeName(base);
+        String space = base.substring(0, base.length - name.length - 1);
+        MetadataFile? file = this.types.assemblyOf(space, name);
+        if (file == null) {
+            return;
+        }
+        Int row = file.typeRow(space, name);
+        CSharpDeclaration above = CSharpDeclaration(CSharpForm.Class, name, this.place);
+        above.home = space;
+        MetadataType reader = MetadataType(this.types, file, this.place.file, this.known);
+        reader.readMembers(row, above);
+        for (member in above.members) {
+            var written = member.isStatic || member.kind == CSharpMemberKind.Constructor;
+            for (own in made.members) {
+                written = written || (own.name == member.name && own.parameters.length == member.parameters.length);
+            }
+            if (!written) {
+                made.members.add(member);
+            }
+        }
+        reader.readInherited(file.nameOfType(file.cell(2, row, 3)), made);
+    }
+
+    /// Whether what a row declares may be null, in one number for all of it, when no attribute of its own says: the nearest
+    /// NullableContextAttribute.
+    fun contextOf(kind: Int, row: Int, otherwise: Int): Int {
+        for (attribute in this.file.attributes(kind, row)) {
+            if (attribute.name == "System.Runtime.CompilerServices.NullableContextAttribute") {
+                return this.file.byte(this.file.blobs + attribute.value + 3);
+            }
+        }
+        return otherwise;
+    }
+
+    fun nullsOf(kind: Int, row: Int, context: Int): List<Int> {
+        for (attribute in if (row == 0) List<MetadataAttribute>() else this.file.attributes(kind, row)) {
+            if (attribute.name == "System.Runtime.CompilerServices.NullableAttribute") {
+                // A blob: its length, 1 0, then a byte, or a count of four bytes and as many bytes, then 0 0.
+                Int start = this.file.blobs + attribute.value;
+                Int length = this.file.byte(start);
+                if (length <= 5) {
+                    return [this.file.byte(start + 3)];
+                }
+                List<Int> all = [];
+                for (k in 0..this.file.four(start + 3)) {
+                    all.add(this.file.byte(start + 7 + k));
+                }
+                return all;
+            }
+        }
+        return [context];
+    }
+
+    fun readValues(row: Int, made: CSharpDeclaration) {
+        for (field in this.file.cell(2, row, 4)..this.file.endOf(2, row, 4, 4)) {
+            String name = this.file.text(this.file.cell(4, field, 1));
+            if (name == "value__") {
+                MetadataSignature signature = MetadataSignature(this.file, this.file.cell(4, field, 2), [0]);
+                signature.number();
+                made.result = signature.read();
+                continue;
+            }
+            CSharpValue value = CSharpValue(name, this.place);
+            value.value = this.constantOf(0, field);
+            value.doc = this.types.documentation(this.file.name, made.fullName(), "F:${made.fullName()}.${name}");
+            made.values.add(value);
+        }
+    }
+
+    /// Whether C# refuses every use of a type: `[Obsolete("...", true)]`.
+    fun isForbidden(row: Int): Bool {
+        for (attribute in this.file.attributes(3, row)) {
+            if (attribute.name == "System.ObsoleteAttribute" && attribute.count == 2) {
+                List<Int> none = [];
+                MetadataSignature value = MetadataSignature(this.file, attribute.value, none);
+                // Two bytes that every value starts with, then the text.
+                value.at += 2;
+                Int length = value.number();
+                return this.file.byte(value.at + length) == 1;
+            }
+        }
+        return false;
+    }
+
+    /// Whether C# refuses, or may, what a row declares: one that is obsolete, or on trial.
+    fun isRefused(kind: Int, row: Int): Bool {
+        for (attribute in this.file.attributes(kind, row)) {
+            if (attribute.name == "System.ObsoleteAttribute" || attribute.name == "System.Diagnostics.CodeAnalysis.ExperimentalAttribute") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The value written with a field (`kind` 0) or a parameter (1), as tokens of C#.
+    fun constantOf(kind: Int, row: Int): List<CSharpToken> {
+        List<CSharpToken> tokens = [];
+        List<Int> found = this.file.rowsWhere(11, 1, row * 4 + kind, true);
+        if (found.length == 0) {
+            return tokens;
+        }
+        Int type = this.file.cell(11, found[0], 0) % 256;
+        Int start = this.file.blobs + this.file.cell(11, found[0], 2);
+        Int length = this.file.byte(start);
+        if (type == 2) {
+            tokens.add(CSharpToken(CSharpTokenKind.Name, if (this.file.byte(start + 1) == 1) "true" else "false", 0, 0));
+        } else if (type >= 4 && type <= 11) {
+            var value = 0;
+            var scale = 1;
+            for (k in 0..length) {
+                Bool last = k == length - 1;
+                Int digit = this.file.byte(start + 1 + k);
+                // Two's complement, of the types that have a sign.
+                if (last && type % 2 == 0 && digit >= 128) {
+                    value = value + (digit - 256) * scale;
+                } else if (last && length == 8 && digit >= 128) {
+                    return tokens;
+                } else {
+                    value = value + digit * scale;
+                }
+                if (!last) {
+                    scale = scale * 256;
+                }
+            }
+            String shown = str(value);
+            if (value < 0) {
+                tokens.add(CSharpToken(CSharpTokenKind.Symbol, "-", 0, 0));
+            }
+            tokens.add(CSharpToken(CSharpTokenKind.Number, if (value < 0) shown.substring(1) else shown, 0, 0));
+        } else if (type == 13) {
+            String? number = realText(this.file, start + 1);
+            if (number != null) {
+                tokens.add(CSharpToken(CSharpTokenKind.Number, number, 0, 0));
+            }
+        } else if (type == 14) {
+            var text = "";
+            for (k in 0..length / 2) {
+                Int code = this.file.two(start + 1 + k * 2);
+                if (code < 32 || code > 126) {
+                    return tokens;
+                }
+                String c = "${stringFromUtf8([code], 0, 1)}";
+                text += if (c == "\"" || c == "\\") "\\" + c else c;
+            }
+            tokens.add(CSharpToken(CSharpTokenKind.Text, "\"${text}\"", 0, 0));
+        } else if (type == 18) {
+            tokens.add(CSharpToken(CSharpTokenKind.Name, "null", 0, 0));
+        }
+        return tokens;
+    }
+
+    fun readMembers(row: Int, made: CSharpDeclaration) {
+        Int context = this.contextOf(3, row, 0);
+        String full = made.fullName();
+        for (field in this.file.cell(2, row, 4)..this.file.endOf(2, row, 4, 4)) {
+            Int flags = this.file.cell(4, field, 0);
+            if (flags % 8 != 6 || this.isRefused(1, field)) {
+                continue;
+            }
+            MetadataSignature signature = MetadataSignature(this.file, this.file.cell(4, field, 2), this.nullsOf(1, field, context));
+            signature.number();
+            CSharpMember member = CSharpMember(if (flags / 64 % 2 == 1) CSharpMemberKind.Constant else CSharpMemberKind.Field, this.file.text(this.file.cell(4, field, 1)), signature.read(), this.place);
+            member.isPublic = true;
+            member.isStatic = flags / 16 % 2 == 1;
+            member.isRead = true;
+            member.isStored = true;
+            member.isWritten = flags / 64 % 2 == 0 && flags / 32 % 2 == 0;
+            member.value = this.constantOf(0, field);
+            member.doc = this.types.documentation(this.file.name, full, "F:${full}.${member.name}");
+            made.members.add(member);
+        }
+        for (method in this.file.cell(2, row, 5)..this.file.endOf(2, row, 5, 6)) {
+            Int flags = this.file.cell(6, method, 2);
+            String name = this.file.text(this.file.cell(6, method, 3));
+            if (made.form == CSharpForm.Interface && flags / 16 % 2 == 1 && flags / 1024 % 2 == 1) {
+                made.isContract = true;
+            }
+            if (name == ".ctor" && (flags % 8 != 6 || this.isRefused(0, method))) {
+                // One that is there and not for others: without it C# would have made one.
+                made.members.add(CSharpMember(CSharpMemberKind.Constructor, made.name, CSharpType(CSharpKind.Named, "void"), this.place));
+                continue;
+            }
+            // Accessors and operators have a mark; a constructor has it too.
+            if (flags % 8 != 6 || (flags / 2048 % 2 == 1 && name != ".ctor") || this.isRefused(0, method)) {
+                continue;
+            }
+            CSharpMember member = this.readMethod(method, made, context);
+            if (name == ".ctor") {
+                member.kind = CSharpMemberKind.Constructor;
+                member.name = made.name;
+            }
+            made.members.add(member);
+        }
+        this.readProperties(row, made, context);
+    }
+
+    fun readProperties(row: Int, made: CSharpDeclaration, context: Int) {
+        List<Int> maps = this.file.rowsWhere(21, 0, row, false);
+        if (maps.length == 0) {
+            return;
+        }
+        for (property in this.file.cell(21, maps[0], 1)..this.file.endOf(21, maps[0], 1, 23)) {
+            if (this.isRefused(9, property)) {
+                continue;
+            }
+            CSharpMember? read = null;
+            CSharpMember? write = null;
+            for (found in this.file.rowsWhere(24, 2, property * 2 + 1, true)) {
+                Int method = this.file.cell(24, found, 1);
+                if (this.file.cell(6, method, 2) % 8 != 6) {
+                    continue;
+                }
+                CSharpMember accessor = this.readMethod(method, made, context);
+                if (this.file.cell(24, found, 0) == 2) {
+                    read = accessor;
+                } else if (this.file.cell(24, found, 0) == 1) {
+                    write = accessor;
+                }
+            }
+            CSharpMember? one = read ?? write;
+            if (one == null) {
+                continue;
+            }
+            String name = this.file.text(this.file.cell(23, property, 1));
+            List<CSharpParameter> indexes = one.parameters;
+            CSharpType type = one.type;
+            if (read == null) {
+                type = indexes[indexes.length - 1].type;
+                indexes.removeAt(indexes.length - 1);
+            }
+            CSharpMember member = CSharpMember(if (indexes.length > 0) CSharpMemberKind.Indexer else CSharpMemberKind.Property, if (indexes.length > 0) "Item" else name, type, this.place);
+            member.parameters = indexes;
+            member.isPublic = true;
+            member.isStatic = one.isStatic;
+            member.isOverride = one.isOverride;
+            member.isRead = read != null;
+            member.isWritten = write != null;
+            member.isInit = write != null && write.isInit;
+            member.doc = this.types.documentation(this.file.name, made.fullName(), "P:${made.fullName()}.${name}${this.documentedTypes(one, indexes.length)}");
+            made.members.add(member);
+        }
+    }
+
+    fun readMethod(method: Int, made: CSharpDeclaration, outer: Int): CSharpMember {
+        Int flags = this.file.cell(6, method, 2);
+        Int context = this.contextOf(0, method, outer);
+        String name = this.file.text(this.file.cell(6, method, 3));
+        // The rows of its parameters, by their number: 0 is what it gives.
+        Map<Int, Int> rows = {};
+        for (parameter in this.file.cell(6, method, 5)..this.file.endOf(6, method, 5, 8)) {
+            rows[this.file.cell(8, parameter, 1)] = parameter;
+        }
+        Int blob = this.file.cell(6, method, 4);
+        MetadataSignature signature = MetadataSignature(this.file, blob, this.nullsOf(4, rows.get(0) ?? 0, context));
+        Int calling = signature.number();
+        CSharpMember member = CSharpMember(CSharpMemberKind.Method, name, CSharpType(CSharpKind.Named, "void"), this.place);
+        member.isPublic = true;
+        member.isStatic = flags / 16 % 2 == 1;
+        member.isOverride = flags / 64 % 2 == 1 && flags / 256 % 2 == 0;
+        if (calling / 16 % 2 == 1) {
+            member.isGeneric = true;
+            signature.number();
+        }
+        Int count = signature.number();
+        // `init`: its result has a mark (System.Runtime.CompilerServices.IsExternalInit).
+        member.isInit = this.file.byte(signature.at) == 31;
+        member.type = signature.read();
+        this.nameItems(member.type, rows.get(0) ?? 0);
+        for (k in 1..count + 1) {
+            Int parameter = rows.get(k) ?? 0;
+            signature.nullable = this.nullsOf(4, parameter, context);
+            signature.used = 0;
+            CSharpType type = signature.read();
+            this.nameItems(type, parameter);
+            Int marks = if (parameter == 0) 0 else this.file.cell(8, parameter, 0);
+            CSharpParameter one = CSharpParameter(if (parameter == 0) "arg${k}" else this.file.text(this.file.cell(8, parameter, 2)), type, this.place);
+            if (type.kind == CSharpKind.Other && type.name == "ref") {
+                one.type = type.parts[0];
+                one.way = if (marks / 2 % 2 == 1 && marks % 2 == 0) "out" else if (marks % 2 == 1) "in" else "ref";
+            }
+            one.isOptional = marks / 16 % 2 == 1;
+            if (one.isOptional) {
+                one.value = this.constantOf(1, parameter);
+                if (one.value.length == 0) {
+                    one.value.add(CSharpToken(CSharpTokenKind.Name, "default", 0, 0));
+                }
+            }
+            member.parameters.add(one);
+        }
+        String shown = if (name == ".ctor") "#ctor" else name;
+        member.doc = this.types.documentation(this.file.name, made.fullName(), "M:${made.fullName()}.${shown}${this.documentedTypes(member, member.parameters.length)}");
+        return member;
+    }
+
+    /// Gives the items of the tuple `type` the names that an attribute of the parameter `row` holds.
+    fun nameItems(type: CSharpType, row: Int) {
+        if (type.kind != CSharpKind.Tuple || row == 0) {
+            return;
+        }
+        for (attribute in this.file.attributes(4, row)) {
+            if (attribute.name != "System.Runtime.CompilerServices.TupleElementNamesAttribute") {
+                continue;
+            }
+            var at = this.file.blobs + attribute.value + 7;
+            List<String> written = [];
+            for (k in 0..type.parts.length) {
+                Int length = this.file.byte(at);
+                if (length < 128) {
+                    type.names[k] = stringFromUtf8(this.file.bytes, at + 1, at + 1 + length);
+                    at += length;
+                }
+                at += 1;
+                written.add("${type.parts[k].written}${if (type.names[k] == "") "" else " " + type.names[k]}");
+            }
+            type.written = "(${written.join(", ")})";
+        }
+    }
+
+    /// The types of the first `count` parameters, as the name of a member in the documentation has them.
+    fun documentedTypes(member: CSharpMember, count: Int): String {
+        if (count == 0) {
+            return "";
+        }
+        List<String> types = [];
+        for (k in 0..count) {
+            types.add(documentedType(member.parameters[k].type) + (if (member.parameters[k].way == "") "" else "@"));
+        }
+        return "(${types.join(",")})";
+    }
+}
+
+fun documentedType(type: CSharpType): String {
+    if (type.kind == CSharpKind.Nullable) {
+        CSharpType inner = type.parts[0];
+        // `int?` is a type of its own there, `string?` is not.
+        return if (type.name == "") documentedType(inner) else "System.Nullable{${documentedType(inner)}}";
+    }
+    if (type.kind == CSharpKind.Array) {
+        return "${documentedType(type.parts[0])}[]";
+    }
+    if (type.kind == CSharpKind.Other) {
+        return type.written;
+    }
+    String name = match (type.name) {
+        "bool" => "System.Boolean",
+        "char" => "System.Char",
+        "sbyte" => "System.SByte",
+        "byte" => "System.Byte",
+        "short" => "System.Int16",
+        "ushort" => "System.UInt16",
+        "int" => "System.Int32",
+        "uint" => "System.UInt32",
+        "long" => "System.Int64",
+        "ulong" => "System.UInt64",
+        "float" => "System.Single",
+        "double" => "System.Double",
+        "string" => "System.String",
+        "object" => "System.Object",
+        "nint" => "System.IntPtr",
+        "nuint" => "System.UIntPtr",
+        _ => withoutCount(type.name)
+    };
+    if (type.parts.length == 0) {
+        return name;
+    }
+    List<String> parts = [];
+    for (part in type.parts) {
+        parts.add(documentedType(part));
+    }
+    return "${name}{${parts.join(",")}}";
+}
+
+/// The Float whose eight bytes are at `at`, written so that Froglet reads the same one again; null for one that is no number.
+fun realText(file: MetadataFile, at: Int): String? {
+    Int high = file.byte(at + 7) * 256 + file.byte(at + 6);
+    Int exponent = high / 16 % 2048;
+    if (exponent == 2047) {
+        return null;
+    }
+    var fraction = Float(high % 16);
+    for (k in 0..6) {
+        fraction = fraction * 256.0 + Float(file.byte(at + 5 - k));
+    }
+    fraction = fraction / 4503599627370496.0 + (if (exponent == 0) 0.0 else 1.0);
+    var power_ = if (exponent == 0) -1022 else exponent - 1023;
+    var value = fraction;
+    while (power_ > 0) {
+        value = value * 2.0;
+        power_ -= 1;
+    }
+    while (power_ < 0) {
+        value = value / 2.0;
+        power_ += 1;
+    }
+    return "${if (high >= 32768) "-" else ""}${value}";
+}

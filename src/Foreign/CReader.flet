@@ -1,0 +1,1868 @@
+// The declarations of a C file, read from its tokens after its macros (Foreign/CPreprocessor.flet): functions, structs, unions, enums, typedefs,
+// variables, and the macros that are constants. Bodies and initial values are skipped. What this reader does not know
+// ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
+import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, wholeNumber};
+import Foreign.COwnership.{givesNewBlock};
+import Host.Chars.{codeUnitsOf};
+
+export enum CKind { Void, Bool, Int, Float, Pointer, Array, Function, Record, Enum, Unknown }
+
+export class CType {
+    var kind: CKind;
+    /// Int and Float: Froglet's name of the width, CLong and CULong for `long`.
+    var name: String = "";
+    var isConst: Bool = false;
+    var isVolatile: Bool = false;
+    /// `char` itself, neither signed nor unsigned; and size_t.
+    var isChar: Bool = false;
+    var isSize: Bool = false;
+    /// Pointer and Array: what it leads to. Function: what it gives.
+    var target: CType? = null;
+    var parameters: List<CParameter> = [];
+    var isVariadic: Bool = false;
+    /// An array's length, -1 when it is not said or not a constant.
+    var count: Int;
+    var tagged: CRecord? = null;
+    var enumeration: CEnum? = null;
+    /// The typedef it was written by, the last one.
+    var alias: String = "";
+    /// A pointer said never to be NULL (_Nonnull), or said to be allowed to (_Nullable).
+    var isNonNull: Bool = false;
+    var isNullable: Bool = false;
+    /// Unknown: what it is.
+    var reason: String = "";
+
+    init(kind: CKind, name: String = "") {
+        this.kind = kind;
+        this.name = name;
+        this.count = -1;
+    }
+
+    fun copied(): CType {
+        CType other = CType(this.kind, this.name);
+        other.become(this);
+        return other;
+    }
+
+    fun become(other: CType) {
+        this.kind = other.kind;
+        this.name = other.name;
+        this.isConst = other.isConst;
+        this.isVolatile = other.isVolatile;
+        this.isChar = other.isChar;
+        this.isSize = other.isSize;
+        this.target = other.target;
+        this.parameters = other.parameters;
+        this.isVariadic = other.isVariadic;
+        this.count = other.count;
+        this.tagged = other.tagged;
+        this.enumeration = other.enumeration;
+        this.alias = other.alias;
+        this.isNonNull = other.isNonNull;
+        this.isNullable = other.isNullable;
+        this.reason = other.reason;
+    }
+
+    fun isScalar(): Bool {
+        return this.kind == CKind.Bool || this.kind == CKind.Int || this.kind == CKind.Float || this.kind == CKind.Enum;
+    }
+
+    /// The type as C writes it, close to how the file does.
+    fun written(): String {
+        String constant = "${if (this.isConst) "const " else ""}${if (this.isVolatile) "volatile " else ""}";
+        if (this.alias != "") {
+            return constant + this.alias;
+        }
+        return match (this.kind) {
+            CKind.Void => constant + "void",
+            CKind.Bool => constant + "bool",
+            CKind.Int => constant + (if (this.isChar) "char" else cName(this.name)),
+            CKind.Float => constant + cName(this.name),
+            CKind.Pointer => pointerText(this),
+            CKind.Array => "${(this.target as CType).written()}[${if (this.count < 0) "" else str(this.count)}]",
+            CKind.Function => functionTypeText(this, ""),
+            CKind.Record => constant + (this.tagged as CRecord).spelling(),
+            CKind.Enum => constant + (this.enumeration as CEnum).spelling(),
+            _ => this.reason
+        };
+    }
+}
+
+fun pointerText(type: CType): String {
+    CType target = type.target as CType;
+    if (target.kind == CKind.Function && target.alias == "") {
+        return functionTypeText(target, "*");
+    }
+    String inner = target.written();
+    return "${if (inner.endsWith("*")) inner else inner + " "}*${if (type.isConst) "const" else ""}";
+}
+
+export fun functionTypeText(type: CType, name: String): String {
+    List<String> given = [];
+    for (parameter in type.parameters) {
+        given.add(parameter.type.written());
+    }
+    if (type.isVariadic) {
+        given.add("...");
+    }
+    return "${(type.target as CType).written()} (${name})(${if (given.length == 0) "void" else given.join(", ")})";
+}
+
+/// Froglet's name of a width, in C.
+fun cName(name: String): String {
+    return match (name) {
+        "Int8" => "signed char",
+        "UInt8" => "unsigned char",
+        "Int16" => "short",
+        "UInt16" => "unsigned short",
+        "Int32" => "int",
+        "UInt32" => "unsigned int",
+        "CLong" => "long",
+        "CULong" => "unsigned long",
+        "Int64" => "long long",
+        "UInt64" => "unsigned long long",
+        "Float32" => "float",
+        _ => "double"
+    };
+}
+
+export class CParameter {
+    var name: String;
+    var type: CType;
+    /// `float m[16]`: the length the file says an array parameter has, or -1.
+    var count: Int;
+    /// `__counted_by(n)`: the parameter that says how many.
+    var countedBy: String = "";
+    var isNonNull: Bool = false;
+    /// A `char *` that is only read, though its type does not say so.
+    var isText: Bool = false;
+
+    init(name: String, type: CType) {
+        this.name = name;
+        this.type = type;
+        this.count = -1;
+    }
+}
+
+export class CField {
+    var name: String;
+    var type: CType;
+    var isBits: Bool = false;
+    var doc: String = "";
+    var line: Int;
+
+    init(name: String, type: CType, line: Int) {
+        this.name = name;
+        this.type = type;
+        this.line = line;
+    }
+}
+
+/// A struct or a union. One used before its fields are given, or never given any, is not complete.
+export class CRecord {
+    var tag: String;
+    var isUnion: Bool;
+    /// The typedef that names it, when it has no other name or when the file writes one.
+    var alias: String = "";
+    var isComplete: Bool = false;
+    var fields: List<CField> = [];
+    var doc: String = "";
+    var file: Int = 0;
+    var line: Int = 0;
+
+    init(tag: String, isUnion: Bool) {
+        this.tag = tag;
+        this.isUnion = isUnion;
+    }
+
+    fun spelling(): String {
+        if (this.alias != "") {
+            return this.alias;
+        }
+        return (if (this.isUnion) "union " else "struct ") + this.tag;
+    }
+
+    fun shownName(): String {
+        return if (this.alias != "") this.alias else this.tag;
+    }
+}
+
+export class CEnumerator {
+    var name: String;
+    /// Null when its value is not one this reader computes.
+    var value: Int?;
+    var doc: String = "";
+    var line: Int;
+
+    init(name: String, value: Int?, line: Int) {
+        this.name = name;
+        this.value = value;
+        this.line = line;
+    }
+}
+
+export class CEnum {
+    var tag: String;
+    var alias: String = "";
+    var values: List<CEnumerator> = [];
+    var doc: String = "";
+    var file: Int = 0;
+    var line: Int = 0;
+
+    init(tag: String) {
+        this.tag = tag;
+    }
+
+    fun spelling(): String {
+        return if (this.alias != "") this.alias else "enum " + this.tag;
+    }
+}
+
+export class CFunction {
+    var name: String;
+    var type: CType;
+    var doc: String = "";
+    var file: Int;
+    var line: Int;
+    var isStatic: Bool = false;
+    var isInline: Bool = false;
+    /// Its body is in the text read.
+    var isDefined: Bool = false;
+    /// The header says that it cannot be called here.
+    var isUnavailable: Bool = false;
+    /// Its body is in a C++ file: what it throws has to be caught.
+    var isCpp: Bool = false;
+    /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
+    /// one); "" when nothing says so.
+    var releasedBy: String = "";
+    /// `int f(a, b) int a; char *b; { ... }`: the C of before 1989.
+    var isOldStyle: Bool = false;
+
+    init(name: String, type: CType, file: Int, line: Int) {
+        this.name = name;
+        this.type = type;
+        this.file = file;
+        this.line = line;
+    }
+}
+
+/// Whether a function of this type gives a `char *`, which may be its caller's to free.
+export fun givesText(type: CType): Bool {
+    CType? result = type.target;
+    CType? given = if (result == null || result.kind != CKind.Pointer) null else result.target;
+    return given != null && given.kind == CKind.Int && given.isChar && !given.isConst;
+}
+
+export class CVariable {
+    var name: String;
+    var type: CType;
+    var doc: String = "";
+    var file: Int;
+    var line: Int;
+    var isStatic: Bool = false;
+
+    init(name: String, type: CType, file: Int, line: Int) {
+        this.name = name;
+        this.type = type;
+        this.file = file;
+        this.line = line;
+    }
+}
+
+export class CTypedef {
+    var name: String;
+    var type: CType;
+    var file: Int;
+    var line: Int;
+    var doc: String = "";
+
+    init(name: String, type: CType, file: Int, line: Int) {
+        this.name = name;
+        this.type = type;
+        this.file = file;
+        this.line = line;
+    }
+}
+
+/// A macro that is a constant: Froglet's type and literal.
+export class CConstant {
+    var name: String;
+    var type: String;
+    var literal: String;
+    var doc: String;
+    var file: Int;
+    var line: Int;
+
+    init(name: String, type: String, literal: String, doc: String, file: Int, line: Int) {
+        this.name = name;
+        this.type = type;
+        this.literal = literal;
+        this.doc = doc;
+        this.file = file;
+        this.line = line;
+    }
+}
+
+export class CUnread {
+    var file: Int;
+    var line: Int;
+    var name: String;
+    var reason: String;
+
+    init(file: Int, line: Int, name: String, reason: String) {
+        this.file = file;
+        this.line = line;
+        this.name = name;
+        this.reason = reason;
+    }
+}
+
+export class CDeclarations {
+    var files: List<String> = [];
+    var system: List<Bool> = [];
+    /// Each function once, as its first declaration writes it, defined when any of them has its body.
+    var functions: List<CFunction> = [];
+    var variables: List<CVariable> = [];
+    var records: List<CRecord> = [];
+    var enums: List<CEnum> = [];
+    var typedefs: List<CTypedef> = [];
+    var constants: List<CConstant> = [];
+    /// Macros of the project's own files that are neither empty nor a constant.
+    var otherMacros: List<CMacro> = [];
+    var unread: List<CUnread> = [];
+
+    init() {
+    }
+}
+
+/// An integer of C, by C's rules: its value, and whether its type is unsigned and 64 bits wide.
+/// A number of an `#if` or a constant. One of 64 bits without a sign that no Int holds is the negative Int of the same bits.
+class CInteger {
+    var value: Int;
+    var isUnsigned: Bool;
+    var isWide: Bool;
+
+    init(value: Int, isUnsigned: Bool = false, isWide: Bool = false) {
+        this.value = value;
+        this.isUnsigned = isUnsigned;
+        this.isWide = isWide;
+    }
+
+    fun isTooLarge(): Bool {
+        return this.isUnsigned && this.value < 0;
+    }
+}
+
+/// What a declaration starts with: its type, and what `typedef`, `static`, `inline` say of it.
+class CStart {
+    var type: CType;
+    var isTypedef: Bool = false;
+    var isStatic: Bool = false;
+    var isExtern: Bool = false;
+    var isInline: Bool = false;
+    var releasedBy: String = "";
+    /// It has no word of a type: not a declaration this reader knows.
+    var isEmpty: Bool = true;
+
+    init(type: CType) {
+        this.type = type;
+    }
+}
+
+class CDeclarator {
+    var name: String = "";
+    var type: CType;
+    var line: Int = 0;
+    var isOldStyle: Bool = false;
+    var countedBy: String = "";
+    var releasedBy: String = "";
+    var isUnavailable: Bool = false;
+
+    init(type: CType) {
+        this.type = type;
+    }
+}
+
+export class CReader {
+    var tokens: List<CToken>;
+    var source: CTokens;
+    var ofEveryFile: Bool = false;
+    var at: Int = 0;
+    var out: CDeclarations;
+    /// Whether `long` has 32 bits: Windows.
+    var shortLong: Bool;
+    var named: Map<String, CType> = {};
+    var structs: Map<String, CRecord> = {};
+    var enumTags: Map<String, CEnum> = {};
+    var enumerators: Map<String, Int> = {};
+    var functionPlaces: Map<String, Int> = {};
+    var variablePlaces: Map<String, Int> = {};
+    /// Macros being read, against one that names itself.
+    var expanding: List<String> = [];
+
+    init(source: CTokens, shortLong: Bool = false) {
+        this.source = source;
+        this.tokens = source.tokens;
+        this.shortLong = shortLong;
+        this.out = CDeclarations();
+        this.out.files = source.files;
+        this.out.system = source.system;
+        // What some compilers know without a header.
+        for (name in ["__builtin_va_list", "__gnuc_va_list", "va_list"]) {
+            CType list = CType(CKind.Unknown);
+            list.reason = "va_list";
+            this.named[name] = list;
+        }
+    }
+
+    // ── Tokens ──
+
+    fun token(): CToken {
+        return this.tokens[this.at];
+    }
+
+    fun tokenAfter(count: Int): CToken {
+        return this.tokens[min(this.at + count, this.tokens.length - 1)];
+    }
+
+    fun atEnd(): Bool {
+        return this.token().kind == CTokenKind.End;
+    }
+
+    fun sees(text: String): Bool {
+        CToken token = this.token();
+        return token.text == text && (token.kind == CTokenKind.Symbol || token.kind == CTokenKind.Name);
+    }
+
+    fun skipOne() {
+        if (this.at < this.tokens.length - 1) {
+            this.at += 1;
+        }
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.skipOne();
+            return true;
+        }
+        return false;
+    }
+
+    /// Past the bracket that closes the one here.
+    fun skipBrackets() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            CToken token = this.token();
+            this.skipOne();
+            if (token.kind != CTokenKind.Symbol) {
+                continue;
+            }
+            if (token.text == "(" || token.text == "[" || token.text == "{") {
+                depth += 1;
+            } else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                depth -= 1;
+                if (depth <= 0) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Past the next `;` outside brackets, or past a body in braces.
+    fun skipDeclaration() {
+        while (!this.atEnd()) {
+            if (this.sees("{")) {
+                this.skipBrackets();
+                if (!this.sees(";") && !this.sees(",") && !this.sees("=")) {
+                    return;
+                }
+                continue;
+            }
+            if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+                continue;
+            }
+            if (this.accepts(";")) {
+                return;
+            }
+            this.skipOne();
+        }
+    }
+
+    // ── Declarations ──
+
+    fun readDeclarations(): CDeclarations {
+        while (!this.atEnd()) {
+            Int before = this.at;
+            this.readDeclaration();
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.readMacros();
+        return this.out;
+    }
+
+    fun readDeclaration() {
+        CToken first = this.token();
+        if (this.accepts(";") || this.accepts("__extension__")) {
+            return;
+        }
+        if (["_Static_assert", "static_assert", "asm", "__asm", "__asm__", "__pragma", "_Pragma"].contains(first.text) && first.kind == CTokenKind.Name) {
+            this.skipDeclaration();
+            return;
+        }
+        CStart start = this.readStart();
+        if (start.isEmpty) {
+            this.unread(first, first.text, "Froglet does not read this declaration");
+            this.skipDeclaration();
+            return;
+        }
+        if (this.sees(";")) {
+            // `struct Point { ... };` alone: its comment is the struct's.
+            this.nameTagged(start.type, "", first);
+            this.noteBeside(start.type);
+            this.skipOne();
+            return;
+        }
+        var shared = false;
+        while (true) {
+            CDeclarator declarator = this.readDeclarator(start.type);
+            this.readAttributes(declarator);
+            if (declarator.name == "") {
+                this.unread(first, first.text, "Froglet does not read this declaration");
+                this.skipDeclaration();
+                return;
+            }
+            if (start.isTypedef) {
+                this.defineType(declarator, first, start.type);
+            } else if (declarator.type.kind == CKind.Function) {
+                CFunction function = this.keepFunction(declarator, start, first);
+                if (declarator.isOldStyle) {
+                    function.isOldStyle = true;
+                    while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
+                        this.skipOne();
+                        // The declarations of the parameters end with `;` before the body.
+                        if (this.sees(";") && this.tokenAfter(1).text != "") {
+                            this.skipOne();
+                        }
+                    }
+                }
+                if (this.sees("{")) {
+                    function.isDefined = true;
+                    Int body = this.at + 1;
+                    this.skipBrackets();
+                    if (function.releasedBy == "" && givesText(function.type) && givesNewBlock(this.tokens, body, this.at)) {
+                        function.releasedBy = "free";
+                    }
+                    return;
+                }
+            } else {
+                this.keepVariable(declarator, start, first);
+            }
+            if (this.accepts("=")) {
+                while (!this.atEnd() && !this.sees(",") && !this.sees(";")) {
+                    if (this.sees("{") || this.sees("(") || this.sees("[")) {
+                        this.skipBrackets();
+                    } else {
+                        this.skipOne();
+                    }
+                }
+            }
+            shared = true;
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        if (!this.accepts(";")) {
+            this.unread(this.token(), this.token().text, "Froglet expected `;` here");
+            this.skipDeclaration();
+        }
+    }
+
+    fun unread(token: CToken, name: String, reason: String) {
+        if (!this.source.system[token.file]) {
+            this.out.unread.add(CUnread(token.file, token.line, name, reason));
+        }
+    }
+
+    /// The comment of a declaration: the one above its first word, or the one beside its last.
+    fun docOf(first: CToken): String {
+        if (first.doc != "") {
+            return first.doc;
+        }
+        // The `;` or `,` that ends it is here, or the body has begun.
+        return if (this.sees(";") || this.sees(",")) this.token().beside else "";
+    }
+
+    fun noteBeside(type: CType) {
+        CRecord? record = type.tagged;
+        if (record != null && record.doc == "") {
+            record.doc = this.token().beside;
+        }
+        CEnum? enumeration = type.enumeration;
+        if (enumeration != null && enumeration.doc == "") {
+            enumeration.doc = this.token().beside;
+        }
+    }
+
+    /// The name and the comment a declaration gives the struct or the enum it holds.
+    fun nameTagged(type: CType, alias: String, first: CToken) {
+        CRecord? record = type.tagged;
+        if (record != null && type.kind == CKind.Record) {
+            if (alias != "" && record.alias == "") {
+                record.alias = alias;
+            }
+            if (record.doc == "" && record.line >= first.line && record.file == first.file) {
+                record.doc = first.doc;
+            }
+        }
+        CEnum? enumeration = type.enumeration;
+        if (enumeration != null && type.kind == CKind.Enum) {
+            if (alias != "" && enumeration.alias == "") {
+                enumeration.alias = alias;
+            }
+            if (enumeration.doc == "" && enumeration.line >= first.line && enumeration.file == first.file) {
+                enumeration.doc = first.doc;
+            }
+        }
+    }
+
+    fun defineType(declarator: CDeclarator, first: CToken, base: CType) {
+        if (declarator.type.alias == "") {
+            this.nameTagged(declarator.type, declarator.name, first);
+            this.noteBeside(declarator.type);
+        }
+        CType type = declarator.type.copied();
+        type.alias = declarator.name;
+        this.knownWidth(declarator.name, type);
+        this.named[declarator.name] = type;
+        CTypedef found = CTypedef(declarator.name, type, first.file, declarator.line);
+        found.doc = this.docOf(first);
+        this.out.typedefs.add(found);
+    }
+
+    /// The typedefs whose width their name says, whatever `long` is on this system.
+    fun knownWidth(name: String, type: CType) {
+        String width = match (name) {
+            "int8_t" => "Int8",
+            "int16_t" => "Int16",
+            "int32_t" => "Int32",
+            "int64_t" => "Int64",
+            "uint8_t" => "UInt8",
+            "uint16_t" => "UInt16",
+            "uint32_t" => "UInt32",
+            "uint64_t" => "UInt64",
+            "intptr_t" => "Int64",
+            "uintptr_t" => "UInt64",
+            "ptrdiff_t" => "Int64",
+            "ssize_t" => "Int64",
+            "size_t" => "UInt64",
+            _ => ""
+        };
+        if (width != "" && type.kind == CKind.Int) {
+            type.name = width;
+            type.isChar = false;
+            type.isSize = name == "size_t";
+        }
+    }
+
+    fun keepFunction(declarator: CDeclarator, start: CStart, first: CToken): CFunction {
+        Int? place = this.functionPlaces.get(declarator.name);
+        if (place != null) {
+            // Declared again: the comment and the names of the parameters are kept wherever they are written.
+            CFunction known = this.out.functions[place];
+            if (known.doc == "") {
+                known.doc = this.docOf(first);
+            }
+            if (known.releasedBy == "") {
+                known.releasedBy = if (declarator.releasedBy != "") declarator.releasedBy else start.releasedBy;
+            }
+            for (k in 0..min(known.type.parameters.length, declarator.type.parameters.length)) {
+                if (known.type.parameters[k].name == "") {
+                    known.type.parameters[k].name = declarator.type.parameters[k].name;
+                }
+            }
+            // A project's own declaration says more than a system header's.
+            if (this.source.system[known.file] && !this.source.system[first.file]) {
+                known.file = first.file;
+                known.line = declarator.line;
+            }
+            return known;
+        }
+        CFunction function = CFunction(declarator.name, declarator.type, first.file, declarator.line);
+        function.isStatic = start.isStatic;
+        function.isInline = start.isInline;
+        function.releasedBy = if (declarator.releasedBy != "") declarator.releasedBy else start.releasedBy;
+        function.isUnavailable = declarator.isUnavailable;
+        function.doc = this.docOf(first);
+        this.functionPlaces[declarator.name] = this.out.functions.length;
+        this.out.functions.add(function);
+        return function;
+    }
+
+    fun keepVariable(declarator: CDeclarator, start: CStart, first: CToken) {
+        if (this.variablePlaces.containsKey(declarator.name)) {
+            return;
+        }
+        CVariable variable = CVariable(declarator.name, declarator.type, first.file, declarator.line);
+        variable.isStatic = start.isStatic;
+        variable.doc = this.docOf(first);
+        this.variablePlaces[declarator.name] = this.out.variables.length;
+        this.out.variables.add(variable);
+    }
+
+    // ── What a declaration starts with ──
+
+    fun readStart(): CStart {
+        CStart start = CStart(CType(CKind.Int, "Int32"));
+        CType? given = null;
+        List<String> words = [];
+        var isConst = false;
+        var isVolatile = false;
+        while (!this.atEnd()) {
+            CToken token = this.token();
+            if (token.kind == CTokenKind.Symbol) {
+                // [[nodiscard]] and its like.
+                if (token.text == "[" && this.tokenAfter(1).text == "[") {
+                    this.skipBrackets();
+                    continue;
+                }
+                break;
+            }
+            if (token.kind != CTokenKind.Name) {
+                break;
+            }
+            String word = token.text;
+            if (word == "typedef") {
+                start.isTypedef = true;
+            } else if (word == "static") {
+                start.isStatic = true;
+            } else if (word == "extern") {
+                start.isExtern = true;
+                // extern "C" in a header read as C++ would be; the text is C.
+            } else if (["inline", "__inline", "__inline__", "__forceinline"].contains(word)) {
+                start.isInline = true;
+            } else if (["const", "__const", "__const__"].contains(word)) {
+                isConst = true;
+            } else if (["volatile", "__volatile", "__volatile__"].contains(word)) {
+                isVolatile = true;
+            } else if (isSkippedWord(word)) {
+                this.skipOne();
+                if (this.sees("(") && (word.startsWith("__attribute") || word == "__declspec" || word == "_Alignas" || word == "alignas")) {
+                    start.releasedBy = this.releaserHere(start.releasedBy);
+                    this.skipBrackets();
+                }
+                continue;
+            } else if (word == "_Atomic") {
+                this.skipOne();
+                if (this.accepts("(")) {
+                    given = this.readTypeName();
+                    this.accepts(")");
+                }
+                continue;
+            } else if (word == "struct" || word == "union") {
+                given = this.readRecord();
+                continue;
+            } else if (word == "enum") {
+                given = this.readEnum();
+                continue;
+            } else if (["typeof", "__typeof", "__typeof__", "typeof_unqual", "_BitInt", "__auto_type"].contains(word)) {
+                this.skipOne();
+                if (this.sees("(")) {
+                    this.skipBrackets();
+                }
+                CType unknown = CType(CKind.Unknown);
+                unknown.reason = word;
+                given = unknown;
+                continue;
+            } else if (isTypeWord(word)) {
+                words.add(word);
+            } else {
+                // A name: the type, when there is none yet and it is one.
+                if (given != null || words.length > 0) {
+                    break;
+                }
+                CType? found = this.named.get(word);
+                if (found == null) {
+                    if (!this.startsDeclarator(this.tokenAfter(1))) {
+                        break;
+                    }
+                    CType unknown = CType(CKind.Unknown);
+                    unknown.reason = word;
+                    found = unknown;
+                }
+                given = (found as CType).copied();
+            }
+            this.skipOne();
+        }
+        if (words.length > 0) {
+            given = this.basicType(words);
+        }
+        if (given != null) {
+            start.isEmpty = false;
+            start.type = given;
+            if (isConst || isVolatile) {
+                start.type = given.copied();
+                start.type.isConst = isConst || given.isConst;
+                start.type.isVolatile = isVolatile || given.isVolatile;
+            }
+        }
+        return start;
+    }
+
+    fun startsDeclarator(token: CToken): Bool {
+        return token.kind == CTokenKind.Name || token.text == "*";
+    }
+
+    fun basicType(words: List<String>): CType {
+        var longs = 0;
+        var isUnsigned = false;
+        var isSigned = false;
+        var base = "";
+        for (word in words) {
+            if (word == "long") {
+                longs += 1;
+            } else if (word == "unsigned" || word == "__unsigned" || word == "__unsigned__") {
+                isUnsigned = true;
+            } else if (word == "signed" || word == "__signed" || word == "__signed__") {
+                isSigned = true;
+            } else if (word == "int" && base == "short") {
+                continue;
+            } else if (word == "short" && base == "int") {
+                base = "short";
+            } else {
+                base = word;
+            }
+        }
+        if (words.contains("_Complex") || words.contains("__complex__")) {
+            CType complex = CType(CKind.Unknown);
+            complex.reason = "a complex number";
+            return complex;
+        }
+        if (base == "void") {
+            return CType(CKind.Void);
+        }
+        if (base == "_Bool" || base == "bool") {
+            return CType(CKind.Bool, "Bool");
+        }
+        if (base == "float") {
+            return CType(CKind.Float, "Float32");
+        }
+        if (base == "double" && longs == 0) {
+            return CType(CKind.Float, "Float");
+        }
+        if (base == "char") {
+            CType character = CType(CKind.Int, if (isUnsigned) "UInt8" else "Int8");
+            character.isChar = !isUnsigned && !isSigned;
+            return character;
+        }
+        if (base == "short") {
+            return CType(CKind.Int, if (isUnsigned) "UInt16" else "Int16");
+        }
+        if (base == "" || base == "int") {
+            if (longs >= 2) {
+                return CType(CKind.Int, if (isUnsigned) "UInt64" else "Int64");
+            }
+            if (longs == 1) {
+                return CType(CKind.Int, if (isUnsigned) "CULong" else "CLong");
+            }
+            return CType(CKind.Int, if (isUnsigned) "UInt32" else "Int32");
+        }
+        CType unknown = CType(CKind.Unknown);
+        unknown.reason = if (base == "double") "long double" else base;
+        return unknown;
+    }
+
+    fun readRecord(): CType {
+        Bool isUnion = this.sees("union");
+        this.skipOne();
+        this.skipAttributes();
+        CToken place = this.token();
+        String tag = "";
+        if (place.kind == CTokenKind.Name) {
+            tag = place.text;
+            this.skipOne();
+        }
+        this.skipAttributes();
+        CRecord record = CRecord(tag, isUnion);
+        String key = (if (isUnion) "union " else "struct ") + tag;
+        CRecord? known = if (tag == "") null else this.structs.get(key);
+        if (known != null) {
+            record = known;
+        } else {
+            record.file = place.file;
+            record.line = place.line;
+            this.out.records.add(record);
+            if (tag != "") {
+                this.structs[key] = record;
+            }
+        }
+        if (this.accepts("{")) {
+            record.isComplete = true;
+            record.file = place.file;
+            record.line = place.line;
+            List<CField> none = [];
+            record.fields = none;
+            while (!this.atEnd() && !this.sees("}")) {
+                Int before = this.at;
+                this.readFields(record);
+                if (this.at == before) {
+                    this.skipOne();
+                }
+            }
+            this.accepts("}");
+            this.skipAttributes();
+        }
+        CType type = CType(CKind.Record);
+        type.tagged = record;
+        return type;
+    }
+
+    fun readFields(record: CRecord) {
+        CToken first = this.token();
+        if (this.accepts(";") || this.accepts("__extension__")) {
+            return;
+        }
+        if (first.text == "_Static_assert" || first.text == "static_assert") {
+            this.skipDeclaration();
+            return;
+        }
+        CStart start = this.readStart();
+        if (start.isEmpty) {
+            this.skipDeclaration();
+            return;
+        }
+        Int from = record.fields.length;
+        if (this.sees(";")) {
+            // struct { int x; }; inside a struct: its fields are read as the outer one's.
+            record.fields.add(CField("", start.type, first.line));
+        }
+        while (!this.atEnd() && !this.sees(";") && !this.sees("}")) {
+            CField field = CField("", start.type, this.token().line);
+            if (!this.sees(":")) {
+                CDeclarator declarator = this.readDeclarator(start.type);
+                field = CField(declarator.name, declarator.type, declarator.line);
+                this.readAttributes(declarator);
+            }
+            if (this.accepts(":")) {
+                field.isBits = true;
+                this.readExpression(3);
+                this.skipAttributes();
+            }
+            if (field.name != "") {
+                record.fields.add(field);
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        String beside = this.token().beside;
+        for (k in from..record.fields.length) {
+            record.fields[k].doc = if (first.doc != "") first.doc else beside;
+        }
+        if (!this.accepts(";") && !this.sees("}")) {
+            this.skipDeclaration();
+        }
+    }
+
+    fun readEnum(): CType {
+        this.skipOne();
+        this.skipAttributes();
+        CToken place = this.token();
+        String tag = "";
+        if (place.kind == CTokenKind.Name) {
+            tag = place.text;
+            this.skipOne();
+        }
+        CType type = CType(CKind.Enum, "Int32");
+        // enum Color : uint8_t { ... }, of C23 and Clang.
+        if (this.sees(":")) {
+            this.skipOne();
+            CStart base = this.readStart();
+            if (base.type.kind == CKind.Int) {
+                type.name = base.type.name;
+            }
+        }
+        CEnum enumeration = CEnum(tag);
+        CEnum? known = if (tag == "") null else this.enumTags.get(tag);
+        if (known != null) {
+            enumeration = known;
+        } else {
+            enumeration.file = place.file;
+            enumeration.line = place.line;
+            this.out.enums.add(enumeration);
+            if (tag != "") {
+                this.enumTags[tag] = enumeration;
+            }
+        }
+        type.enumeration = enumeration;
+        if (!this.accepts("{")) {
+            return type;
+        }
+        enumeration.file = place.file;
+        enumeration.line = place.line;
+        Int? last = -1;
+        while (!this.atEnd() && !this.sees("}")) {
+            CToken name = this.token();
+            this.skipOne();
+            this.skipAttributes();
+            Int? value = null;
+            if (this.accepts("=")) {
+                CInteger? computed = this.readExpression(2);
+                if (computed != null) {
+                    value = computed.value;
+                }
+            } else if (last != null) {
+                value = last + 1;
+            }
+            last = value;
+            CEnumerator enumerator = CEnumerator(name.text, value, name.line);
+            if (value != null) {
+                this.enumerators[name.text] = value;
+            }
+            enumeration.values.add(enumerator);
+            enumerator.doc = name.doc;
+            if (enumerator.doc == "") {
+                // After the name, or after the comma that follows it on its line.
+                CToken before = this.tokens[this.at - 1];
+                enumerator.doc = if (before.beside != "") before.beside else if (this.sees(",")) this.token().beside else "";
+            }
+            while (!this.atEnd() && !this.sees(",") && !this.sees("}")) {
+                this.skipOne();
+            }
+            this.accepts(",");
+        }
+        this.accepts("}");
+        this.skipAttributes();
+        // Values that need more than 32 bits, or an unsigned type.
+        var low = 0;
+        var high = 0;
+        for (enumerator in enumeration.values) {
+            Int value = enumerator.value ?? 0;
+            low = min(low, value);
+            high = max(high, value);
+        }
+        if (type.name == "Int32" && high > 2147483647) {
+            type.name = if (low < 0 || high > 4294967295) "Int64" else "UInt32";
+        }
+        return type;
+    }
+
+    // ── Declarators ──
+
+    fun skipAttributes() {
+        this.readAttributes(CDeclarator(CType(CKind.Void)));
+    }
+
+    /// The attributes here, noted on `declarator`: `_Nonnull`, `__counted_by(n)`; the others change nothing Froglet reads.
+    fun readAttributes(declarator: CDeclarator) {
+        while (!this.atEnd()) {
+            CToken token = this.token();
+            if (token.kind == CTokenKind.Symbol && token.text == "[" && this.tokenAfter(1).text == "[") {
+                this.skipBrackets();
+                continue;
+            }
+            if (token.kind != CTokenKind.Name) {
+                return;
+            }
+            String word = token.text;
+            if (word == "__counted_by" || word == "__sized_by" || word == "__counted_by_or_null") {
+                this.skipOne();
+                if (this.sees("(") && word != "__sized_by") {
+                    declarator.countedBy = this.tokenAfter(1).text;
+                }
+                this.skipBrackets();
+            } else if (word.startsWith("__attribute") || word == "__declspec" || word == "asm" || word == "__asm" || word == "__asm__") {
+                this.skipOne();
+                if (this.sees("(")) {
+                    // __attribute__((counted_by(n)))
+                    for (k in 1..5) {
+                        if (this.tokenAfter(k).text == "counted_by" || this.tokenAfter(k).text == "__counted_by__") {
+                            declarator.countedBy = this.tokenAfter(k + 2).text;
+                        }
+                    }
+                    declarator.releasedBy = this.releaserHere(declarator.releasedBy);
+                    declarator.isUnavailable = declarator.isUnavailable || this.tokenAfter(2).text == "unavailable" || this.tokenAfter(2).text == "__unavailable__";
+                    this.skipBrackets();
+                }
+            } else if (isNullabilityWord(word)) {
+                this.noteNullability(word, declarator.type);
+                this.skipOne();
+            } else if (isSkippedWord(word) || word == "const" || word == "static") {
+                this.skipOne();
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// Past the attribute at `(`: the function that its `malloc` says, else `known`.
+    fun releaserHere(known: String): String {
+        var k = 1;
+        while (this.tokenAfter(k).kind != CTokenKind.End && this.tokenAfter(k).text != ";" && this.tokenAfter(k).text != "{") {
+            String word = this.tokenAfter(k).text;
+            if (word == "malloc" || word == "__malloc__") {
+                return if (this.tokenAfter(k + 1).text == "(") this.tokenAfter(k + 2).text else "free";
+            }
+            if (word == ")" && this.tokenAfter(k + 1).text != ")" && this.tokenAfter(k + 1).text != ",") {
+                return known;
+            }
+            k += 1;
+        }
+        return known;
+    }
+
+    fun noteNullability(word: String, type: CType) {
+        if (word == "_Nonnull" || word == "__nonnull") {
+            type.isNonNull = true;
+        } else if (word == "_Nullable" || word == "__nullable") {
+            type.isNullable = true;
+        }
+    }
+
+    fun readDeclarator(base: CType): CDeclarator {
+        CType type = base;
+        while (true) {
+            CDeclarator here = CDeclarator(type);
+            this.readAttributes(here);
+            if (this.sees("*") || this.sees("^")) {
+                Bool block = this.sees("^");
+                this.skipOne();
+                CType pointer = CType(CKind.Pointer);
+                pointer.target = type;
+                if (block) {
+                    pointer = CType(CKind.Unknown);
+                    pointer.reason = "a block";
+                }
+                while (this.token().kind == CTokenKind.Name) {
+                    String word = this.token().text;
+                    if (word == "const" || word == "__const") {
+                        pointer.isConst = true;
+                    } else if (word == "volatile") {
+                        pointer.isVolatile = true;
+                    } else if (isNullabilityWord(word)) {
+                        this.noteNullability(word, pointer);
+                    } else if (word.startsWith("__attribute") || word == "__declspec") {
+                        this.skipOne();
+                        this.skipBrackets();
+                        continue;
+                    } else if (!isSkippedWord(word)) {
+                        break;
+                    }
+                    this.skipOne();
+                }
+                type = pointer;
+                continue;
+            }
+            break;
+        }
+        CDeclarator declarator = CDeclarator(type);
+        declarator.line = this.token().line;
+        if (this.sees("(") && this.opensDeclarator()) {
+            // (*name)(int): what is after the brackets applies first.
+            this.skipOne();
+            CType hole = CType(CKind.Void);
+            CDeclarator inner = this.readDeclarator(hole);
+            this.accepts(")");
+            hole.become(this.readSuffixes(type, inner));
+            return inner;
+        }
+        if (this.token().kind == CTokenKind.Name && !isTypeWord(this.token().text)) {
+            declarator.name = this.token().text;
+            this.skipOne();
+        }
+        this.readAttributes(declarator);
+        declarator.type = this.readSuffixes(declarator.type, declarator);
+        return declarator;
+    }
+
+    /// Whether the `(` here holds a declarator, `(*f)`, `(name)`, and not the parameters of a function without a name.
+    fun opensDeclarator(): Bool {
+        CToken after = this.tokenAfter(1);
+        if (after.text == "*" || after.text == "^" || after.text == "(") {
+            return true;
+        }
+        if (after.kind != CTokenKind.Name) {
+            return false;
+        }
+        if (after.text.startsWith("__attribute") || isNullabilityWord(after.text)) {
+            return true;
+        }
+        return !isTypeWord(after.text) && !isSkippedWord(after.text) && !this.named.containsKey(after.text) &&
+            !["const", "struct", "union", "enum", "register", "void"].contains(after.text);
+    }
+
+    fun readSuffixes(type: CType, declarator: CDeclarator): CType {
+        if (this.sees("[") && this.tokenAfter(1).text != "[") {
+            this.skipOne();
+            CType array = CType(CKind.Array);
+            while (["static", "const", "restrict", "__restrict", "volatile"].contains(this.token().text)) {
+                this.skipOne();
+            }
+            if (!this.sees("]")) {
+                CInteger? count = this.readExpression(2);
+                if (count != null) {
+                    array.count = count.value;
+                }
+            }
+            while (!this.atEnd() && !this.sees("]")) {
+                this.skipOne();
+            }
+            this.accepts("]");
+            array.target = this.readSuffixes(type, declarator);
+            return array;
+        }
+        if (this.sees("(")) {
+            CType function = CType(CKind.Function);
+            this.skipOne();
+            this.readParameters(function, declarator);
+            function.target = this.readSuffixes(type, declarator);
+            return function;
+        }
+        return type;
+    }
+
+    fun readParameters(function: CType, declarator: CDeclarator) {
+        if (this.accepts(")")) {
+            return;
+        }
+        if (this.token().kind == CTokenKind.Name && !this.startsType(this.token().text) && (this.tokenAfter(1).text == "," || this.tokenAfter(1).text == ")")) {
+            declarator.isOldStyle = true;
+            while (!this.atEnd() && !this.accepts(")")) {
+                this.skipOne();
+            }
+            return;
+        }
+        while (!this.atEnd()) {
+            if (this.accepts("...")) {
+                function.isVariadic = true;
+                this.accepts(")");
+                return;
+            }
+            Int before = this.at;
+            CStart start = this.readStart();
+            CDeclarator given = this.readDeclarator(start.type);
+            this.readAttributes(given);
+            CType type = given.type;
+            CParameter parameter = CParameter(given.name, type);
+            parameter.countedBy = given.countedBy;
+            if (type.kind == CKind.Array) {
+                // An array parameter is a pointer to its elements.
+                CType pointer = CType(CKind.Pointer);
+                pointer.target = type.target;
+                parameter.count = type.count;
+                parameter.type = pointer;
+            } else if (type.kind == CKind.Function) {
+                CType pointer = CType(CKind.Pointer);
+                pointer.target = type;
+                parameter.type = pointer;
+            }
+            if (!(type.kind == CKind.Void && given.name == "")) {
+                function.parameters.add(parameter);
+            }
+            if (this.accepts(")")) {
+                return;
+            }
+            if (!this.accepts(",") || this.at == before) {
+                // Something unknown: past the parameters.
+                CType unknown = CType(CKind.Unknown);
+                unknown.reason = this.token().text;
+                parameter.type = unknown;
+                var depth = 1;
+                while (!this.atEnd() && depth > 0) {
+                    if (this.sees("(")) {
+                        depth += 1;
+                    } else if (this.sees(")")) {
+                        depth -= 1;
+                    }
+                    this.skipOne();
+                }
+                return;
+            }
+        }
+    }
+
+    fun startsType(word: String): Bool {
+        return isTypeWord(word) || isSkippedWord(word) || this.named.containsKey(word) ||
+            ["const", "__const", "struct", "union", "enum", "static", "inline", "typeof", "__typeof__", "_Atomic"].contains(word);
+    }
+
+    /// A type between brackets, as a cast or sizeof writes it.
+    fun readTypeName(): CType {
+        CStart start = this.readStart();
+        return this.readDeclarator(start.type).type;
+    }
+
+    // ── Constant expressions ──
+
+    fun levelOf(symbol: String): Int {
+        return match (symbol) {
+            "?" => 2,
+            "||" => 3,
+            "&&" => 4,
+            "|" => 5,
+            "^" => 6,
+            "&" => 7,
+            "==" => 8,
+            "!=" => 8,
+            "<" => 9,
+            ">" => 9,
+            "<=" => 9,
+            ">=" => 9,
+            "<<" => 10,
+            ">>" => 10,
+            "+" => 11,
+            "-" => 11,
+            "*" => 12,
+            "/" => 12,
+            "%" => 12,
+            _ => 0
+        };
+    }
+
+    /// The value of the constant expression here, from the operators of `level` up; null when C alone can tell.
+    fun readExpression(level: Int): CInteger? {
+        CInteger? left = this.readUnary();
+        while (!this.atEnd()) {
+            CToken operator = this.token();
+            Int here = if (operator.kind == CTokenKind.Symbol) this.levelOf(operator.text) else 0;
+            if (here == 0 || here < level) {
+                return left;
+            }
+            this.skipOne();
+            if (operator.text == "?") {
+                CInteger? yes = this.readExpression(2);
+                this.accepts(":");
+                CInteger? no = this.readExpression(2);
+                left = if (left == null) null else if (left.value != 0) yes else no;
+                continue;
+            }
+            CInteger? right = this.readExpression(here + 1);
+            left = if (left == null || right == null) null else computeC(operator.text, left, right, this.shortLong);
+        }
+        return left;
+    }
+
+    fun readUnary(): CInteger? {
+        CToken token = this.token();
+        if (token.kind == CTokenKind.Number) {
+            this.skipOne();
+            return readCInteger(token.text, this.shortLong);
+        }
+        if (token.kind == CTokenKind.Char) {
+            this.skipOne();
+            Int? code = characterCode(token.text);
+            return if (code == null) null else CInteger(code);
+        }
+        if (token.kind == CTokenKind.Name) {
+            this.skipOne();
+            if (token.text == "sizeof" || token.text == "_Alignof" || token.text == "alignof" || token.text == "__alignof__") {
+                if (this.sees("(")) {
+                    this.skipBrackets();
+                }
+                return null;
+            }
+            if (token.text == "true") {
+                return CInteger(1);
+            }
+            if (token.text == "false") {
+                return CInteger(0);
+            }
+            Int? known = this.enumerators.get(token.text);
+            if (known != null) {
+                return CInteger(known, false, known > 2147483647 || known < -2147483648);
+            }
+            if (this.sees("(")) {
+                this.skipBrackets();
+                return null;
+            }
+            return this.macroInteger(token.text);
+        }
+        if (this.accepts("(")) {
+            // A cast to an integer type keeps the value when it fits.
+            if (this.token().kind == CTokenKind.Name && this.startsType(this.token().text)) {
+                CType type = this.readTypeName();
+                this.accepts(")");
+                CInteger? value = this.readUnary();
+                return if (value == null) null else castC(value, type, this.shortLong);
+            }
+            CInteger? inner = this.readExpression(2);
+            if (!this.accepts(")")) {
+                return null;
+            }
+            return inner;
+        }
+        if (this.accepts("-")) {
+            CInteger? value = this.readUnary();
+            return if (value == null) null else computeC("-", CInteger(0, value.isUnsigned, value.isWide), value, this.shortLong);
+        }
+        if (this.accepts("+")) {
+            return this.readUnary();
+        }
+        if (this.accepts("~")) {
+            CInteger? value = this.readUnary();
+            if (value == null) {
+                return null;
+            }
+            if (!value.isUnsigned) {
+                return CInteger(-1 - value.value, false, value.isWide);
+            }
+            return if (value.isWide) CInteger(-1 - value.value, true, true) else CInteger(4294967295 - value.value, true, false);
+        }
+        if (this.accepts("!")) {
+            CInteger? value = this.readUnary();
+            return if (value == null) null else CInteger(if (value.value == 0) 1 else 0);
+        }
+        this.skipOne();
+        return null;
+    }
+
+    // ── Macros ──
+
+    fun macroInteger(name: String): CInteger? {
+        CMacro? macro = this.source.macros.get(name);
+        if (macro == null || macro.takesParameters || macro.value == "" || this.expanding.contains(name)) {
+            return null;
+        }
+        this.expanding.add(name);
+        List<CToken> outer = this.tokens;
+        Int place = this.at;
+        this.tokens = valueTokens(macro);
+        this.at = 0;
+        CInteger? value = this.readExpression(2);
+        if (!this.atEnd()) {
+            value = null;
+        }
+        this.tokens = outer;
+        this.at = place;
+        this.expanding.pop();
+        return value;
+    }
+
+    /// The macros the project's own files define, or those of every file: a number, a text, or something else.
+    fun readMacros() {
+        for (name in this.source.macroNames) {
+            CMacro? macro = this.source.macros.get(name);
+            if (macro == null || (this.source.system[macro.file] && !this.ofEveryFile) || this.source.files[macro.file].startsWith("<") || name.startsWith("_")) {
+                continue;
+            }
+            if (macro.value == "" && !macro.takesParameters) {
+                continue;
+            }
+            CConstant? constant = if (macro.takesParameters) null else this.constantOf(macro);
+            if (constant == null) {
+                this.out.otherMacros.add(macro);
+            } else {
+                this.out.constants.add(constant);
+            }
+        }
+    }
+
+    fun constantOf(macro: CMacro): CConstant? {
+        List<CToken> tokens = this.unwrapped(valueTokens(macro), 0);
+        // Texts end to end are one.
+        var texts = tokens.length > 1;
+        List<String> parts = [];
+        for (k in 0..tokens.length - 1) {
+            if (tokens[k].kind != CTokenKind.Text || !tokens[k].text.startsWith("\"")) {
+                texts = false;
+                break;
+            }
+            parts.add(insideQuotes(tokens[k].text));
+        }
+        if (texts) {
+            String? literal = frogletText(parts.join(""));
+            return if (literal == null) null else CConstant(macro.name, "String", literal, macro.doc, macro.file, macro.line);
+        }
+        // A number with a point or an exponent.
+        var sign = "";
+        var place = 0;
+        if (tokens.length == 3 && tokens[0].text == "-") {
+            sign = "-";
+            place = 1;
+        }
+        if (tokens.length == place + 2 && tokens[place].kind == CTokenKind.Number) {
+            String? real = realLiteral(tokens[place].text);
+            if (real != null) {
+                return CConstant(macro.name, "Float", sign + real, macro.doc, macro.file, macro.line);
+            }
+        }
+        CInteger? value = this.macroInteger(macro.name);
+        if (value == null || value.isTooLarge()) {
+            return null;
+        }
+        return CConstant(macro.name, "Int", str(value.value), macro.doc, macro.file, macro.line);
+    }
+
+    /// `tokens` without the brackets around all of them, and a name alone as the macro it is.
+    fun unwrapped(tokens: List<CToken>, depth: Int): List<CToken> {
+        if (depth > 16) {
+            return tokens;
+        }
+        Int last = tokens.length - 2;
+        if (tokens.length > 3 && tokens[0].text == "(" && tokens[last].text == ")") {
+            var open = 0;
+            for (k in 0..last) {
+                if (tokens[k].text == "(") {
+                    open += 1;
+                } else if (tokens[k].text == ")") {
+                    open -= 1;
+                    if (open == 0) {
+                        return tokens;
+                    }
+                }
+            }
+            List<CToken> inner = tokens[1:last];
+            inner.add(tokens[tokens.length - 1]);
+            return this.unwrapped(inner, depth + 1);
+        }
+        if (tokens.length == 2 && tokens[0].kind == CTokenKind.Name) {
+            CMacro? macro = this.source.macros.get(tokens[0].text);
+            if (macro != null && !macro.takesParameters && macro.value != "") {
+                return this.unwrapped(valueTokens(macro), depth + 1);
+            }
+        }
+        return tokens;
+    }
+}
+
+/// The tokens of a macro's value, ended.
+fun valueTokens(macro: CMacro): List<CToken> {
+    List<CToken> tokens = macro.body[:];
+    tokens.add(CToken(CTokenKind.End, "", macro.file, macro.line));
+    return tokens;
+}
+
+/// Whether the condition of an `#if` holds: `tokens` are numbers and operators, ended.
+export fun conditionHolds(tokens: List<CToken>, shortLong: Bool): Bool {
+    CTokens source = CTokens();
+    source.tokens = tokens;
+    CInteger? value = CReader(source, shortLong).readExpression(2);
+    return value != null && value.value != 0;
+}
+
+fun isTypeWord(word: String): Bool {
+    return ["void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "_Bool", "bool", "_Complex", "__signed",
+        "__signed__", "__unsigned__", "__int128", "__int128_t", "__uint128_t", "_Float16", "_Float32", "_Float64", "_Float128", "__float128",
+        "__fp16", "__complex__", "_Decimal32", "_Decimal64", "_Decimal128"].contains(word);
+}
+
+fun isNullabilityWord(word: String): Bool {
+    return ["_Nonnull", "__nonnull", "_Nullable", "__nullable", "_Null_unspecified", "__null_unspecified"].contains(word);
+}
+
+/// Words that change nothing Froglet reads.
+fun isSkippedWord(word: String): Bool {
+    return ["volatile", "__volatile", "__volatile__", "restrict", "__restrict", "__restrict__", "register", "auto", "_Noreturn", "noreturn",
+        "_Thread_local", "thread_local", "__thread", "__extension__", "__cdecl", "__stdcall", "__fastcall", "__vectorcall", "__ptr32",
+        "__ptr64", "__unaligned", "__w64", "__single", "__unsafe_indexable", "__indexable", "__bidi_indexable", "constexpr", "_Alignas",
+        "alignas", "__attribute__", "__attribute", "__declspec", "__kindof", "_Sat", "__block", "__weak", "__strong"].contains(word) || isNullabilityWord(word);
+}
+
+/// A number of C: `0x1F`, `017`, `0b101`, `10UL`, `1'000`; null for one with a point, or too large.
+fun readCInteger(text: String, shortLong: Bool): CInteger? {
+    var digits = text.toLower().replace("'", "");
+    var isUnsigned = false;
+    var longs = 0;
+    var base = 10;
+    if (digits.startsWith("0x")) {
+        base = 16;
+        digits = digits.substring(2);
+    } else if (digits.startsWith("0b")) {
+        base = 2;
+        digits = digits.substring(2);
+    }
+    while (digits != "" && (digits.endsWith("u") || digits.endsWith("l") || digits.endsWith("z"))) {
+        if (digits.endsWith("u")) {
+            isUnsigned = true;
+        } else {
+            longs += 1;
+        }
+        digits = digits.substring(0, digits.length - 1);
+    }
+    if (base == 10 && digits.length > 1 && digits.startsWith("0")) {
+        base = 8;
+    }
+    if (digits == "") {
+        return null;
+    }
+    // Two halves of 32 bits.
+    var high = 0;
+    var low = 0;
+    for (k in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(k, 1));
+        if (digit < 0 || digit >= base) {
+            return null;
+        }
+        low = low * base + digit;
+        high = high * base + low / 4294967296;
+        low = low % 4294967296;
+        if (high > 4294967295) {
+            return null;
+        }
+    }
+    if (high > 2147483647) {
+        return CInteger((high - 4294967296) * 4294967296 + low, true, true);
+    }
+    Int value = high * 4294967296 + low;
+    Bool wideLong = longs >= 2 || (longs == 1 && !shortLong);
+    Bool isWide = wideLong || value > 4294967295 || (value > 2147483647 && base == 10 && !isUnsigned);
+    if (!isWide && value > 2147483647) {
+        isUnsigned = true;
+    }
+    return CInteger(value, isUnsigned, isWide);
+}
+
+/// `left operator right` as C computes it; null when it would overflow or divide by zero.
+fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool): CInteger? {
+    Bool isWide = left.isWide || right.isWide;
+    Bool isUnsigned = (left.isUnsigned && left.isWide == isWide) || (right.isUnsigned && right.isWide == isWide);
+    Int a = left.value;
+    Int b = right.value;
+    if (["==", "!=", "<", ">", "<=", ">=", "&&", "||"].contains(operator)) {
+        if (isUnsigned && isWide && (a < 0) != (b < 0)) {
+            // The one whose first bit is set is the larger.
+            Bool less = b < 0;
+            return CInteger(if (match (operator) {
+                "==" => false,
+                "!=" => true,
+                "<" => less,
+                "<=" => less,
+                ">" => !less,
+                ">=" => !less,
+                "&&" => a != 0 && b != 0,
+                _ => true
+            }) 1 else 0);
+        }
+        Bool holds = match (operator) {
+            "==" => a == b,
+            "!=" => a != b,
+            "<" => a < b,
+            ">" => a > b,
+            "<=" => a <= b,
+            ">=" => a >= b,
+            "&&" => a != 0 && b != 0,
+            _ => a != 0 || b != 0
+        };
+        return CInteger(if (holds) 1 else 0);
+    }
+    if (operator == "<<" || operator == ">>") {
+        // The type is the left side's.
+        if (b < 0 || b > 62 || a < 0) {
+            return null;
+        }
+        var value = a;
+        for (k in 0..b) {
+            if (operator == ">>") {
+                value = value / 2;
+            } else {
+                if (value > 4611686018427387903) {
+                    return null;
+                }
+                value = value * 2;
+            }
+        }
+        return wrapC(value, left.isUnsigned, left.isWide);
+    }
+    if ((operator == "/" || operator == "%") && b == 0) {
+        return null;
+    }
+    if (operator == "&" || operator == "|" || operator == "^") {
+        Int? bits = combineBits(operator, a, b);
+        return if (bits == null) null else CInteger(bits, isUnsigned, isWide);
+    }
+    if (isUnsigned && isWide && (operator == "/" || operator == "%") && (a < 0 || b < 0)) {
+        return null;
+    }
+    try {
+        Int value = match (operator) {
+            "+" => a + b,
+            "-" => a - b,
+            "*" => a * b,
+            "/" => a / b,
+            _ => a % b
+        };
+        return wrapC(value, isUnsigned, isWide);
+    } catch (e: Error) {
+        return null;
+    }
+}
+
+/// `value` in a type of 32 or 64 bits.
+fun wrapC(value: Int, isUnsigned: Bool, isWide: Bool): CInteger? {
+    if (isWide) {
+        return CInteger(value, isUnsigned, true);
+    }
+    if (isUnsigned) {
+        Int rest = value % 4294967296;
+        return CInteger(if (rest < 0) rest + 4294967296 else rest, true, false);
+    }
+    return if (value > 2147483647 || value < -2147483648) null else CInteger(value);
+}
+
+fun castC(value: CInteger, type: CType, shortLong: Bool): CInteger? {
+    if (type.kind == CKind.Enum) {
+        return value;
+    }
+    if (type.kind != CKind.Int) {
+        return null;
+    }
+    Int v = value.value;
+    return match (type.name) {
+        "Int8" => if (v < -128 || v > 127) null else CInteger(v),
+        "UInt8" => CInteger(if (v % 256 < 0) v % 256 + 256 else v % 256),
+        "Int16" => if (v < -32768 || v > 32767) null else CInteger(v),
+        "UInt16" => CInteger(if (v % 65536 < 0) v % 65536 + 65536 else v % 65536),
+        "Int32" => wrapC(v, false, false),
+        "UInt32" => wrapC(v, true, false),
+        "CLong" => wrapC(v, false, !shortLong),
+        "CULong" => wrapC(v, true, !shortLong),
+        "UInt64" => wrapC(v, true, true),
+        _ => CInteger(v, false, true)
+    };
+}
+
+/// The bits of two numbers that are not negative, combined; null for a negative one.
+fun combineBits(operator: String, a: Int, b: Int): Int? {
+    if (a < 0 || b < 0) {
+        return null;
+    }
+    var left = a;
+    var right = b;
+    var place = 1;
+    var value = 0;
+    while (left > 0 || right > 0) {
+        Bool one = left % 2 == 1;
+        Bool two = right % 2 == 1;
+        Bool set = if (operator == "&") one && two else if (operator == "|") one || two else one != two;
+        if (set) {
+            value += place;
+        }
+        left = left / 2;
+        right = right / 2;
+        if (left > 0 || right > 0) {
+            place = place * 2;
+        }
+    }
+    return value;
+}
+
+fun characterCode(literal: String): Int? {
+    if (!literal.startsWith("'") || literal.length < 3) {
+        return null;
+    }
+    String inner = insideQuotes(literal);
+    if (inner.length == 1) {
+        Int code = codeUnitsOf(inner)[0];
+        return if (code < 128) code else null;
+    }
+    return match (inner) {
+        "\\n" => 10,
+        "\\t" => 9,
+        "\\r" => 13,
+        "\\0" => 0,
+        "\\\\" => 92,
+        "\\'" => 39,
+        "\\\"" => 34,
+        "\\a" => 7,
+        "\\b" => 8,
+        "\\f" => 12,
+        "\\v" => 11,
+        _ => null
+    };
+}
+
+/// A C number with a point or an exponent as Froglet writes it, or null for another.
+export fun realLiteral(text: String): String? {
+    var body = text.toLower();
+    if (body.startsWith("0x") || !(body.contains(".") || body.contains("e"))) {
+        return null;
+    }
+    if (body.endsWith("l")) {
+        return null;
+    }
+    if (body.endsWith("f")) {
+        body = body.substring(0, body.length - 1);
+    }
+    if (body.startsWith(".")) {
+        body = "0" + body;
+    }
+    // 1. and 1.e5: Froglet has a digit after the point.
+    Int exponent = body.indexOf("e");
+    String power = if (exponent < 0) "" else body.substring(exponent);
+    String number = if (exponent < 0) body else body.substring(0, exponent);
+    if (!number.contains(".")) {
+        number += ".0";
+    } else if (number.endsWith(".")) {
+        number += "0";
+    }
+    // `3.2.2` is a version.
+    for (digits in [number.replace(".", ""), power.replace("e", "").replace("+", "").replace("-", "")]) {
+        for (k in 0..digits.length) {
+            if (!"0123456789".contains(digits.substring(k, 1))) {
+                return null;
+            }
+        }
+    }
+    if (number.length - number.replace(".", "").length != 1) {
+        return null;
+    }
+    return if (power == "") number else plainNumber(number, power.substring(1));
+}
+
+/// `number` times ten to the `power`, without an exponent, which Froglet does not write; null when that takes too many zeros.
+fun plainNumber(number: String, power: String): String? {
+    Bool isSmall = power.startsWith("-");
+    Int? count = wholeNumber(power.replace("+", "").replace("-", ""));
+    if (count == null || count > 60) {
+        return null;
+    }
+    String whole = number.substring(0, number.indexOf("."));
+    String rest = number.substring(whole.length + 1);
+    for (k in 0..count) {
+        if (isSmall) {
+            rest = (if (whole == "") "0" else whole.substring(whole.length - 1)) + rest;
+            whole = if (whole == "") "" else whole.substring(0, whole.length - 1);
+        } else {
+            whole += if (rest == "") "0" else rest.substring(0, 1);
+            rest = if (rest == "") "" else rest.substring(1);
+        }
+    }
+    return "${if (whole == "") "0" else whole}.${if (rest == "") "0" else rest}";
+}
+
+/// The inside of a literal, whose last quote a file that is being typed may not have.
+export fun insideQuotes(literal: String): String {
+    return if (literal.length < 2) "" else literal.substring(1, literal.length - 2);
+}
+
+/// The inside of C text literals as a Froglet literal; null when it holds an escape Froglet does not write.
+export fun frogletText(inner: String): String? {
+    List<String> parts = ["\""];
+    var k = 0;
+    while (k < inner.length) {
+        String c = inner.substring(k, 1);
+        if (c == "\\") {
+            String escaped = if (k + 1 < inner.length) inner.substring(k + 1, 1) else "";
+            if (!["n", "t", "r", "\\", "\""].contains(escaped)) {
+                return null;
+            }
+            parts.add("\\" + escaped);
+            k += 2;
+            continue;
+        }
+        parts.add(if (c == "\$") "\\\$" else c);
+        k += 1;
+    }
+    parts.add("\"");
+    return parts.join("");
+}
+
+/// What the C text the preprocessor gave declares. `shortLong`: `long` has 32 bits, as on Windows. `ofEveryFile`: with the
+/// constants of the installed headers it reads.
+export fun readC(source: CTokens, shortLong: Bool, ofEveryFile: Bool = false): CDeclarations {
+    CReader reader = CReader(source, shortLong);
+    reader.ofEveryFile = ofEveryFile;
+    return reader.readDeclarations();
+}

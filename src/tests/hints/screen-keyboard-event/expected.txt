@@ -1,0 +1,3 @@
+candidate.fletx:6:34 FLET1214 Unknown type 'KeyboardEvent'. std.dom has one event type, 'Event': a listener takes fun(e: Event), and Event holds key, code, clientX, target and the other members of every event.
+  write: <input onKeyDown={fun(e: Event) { last = e.key; }}/>
+error: Compilation failed: 1 error(s)

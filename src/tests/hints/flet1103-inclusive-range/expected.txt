@@ -1,0 +1,3 @@
+candidate.flet:3:9 FLET1103 Expected '(', found a name. A 'for' header is written in parentheses in Froglet: 'for (x in xs) { ... }'. Froglet's range 'a..b' excludes b: Rust's 'a..=b' is 'a..b + 1'.
+  write: for (i in 1..(n + 1)) {
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,696 @@
+// The compiler's view of Froglet/Hosting/FletHost.cs and the descriptors it hands out (NativeFunctionDescriptor.cs,
+// NativeMemberDescriptor.cs, NativeMemberKind.cs, NativeEventDescriptor.cs, NativeTypeDescriptor.cs,
+// FletNativeFunctionInterface.cs, FletNativeMemberInterface.cs, FletNativeEventInterface.cs, FletModuleInfo.cs,
+// FletFeatureManifest.cs, FletBuildTarget.cs, StandardLibrary/FletStandardFunction.cs).
+//
+// A host's modules are C# classes that register native functions; the port does not reimplement them. It reads the
+// tables a C# host built, written by Tests/Froglet.Tests/SelfHost/FletSelfHostHostSurface.cs, and answers the same
+// queries over them: each lookup below is the C# one over the same table. What only runs C# code (the functions'
+// implementations, source and generated module providers, native objects) is not part of the file.
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Host.Files.{readAllText, FileText};
+import Host.Ordinal.{orderByOrdinal};
+import Host.Chars.{codeUnitsOf};
+import Foreign.ForeignUnit.{ForeignUnitSource};
+
+export enum FletBuildTarget { Native, Web, Jvm }
+
+export enum NativeMemberKind { Property, Method }
+
+export enum FletStandardFunction { None, Int, Float, String, TypeOf, Length, Range, Min, Max, Clamp, Panic, Assert }
+
+/// FletFeaturePermission's flags (GAPS.md §19).
+export class FletFeaturePermission {
+    static var none: Int = 0;
+    static var declarative: Int = 1;
+    static var runtime: Int = 2;
+    static var compiler: Int = 4;
+    static var native: Int = 8;
+
+    static fun has(value: Int, flag: Int): Bool {
+        return (value / flag) % 2 == 1;
+    }
+}
+
+export class FletNativeParameterInfo {
+    var name: String = "";
+    var typeName: String = "";
+    var isOptional: Bool = false;
+    var description: String? = null;
+    var isReference: Bool = false;
+
+    init(name: String, typeName: String, isOptional: Bool, isReference: Bool) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isOptional = isOptional;
+        this.isReference = isReference;
+    }
+}
+
+export class FletNativeFunctionInterface {
+    var returnTypeName: String = "";
+    var parameters: List<FletNativeParameterInfo> = [];
+    var isVariadic: Bool = false;
+    var typeParameters: List<String> = [];
+
+    init(returnTypeName: String, parameters: List<FletNativeParameterInfo>, isVariadic: Bool, typeParameters: List<String>) {
+        this.returnTypeName = returnTypeName;
+        this.parameters = parameters;
+        this.isVariadic = isVariadic;
+        this.typeParameters = typeParameters;
+    }
+}
+
+export class FletNativeMemberInterface {
+    var returnTypeName: String = "";
+    var parameters: List<FletNativeParameterInfo> = [];
+    var isVariadic: Bool = false;
+
+    init(returnTypeName: String, parameters: List<FletNativeParameterInfo>, isVariadic: Bool) {
+        this.returnTypeName = returnTypeName;
+        this.parameters = parameters;
+        this.isVariadic = isVariadic;
+    }
+}
+
+export class NativeFunctionDescriptor {
+    var id: Int = 0;
+    var moduleName: String = "";
+    var name: String = "";
+    var qualifiedName: String = "";
+    var minimumArguments: Int = 0;
+    var maximumArguments: Int = 0;
+    var realTimeSafe: Bool = false;
+    var mayAllocate: Bool = false;
+    /// The native type constructed by this function, when it represents a constructor.
+    var declaringTypeName: String? = null;
+    /// A native global: a name read without parentheses (`document`), whose value is the function's result.
+    var isGlobalValue: Bool = false;
+    var functionInterface: FletNativeFunctionInterface? = null;
+    var standardFunction: FletStandardFunction;
+
+    init(id: Int, moduleName: String, name: String, qualifiedName: String, minimumArguments: Int, maximumArguments: Int, realTimeSafe: Bool, mayAllocate: Bool, declaringTypeName: String?, isGlobalValue: Bool, standardFunction: FletStandardFunction, functionInterface: FletNativeFunctionInterface?) {
+        this.id = id;
+        this.moduleName = moduleName;
+        this.name = name;
+        this.qualifiedName = qualifiedName;
+        this.minimumArguments = minimumArguments;
+        this.maximumArguments = maximumArguments;
+        this.realTimeSafe = realTimeSafe;
+        this.mayAllocate = mayAllocate;
+        this.declaringTypeName = declaringTypeName;
+        this.isGlobalValue = isGlobalValue;
+        this.standardFunction = standardFunction;
+        this.functionInterface = functionInterface;
+    }
+
+    fun isConstructor(): Bool {
+        return this.declaringTypeName != null;
+    }
+
+    fun returnTypeName(): String? {
+        FletNativeFunctionInterface? contract = this.functionInterface;
+        if (contract == null) {
+            return null;
+        }
+        return contract.returnTypeName;
+    }
+
+    fun parameters(): List<FletNativeParameterInfo> {
+        FletNativeFunctionInterface? contract = this.functionInterface;
+        List<FletNativeParameterInfo> none = [];
+        if (contract == null) {
+            return none;
+        }
+        return contract.parameters;
+    }
+}
+
+export class NativeMemberDescriptor {
+    var moduleName: String = "";
+    var typeName: String = "";
+    var name: String = "";
+    var kind: NativeMemberKind;
+    var qualifiedName: String = "";
+    var minimumArguments: Int = 0;
+    var maximumArguments: Int = 0;
+    var realTimeSafe: Bool = false;
+    var mayAllocate: Bool = false;
+    var memberInterface: FletNativeMemberInterface? = null;
+    /// IsWritable: a property with a setter.
+    var writable: Bool = false;
+
+    init(moduleName: String, typeName: String, name: String, kind: NativeMemberKind, minimumArguments: Int, maximumArguments: Int, realTimeSafe: Bool, mayAllocate: Bool, writable: Bool, memberInterface: FletNativeMemberInterface?) {
+        this.moduleName = moduleName;
+        this.typeName = typeName;
+        this.name = name;
+        this.kind = kind;
+        this.qualifiedName = "${moduleName}.${typeName}.${name}";
+        this.minimumArguments = minimumArguments;
+        this.maximumArguments = maximumArguments;
+        this.realTimeSafe = realTimeSafe;
+        this.mayAllocate = mayAllocate;
+        this.writable = writable;
+        this.memberInterface = memberInterface;
+    }
+
+    fun returnTypeName(): String? {
+        FletNativeMemberInterface? contract = this.memberInterface;
+        if (contract == null) {
+            return null;
+        }
+        return contract.returnTypeName;
+    }
+
+    fun parameters(): List<FletNativeParameterInfo> {
+        FletNativeMemberInterface? contract = this.memberInterface;
+        List<FletNativeParameterInfo> none = [];
+        if (contract == null) {
+            return none;
+        }
+        return contract.parameters;
+    }
+
+    fun isWritable(): Bool {
+        return this.kind == NativeMemberKind.Property && this.writable;
+    }
+}
+
+export class NativeEventDescriptor {
+    var moduleName: String = "";
+    var name: String = "";
+    var parameters: List<FletNativeParameterInfo> = [];
+    var isRealTime: Bool = false;
+    var mayAllocate: Bool = false;
+
+    init(moduleName: String, name: String, isRealTime: Bool, mayAllocate: Bool, parameters: List<FletNativeParameterInfo>) {
+        this.moduleName = moduleName;
+        this.name = name;
+        this.isRealTime = isRealTime;
+        this.mayAllocate = mayAllocate;
+        this.parameters = parameters;
+    }
+}
+
+export class NativeTypeDescriptor {
+    var moduleName: String = "";
+    var name: String = "";
+    var supertypes: List<String> = [];
+
+    init(moduleName: String, name: String, supertypes: List<String>) {
+        this.moduleName = moduleName;
+        this.name = name;
+        this.supertypes = supertypes;
+    }
+}
+
+export class FletModuleInfo {
+    var name: String = "";
+    var capability: String? = null;
+    var platforms: String? = null;
+    /// AvailableOn, as the host expanded it (FletPlatformSet's mask).
+    var availableOnMask: Int = 0;
+
+    init(name: String, capability: String?, platforms: String?, availableOnMask: Int) {
+        this.name = name;
+        this.capability = capability;
+        this.platforms = platforms;
+        this.availableOnMask = availableOnMask;
+    }
+}
+
+export class FletFeatureManifest {
+    var name: String = "";
+    var permissions: Int = 0;
+    var requiredModules: List<String> = [];
+    var incompatibleFeatures: List<String> = [];
+
+    init(name: String, permissions: Int, requiredModules: List<String>, incompatibleFeatures: List<String>) {
+        this.name = name;
+        this.permissions = permissions;
+        this.requiredModules = requiredModules;
+        this.incompatibleFeatures = incompatibleFeatures;
+    }
+}
+
+export class FletHost {
+    var buildTarget: FletBuildTarget;
+    var platform: String = "";
+    /// Whether a module that does not exist on the platform is left out, so that its include is an error (FLET1725), rather
+    /// than known and absent, so that only a use of it is (FLET4123). C# does not register such a module in the host of a
+    /// web build; this host has one surface for every target. Set only by the self-hosted `frog`.
+    var leavesOutAbsentModules: Bool = false;
+    /// NativeLibraries is not null: the host allows native libraries.
+    var allowsNativeLibraries: Bool = false;
+    var functionsByName: Map<String, NativeFunctionDescriptor> = {};
+    var functionsById: List<NativeFunctionDescriptor> = [];
+    /// _membersByType, keyed by "type\nname" (no type or member name holds a line break).
+    var membersByType: Map<String, NativeMemberDescriptor> = {};
+    var membersByName: Map<String, List<NativeMemberDescriptor>> = {};
+    var nativeTypes: Map<String, NativeTypeDescriptor> = {};
+    var modules: Map<String, FletModuleInfo> = {};
+    var eventsByName: Map<String, NativeEventDescriptor> = {};
+    var eventOrder: List<NativeEventDescriptor> = [];
+    var features: Map<String, FletFeatureManifest> = {};
+    /// _moduleAliases: the older paths of renamed bundled modules (http for std.http), with the module each names.
+    var moduleAliases: Map<String, String> = {};
+    var sourceModuleProviderCount: Int = 0;
+    /// Whether this host claims .moss files with MOSS, ported to Froglet (Moss/MossModule.flet). Not part of the C#
+    /// host surface: only the self-hosted `frog` sets it, for the hosts it builds itself.
+    var mossProvider: Bool = false;
+    /// Whether this host claims .html and .htm files (Html/HtmlModule.flet): a page's ids, a fragment's component.
+    /// Set only by the self-hosted `frog`, as mossProvider.
+    var htmlProvider: Bool = false;
+    /// Whether this host claims .css files (Css/CssModule.flet): `include "app.css" as css;` gives one style per class.
+    /// Not part of the C# host surface either: only the self-hosted `frog` sets it.
+    var cssProvider: Bool = false;
+    /// Whether an import or an include may name a file of another language (Foreign/ForeignUnit.flet), the folders its
+    /// `#include <name.h>` looks in, and the processor the program is for. Set only by the self-hosted `frog`, as mossProvider.
+    var foreignProvider: Bool = false;
+    var foreignIncludes: List<String> = [];
+    /// Folders with one folder per installed package, whose `include` is looked in last.
+    var foreignPackages: List<String> = [];
+    var processor: String = "";
+    /// The folder of this machine's JDK, or "": looked for by the first program that names a Java class.
+    var findJava: fun(): String;
+    /// Where those files come from read, when something keeps them between compiles; null: each compile reads them.
+    var foreignUnits: ForeignUnitSource? = null;
+    /// Finds the reference assemblies of .NET, "" when there are none; asked only by a program that names a type of .NET.
+    var findDotnet: Optional<fun(): String> = null;
+    /// The libraries of packages of NuGet, `Name@1.2.3` each, by their paths.
+    var dotnetLibraries: fun(List<String>): List<String>;
+    /// Where `frog install` keeps the jars of Maven dependencies.
+    var mavenFolder: String = "";
+    /// The Java version the program's classes are compiled for and may use the JDK of (`--java-release 8`); 0: this machine's.
+    var javaRelease: Int = 0;
+    /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
+    /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
+    var isForPage: Bool = false;
+    var generatedModuleProviderCount: Int = 0;
+    /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
+    /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).
+    var generatedModuleNames: Map<String, Bool> = {};
+    /// Project-independent generated modules. Keep each line's CR so source spans survive a round trip.
+    var generatedSources: Map<String, String> = {};
+    /// Whether the surface lists generatedModule lines; an older surface gives only the count.
+    var knowsGeneratedModuleNames: Bool = false;
+    /// FletBundledCatalog.Shipped: the package of each module Froglet ships (bundledModule lines), and the platforms
+    /// of each such package; NotProvidedHere (FLET1725, Compilation/SourceModuleGraph.flet) reads them.
+    var bundledPackageOfModule: Map<String, String> = {};
+    var bundledPackagePlatforms: Map<String, List<String>> = {};
+
+    init() {
+        this.buildTarget = FletBuildTarget.Native;
+        this.findJava = fun(): String => "";
+        this.dotnetLibraries = fun(asked: List<String>): List<String> => List<String>();
+    }
+
+    fun tryResolveFunction(name: String): NativeFunctionDescriptor? {
+        return this.functionsByName.get(name);
+    }
+
+    fun getFunctionsForModule(moduleName: String): List<NativeFunctionDescriptor> {
+        List<NativeFunctionDescriptor> result = [];
+        for (function in this.functionsById) {
+            if (function.moduleName == this.canonicalModuleName(moduleName)) {
+                result.add(function);
+            }
+        }
+        return result;
+    }
+
+    fun getFunctionCount(): Int {
+        return this.functionsById.length;
+    }
+
+    fun getFunction(id: Int): NativeFunctionDescriptor {
+        if (id < 0 || id >= this.functionsById.length) {
+            throw "Specified argument was out of the range of valid values. (Parameter 'id')";
+        }
+        return this.functionsById[id];
+    }
+
+    fun tryResolveMember(typeName: String, name: String): NativeMemberDescriptor? {
+        return this.membersByType.get("${typeName}\n${name}");
+    }
+
+    fun getMemberCandidates(name: String): List<NativeMemberDescriptor> {
+        List<NativeMemberDescriptor> none = [];
+        return this.membersByName.get(name) ?? none;
+    }
+
+    fun isKnownType(typeName: String): Bool {
+        return FletTypeFacts.isBuiltIn(typeName) || this.nativeTypes.containsKey(typeName);
+    }
+
+    fun tryGetModuleInfo(moduleName: String): FletModuleInfo? {
+        return this.modules.get(this.canonicalModuleName(moduleName));
+    }
+
+    /// The module an import path names on this host: itself, or for the older path of a renamed bundled module the
+    /// module it stands for (`http` for `std.http`, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3).
+    fun canonicalModuleName(moduleName: String): String {
+        return this.moduleAliases.get(moduleName) ?? moduleName;
+    }
+
+    fun tryResolveEvent(name: String): NativeEventDescriptor? {
+        return this.eventsByName.get(name);
+    }
+
+    fun tryGetFeatureManifest(name: String): FletFeatureManifest? {
+        return this.features.get(name);
+    }
+
+    fun isNativeSubtype(typeName: String, supertypeName: String): Bool {
+        NativeTypeDescriptor? descriptor = this.nativeTypes.get(typeName);
+        return descriptor != null && descriptor.supertypes.contains(supertypeName);
+    }
+
+    /// GetEventsForModule: the module's events ordered by name (ordinal).
+    fun getEventsForModule(moduleName: String): List<NativeEventDescriptor> {
+        List<NativeEventDescriptor> matching = [];
+        for (descriptor in this.eventOrder) {
+            if (descriptor.moduleName == this.canonicalModuleName(moduleName)) {
+                matching.add(descriptor);
+            }
+        }
+        return orderByOrdinal(matching, fun(descriptor: NativeEventDescriptor): String => descriptor.name);
+    }
+
+    /// Reads the file FletSelfHostHostSurface.Write wrote.
+    static fun load(path: String): FletHost? {
+        FileText? file = readAllText(path);
+        if (file == null) {
+            return null;
+        }
+        return FletHost.parse(file.text);
+    }
+
+    /// Reads a host surface in one pass over its code units: each field is taken out of the text once, and no line
+    /// nor rest of the text is copied (the default surface is about 250 KB).
+    static fun parse(text: String): FletHost {
+        FletHost host = FletHost();
+        List<NativeMemberDescriptor> membersByIndex = [];
+        List<Int> codes = codeUnitsOf(text);
+        var lineStart = 0;
+        var lineEnd = 0;
+        while (lineStart < codes.length) {
+            lineEnd = lineStart;
+            while (lineEnd < codes.length && codes[lineEnd] != 10) {
+                lineEnd += 1;
+            }
+            Int start = lineStart;
+            Int end = lineEnd;
+            lineStart = lineEnd + 1;
+            if (end == start) {
+                continue;
+            }
+            List<String?> fields = FletHost.splitFieldsOf(text, codes, start, end);
+            SurfaceReader reader = SurfaceReader(fields);
+            String kind = reader.text();
+            if (kind == "target") {
+                host.buildTarget = if (reader.text() == "Web") FletBuildTarget.Web else FletBuildTarget.Native;
+            } else if (kind == "platform") {
+                host.platform = reader.text();
+            } else if (kind == "nativeLibraries") {
+                host.allowsNativeLibraries = reader.flag();
+            } else if (kind == "function") {
+                Int id = reader.integer();
+                String moduleName = reader.text();
+                String name = reader.text();
+                String qualifiedName = reader.text();
+                Int minimum = reader.integer();
+                Int maximum = reader.integer();
+                Bool realTimeSafe = reader.flag();
+                Bool mayAllocate = reader.flag();
+                String? declaringTypeName = reader.optionalText();
+                Bool isGlobalValue = reader.flag();
+                FletStandardFunction standard = FletHost.standardFunctionNamed(reader.text());
+                FletNativeFunctionInterface? contract = null;
+                if (reader.flag()) {
+                    String returnTypeName = reader.text();
+                    Bool isVariadic = reader.flag();
+                    List<String> typeParameters = reader.list();
+                    contract = FletNativeFunctionInterface(returnTypeName, reader.parameters(), isVariadic, typeParameters);
+                }
+                host.functionsById.add(NativeFunctionDescriptor(id, moduleName, name, qualifiedName, minimum, maximum, realTimeSafe, mayAllocate, declaringTypeName, isGlobalValue, standard, contract));
+            } else if (kind == "functionName") {
+                String key = reader.text();
+                host.functionsByName[key] = host.functionsById[reader.integer()];
+            } else if (kind == "member") {
+                reader.integer();
+                String keyType = reader.text();
+                String keyName = reader.text();
+                String moduleName = reader.text();
+                String typeName = reader.text();
+                String name = reader.text();
+                NativeMemberKind memberKind = if (reader.text() == "Method") NativeMemberKind.Method else NativeMemberKind.Property;
+                Int minimum = reader.integer();
+                Int maximum = reader.integer();
+                Bool realTimeSafe = reader.flag();
+                Bool mayAllocate = reader.flag();
+                Bool writable = reader.flag();
+                FletNativeMemberInterface? contract = null;
+                if (reader.flag()) {
+                    String returnTypeName = reader.text();
+                    Bool isVariadic = reader.flag();
+                    contract = FletNativeMemberInterface(returnTypeName, reader.parameters(), isVariadic);
+                }
+                NativeMemberDescriptor member = NativeMemberDescriptor(moduleName, typeName, name, memberKind, minimum, maximum, realTimeSafe, mayAllocate, writable, contract);
+                membersByIndex.add(member);
+                host.membersByType["${keyType}\n${keyName}"] = member;
+            } else if (kind == "memberName") {
+                String name = reader.text();
+                Int count = reader.integer();
+                List<NativeMemberDescriptor> members = [];
+                for (i in 0..count) {
+                    members.add(membersByIndex[reader.integer()]);
+                }
+                host.membersByName[name] = members;
+            } else if (kind == "type") {
+                String key = reader.text();
+                String moduleName = reader.text();
+                String name = reader.text();
+                host.nativeTypes[key] = NativeTypeDescriptor(moduleName, name, reader.list());
+            } else if (kind == "event") {
+                String key = reader.text();
+                String moduleName = reader.text();
+                String name = reader.text();
+                Bool isRealTime = reader.flag();
+                Bool mayAllocate = reader.flag();
+                NativeEventDescriptor descriptor = NativeEventDescriptor(moduleName, name, isRealTime, mayAllocate, reader.parameters());
+                host.eventsByName[key] = descriptor;
+                host.eventOrder.add(descriptor);
+            } else if (kind == "module") {
+                String key = reader.text();
+                String name = reader.text();
+                String? capability = reader.optionalText();
+                String? platforms = reader.optionalText();
+                host.modules[key] = FletModuleInfo(name, capability, platforms, reader.integer());
+            } else if (kind == "moduleAlias") {
+                String alias = reader.text();
+                host.moduleAliases[alias] = reader.text();
+            } else if (kind == "feature") {
+                String key = reader.text();
+                String name = reader.text();
+                Int permissions = reader.integer();
+                List<String> requiredModules = reader.list();
+                host.features[key] = FletFeatureManifest(name, permissions, requiredModules, reader.list());
+            } else if (kind == "sourceModuleProviders") {
+                host.sourceModuleProviderCount = reader.integer();
+            } else if (kind == "generatedModuleProviders") {
+                host.generatedModuleProviderCount = reader.integer();
+            } else if (kind == "generatedModule") {
+                host.generatedModuleNames[reader.text()] = true;
+                host.knowsGeneratedModuleNames = true;
+            } else if (kind == "generatedSource") {
+                String name = reader.text();
+                var source = "";
+                for (i in 2..fields.length) {
+                    if (i > 2) { source = source + "\n"; }
+                    source = source + reader.text();
+                }
+                host.generatedSources[name] = source;
+            } else if (kind == "bundledModule") {
+                String moduleName = reader.text();
+                String packageName = reader.text();
+                host.bundledPackageOfModule[moduleName] = packageName;
+                host.bundledPackagePlatforms[packageName] = reader.list();
+            }
+        }
+        return host;
+    }
+
+    static fun standardFunctionNamed(name: String): FletStandardFunction {
+        return match (name) {
+            "Int" => FletStandardFunction.Int,
+            "Float" => FletStandardFunction.Float,
+            "String" => FletStandardFunction.String,
+            "TypeOf" => FletStandardFunction.TypeOf,
+            "Length" => FletStandardFunction.Length,
+            "Range" => FletStandardFunction.Range,
+            "Min" => FletStandardFunction.Min,
+            "Max" => FletStandardFunction.Max,
+            "Clamp" => FletStandardFunction.Clamp,
+            "Panic" => FletStandardFunction.Panic,
+            "Assert" => FletStandardFunction.Assert,
+            _ => FletStandardFunction.None
+        };
+    }
+
+    /// The tab-separated fields of the line text[start, end), unescaped; `\N` is null.
+    static fun splitFieldsOf(text: String, codes: List<Int>, start: Int, end: Int): List<String?> {
+        List<String?> fields = [];
+        var fieldStart = start;
+        var index = start;
+        var escaped = false;
+        while (index <= end) {
+            if (index == end || codes[index] == 9) {
+                Int length = index - fieldStart;
+                if (length == 2 && codes[fieldStart] == 92 && codes[fieldStart + 1] == 78) {
+                    fields.add(null);
+                } else if (escaped) {
+                    fields.add(FletHost.unescapeOf(text, codes, fieldStart, index));
+                } else {
+                    fields.add(text.substring(fieldStart, length));
+                }
+                fieldStart = index + 1;
+                escaped = false;
+            } else if (codes[index] == 92) {
+                escaped = true;
+            }
+            index += 1;
+        }
+        return fields;
+    }
+
+    /// FletHost.unescape of text[start, end): the runs between escapes are copied whole.
+    static fun unescapeOf(text: String, codes: List<Int>, start: Int, end: Int): String {
+        List<String> parts = [];
+        var runStart = start;
+        var index = start;
+        while (index < end) {
+            if (codes[index] == 92 && index + 1 < end) {
+                if (index > runStart) {
+                    parts.add(text.substring(runStart, index - runStart));
+                }
+                Int next = codes[index + 1];
+                parts.add(if (next == 116) "\t" else if (next == 110) "\n" else if (next == 114) "\r" else text.substring(index + 1, 1));
+                index += 2;
+                runStart = index;
+            } else {
+                index += 1;
+            }
+        }
+        if (end > runStart) {
+            parts.add(text.substring(runStart, end - runStart));
+        }
+        return parts.join();
+    }
+
+    /// The tab-separated fields of a line, unescaped; `\N` is null.
+    static fun splitFields(line: String): List<String?> {
+        List<String?> fields = [];
+        var start = 0;
+        var index = 0;
+        while (index <= line.length) {
+            if (index == line.length || line.substring(index, 1) == "\t") {
+                String raw = line.substring(start, index - start);
+                if (raw == "\\N") {
+                    fields.add(null);
+                } else {
+                    fields.add(FletHost.unescape(raw));
+                }
+                start = index + 1;
+            }
+            index += 1;
+        }
+        return fields;
+    }
+
+    static fun unescape(raw: String): String {
+        if (raw.indexOf("\\") < 0) {
+            return raw;
+        }
+        var result = "";
+        var index = 0;
+        while (index < raw.length) {
+            String c = raw.substring(index, 1);
+            if (c == "\\" && index + 1 < raw.length) {
+                String next = raw.substring(index + 1, 1);
+                result = result + match (next) {
+                    "t" => "\t",
+                    "n" => "\n",
+                    "r" => "\r",
+                    _ => next
+                };
+                index += 2;
+            } else {
+                result = result + c;
+                index += 1;
+            }
+        }
+        return result;
+    }
+}
+
+/// Reads the fields of one line of the host surface in order.
+class SurfaceReader {
+    var fields: List<String?> = [];
+    var position: Int = 0;
+
+    init(fields: List<String?>) {
+        this.fields = fields;
+    }
+
+    fun optionalText(): String? {
+        String? value = this.fields[this.position];
+        this.position += 1;
+        return value;
+    }
+
+    fun text(): String {
+        return this.optionalText() ?? "";
+    }
+
+    fun integer(): Int {
+        String digits = this.text();
+        var value = 0;
+        var negative = false;
+        for (i in 0..digits.length) {
+            String c = digits.substring(i, 1);
+            if (c == "-") {
+                negative = true;
+            } else {
+                value = value * 10 + "0123456789".indexOf(c);
+            }
+        }
+        return if (negative) -value else value;
+    }
+
+    fun flag(): Bool {
+        return this.text() == "1";
+    }
+
+    fun list(): List<String> {
+        Int count = this.integer();
+        List<String> values = [];
+        for (i in 0..count) {
+            values.add(this.text());
+        }
+        return values;
+    }
+
+    fun parameters(): List<FletNativeParameterInfo> {
+        Int count = this.integer();
+        List<FletNativeParameterInfo> parameters = [];
+        for (i in 0..count) {
+            String name = this.text();
+            String typeName = this.text();
+            Bool isOptional = this.flag();
+            Bool isReference = this.flag();
+            parameters.add(FletNativeParameterInfo(name, typeName, isOptional, isReference));
+        }
+        return parameters;
+    }
+}

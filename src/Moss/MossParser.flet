@@ -1,0 +1,964 @@
+// Port of LilyFrame's Moss/Syntax/MossParser.cs (src/LilyFrame.Style, C#): recursive descent with error recovery, a
+// malformed declaration reported and skipped up to the next line, `;` or `}`. Not ported: the trivia the C# keeps for
+// its formatter (comments and blank lines), and the fixes a diagnostic offers.
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Moss.MossText.{MossDiagnosticBag, spanUnion, suggestBest};
+import Moss.MossLexer.{MossToken, MossTokenKind, mossLex};
+import Moss.MossSyntax.{MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, FunctionNode, ParenthesizedNode, NegateNode, BinaryNode, ValueSequenceNode, ValueListNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, PageResetNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile};
+
+enum BlockContext { Tokens, Breakpoints, Style, State, Breakpoint, Keyframe, Variant, Choice, Qualifier, Element, Page, PageRule }
+
+/// MossSelectors.Structural's names, in ordinal order (Moss/Semantics/MossSelectors.cs).
+export fun mossStructuralNames(): List<String> {
+    return ["checked", "empty", "first-child", "focus-within", "last-child", "not-first", "not-last", "only-child", "placeholder-shown"];
+}
+
+/// MossSelectors.Structural: the CSS pseudo-class of a structural condition, or null.
+export fun mossStructuralCss(name: String): String? {
+    if (name == "first-child") { return ":first-child"; }
+    if (name == "last-child") { return ":last-child"; }
+    if (name == "only-child") { return ":only-child"; }
+    if (name == "not-first") { return ":not(:first-child)"; }
+    if (name == "not-last") { return ":not(:last-child)"; }
+    if (name == "empty") { return ":empty"; }
+    if (name == "checked") { return ":checked"; }
+    if (name == "focus-within") { return ":focus-within"; }
+    if (name == "placeholder-shown") { return ":placeholder-shown"; }
+    return null;
+}
+
+/// MossParser.STATE_BLOCK_NAMES: the four states, focused, and the structural conditions.
+export fun mossStateBlockNames(): List<String> {
+    List<String> names = ["hover", "focus", "active", "disabled", "focused"];
+    for (name in mossStructuralNames()) {
+        names.add(name);
+    }
+    return names;
+}
+
+/// MossParser.VARIANT_KEYWORDS.
+export fun mossVariantKeywords(): List<String> {
+    return ["variant", "when", "and", "default", "not", "in"];
+}
+
+/// MossParser.Parse: lexes and parses `source`.
+export fun mossParse(source: SourceText, diagnostics: MossDiagnosticBag): MossFile {
+    List<MossToken> tokens = mossLex(source, diagnostics);
+    MossParser parser = MossParser(source, tokens, diagnostics);
+    return parser.parseFile();
+}
+
+/// The attribute of `[name]` or `[name=value]` (the C# tuple).
+class ParsedAttribute {
+    var name: MossToken;
+    var value: String? = null;
+
+    init(name: MossToken, value: String?) {
+        this.name = name;
+        this.value = value;
+    }
+}
+
+fun describeToken(token: MossToken): String {
+    if (token.kind == MossTokenKind.EndOfFile) {
+        return "end of file";
+    }
+    if (token.kind == MossTokenKind.Newline) {
+        return "end of line";
+    }
+    return "`${token.text}`";
+}
+
+fun describeContext(context: BlockContext): String {
+    if (context == BlockContext.Tokens) { return "`tokens`"; }
+    if (context == BlockContext.Breakpoints) { return "`breakpoints`"; }
+    if (context == BlockContext.State) { return "a state block"; }
+    if (context == BlockContext.Breakpoint) { return "a breakpoint block"; }
+    if (context == BlockContext.Keyframe) { return "a keyframe"; }
+    if (context == BlockContext.Variant) { return "a variant or a `when`"; }
+    if (context == BlockContext.Choice) { return "a choice variant"; }
+    if (context == BlockContext.Qualifier) { return "a structural or attribute block"; }
+    if (context == BlockContext.Element) { return "a pseudo-element block"; }
+    if (context == BlockContext.Page) { return "`page`"; }
+    if (context == BlockContext.PageRule) { return "a page rule"; }
+    return "a style";
+}
+
+fun isValueEnd(kind: MossTokenKind): Bool {
+    return kind == MossTokenKind.Newline || kind == MossTokenKind.Semicolon || kind == MossTokenKind.RBrace || kind == MossTokenKind.EndOfFile;
+}
+
+class MossParser {
+    var source: SourceText;
+    var tokens: List<MossToken> = [];
+    var diagnostics: MossDiagnosticBag;
+    var index: Int = 0;
+
+    init(source: SourceText, tokens: List<MossToken>, diagnostics: MossDiagnosticBag) {
+        this.source = source;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+    }
+
+    // ------------------------------------------------------------ token cursor
+
+    /// The current significant token: comments are skipped.
+    fun current(): MossToken {
+        while (this.tokens[this.index].kind == MossTokenKind.Comment) {
+            this.index += 1;
+        }
+        return this.tokens[this.index];
+    }
+
+    fun kind(): MossTokenKind {
+        return this.current().kind;
+    }
+
+    fun peekSignificant(offset: Int): MossToken {
+        var i = this.index;
+        var seen = -1;
+        while (i < this.tokens.length - 1) {
+            if (this.tokens[i].kind != MossTokenKind.Comment) {
+                seen += 1;
+                if (seen == offset) {
+                    return this.tokens[i];
+                }
+            }
+            i += 1;
+        }
+        return this.tokens[this.tokens.length - 1];
+    }
+
+    fun advance(): MossToken {
+        MossToken token = this.current();
+        if (token.kind != MossTokenKind.EndOfFile) {
+            this.index += 1;
+        }
+        return token;
+    }
+
+    fun accept(kind: MossTokenKind): Bool {
+        if (this.kind() == kind) {
+            this.advance();
+            return true;
+        }
+        return false;
+    }
+
+    fun skipNewlines() {
+        while (this.kind() == MossTokenKind.Newline || this.kind() == MossTokenKind.Semicolon) {
+            this.advance();
+        }
+    }
+
+    fun here(): TextSpan {
+        return this.current().span;
+    }
+
+    fun reportExpected(expected: String, help: String?) {
+        MossToken token = this.current();
+        this.diagnostics.report("LF1010", token.span, "expected ${expected}, found ${describeToken(token)}", help);
+    }
+
+    /// Skips to the end of the current line, a `;`, or an unbalanced `}` (not consumed).
+    fun recoverToLineEnd() {
+        var depth = 0;
+        while (this.kind() != MossTokenKind.EndOfFile) {
+            MossTokenKind k = this.kind();
+            if (k == MossTokenKind.LBrace || k == MossTokenKind.LParen) {
+                depth += 1;
+            } else if (k == MossTokenKind.RParen && depth > 0) {
+                depth -= 1;
+            } else if (k == MossTokenKind.RBrace && depth > 0) {
+                depth -= 1;
+            } else if (k == MossTokenKind.RBrace) {
+                return;
+            } else if ((k == MossTokenKind.Newline || k == MossTokenKind.Semicolon) && depth == 0) {
+                return;
+            }
+            this.advance();
+        }
+    }
+
+    /// Skips a top-level construct to the end of its brace block if it has one, else to the end of the line.
+    fun recoverTopLevel() {
+        var depth = 0;
+        while (this.kind() != MossTokenKind.EndOfFile) {
+            MossToken token = this.advance();
+            if (token.kind == MossTokenKind.LBrace) {
+                depth += 1;
+            } else if (token.kind == MossTokenKind.RBrace) {
+                depth -= 1;
+                if (depth <= 0) {
+                    return;
+                }
+            } else if (token.kind == MossTokenKind.Newline && depth == 0) {
+                return;
+            }
+        }
+    }
+
+    /// After a malformed variant, option or `when` header: skips the rest of the line and, when the line opens a
+    /// block, that whole block.
+    fun recoverVariant() {
+        var depth = 0;
+        while (this.kind() != MossTokenKind.EndOfFile) {
+            MossTokenKind k = this.kind();
+            if (k == MossTokenKind.LBrace) {
+                depth += 1;
+            } else if (k == MossTokenKind.RBrace && depth > 0) {
+                depth -= 1;
+                if (depth == 0) {
+                    this.advance();
+                    return;
+                }
+            } else if (k == MossTokenKind.RBrace) {
+                return;
+            } else if ((k == MossTokenKind.Newline || k == MossTokenKind.Semicolon) && depth == 0) {
+                return;
+            }
+            this.advance();
+        }
+    }
+
+    // ------------------------------------------------------------ file and items
+
+    fun parseFile(): MossFile {
+        List<MossItemNode> items = [];
+        while (true) {
+            this.skipNewlines();
+            if (this.kind() == MossTokenKind.EndOfFile) {
+                break;
+            }
+            Int before = this.index;
+            MossItemNode? item = this.parseItem();
+            if (item != null) {
+                items.add(item as MossItemNode);
+            } else if (this.index == before) {
+                this.advance();
+            }
+        }
+        return MossFile(items, this.source);
+    }
+
+    fun parseItem(): MossItemNode? {
+        MossToken token = this.current();
+        if (token.kind == MossTokenKind.Identifier) {
+            if (token.text == "tokens") {
+                this.advance();
+                // `tokens @dark { … }`: the values under a theme.
+                MossToken? theme = null;
+                if (this.kind() == MossTokenKind.AtKeyword) {
+                    theme = this.advance();
+                }
+                BlockNode body = this.parseBlock(BlockContext.Tokens);
+                if (theme != null) {
+                    MossToken themeToken = theme as MossToken;
+                    return TokensNode(body, spanUnion(token.span, body.span), themeToken.text.substring(1, themeToken.text.length - 1), themeToken.span);
+                }
+                return TokensNode(body, spanUnion(token.span, body.span), null, token.span);
+            }
+            if (token.text == "page" && this.peekSignificant(1).kind == MossTokenKind.LBrace) {
+                this.advance();
+                BlockNode body = this.parseBlock(BlockContext.Page);
+                return PageNode(body, spanUnion(token.span, body.span));
+            }
+            if (token.text == "page" && this.peekSignificant(1).kind == MossTokenKind.Identifier) {
+                this.advance();
+                MossToken mode = this.advance();
+                if (mode.text != "scoped" && mode.text != "global") {
+                    this.diagnostics.report("LF1011", mode.span, "unknown page reset `${mode.text}`", "write `page scoped` (the page base applies inside [data-lf-root] only) or `page global`");
+                }
+                var span = spanUnion(token.span, mode.span);
+                if (this.kind() == MossTokenKind.Semicolon) {
+                    span = spanUnion(span, this.advance().span);
+                }
+                return PageResetNode(mode.text, mode.span, span);
+            }
+            if (token.text == "breakpoints") {
+                this.advance();
+                BlockNode body = this.parseBlock(BlockContext.Breakpoints);
+                return BreakpointsNode(body, spanUnion(token.span, body.span));
+            }
+            if (token.text == "style") {
+                return this.parseStyle();
+            }
+        }
+        if (token.kind == MossTokenKind.AtKeyword && token.text == "@keyframes") {
+            return this.parseKeyframes();
+        }
+        var help = "start the item with `tokens`, `breakpoints`, `style`, `page` or `@keyframes`";
+        if (token.kind == MossTokenKind.Identifier) {
+            String? suggestion = suggestBest(token.text, ["tokens", "breakpoints", "style", "page"]);
+            if (suggestion != null) {
+                help = "did you mean `${suggestion}`?";
+            }
+        }
+        this.diagnostics.report("LF1011", token.span, "unexpected ${describeToken(token)} at top level", help);
+        this.recoverTopLevel();
+        return null;
+    }
+
+    fun parseStyle(): StyleNode? {
+        MossToken keyword = this.advance();
+        if (this.kind() != MossTokenKind.Identifier) {
+            this.reportExpected("a style name", "write `style name { … }`");
+            this.recoverTopLevel();
+            return null;
+        }
+        MossToken name = this.advance();
+        String? extendsName = null;
+        var extendsSpan = name.span;
+        if (this.kind() == MossTokenKind.Identifier && this.current().text == "extends") {
+            this.advance();
+            if (this.kind() == MossTokenKind.Identifier) {
+                MossToken parent = this.advance();
+                extendsName = parent.text;
+                extendsSpan = parent.span;
+            } else {
+                this.reportExpected("the name of the style to extend", null);
+            }
+        }
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`{`", null);
+            this.recoverTopLevel();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Style);
+        return StyleNode(name.text, name.span, extendsName, extendsSpan, body, spanUnion(keyword.span, body.span));
+    }
+
+    fun parseKeyframes(): KeyframesNode? {
+        MossToken keyword = this.advance();
+        if (this.kind() != MossTokenKind.Identifier) {
+            this.reportExpected("a keyframes name", "write `@keyframes name { from { … } to { … } }`");
+            this.recoverTopLevel();
+            return null;
+        }
+        MossToken name = this.advance();
+        if (!this.accept(MossTokenKind.LBrace)) {
+            this.reportExpected("`{`", null);
+            this.recoverTopLevel();
+            return null;
+        }
+        List<KeyframeNode> frames = [];
+        while (true) {
+            this.skipNewlines();
+            if (this.kind() == MossTokenKind.RBrace || this.kind() == MossTokenKind.EndOfFile) {
+                break;
+            }
+            Int before = this.index;
+            KeyframeNode? frame = this.parseKeyframe();
+            if (frame != null) {
+                frames.add(frame as KeyframeNode);
+            } else if (this.index == before) {
+                this.advance();
+            }
+        }
+        TextSpan end = this.here();
+        if (!this.accept(MossTokenKind.RBrace)) {
+            this.reportExpected("`}` to close the keyframes", null);
+        }
+        return KeyframesNode(name.text, name.span, frames, spanUnion(keyword.span, end));
+    }
+
+    fun parseKeyframe(): KeyframeNode? {
+        TextSpan start = this.here();
+        List<MossValueNode> selectors = [];
+        while (true) {
+            MossToken token = this.current();
+            if (token.kind == MossTokenKind.Identifier) {
+                this.advance();
+                selectors.add(IdentifierNode(token.text, token.span));
+            } else if (token.kind == MossTokenKind.Dimension || token.kind == MossTokenKind.Number) {
+                this.advance();
+                selectors.add(NumberNode(token.numberValue, token.unit, token.span));
+            } else {
+                this.reportExpected("a keyframe selector (`from`, `to` or a percentage)", null);
+                this.recoverToLineEnd();
+                return null;
+            }
+            if (!this.accept(MossTokenKind.Comma)) {
+                break;
+            }
+        }
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`{`", null);
+            this.recoverToLineEnd();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Keyframe);
+        return KeyframeNode(selectors, body, spanUnion(start, body.span));
+    }
+
+    // ------------------------------------------------------------ blocks and members
+
+    fun parseBlock(context: BlockContext): BlockNode {
+        TextSpan open = this.here();
+        if (!this.accept(MossTokenKind.LBrace)) {
+            this.reportExpected("`{`", null);
+            List<MossMemberNode> none = [];
+            return BlockNode(none, open);
+        }
+        List<MossMemberNode> members = [];
+        while (true) {
+            this.skipNewlines();
+            if (this.kind() == MossTokenKind.RBrace || this.kind() == MossTokenKind.EndOfFile) {
+                break;
+            }
+            Int before = this.index;
+            MossMemberNode? member = this.parseMember(context);
+            if (member != null) {
+                members.add(member as MossMemberNode);
+            } else if (this.index == before) {
+                this.advance();
+            }
+        }
+        TextSpan close = this.here();
+        if (!this.accept(MossTokenKind.RBrace)) {
+            this.diagnostics.report("LF1010", close, "expected `}` to close the block", "add the missing `}`");
+        }
+        return BlockNode(members, spanUnion(open, close));
+    }
+
+    fun parseMember(context: BlockContext): MossMemberNode? {
+        MossToken token = this.current();
+        if (context == BlockContext.Page) {
+            return this.parsePageRule();
+        }
+        if (token.kind == MossTokenKind.Colon) {
+            MossToken second = this.peekSignificant(1);
+            if (second.kind == MossTokenKind.Colon && !second.spaceBefore) {
+                return this.parseElementBlock(context);
+            }
+            return this.parseStateBlock(context);
+        }
+        if (token.kind == MossTokenKind.LBracket) {
+            return this.parseAttributeBlock(context);
+        }
+        if (token.kind == MossTokenKind.AtKeyword) {
+            return this.parseBreakpointBlock(context);
+        }
+        if (context == BlockContext.Choice) {
+            return this.parseOptionBlock();
+        }
+        if (token.kind != MossTokenKind.Identifier) {
+            this.reportExpected("a property name", "declarations are written `name: value`");
+            this.recoverToLineEnd();
+            return null;
+        }
+        // `variant name …` and `when term …`: a keyword followed by a name. A declaration has a colon there.
+        if ((token.text == "variant" || token.text == "when") && this.peekSignificant(1).kind == MossTokenKind.Identifier) {
+            if (token.text == "variant") {
+                return this.parseVariant(context);
+            }
+            return this.parseWhen(context);
+        }
+        this.advance();
+        if (this.kind() == MossTokenKind.LBrace) {
+            this.diagnostics.report("LF1013", token.span, "`${token.text} { … }` cannot appear inside a block", "states are written `:hover { … }` and breakpoints `@compact { … }`");
+            this.parseBlock(context);
+            return null;
+        }
+        if (!this.accept(MossTokenKind.Colon)) {
+            this.reportExpected("`:` after `${token.text}`", "write `${token.text}: value`");
+            this.recoverToLineEnd();
+            return null;
+        }
+        if (isValueEnd(this.kind())) {
+            this.diagnostics.report("LF1012", spanUnion(token.span, this.here()), "`${token.text}` has no value", "write `${token.text}: value` or remove the line");
+            return DeclarationNode(token.text, token.span, null, token.span);
+        }
+        ValueListNode? value = this.parseValueList(false);
+        if (value == null) {
+            this.recoverToLineEnd();
+            return null;
+        }
+        ValueListNode parsed = value as ValueListNode;
+        if (!isValueEnd(this.kind())) {
+            this.reportExpected("end of the declaration", "put one declaration per line, or separate them with `;`");
+            this.recoverToLineEnd();
+        }
+        return DeclarationNode(token.text, token.span, parsed, spanUnion(token.span, parsed.span));
+    }
+
+    fun parseStateBlock(context: BlockContext): MossMemberNode? {
+        MossToken colon = this.advance();
+        if (this.kind() != MossTokenKind.Identifier || this.current().spaceBefore) {
+            this.reportExpected("a state name after `:`", "write `:hover { … }`");
+            this.recoverToLineEnd();
+            return null;
+        }
+        MossToken name = this.advance();
+        TextSpan nameSpan = spanUnion(colon.span, name.span);
+        Bool structural = mossStructuralCss(name.text) != null;
+        BlockNode body = this.parseBlock(if (structural) BlockContext.Qualifier else BlockContext.State);
+        TextSpan span = spanUnion(colon.span, body.span);
+        Bool common = context == BlockContext.Style || context == BlockContext.Breakpoint || context == BlockContext.Variant || context == BlockContext.Qualifier || context == BlockContext.PageRule;
+        Bool allowed = if (structural) common else common || context == BlockContext.Element;
+        if (!allowed) {
+            this.diagnostics.report("LF1013", nameSpan, "a state block cannot appear inside ${describeContext(context)}", "state blocks go directly inside a style, a variant, a `when` or a breakpoint block; a structural condition (`:first-child`) or an attribute goes outside a state, a pseudo-element inside it");
+            return null;
+        }
+        if (!mossStateBlockNames().contains(name.text)) {
+            String? suggestion = suggestBest(name.text, mossStateBlockNames());
+            String help = if (suggestion == null) "use :hover, :focus, :focused, :active, :disabled or a structural condition such as :first-child" else "did you mean `:${suggestion ?? ""}`?";
+            this.diagnostics.report("LF1014", nameSpan, "unknown state `:${name.text}`", help);
+            return null;
+        }
+        return StateBlockNode(name.text, nameSpan, body, span);
+    }
+
+    /// `::after { … }`.
+    fun parseElementBlock(context: BlockContext): MossMemberNode? {
+        MossToken first = this.advance();
+        this.advance();
+        if (this.kind() != MossTokenKind.Identifier || this.current().spaceBefore) {
+            this.reportExpected("a pseudo-element name after `::`", "write `::after { … }`");
+            this.recoverVariant();
+            return null;
+        }
+        MossToken name = this.advance();
+        TextSpan nameSpan = spanUnion(first.span, name.span);
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`{` after `::${name.text}`", null);
+            this.recoverVariant();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Element);
+        Bool allowed = context == BlockContext.Style || context == BlockContext.Breakpoint || context == BlockContext.Variant || context == BlockContext.State || context == BlockContext.Qualifier || context == BlockContext.PageRule;
+        if (!allowed) {
+            this.diagnostics.report("LF1013", nameSpan, "a pseudo-element block cannot appear inside ${describeContext(context)}", "pseudo-element blocks go inside a style, a variant, a `when`, a breakpoint or a state block");
+            return null;
+        }
+        return ElementBlockNode(name.text, nameSpan, body, spanUnion(first.span, body.span));
+    }
+
+    /// The inside of `[name]` or `[name=value]`, after the bracket; null after a diagnostic.
+    fun parseAttribute(): ParsedAttribute? {
+        if (this.kind() != MossTokenKind.Identifier) {
+            this.reportExpected("an attribute name after `[`", "write `[hidden]` or `[aria-expanded=true]`");
+            return null;
+        }
+        MossToken name = this.advance();
+        String? value = null;
+        if (this.accept(MossTokenKind.EqualsToken)) {
+            MossToken token = this.current();
+            if (token.kind == MossTokenKind.StringToken) {
+                value = StringNode(token.text, token.span).value();
+            } else if (token.kind == MossTokenKind.Identifier || token.kind == MossTokenKind.Number) {
+                value = token.text;
+            } else {
+                this.reportExpected("an attribute value", "write a name, a number or a \"string\" after `=`");
+                return null;
+            }
+            this.advance();
+        }
+        if (!this.accept(MossTokenKind.RBracket)) {
+            this.reportExpected("`]`", null);
+            return null;
+        }
+        return ParsedAttribute(name, value);
+    }
+
+    /// `[hidden] { … }`, `[aria-expanded=true] { … }`.
+    fun parseAttributeBlock(context: BlockContext): MossMemberNode? {
+        MossToken open = this.advance();
+        ParsedAttribute? parsed = this.parseAttribute();
+        if (parsed == null) {
+            this.recoverVariant();
+            return null;
+        }
+        ParsedAttribute attribute = parsed as ParsedAttribute;
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`{` after the attribute", null);
+            this.recoverVariant();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Qualifier);
+        Bool allowed = context == BlockContext.Style || context == BlockContext.Breakpoint || context == BlockContext.Variant || context == BlockContext.Qualifier || context == BlockContext.PageRule;
+        if (!allowed) {
+            this.diagnostics.report("LF1013", spanUnion(open.span, attribute.name.span), "an attribute block cannot appear inside ${describeContext(context)}", "attribute blocks go inside a style, a variant, a `when` or a breakpoint block, outside states");
+            return null;
+        }
+        return AttributeBlockNode(attribute.name.text, attribute.value, attribute.name.span, body, spanUnion(open.span, body.span));
+    }
+
+    /// One rule of a `page` section: `html, body { … }`, `* { … }`, `::scrollbar-thumb { … }`.
+    fun parsePageRule(): MossMemberNode? {
+        TextSpan start = this.here();
+        List<String> selectors = [];
+        var end = start;
+        while (true) {
+            var token = this.current();
+            if (token.kind == MossTokenKind.Star) {
+                this.advance();
+                selectors.add("*");
+            } else if (token.kind == MossTokenKind.Identifier) {
+                this.advance();
+                selectors.add(token.text);
+            } else if (token.kind == MossTokenKind.Colon && this.peekSignificant(1).kind == MossTokenKind.Colon && this.peekSignificant(2).kind == MossTokenKind.Identifier) {
+                this.advance();
+                this.advance();
+                token = this.advance();
+                selectors.add("::" + token.text);
+            } else {
+                this.reportExpected("an element selector", "a page rule starts with tag names, `*` or a pseudo-element: `html, body { … }`, `::scrollbar { … }`");
+                this.recoverVariant();
+                return null;
+            }
+            end = token.span;
+            if (!this.accept(MossTokenKind.Comma)) {
+                break;
+            }
+            while (this.kind() == MossTokenKind.Newline) {
+                this.advance();
+            }
+        }
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`,` or `{`", null);
+            this.recoverVariant();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.PageRule);
+        return PageRuleNode(selectors, spanUnion(start, end), body, spanUnion(start, body.span));
+    }
+
+    fun parseBreakpointBlock(context: BlockContext): MossMemberNode? {
+        MossToken at = this.advance();
+        String name = at.text.substring(1, at.text.length - 1);
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`{` after `${at.text}`", null);
+            this.recoverToLineEnd();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Breakpoint);
+        if (context != BlockContext.Style && context != BlockContext.Variant && context != BlockContext.PageRule) {
+            this.diagnostics.report("LF1013", at.span, "a breakpoint block cannot appear inside ${describeContext(context)}", "breakpoint blocks go directly inside a style, a variant or a `when`; put state blocks inside them, not the reverse");
+            return null;
+        }
+        return BreakpointBlockNode(name, at.span, body, spanUnion(at.span, body.span));
+    }
+
+    // ------------------------------------------------------------ variants
+
+    /// `variant name { … }` or `variant name: a | default b | c { a { … } … }`.
+    fun parseVariant(context: BlockContext): MossMemberNode? {
+        MossToken keyword = this.advance();
+        MossToken name = this.advance();
+        var isChoice = false;
+        List<VariantOptionSyntax> options = [];
+        if (this.accept(MossTokenKind.Colon)) {
+            isChoice = true;
+            while (true) {
+                // The list may continue on the next line after a `|`.
+                while (options.length > 0 && this.kind() == MossTokenKind.Newline) {
+                    this.advance();
+                }
+                if (this.kind() != MossTokenKind.Identifier) {
+                    this.reportExpected("an option name", "write `variant ${name.text}: first | second { … }`; `default` before an option marks the default one");
+                    this.recoverVariant();
+                    return null;
+                }
+                var option = this.advance();
+                var isDefault = false;
+                if (option.text == "default" && this.kind() == MossTokenKind.Identifier) {
+                    isDefault = true;
+                    option = this.advance();
+                }
+                options.add(VariantOptionSyntax(option.text, option.span, isDefault));
+                if (!this.accept(MossTokenKind.Pipe)) {
+                    break;
+                }
+            }
+        }
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected(if (isChoice) "`|` or `{`" else "`{` or `:`", "write `variant ${name.text} { … }` or `variant ${name.text}: first | second { … }`");
+            this.recoverVariant();
+            return null;
+        }
+        BlockNode body = this.parseBlock(if (isChoice) BlockContext.Choice else BlockContext.Variant);
+        if (context != BlockContext.Style) {
+            this.diagnostics.report("LF1013", spanUnion(keyword.span, name.span), "a variant cannot be declared inside ${describeContext(context)}", "variants are declared directly inside a style");
+            return null;
+        }
+        return VariantNode(name.text, name.span, isChoice, options, body, spanUnion(keyword.span, body.span));
+    }
+
+    /// One option's block in a choice variant: `name { … }`.
+    fun parseOptionBlock(): MossMemberNode? {
+        MossToken token = this.current();
+        if (token.kind != MossTokenKind.Identifier || this.peekSignificant(1).kind != MossTokenKind.LBrace) {
+            this.reportExpected("an option block", "a choice variant holds one `option { … }` block per option; declarations go inside them");
+            this.recoverVariant();
+            return null;
+        }
+        this.advance();
+        BlockNode body = this.parseBlock(BlockContext.Variant);
+        return VariantOptionBlockNode(token.text, token.span, body, spanUnion(token.span, body.span));
+    }
+
+    /// A variant term inside a `when` or an ancestor's parentheses: `[not] name[.option]`.
+    fun parseVariantTerm(): WhenTermSyntax? {
+        var negated = false;
+        TextSpan start = this.here();
+        if (this.kind() == MossTokenKind.Identifier && this.current().text == "not" && this.peekSignificant(1).kind == MossTokenKind.Identifier) {
+            this.advance();
+            negated = true;
+        }
+        if (this.kind() != MossTokenKind.Identifier) {
+            this.reportExpected("a variant name or `variant.option`", "write `when selected and not size.small and in pane(focused) { … }`");
+            return null;
+        }
+        MossToken term = this.advance();
+        Int dot = term.text.indexOf(".");
+        if (dot < 0) {
+            return WhenTermSyntax(term.text, null, spanUnion(start, term.span), negated);
+        }
+        return WhenTermSyntax(term.text.substring(0, dot), term.text.substring(dot + 1, term.text.length - dot - 1), spanUnion(start, term.span), negated);
+    }
+
+    /// `in style`, `in style(a and not b.c)`, `in style:hover`, `in style[open]`.
+    fun parseAncestor(): WhenAncestorSyntax? {
+        MossToken keyword = this.advance();
+        MossToken style = this.advance();
+        List<WhenTermSyntax> terms = [];
+        var end = style.span;
+        if (this.kind() == MossTokenKind.LParen && !this.current().spaceBefore) {
+            this.advance();
+            while (true) {
+                WhenTermSyntax? term = this.parseVariantTerm();
+                if (term == null) {
+                    return null;
+                }
+                terms.add(term as WhenTermSyntax);
+                if (this.kind() == MossTokenKind.Identifier && this.current().text == "and") {
+                    this.advance();
+                    continue;
+                }
+                break;
+            }
+            end = this.here();
+            if (!this.accept(MossTokenKind.RParen)) {
+                this.reportExpected("`and` or `)`", null);
+                return null;
+            }
+        }
+        String? state = null;
+        if (this.kind() == MossTokenKind.Colon && !this.current().spaceBefore) {
+            this.advance();
+            if (this.kind() != MossTokenKind.Identifier || this.current().spaceBefore) {
+                this.reportExpected("a state name after `:`", "write `in row:hover`");
+                return null;
+            }
+            MossToken name = this.advance();
+            state = name.text;
+            end = name.span;
+        }
+        String? attributeName = null;
+        String? attributeValue = null;
+        if (this.kind() == MossTokenKind.LBracket && !this.current().spaceBefore) {
+            this.advance();
+            ParsedAttribute? attribute = this.parseAttribute();
+            if (attribute == null) {
+                return null;
+            }
+            ParsedAttribute read = attribute as ParsedAttribute;
+            attributeName = read.name.text;
+            attributeValue = read.value;
+            end = read.name.span;
+        }
+        return WhenAncestorSyntax(style.text, style.span, terms, state, attributeName, attributeValue, spanUnion(keyword.span, end));
+    }
+
+    /// `when a and not b.c and in pane(focused) { … }`.
+    fun parseWhen(context: BlockContext): MossMemberNode? {
+        MossToken keyword = this.advance();
+        List<WhenTermSyntax> terms = [];
+        List<WhenAncestorSyntax> ancestors = [];
+        while (true) {
+            if (this.kind() == MossTokenKind.Identifier && this.current().text == "in" && this.peekSignificant(1).kind == MossTokenKind.Identifier) {
+                WhenAncestorSyntax? ancestor = this.parseAncestor();
+                if (ancestor == null) {
+                    this.recoverVariant();
+                    return null;
+                }
+                ancestors.add(ancestor as WhenAncestorSyntax);
+            } else {
+                WhenTermSyntax? term = this.parseVariantTerm();
+                if (term == null) {
+                    this.recoverVariant();
+                    return null;
+                }
+                terms.add(term as WhenTermSyntax);
+            }
+            if (this.kind() == MossTokenKind.Identifier && this.current().text == "and") {
+                this.advance();
+                continue;
+            }
+            break;
+        }
+        if (this.kind() != MossTokenKind.LBrace) {
+            this.reportExpected("`and` or `{`", "conditions are joined by `and`: `when selected and size.small { … }`");
+            this.recoverVariant();
+            return null;
+        }
+        BlockNode body = this.parseBlock(BlockContext.Variant);
+        if (context != BlockContext.Style && context != BlockContext.PageRule) {
+            this.diagnostics.report("LF1013", keyword.span, "a `when` cannot appear inside ${describeContext(context)}", "`when` blocks go directly inside a style");
+            return null;
+        }
+        return WhenNode(terms, ancestors, body, spanUnion(keyword.span, body.span));
+    }
+
+    // ------------------------------------------------------------ values
+
+    fun parseValueList(insideParens: Bool): ValueListNode? {
+        List<ValueSequenceNode> items = [];
+        TextSpan start = this.here();
+        while (true) {
+            ValueSequenceNode? sequence = this.parseSequence(insideParens);
+            if (sequence == null) {
+                return null;
+            }
+            items.add(sequence as ValueSequenceNode);
+            if (!this.accept(MossTokenKind.Comma)) {
+                break;
+            }
+            // A trailing comma continues the value on the next line.
+            while (this.kind() == MossTokenKind.Newline) {
+                this.advance();
+            }
+        }
+        return ValueListNode(items, spanUnion(start, items[items.length - 1].span));
+    }
+
+    fun parseSequence(insideParens: Bool): ValueSequenceNode? {
+        List<MossValueNode> components = [];
+        while (true) {
+            if (insideParens) {
+                while (this.kind() == MossTokenKind.Newline) {
+                    this.advance();
+                }
+            }
+            MossTokenKind k = this.kind();
+            if (k == MossTokenKind.Comma || k == MossTokenKind.RParen || isValueEnd(k)) {
+                break;
+            }
+            MossValueNode? component = this.parseAdditive();
+            if (component == null) {
+                return null;
+            }
+            components.add(component as MossValueNode);
+        }
+        if (components.length == 0) {
+            this.reportExpected("a value", null);
+            return null;
+        }
+        return ValueSequenceNode(components, spanUnion(components[0].span, components[components.length - 1].span));
+    }
+
+    fun parseAdditive(): MossValueNode? {
+        MossValueNode? left = this.parseMultiplicative();
+        while (left != null && (this.kind() == MossTokenKind.Plus || this.kind() == MossTokenKind.Minus)) {
+            String op = if (this.advance().kind == MossTokenKind.Plus) "+" else "-";
+            MossValueNode? right = this.parseMultiplicative();
+            if (right == null) {
+                return null;
+            }
+            MossValueNode l = left as MossValueNode;
+            MossValueNode r = right as MossValueNode;
+            left = BinaryNode(l, op, r, spanUnion(l.span, r.span));
+        }
+        return left;
+    }
+
+    fun parseMultiplicative(): MossValueNode? {
+        MossValueNode? left = this.parseUnary();
+        while (left != null && (this.kind() == MossTokenKind.Star || this.kind() == MossTokenKind.Slash)) {
+            String op = if (this.advance().kind == MossTokenKind.Star) "*" else "/";
+            MossValueNode? right = this.parseUnary();
+            if (right == null) {
+                return null;
+            }
+            MossValueNode l = left as MossValueNode;
+            MossValueNode r = right as MossValueNode;
+            left = BinaryNode(l, op, r, spanUnion(l.span, r.span));
+        }
+        return left;
+    }
+
+    fun parseUnary(): MossValueNode? {
+        if (this.kind() == MossTokenKind.Minus) {
+            MossToken minus = this.advance();
+            MossValueNode? operand = this.parseUnary();
+            if (operand == null) {
+                return null;
+            }
+            MossValueNode o = operand as MossValueNode;
+            return NegateNode(o, spanUnion(minus.span, o.span));
+        }
+        return this.parsePrimary();
+    }
+
+    fun parsePrimary(): MossValueNode? {
+        MossToken token = this.current();
+        MossTokenKind k = token.kind;
+        if (k == MossTokenKind.Number || k == MossTokenKind.Dimension) {
+            this.advance();
+            return NumberNode(token.numberValue, token.unit, token.span);
+        }
+        if (k == MossTokenKind.HexColor) {
+            this.advance();
+            return HexColorNode(token.text, token.span);
+        }
+        if (k == MossTokenKind.StringToken) {
+            this.advance();
+            return StringNode(token.text, token.span);
+        }
+        if (k == MossTokenKind.Identifier) {
+            this.advance();
+            if (this.kind() == MossTokenKind.LParen && !this.current().spaceBefore) {
+                this.advance();
+                ValueListNode? arguments = null;
+                if (this.kind() == MossTokenKind.RParen) {
+                    List<ValueSequenceNode> none = [];
+                    arguments = ValueListNode(none, this.here());
+                } else {
+                    arguments = this.parseValueList(true);
+                }
+                if (arguments == null) {
+                    return null;
+                }
+                TextSpan close = this.here();
+                if (!this.accept(MossTokenKind.RParen)) {
+                    this.reportExpected("`)` to close `${token.text}(`", null);
+                    return null;
+                }
+                return FunctionNode(token.text, token.span, arguments as ValueListNode, spanUnion(token.span, close));
+            }
+            return IdentifierNode(token.text, token.span);
+        }
+        if (k == MossTokenKind.LParen) {
+            this.advance();
+            MossValueNode? inner = this.parseAdditive();
+            if (inner == null) {
+                return null;
+            }
+            TextSpan close = this.here();
+            if (!this.accept(MossTokenKind.RParen)) {
+                this.reportExpected("`)`", null);
+                return null;
+            }
+            return ParenthesizedNode(inner as MossValueNode, spanUnion(token.span, close));
+        }
+        if (k == MossTokenKind.Bad) {
+            // Already reported by the lexer.
+            this.advance();
+            return null;
+        }
+        this.reportExpected("a value", null);
+        return null;
+    }
+}

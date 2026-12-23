@@ -1,0 +1,2 @@
+candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods.
+error: Compilation failed: 1 error(s)

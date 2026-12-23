@@ -1,0 +1,2 @@
+Map<String, Int> m = {a: 1}
+print(m.get("b") ?: 0)

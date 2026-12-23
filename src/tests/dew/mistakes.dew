@@ -1,0 +1,28 @@
+import noise.{Noize, hash}
+import nowhere.{X}
+shader A(temps: Float) {
+    vary height: Float
+    vertex { color = white; heigth = 1.0 }
+    pixel { position.x += 1.0; const a = vec3(1.0, 2.0, 3.0) + vec2(1, 2); Wave(1.0) }
+}
+shader B(p: Vec2) {
+    pixel { const n = lerp(1.0, 2.0, 0.5)
+        for i in 0..count { }
+        color = picture(uv)
+        color = 1.0
+        color.rr = vec2(1.0) }
+    A(force: 2.0)
+    A(temps: position.x + color.r)
+}
+shader C() { D() }
+shader D() { C() }
+fun e(x: Float): Float { if x > 1.0 { return 1.0 } }
+fun g(x: Int): Float { return time + float(x) }
+fun h(x: Int, n: Int): Float { var s = 0; for i in 0..n { s += i }; while true { } }
+shader F(compute: Float) { }
+shader G() { pixel { on metall { color = white } const w: Float[3] = [1, 2, 3]; const q = w[3]; color = rgb(w[0]) } }
+shader H() { pixel { glsl(color) { color.r = texture2D(x, uv).r; uniform float t; } } }
+engine toad { attribute position at 16 }
+engine newt { colours = straight }
+engine hyla { parameters at 12 textures from 10 }
+glsl { uniform float k; void main() { } float twice(float x) { return 2.0 * x; } }

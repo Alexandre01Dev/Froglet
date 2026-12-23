@@ -1,0 +1,4 @@
+fun show(x: Int): void {
+    print(x)
+}
+show(1)

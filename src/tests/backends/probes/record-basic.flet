@@ -1,0 +1,5 @@
+record Point { x: Int, y: Int }
+var p = Point(x: 1, y: 2)
+print(p)
+print(p.x + p.y)
+print(p == Point(x: 1, y: 2), p == Point(x: 2, y: 1))

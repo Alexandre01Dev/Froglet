@@ -1,0 +1,7 @@
+var xs = [1, 2, 3]
+try {
+    xs[3] = 4
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+print(xs)

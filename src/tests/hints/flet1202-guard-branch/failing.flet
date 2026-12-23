@@ -1,0 +1,9 @@
+fun pick(flag: Bool): Int {
+    if (flag) {
+        chosen = 1
+    } else {
+        chosen = 2
+    }
+    return chosen
+}
+print(pick(true))

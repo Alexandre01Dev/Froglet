@@ -1,0 +1,8 @@
+fun count(items: List<Int>): Int {
+    total = 0
+    for (x in items) {
+        total = total + x
+    }
+    return total
+}
+print(count([1, 2, 3]))

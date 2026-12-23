@@ -1,0 +1,7 @@
+fun half(n: Int): Int {
+    return n / 2
+}
+fun find(): Int? {
+    return null
+}
+print(half(find()))

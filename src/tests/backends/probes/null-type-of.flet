@@ -1,0 +1,3 @@
+Int? n = null
+String? s = "x"
+print(typeOf(n), typeOf(s))

@@ -1,0 +1,2 @@
+candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. Froglet has no companion object: write 'static fun' and 'static var' in the class body.
+error: Compilation failed: 1 error(s)

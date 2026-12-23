@@ -1,0 +1,754 @@
+// The sheets of the Froglet skill: one short Markdown page per structure of the language (classes, enums, errors,
+// screens...), written by `frog ai skills` beside SKILL.md in `sheets/`, and read by an agent only when it writes that
+// structure. Each sheet is generated, never hand-written: its rules come from the AI folder's text
+// (text/froglet-rules.md, text/interfaces.md), its examples from the compiler-checked examples and starters
+// (pack/examples, starters), its mistakes from the rules' list of what does not exist and from frog fix's table of
+// foreign forms (Diagnostics/data/foreign-forms.tsv, compiled into this frog).
+//
+// `sheetTable()` is the one place that says which sheet takes what, including the syntax kinds of the compiler each
+// sheet covers: tests/Skills.sh fails when a kind of Syntax/SyntaxKind.flet (or a MOSS node) has no sheet, or a sheet
+// has no kind. Every rule line of text/froglet-rules.md is in at least one sheet, word for word: a sheet takes every
+// line its sections and example prefixes select, with no cap, and tests/Skills.sh fails, naming the line, when a rule
+// line is in no sheet. SKILL.md itself carries the whole rules text, its tags removed (`untaggedLines`), before the
+// index of the sheets: an agent loading the skill reads the rules at once and opens a sheet only for depth.
+import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, listDir, FileText};
+import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName};
+import Host.Chars.{stringFromUtf8};
+import Diagnostics.FixTable.{FormRow, parseFormRows, splitOn};
+import Diagnostics.ForeignFormsData.{coreFormsLines};
+import Cli.Sha256.{sha256OfText};
+
+/// One sheet: its file, title and index line, where its material comes from, and the syntax kinds it covers.
+export class SheetSpec {
+    var name: String = "";
+    var title: String = "";
+    var when: String = "";
+    var kinds: List<String> = [];
+    var sections: List<String> = [];
+    var prefixes: List<String> = [];
+    var also: List<String> = [];
+    var forms: List<String> = [];
+    var starters: List<String> = [];
+    var screens: List<String> = [];
+}
+
+fun words(text: String, separator: String): List<String> {
+    List<String> out = [];
+    if (text.trim().length == 0) {
+        return out;
+    }
+    for (part in splitOn(text, separator)) {
+        if (part.trim().length > 0) {
+            out.add(part.trim());
+        }
+    }
+    return out;
+}
+
+/// `kinds`: syntax kinds, space-separated. `sections`: sections of froglet-rules.md taken whole, `|`-separated.
+/// `prefixes`: example ids (and the rules citing them), space-separated. `forms`: rows of frog fix's foreign forms,
+/// `kind:on:needle` separated by `|` (an empty part matches all). `starters`: `area/name:file,file`, space-separated.
+/// `screens`: sections of interfaces.md, `|`-separated.
+fun sheet(name: String, title: String, when: String, kinds: String, sections: String, prefixes: String, forms: String, starters: String, screens: String): SheetSpec {
+    SheetSpec s = SheetSpec();
+    s.name = name;
+    s.title = title;
+    s.when = when;
+    s.kinds = words(kinds, " ");
+    s.sections = words(sections, "|");
+    s.prefixes = words(prefixes, " ");
+    s.forms = words(forms, "|");
+    s.starters = words(starters, " ");
+    s.screens = words(screens, "|");
+    return s;
+}
+
+/// `also`: example ids, space-separated, whose rule lines the sheet shows too (as rules, or as mistakes for a line of
+/// "What does not exist"), without taking their examples: a line another structure owns, or a line of a library whose
+/// examples the sheet does not show (std.parallel on async, std.streams on actors), that a model writing this one
+/// needs.
+fun withAlso(s: SheetSpec, also: String): SheetSpec {
+    s.also = words(also, " ");
+    return s;
+}
+
+/// The sheets, in the order of SKILL.md's index.
+export fun sheetTable(): List<SheetSpec> {
+    return [
+        sheet("values", "Values, variables and types", "declaring a variable, a constant or a typed value",
+            "VariableDeclaration LiteralExpression NameExpression AssignmentExpression TypeReference UnaryExpression BinaryExpression ParenthesizedExpression NewtypeDeclaration MoveExpression",
+            "Values and types", "num-", "keyword::|type::y = 1|type::y = 2.5|operator:Int:", "", ""),
+        sheet("functions", "Functions, lambdas and events", "writing a function, a lambda or a callback",
+            "FunctionDeclaration Parameter ReturnStatement CallExpression NamedArgument AnonymousFunctionExpression ReferenceExpression EventContractDeclaration EventDeclaration EmitStatement",
+            "Functions and lambdas", "fn-", "function::add|function::hello|type::f =|function::greet", "", ""),
+        sheet("control-flow", "Control flow", "writing if, while, for or a loop over a range",
+            "BlockStatement ExpressionStatement IfStatement IfExpression WhileStatement ForStatement BreakStatement ContinueStatement RangeExpression",
+            "", "loop-", "statement::for (|statement::while|statement::if (|operator::if (c)", "", ""),
+        sheet("classes", "Classes", "writing a class, its fields, constructor or methods",
+            "ClassDeclaration ConstructorDeclaration MemberAccessExpression MemberAssignmentExpression",
+            "", "class-", "statement::class P {|statement::class A|statement::var q = P", "", ""),
+        sheet("records", "Records", "writing a record (an immutable value with named fields)",
+            "RecordDeclaration RecordField RecordWithExpression RecordPattern RecordFieldPattern",
+            "", "record-", "statement::record P", "", ""),
+        sheet("interfaces", "Interfaces", "writing an interface or a class that implements one",
+            "InterfaceDeclaration", "", "iface-", "statement::interface", "", ""),
+        sheet("enums", "Enums and match", "writing an enum or a match",
+            "EnumDeclaration EnumVariant ContextualMemberAccessExpression MatchStatement MatchExpression MatchArm MatchBindingPattern MatchWildcardPattern MatchLiteralPattern",
+            "", "enum-", "statement::enum|statement::match (", "", ""),
+        sheet("generics", "Generics", "writing a generic function, record or enum",
+            "TypeParameterList GenericConstructionExpression", "", "generic-", "function::id<T>", "", ""),
+        sheet("nullables", "Null and type tests", "handling a value that may be null, or testing a type",
+            "IsExpression CastExpression TypePattern", "", "null- class-type-test",
+            "literal:Optional:|operator::??|operator::null|operator::is String|type::String?", "", ""),
+        sheet("errors", "Errors: Result, exceptions, defer", "returning or handling an error",
+            "TryStatement CatchClause FinallyClause ThrowStatement ThrowExpression DeferStatement UsingStatement ResultPropagationExpression",
+            "", "error-", "statement::try {|statement::Error(|statement::panic", "", ""),
+        // The rules text's "Async, pools and actors" is split by the example each line cites: async keeps the lines
+        // on async functions, pools and std.parallel; actors takes Worker.spawn onward. An async sheet carrying all
+        // twenty lines did worse on async tasks (Haiku 5.5, 2026-12-18: 12 of 30 against 21 with the first twelve).
+        withAlso(sheet("async", "Async and pools", "writing async code or a pool",
+            "AwaitExpression LoweredAsyncNode", "", "async-", "", "", ""), "std-parallel-"),
+        // No syntax kind of its own: its lines are calls to std.workers, std.actors, std.sync and std.streams (`for
+        // await` is a ForStatement, `using` a UsingStatement), so it covers CallExpression, as tests and io do.
+        withAlso(sheet("actors", "Workers, actors and channels", "writing a worker, an actor, a channel, a semaphore or a stream",
+            "CallExpression", "", "std-workers- std-actors- std-sync-", "", "", ""), "std-streams-"),
+        sheet("lists", "Lists and sets", "using a List, a Set or a queue",
+            "ListExpression IndexExpression IndexAssignmentExpression SliceExpression", "", "list- set-",
+            "member:List:|type::List|member:Set:", "", ""),
+        sheet("maps", "Maps", "using a Map", "MapExpression MapEntry", "", "map-", "member:Map:|type::Map", "", ""),
+        sheet("strings", "Strings", "working with text: building, cutting, searching",
+            "InterpolatedStringExpression InterpolatedStringTextPart InterpolatedStringExpressionPart", "", "text-",
+            "member:String:|literal:String:|function:String:", "", ""),
+        sheet("modules", "Modules, imports and native code", "splitting code into files, importing, or calling C",
+            "CompilationUnit ImportDeclaration IncludeDeclaration UseDeclaration ExcludeDeclaration ExportDeclaration AnnotationStatement ExtensionDeclaration WhenPlatformStatement WhenPlatformExpression WhenPlatformArm ExternBlock ExternHandleDeclaration ExternConstantDeclaration ForeignImportDeclaration InteropDirective",
+            "Modules and projects", "module- std-platform", "", "several-files/modules:lobby/api.flet", ""),
+        sheet("tests", "Tests", "writing a test for frog test", "CallExpression", "", "", "function::assert",
+            "several-files/tests:counter.flet,counter_test.flet", ""),
+        withAlso(sheet("io", "Printing, files and JSON", "printing, reading a file or JSON", "CallExpression", "", "print-",
+            "function::rintln|function::WriteLine|function::console.log", "files-json-network/read-write-file:main.flet", ""), "text-concatenate null-print text-repeat text-parse-int"),
+        sheet("screens", "Screens: .fletx markup", "writing a .fletx screen", "ChildBlock", "", "", "markup-form::|markup-attribute::|markup-event::",
+            "interface/counter:app.fletx,app.moss", "Markup|State|Events|Where things go"),
+        sheet("styles", "Styles: typed MOSS", "writing a .moss style",
+            "DeclarationNode StateBlockNode BreakpointBlockNode VariantNode VariantOptionBlockNode WhenNode AttributeBlockNode ElementBlockNode PageRuleNode KeyframeNode TokensNode PageNode PageResetNode BreakpointsNode StyleNode KeyframesNode",
+            "", "", "moss-property::|moss-selector::|moss-value::", "interface/counter:app.moss", "A style, as a recipe")
+    ];
+}
+
+/// "kind<TAB>sheet" for every kind of the table, for tests/Skills.sh.
+export fun sheetKindLines(): List<String> {
+    List<String> out = [];
+    for (s in sheetTable()) {
+        for (k in s.kinds) {
+            out.add("${k}\t${s.name}");
+        }
+    }
+    return out;
+}
+
+/// The lines of a file (LF or CRLF), none when it cannot be read.
+fun fileLines(path: String): List<String> {
+    List<String> lines = [];
+    List<UInt8>? read = readAllBytes(path);
+    if (read == null) {
+        return lines;
+    }
+    List<UInt8> bytes = read as List<UInt8>;
+    var start = 0;
+    var i = 0;
+    Int n = bytes.length;
+    while (i < n) {
+        if (bytes[i] == 10) {
+            Int end = if (i > start && bytes[i - 1] == 13) i - 1 else i;
+            lines.add(stringFromUtf8(bytes, start, end));
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if (start < n) {
+        lines.add(stringFromUtf8(bytes, start, n));
+    }
+    return lines;
+}
+
+fun trimLines(lines: List<String>): List<String> {
+    List<String> out = lines[:];
+    while (out.length > 0 && out.last.trim().length == 0) {
+        out.pop();
+    }
+    while (out.length > 0 && out[0].trim().length == 0) {
+        out.removeAt(0);
+    }
+    return out;
+}
+
+/// A rule line of the AI folder's text: its section, its text without the comment, the example id it cites.
+class RuleLine {
+    var section: String = "";
+    var text: String = "";
+    var cite: String = "";
+}
+
+fun readRules(path: String): List<RuleLine> {
+    List<RuleLine> out = [];
+    var section = "";
+    for (line in fileLines(path)) {
+        if (line.startsWith("## ")) {
+            section = line.substring(3).trim();
+            continue;
+        }
+        if (!line.startsWith("- ")) {
+            continue;
+        }
+        RuleLine r = RuleLine();
+        r.section = section;
+        Int at = line.indexOf(" <!--");
+        r.text = if (at >= 0) line.substring(0, at) else line;
+        Int ex = line.indexOf("<!-- ex: ");
+        if (ex >= 0) {
+            String rest = line.substring(ex + 9);
+            Int stop = rest.indexOf(" ");
+            r.cite = if (stop >= 0) rest.substring(0, stop) else rest;
+        }
+        out.add(r);
+    }
+    return out;
+}
+
+fun startsWithAny(id: String, prefixes: List<String>): Bool {
+    for (p in prefixes) {
+        if (id.length > 0 && id.startsWith(p)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fun contains(items: List<String>, item: String): Bool {
+    for (x in items) {
+        if (x == item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The text with every HTML comment removed (the rules' `<!-- ex: ... -->` and `<!-- doc: ... -->` tags, which cost an
+/// agent tokens and show nothing), with the spaces before it; a line that held only a comment is dropped, and so are
+/// the blank lines at both ends.
+export fun untaggedLines(lines: List<String>): List<String> {
+    List<String> out = [];
+    var inComment = false;
+    for (line in lines) {
+        Bool tagged = inComment || line.contains("<!--");
+        var rest = line;
+        var kept = "";
+        while (rest.length > 0) {
+            if (inComment) {
+                Int close = rest.indexOf("-->");
+                if (close < 0) {
+                    rest = "";
+                } else {
+                    rest = rest.substring(close + 3);
+                    inComment = false;
+                }
+                continue;
+            }
+            Int open = rest.indexOf("<!--");
+            if (open < 0) {
+                kept = kept + rest;
+                rest = "";
+            } else {
+                var before = rest.substring(0, open);
+                while (before.endsWith(" ") || before.endsWith("\t")) {
+                    before = before.substring(0, before.length - 1);
+                }
+                kept = kept + before;
+                rest = rest.substring(open + 4);
+                inComment = true;
+            }
+        }
+        if (!tagged || kept.trim().length > 0) {
+            out.add(kept);
+        }
+    }
+    return trimLines(out);
+}
+
+/// The material every sheet reads, loaded once, and the rules text SKILL.md carries.
+export class SheetSources {
+    var ai: String = "";
+    var rules: List<RuleLine> = [];
+    var rulesText: List<String> = [];
+    var screens: List<RuleLine> = [];
+    var exampleIds: List<String> = [];
+    var forms: List<FormRow> = [];
+}
+
+/// The AI folder's material, or null when the folder (or its rules) is missing.
+export fun loadSheetSources(ai: String): SheetSources? {
+    String rulesPath = combine(combine(ai, "text"), "froglet-rules.md");
+    if (!fileExists(rulesPath)) {
+        return null;
+    }
+    SheetSources s = SheetSources();
+    s.ai = ai;
+    s.rules = readRules(rulesPath);
+    s.rulesText = untaggedLines(fileLines(rulesPath));
+    s.screens = readRules(combine(combine(ai, "text"), "interfaces.md"));
+    List<String>? ids = listDir(combine(combine(ai, "pack"), "examples"));
+    if (ids != null) {
+        s.exampleIds = ids as List<String>;
+        s.exampleIds.sort();
+    }
+    List<String> problems = [];
+    s.forms = parseFormRows(coreFormsLines(), problems);
+    return s;
+}
+
+class Example {
+    var heading: String = "";
+    var lang: String = "froglet";
+    var code: List<String> = [];
+    var not: String = "";
+}
+
+fun langOf(file: String): String {
+    if (file.endsWith(".fletx")) {
+        return "fletx";
+    }
+    if (file.endsWith(".moss")) {
+        return "moss";
+    }
+    return "froglet";
+}
+
+fun packExample(ai: String, id: String): Example? {
+    String dir = combine(combine(combine(ai, "pack"), "examples"), id);
+    List<String> solution = trimLines(fileLines(combine(dir, "solution.flet")));
+    if (solution.length == 0) {
+        return null;
+    }
+    Example e = Example();
+    e.code = solution;
+    List<String> driver = trimLines(fileLines(combine(dir, "driver.flet")));
+    if (driver.length > 0) {
+        e.code.add("");
+        for (line in driver) {
+            e.code.add(line);
+        }
+    }
+    var title = id;
+    for (line in fileLines(combine(dir, "prompt.md"))) {
+        if (line.startsWith("# ") && title == id) {
+            title = line.substring(2).trim();
+        }
+        if (line.startsWith("Not: ")) {
+            e.not = line.substring(5).trim();
+        }
+    }
+    e.heading = "${title} (`frog example ${id}`)";
+    return e;
+}
+
+fun starterExamples(ai: String, entry: String): List<Example> {
+    List<Example> out = [];
+    Int colon = entry.indexOf(":");
+    if (colon < 0) {
+        return out;
+    }
+    String starter = entry.substring(0, colon);
+    String dir = combine(combine(ai, "starters"), starter);
+    Int slash = starter.indexOf("/");
+    String short = if (slash >= 0) starter.substring(slash + 1) else starter;
+    for (file in splitOn(entry.substring(colon + 1), ",")) {
+        List<String> code = trimLines(fileLines(combine(dir, file)));
+        if (code.length == 0) {
+            continue;
+        }
+        Example e = Example();
+        e.heading = "${file} (starter: `frog new <name> --template ${short}`)";
+        e.lang = langOf(file);
+        e.code = code;
+        out.add(e);
+    }
+    return out;
+}
+
+fun shown(examples: List<Example>, heading: String): Bool {
+    for (e in examples) {
+        if (e.heading == heading) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A starter's README as rules: what it shows (the paragraph after its title) and what to change first.
+fun starterRules(ai: String, entry: String): List<String> {
+    List<String> out = [];
+    List<String> change = [];
+    Int colon = entry.indexOf(":");
+    String starter = if (colon >= 0) entry.substring(0, colon) else entry;
+    List<String> paragraph = [];
+    var state = 0;
+    for (line in fileLines(combine(combine(combine(ai, "starters"), starter), "README.md"))) {
+        if (line.startsWith("# ")) {
+            state = 1;
+            continue;
+        }
+        if (line.startsWith("Change first: ")) {
+            change.add("- ${line}");
+            continue;
+        }
+        if (state == 1) {
+            if (line.trim().length == 0 && paragraph.length > 0) {
+                state = 2;
+            } else if (line.trim().length > 0) {
+                paragraph.add(line.trim());
+            }
+        }
+    }
+    if (paragraph.length > 0) {
+        out.add("- ${paragraph.join(" ")}");
+    }
+    for (line in change) {
+        out.add(line);
+    }
+    return out;
+}
+
+fun languageName(code: String): String {
+    if (code == "kotlin") { return "Kotlin"; }
+    if (code == "ts") { return "TypeScript"; }
+    if (code == "js") { return "JavaScript"; }
+    if (code == "python") { return "Python"; }
+    if (code == "rust") { return "Rust"; }
+    if (code == "csharp") { return "C#"; }
+    if (code == "java") { return "Java"; }
+    if (code == "css") { return "CSS"; }
+    if (code == "html") { return "HTML"; }
+    if (code == "jsx") { return "JSX"; }
+    if (code == "react") { return "React"; }
+    return code;
+}
+
+fun formMatches(row: FormRow, filter: String): Bool {
+    List<String> parts = splitOn(filter, ":");
+    String kind = parts[0];
+    String onType = if (parts.length > 1) parts[1] else "";
+    var needle = "";
+    if (parts.length > 2) {
+        needle = parts[2:].join(":");
+    }
+    if (kind.length > 0 && row.kind != kind) {
+        return false;
+    }
+    if (onType.length > 0 && row.onType != onType) {
+        return false;
+    }
+    return needle.length == 0 || row.foreign.contains(needle) || row.froglet.contains(needle);
+}
+
+fun mistakeLine(row: FormRow, language: String): String {
+    return "- ${languageName(language)}: not `${row.foreign}`; write `${row.froglet}`.";
+}
+
+/// Foreign forms the compiler refuses, with their Froglet form, one per language agents come from (Kotlin,
+/// TypeScript or JavaScript, Python, Rust, C#), in the table's order.
+fun formMistakes(spec: SheetSpec, rows: List<FormRow>, room: Int): List<String> {
+    List<String> out = [];
+    if (room <= 0 || spec.forms.length == 0) {
+        return out;
+    }
+    List<FormRow> fit = [];
+    for (row in rows) {
+        if (row.today.startsWith("accepted") || row.froglet.length == 0 || row.foreign.contains("\n") || row.froglet.contains("\n")) {
+            continue;
+        }
+        if (row.foreign.length > 70 || row.froglet.length > 90 || row.foreign == row.froglet) {
+            continue;
+        }
+        for (f in spec.forms) {
+            if (formMatches(row, f)) {
+                fit.add(row);
+                break;
+            }
+        }
+    }
+    List<Int> used = [];
+    for (language in ["kotlin", "ts", "python", "rust", "csharp", "js"]) {
+        if (out.length >= room) {
+            break;
+        }
+        for (i in 0..fit.length) {
+            if (contains(splitOn(fit[i].langs, ","), language) && used.indexOf(i) < 0) {
+                used.add(i);
+                out.add(mistakeLine(fit[i], language));
+                break;
+            }
+        }
+    }
+    // Then the other languages the table knows (CSS for a style, HTML or JSX for markup), in its order.
+    for (i in 0..fit.length) {
+        if (out.length >= room) {
+            break;
+        }
+        if (used.indexOf(i) < 0) {
+            used.add(i);
+            out.add(mistakeLine(fit[i], splitOn(fit[i].langs, ",")[0]));
+        }
+    }
+    return out;
+}
+
+/// A sheet's text, or null when the AI folder gives it nothing (never an empty sheet).
+export fun sheetText(spec: SheetSpec, src: SheetSources): String? {
+    List<String> rules = [];
+    List<String> cited = [];
+    List<String> mistakes = [];
+    for (r in src.rules) {
+        Bool bySection = contains(spec.sections, r.section);
+        Bool byRef = startsWithAny(r.cite, spec.prefixes) || startsWithAny(r.cite, spec.also);
+        if (r.section.startsWith("What does not exist")) {
+            if (byRef && !contains(mistakes, r.text)) {
+                mistakes.add(r.text);
+            }
+            continue;
+        }
+        if ((bySection || byRef) && !contains(rules, r.text)) {
+            rules.add(r.text);
+            if (r.cite.length > 0 && !contains(cited, r.cite)) {
+                cited.add(r.cite);
+            }
+        }
+    }
+    for (entry in spec.starters) {
+        if (spec.screens.length > 0) {
+            break;
+        }
+        for (line in starterRules(src.ai, entry)) {
+            if (rules.length < 12) {
+                rules.add(line);
+            }
+        }
+    }
+    for (section in spec.screens) {
+        for (r in src.screens) {
+            if (r.section == section && rules.length < 14) {
+                rules.add(r.text);
+            }
+        }
+    }
+
+    List<Example> examples = [];
+    var exampleLines = 0;
+    for (entry in spec.starters) {
+        for (e in starterExamples(src.ai, entry)) {
+            if (e.code.length <= 32 && exampleLines + e.code.length <= 40) {
+                examples.add(e);
+                exampleLines += e.code.length;
+            }
+        }
+    }
+    List<String> candidates = [];
+    for (id in cited) {
+        if (startsWithAny(id, spec.prefixes)) {
+            candidates.add(id);
+        }
+    }
+    for (id in src.exampleIds) {
+        if (startsWithAny(id, spec.prefixes) && !contains(candidates, id)) {
+            candidates.add(id);
+        }
+    }
+    // Short examples first; a longer one only when fewer than two fit.
+    for (limit in [14, 22]) {
+        for (id in candidates) {
+            if (examples.length >= 3 || exampleLines >= 24 || (limit > 14 && examples.length >= 2)) {
+                break;
+            }
+            Example? found = packExample(src.ai, id);
+            if (found == null) {
+                continue;
+            }
+            Example e = found as Example;
+            if (e.code.length > limit || shown(examples, e.heading)) {
+                continue;
+            }
+            examples.add(e);
+            exampleLines += e.code.length;
+        }
+    }
+
+    // Two rows of frog fix's table at least, after the rules' own lines, up to four mistakes in all.
+    Int formRoom = if (mistakes.length > 2) 2 else 4 - mistakes.length;
+    for (line in formMistakes(spec, src.forms, formRoom)) {
+        mistakes.add(line);
+    }
+    for (e in examples) {
+        if (mistakes.length >= 3) {
+            break;
+        }
+        if (e.not.length > 0) {
+            Int cut = e.not.indexOf("; not ");
+            String first = if (cut >= 0) e.not.substring(0, cut) else e.not;
+            mistakes.add("- Not ${first}");
+        }
+    }
+
+    if (rules.length == 0 && examples.length == 0) {
+        return null;
+    }
+    List<String> out = [];
+    out.add("# ${spec.title}");
+    out.add("");
+    out.add("Generated by `frog ai skills` from ~/.frog/ai (rules, compiler-checked examples) and frog fix's tables.");
+    out.add("Run `frog check` after every edit; `frog example <word>` finds more.");
+    if (rules.length > 0) {
+        out.add("");
+        out.add("## Rules");
+        out.add("");
+        for (r in rules) {
+            out.add(r);
+        }
+    }
+    if (examples.length > 0) {
+        out.add("");
+        out.add("## Examples");
+        for (e in examples) {
+            out.add("");
+            out.add("### ${e.heading}");
+            out.add("");
+            out.add("```${e.lang}");
+            for (line in e.code) {
+                out.add(line);
+            }
+            out.add("```");
+        }
+    }
+    if (mistakes.length > 0) {
+        out.add("");
+        out.add("## Mistakes from other languages");
+        out.add("");
+        for (m in mistakes) {
+            out.add(m);
+        }
+    }
+    out.add("");
+    return out.join("\n");
+}
+
+/// One generated file of a skill folder: its path in the folder and its text.
+export class GeneratedFile {
+    var relative: String;
+    var text: String;
+
+    init(relative: String, text: String) {
+        this.relative = relative;
+        this.text = text;
+    }
+}
+
+/// The sheets the AI folder gives, with SKILL.md's index lines ("- writing a class: sheets/classes.md") and the
+/// rules text SKILL.md carries before them (text/froglet-rules.md without its tags).
+export class SheetSet {
+    var files: List<GeneratedFile> = [];
+    var index: List<String> = [];
+    var rules: List<String> = [];
+}
+
+export fun buildSheets(src: SheetSources): SheetSet {
+    SheetSet set = SheetSet();
+    // A rules text with no rule line (a fixture, a broken install) is not worth an agent's tokens: SKILL.md stays as
+    // without the AI folder.
+    if (src.rules.length > 0) {
+        set.rules = src.rulesText;
+    }
+    for (spec in sheetTable()) {
+        String? text = sheetText(spec, src);
+        if (text != null) {
+            set.files.add(GeneratedFile("sheets/${spec.name}.md", text as String));
+            set.index.add("- ${spec.when}: `sheets/${spec.name}.md`");
+        }
+    }
+    return set;
+}
+
+/// The record of what frog wrote in a skill folder: "<sha256> <relative path>" per line, so that a file frog wrote
+/// and nobody changed is brought up to date, and a file someone edited is kept.
+fun recordName(): String {
+    return ".frog-generated";
+}
+
+fun readRecord(folder: String): Map<String, String> {
+    Map<String, String> record = {};
+    for (line in fileLines(combine(folder, recordName()))) {
+        Int space = line.indexOf(" ");
+        if (space == 64) {
+            record[line.substring(65)] = line.substring(0, 64);
+        }
+    }
+    return record;
+}
+
+/// Writes the generated files of one skill folder (`label` is how the lines name it). A file that is absent is
+/// written; one frog wrote and nobody changed since is replaced by the current text; one that differs from what frog
+/// recorded is kept, and said. Running it twice writes the same bytes.
+export fun writeGeneratedFolder(folder: String, label: String, files: List<GeneratedFile>): List<String> {
+    List<String> lines = [];
+    Map<String, String> before = readRecord(folder);
+    Map<String, String> after = {};
+    var wroteSheets = 0;
+    var keptSheets = 0;
+    for (file in files) {
+        String path = combine(folder, file.relative);
+        String hash = sha256OfText(file.text);
+        FileText? existing = readAllText(path);
+        Bool sheet = file.relative.startsWith("sheets/");
+        if (existing != null) {
+            String old = (existing as FileText).text;
+            if (old == file.text) {
+                after[file.relative] = hash;
+                if (sheet) { keptSheets += 1; } else { lines.add("kept ${label}/${file.relative} (up to date)"); }
+                continue;
+            }
+            String? recorded = before.get(file.relative);
+            if (recorded == null || recorded != sha256OfText(old)) {
+                if (recorded != null) {
+                    after[file.relative] = recorded as String;
+                }
+                lines.add("kept ${label}/${file.relative}: changed since frog wrote it (delete it, then frog ai skills, for the current text)");
+                continue;
+            }
+        }
+        String? parent = getDirectoryName(path);
+        if (parent != null) {
+            createFolder(parent as String);
+        }
+        if (!writeAllText(path, file.text)) {
+            lines.add("error: could not write ${path}");
+            continue;
+        }
+        after[file.relative] = hash;
+        if (sheet) { wroteSheets += 1; } else { lines.add("wrote ${label}/${file.relative}"); }
+    }
+    Int sheets = wroteSheets + keptSheets;
+    if (sheets > 0) {
+        lines.add(if (wroteSheets == 0) "kept ${label}/sheets/ (${sheets} sheets, up to date)" else "wrote ${label}/sheets/ (${wroteSheets} of ${sheets} sheets)");
+    }
+    List<String> keys = [];
+    for (key, value in after) {
+        keys.add(key);
+    }
+    keys.sort();
+    List<String> record = [];
+    for (key in keys) {
+        record.add("${after[key]} ${key}");
+    }
+    String text = record.join("\n") + "\n";
+    FileText? old = readAllText(combine(folder, recordName()));
+    if (old == null || (old as FileText).text != text) {
+        writeAllText(combine(folder, recordName()), text);
+    }
+    return lines;
+}

@@ -1,0 +1,557 @@
+// Hints for the mistakes a screen makes with its MOSS styles (step P3.10 of Tools/FrogletEvals/DESIGN-AI-FIRST.md),
+// in the manner of Diagnostics/Hints.flet: a hint never changes a diagnostic's code, message or place; it fills the
+// diagnostic's `help` with the nearest accepted forms, five at most, read from the .moss file itself.
+//
+// - A style that does not exist (`s.crad`: FLET1202 on `s`, FLET1213 on `crad`): the styles of the file nearest to it.
+// - A variant that does not exist (`s.item(active: true)`, FLET1290): the parameters the style takes, with their types.
+// - An option that does not exist (`ItemSize.huge`: FLET1202, FLET1213): the options of the choice.
+// - A property the registry does not know, without a near one (LF1101): the five nearest properties.
+// Not a port of a C# file: the C# compiler prints the messages alone.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, combine, getFullPath, getFileName, endsWithIgnoreCase};
+import Moss.MossModule.{mossLoadModule, mossIdentifier, MossModuleResult};
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant};
+import Moss.MossRegistry.{MossRegistry, MossProperty};
+import Moss.MossText.{suggestionDistance};
+import Diagnostics.Hints.{rewriteLine, Hint};
+
+/// One `include "file.moss" as alias;` of a source file, and what the .moss file gives.
+class MossInclude {
+    var alias: String = "";
+    var path: String = "";
+    var sheet: MossResolvedSheet? = null;
+
+    init(alias: String, path: String) {
+        this.alias = alias;
+        this.path = path;
+    }
+}
+
+export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
+    Map<String, List<MossInclude>> includesByFile = {};
+    Map<String, SourceText> sources = {};
+    for (diagnostic in diagnostics) {
+        // A name read through a .moss alias or one of its enums: the general FLET1202 hint (Hints.flet) knows the
+        // names in scope, not the styles and options of the .moss file, so the MOSS hint replaces it when it applies.
+        Bool replaces = diagnostic.code == "FLET1202" || diagnostic.code == "FLET1213";
+        if (diagnostic.help != null && !replaces) {
+            continue;
+        }
+        if (diagnostic.code == "LF1101") {
+            diagnostic.help = propertyHint(diagnostic.message);
+            continue;
+        }
+        if (diagnostic.code != "FLET1202" && diagnostic.code != "FLET1213" && diagnostic.code != "FLET1290") {
+            continue;
+        }
+        String file = diagnostic.filePath;
+        if (file.startsWith("<")) {
+            continue;
+        }
+        if (!includesByFile.containsKey(file)) {
+            SourceText? text = read(file);
+            List<MossInclude> found = [];
+            if (text != null) {
+                sources[file] = text as SourceText;
+                found = mossIncludesOf(text as SourceText);
+            }
+            includesByFile[file] = found;
+        }
+        List<MossInclude> includes = includesByFile[file];
+        if (includes.length == 0) {
+            continue;
+        }
+        if (diagnostic.code == "FLET1202") {
+            Hint? option = optionArgumentHint(diagnostic, sources[file], includes);
+            if (option != null) {
+                Hint found = option as Hint;
+                diagnostic.help = found.help;
+                diagnostic.write = found.write;
+                diagnostic.writeIsCertain = found.certain;
+                continue;
+            }
+        }
+        String? hint = mossHint(diagnostic, sources[file], includes);
+        if (hint != null) {
+            // The general hint's line (s.ItemSize.huge for ItemSize.huge) goes with it: it would keep the mistake.
+            diagnostic.help = hint;
+            diagnostic.write = null;
+            diagnostic.writeIsCertain = false;
+        }
+    }
+    return diagnostics;
+}
+
+/// `frog check --format agent`: one line per MOSS mistake. A style or an option the included .moss file does not have
+/// (`s.crad`, `BadgeTone.gren`) makes the compiler report the receiver as undefined (FLET1202 on `s`, false for the
+/// reader), the member (FLET1213 on `crad`) and what follows from the expression (FLET1922 on an attribute's type).
+/// Here the FLET1213 at the wrong name stands for it, with the MOSS hint, in the place of the FLET1202; the others of
+/// the same expression are dropped. A wrong name with exactly one nearest name at edit distance 1 gets a `write:` line
+/// with that name, to check (a typo is likely, not certain). `raw` is the compiler's list, before the follow-ons of
+/// the general hints were dropped. The human format is left as the compiler reports it.
+export fun oneLinePerMossMistake(shown: List<Diagnostic>, raw: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
+    var result = shown[:];
+    for (d in shown) {
+        String? help = d.help;
+        if (help == null) {
+            continue;
+        }
+        String text = help as String;
+        if (d.code == "FLET1290" && text.startsWith("`") && text.contains("` takes `")) {
+            SourceText? source = read(d.filePath);
+            if (source != null) {
+                d.write = typoWrite(source as SourceText, d.span.start, secondQuoted(d.message), namesIn(text, ":"));
+                d.writeIsCertain = false;
+            }
+            continue;
+        }
+        if (d.code != "FLET1202" || !(text.contains(" has no style `") || text.contains(" has no option `"))) {
+            continue;
+        }
+        Int memberStart = d.span.end() + 1;
+        Diagnostic? found = null;
+        for (r in raw) {
+            if (r.code == "FLET1213" && r.filePath == d.filePath && r.span.start == memberStart) {
+                found = r;
+            }
+        }
+        if (found == null) {
+            continue;
+        }
+        Diagnostic member = found as Diagnostic;
+        member.help = text;
+        member.write = null;
+        member.writeIsCertain = false;
+        SourceText? source = read(d.filePath);
+        if (source != null) {
+            member.write = typoWrite(source as SourceText, member.span.start, firstQuoted(member.message), namesIn(text, "."));
+        }
+        List<Diagnostic> next = [];
+        for (x in result) {
+            if (x == d) {
+                next.add(member);
+            } else if (x == member || (x.filePath == d.filePath && x.span.start == d.span.start)) {
+                continue;
+            } else {
+                next.add(x);
+            }
+        }
+        result = next;
+    }
+    return result;
+}
+
+/// The names of a hint's list (`s.card`, `BadgeTone.green`, `tone: BadgeTone`): after `separator` "." the part after
+/// the last dot, after ":" the part before the colon.
+fun namesIn(help: String, separator: String): List<String> {
+    List<String> names = [];
+    var rest = help;
+    while (true) {
+        Int open = rest.indexOf("`");
+        if (open < 0) {
+            break;
+        }
+        String after = rest.substring(open + 1, rest.length - open - 1);
+        Int close = after.indexOf("`");
+        if (close < 0) {
+            break;
+        }
+        String item = after.substring(0, close);
+        rest = after.substring(close + 1, after.length - close - 1);
+        if (separator == ":") {
+            Int colon = item.indexOf(":");
+            if (colon > 0) {
+                names.add(item.substring(0, colon));
+            }
+        } else {
+            var dot = -1;
+            for (i in 0..item.length) {
+                if (item.substring(i, 1) == ".") {
+                    dot = i;
+                }
+            }
+            if (dot > 0) {
+                names.add(item.substring(dot + 1, item.length - dot - 1));
+            }
+        }
+    }
+    return names;
+}
+
+/// The line with the wrong name at `start` replaced by the one name of `names` at edit distance 1, when there is
+/// exactly one; null otherwise.
+fun typoWrite(source: SourceText, start: Int, wrong: String, names: List<String>): String? {
+    if (wrong.length == 0) {
+        return null;
+    }
+    String? chosen = null;
+    var count = 0;
+    for (name in names) {
+        if (name != wrong && suggestionDistance(wrong, name) == 1) {
+            chosen = name;
+            count += 1;
+        }
+    }
+    if (count != 1 || source.getText(TextSpan(start, wrong.length)) != wrong) {
+        return null;
+    }
+    return rewriteLine(source, start, start + wrong.length, chosen as String);
+}
+
+/// The .moss includes of a source file, read from its lines (`include "app.moss" as s;`), each loaded once.
+fun mossIncludesOf(source: SourceText): List<MossInclude> {
+    List<MossInclude> includes = [];
+    String? directory = getDirectoryName(getFullPath(source.filePath));
+    for (lineIndex in 0..source.lineCount()) {
+        Int lineStart = source.getLineStart(lineIndex);
+        String text = source.getText(TextSpan(lineStart, source.getLineEnd(lineIndex) - lineStart)).trim();
+        if (!text.startsWith("include \"")) {
+            continue;
+        }
+        String rest = text.substring(9, text.length - 9);
+        Int close = rest.indexOf("\"");
+        if (close < 0) {
+            continue;
+        }
+        String path = rest.substring(0, close);
+        if (!endsWithIgnoreCase(path, ".moss")) {
+            continue;
+        }
+        String after = rest.substring(close + 1, rest.length - close - 1).trim();
+        if (!after.startsWith("as ")) {
+            continue;
+        }
+        String alias = leadingName(after.substring(3, after.length - 3).trim());
+        if (alias.length == 0 || directory == null) {
+            continue;
+        }
+        MossInclude entry = MossInclude(alias, getFullPath(combine(directory as String, path)));
+        SourceText? moss = readMoss(entry.path);
+        if (moss != null) {
+            MossModuleResult result = mossLoadModule(moss as SourceText);
+            if (result.problems.length == 0) {
+                entry.sheet = result.sheet;
+            }
+        }
+        includes.add(entry);
+    }
+    return includes;
+}
+
+fun readMoss(path: String): SourceText? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
+    }
+    FileText got = file as FileText;
+    return SourceText.fromCodes(got.text, got.codes, path);
+}
+
+fun isNameCode(code: Int): Bool {
+    return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
+}
+
+/// The name at the start of `text`.
+fun leadingName(text: String): String {
+    List<Int> codes = codeUnitsOf(text);
+    var end = 0;
+    while (end < codes.length && isNameCode(codes[end])) {
+        end += 1;
+    }
+    return text.substring(0, end);
+}
+
+/// The text between the first pair of single quotes of a message, or "".
+fun firstQuoted(message: String): String {
+    Int open = message.indexOf("'");
+    if (open < 0) {
+        return "";
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("'");
+    return if (close < 0) "" else rest.substring(0, close);
+}
+
+/// The second quoted text of a message, or "".
+fun secondQuoted(message: String): String {
+    Int open = message.indexOf("'");
+    if (open < 0) {
+        return "";
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("'");
+    if (close < 0) {
+        return "";
+    }
+    return firstQuoted(rest.substring(close + 1, rest.length - close - 1));
+}
+
+/// `candidates`, nearest to `name` first, five at most (ties keep their order).
+export fun nearestForms(name: String, candidates: List<String>): List<String> {
+    List<String> left = candidates[:];
+    List<String> chosen = [];
+    while (chosen.length < 5 && left.length > 0) {
+        var best = 0;
+        var bestDistance = suggestionDistance(name, left[0]);
+        for (i in 1..left.length) {
+            Int distance = suggestionDistance(name, left[i]);
+            if (distance < bestDistance) {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+        chosen.add(left[best]);
+        left.removeAt(best);
+    }
+    return chosen;
+}
+
+fun quotedList(items: List<String>): String {
+    List<String> quoted = [];
+    for (item in items) {
+        quoted.add("`" + item + "`");
+    }
+    return quoted.join(", ");
+}
+
+fun propertyHint(message: String): String? {
+    if (!message.endsWith("use a property from the LilyFrame style registry")) {
+        return null;
+    }
+    Int open = message.indexOf("`");
+    if (open < 0) {
+        return null;
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("`");
+    if (close < 0) {
+        return null;
+    }
+    // The names as MOSS writes them (kebab case), each property once.
+    List<String> mossNames = [];
+    for (property in MossRegistry.get().all) {
+        mossNames.add(property.mossName);
+    }
+    List<String> names = nearestForms(rest.substring(0, close), mossNames);
+    return "the nearest properties: " + quotedList(names) + ".";
+}
+
+/// The name before `.` ending just before `start`, or "".
+fun receiverBefore(source: SourceText, start: Int): String {
+    if (start < 2 || source.charAt(start - 1) != 46) {
+        return "";
+    }
+    var at = start - 1;
+    while (at > 0 && isNameCode(source.charAt(at - 1))) {
+        at -= 1;
+    }
+    return source.getText(TextSpan(at, start - 1 - at));
+}
+
+/// The name after `.` starting just after `end`, or "".
+fun memberAfter(source: SourceText, end: Int): String {
+    if (end >= source.length() || source.charAt(end) != 46) {
+        return "";
+    }
+    var at = end + 1;
+    while (at < source.length() && isNameCode(source.charAt(at))) {
+        at += 1;
+    }
+    return source.getText(TextSpan(end + 1, at - end - 1));
+}
+
+fun mossHint(diagnostic: Diagnostic, source: SourceText, includes: List<MossInclude>): String? {
+    if (diagnostic.code == "FLET1290") {
+        return parameterHint(diagnostic.message, includes);
+    }
+    String receiver = "";
+    String member = "";
+    if (diagnostic.code == "FLET1202") {
+        receiver = firstQuoted(diagnostic.message);
+        member = memberAfter(source, diagnostic.span.end());
+    } else {
+        member = firstQuoted(diagnostic.message);
+        receiver = receiverBefore(source, diagnostic.span.start);
+    }
+    if (receiver.length == 0 || member.length == 0) {
+        return null;
+    }
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (sheet == null) {
+            continue;
+        }
+        if (entry.alias == receiver) {
+            return styleHint(entry, sheet as MossResolvedSheet, member);
+        }
+        String? options = optionHint(entry, sheet as MossResolvedSheet, receiver, member);
+        if (options != null) {
+            return options;
+        }
+    }
+    return null;
+}
+
+fun styleHint(entry: MossInclude, sheet: MossResolvedSheet, member: String): String {
+    List<String> names = [];
+    for (style in sheet.styles) {
+        names.add(mossIdentifier(style.name, false));
+    }
+    if (sheet.tokens.length > 0) {
+        names.add("tokens");
+    }
+    List<String> forms = [];
+    for (name in nearestForms(member, names)) {
+        forms.add(entry.alias + "." + name);
+    }
+    return "${getFileName(entry.path)} has no style `${member}`; the nearest: " + quotedList(forms) + ".";
+}
+
+fun optionHint(entry: MossInclude, sheet: MossResolvedSheet, receiver: String, member: String): String? {
+    for (style in sheet.styles) {
+        for (variant in style.variants) {
+            if (!variant.isChoice || variant.declaredIn != style.name) {
+                continue;
+            }
+            String enumName = mossIdentifier(style.name, true) + mossIdentifier(variant.name, true);
+            if (enumName != receiver) {
+                continue;
+            }
+            List<String> options = [];
+            for (option in variant.options) {
+                options.add(mossIdentifier(option, false));
+            }
+            List<String> forms = [];
+            for (option in nearestForms(member, options)) {
+                forms.add(enumName + "." + option);
+            }
+            return "`${enumName}` has no option `${member}`; the nearest: " + quotedList(forms) + ".";
+        }
+    }
+    return null;
+}
+
+fun parameterHint(message: String, includes: List<MossInclude>): String? {
+    String function = firstQuoted(message);
+    String parameter = secondQuoted(message);
+    Int dot = function.indexOf(".");
+    if (dot < 0 || parameter.length == 0) {
+        return null;
+    }
+    String alias = function.substring(0, dot);
+    String name = function.substring(dot + 1, function.length - dot - 1);
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (entry.alias != alias || sheet == null) {
+            continue;
+        }
+        for (style in (sheet as MossResolvedSheet).styles) {
+            if (mossIdentifier(style.name, false) != name) {
+                continue;
+            }
+            if (style.variants.length == 0) {
+                return "`${function}` takes no argument: the style ${style.name} has no variant.";
+            }
+            List<String> names = [];
+            Map<String, String> typed = {};
+            for (variant in style.variants) {
+                String parameterName = mossIdentifier(variant.name, false);
+                names.add(parameterName);
+                typed[parameterName] = if (variant.isChoice) parameterName + ": " + mossIdentifier(style.name, true) + mossIdentifier(variant.name, true) else parameterName + ": Bool";
+            }
+            List<String> forms = [];
+            for (nearest in nearestForms(parameter, names)) {
+                forms.add(typed[nearest]);
+            }
+            return "`${function}` takes " + quotedList(forms) + ".";
+        }
+    }
+    return null;
+}
+
+/// FLET1202 on a bare name given to a style's choice (`s.message(tone: ok)`): when the choice has that option, it is
+/// written with its enum, `MessageTone.ok`. Certain: the name is defined nowhere, and the argument's type is that enum.
+fun optionArgumentHint(diagnostic: Diagnostic, source: SourceText, includes: List<MossInclude>): Hint? {
+    String name = firstQuoted(diagnostic.message);
+    Int start = diagnostic.span.start;
+    if (name.length == 0 || memberAfter(source, diagnostic.span.end()).length > 0 || receiverBefore(source, start).length > 0) {
+        return null;
+    }
+    // `parameter:` before the name.
+    var at = start - 1;
+    while (at > 0 && (source.charAt(at) == 32 || source.charAt(at) == 9)) {
+        at -= 1;
+    }
+    if (at <= 0 || source.charAt(at) != 58) {
+        return null;
+    }
+    at -= 1;
+    while (at > 0 && (source.charAt(at) == 32 || source.charAt(at) == 9)) {
+        at -= 1;
+    }
+    Int parameterEnd = at + 1;
+    while (at >= 0 && isNameCode(source.charAt(at))) {
+        at -= 1;
+    }
+    String parameter = source.getText(TextSpan(at + 1, parameterEnd - at - 1));
+    // The unclosed `(` of the call, and `alias.style` before it.
+    var depth = 0;
+    while (at >= 0) {
+        Int c = source.charAt(at);
+        if (c == 41) {
+            depth += 1;
+        } else if (c == 40) {
+            if (depth == 0) {
+                break;
+            }
+            depth -= 1;
+        } else if (c == 10) {
+            return null;
+        }
+        at -= 1;
+    }
+    if (at <= 0 || parameter.length == 0) {
+        return null;
+    }
+    var calleeStart = at;
+    while (calleeStart > 0 && (isNameCode(source.charAt(calleeStart - 1)) || source.charAt(calleeStart - 1) == 46)) {
+        calleeStart -= 1;
+    }
+    String callee = source.getText(TextSpan(calleeStart, at - calleeStart));
+    Int dot = callee.indexOf(".");
+    if (dot <= 0) {
+        return null;
+    }
+    String alias = callee.substring(0, dot);
+    String styleName = callee.substring(dot + 1, callee.length - dot - 1);
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (entry.alias != alias || sheet == null) {
+            continue;
+        }
+        for (style in (sheet as MossResolvedSheet).styles) {
+            if (mossIdentifier(style.name, false) != styleName) {
+                continue;
+            }
+            for (variant in style.variants) {
+                if (!variant.isChoice || mossIdentifier(variant.name, false) != parameter) {
+                    continue;
+                }
+                String enumName = mossIdentifier(style.name, true) + mossIdentifier(variant.name, true);
+                for (option in variant.options) {
+                    if (mossIdentifier(option, false) == name) {
+                        Hint hint = Hint("`${callee}` takes `${parameter}: ${enumName}`: an option is written with its enum, `${enumName}.${name}`.",
+                            rewriteLine(source, start, diagnostic.span.end(), "${enumName}.${name}"));
+                        hint.certain = true;
+                        return hint;
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}

@@ -1,0 +1,2 @@
+enum Shape { Circle(Float), Empty }
+print(Shape.Circle(1.0) == Shape.Circle(1.0), Shape.Circle(1.0) == Shape.Circle(2.0), Shape.Empty == Shape.Empty)

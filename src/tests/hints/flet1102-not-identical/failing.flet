@@ -1,0 +1,4 @@
+var a = "x"
+if (a !== "y") {
+    print(a)
+}

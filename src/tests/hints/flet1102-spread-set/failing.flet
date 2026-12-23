@@ -1,0 +1,5 @@
+var seen = Set<Int>()
+seen.add(4)
+seen.add(9)
+var all = [...seen, 12]
+print(all.length)

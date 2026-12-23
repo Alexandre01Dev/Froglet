@@ -1,0 +1,3 @@
+candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. A field is declared with 'var': var count: Type.
+  write: var count: Int
+error: Compilation failed: 1 error(s)

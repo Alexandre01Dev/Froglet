@@ -1,0 +1,1008 @@
+// What `frog lsp`'s navigation reads in a document's syntax tree (Cli/LspNavigation.flet): the declarations and the
+// scopes they are visible in, the name under a position, the uses of a name, and the classes of the tokens. A port of
+// the behaviour of the C# server's DeclarationIndex, SyntaxNavigator, ReferenceFinder and SemanticTokenBuilder, on
+// the syntax tree of the compiler written in Froglet: these answer while the code does not compile.
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{NamedArgumentSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ListExpressionSyntax, ImportDeclarationSyntax, ForeignImportDeclarationSyntax, ExternBlockSyntax, NewtypeDeclarationSyntax, EnumVariantPatternSyntax, RecordFieldPatternSyntax, ContextualMemberAccessExpressionSyntax, SyntaxNode, MatchPatternSyntax, ExpressionSyntax, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, IncludeDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, VariableDeclarationSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, EventDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, ForStatementSyntax, MatchArmSyntax, TypePatternSyntax, IfStatementSyntax, WhileStatementSyntax, IfExpressionSyntax, IsExpressionSyntax, ParenthesizedExpressionSyntax, CastExpressionSyntax, NameExpressionSyntax, AssignmentExpressionSyntax, MemberAccessExpressionSyntax, BlockStatementSyntax};
+import Lexing.Lexer.{Lexer};
+import Foreign.ForeignModel.{foreignLanguageOf};
+import Foreign.ForeignModuleText.{foreignLibrary};
+import Host.FileSystem.{getFileNameWithoutExtension};
+
+export enum DeclarationKind { Variable, Constant, Function, Method, Constructor, Class, Struct, Interface, Parameter, Event, Field, Import, Record, Enum, EnumMember }
+
+/// A name a document declares: its kind, where its name is, the whole declaration, a detail (a signature or a type),
+/// what it holds (a class's members, a function's locals) and the names visible in it only (a function's parameters).
+export class Declaration {
+    var name: String;
+    var kind: DeclarationKind;
+    var nameSpan: TextSpan;
+    var fullSpan: TextSpan;
+    var detail: String? = null;
+    var children: List<Declaration> = [];
+    var scoped: List<Declaration> = [];
+    /// A binding that lives in part of the code only (a match arm's, an `is` test's): that part.
+    var hasVisibleWithin = false;
+    var visibleWithin: TextSpan;
+    var isExported = false;
+    var isPrivate = false;
+    /// The type a function gives back, or null when it is not written.
+    var valueType: String? = null;
+    /// What a variable starts as, or, `isElement`, what a loop goes through to give it.
+    var value: ExpressionSyntax? = null;
+    var isElement = false;
+    /// A constant's literal.
+    var literal: String? = null;
+    /// The library an extern is of, and the symbol it has there when it is written.
+    var library: String? = null;
+    var symbol: String? = null;
+    /// What it is called with, as its signature shows each: a function's parameters, a record's fields.
+    var parameters: List<String> = [];
+    /// Where the symbol of an extern function would be written after `as`, when it is not; else -1.
+    var symbolSlot: Int;
+
+    init(name: String, kind: DeclarationKind, nameSpan: TextSpan, fullSpan: TextSpan, detail: String?, children: List<Declaration>) {
+        this.name = name;
+        this.kind = kind;
+        this.nameSpan = nameSpan;
+        this.fullSpan = fullSpan;
+        this.detail = detail;
+        this.children = children;
+        this.visibleWithin = fullSpan;
+        this.symbolSlot = -1;
+    }
+}
+
+export fun containsOffset(span: TextSpan, offset: Int): Bool {
+    return offset >= span.start && offset <= span.end();
+}
+
+/// The declarations of a tree, nested (SyntaxNavigator and DeclarationIndex.Build in C#).
+export fun declarationsOf(root: SyntaxNode): List<Declaration> {
+    return collect(root);
+}
+
+/// Every declaration, nested ones after their owner.
+export fun flatten(declarations: List<Declaration>): List<Declaration> {
+    List<Declaration> all = [];
+    flattenInto(declarations, all);
+    return all;
+}
+
+fun flattenInto(declarations: List<Declaration>, all: List<Declaration>) {
+    for (d in declarations) {
+        all.add(d);
+        flattenInto(d.children, all);
+        for (s in d.scoped) {
+            all.add(s);
+        }
+    }
+}
+
+/// The declarations visible at `offset`, outermost first.
+export fun inScopeAt(declarations: List<Declaration>, offset: Int): List<Declaration> {
+    List<Declaration> found = [];
+    inScopeInto(declarations, offset, found);
+    return found;
+}
+
+fun inScopeInto(declarations: List<Declaration>, offset: Int, found: List<Declaration>) {
+    for (d in declarations) {
+        if (d.hasVisibleWithin && !containsOffset(d.visibleWithin, offset)) {
+            continue;
+        }
+        found.add(d);
+        if (!containsOffset(d.fullSpan, offset)) {
+            continue;
+        }
+        for (s in d.scoped) {
+            found.add(s);
+        }
+        inScopeInto(d.children, offset, found);
+    }
+}
+
+/// The declaration a use of `name` at `offset` reaches, or the one whose name is there: the innermost in scope, a binding of
+/// part of the code before the names around it. Of two of the same scope (two blocks, each with its `var t`), the one
+/// written last before the use; of functions of one name, the first. A member of a type is not reached by its name alone.
+export fun declarationFor(declarations: List<Declaration>, name: String, offset: Int): Declaration? {
+    Declaration? here = null;
+    Declaration? bound = null;
+    Declaration? inside = null;
+    for (d in declarations) {
+        if (d.hasVisibleWithin && !containsOffset(d.visibleWithin, offset)) {
+            continue;
+        }
+        if (d.name == name) {
+            if (containsOffset(d.nameSpan, offset)) {
+                return d;
+            }
+            if (d.hasVisibleWithin) {
+                bound = d;
+            } else if (here == null || (d.nameSpan.start <= offset && !(isFunctionKind(d.kind) && isFunctionKind(here.kind)))) {
+                here = d;
+            }
+        }
+        if (!containsOffset(d.fullSpan, offset)) {
+            continue;
+        }
+        for (s in d.scoped) {
+            if (s.name == name) {
+                inside = s;
+            }
+        }
+        Bool isType = d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Struct || d.kind == DeclarationKind.Interface ||
+            d.kind == DeclarationKind.Record || d.kind == DeclarationKind.Enum;
+        Declaration? deeper = if (isType) memberFor(d.children, name, offset) else declarationFor(d.children, name, offset);
+        inside = deeper ?? inside;
+    }
+    return inside ?? bound ?? here;
+}
+
+/// In a type's members: the one whose name is at `offset`, or what is in scope inside the one around it.
+fun memberFor(members: List<Declaration>, name: String, offset: Int): Declaration? {
+    for (member in members) {
+        if (containsOffset(member.fullSpan, offset)) {
+            List<Declaration> one = [member];
+            Declaration? found = declarationFor(one, name, offset);
+            return if (found == member && !containsOffset(member.nameSpan, offset)) null else found;
+        }
+    }
+    return null;
+}
+
+export fun isFunctionKind(kind: DeclarationKind): Bool {
+    return kind == DeclarationKind.Function || kind == DeclarationKind.Method;
+}
+
+/// The functions of one name that `d` is one of, `d` alone when it is no function: those of the same type, or of the file.
+export fun overloadsOf(d: Declaration, declarations: List<Declaration>): List<Declaration> {
+    List<Declaration> found = [];
+    if (isFunctionKind(d.kind) && declarations.contains(d)) {
+        for (other in declarations) {
+            if (other.name == d.name && isFunctionKind(other.kind)) {
+                found.add(other);
+            }
+        }
+        return found;
+    }
+    for (owner in declarations) {
+        if (owner.children.contains(d) && isFunctionKind(d.kind)) {
+            return overloadsOf(d, owner.children);
+        }
+    }
+    return [d];
+}
+
+fun exported(d: Declaration): Declaration {
+    d.isExported = true;
+    return d;
+}
+
+/// The declaration as one line of Froglet: `fun total(a: Int, b: Int = 0): Int`, `const LIMIT: Int = 12`.
+export fun declarationText(d: Declaration, detail: String?): String {
+    String text = kindWord(d.kind) + " " + d.name + (if (detail == null) "" else formatDetail(d.kind, detail)) + (if (d.literal == null) "" else " = ${d.literal ?? ""}");
+    String? library = d.library;
+    if (library == null || library == foreignLibrary || d.kind == DeclarationKind.Class) {
+        return text;
+    }
+    String? symbol = d.symbol;
+    return "extern \"" + library + "\" " + text + (if (symbol == null) "" else " as \"" + symbol + "\"");
+}
+
+/// The word a declaration of this kind starts with.
+export fun kindWord(kind: DeclarationKind): String {
+    return match (kind) {
+        DeclarationKind.Import => "module",
+        DeclarationKind.Constant => "const",
+        DeclarationKind.Function => "fun",
+        DeclarationKind.Method => "fun",
+        DeclarationKind.Class => "class",
+        DeclarationKind.Struct => "struct",
+        DeclarationKind.Interface => "interface",
+        DeclarationKind.Record => "record",
+        DeclarationKind.Enum => "enum",
+        DeclarationKind.EnumMember => "variant",
+        DeclarationKind.Parameter => "parameter",
+        DeclarationKind.Field => "field",
+        DeclarationKind.Event => "on",
+        _ => "var"
+    };
+}
+
+export fun isValueKind(kind: DeclarationKind): Bool {
+    return kind == DeclarationKind.Variable || kind == DeclarationKind.Constant || kind == DeclarationKind.Parameter || kind == DeclarationKind.Field;
+}
+
+/// A declaration's detail as hover shows it: a signature follows the name, a type comes after a colon.
+fun formatDetail(kind: DeclarationKind, detail: String): String {
+    if (isValueKind(kind)) {
+        return ": " + detail;
+    }
+    return if (detail.startsWith("(")) detail else " " + detail;
+}
+
+// ---- the comment of a declaration ----
+
+/// The `///` lines above the declaration that starts at `start`, without their marks, as Markdown: a line that begins
+/// with a name between backquotes or with `Returns` is a paragraph of its own. "" when there is none.
+export fun documentationAt(source: SourceText, start: Int): String {
+    var line = source.getPosition(start).line - 2;
+    List<String> reversed = [];
+    while (line >= 0) {
+        String text = source.getText(TextSpan.fromBounds(source.getLineStart(line), source.getLineEnd(line))).trim();
+        if (text.startsWith("///")) {
+            reversed.add(text.substring(3));
+        } else if (!text.startsWith("@") || reversed.length > 0) {
+            break;
+        }
+        line -= 1;
+    }
+    List<String> lines = [];
+    var k = reversed.length - 1;
+    while (k >= 0) {
+        String written = reversed[k];
+        String text = if (written.startsWith(" ")) written.substring(1) else written;
+        Bool apart = (text.startsWith("`") && text.contains("`: ")) || text.startsWith("Returns ");
+        if (apart && lines.length > 0 && lines[lines.length - 1] != "") {
+            lines.add("");
+        }
+        lines.add(text);
+        k -= 1;
+    }
+    return lines.join("\n");
+}
+
+// ---- the modules a file names ----
+
+/// An import or an include: `import physics.{step}`, `include std.cli as cli`, `include "page.html" as page`,
+/// `import c "physics.h" as physics`.
+export class ModuleUse {
+    var span: TextSpan;
+    /// What it names: a module (`std.cli`), or the text of the string.
+    var written: String;
+    /// Where that is written.
+    var writtenSpan: TextSpan;
+    var isPath: Bool = false;
+    /// The language of `import c "…"`, else "".
+    var language: String = "";
+    /// The name everything it brings is behind, or null when it comes under its own names; whether it is written after `as`.
+    var alias: String? = null;
+    var isAliasWritten: Bool = false;
+    /// The class that `import java "java.util.UUID"` names itself, as its module calls it: the alias is then that class, no
+    /// module's name. "" for any other import, and until the module is known (LspModules.moduleNamed).
+    var single: String = "";
+    /// The names asked for one by one, or every name.
+    var names: List<SyntaxToken> = [];
+    var bringsAll: Bool = false;
+
+    init(span: TextSpan, written: String, writtenSpan: TextSpan) {
+        this.span = span;
+        this.written = written;
+        this.writtenSpan = writtenSpan;
+    }
+
+    /// Whether `name`, written alone, is one it brings.
+    fun brings(name: String): Bool {
+        String? alias = this.alias;
+        if (alias != null) {
+            // With the functions named after it: `Vector2`, `Vector2_Dot`.
+            return this.single != "" && (name == alias || name.startsWith(alias + "_"));
+        }
+        if (this.bringsAll) {
+            return true;
+        }
+        for (asked in this.names) {
+            if (asked.text == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// What its module calls `name`, which it brings.
+    fun calledThere(name: String): String {
+        String? alias = this.alias;
+        return if (alias == null) name else this.single + name.substring(alias.length);
+    }
+}
+
+fun segmentsSpan(segments: List<SyntaxToken>, count: Int, otherwise: TextSpan): TextSpan {
+    return if (count == 0) otherwise else TextSpan.fromBounds(segments[0].span().start, segments[count - 1].span().end());
+}
+
+export fun moduleUsesOf(root: CompilationUnitSyntax): List<ModuleUse> {
+    List<ModuleUse> uses = [];
+    for (statement in root.statements) {
+        ModuleUse? made = moduleUse(if (statement is ExportDeclarationSyntax published) published.declaration else statement);
+        if (made != null) {
+            uses.add(made);
+        }
+    }
+    return uses;
+}
+
+fun moduleUse(statement: StatementSyntax): ModuleUse? {
+    if (statement is ImportDeclarationSyntax importNode) {
+        Bool whole = importNode.isGrouped() || importNode.isWildcard();
+        Int count = importNode.pathSegments.length - (if (whole) 0 else 1);
+        ModuleUse made = ModuleUse(importNode.span(), importNode.moduleQualifiedName(), segmentsSpan(importNode.pathSegments, count, importNode.importKeyword.span()));
+        made.bringsAll = importNode.isWildcard();
+        if (whole) {
+            made.names = importNode.importedNames;
+        } else {
+            made.names.add(importNode.pathSegments[count]);
+        }
+        return made;
+    }
+    if (statement is IncludeDeclarationSyntax includeNode) {
+        SyntaxToken? literal = includeNode.pathLiteral;
+        TextSpan place = if (literal == null) segmentsSpan(includeNode.pathSegments, includeNode.pathSegments.length, includeNode.includeKeyword.span()) else literal.span();
+        ModuleUse made = ModuleUse(includeNode.span(), includeNode.moduleQualifiedName(), place);
+        made.isPath = literal != null;
+        made.alias = includeNode.alias?.text;
+        made.isAliasWritten = made.alias != null;
+        made.bringsAll = made.alias == null;
+        return made;
+    }
+    if (statement is ForeignImportDeclarationSyntax foreign) {
+        ModuleUse made = ModuleUse(foreign.span(), foreign.moduleName(), foreign.moduleLiteral.span());
+        made.isPath = true;
+        made.language = foreign.language.text;
+        made.alias = foreignAlias(foreign);
+        made.isAliasWritten = foreign.alias != null;
+        return made;
+    }
+    return null;
+}
+
+/// The name `import c "sqlite3.h"` is known by: the one after `as`, else the file's or the last of a dotted name.
+fun foreignAlias(foreign: ForeignImportDeclarationSyntax): String {
+    SyntaxToken? given = foreign.alias;
+    if (given != null) {
+        return given.text;
+    }
+    return if (foreignLanguageOf(foreign.moduleName()) == null) foreign.localName() else getFileNameWithoutExtension(foreign.moduleName()).replace("-", "_");
+}
+
+fun collect(node: SyntaxNode): List<Declaration> {
+    List<Declaration> declarations = [];
+    for (child in node.getChildren()) {
+        if (child is ExportDeclarationSyntax exportNode) {
+            Declaration? described = describe(exportNode.declaration);
+            if (described != null) {
+                declarations.add(exported(described as Declaration));
+            } else {
+                for (inner in collect(exportNode.declaration)) {
+                    declarations.add(exported(inner));
+                }
+            }
+            continue;
+        }
+        for (binding in narrowingBindings(child)) {
+            declarations.add(binding);
+        }
+        for (binding in loopBindings(child)) {
+            declarations.add(binding);
+        }
+        Declaration? declaration = describe(child);
+        if (declaration != null) {
+            declarations.add(declaration as Declaration);
+        } else {
+            for (inner in collect(child)) {
+                declarations.add(inner);
+            }
+        }
+    }
+    return declarations;
+}
+
+fun loopBindings(node: SyntaxNode): List<Declaration> {
+    List<Declaration> found = [];
+    if (node is ForStatementSyntax loop) {
+        if (loop.identifier.text.length > 0) {
+            List<Declaration> none = [];
+            Declaration d = Declaration(loop.identifier.text, DeclarationKind.Variable, loop.identifier.span(), loop.span(), null, none);
+            d.value = if (loop.additionalIdentifiers.length == 0) loop.collection else null;
+            d.isElement = true;
+            d.hasVisibleWithin = true;
+            found.add(d);
+        }
+        for (extra in loop.additionalIdentifiers) {
+            if (extra.text.length > 0) {
+                List<Declaration> none = [];
+                Declaration d = Declaration(extra.text, DeclarationKind.Variable, extra.span(), loop.span(), null, none);
+                d.hasVisibleWithin = true;
+                found.add(d);
+            }
+        }
+    }
+    return found;
+}
+
+/// The text a string token stands for.
+fun tokenText(token: SyntaxToken): String? {
+    return if (token.value is String text) text else null;
+}
+
+/// The name of a type as a detail shows it.
+export fun typeText(type: TypeReferenceSyntax?): String {
+    if (type == null) {
+        return "?";
+    }
+    TypeReferenceSyntax t = type as TypeReferenceSyntax;
+    return if (t.nameToken.text.length > 0) t.name() else "?";
+}
+
+/// A default value as a signature shows it: a literal as it is written, `...` for anything longer.
+fun defaultText(value: ExpressionSyntax): String {
+    if (value is LiteralExpressionSyntax literal) {
+        return literal.literalToken.text;
+    }
+    if (value is UnaryExpressionSyntax unary) {
+        return unary.operatorToken.text + defaultText(unary.operand);
+    }
+    if (value is ListExpressionSyntax list) {
+        return if (list.elements.length == 0) "[]" else "[...]";
+    }
+    return if (value is NameExpressionSyntax name) name.identifierToken.text else "...";
+}
+
+/// The value of a constant written as a literal (`-1`, `"a"`), which its hover shows; null for one that is computed.
+fun literalOf(value: ExpressionSyntax?): String? {
+    return if (value is LiteralExpressionSyntax || value is UnaryExpressionSyntax) defaultText(value as ExpressionSyntax) else null;
+}
+
+/// The parameters as a signature shows each: `ref speed: Vec2`, `exponent: Float = 2.0`.
+fun parameterTexts(parameters: List<ParameterSyntax>): List<String> {
+    List<String> parts = [];
+    for (p in parameters) {
+        ExpressionSyntax? given = p.defaultValue;
+        parts.add((if (p.isReference()) "ref " else "") + p.identifier.text + (if (p.type == null) "" else ": " + typeText(p.type)) +
+            (if (given == null) "" else " = " + defaultText(given)));
+    }
+    return parts;
+}
+
+/// `(a: Int, b: String): Bool`.
+export fun signatureOf(function: FunctionDeclarationSyntax): String {
+    String returns = if (function.returnType == null) "" else ": " + typeText(function.returnType);
+    return "(" + parameterTexts(function.parameters).join(", ") + ")" + returns;
+}
+
+/// The type an initializer `x as T` (or `x as? T`) gives, written as a detail.
+export fun castTypeOf(initializer: ExpressionSyntax?): String? {
+    ExpressionSyntax? at = initializer;
+    while (at is ParenthesizedExpressionSyntax parenthesized) {
+        at = parenthesized.expression;
+    }
+    if (at is CastExpressionSyntax cast) {
+        if (cast.type.nameToken.text.length == 0) {
+            return null;
+        }
+        String target = typeText(cast.type);
+        return if (cast.isSafe() && !target.endsWith("?")) target + "?" else target;
+    }
+    return null;
+}
+
+fun parameterDeclarations(parameters: List<ParameterSyntax>): List<Declaration> {
+    List<Declaration> found = [];
+    for (p in parameters) {
+        List<Declaration> none = [];
+        found.add(Declaration(p.identifier.text, DeclarationKind.Parameter, p.identifier.span(), p.span(), if (p.type == null) null else typeText(p.type), none));
+    }
+    return found;
+}
+
+fun classMembers(classNode: ClassDeclarationSyntax): List<Declaration> {
+    List<Declaration> members = [];
+    for (member in classNode.members) {
+        Declaration? d = describe(member);
+        if (d == null) {
+            continue;
+        }
+        Declaration declared = d as Declaration;
+        if (declared.kind == DeclarationKind.Variable) {
+            declared.kind = DeclarationKind.Field;
+        }
+        if (member is VariableDeclarationSyntax field) {
+            declared.isPrivate = field.isPrivate();
+        }
+        members.add(declared);
+    }
+    return members;
+}
+
+fun describe(node: SyntaxNode): Declaration? {
+    List<Declaration> none = [];
+    if (node is IncludeDeclarationSyntax includeNode) {
+        SyntaxToken? alias = includeNode.alias;
+        if (alias != null && (alias as SyntaxToken).text.length > 0) {
+            SyntaxToken a = alias as SyntaxToken;
+            return Declaration(a.text, DeclarationKind.Import, a.span(), includeNode.span(), includeNode.moduleQualifiedName(), none);
+        }
+        return null;
+    }
+    if (node is ForeignImportDeclarationSyntax foreign) {
+        return Declaration(foreignAlias(foreign), DeclarationKind.Import, (foreign.alias ?? foreign.moduleLiteral).span(), foreign.span(), foreign.moduleName(), none);
+    }
+    if (node is FunctionDeclarationSyntax function) {
+        List<Declaration> locals = if (function.body == null) none else collect(function.body as BlockStatementSyntax);
+        Declaration d = Declaration(function.identifier.text, if (function.isStatic()) DeclarationKind.Function else DeclarationKind.Method, function.identifier.span(), function.span(), signatureOf(function), locals);
+        d.scoped = parameterDeclarations(function.parameters);
+        d.parameters = parameterTexts(function.parameters);
+        d.valueType = if (function.returnType == null) null else typeText(function.returnType);
+        d.library = function.externLibraryName();
+        d.symbol = if (function.externSymbol == null) null else function.externSymbolName();
+        if (function.isExtern() && function.externSymbol == null) {
+            TypeReferenceSyntax? returned = function.returnType;
+            d.symbolSlot = if (returned == null) function.closeParenthesisToken.span().end() else returned.span().end();
+        }
+        return d;
+    }
+    if (node is ConstructorDeclarationSyntax constructor) {
+        SyntaxToken? nameToken = constructor.nameToken;
+        String name = if (nameToken == null) "init" else (nameToken as SyntaxToken).text;
+        TextSpan nameSpan = if (nameToken == null) constructor.initKeyword.span() else (nameToken as SyntaxToken).span();
+        Declaration d = Declaration(name, DeclarationKind.Constructor, nameSpan, constructor.span(), "(" + parameterTexts(constructor.parameters).join(", ") + ")", collect(constructor.body));
+        d.scoped = parameterDeclarations(constructor.parameters);
+        d.parameters = parameterTexts(constructor.parameters);
+        return d;
+    }
+    if (node is ClassDeclarationSyntax classNode) {
+        String? detail = if (classNode.baseType == null) null else "extends " + typeText(classNode.baseType);
+        return Declaration(classNode.identifier.text, if (classNode.isStruct()) DeclarationKind.Struct else DeclarationKind.Class, classNode.identifier.span(), classNode.span(), detail, classMembers(classNode));
+    }
+    if (node is InterfaceDeclarationSyntax contract) {
+        return Declaration(contract.identifier.text, DeclarationKind.Interface, contract.identifier.span(), contract.span(), null, collect(contract));
+    }
+    if (node is VariableDeclarationSyntax variable) {
+        if (variable.identifier.text.length == 0) {
+            return null;
+        }
+        SyntaxToken? keyword = variable.keyword;
+        Bool isConst = keyword != null && (keyword as SyntaxToken).kind == SyntaxKind.ConstKeyword;
+        String? detail = if (variable.type != null) typeText(variable.type) else castTypeOf(variable.initializer);
+        Declaration d = Declaration(variable.identifier.text, if (isConst) DeclarationKind.Constant else DeclarationKind.Variable, variable.identifier.span(), variable.span(), detail, none);
+        ExpressionSyntax? initializer = variable.initializer;
+        d.value = initializer;
+        d.literal = if (isConst) literalOf(initializer) else null;
+        return d;
+    }
+    if (node is ExternHandleDeclarationSyntax handle) {
+        if (handle.identifier.text.length == 0) {
+            return null;
+        }
+        String library = handle.libraryName() ?? "";
+        Declaration d = Declaration(handle.identifier.text, DeclarationKind.Class, handle.identifier.span(), handle.span(), "handle of \"" + library + "\", released by " + handle.closeSymbol.text, none);
+        d.library = library;
+        return d;
+    }
+    if (node is ExternConstantDeclarationSyntax constant) {
+        if (constant.identifier.text.length == 0) {
+            return null;
+        }
+        Declaration d = Declaration(constant.identifier.text, DeclarationKind.Constant, constant.identifier.span(), constant.span(), typeText(constant.type), none);
+        d.library = tokenText(constant.library);
+        d.literal = literalOf(constant.value);
+        return d;
+    }
+    if (node is RecordDeclarationSyntax recordNode) {
+        if (recordNode.identifier.text.length == 0) {
+            return null;
+        }
+        List<String> fields = [];
+        List<Declaration> children = [];
+        for (field in recordNode.fields) {
+            fields.add(field.identifier.text + ": " + typeText(field.type));
+            children.add(Declaration(field.identifier.text, DeclarationKind.Field, field.identifier.span(), field.span(), typeText(field.type), none));
+        }
+        Declaration d = Declaration(recordNode.identifier.text, DeclarationKind.Record, recordNode.identifier.span(), recordNode.span(), "(" + fields.join(", ") + ")", children);
+        d.parameters = fields;
+        return d;
+    }
+    if (node is NewtypeDeclarationSyntax newtype) {
+        if (newtype.identifier.text.length == 0) {
+            return null;
+        }
+        return Declaration(newtype.identifier.text, DeclarationKind.Struct, newtype.identifier.span(), newtype.span(), "= " + typeText(newtype.underlyingType), none);
+    }
+    if (node is EnumDeclarationSyntax enumNode) {
+        if (enumNode.identifier.text.length == 0) {
+            return null;
+        }
+        List<Declaration> variants = [];
+        for (variant in enumNode.variants) {
+            if (variant.identifier.text.length == 0) {
+                continue;
+            }
+            String? payload = null;
+            if (variant.payloadTypes.length > 0) {
+                List<String> types = [];
+                for (t in variant.payloadTypes) {
+                    types.add(typeText(t));
+                }
+                payload = "(" + types.join(", ") + ")";
+            }
+            variants.add(Declaration(variant.identifier.text, DeclarationKind.EnumMember, variant.identifier.span(), variant.span(), payload, none));
+        }
+        return Declaration(enumNode.identifier.text, DeclarationKind.Enum, enumNode.identifier.span(), enumNode.span(), null, variants);
+    }
+    if (node is EventDeclarationSyntax eventNode) {
+        if (eventNode.pathSegments.length == 0) {
+            return null;
+        }
+        List<String> names = [];
+        for (segment in eventNode.pathSegments) {
+            names.add(segment.text);
+        }
+        SyntaxToken last = eventNode.pathSegments[eventNode.pathSegments.length - 1];
+        Declaration d = Declaration(names.join("."), DeclarationKind.Event, last.span(), eventNode.span(), null, collect(eventNode.body));
+        d.scoped = parameterDeclarations(eventNode.parameters);
+        return d;
+    }
+    return null;
+}
+
+fun binding(name: SyntaxToken, test: IsExpressionSyntax, within: TextSpan): Declaration {
+    List<Declaration> none = [];
+    Declaration d = Declaration(name.text, DeclarationKind.Variable, name.span(), test.span(), typeText(test.type), none);
+    d.hasVisibleWithin = true;
+    d.visibleWithin = within;
+    return d;
+}
+
+fun narrowingBindings(node: SyntaxNode): List<Declaration> {
+    List<Declaration> found = [];
+    if (node is MatchArmSyntax arm) {
+        MatchPatternSyntax? pattern = arm.variantPattern;
+        if (pattern != null) {
+            for (inner in (pattern as MatchPatternSyntax).descendantsAndSelf()) {
+                if (inner is TypePatternSyntax typed) {
+                    if (typed.discards() || typed.identifier.text.length == 0) {
+                        continue;
+                    }
+                    List<Declaration> none = [];
+                    Declaration d = Declaration(typed.identifier.text, DeclarationKind.Variable, typed.identifier.span(), typed.span(), typeText(typed.type), none);
+                    d.hasVisibleWithin = true;
+                    d.visibleWithin = arm.span();
+                    found.add(d);
+                }
+            }
+        }
+        return found;
+    }
+    if (node is IfStatementSyntax statement) {
+        if (statement.condition is IsExpressionSyntax test) {
+            SyntaxToken? name = test.bindingIdentifier;
+            if (name != null) {
+                found.add(binding(name as SyntaxToken, test, TextSpan.fromBounds(test.span().start, statement.thenStatement.span().end())));
+            }
+        }
+        return found;
+    }
+    if (node is WhileStatementSyntax loop) {
+        if (loop.condition is IsExpressionSyntax test) {
+            SyntaxToken? name = test.bindingIdentifier;
+            if (name != null) {
+                found.add(binding(name as SyntaxToken, test, TextSpan.fromBounds(test.span().start, loop.body.span().end())));
+            }
+        }
+        return found;
+    }
+    if (node is IfExpressionSyntax conditional) {
+        if (conditional.condition is IsExpressionSyntax test) {
+            SyntaxToken? name = test.bindingIdentifier;
+            if (name != null) {
+                found.add(binding(name as SyntaxToken, test, TextSpan.fromBounds(test.span().start, conditional.thenExpression.span().end())));
+            }
+        }
+    }
+    return found;
+}
+
+// ---- positions in the tree ----
+
+/// The nodes from the root down to the tightest one holding `offset`.
+export fun pathTo(root: SyntaxNode, offset: Int): List<SyntaxNode> {
+    List<SyntaxNode> path = [root];
+    SyntaxNode current = root;
+    while (true) {
+        SyntaxNode? next = null;
+        for (child in current.getChildren()) {
+            if (!containsOffset(child.span(), offset)) {
+                continue;
+            }
+            if (next == null || child.span().length <= (next as SyntaxNode).span().length) {
+                next = child;
+            }
+        }
+        if (next == null) {
+            return path;
+        }
+        path.add(next as SyntaxNode);
+        current = next as SyntaxNode;
+    }
+    return path;
+}
+
+/// The names a node holds that nameTokenOf does not give: those an import brings in, an alias, each part of a dotted type,
+/// what an extern block, a record or an enum declares, and what a pattern names.
+fun otherNameTokens(node: SyntaxNode): List<SyntaxToken> {
+    List<SyntaxToken> tokens = [];
+    if (node is ImportDeclarationSyntax importNode) {
+        if (!importNode.isGrouped() && !importNode.isWildcard() && importNode.pathSegments.length > 0) {
+            tokens.add(importNode.pathSegments[importNode.pathSegments.length - 1]);
+        }
+        for (name in importNode.importedNames) {
+            tokens.add(name);
+        }
+    } else if (node is IncludeDeclarationSyntax || node is ForeignImportDeclarationSyntax) {
+        SyntaxToken? alias = if (node is IncludeDeclarationSyntax includeNode) includeNode.alias else (node as ForeignImportDeclarationSyntax).alias;
+        if (alias != null) {
+            tokens.add(alias);
+        }
+    } else if (node is TypeReferenceSyntax reference) {
+        for (segment in reference.pathSegments) {
+            tokens.add(segment);
+        }
+    } else if (node is ExternHandleDeclarationSyntax handle) {
+        tokens.add(handle.identifier);
+    } else if (node is ExternConstantDeclarationSyntax constant) {
+        tokens.add(constant.identifier);
+    } else if (node is RecordDeclarationSyntax recordNode) {
+        tokens.add(recordNode.identifier);
+    } else if (node is RecordFieldSyntax field) {
+        tokens.add(field.identifier);
+    } else if (node is EnumDeclarationSyntax enumNode) {
+        tokens.add(enumNode.identifier);
+    } else if (node is EnumVariantSyntax variant) {
+        tokens.add(variant.identifier);
+    } else if (node is NewtypeDeclarationSyntax newtype) {
+        tokens.add(newtype.identifier);
+    } else if (node is EnumVariantPatternSyntax pattern) {
+        SyntaxToken? owner = pattern.enumName;
+        if (owner != null) {
+            tokens.add(owner);
+        }
+        tokens.add(pattern.variantName);
+    } else if (node is ContextualMemberAccessExpressionSyntax contextual) {
+        tokens.add(contextual.memberName);
+    } else if (node is NamedArgumentSyntax argument) {
+        tokens.add(argument.nameToken);
+    } else if (node is TypePatternSyntax typed) {
+        tokens.add(typed.identifier);
+    } else if (node is IsExpressionSyntax test) {
+        SyntaxToken? bound = test.bindingIdentifier;
+        if (bound != null) {
+            tokens.add(bound);
+        }
+    } else if (node is ForStatementSyntax loop) {
+        tokens.add(loop.identifier);
+        for (extra in loop.additionalIdentifiers) {
+            tokens.add(extra);
+        }
+    }
+    return tokens;
+}
+
+/// The name token a node names, when it names one: a use or a declaration.
+export fun nameTokenOf(node: SyntaxNode): SyntaxToken? {
+    if (node is NameExpressionSyntax name) {
+        return name.identifierToken;
+    }
+    if (node is MemberAccessExpressionSyntax access) {
+        return access.nameToken;
+    }
+    if (node is AssignmentExpressionSyntax assignment) {
+        return assignment.identifierToken;
+    }
+    if (node is FunctionDeclarationSyntax function) {
+        return function.identifier;
+    }
+    if (node is ClassDeclarationSyntax classNode) {
+        return classNode.identifier;
+    }
+    if (node is InterfaceDeclarationSyntax contract) {
+        return contract.identifier;
+    }
+    if (node is VariableDeclarationSyntax variable) {
+        return variable.identifier;
+    }
+    if (node is ParameterSyntax parameter) {
+        return parameter.identifier;
+    }
+    return null;
+}
+
+/// The name under `offset`: a use or a declaration (SyntaxNavigator.IdentifierAt).
+export fun identifierAt(root: SyntaxNode, offset: Int): SyntaxToken? {
+    // The nodes around the offset hold it but for a few, whose span leaves out a name of theirs: then all are looked at.
+    return nameAmong(pathTo(root, offset), offset) ?? nameAmong(root.descendantsAndSelf(), offset);
+}
+
+fun nameAmong(nodes: List<SyntaxNode>, offset: Int): SyntaxToken? {
+    for (node in nodes) {
+        SyntaxToken? token = nameTokenOf(node);
+        if (token != null) {
+            if (token.text.length > 0 && containsOffset(token.span(), offset)) {
+                return token;
+            }
+            continue;
+        }
+        for (other in otherNameTokens(node)) {
+            if (other.text.length > 0 && containsOffset(other.span(), offset)) {
+                return other;
+            }
+        }
+    }
+    return null;
+}
+
+/// Every place a tree names `name` (ReferenceFinder.FindByName): uses, declarations and type names, in order.
+export fun spansNamed(root: SyntaxNode, name: String): List<TextSpan> {
+    List<TextSpan> spans = [];
+    if (name.length == 0) {
+        return spans;
+    }
+    Set<Int> seen = Set<Int>();
+    for (node in root.descendantsAndSelf()) {
+        SyntaxToken? token = nameTokenOf(node);
+        for (one in if (token == null) otherNameTokens(node) else [token]) {
+            if (one.text == name && !seen.contains(one.span().start)) {
+                seen.add(one.span().start);
+                spans.add(one.span());
+            }
+        }
+    }
+    spans.sort(fun(a: TextSpan, b: TextSpan): Int => a.start - b.start);
+    return spans;
+}
+
+/// Why `name` cannot be a new name (ReferenceFinder.Validate), or null when it can.
+export fun renameRefusal(name: String): String? {
+    if (name.trim().length == 0) {
+        return "The new name cannot be empty.";
+    }
+    SourceText probe = SourceText.from(name, "<rename>");
+    SyntaxToken token = Lexer(probe).lex();
+    if (token.kind != SyntaxKind.IdentifierToken && token.text == name && str(token.kind).endsWith("Keyword")) {
+        return "'" + name + "' is a Froglet keyword.";
+    }
+    String first = name.substring(0, 1);
+    if (!isLetterText(first) && first != "_") {
+        return "'" + name + "' does not start with a letter or an underscore.";
+    }
+    for (i in 0..name.length) {
+        String c = name.substring(i, 1);
+        if (!isLetterText(c) && !"0123456789".contains(c) && c != "_") {
+            return "'" + name + "' contains the character '" + c + "', which is not allowed in a name.";
+        }
+    }
+    return null;
+}
+
+fun isLetterText(c: String): Bool {
+    return c.toLower() != c.toUpper() || "abcdefghijklmnopqrstuvwxyz".contains(c.toLower());
+}
+
+// ---- semantic tokens ----
+
+/// The legend of the token types, in the order the encoded data refers to them (the C# server's).
+export fun tokenTypeLegend(): List<String> {
+    return ["keyword", "string", "number", "operator", "function", "method", "class", "interface", "variable", "parameter", "property", "namespace"];
+}
+
+fun typeIndexOf(kind: DeclarationKind): Int {
+    if (kind == DeclarationKind.Function) { return 4; }
+    if (kind == DeclarationKind.Method || kind == DeclarationKind.Constructor || kind == DeclarationKind.Event) { return 5; }
+    if (kind == DeclarationKind.Class || kind == DeclarationKind.Struct || kind == DeclarationKind.Record || kind == DeclarationKind.Enum) { return 6; }
+    if (kind == DeclarationKind.Interface) { return 7; }
+    if (kind == DeclarationKind.Parameter) { return 9; }
+    if (kind == DeclarationKind.Field || kind == DeclarationKind.EnumMember) { return 10; }
+    if (kind == DeclarationKind.Import) { return 11; }
+    return 8;
+}
+
+/// One classified token: its span, its type's index in the legend, whether it declares its name.
+export class ClassifiedToken {
+    var span: TextSpan;
+    var tokenType: Int;
+    var isDeclaration: Bool;
+    init(span: TextSpan, tokenType: Int, isDeclaration: Bool) {
+        this.span = span;
+        this.tokenType = tokenType;
+        this.isDeclaration = isDeclaration;
+    }
+}
+
+/// The tokens of a document, classified: keywords, strings, numbers and operators from the lexer, names from the
+/// declarations (a name used takes the kind of the declaration of that name). `brought`: the names that imports bring.
+export fun classifyTokens(source: SourceText, tree: SyntaxTree, brought: Map<String, DeclarationKind>): List<ClassifiedToken> {
+    Map<Int, Int> roleType = {};
+    Map<Int, Bool> roleDeclares = {};
+    Map<String, Int> byName = {};
+    for (d in flatten(declarationsOf(tree.root))) {
+        Int declaredType = typeIndexOf(d.kind);
+        roleType[d.nameSpan.start] = declaredType;
+        roleDeclares[d.nameSpan.start] = true;
+        if (d.name.length > 0 && !byName.containsKey(d.name)) {
+            byName[d.name] = declaredType;
+        }
+    }
+    for (name in brought) {
+        if (!byName.containsKey(name)) {
+            byName[name] = typeIndexOf(brought[name]);
+        }
+    }
+    for (node in tree.root.descendantsAndSelf()) {
+        SyntaxToken? token = null;
+        var fallback = 8;
+        if (node is NameExpressionSyntax name) {
+            token = name.identifierToken;
+        } else if (node is AssignmentExpressionSyntax assignment) {
+            token = assignment.identifierToken;
+        } else if (node is MemberAccessExpressionSyntax access) {
+            token = access.nameToken;
+            fallback = 10;
+        } else if (node is TypeReferenceSyntax reference) {
+            token = reference.nameToken;
+            fallback = 6;
+        }
+        if (token == null) {
+            continue;
+        }
+        SyntaxToken t = token as SyntaxToken;
+        if (t.text.length == 0 || roleType.containsKey(t.position)) {
+            continue;
+        }
+        Int usedType = if (fallback == 10) 10 else if (byName.containsKey(t.text)) byName[t.text] else fallback;
+        roleType[t.position] = usedType;
+        roleDeclares[t.position] = false;
+    }
+    List<ClassifiedToken> tokens = [];
+    Lexer lexer = Lexer(source);
+    while (true) {
+        SyntaxToken token = lexer.lex();
+        if (token.kind == SyntaxKind.EndOfFileToken) {
+            break;
+        }
+        if (token.text.length == 0) {
+            continue;
+        }
+        if (token.kind == SyntaxKind.IdentifierToken) {
+            if (roleType.containsKey(token.position)) {
+                tokens.add(ClassifiedToken(token.span(), roleType[token.position], roleDeclares[token.position]));
+            }
+            continue;
+        }
+        Int lexical = lexicalType(token.kind);
+        if (lexical >= 0) {
+            tokens.add(ClassifiedToken(token.span(), lexical, false));
+        }
+    }
+    return tokens;
+}
+
+fun lexicalType(kind: SyntaxKind): Int {
+    if (kind == SyntaxKind.StringToken) {
+        return 1;
+    }
+    if (kind == SyntaxKind.NumberToken) {
+        return 2;
+    }
+    if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.BadToken) {
+        return -1;
+    }
+    String name = str(kind);
+    if (name.endsWith("Keyword")) {
+        return 0;
+    }
+    return if (name.endsWith("Token")) 3 else -1;
+}

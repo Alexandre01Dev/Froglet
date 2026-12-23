@@ -1,0 +1,17 @@
+import std.sync.{ Channel }
+fun save(log: List<String>, gate: Channel) {
+    log.add("saving")
+    var v = await gate.receive()
+    log.add("saved ${v}")
+}
+fun main() {
+    List<String> log = []
+    var gate = Channel()
+    save(log, gate).detach()
+    log.add("released")
+    print(log)
+    await gate.send(1)
+    var x = await Future.resolved(0)
+    print(log)
+}
+main().detach()

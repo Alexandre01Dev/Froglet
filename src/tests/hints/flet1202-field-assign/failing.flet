@@ -1,0 +1,8 @@
+class Tally {
+    var counts: Map<String, Int>
+
+    init() {
+        counts = Map<String, Int>()
+    }
+}
+print(Tally().counts.length)
