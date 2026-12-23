@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Render.{Put, Draw, Middle, Largest, Circle, Other}
 import Shapes.{Canvas, Point, Square, Shape, Ink}
 import csharp "Shapes.cs" as drawing

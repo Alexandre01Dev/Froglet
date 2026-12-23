@@ -1,4 +1,6 @@
 // C called from several workers at once.
+using interop.c;
+
 include std.parallel as parallel;
 import work.{squares}
 

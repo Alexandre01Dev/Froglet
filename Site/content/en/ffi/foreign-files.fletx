@@ -1,16 +1,25 @@
 // covers: ffi.foreign-files ffi.foreign-files-c ffi.foreign-files-rust ffi.foreign-files-python ffi.foreign-files-java ffi.foreign-files-csharp
 // covers: ffi.foreign-built-library ffi.foreign-doc ffi.foreign-consent
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref};
+import site.{Page, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page>
         <p>
-            Put a C, C++, Rust, Python, Java or C# file beside a Froglet program and call what is in it. Nothing is declared, no line is added to <code>project.pad</code>, and no binding is generated: frog reads the file, checks your calls against it, has it compiled with your program, and keeps the result until something changes.
+            Put a C, C++, Rust, Python, Java or C# file beside a Froglet program, say which language it is in, and call what it holds. No function is declared and no binding is generated: frog reads the file, checks your calls against it, has it compiled with your program, and keeps the result until something changes.
         </p>
         <Code text={"// physics.h, beside main.flet, with physics.c\n\n/// Where a falling thing is.\nVec2 step(Vec2 at, Vec2 *speed, double dt);"}/>
-        <Code text={"import physics.{step, Vec2}\n\nvar speed = Vec2(x: 3.0, y: 0.0);\nprint(step(Vec2(x: 0.0, y: 100.0), ref speed, 1.0));"}/>
+        <Code text={"using interop.c;\n\nimport physics.{step, Vec2}\n\nvar speed = Vec2(x: 3.0, y: 0.0);\nprint(step(Vec2(x: 0.0, y: 100.0), ref speed, 1.0));"}/>
         <p>The command is <code>frog run main.flet</code>, as for any program. The editor knows the file too: completion, types, the comments of the other language, go to definition, and errors at their place.</p>
+
+        <h2>Saying which language</h2>
+        <p>Who opens a Froglet file sees at once that it is not all Froglet. The languages are <code>c</code> (C++ behind a header too), <code>rust</code>, <code>python</code>, <code>java</code> and <code>csharp</code>.</p>
+        <ul>
+            <li><code>using interop.c;</code> above the imports of a file, for that file alone.</li>
+            <li><code>using interop.c</code> in <code>project.pad</code>, for the whole project.</li>
+            <li><code>{"import physics.{step} using interop.c;"}</code> on the line.</li>
+        </ul>
+        <p>Without any of them, <Diag code="FLET1399"/> gives the line to write, and <code>frog check</code> writes it. An import that names its language, <code>{"import python \"math\""}</code>, needs no more.</p>
 
         <h2>Naming the file</h2>
         <ul>
@@ -19,7 +28,7 @@ export fun App(): Node {
             <li><code>{"include \"csrc/physics.h\" as p;"}</code> names the file by its path, as an HTML or a CSS file is.</li>
             <li><code>{"import c \"sqlite3.h\" as sqlite"}</code> names a library that is installed on the machine, by its header. The same form with <code>python</code>, <code>java</code>, <code>csharp</code> or <code>rust</code> names what that language finds by itself: a module, a class, a type, a crate, such as those that <Xref page="ffi/foreign-packages">frog add</Xref> brings.</li>
         </ul>
-        <p>When <code>physics.h</code> and <code>physics.rs</code> both exist, frog asks which one is meant: <code>{"import rust \"physics.rs\" as physics"}</code>.</p>
+        <p>When <code>physics.h</code> and <code>physics.rs</code> both exist, frog takes the one whose language the file announces, or asks: <code>{"import physics.{step} using interop.rust;"}</code>.</p>
 
         <h2>What crosses</h2>
         <ul>

@@ -5,7 +5,7 @@ language's own tools.
 
 ## Another language, called from Froglet
 
-Put the file beside your program and import it.
+Put the file beside your program, say its language (`using interop.c;`) and import it.
 
 | Folder | What is beside `main.flet` | Type | It needs |
 |---|---|---|---|

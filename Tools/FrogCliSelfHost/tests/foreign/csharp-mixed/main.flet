@@ -1,4 +1,7 @@
 // C and C# in one program, one called from inside the other.
+using interop.c;
+using interop.csharp;
+
 import physics.{mean}
 import Calls.{Twice, Mean}
 

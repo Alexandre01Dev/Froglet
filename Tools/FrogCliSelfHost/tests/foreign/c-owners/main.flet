@@ -1,3 +1,5 @@
+using interop.c;
+
 import box.*
 
 fun openBox(): Int {

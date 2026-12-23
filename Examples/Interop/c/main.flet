@@ -1,4 +1,6 @@
-// physics.h is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// physics.h, in C, is a module: the next line says that there is C behind it. Run it with `frog run main.flet`.
+using interop.c;
+
 import physics.{step, mean, Vec2, GRAVITY}
 
 Vec2 at = Vec2(x: 0.0, y: 100.0);
