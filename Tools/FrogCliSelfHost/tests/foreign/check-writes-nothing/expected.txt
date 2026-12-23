@@ -1,0 +1,29 @@
+== without a frog.lock
+$ frog check main.flet
+  frog.lock is missing: checked with the one that frog install, build, run and test write.
+OK main.flet
+   nothing was written
+   nothing was started
+== with one that is current
+  1 dependency installed
+2
+$ frog check main.flet
+OK main.flet
+   nothing was written
+   nothing was started
+== with an old one
+$ frog check main.flet
+  frog.lock is out of date: checked with the one that frog install, build, run and test write.
+OK main.flet
+   nothing was written
+   nothing was started
+== a folder that asks for more than it was granted
+$ frog check main.flet
+error: New capabilities need your approval
+  A package would reach more than frog.lock grants it:
+    • phys 0.0.9 → 0.1.0 now wants fs
+  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package
+  starts. Only 'frog add' grants without asking, and it prints what it grants.
+  → If you trust it, run the same command again with --allow-capability fs.
+   nothing was written
+   nothing was started

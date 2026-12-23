@@ -25,6 +25,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 |---|---|---|---|---|---|---|
 | Language server (`froglet-lsp`) | `.flet`, `.fleti`, `project.pad`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
 | Language server of the frog written in Froglet (`frog lsp`) | `.flet`, `.fletx`, `project.pad`, `frog.lock`, `.frog/packages`; the pages, style sheets, shaders and files of C, Rust and other languages that a program names, with the headers they include, those of the machine's libraries among them | nothing | no | no | no | no |
+| `frog check`, `frog doc`, `frog audit`, `frog list` | the same | of the project, only the certain repairs that `frog check` makes in its `.flet` files and prints (`--no-fix`, or `fix { auto = off }`, turns them off); frog's own cache in `~/.frog` | no | no | no | no |
 | Compiler (`FletCompilation`, the project system) | the same | no | no | no | no | no |
 | MCP server (`frog mcp`): `frog_check`, `frog_explain`, `frog_definition`, `frog_references`, `frog_hover` | the same | no | no | no | no | no |
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |

@@ -8,6 +8,7 @@ made on the spot. The first part of an address says how it behaves, so that one 
     /other/...      an archive holds another package than the one asked for
     /huge/...       every answer is 40 MB;    /endless/...  never ends;    /error/...  is the error 500
     /hostile/...    answers of a search: names and texts made to do harm
+    /elsewhere/...  what nothing should ask: each request is a line of the file `asked` of the folder
 
 registry.py <folder> <command...>: serves, runs the command with FROG_CRATES_URL and the others at /good, and stops with it. In the
 command, $REGISTRY is the address of the server, to which one of the words above is added.
@@ -18,12 +19,14 @@ ESCAPE = "\x1b[2J\x1b[31m"
 hex256 = lambda data: hashlib.sha256(data).hexdigest()
 
 
-def crate(name, version, needs, source, build="", inside=None, more={}):
-    """A .crate: a tar.gz of <name>-<version>/, with the Cargo.toml that a registry has."""
+def crate(name, version, needs, source, build="", inside=None, more={}, written=None):
+    """A .crate: a tar.gz of <name>-<version>/, with the Cargo.toml that a registry has. `written`: other lines than its own for [package] and [lib]."""
     lines = ["[package]", 'edition = "2021"', f'name = "{inside or name}"', f'version = "{version}"', "build = " + ('"build.rs"' if build else "false"),
              "autobins = false", "", "[lib]", f'name = "{name.replace("-", "_")}"', 'path = "src/lib.rs"', "", "[features]", 'default = []', 'loud = []', ""]
     for need, wanted in needs.items():
         lines += [f"[dependencies.{need}]", f'version = "{wanted}"', ""]
+    if written is not None:
+        lines = ["[package]", 'edition = "2021"', f'name = "{name}"', f'version = "{version}"', *written]
     files = {"Cargo.toml": "\n".join(lines), "src/lib.rs": source, **more}
     if build:
         files["build.rs"] = build
@@ -103,6 +106,13 @@ def crates(changed, other):
         "small-numbers": [(v, {}, crate("small-numbers", v, {}, SMALL + mark)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, {"small-numbers": "^0.3"}, tiny(v)) for v in ("1.0.0", "1.1.0", "1.2.0")],
         "built": [("1.0.0", {}, crate("built", "1.0.0", {}, "pub fn one() -> i32 { 1 }", "fn main() {}"))],
+        # What runs when a program is built, in other words than `cargo publish` writes.
+        "script-named": [("1.0.0", {}, crate("script-named", "1.0.0", {}, "pub fn one() -> i32 { 1 }", more={"other.rs": "fn main() {}"}, written=["build = 'other.rs'"]))],
+        "script-tight": [("1.0.0", {}, crate("script-tight", "1.0.0", {}, "pub fn one() -> i32 { 1 }", more={"other.rs": "fn main() {}"}, written=['"build"="other.rs"']))],
+        "macro-usual": [("1.0.0", {}, crate("macro-usual", "1.0.0", {}, "", written=["[lib]", "proc-macro = true"]))],
+        "macro-tight": [("1.0.0", {}, crate("macro-tight", "1.0.0", {}, "", written=["[lib]", "proc-macro=true"]))],
+        "macro-typed": [("1.0.0", {}, crate("macro-typed", "1.0.0", {}, "", written=["[lib]", 'crate-type = ["proc-macro"]']))],
+        "without": [("1.0.0", {}, crate("without", "1.0.0", {}, "pub fn one() -> i32 { 1 }", written=['description = """', 'build = "other.rs"', '"""']))],
         # A module that is the file it is in: rustc refuses it, and a reader must not follow it for ever.
         "looped": [("1.0.0", {}, crate("looped", "1.0.0", {}, "#[path = \"lib.rs\"] pub mod again;\n#[path = \"lib.rs\"] pub mod more;\npub fn one() -> i32 { 1 }\n"))],
     }
@@ -229,6 +239,10 @@ class Registry(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b'{"crates": [ ' + b" " * 100_000)
                 sent += 100_000
             return
+        if way == "elsewhere":
+            with open(os.path.join(self.folder, "asked"), "a") as asked:
+                asked.write(self.path + "\n")
+            return self.answer("", status=404)
         if way == "error":
             return self.answer({"errors": []}, status=500)
         if way not in self.made:

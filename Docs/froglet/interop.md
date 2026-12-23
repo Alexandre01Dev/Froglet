@@ -161,8 +161,9 @@ A file of your project needs no permission: you put it there. `forbid ffi` in `p
 `capabilities` line has to list `ffi`. An installed package that brings one must declare `capabilities ffi`, which you grant when you add
 it. `frog audit` lists every foreign file that the program uses.
 
-Opening a folder in an editor and `frog check` read these files and start nothing. `frog build`, `run` and `test` run the C compiler
-and `rustc`.
+Opening a folder in an editor and `frog check` read these files and start nothing. A check writes nothing in the project but the certain
+repairs of `.flet` files that it prints (`--no-fix` turns them off); a `frog.lock` that is missing or out of date is left as it is.
+`frog build`, `run` and `test` run the C compiler and `rustc`.
 
 ## Limits
 
