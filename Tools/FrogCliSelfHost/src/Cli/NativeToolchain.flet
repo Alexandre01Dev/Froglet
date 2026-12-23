@@ -2407,7 +2407,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (linked != 0) {
             cli.eprint("error: the link failed with exit code ${linked}");
             for (sentence in undefinedFunctions(mod.shims)) {
-                cli.eprint("error FLET1398: ${sentence}");
+                cli.eprint("error FLET1391: ${sentence}");
             }
             return false;
         }
