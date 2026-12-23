@@ -596,7 +596,7 @@ fun builtInMacros(platform: CPlatform): List<String> {
 
 /// Whether `name` is a header of the system or of the compiler, which the C compiler has even when no folder that frog knows
 /// does. What its types are is then not known here: a function that takes one is left out.
-fun isSystemHeader(name: String): Bool {
+export fun isSystemHeader(name: String): Bool {
     for (folder in ["sys/", "net/", "netinet/", "netinet6/", "arpa/", "mach/", "machine/", "os/", "dispatch/", "objc/", "libkern/", "IOKit/", "CoreFoundation/", "CoreServices/",
             "CoreGraphics/", "Foundation/", "Security/", "linux/", "asm/", "asm-generic/", "bits/", "gnu/"]) {
         if (name.startsWith(folder)) {

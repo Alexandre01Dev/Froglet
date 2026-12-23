@@ -151,8 +151,9 @@ need, and call that.
 - **A struct is of the header it is imported from.** `Vec` of `vec.h` and `Vec` of `world.h`, which includes `vec.h`, are two types for Froglet: import all
   that uses it from one header, `import world.{Vec, len, wind}`, which offers what it includes.
 - **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
-  library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The header of the C library
-  itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
+  library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The headers of
+  the C library are read the same way, `import c "math.h" as math`, then `math.round(3.4)`; a function that takes any number of arguments, such as
+  `printf`, is left out. Where no C compiler has brought these headers, declare the function you need: `extern "c" fun puts(text: String): Int32;`.
 - **A header that wants a macro first** (`FLET1393`): write one of yours that defines it and includes the other, and import yours.
 
   ```c
