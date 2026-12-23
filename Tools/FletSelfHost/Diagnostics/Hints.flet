@@ -38,6 +38,8 @@ export class Hint {
     var certain: Bool = false;
     /// The write replaces the diagnostic's line and the next one, joined (`return` alone on its line, then markup).
     var joinsNext: Bool = false;
+    /// The parser loses nothing at this error: what it says of the lines after is an error of theirs.
+    var readsOn: Bool = false;
 
     init(help: String, write: String?) {
         this.help = help;
@@ -514,8 +516,8 @@ fun isParseCode(code: String): Bool {
 }
 
 /// The diagnostics to print: for each file, the first parse error gets a hint when its tokens are a known foreign
-/// construct, and then the file's later parse errors, which follow from it, are dropped. `read` gives a file's
-/// source (null when it cannot be read: no hint for that file).
+/// construct, and then the file's later parse errors, which follow from it, are dropped (not when the parser reads on
+/// from the right place: Hint.readsOn). `read` gives a file's source (null when it cannot be read: no hint for that file).
 export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
     List<Diagnostic> kept = [];
     Map<String, Bool> seen = {};
@@ -546,7 +548,7 @@ export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): Sour
                         diagnostic.write = hint.write;
                         diagnostic.writeIsCertain = hint.certain;
                         diagnostic.writeJoinsNext = hint.joinsNext;
-                        recognised[file] = true;
+                        if (!hint.readsOn) { recognised[file] = true; }
                     }
                 }
             }
@@ -1626,8 +1628,10 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
     if (t.kind(k - 1) == SyntaxKind.CloseBraceToken && t.sameLine(k - 1, k) && startsStatement(t, k)) {
         // `if (c) { a(); } b();` on one line: the '}' of a block ends no statement. A ';' after it does, as a line
         // break would; nothing else changes.
-        return sure("A block's '}' does not end the statement: put the next statement on its own line, or write ';' after the '}'.",
+        Hint ended = sure("A block's '}' does not end the statement: put the next statement on its own line, or write ';' after the '}'.",
             t.rewrite(t.end(k - 1), t.end(k - 1), ";"));
+        ended.readsOn = true;
+        return ended;
     }
     if (t.kind(k) == SyntaxKind.OpenBraceToken) {
         return trailingLambda(t, k);

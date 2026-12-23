@@ -209,6 +209,93 @@ static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue arg
     return argv;
 }
 
+#if !defined(_WIN32) && !defined(__wasm__)
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+
+/* A program told to stop (SIGTERM, SIGHUP, SIGINT) while it waits for one it started passes the word on, lets it end, then
+ * ends of the same signal: `frog run` and the program it runs stop as one. What a terminal's Ctrl+C says, both hear it, so
+ * it is not said twice. A signal the program itself handles or ignores is left alone. */
+#define FROGLET_OS_WAITS 64
+static const int froglet_os_told_by[] = { SIGTERM, SIGHUP, SIGINT };
+static pthread_mutex_t froglet_os_waits_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct sigaction froglet_os_before[3];
+static bool froglet_os_taken[3];
+static int froglet_os_waits;
+static _Atomic pid_t froglet_os_waited[FROGLET_OS_WAITS];
+static _Atomic int froglet_os_told;
+
+static void froglet_os_pass_on(int signal_number, siginfo_t *info, void *context) {
+    (void)context;
+    int before = errno;
+    atomic_store(&froglet_os_told, signal_number);
+    if (signal_number != SIGINT || (info != NULL && info->si_pid > 0)) {
+        for (int i = 0; i < FROGLET_OS_WAITS; i++) {
+            pid_t pid = atomic_load(&froglet_os_waited[i]);
+            if (pid > 0)
+                kill(pid, signal_number);
+        }
+    }
+    errno = before;
+}
+
+static void froglet_os_wait_begins(void) {
+    pthread_mutex_lock(&froglet_os_waits_lock);
+    if (froglet_os_waits++ == 0) {
+        for (int i = 0; i < 3; i++) {
+            struct sigaction told;
+            memset(&told, 0, sizeof told);
+            told.sa_sigaction = froglet_os_pass_on;
+            told.sa_flags = SA_SIGINFO | SA_RESTART;
+            sigemptyset(&told.sa_mask);
+            froglet_os_taken[i] = sigaction(froglet_os_told_by[i], NULL, &froglet_os_before[i]) == 0 &&
+                !(froglet_os_before[i].sa_flags & SA_SIGINFO) && froglet_os_before[i].sa_handler == SIG_DFL &&
+                sigaction(froglet_os_told_by[i], &told, NULL) == 0;
+        }
+    }
+    pthread_mutex_unlock(&froglet_os_waits_lock);
+}
+
+static void froglet_os_wait_for(pid_t pid) {
+    for (int i = 0; i < FROGLET_OS_WAITS; i++) {
+        pid_t none = 0;
+        if (atomic_compare_exchange_strong(&froglet_os_waited[i], &none, pid))
+            break;
+    }
+    int told = atomic_load(&froglet_os_told);
+    if (told != 0)
+        kill(pid, told);
+}
+
+/* `pid`'s end as waitpid says it; -1 when no program was started. */
+static int froglet_os_wait_ends(pid_t pid) {
+    int wstatus = 0;
+    if (pid > 0) {
+        while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+        for (int i = 0; i < FROGLET_OS_WAITS; i++) {
+            pid_t mine = pid;
+            if (atomic_compare_exchange_strong(&froglet_os_waited[i], &mine, 0))
+                break;
+        }
+    }
+    pthread_mutex_lock(&froglet_os_waits_lock);
+    if (--froglet_os_waits == 0) {
+        for (int i = 0; i < 3; i++) {
+            if (froglet_os_taken[i])
+                sigaction(froglet_os_told_by[i], &froglet_os_before[i], NULL);
+        }
+        int told = atomic_exchange(&froglet_os_told, 0);
+        if (told != 0) {
+            fflush(NULL);
+            raise(told);
+        }
+    }
+    pthread_mutex_unlock(&froglet_os_waits_lock);
+    return wstatus;
+}
+#endif
+
 static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, bool has_args,
         FrogletStatus *status) {
     int argc = 0;
@@ -249,8 +336,10 @@ static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, b
     CloseHandle(pi.hThread);
     return (int64_t)(int32_t)exit_code;
 #else
+    froglet_os_wait_begins();
     pid_t pid = fork();
     if (pid < 0) {
+        froglet_os_wait_ends(-1);
         for (int i = 0; i < argc; i++) free(argv[i]);
         free(argv);
         froglet_fail(status, "FLET3005", "Process could not be started.");
@@ -260,8 +349,8 @@ static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, b
         execvp(argv[0], argv);
         _exit(127);
     }
-    int wstatus = 0;
-    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    froglet_os_wait_for(pid);
+    int wstatus = froglet_os_wait_ends(pid);
     for (int i = 0; i < argc; i++) free(argv[i]);
     free(argv);
     if (WIFEXITED(wstatus))
@@ -372,8 +461,10 @@ static FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue
         froglet_fail(status, "FLET3005", "Cannot create process pipe.");
         return froglet_null();
     }
+    froglet_os_wait_begins();
     pid_t pid = fork();
     if (pid < 0) {
+        froglet_os_wait_ends(-1);
         close(pipefd[0]);
         close(pipefd[1]);
         for (int i = 0; i < argc; i++) free(argv[i]);
@@ -393,6 +484,7 @@ static FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue
         execvp(argv[0], argv);
         _exit(127);
     }
+    froglet_os_wait_for(pid);
     close(pipefd[1]);
     size_t cap = 4096, len = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
@@ -418,8 +510,7 @@ static FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue
         }
     }
     close(pipefd[0]);
-    int wstatus = 0;
-    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    int wstatus = froglet_os_wait_ends(pid);
     for (int i = 0; i < argc; i++) free(argv[i]);
     free(argv);
     if (exceeded || buf == NULL) {
