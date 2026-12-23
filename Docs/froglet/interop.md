@@ -127,13 +127,20 @@ need, and call that.
   at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
   Nor does anything watch a `List<UInt8>` that has a count of its own, `int read(uint8_t *to, size_t size)`: C is given the list itself, without a copy.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
+- **What the body shows.** When the C file is in your project, its body says more than the names. `m[i * n + j]` shows that `n` is the side of a table and not how
+  many values it has: `trace(const double *m, int n)` is `trace(m: List<Float>, n: Int32)`. `bins[letter]++` shows that `int *bins` is several values, and
+  `while (first != last)` that `last` is where the values of `first` end: these two are left out, with the reason.
 - **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
   copy that stays for as long as the program runs, one however often you give the same: values that change at each call take memory each time. Of a
   library without its source, frog knows only what the header says: a pointer with the function that frees it (`void (*)(void *)`, as in
   `sqlite3_bind_text`) is a block of C's own, and that parameter disappears.
+  A text, or a list that is only read, that C frees, `void eat(char *text) { ...; free(text); }`, or that it keeps in a field that it frees later, is a block of
+  C's own too. A function that frees a struct or a list that it writes in is left out.
   A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy.
 - **A pointer and a length that C gives** make one value too: `const char *first_line(size_t *length)`, a function that takes `const char *part, size_t length`,
   a struct with `const char *name; size_t name_length;`. Bytes without a length (`const uint8_t *`) are a `Pointer?`, never a text.
+  The names have to say it, `text` and `length`, `data` and `size`, `name` and `name_length`: `const char *title; int length;` of a song, or `const char *name; size_t size;`
+  of a file, are a text that ends at its zero, and a number. Where they leave a doubt, `const char *name, size_t length`, the text ends at the length or at a zero, whichever comes first.
   A `const unsigned char *` without a length is a text, as SQLite means it: say `const uint8_t *` for bytes.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
@@ -163,7 +170,8 @@ need, and call that.
   ```
 - **A `char *` that a function gives** is copied. It is freed too when that is sure: the header says it is yours (`__attribute__((malloc))`), the
   source shows a block from `malloc` or `strdup` that is returned and put nowhere else, or the header has a function for it: `greet_free(char *)`
-  frees what `greet_hello` gives, and your program has nothing to call. Otherwise it is not: a function that gives you memory without
+  frees what `greet_hello` gives, and your program has nothing to call, unless the source shows that the text stays C's: a literal, a variable, `names[k]`. A library
+  without its source has to say `const char *` for those. Otherwise it is not: a function that gives you memory without
   saying it leaks, as it does from C.
 - **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`: one that gives
   NULL all the same is an error (`FLET3111`). A text that a function

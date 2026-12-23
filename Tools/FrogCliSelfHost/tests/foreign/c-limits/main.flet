@@ -1,0 +1,73 @@
+// The limits of what frog reads in C: what the bodies of thing.c keep, free or count without saying it plainly, and names that say something else.
+using interop.c;
+
+import thing.*
+
+fun keeping(): Void {
+    var place = "pond";
+    add_item(Item(name: "an item of the ${place}", price: 12));
+    add_words(["the first word of the ${place}", "two", "the last word of the ${place}"]);
+    label_is("a", "a label of the ${place}");
+    title_is("a title of the ${place}");
+    swap_title("another title of the ${place}");
+    push("a thing of the ${place}", 13);
+    best_of([Item(name: "a dear one of the ${place}", price: 40), Item(name: "a cheap one of the ${place}", price: 3)]);
+    bytes_are("bytes of the ${place}");
+    curve_is([1.0, 2.0, 3.0, 4.0]);
+    slot_is(1, "a slot of the ${place}");
+    note("a note of the ${place}");
+    var heard = 0;
+    later(fun(number: Int) {
+        heard += number;
+        print("told ${number}, ${heard} in all");
+    });
+}
+keeping();
+stir();
+print(kept());
+print("${curve_sum()}");
+tell_all(3);
+tell_all(4);
+
+print("${track(0).title}, ${track(0).length} | ${track(1).title}, ${track(1).length}");
+print("${file_info().name}, ${file_info().size} | ${most_used().word}, ${most_used().count}");
+var seconds = 0;
+print("${song_title(0, ref seconds)}, ${seconds}");
+each_file(fun(name: String?, size: Int) {
+    print("${name}, ${size}");
+});
+play("Blue frog", 215);
+print("${part().text}, ${part().length}");
+
+for (k in 0..3) {
+    print("${thing_describe(k)} ${thing_name(k)} ${thing_colour(k)} ${thing_copy("a copy")}");
+}
+print("${eat("a text")} ${eat_const("another")} ${eat_numbers([1.5, 2.5])}");
+for (name in ["Ada", "Grace", "Edith"]) {
+    owner_is(name);
+}
+stir();
+print(owner() ?? "nobody");
+
+print("${flags_sum(Flags(mode: 5, level: -8, on: true))} ${fixed_sum(Fixed(pair: [1, 2], name: "four", one: 5))}");
+for (flags in [Flags(mode: 9, level: 1, on: false), Flags(mode: 1, level: 12, on: false)]) {
+    try {
+        print(flags_sum(flags));
+    } catch (error) {
+        print("${error.code}: ${error.message}");
+    }
+}
+print("${trace([1.0, 2.0, 3.0, 4.0], 2)} ${are_aligned([Wide(x: 1.0, y: 2.0, z: 3.0, w: 4.0)])}");
+
+print("${state(1)} ${result(41)} ${call("four")}");
+print(given(fun(number: Int) { print("back with ${number}"); }));
+
+Pool pool = pool_create(3);
+pool_take(pool);
+print("${pool_free(pool)} are free, and ${pool_free(pool)} still");
+pool_destroy(pool);
+var sum = 0;
+for (k in 0..200) {
+    sum += add_all(fun(n: Int): Int => n + k, 3);
+}
+print(sum);

@@ -17,7 +17,8 @@ static FROGLET_RT_TLS uint32_t flet_unheard = 0;
 
 /* What a call lets go when it ends: a block, a callback that was kept for it, or an object it used. */
 typedef struct FletLent {
-    struct FletLent *next;
+    /* What follows is memory for any type: on 16 bytes, as malloc gives it. */
+    _Alignas(16) struct FletLent *next;
     FletCallback *callback;
     void *held;
 } FletLent;
@@ -305,6 +306,11 @@ int64_t flet_to_int(FletCall *call, const FletValue *value, char letter) {
         return 0;
     }
     return froglet_as_i64(given);
+}
+
+void flet_fail_bits(FletCall *call, const FletValue *value, const char *field) {
+    if (!flet_failed(call))
+        flet_fail_saying(call, "FLET2005", " was given %lld for '%s', whose bits do not hold it.", (long long)froglet_as_i64(FLET_VALUE(value)), field);
 }
 
 double flet_to_real(FletCall *call, const FletValue *value) {
@@ -774,6 +780,11 @@ void flet_give_text(FletCall *call, FletValue *to, const char *text) {
 
 void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length) {
     flet_give_bytes(call, to, text, text == NULL ? 0 : length < 0 ? strlen(text) : (size_t)length);
+}
+
+void flet_give_text_within(FletCall *call, FletValue *to, const char *text, int64_t length) {
+    const void *zero = text == NULL || length <= 0 ? NULL : memchr(text, 0, (size_t)length);
+    flet_give_text_of(call, to, text, zero == NULL ? length : (const char *)zero - text);
 }
 
 void flet_not_null(FletCall *call, const void *given) {
