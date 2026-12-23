@@ -96,6 +96,18 @@ export fun isCountName(name: String): Bool {
         !["iter", "iters", "iterations", "threads", "workers", "jobs", "steps", "passes", "loops", "times", "tries", "retries", "repeats"].contains(last);
 }
 
+/// Whether a pointer of this name leads to the values, though an integer so called counts them: `uint8_t *bytes`, `int *items`; not
+/// `size_t *bytes` nor `int *num_items`.
+fun isContentName(name: String, isBytes: Bool): Bool {
+    for (word in smallWords(name)) {
+        if (["n", "num", "nb", "number", "count", "total", "max"].contains(word)) {
+            return false;
+        }
+    }
+    String last = lastWord(name);
+    return (isBytes && last == "bytes") || ["items", "elements", "elems"].contains(last);
+}
+
 /// What an integer beside an array that C fills may also be called.
 fun isLimitName(name: String): Bool {
     return ["max", "maximum", "limit", "room", "nb", "number", "amount", "maxlen", "maxcount", "slots"].contains(lastWord(name));
@@ -158,7 +170,7 @@ export fun isTextLength(count: String, text: String): Bool {
 }
 
 /// Whether the name of a pointer to a `target` says that it leads to several values: `points`, `values`, `matrix`. `type`: the name of the
-/// record it leads to, or "": `Options *options` is one, and so is `int *rows`.
+/// record it leads to, or "": `Options *options` is one, `Point *points` several, and `int *rows` is one.
 export fun seemsMany(name: String, target: CType, type: String): Bool {
     String last = lastWord(name);
     if (["array", "arr", "vec", "vector", "argv"].contains(last)) {
@@ -172,7 +184,7 @@ export fun seemsMany(name: String, target: CType, type: String): Bool {
     if (target.kind == CKind.Float && ["buf", "buffer", "data", "list", "table", "matrix", "image", "img", "bitmap", "grid", "xyz"].contains(last)) {
         return true;
     }
-    if (last.length < 4 || !last.endsWith("s") || last.endsWith("ss") || type.toLower().contains(last.substring(0, last.length - 1))) {
+    if (last.length < 4 || !last.endsWith("s") || last.endsWith("ss") || type.toLower().contains(last)) {
         return false;
     }
     return !["status", "bias", "axis", "radius", "alias", "flags", "focus", "basis", "analysis", "bounds", "stats", "params", "options", "opts", "settings", "canvas",
@@ -333,6 +345,9 @@ class CCounter {
             }
         }
         String name = this.name(at);
+        if (isContentName(name, this.isBytes(at))) {
+            return false;
+        }
         return isCountName(name) || name.startsWith("pcb") || name.startsWith("pcch") || smallWords(name).contains("len");
     }
 
@@ -570,7 +585,9 @@ class CCounter {
         }
         Bool bytes = this.isBytes(at);
         for (k in 0..this.parameters.length) {
-            if (this.roles[k] == CRole.Integer && (if (bytes) !this.found.counts(k) && !isOtherName(this.name(k)) else this.mayCount(k, at))) {
+            // `color` says no length of the text `s`; of `out` or `buf`, it does not say that there is none.
+            Bool isOther = isOtherName(this.name(k)) && !isOutName(this.name(at)) && !this.isMany(at);
+            if (this.roles[k] == CRole.Integer && (if (bytes) !this.found.counts(k) && !isOther else this.mayCount(k, at))) {
                 return "C writes in ${name}, ${how}";
             }
         }

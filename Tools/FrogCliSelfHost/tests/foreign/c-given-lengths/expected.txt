@@ -1,0 +1,13 @@
+'a'
+'bc'
+''
+'d'
+ada 1000
+null 2
+[1, -2, 3] [255, 0]
+[] []
+'GET / HTTP/1.1' true [1, 2, 3, 0] [1.5, 2.5]
+View(GET, 3, 1) View(/, 1, 2) View(null, 0, 3)
+ada 3
+FLET3111 'name_of' gave NULL, and its header says that it never does.
+FLET3111 'pond_of' gave NULL, and its header says that it never does.

@@ -17,6 +17,8 @@ export class CType {
     var isVolatile: Bool = false;
     /// `char` itself, neither signed nor unsigned; and size_t.
     var isChar: Bool = false;
+    /// `uint8_t`, under any name: a byte, where `unsigned char` may be one of a text.
+    var isByte: Bool = false;
     var isSize: Bool = false;
     /// Pointer and Array: what it leads to. Function: what it gives.
     var target: CType? = null;
@@ -52,6 +54,7 @@ export class CType {
         this.isConst = other.isConst;
         this.isVolatile = other.isVolatile;
         this.isChar = other.isChar;
+        this.isByte = other.isByte;
         this.isSize = other.isSize;
         this.target = other.target;
         this.parameters = other.parameters;
@@ -670,6 +673,7 @@ export class CReader {
         if (width != "" && type.kind == CKind.Int) {
             type.name = width;
             type.isChar = false;
+            type.isByte = width == "UInt8";
             type.isSize = name == "size_t";
         }
     }
@@ -1502,14 +1506,10 @@ export class CReader {
             return if (literal == null) null else CConstant(macro.name, "String", literal, "\"${parts.join("\" \"")}\"", macro.doc, macro.file, macro.line);
         }
         // A number with a point or an exponent.
-        var sign = "";
-        var place = 0;
-        if (tokens.length == 3 && tokens[0].text == "-") {
-            sign = "-";
-            place = 1;
-        }
-        if (tokens.length == place + 2 && tokens[place].kind == CTokenKind.Number) {
-            String? real = realLiteral(tokens[place].text);
+        String sign = if (tokens[0].text == "-") "-" else "";
+        List<CToken> number = if (sign == "") tokens else unwrapped(tokens[1:tokens.length]);
+        if (number.length == 2 && number[0].kind == CTokenKind.Number) {
+            String? real = realLiteral(number[0].text);
             if (real != null) {
                 return CConstant(macro.name, "Float", sign + real, sign + real, macro.doc, macro.file, macro.line);
             }
@@ -1831,6 +1831,10 @@ fun characterCode(literal: String): Int? {
 
 /// The `float` of C nearest to `value`, which has no sign; null past the largest one.
 fun floatOf(value: Float): Float? {
+    // A Froglet number has no exponent: 10 to the 39.
+    if (value > 1000000000000000000000000000000000000000.0) {
+        return null;
+    }
     // What the last of its 24 bits is worth.
     var unit = 1.0;
     while (value / unit >= 16777216.0) {

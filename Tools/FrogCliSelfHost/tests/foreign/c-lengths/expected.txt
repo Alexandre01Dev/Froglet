@@ -1,4 +1,4 @@
-// unsaid.h, a C file: 6 names for Froglet.
+// unsaid.h, a C file: 7 names for Froglet.
 // In a program beside it: import unsaid.{Point, where} using interop.c
 
 /// A place. What follows it is offered: one value, or a list.
@@ -14,7 +14,9 @@ fun matrix(m: List<Float>)
 
 fun load(points: List<Point>, sizes: List<Int>)
 
-// 12 names that Froglet cannot use:
+fun mark(items: List<Int>, points: List<Point>)
+
+// 14 names that Froglet cannot use:
 //   darken (unsaid.h:4): C writes in `pixels`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
 //   blur (unsaid.h:5): C writes in `image`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
 //   color_name (unsaid.h:6): C writes in `out`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
@@ -27,6 +29,8 @@ fun load(points: List<Point>, sizes: List<Int>)
 //   split (unsaid.h:13): C may leave several pointers in `out`, and says to nobody who frees what they lead to: write a C function that gives them one at a time.
 //   node_list (unsaid.h:14): C may leave several pointers in `out`, and says to nobody who frees what they lead to: write a C function that gives them one at a time.
 //   every (unsaid.h:15): C writes in `x`, whose length is not one of the parameters but is made from them: write a C function that takes the length.
+//   paint (unsaid.h:16): C writes in `data`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   spread (unsaid.h:26): C writes in `points`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
 error FLET1391: `darken` (unsaid.h:4) cannot be used from Froglet: C writes in `pixels`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
   --> <dir>/main.flet:3:16
   |

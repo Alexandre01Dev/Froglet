@@ -4,7 +4,8 @@ using interop.c;
 import log.*
 
 fun give(): Void {
-    log_prefix_is("[server] of the ".concat("pond"));
+    var place = "pond";
+    log_prefix_is("[server] of the ${place}");
     shop(Item(name: "a very fine teapot", price: 12));
     shop_by_value(Item(name: "a teapot by value", price: 13));
     plot([1.0, 2.0, 3.0]);

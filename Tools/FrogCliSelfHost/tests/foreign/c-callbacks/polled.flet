@@ -3,9 +3,10 @@ using interop.c;
 import ui.{work_until}
 
 // C asks for ever, and is answered 0 since the function failed: the program ends with its Error.
-print(work_until((turn) => {
+print("before");
+print(work_until(fun(turn: Int): Int {
     if (turn == 2) {
-        throw Error("tired", "FLET1");
+        throw Error("tired", "the frog sleeps");
     }
     return 0;
 }));

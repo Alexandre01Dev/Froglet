@@ -1419,7 +1419,9 @@ class CPlanner {
         if (type.isNonNull) {
             gives.add("        flet_not_null(call, given);");
         }
-        if (target.isChar) {
+        // `const unsigned char *sqlite3_column_text`; bytes when it is a `uint8_t` or has a length.
+        Bool isUnsignedText = target.name == "UInt8" && target.isConst && !target.isByte && this.lengthAt < 0;
+        if (target.isChar || isUnsignedText) {
             ForeignType text = ForeignType(ForeignKind.Text, "", type.written());
             made.result = if (type.isNonNull) text else foreignOption(text);
             gives.add(if (this.lengthAt >= 0) "        flet_give_text_of(call, result, (const char *)given, (int64_t)a${this.lengthAt});" else "        flet_give_text(call, result, (const char *)given);");
