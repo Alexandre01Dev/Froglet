@@ -196,7 +196,7 @@ def codes_in(out, err, code):
     said = (err + "\n" + out) if code != 0 else err
     errors = [m.group(1) for m in re.finditer(r"(?m)^(?:error|runtime error|panic)?\s*(?:error )?((?:FLET|FLW|CCMEL|FLETSH|FLETJS|LF)[A-Z]*[0-9]+)", said)]
     if code != 0:  # the program's own codes: `throw Error("E9", "...")`
-        errors += [m.group(1) for m in re.finditer(r"(?m)^error ([A-Za-z_]\w*):", said) if m.group(1) not in errors]
+        errors += [m.group(1) for m in re.finditer(r"(?m)^(?:error )?([A-Za-z_]\w*)(?:#\d+)?: ", err) if m.group(1) not in errors + ["error"]]
     return list(dict.fromkeys(errors or (CODE.findall(said) if code != 0 else [])))[:8]
 
 
