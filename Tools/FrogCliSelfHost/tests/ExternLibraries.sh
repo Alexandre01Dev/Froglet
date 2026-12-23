@@ -197,11 +197,13 @@ has "a bytecode file refuses an extern (what a flet:// or flets:// page is sent 
 (cd "$work/a/app" && "$frog" build --target web -o "$work/web" main.flet) > "$work/web.txt" 2>&1 && bad "a page holds an extern"
 has "a page refuses an extern" "$work/web.txt" "CCMEL04" "extern"
 (cd "$work/a/app" && "$frog" build --lib -o "$work/lib" main.flet) > "$work/lib.txt" 2>&1 && bad "a C library holds an extern"
-has "a C library refuses an extern" "$work/lib.txt" "CCMEL04" "extern"
+has "a C library refuses an extern of a file of the project" "$work/lib.txt" "CCMEL04" "extern"
+mkdir -p "$work/system"; printf 'extern "c" fun abs(x: Int32): Int32;\nexport fun size(x: Int): Int {\n    return Int(abs(Int32(x)));\n}\n' > "$work/system/size.flet"
+(cd "$work/system" && "$frog" build --lib --shared -o out size.flet) > "$work/system.txt" 2>&1 && ok "a C library calls an extern of the system" || bad "a C library with an extern of the system: $(head -c 300 "$work/system.txt")"
 # A browser compiles a page under a project.pad of its own: nothing says to allow the library there.
 mkdir -p "$work/stranger"; printf 'include std;\n' > "$work/stranger/project.pad"
 printf 'extern "c" fun getpid(): Int32;\nprint(getpid());\n' > "$work/stranger/main.flet"
-for kind in "--bytecode -o $work/stranger/out.fletbc" "--target web -o $work/stranger/web" "--lib -o $work/stranger/lib"; do
+for kind in "--bytecode -o $work/stranger/out.fletbc" "--target web -o $work/stranger/web"; do
     (cd "$work/stranger" && "$frog" build $kind main.flet) > "$work/stranger.txt" 2>&1 && bad "$kind holds an extern"
     has "the refusal is the same without the library's name in project.pad: ${kind%% -o*}" "$work/stranger.txt" "CCMEL04" "getpid"
     grep -q "add the line" "$work/stranger.txt" && bad "${kind%% -o*} says to allow the library"

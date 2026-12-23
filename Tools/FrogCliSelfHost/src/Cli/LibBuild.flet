@@ -428,7 +428,7 @@ fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, calle
     for (definition in mod.externs) {
         if (definition.place != null) {
             // It would be looked for where the project was when the library was built.
-            cli.eprint("error CCMEL04: a C library does not carry '${definition.library}', a file of this project (native ${definition.library} in project.pad): '${definition.name}' is a function that only a native program calls (frog build, frog run).");
+            cli.eprint("error CCMEL04: a C library does not carry '${definition.library}', a file of this project (native ${definition.library} in project.pad): '${definition.name}' is an extern function, which only a native program calls (frog build, frog run).");
             return false;
         }
     }
