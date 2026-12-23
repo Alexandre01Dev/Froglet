@@ -40,6 +40,9 @@ A folder with an `__init__.py` is a package, as in Python: `import app.models.{U
 `import app.{x}` its `__init__.py`. A file may import the project's other files, with the types they declare: when `app` says
 `from .models import User`, the `User` of `app` and that of `app.models` are one type.
 
+`include "scripts/words.py" as words;` names a file by its path. The file finds beside it what it imports, as when
+`python scripts/words.py` runs it.
+
 ### A module of Python, or a package you installed
 
 ```froglet
@@ -119,10 +122,10 @@ print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
 An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
 attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
 constant of the class are called on the class. The fields of a dataclass, or of a pydantic model, are the parameters that make
-one: `User(name: "Ada", age: 36)`. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`,
-`dispose_`. As everywhere in Froglet, a file imports the classes whose methods it uses:
-`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
-`Shape` is asked for.
+one: `User(name: "Ada", age: 36)`. A dataclass without methods is a record, and a record of Froglet has no defaults: give all its
+fields. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`, `dispose_`. As everywhere in Froglet, a
+file imports the classes whose methods it uses: `import tools.{make, Stack}`. A class has the members of all its bases, and extends
+the first one, so a `Square` goes where a `Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
 
