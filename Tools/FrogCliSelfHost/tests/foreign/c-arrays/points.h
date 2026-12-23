@@ -14,6 +14,8 @@ int primes(int32_t *out, int max);
 /** Halves one point: nothing says that there are several. */
 void halve(Point *point, int times);
 
+/** How far a point gets in n steps of its own size: one point, and a number. */
+double reach(const Point *point, int n);
 /** Doubles the `n` values: a count that comes first. */
 void scale(int n, double *values);
 /** The corners of a square of this side. */

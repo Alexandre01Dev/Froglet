@@ -1,0 +1,5 @@
+using interop.c;
+
+import stats.{largest}
+
+print(largest([1.0, 2.0]));

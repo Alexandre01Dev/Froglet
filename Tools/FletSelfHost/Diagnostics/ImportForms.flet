@@ -1,0 +1,245 @@
+// A line that brings in another file, as the language its author comes from writes it: `from shop import price`, `#include "shop.h"`,
+// `import python math as m`, `use shop::price`. What Froglet writes there, for the hint of the parse error of such a line
+// (Diagnostics/Hints.flet). The folder of the program is looked at: `shop` is a file of it or it is not.
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageNamed, isPlainName};
+import Diagnostics.FixTable.{splitOn};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
+
+/// What to say of the line, and the line as Froglet writes it. `isCertain`: nothing else could be meant.
+export class ImportForm {
+    var help: String;
+    var write: String?;
+    var isCertain: Bool;
+
+    init(help: String, write: String? = null, isCertain: Bool = false) {
+        this.help = help;
+        this.write = write;
+        this.isCertain = isCertain && write != null;
+    }
+}
+
+const listed = "Froglet names what it takes of a file, `import shop.{price}`, or takes all of it behind a name, `include shop as shop;`.";
+
+/// The extensions that a file of a module may have, Froglet's own first.
+fun moduleExtensions(): List<String> {
+    List<String> extensions = [".flet", ".fletx", ".dew"];
+    for (language in foreignLanguages()) {
+        for (extension in language.extensions) {
+            extensions.add(extension);
+        }
+    }
+    return extensions;
+}
+
+/// The module that `written`, `shop`, `app.models`, `./shop.py` or `csrc/shop.h`, is for the program at `file`: `csrc.shop`; "" when no
+/// file is there.
+fun moduleBeside(written: String, file: String): String {
+    var stem = written;
+    while (stem.startsWith("./")) {
+        stem = stem.substring(2);
+    }
+    for (extension in moduleExtensions()) {
+        stem = if (stem.endsWith(extension)) stem.substring(0, stem.length - extension.length) else stem;
+    }
+    List<String> words = splitOn(stem.replace("/", "."), ".");
+    for (word in words) {
+        if (!isPlainName(word.replace("-", "_"))) {
+            return "";
+        }
+    }
+    var isThere = false;
+    for (name in [words.join("/"), words.join("/").replace("_", "-")]) {
+        String path = combine(getDirectoryName(getFullPath(file)) ?? "", name);
+        isThere = isThere || fileExists(combine(path, "Cargo.toml")) || fileExists(combine(path, "__init__.py"));
+        for (extension in moduleExtensions()) {
+            isThere = isThere || fileExists(path + extension);
+        }
+    }
+    return if (isThere) words.join(".").replace("-", "_") else "";
+}
+
+/// The names of a list, `{a, b as c}` or `a, b`, and whether all are plain: Froglet's import gives no other name.
+fun namesIn(list: String): List<String> {
+    List<String> names = [];
+    for (part in splitOn(list.replace("{", "").replace("}", "").replace("(", "").replace(")", ""), ",")) {
+        if (part.trim() != "") {
+            names.add(part.trim());
+        }
+    }
+    return names;
+}
+
+fun arePlain(names: List<String>): Bool {
+    return names.length > 0 && names.all(fun(name: String): Bool => isPlainName(name));
+}
+
+/// `import shop.{price}` of a file that is there; `import python "datetime" as datetime` of what is not, when `language` is known.
+fun takes(module: String, names: List<String>, file: String): ImportForm? {
+    String own = moduleBeside(module, file);
+    if (own == "" || names.length == 0) {
+        return null;
+    }
+    return ImportForm(listed, if (arePlain(names)) "import ${own}.{${names.join(", ")}}" else null, true);
+}
+
+/// The last part of a dotted or slashed name, as a name of Froglet.
+fun lastName(written: String): String {
+    List<String> words = splitOn(written.replace("/", ".").replace("::", "."), ".");
+    return words[words.length - 1].replace("-", "_");
+}
+
+/// The text between the first quotes of `text`, of either kind.
+fun quotedPart(text: String): String {
+    List<String> parts = splitOn(text.replace("'", "\""), "\"");
+    return if (parts.length > 2) parts[1] else "";
+}
+
+/// `from shop import price, cost`
+fun fromPython(line: String, file: String): ImportForm? {
+    Int at = line.indexOf(" import ");
+    if (at < 6) {
+        return null;
+    }
+    var module = line.substring(5, at - 5).trim();
+    while (module.startsWith(".")) {
+        module = module.substring(1);
+    }
+    String list = line.substring(at + 8).trim();
+    if (module == "" || module == "math") {
+        return null;
+    }
+    if (list == "*") {
+        String own = moduleBeside(module, file);
+        return if (own == "") null else ImportForm(listed, "include ${own};", true);
+    }
+    ImportForm? own = takes(module, namesIn(list), file);
+    if (own != null) {
+        return own;
+    }
+    if (["typing", "dataclasses", "collections", "collections.abc", "abc", "enum", "__future__"].contains(module)) {
+        return ImportForm("Nothing to import: List, Map, Set, records and enums are built into Froglet; delete this line.");
+    }
+    String name = lastName(module);
+    return ImportForm("A module of Python is named by its language, and used behind a name: `import python \"${module}\" as ${name}`, then `${name}.${lastName(namesIn(list + ",_")[0])}`.");
+}
+
+/// `import { price } from "./shop.py"`
+fun fromJavaScript(line: String, file: String): ImportForm? {
+    Int at = line.indexOf(" from ");
+    String path = if (at < 0) "" else quotedPart(line.substring(at));
+    if (path == "") {
+        return null;
+    }
+    String taken = line.substring(7, at - 7).trim();
+    if (taken.startsWith("{")) {
+        return takes(path, namesIn(taken), file);
+    }
+    String own = moduleBeside(path, file);
+    String alias = (if (taken.startsWith("* as ")) taken.substring(5) else taken).trim();
+    return if (own == "" || !isPlainName(alias)) null else ImportForm(listed, "include ${own} as ${alias};", true);
+}
+
+/// `#include "shop.h"`
+fun fromC(line: String, file: String): ImportForm? {
+    String rest = line.substring(8).trim();
+    if (rest.startsWith("<")) {
+        Int end = rest.indexOf(">");
+        String name = if (end < 2) "" else rest.substring(1, end - 1);
+        if (!name.endsWith(".h") || ["stdio.h", "stdlib.h", "string.h", "math.h", "stdint.h", "stdbool.h", "stddef.h", "ctype.h", "time.h", "assert.h", "errno.h"].contains(name)) {
+            return ImportForm("The header of C's own library is not read: declare the function you need, extern \"c\" fun puts(text: String): Int32;, or use Froglet's std.");
+        }
+        String alias = lastName(name.substring(0, name.length - 2));
+        return ImportForm("The header of an installed library is named by its language, and used behind a name: ${alias}.function(...).", "import c \"${name}\" as ${alias}");
+    }
+    String own = moduleBeside(quotedPart(rest), file);
+    return if (own == "") null else ImportForm("Froglet takes all that a file offers with include, without `#`.", "include ${own};", true);
+}
+
+/// `use shop::price;`, `use crate::shop::{price, cost};`
+fun fromRust(line: String, file: String): ImportForm? {
+    var path = line.substring(4).trim();
+    for (start in ["crate::", "self::", "super::"]) {
+        path = if (path.startsWith(start)) path.substring(start.length) else path;
+    }
+    List<String> words = [];
+    for (word in splitOn(path, ":")) {
+        if (word != "") {
+            words.add(word.trim());
+        }
+    }
+    if (words.length < 2) {
+        return null;
+    }
+    if (words[0] == "std" || words[0] == "core") {
+        return if (path.contains("collections")) ImportForm("Nothing to import: List, Map and Set are built into Froglet; delete this line.") else null;
+    }
+    String module = words[:words.length - 1].join(".");
+    String last = words[words.length - 1];
+    String own = moduleBeside(module, file);
+    if (own != "" && last == "*") {
+        return ImportForm(listed, "include ${own};", true);
+    }
+    return takes(module, namesIn(last), file) ??
+        ImportForm("A crate is named by its language, and used behind a name: `import rust \"${words[0]}\" as ${lastName(words[0])}`, then `${lastName(words[0])}.${lastName(namesIn(last + ",_")[0])}`. `frog add rust ${words[0]}` adds it.");
+}
+
+/// `import python math as m`, `import python "math".{sqrt}`
+fun ofLanguage(language: String, rest: String): ImportForm? {
+    String asked = quotedPart(rest);
+    if (asked != "") {
+        String alias = lastName(asked);
+        return if (!isPlainName(alias)) null else ImportForm("What is not a file of yours is used behind a name: write ${alias}.name where you wrote name.", "import ${language} \"${asked}\" as ${alias}");
+    }
+    List<String> words = splitOn(rest, " ");
+    String alias = if (words.length == 3 && words[1] == "as") words[2] else if (words.length == 1) lastName(words[0]) else "";
+    return if (!isPlainName(alias) || words[0].contains("{")) null else ImportForm("What is not a file of yours is named between quotes.", "import ${language} \"${words[0]}\" as ${alias}", true);
+}
+
+/// `import "shop.py" as s`, `import shop as s`
+fun ofPath(rest: String, file: String): ImportForm? {
+    Int at = rest.indexOf(" as ");
+    String asked = if (at < 0) rest else rest.substring(0, at).trim();
+    Bool isQuoted = asked.startsWith("\"") || asked.startsWith("'");
+    String path = if (isQuoted) quotedPart(asked) else asked;
+    String own = if (path == "") "" else moduleBeside(path, file);
+    String alias = if (at < 0) lastName(own) else rest.substring(at + 4).trim();
+    if (own != "" && isPlainName(alias)) {
+        // A path with its extension says which of two files is meant.
+        return ImportForm(listed, "include ${if (isQuoted) "\"${path}\"" else own} as ${alias};", true);
+    }
+    if (isQuoted && path.endsWith(".h") && !path.startsWith(".")) {
+        String name = if (at < 0) lastName(path.substring(0, path.length - 2)) else alias;
+        return if (isPlainName(name)) ImportForm("No ${path} is beside this file. The header of an installed library is named by its language.", "import c \"${path}\" as ${name}") else null;
+    }
+    return if (isQuoted || at < 0 || path == "math") null
+        else ImportForm("No file named ${path} is beside this one. A module of another language is named by it: `import python \"${path}\" as ${alias}`.");
+}
+
+/// What the line `written` of the file at `file` is in Froglet, or null when it is no such line.
+export fun importForm(written: String, file: String): ImportForm? {
+    var line = written.trim();
+    // A comment of the end of the line, which is kept.
+    Int slashes = line.indexOf(" //");
+    String comment = if (slashes < 0) "" else line.substring(slashes);
+    line = (if (slashes < 0) line else line.substring(0, slashes)).trim();
+    line = if (line.endsWith(";")) line.substring(0, line.length - 1).trim() else line;
+    ImportForm? form = null;
+    if (line.startsWith("from ")) {
+        form = fromPython(line, file);
+    } else if (line.startsWith("#include")) {
+        form = fromC(line, file);
+    } else if (line.startsWith("use ") && line.contains("::")) {
+        form = fromRust(line, file);
+    } else if (line.startsWith("import ")) {
+        String rest = line.substring(7).trim();
+        String first = splitOn(rest, " ")[0];
+        form = if (line.contains(" from ")) fromJavaScript(line, file)
+            else if (foreignLanguageNamed(first) != null && rest != first && !rest.startsWith("${first} as ")) ofLanguage(first, rest.substring(first.length).trim())
+            else ofPath(rest, file);
+    }
+    String? write = if (form == null) null else form.write;
+    if (form != null && write != null) {
+        form.write = write + comment;
+    }
+    return form;
+}

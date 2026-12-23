@@ -37,6 +37,9 @@ ann@example.org from 9 to 24
 bob@example.org from 28 to 43
 ```
 
+`regex.Regex.new(...)` keeps its name because it may fail: it gives a `Result`. A type whose `new` gives the object itself is made with its own name,
+`words.Bag()`.
+
 [`Examples/Interop/packages`](../../Examples/Interop/packages) is this program. What crosses between the languages, and how, is on the
 pages of each: [Rust and C](interop.md), [Python](python.md), [Java](java.md), [C#](csharp.md).
 

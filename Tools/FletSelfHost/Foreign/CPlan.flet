@@ -594,7 +594,7 @@ class CPlanner {
             }
             at += 1;
         }
-        this.countLists(parameters, before);
+        this.countLists(parameters, made, before);
         for (line in before) {
             first.add(line);
         }
@@ -861,7 +861,7 @@ class CPlanner {
     }
 
     /// The integers that count lists, each the length of its lists, which is one; and the room of the lists that C fills.
-    fun countLists(parameters: List<CParameter>, before: List<String>) {
+    fun countLists(parameters: List<CParameter>, made: ForeignFunction, before: List<String>) {
         for (k in 0..parameters.length) {
             // The length is that of the lists C reads, when it reads some: one that it writes may be longer.
             var base = -1;
@@ -874,6 +874,9 @@ class CPlanner {
                 continue;
             }
             for (at in 0..parameters.length) {
+                if (this.counts.countOf[at] == k) {
+                    made.lengths.add("`${parameters[k].name}` of C is how many `${frogletName(parameters[at].name, at)}` holds: Froglet gives it, and the call does not");
+                }
                 if (this.counts.countOf[at] != k || at == base) {
                     continue;
                 }
@@ -934,6 +937,9 @@ class CPlanner {
             after.add("        flet_check_guard(call, ${local}.guard, \"${name}\");");
             after.add("        flet_hold(call, ${from}, ${local}.value, ${this.releaseOf(record)});");
             given[at] = "(void *)&${local}.value";
+            for (one in this.module.classes) {
+                one.startsEmpty = one.startsEmpty || one.name == held;
+            }
             return "";
         }
         if (target.isChar) {

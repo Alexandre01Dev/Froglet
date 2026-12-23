@@ -470,7 +470,7 @@ fun hintRuleName(d: Diagnostic, fileText: String): String {
             words.add(letters);
         }
     }
-    return "hint.${d.code}." + words.join("-");
+    return if (words.length == 0) "hint.${d.code}" else "hint.${d.code}." + words.join("-");
 }
 
 /// The words made of letters, digits and `_` in `text`, in order.
@@ -536,7 +536,13 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
         if (!d.writeIsCertain || d.writeLine > lines.contents.length || !settings.enabled(category)) {
             return null;
         }
-        LineRepair r = LineRepair(d.writeLine, d.code, lines.contents[d.writeLine - 1].trim(), write, ruleKey(d.code, d.help));
+        String there = lines.contents[d.writeLine - 1].trim();
+        List<String> written = splitOn(write, "\n");
+        if (written.length > 1 && written[0].trim() != there && written[written.length - 1].trim() != there) {
+            // A line is added beside the one that is there: this file has another one.
+            return null;
+        }
+        LineRepair r = LineRepair(d.writeLine, d.code, there, write, ruleKey(d.code, d.help));
         r.errorLine = line;
         r.category = category;
         r.name = hintRuleName(d, fix.text);
@@ -698,8 +704,9 @@ fun phaseOf(code: String): Int {
     if (isParseCode(code)) {
         return 0;
     }
-    // An import the module graph cannot resolve (FLET1301-FLET1309) stops the file before the checker.
-    return if (code.startsWith("FLET130")) 1 else 2;
+    // An import the module graph cannot resolve (FLET1301-FLET1309), or whose language is not announced (FLET1399), stops the file before
+    // the checker.
+    return if (code.startsWith("FLET130") || code == "FLET1399") 1 else 2;
 }
 
 fun errorKey(code: String, message: String, line: Int): String {
@@ -738,6 +745,11 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
         now[key] = (if (now.containsKey(key)) now[key] else 0) + 1;
         Int had = if (was.containsKey(key)) was[key] else 0;
         if (now[key] <= had) {
+            continue;
+        }
+        if (d.code == "FLET1399" && d.writeIsCertain) {
+            // An import that is right now, or new, is of another language: the next round announces it.
+            excuses.add("announced-next");
             continue;
         }
         // A new error: caused by the repair when the compiler could already see it, or when it sits in what a repair
@@ -924,7 +936,7 @@ export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
                         break;
                     }
                 } else {
-                    LineRepair? chained = if (r.joinsNext || r.errorLine != r.line) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
+                    LineRepair? chained = if (r.joinsNext || r.errorLine != r.line || r.after.contains("\n")) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
                     if (chained != null) {
                         LineRepair second = chained as LineRepair;
                         r.excused = second.excused;

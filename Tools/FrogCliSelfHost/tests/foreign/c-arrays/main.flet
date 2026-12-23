@@ -1,6 +1,6 @@
 using interop.c;
 
-import points.{Point, load, move_all, length, primes, halve, scale, corners, Path, path_new, path_walk, path_free}
+import points.{Point, Path, reach, load, move_all, length, primes, halve, scale, corners, path_new, path_walk, path_free}
 
 List<Point> places = [];
 for (k in 0..8) {
@@ -35,3 +35,6 @@ using Path path = path_new() ?? throw Error("no path") {
     path_walk(path, 3);
     print(path_walk(path, 4));
 }
+
+// One point, by its name, and a number that is no length.
+print(reach(Point(x: 3.0, y: 0.0), 10));

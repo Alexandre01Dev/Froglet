@@ -1,0 +1,7 @@
+using interop.rust;
+using interop.c;
+
+import pond.{Pond, River}
+import well.{Well, well_depth}
+
+print(Pond().name(), River().length(), well_depth(Well()));

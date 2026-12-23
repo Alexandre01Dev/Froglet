@@ -1,0 +1,8 @@
+using interop.rust;
+
+import pond.{Pond, Frog, Port}
+
+Pond pond = Pond.new();
+Frog frog = Frog.new("bob");
+print(pond.count(), frog.name(), Pond.with_frog("kim").count());
+match (Port.new("8080")) { Ok(port) => print(port.number()), Err(e) => print(e) }

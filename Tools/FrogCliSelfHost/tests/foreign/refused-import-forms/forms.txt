@@ -1,0 +1,14 @@
+import shop as s
+import "shop.py" as s
+from shop import price, cost
+from .shop import *
+import {price} from "./shop.py"   // the prices
+import * as shop from './shop'
+import python math as m
+#include "legs.h"
+use crate::my_words::{count};
+import python "math".{sqrt}
+from datetime import date
+use regex::Regex;
+import numpy as np
+#include <sqlite3.h>

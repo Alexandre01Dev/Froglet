@@ -1,0 +1,8 @@
+using interop.rust;
+
+import zoo.{
+    make,
+    size,
+}
+
+match (size(make())) { Size.Big => print("big"), _ => print("small") }
