@@ -1,0 +1,123 @@
+// The events a run sends to the program after its top-level code and its entry function (the C# frog's RunOnVm): the one of
+// project.pad's `startup`, then those of `--invoke <event> [--arg <value>]…`, in order. Each becomes a function added to
+// the compiled module, which calls every handler of the event with its values; the program starts from these functions as
+// it does from its entry (Llvm/Ir/FullEmitter.flet, entryFunctions). An event the program does not handle is no error.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletEventHandler};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{ProjectManifest};
+import Host.Numbers.{tryParseInt, tryParseFloat};
+import Runtime.FletValue.{FletValue};
+
+export class SentEvents {
+    /// The functions added, one an event the program handles.
+    var names: List<String> = [];
+    var error: String? = null;
+
+    init(args: CliArguments, project: ProjectManifest?, startsProject: Bool, module: BytecodeModule) {
+        String? startup = if (startsProject && project != null) project.startupEvent else null;
+        if (startup != null) {
+            this.add(module, [startup]);
+        }
+        for (one in args.sent) {
+            this.add(module, one);
+        }
+    }
+
+    fun add(module: BytecodeModule, sent: List<String>) {
+        Int count = sent.length - 1;
+        List<FletEventHandler> handlers = [];
+        for (handler in module.eventHandlers) {
+            if (handler.eventName == sent[0]) {
+                handlers.add(handler);
+            }
+        }
+        if (handlers.length == 0 || this.error != null) {
+            return;
+        }
+        if (handlers[0].parameterCount != count) {
+            this.error = "FLET4002: Event '${sent[0]}' expects ${handlers[0].parameterCount} argument(s), but received ${count}.";
+            return;
+        }
+        Int first = module.constants.length;
+        for (i in 1..sent.length) {
+            module.constants.add(valueOf(sent[i]));
+        }
+        Int nothing = module.constants.length;
+        module.constants.add(FletValue.nullValue());
+        // Every value's type is known by the run only: the first argument's bit is 1, the next one's 2, 4…
+        var given = 0;
+        for (i in 0..count) {
+            given = given * 2 + 1;
+        }
+        Int start = module.instructions.length;
+        FletEventHandler last = handlers[handlers.length - 1];
+        for (handler in handlers) {
+            for (i in 0..count) {
+                module.instructions.add(Instruction(OpCode.LoadConstant, first + i, 0, handler.span, handler.sourceIndex));
+            }
+            Instruction call = Instruction(OpCode.CallFlet, handler.functionId, count, handler.span, handler.sourceIndex);
+            call.given = given;
+            module.instructions.add(call);
+            module.instructions.add(Instruction(OpCode.Pop, 0, 0, handler.span, handler.sourceIndex));
+        }
+        module.instructions.add(Instruction(OpCode.LoadConstant, nothing, 0, last.span, last.sourceIndex));
+        module.instructions.add(Instruction(OpCode.Return, 0, 0, last.span, last.sourceIndex));
+        // A space: no function a program declares has this name.
+        String name = "event ${sent[0]} ${module.functions.length}";
+        List<FletParameterInfo> none = [];
+        module.functions.add(FletFunction(name, start, none, 0, null));
+        this.names.add(name);
+    }
+}
+
+/// A value of the command line as Froglet sees it (Cli.ParseArgument): null, a Bool, an Int, a Float, else a String.
+fun valueOf(text: String): FletValue {
+    if (text == "null") {
+        return FletValue.nullValue();
+    }
+    String word = text.trim();
+    if (word.toLower() == "true" || word.toLower() == "false") {
+        return FletValue.fromBoolean(word.toLower() == "true");
+    }
+    Bool negative = word.startsWith("-");
+    String digits = if (negative || word.startsWith("+")) word.substring(1) else word;
+    Int? whole = tryParseInt(digits);
+    if (whole != null) {
+        return FletValue.fromInteger(if (negative) -(whole as Int) else whole as Int);
+    }
+    Float? number = if (isDecimal(digits)) tryParseFloat(digits) else null;
+    if (number != null) {
+        return FletValue.fromFloat(if (negative) -(number as Float) else number as Float);
+    }
+    return FletValue.fromString(text);
+}
+
+/// Digits with one '.' maybe, then an exponent maybe.
+fun isDecimal(text: String): Bool {
+    String lower = text.toLower();
+    Int mark = lower.indexOf("e");
+    String mantissa = if (mark < 0) lower else lower.substring(0, mark);
+    if (mark >= 0) {
+        String power = lower.substring(mark + 1);
+        if (power.startsWith("-") || power.startsWith("+")) {
+            power = power.substring(1);
+        }
+        if (!isDigits(power)) {
+            return false;
+        }
+    }
+    Int point = mantissa.indexOf(".");
+    return isDigits(if (point < 0) mantissa else mantissa.substring(0, point) + mantissa.substring(point + 1));
+}
+
+fun isDigits(text: String): Bool {
+    for (i in 0..text.length) {
+        if (!"0123456789".contains(text.substring(i, 1))) {
+            return false;
+        }
+    }
+    return text.length > 0;
+}

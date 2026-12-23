@@ -542,7 +542,8 @@ def import_reports(args):
     for report in args.reports:
         for e in json.loads(read(report))["examples"]:
             c, r = known.get("site/" + e["id"]) or known.get(e["id"]), e.get("result")
-            if c is None or not r:
+            # `frog examples check` has fewer modules than `frog run`: such a refusal is not what the program does.
+            if c is None or not r or "does not provide it" in r["stderr"] + str(r["diagnostics"]):
                 continue
             codes = list(dict.fromkeys(d["code"] for d in r["diagnostics"] if d["severity"] == "error"))
             a = {"id": c.id, "exit": r["exitCode"], "codes": codes[:8], "stdout": clean(r["stdout"], c.folder),

@@ -1,0 +1,90 @@
+// `frog doctor --ides`: the editors of this machine as JSON, for the programs that open a project in one of them (the C#
+// frog's FrogIdeDetectorService). Nothing is run: an editor is there when its command is on PATH or its program at one of
+// its usual places. Two of the C# frog's ways are not here: the keys of Windows' registry, which no function of Froglet
+// reads, and the editors of its extensions, which this frog does not have.
+import Cli.JsonTree.{jsonStrict};
+import Cli.NativeToolchain.{findOnPath, frogFolder, isWindowsHost};
+import Cli.Said.{frogHome, variableOrNull};
+import Host.FileSystem.{combine, fileExists, getFileName, getFullPath, isDirectory};
+
+class Editor {
+    var id: String;
+    var name: String;
+    var commands: List<String>;
+    var places: List<String>;
+
+    init(id: String, name: String, commands: List<String>, places: List<String>) {
+        this.id = id;
+        this.name = name;
+        this.commands = commands;
+        this.places = places;
+    }
+
+    /// Its program, or null when it is not on this machine.
+    fun found(): String? {
+        for (command in this.commands) {
+            String? there = programOnPath(command);
+            if (there != null) { return there; }
+        }
+        for (place in this.places) {
+            String path = place;
+            for (variable in ["LOCALAPPDATA", "ProgramFiles"]) {
+                if (path.startsWith("%${variable}%")) {
+                    String? folder = variableOrNull(variable);
+                    path = if (folder == null) "" else (folder as String) + path.substring(variable.length + 2);
+                }
+            }
+            if (path != "" && (fileExists(path) || (path.endsWith(".app") && isDirectory(path)))) { return path; }
+        }
+        return null;
+    }
+}
+
+fun knownEditors(): List<Editor> {
+    return [
+        Editor("vscode", "VS Code", ["code", "code.cmd"], ["%LOCALAPPDATA%/Programs/Microsoft VS Code/Code.exe",
+            "%ProgramFiles%/Microsoft VS Code/Code.exe", "/Applications/Visual Studio Code.app", "/usr/bin/code"]),
+        Editor("cursor", "Cursor", ["cursor", "cursor.cmd"], ["%LOCALAPPDATA%/Programs/cursor/Cursor.exe", "/Applications/Cursor.app", "/usr/bin/cursor"]),
+        Editor("windsurf", "Windsurf", ["windsurf", "windsurf.cmd"], ["%LOCALAPPDATA%/Programs/Windsurf/Windsurf.exe", "/Applications/Windsurf.app"]),
+        Editor("zed", "Zed", ["zed", "zeditor"], ["%LOCALAPPDATA%/Programs/Zed/Zed.exe", "/Applications/Zed.app", "/usr/bin/zed"]),
+        Editor("vscodium", "VSCodium", ["codium", "codium.cmd"], ["%LOCALAPPDATA%/Programs/VSCodium/VSCodium.exe", "/Applications/VSCodium.app"])
+    ];
+}
+
+fun programOnPath(name: String): String? {
+    List<String> endings = if (isWindowsHost() && !name.contains(".")) [".exe", ".cmd", ".bat", ".com"] else [""];
+    for (ending in endings) {
+        String? there = findOnPath(name + ending);
+        if (there != null) { return getFullPath(there as String); }
+    }
+    return null;
+}
+
+/// Tadpole, pond's window: $FROG_POND, else the pond beside this frog, in ~/.frog/bin or on PATH.
+fun findPond(): String? {
+    String? given = variableOrNull("FROG_POND");
+    if (given != null && given != "") { return if (fileExists(given as String)) getFullPath(given as String) else null; }
+    String name = if (isWindowsHost()) "pond.exe" else "pond";
+    for (folder in [frogFolder() ?? "", combine(frogHome(), "bin")]) {
+        if (folder != "" && fileExists(combine(folder, name))) { return combine(folder, name); }
+    }
+    return programOnPath("pond");
+}
+
+export fun printEditors(): Int {
+    List<String> shown = [editorJson("tadpole", "Tadpole IDE", findPond(), "pond view --gui --project <dir>")];
+    for (editor in knownEditors()) {
+        String? there = editor.found();
+        if (there != null) { shown.add(editorJson(editor.id, editor.name, there, getFileName(there as String))); }
+    }
+    print("{\n  \"version\": 1,\n  \"ides\": [\n${shown.join(",\n")}\n  ]\n}");
+    return 0;
+}
+
+fun editorJson(id: String, name: String, program: String?, hint: String): String {
+    List<String> lines = ["\"id\": ${jsonStrict(id)}", "\"name\": ${jsonStrict(name)}", "\"available\": ${program != null}"];
+    if (program != null) { lines.add("\"executable\": ${jsonStrict(program as String)}"); }
+    lines.add("\"commandHint\": ${jsonStrict(hint)}");
+    lines.add("\"source\": \"core\"");
+    return "    {\n      ${lines.join(",\n      ")}\n    }";
+}

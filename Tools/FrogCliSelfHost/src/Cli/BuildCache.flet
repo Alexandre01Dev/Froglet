@@ -261,7 +261,7 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     }
     valueNames.sort();
     for (name in valueNames) {
-        if (name != "output") {
+        if (name != "output" && name != "port") {
             lines.add("value ${name}=${args.values[name]}");
         }
     }
@@ -277,6 +277,12 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     }
     for (positional in args.positionals) {
         lines.add("positional ${positional}");
+    }
+    for (sent in args.sent) {
+        lines.add("sends ${sent.length}");
+        for (word in sent) {
+            lines.add(word);
+        }
     }
     lines.add(extra);
     cache.key = lines.join("\n");

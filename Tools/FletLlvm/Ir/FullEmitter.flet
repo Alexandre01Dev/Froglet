@@ -7447,7 +7447,7 @@ fun directDeclaration(module: Module, id: Int, symbol: String, facts: Facts?): S
 }
 
 /// The program's entry functions, by index: the one named `name` that takes nothing (FLET4009 when several functions of
-/// the module have that name); or, for a `name` that starts with `#`, the functions of the indexes it lists (`#12,15`),
+/// the module have that name), or the ones it names, one a line, which the program calls in that order; or, for a `name` that starts with `#`, the functions of the indexes it lists (`#12,15`),
 /// of which the program calls the one FROGLET_ENTRY numbers (isChosenEntry). Empty without one.
 fun entryFunctions(module: Module, name: String?): List<Int> {
     List<Int> entries = [];
@@ -7471,19 +7471,33 @@ fun entryFunctions(module: Module, name: String?): List<Int> {
         }
         return entries;
     }
-    var named = 0;
-    for (fi in 0..module.functions.length) {
-        if (module.functions[fi].name == name) {
-            named += 1;
-            if (module.functions[fi].parameters.length == 0) {
-                entries.add(fi);
+    for (each in entryNames(name)) {
+        var named = 0;
+        for (fi in 0..module.functions.length) {
+            if (module.functions[fi].name == each) {
+                named += 1;
+                if (module.functions[fi].parameters.length == 0) {
+                    entries.add(fi);
+                }
             }
         }
-    }
-    if (named > 1) {
-        throw Error("FLET4009", "Function name '${name}' is ambiguous.");
+        if (named > 1) {
+            throw Error("FLET4009", "Function name '${each}' is ambiguous.");
+        }
     }
     return entries;
+}
+
+/// The names of an entry, which has one a line.
+export fun entryNames(name: String?): List<String> {
+    List<String> names = [];
+    var rest = name ?? "";
+    while (rest != "") {
+        Int end = rest.indexOf("\n");
+        names.add(if (end < 0) rest else rest.substring(0, end));
+        rest = if (end < 0) "" else rest.substring(end + 1);
+    }
+    return names;
 }
 
 /// Whether the program is told which entry to call when it starts (`frog test`: one program per file, started once per
@@ -7497,6 +7511,9 @@ fun isChosenEntry(name: String?): Bool {
 fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
     if (isChosenEntry(name)) {
         out.add("declare i64 @fletllvm_chosen_entry(i64)");
+    } else if (name != null) {
+        out.add("declare void @fletllvm_entry_gave(ptr, ptr)");
+        out.add("declare i32 @fletllvm_entry_code()");
     }
     if (name != null) {
         out.add("declare void @froglet_futures_drain(ptr)");
@@ -7559,7 +7576,7 @@ fun emitProgramFailed(handlers: List<Int>, out: List<String>, symbols: List<Stri
 /// indexes of the functions they may call.
 fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
     // Program entry: run top-level @flet_top and what it left to the scheduler (as the virtual machine's Execute does),
-    // then entry function (if named and 0-arg), returning Int exit code if Int.
+    // then each entry function (if named and 0-arg), and what it left to the scheduler: fletllvm_entry_gave has what it returns.
     List<Int> entries = entryFunctions(module, entryFuncName);
     Bool chosen = isChosenEntry(entryFuncName);
     String? grants = module.grants;
@@ -7597,8 +7614,8 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
         out.add("  call void @froglet_futures_drain(ptr %status)");
         out.add("  %c1 = load ptr, ptr %status");
         out.add("  %f1 = icmp ne ptr %c1, null");
-        out.add("  br i1 %f1, label %done, label %run_entry");
-        out.add("run_entry:");
+        out.add("  br i1 %f1, label %done, label %run_entry0");
+        out.add("run_entry0:");
         out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
     }
     if (entries.length > 0 && chosen) {
@@ -7615,15 +7632,23 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
         out.add("  br label %done");
         out.add("done:");
     } else if (entries.length > 0) {
-        out.add("  call void @${symbolOf(symbols, entries[0])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
-        out.add("  %kindPtr = getelementptr inbounds %FrogletValue, ptr %ret, i32 0, i32 1");
-        out.add("  %kind = load i8, ptr %kindPtr");
-        out.add("  %isInt = icmp eq i8 %kind, 2");
-        out.add("  %bits = load i64, ptr %ret");
-        out.add("  %code32 = trunc i64 %bits to i32");
-        out.add("  %res = select i1 %isInt, i32 %code32, i32 0");
-        out.add("  call void @fletllvm_val_release(ptr %ret)");
-        out.add("  ret i32 %res");
+        for (k in 0..entries.length) {
+            out.add("  call void @${symbolOf(symbols, entries[k])}(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
+            out.add("  call void @fletllvm_entry_gave(ptr %ret, ptr %status)");
+            if (k + 1 < entries.length) {
+                out.add("  %e${k} = load ptr, ptr %status");
+                out.add("  %x${k} = icmp ne ptr %e${k}, null");
+                out.add("  br i1 %x${k}, label %done, label %drain${k}");
+                out.add("drain${k}:");
+                out.add("  call void @froglet_futures_drain(ptr %status)");
+                out.add("  %d${k} = load ptr, ptr %status");
+                out.add("  %y${k} = icmp ne ptr %d${k}, null");
+                out.add("  br i1 %y${k}, label %done, label %run_entry${k + 1}");
+                out.add("run_entry${k + 1}:");
+            }
+        }
+        out.add("  %code = call i32 @fletllvm_entry_code()");
+        out.add("  ret i32 %code");
         out.add("done:");
     }
     out.add("  ret i32 0");

@@ -131,7 +131,7 @@ export fun pathFolders(): List<String>? {
 }
 
 /// The first `name` on PATH, or null.
-fun findOnPath(name: String): String? {
+export fun findOnPath(name: String): String? {
     List<String>? folders = pathFolders();
     if (folders == null) {
         return null;

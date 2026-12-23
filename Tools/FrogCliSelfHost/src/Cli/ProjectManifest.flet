@@ -27,6 +27,7 @@ export class ProjectManifest {
     var license: String = "";
     var startupFile: String? = null;
     var startupFunction: String? = null;
+    var startupEvent: String? = null;
     var includes: List<String> = [];
     var capabilities: List<String> = [];
     var dependencies: List<ProjectDependency> = [];
@@ -259,6 +260,7 @@ export fun loadProjectManifest(rootDir: String): ProjectManifest? {
     if (startup != null) {
         shown.startupFile = startup.filePath;
         shown.startupFunction = if (startup.kind == "function") startup.target else null;
+        shown.startupEvent = if (startup.kind == "event") startup.target else null;
     }
     // The line format writes `name weather`.
     if (shown.name.length == 0 && manifest != null) {

@@ -75,15 +75,14 @@ export fun refuseCommand(name: String): Int {
 export fun unportedOptions(command: String): List<String> {
     if (command == "build") {
         return ["java", "python", "mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
-            "print-native-files", "class", "java-package", "java-release", "python-package", "wheel-version", "page", "page-reset", "moss-classes"];
+            "print-native-files", "class", "java-package", "java-release", "python-package", "wheel-version", "page-reset", "moss-classes"];
     }
     if (command == "run") {
-        return ["il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "invoke", "arg", "embed-native", "native-out", "java-release",
+        return ["il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "embed-native", "java-release",
             "tracy", "tracy-wait", "seconds", "stack-depth"];
     }
     if (command == "migrate") { return ["recursive", "owner", "offline", "no-install"]; }
     if (command == "diagnose") { return ["seconds", "stack-depth", "native-out", "output", "invoke"]; }
-    if (command == "doctor") { return ["ides"]; }
     if (command == "mcp") { return ["allow-native"]; }
     List<String> none = [];
     return none;

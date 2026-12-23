@@ -1,6 +1,7 @@
 // What a program asks of the runtime of native code (Tools/FletLlvm/runtime/fletllvm-full-rt.c) and that it does not
 // have, said when the program is built: the call stops the program, maybe long after it started. A warning and not an
 // error: a program runs as long as it does not come to the call, and may catch its failure.
+import Llvm.Ir.FullEmitter.{entryNames};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletField};
 import Bytecode.FletFunction.{FletFunction, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
@@ -101,7 +102,7 @@ fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
 }
 
 /// Whether the program can run each instruction: its top-level code, and the functions that reaches (reachedFunctions)
-/// from `entry`, from the handlers of events and, in a library, from the functions it exports.
+/// from the functions of `entry`, a name a line, from the handlers of events and, in a library, from the functions it exports.
 fun reachedCode(mod: BytecodeModule, entry: String?, library: Bool): List<Bool> {
     List<String> ops = [];
     for (instruction in mod.instructions) { ops.add(lastName(str(instruction.opCode))); }
@@ -115,10 +116,11 @@ fun reachedCode(mod: BytecodeModule, entry: String?, library: Bool): List<Bool> 
     }
     List<Int> ends = [];
     List<Int> roots = [];
+    List<String> entries = entryNames(entry);
     for (id in 0..mod.functions.length) {
         ends.add(endOf[mod.functions[id].entryPoint]);
         String name = mod.functions[id].name;
-        if ((entry != null && name == entry) || (library && name.startsWith(gluePrefix()))) { roots.add(id); }
+        if (entries.contains(name) || (library && name.startsWith(gluePrefix()))) { roots.add(id); }
     }
     for (handler in mod.eventHandlers) { roots.add(handler.functionId); }
     Int first = if (starts.length > 0) starts[0] else mod.instructions.length;

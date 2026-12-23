@@ -6092,6 +6092,26 @@ void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error) {
     status->message = fletllvm_uncaught_error.message;
 }
 
+static int32_t fletllvm_entry_int;
+
+/* What a function the program starts from gave: an Int is the program's exit code, and any other value is shown. A future
+ * is not: what it holds is not known yet. */
+void fletllvm_entry_gave(FrogletValue *given, FrogletStatus *status) {
+    if (given->kind == FROGLET_INTEGER) {
+        fletllvm_entry_int = (int32_t)given->payload.bits;
+    } else if (!froglet_failed(status) && given->kind != FROGLET_NULL && !froglet_is_future(*given)) {
+        FrogletValue shown = froglet_text_display_value(*given, status);
+        if (!froglet_failed(status)) {
+            froglet_print_whole_text(shown);
+            froglet_print_end();
+        }
+        froglet_release(&shown);
+    }
+    froglet_release(given);
+}
+
+int32_t fletllvm_entry_code(void) { return fletllvm_entry_int; }
+
 /* The error a program ends on, for its handlers, and a clean status; 0 when no handler is told. FLET9032 and FLET9033 are
  * this runtime's own stops, which the virtual machine never reaches. */
 int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {

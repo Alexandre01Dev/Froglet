@@ -9,6 +9,8 @@ export class CliArguments {
     var values: Map<String, String> = {};
     /// Every value of an option given more than once (`frog fix --skip a --skip b`), in order.
     var repeated: Map<String, List<String>> = {};
+    /// The events of `--invoke <event> [--arg <value>]…`, in order: each one's name, then its values as written.
+    var sent: List<List<String>> = [];
     var error: String? = null;
 
     fun hasFlag(name: String): Bool {
@@ -72,6 +74,15 @@ fun remember(parsed: CliArguments, name: String, value: String) {
         parsed.repeated[name] = fresh;
     }
     parsed.repeated[name].add(value);
+    if (name == "invoke") {
+        parsed.sent.add([value]);
+    } else if (name == "arg") {
+        if (parsed.sent.length == 0) {
+            parsed.error = "--arg belongs to the --invoke before it: --invoke tick --arg 0.5";
+        } else {
+            parsed.sent[parsed.sent.length - 1].add(value);
+        }
+    }
 }
 
 export fun parseCliArgs(raw: List<String>): CliArguments {

@@ -7,7 +7,7 @@ code of the command reads it. The notes come from `commands.tsv` beside the scri
 | | both | only C# | only new |
 |---|---|---|---|
 | commands | 25 | 20 | 7 |
-| options | 81 | 274 | 139 |
+| options | 94 | 261 | 148 |
 
 The new frog's command line takes every option of the C# frog's (`CommandNames.flet`). Where a command of this frog does
 nothing with one that changes what the C# frog's does, it refuses it (`unportedOptions`).
@@ -36,23 +36,24 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `add` | `--prebuilt` | only C# |  |
 | `add` | `--registry` | only C# |  |
 | `add` | `--syntax` | only C# |  |
-| `ai` |  | both | `frog ai show` and `frog ai enable` are refused: this frog does not review the text of a skill yet |
-| `ai` | `--accept` | only C# | of `frog ai enable` |
-| `ai` | `--accept-findings` | only C# | of `frog ai enable` |
-| `ai` | `--allow-new` | only C# |  |
+| `ai` |  | both |  |
+| `ai` | `--accept` | both |  |
+| `ai` | `--accept-findings` | both |  |
+| `ai` | `--allow-new` | only C# | of `frog ai enable`, for a registry over HTTP: this frog reaches none |
 | `ai` | `--check` | both |  |
 | `ai` | `--force` | only C# |  |
-| `ai` | `--offline` | only C# |  |
-| `ai` | `--registry` | only C# |  |
+| `ai` | `--offline` | both |  |
+| `ai` | `--registry` | both |  |
 | `ai` | `--server-command` | only C# |  |
 | `ai` | `--to` | both |  |
 | `ai` | `--user` | only new |  |
-| `ai` | `--yes` | only C# | of `frog ai enable` |
+| `ai` | `--yes` | only C# | read by the C# frog's nested commands only |
 | `api` |  | both |  |
 | `api` | `--bytecode` | only new |  |
 | `api` | `--dry-run` | only new |  |
 | `api` | `--format` | only new |  |
 | `api` | `--json` | both |  |
+| `api` | `--lib` | only new |  |
 | `api` | `--no-cache` | only new |  |
 | `api` | `--no-fix` | only new |  |
 | `api` | `--only` | only new |  |
@@ -63,7 +64,9 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `api` | `--target` | only new |  |
 | `api` | `--warnings` | only new |  |
 | `audit` |  | only new |  |
+| `audit` | `--bytecode` | only new |  |
 | `audit` | `--format` | only new |  |
+| `audit` | `--lib` | only new |  |
 | `audit` | `--strict` | only new |  |
 | `audit` | `--surface` | only new |  |
 | `audit` | `--target` | only new |  |
@@ -84,6 +87,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `build` | `--allow-network-build` | only C# |  |
 | `build` | `--allow-new` | only C# |  |
 | `build` | `--allow-signer-change` | only C# |  |
+| `build` | `--arg` | only new |  |
 | `build` | `--bytecode` | both |  |
 | `build` | `--cargo` | only C# |  |
 | `build` | `--cc` | both |  |
@@ -101,6 +105,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `build` | `--from-source` | only C# |  |
 | `build` | `--hybrid` | only C# |  |
 | `build` | `--hybrid-profile` | only C# |  |
+| `build` | `--invoke` | only new |  |
 | `build` | `--java` | only C# |  |
 | `build` | `--java-package` | only C# |  |
 | `build` | `--java-release` | only C# |  |
@@ -119,7 +124,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `build` | `--only` | only new |  |
 | `build` | `--output` | both |  |
 | `build` | `--package` | only C# |  |
-| `build` | `--page` | only C# |  |
+| `build` | `--page` | both |  |
 | `build` | `--pgo-generate` | only C# |  |
 | `build` | `--pgo-use` | only C# |  |
 | `build` | `--prebuilt` | only C# |  |
@@ -182,6 +187,13 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `config` | `--registry` | both |  |
 | `config` | `--root` | both |  |
 | `debug` |  | both |  |
+| `debug` | `--es` | only new |  |
+| `debug` | `--no-es` | only new |  |
+| `debug` | `--output` | only new |  |
+| `debug` | `--rename-interface-variable` | only new |  |
+| `debug` | `--revision` | only new |  |
+| `debug` | `--target-env` | only new |  |
+| `debug` | `--vulkan-semantics` | only new |  |
 | `dew` |  | only new |  |
 | `dew` | `--engine` | only new |  |
 | `dew` | `--output` | only new |  |
@@ -231,7 +243,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `doctor` |  | both |  |
 | `doctor` | `--cc` | only new |  |
 | `doctor` | `--clang` | only new |  |
-| `doctor` | `--ides` | only C# |  |
+| `doctor` | `--ides` | both |  |
 | `doctor` | `--runtime` | only new |  |
 | `example` |  | only new |  |
 | `examples` |  | both |  |
@@ -249,24 +261,15 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `extension` | `--trust-generator` | only C# |  |
 | `extension` | `--yes` | only C# |  |
 | `facts` |  | both |  |
-| `facts` | `--bytecode` | only new |  |
-| `facts` | `--dry-run` | only new |  |
-| `facts` | `--format` | only new |  |
-| `facts` | `--json` | only C# |  |
-| `facts` | `--no-cache` | only new |  |
-| `facts` | `--no-fix` | only new |  |
-| `facts` | `--no-packages` | only C# |  |
-| `facts` | `--only` | only new |  |
-| `facts` | `--replay-check` | only new |  |
-| `facts` | `--skip` | only new |  |
-| `facts` | `--surface` | only new |  |
-| `facts` | `--syntax-only` | only C# |  |
+| `facts` | `--json` | both |  |
+| `facts` | `--no-packages` | both |  |
+| `facts` | `--syntax-only` | both |  |
 | `facts` | `--target` | both |  |
-| `facts` | `--warnings` | only new |  |
 | `fix` |  | only new |  |
 | `fix` | `--bytecode` | only new |  |
 | `fix` | `--dry-run` | only new |  |
 | `fix` | `--hook` | only new |  |
+| `fix` | `--lib` | only new |  |
 | `fix` | `--list` | only new |  |
 | `fix` | `--only` | only new |  |
 | `fix` | `--report` | only new |  |
@@ -324,7 +327,9 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `logout` |  | only C# |  |
 | `logout` | `--registry` | only C# |  |
 | `lower` |  | both |  |
+| `lower` | `--bytecode` | only new |  |
 | `lower` | `--format` | only new |  |
+| `lower` | `--lib` | only new |  |
 | `lower` | `--map` | both |  |
 | `lower` | `--surface` | only new |  |
 | `lower` | `--target` | only new |  |
@@ -338,12 +343,14 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `migrate` | `--allow-network-build` | only C# |  |
 | `migrate` | `--allow-new` | only C# |  |
 | `migrate` | `--allow-signer-change` | only C# |  |
+| `migrate` | `--bytecode` | only new |  |
 | `migrate` | `--cargo` | only C# |  |
 | `migrate` | `--cc` | only C# |  |
 | `migrate` | `--check` | both |  |
 | `migrate` | `--cxx` | only C# |  |
 | `migrate` | `--from-source` | only C# |  |
 | `migrate` | `--frozen` | only C# |  |
+| `migrate` | `--lib` | only new |  |
 | `migrate` | `--list` | only new |  |
 | `migrate` | `--no-install` | only C# |  |
 | `migrate` | `--offline` | only C# |  |
@@ -419,6 +426,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `run` | `--allow-network-build` | only C# |  |
 | `run` | `--allow-new` | only C# |  |
 | `run` | `--allow-signer-change` | only C# |  |
+| `run` | `--arg` | only new |  |
 | `run` | `--bytecode` | both |  |
 | `run` | `--cargo` | only C# |  |
 | `run` | `--cc` | both |  |
@@ -437,23 +445,23 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `run` | `--from-source` | only C# |  |
 | `run` | `--hybrid` | only C# |  |
 | `run` | `--hybrid-profile` | only C# |  |
-| `run` | `--invoke` | only C# |  |
+| `run` | `--invoke` | both |  |
 | `run` | `--java-release` | only C# |  |
 | `run` | `--keep-all` | only new |  |
 | `run` | `--lib` | only new |  |
 | `run` | `--llvm` | both |  |
 | `run` | `--llvm-jit` | only C# |  |
 | `run` | `--malloc` | only C# |  |
-| `run` | `--max-instructions` | only C# |  |
+| `run` | `--max-instructions` | both |  |
 | `run` | `--native` | only new |  |
-| `run` | `--native-out` | only C# |  |
+| `run` | `--native-out` | both |  |
 | `run` | `--no-cache` | only new |  |
 | `run` | `--no-fix` | only new |  |
 | `run` | `--only` | only new |  |
 | `run` | `--output` | both |  |
 | `run` | `--pgo-generate` | only C# |  |
 | `run` | `--pgo-use` | only C# |  |
-| `run` | `--port` | only C# |  |
+| `run` | `--port` | both |  |
 | `run` | `--prebuilt` | only C# |  |
 | `run` | `--quiet` | only new |  |
 | `run` | `--registry` | only C# |  |
@@ -499,6 +507,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `test` | `--filter` | only new |  |
 | `test` | `--format` | only new |  |
 | `test` | `--from-source` | only C# |  |
+| `test` | `--lib` | only new |  |
 | `test` | `--max-instructions` | both |  |
 | `test` | `--max-seconds` | only new |  |
 | `test` | `--no-cache` | only new |  |

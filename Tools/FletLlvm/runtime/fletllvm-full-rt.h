@@ -270,6 +270,8 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
+void fletllvm_entry_gave(FrogletValue *given, FrogletStatus *status);
+int32_t fletllvm_entry_code(void);
 void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status));
 int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out);
 void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error);

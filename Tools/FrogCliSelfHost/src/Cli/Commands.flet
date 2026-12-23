@@ -30,7 +30,9 @@ import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
+import Cli.SentEvents.{SentEvents};
+import Cli.Ides.{printEditors};
+import Cli.BuildCache.{BuildCache, copyFile, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
@@ -197,8 +199,9 @@ fun projectInstalled(args: CliArguments): Bool {
     return root == null || installIfNeeded(args, root as String);
 }
 
-/// The function a program starts from after its top-level code: --entry, else the one project.pad's `startup` names when
-/// it is project.pad that gave the file. `error` when the program cannot start from it (entryRefusal).
+/// What a program starts from after its top-level code: --entry, else the function project.pad's `startup` names when it is
+/// project.pad that gave the file, then the events sent to it (Cli/SentEvents.flet); their names, one a line. `error` when
+/// the program cannot start from it (entryRefusal).
 class EntryFunction {
     var name: String? = null;
     var error: String? = null;
@@ -206,11 +209,17 @@ class EntryFunction {
     init(args: CliArguments, project: ProjectManifest?, module: BytecodeModule) {
         this.name = args.getValue("entry");
         String? given = args.firstPositional();
-        if (this.name == null && project != null && (given == null || isDirectory(getFullPath(given)))) {
+        Bool startsProject = given == null || isDirectory(getFullPath(given));
+        if (this.name == null && project != null && startsProject) {
             this.name = project.startupFunction;
         }
         if (this.name != null) {
             this.error = entryRefusal(module, this.name as String);
+        }
+        SentEvents events = SentEvents(args, project, startsProject, module);
+        this.error = this.error ?? events.error;
+        for (sender in events.names) {
+            this.name = if (this.name == null) sender else "${this.name as String}\n${sender}";
         }
     }
 }
@@ -1143,6 +1152,7 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     Module read = if (hasBytecode) readModule(writeBytecode(mod, host)) else native;
     // Not in the bytecode.
     read.grants = native.grants;
+    read.given = native.given;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
@@ -1195,6 +1205,14 @@ fun chunksFor(args: CliArguments, functionCount: Int): Int {
 }
 
 fun cmdRun(args: CliArguments): Int {
+    String? port = args.getValue("port");
+    Int wanted = if (port == null) 0 else if (port.length > 5) -1 else tryParseInt(port) ?? -1;
+    if (wanted < 0 || wanted > 65535) {
+        return sayUsage("run", "--port needs a TCP port between 0 and 65535 (0 picks a free one).");
+    }
+    if (args.getValue("max-instructions") != null) {
+        cli.eprint("note: --max-instructions bounds a virtual machine; a native program runs without a bound.");
+    }
     // Recorded from here on, for the build cache: what the last run built runs again when nothing it read has changed.
     beginBuildObservation();
     SiteProject? site = siteProjectOf(args);
@@ -1221,7 +1239,7 @@ fun cmdRun(args: CliArguments): Int {
         cache.artifactName = "${baseName}${ext}";
         if (cache.unchanged() != null) {
             endBuildObservation();
-            return process.run(cache.artifactPath(), args.passthrough);
+            return runOrKeep(cache.artifactPath(), args);
         }
     }
     FrontendResult res = compileEntry(target.entryPath, args);
@@ -1260,7 +1278,34 @@ fun cmdRun(args: CliArguments): Int {
     if (!placesLibrary(res.module as BytecodeModule)) {
         cache.store(binPath);
     }
-    return process.run(binPath, args.passthrough);
+    return runOrKeep(binPath, args);
+}
+
+/// Runs the program built, or, with `--native-out <file>`, copies it there and does not run it.
+fun runOrKeep(program: String, args: CliArguments): Int {
+    String? kept = args.getValue("native-out");
+    String? port = args.getValue("port");
+    if (kept == null && port != null) {
+        // The port of every server the program starts (fletllvm-http.h).
+        String setting = "FROGLET_HTTP_PORT=${port as String}";
+        List<String> all = ["-c", "export \"\$1\"; shift; exec \"\$@\"", "sh", setting, program];
+        var line = "set \"${setting}\" && \"${program}\"";
+        for (argument in args.passthrough) {
+            all.add(argument);
+            line = line + " \"${argument}\"";
+        }
+        return if (isWindowsHost()) process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]) else process.run("sh", all);
+    }
+    if (kept == null) {
+        return process.run(program, args.passthrough);
+    }
+    String place = getFullPath(kept as String);
+    createFolder(getDirectoryName(place) ?? "");
+    if (!copyFile(program, place, false)) {
+        cli.eprint("error: cannot write '${kept}'.");
+        return 1;
+    }
+    return 0;
 }
 
 fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
@@ -1522,6 +1567,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "brief") { return printAnswer(briefText(args.hasFlag("lines"))); }
     if (args.command == "lower") { return cmdLower(args); }
     if (args.command == "explain") { return cmdExplain(args); }
+    if (args.command == "doctor" && args.hasFlag("ides")) { return printEditors(); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }

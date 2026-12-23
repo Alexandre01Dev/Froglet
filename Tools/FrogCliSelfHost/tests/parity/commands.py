@@ -161,6 +161,7 @@ def froglet():
         for m in re.finditer(r'for \((\w+) in \[([^\]]*)\]\) \{', inside):
             if re.search(r"\.(?:hasFlag|getValue|getValues)\(" + m[1] + r"\)", inside[m.end():]): given |= set(re.findall(r'"([a-z-]+)"', m[2]))
         reads[file, name] = set(re.findall(r'\.(?:hasFlag|getValue|getValues)\("([a-z-]+)"\)', body)) | (given & accepted if with_args or given else set())
+        if "args.sent" in body: reads[file, name] |= {"invoke", "arg"}  # kept together, in the order of the command line
         calls[file, name] = {t for w in with_args for t in [target(file, w, names, imports)] if t in functions}
         every = re.findall(r"\b(\w+)\(", inside)
         raw[file, name] = {t for w in every for t in [target(file, w, names, imports)] if t in functions}
