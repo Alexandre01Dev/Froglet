@@ -1,7 +1,8 @@
 // Writes the Froglet module of a .dew file: a class for each exported shader, that extends graphic.shader's Shader.
 import Diagnostics.FixTable.{splitOn};
+import Text.TextSpan.{TextSpan};
 import Dew.DewLanguage.{DewEngine, DewField, DewProblems, DewType, DewTypeKind, DewTarget, DewLimits, dewName};
-import Dew.DewSyntax.{DewFile, DewDef, DewDefKind, DewParameter, DewVariable, DewExpr, DewStructDef};
+import Dew.DewSyntax.{DewFile, DewImport, DewDef, DewDefKind, DewParameter, DewVariable, DewExpr, DewStructDef};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewProgram.{IrExpr, IrOp, IrProgram, IrFunction, IrUniform, IrTexture, IrVarying, IrStage, IrVariable};
 import Dew.DewMerge.{dewMerge, dewConstantOf, dewFunctions};
@@ -14,9 +15,14 @@ import Dew.DewSlang.{slangName};
 import Dew.DewSlangFile.{DewSlangMade};
 import Dew.DewSpirv.{dewGlslFor, dewGlslStays, dewSpirv};
 
-export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool): String {
+/// `homes` is given the files whose structs the module takes, each under the name its text imports it by.
+export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool, homes: Map<String, String>): String {
     FrogletWriter writer = FrogletWriter(all, file, limits, forPage);
-    return writer.write();
+    String text = writer.write();
+    for (i in 0..writer.homes.length) {
+        homes["${dewHome}${i}"] = writer.homes[i].path;
+    }
+    return text;
 }
 
 fun frogletType(type: DewType): String {
@@ -26,6 +32,9 @@ fun frogletType(type: DewType): String {
         _ => type.name
     };
 }
+
+/// What the module of a .dew file calls the first file it takes a struct from, but for its number.
+export const dewHome = "dewFile";
 
 fun quoted(text: String): String {
     return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "") + "\"";
@@ -53,7 +62,12 @@ class FrogletWriter {
     /// A page takes no SPIR-V: it would download it for nothing.
     var forPage: Bool;
     var lines: List<String> = [];
+    /// The structs the module takes or gives. Each is one class, in the module of the file that has it, so that a value
+    /// goes from the shader of one file to that of another.
     var structs: List<DewType> = [];
+    var homes: List<DewFile> = [];
+    /// What is imported from each of `homes`.
+    var taken: List<List<String>> = [];
 
     init(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool) {
         this.forPage = forPage;
@@ -82,7 +96,12 @@ class FrogletWriter {
             }
         }
         for (type in this.structs) {
-            this.structOf(type);
+            if (this.homeOf(type) == this.file) {
+                this.structOf(type);
+            }
+        }
+        for (i in 0..this.homes.length) {
+            this.lines[1] = this.lines[1] + "\nimport ${dewHome}${i}.{${this.taken[i].join(", ")}};";
         }
         return this.lines.join("\n") + "\n";
     }
@@ -203,8 +222,48 @@ class FrogletWriter {
             for (field in type.fields) {
                 this.useStruct(field.type);
             }
+            DewFile home = this.homeOf(type);
+            if (this.structs.any(fun(each: DewType): Bool => each.name == type.name) || (home != this.file && this.file.defs.any(fun(def: DewDef): Bool => def.exported && def.name == type.name))) {
+                this.all.problems.error("FLET1381", "'${type.name}' is a struct of ${home.shortName()}, and something else of that name is exported here: Froglet knows one class of a name in a file. Give one of them another name.", this.file.source, this.placeOf(type));
+            }
             this.structs.add(type);
+            if (home != this.file) {
+                if (!this.homes.contains(home)) {
+                    List<String> none = [];
+                    this.homes.add(home);
+                    this.taken.add(none);
+                }
+                this.taken[this.homes.indexOf(home)].add(type.name);
+            }
         }
+    }
+
+    /// Where the file declares or imports a struct; its start when it has it by way of another.
+    fun placeOf(type: DewType): TextSpan {
+        for (each in this.file.structs) {
+            if (each.type == type) {
+                return each.span;
+            }
+        }
+        for (line in this.file.imports) {
+            for (i in 0..line.names.length) {
+                if (this.file.structNames.get(line.aliases[i])?.type == type) {
+                    return line.spans[i];
+                }
+            }
+        }
+        return TextSpan.fromBounds(0, 0);
+    }
+
+    fun homeOf(type: DewType): DewFile {
+        for (file in this.all.files) {
+            for (each in file.structs) {
+                if (each.type == type) {
+                    return file;
+                }
+            }
+        }
+        return this.file;
     }
 
     fun structOf(type: DewType) {

@@ -1,0 +1,15 @@
+// A file that takes the structs of another, one of them under another name.
+import lamps.{Spot, Pair as Lamps, brighter, swapped}
+
+export struct Sea {
+    wide: Float
+    lamps: Lamps
+}
+
+export shader Water(lamps: Spot[2], sea: Sea) {
+    pixel { color = vec4(vec3(lamps[1].power + sea.lamps.two.at.y * sea.wide), 1.0) }
+}
+
+export fun best(lamps: Lamps): Spot { return brighter(lamps.one, lamps.two) }
+export fun turned(lamps: Lamps): Lamps { return swapped(lamps.one, lamps.two) }
+export fun widened(sea: Sea, by: Float): Sea { return Sea(sea.wide * by, sea.lamps) }
