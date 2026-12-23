@@ -20,6 +20,7 @@ import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletProjectPlatforms.{FletPlatformLines};
 import Hosting.FletPlatforms.{slotsIn};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import Foreign.ForeignModel.{foreignReader};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
@@ -244,6 +245,8 @@ export class FletProjectManifestLoader {
             for (i in 1..entry.words.length) {
                 this.interop.add(entry.words[i].text);
             }
+        } else if (keyword == "using") {
+            this.readUsing(entry);
         } else if (keyword == "forbid") {
             // Read, never skipped: a forbid that is not enforced would let in what the project means to keep out.
             this.readForbid(entry);
@@ -260,6 +263,18 @@ export class FletProjectManifestLoader {
             this.report("FLET1501", if (entry.fromBlock) "Unknown setting '${keyword}' in the project block (Docs/MANIFEST.md lists every setting)."
                 else "Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', 'froglet', 'dependency' or 'native' " +
                 "declaration in the Froglet project manifest.", if (entry.fromBlock) entry.words[0].span else entry.span);
+        }
+    }
+
+    /// `using interop.c`: every file of the project may import files of C (Compilation/SourceModuleGraph.flet, checkAnnounced).
+    fun readUsing(entry: FletManifestEntry) {
+        for (i in 1..entry.words.length) {
+            String name = entry.words[i].text;
+            if (foreignReader(name) == null) {
+                this.report("FLET1870", "'${name}' is no language that Froglet calls: using interop.c, interop.rust, interop.python, interop.java or interop.csharp.", entry.words[i].span);
+            } else {
+                this.interop.add(name.substring(8));
+            }
         }
     }
 

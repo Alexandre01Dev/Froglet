@@ -38,6 +38,7 @@ explicit types or changing the permitted declaration style. Profiles combine add
 | `unused-imports` | Unused direct imports and individual grouped names are build errors |
 | `must-use-result` | A `Result` expression cannot be discarded as an expression statement |
 | `no-implicit-numeric-conversions` | Numeric assignments, arguments and returns require the same numeric type; write an explicit conversion such as `Float(value)` otherwise |
+| `explicit-interop` | Each import of a file of another language names it on its own line: `import physics.{step} using interop.c;` (`FLINT1007`). Of the frog written in Froglet; not in `flint.strict`: `flint/interop.json` has it, as `flint.interop` |
 
 The strict profile also forbids type-first variable declarations, null-skipping `for (... in collection?)`
 and the `=>` lambda arrow alias (`fat-arrow-lambda`). Use `var name: Type`, a null guard or
