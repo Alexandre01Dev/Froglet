@@ -39,32 +39,10 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
 fi
 mkdir -p "$work/home"
 
-# ── the CLI's sources, assembled as Tools/FrogCliSelfHost/assemble.ps1 does ──
+# ── the CLI's sources ──
 src=$work/src
 if [ -z "$native" ]; then
-    mkdir -p "$src/Ccmel" "$src/Host" "$src/Llvm/Bytecode" "$src/Llvm/Ir"
-    for d in "$root"/Tools/FletSelfHost/*/; do
-        case $(basename "$d") in build|bin|obj|tests) ;; *) cp -R "$d" "$src/" ;; esac
-    done
-    cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src/"
-    cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src/Ccmel/"
-    cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src/Host/"
-    for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
-        sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
-            "$root/Tools/FletLlvm/$f" > "$src/Llvm/$f"
-    done
-    cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src/"
-    rm -f "$src/Bench.flet"
-    cat > "$src/project.pad" <<'PAD'
-project frog_selfhost {
-    version     = "0.1.0"
-    froglet     = "0.1"
-    include std
-    capability process "Invoke clang/linker and run compiled programs"
-    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR, FROG_RUNTIME_GC_THRESHOLD
-    capability fs "/"
-}
-PAD
+    bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 fi
 
 # frog_batch <name> <calls file>: runs each call of the file (a line: name|"arg", "arg"...) in one frog; the output of

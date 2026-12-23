@@ -39,6 +39,14 @@ def read(path):
         return f.read()
 
 
+def write_answer(p, a):
+    """Whole or not at all: a run may be stopped. A program may print half a surrogate pair, which UTF-8 has no bytes for."""
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".new", "w", encoding="utf-8", errors="backslashreplace") as f:
+        json.dump(a, f, ensure_ascii=False)
+    os.replace(p + ".new", p)
+
+
 def files_of(folder):
     found = []
     for d, dirs, names in os.walk(folder):
@@ -323,9 +331,7 @@ def run(args):
     def keep(c, a):
         a["key"] = c.key(frog)
         p = f"{WORK}/answers/{args.frog}/{c.id}.json"
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(a, f, ensure_ascii=False)
+        write_answer(p, a)
         with lock:
             done["timeout" if a["exit"] == "timeout" else "answered"] += 1
 
@@ -447,9 +453,7 @@ def import_reports(args):
             a = {"id": c.id, "exit": r["exitCode"], "codes": codes[:8], "stdout": clean(r["stdout"], c.folder),
                  "stderr": clean(r["stderr"], c.folder)[:6000], "seconds": 0, "key": c.key(frog)}
             p = f"{WORK}/answers/cs/{c.id}.json"
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(a, f, ensure_ascii=False)
+            write_answer(p, a)
             n += 1
     print(f"cs: {n} answers read")
 

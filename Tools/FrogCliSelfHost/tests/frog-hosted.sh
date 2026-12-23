@@ -21,20 +21,7 @@ newest=$(find "$root/Tools/FletSelfHost" "$root/Tools/FrogCliSelfHost/src" "$roo
 if [ ! -f "$stamp" ] || [ -n "$newest" ]; then
     mkdir -p "$cache"
     rm -rf "$src.new"
-    mkdir -p "$src.new/Ccmel" "$src.new/Llvm/Bytecode" "$src.new/Llvm/Ir"
-    for d in "$root"/Tools/FletSelfHost/*/; do
-        case $(basename "$d") in build|bin|obj) ;; *) cp -R "$d" "$src.new/" ;; esac
-    done
-    cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src.new/"
-    cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src.new/Ccmel/"
-    cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src.new/Host/"
-    for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
-        sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
-            "$root/Tools/FletLlvm/$f" > "$src.new/Llvm/$f"
-    done
-    cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src.new/"
-    rm -f "$src.new/Bench.flet"
-    sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR, FROG_RUNTIME_GC_THRESHOLD\n    capability fs "\/"/' "$src.new/project.pad"
+    bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src.new" || exit 1
     rm -rf "$src"
     mv "$src.new" "$src"
     touch "$stamp"

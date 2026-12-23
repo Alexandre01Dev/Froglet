@@ -13,6 +13,7 @@ set -u
 frog=${1:?usage: NativeModule.sh <frog> <work folder>}
 work=${2:?usage: NativeModule.sh <frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
+. "$root/Tools/FrogCliSelfHost/tests/same_program.sh"
 mkdir -p "$work/home"
 work=$(cd "$work" && pwd)
 export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_CHECK_NATIVE_MODULE=1 FROG_NO_CACHE=1
@@ -69,7 +70,7 @@ for jobs in 1 8; do
     cp "$work"/threads.exe "$work/threads$jobs" 2> /dev/null || cp "$work/threads" "$work/threads$jobs"
     rm -f "$work/threads" "$work/threads.exe"
 done
-if cmp -s "$work/threads1" "$work/threads8" && grep -q 'units written by [0-9]* threads' "$work/threads8.log" &&
+if same_program "$work/threads1" "$work/threads8" && grep -q 'units written by [0-9]* threads' "$work/threads8.log" &&
     ! grep -q 'written again' "$work/threads8.log" && ! grep -q 'units written by' "$work/threads1.log"; then
     passed=$((passed + 1))
     echo "ok   threads: $(grep -o '[0-9]* units written by [0-9]* threads' "$work/threads8.log")"

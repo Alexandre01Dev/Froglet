@@ -42,6 +42,12 @@ The project's packages are not installed: files that use them do not compile. Ru
   native/clock.flet: not compiled
 Their declarations and includes are listed; their uses are not.
 = exit 0
+$ frog facts main.flet --target linus
+The project's packages are not installed: files that use them do not compile. Run frog install.
+error: Invalid command
+  --target 'linus' is not a target: native, web, jvm, windows, macos, linux, android or ios (did you mean 'linux'?).
+  → Help: frog help facts
+= exit 64
 $ frog facts (standard output)
 10 files, 28 declarations, 10 uses, 9 includes; 2 package files
   broken.flet: not compiled (@work/p/shop/broken.flet:5:12 FLET1204: Undefined function 'missing'.)
@@ -213,12 +219,6 @@ $ frog facts shop/price.flet --json (standard output)
 $ frog facts main.flet --target web (standard output)
 1 file, 1 declaration, 10 uses, 7 includes
 = exit 0
-$ frog facts main.flet --target linus
-The project's packages are not installed: files that use them do not compile. Run frog install.
-error: Invalid command
-  --target 'linus' is not a target: native, web, jvm, windows, macos, linux, android or ios (did you mean 'linux'?).
-  → Help: frog help facts
-= exit 64
 $ frog facts .frog/packages/ada.knots/src/knots.flet --json (standard output)
 {"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop/.frog/packages/ada.knots","files":[
 {"path":"src/knots.flet","sha256":"f4eb90c269254177b3f2c7761322685e8f57c673a473d3901127e4676ab4086a","module":"knots","compiled":true,"declarations":[

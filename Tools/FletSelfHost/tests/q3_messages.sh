@@ -43,32 +43,10 @@ mkdir -p "$out"; out=$(cd "$out" && pwd)
 [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/q3_messages.XXXXXX")
 mkdir -p "$work"; work=$(cd "$work" && pwd)
 
-# The source tree of the Froglet-written frog, as Tools/FrogCliSelfHost/assemble.ps1 builds it.
+# The source tree of the Froglet-written frog.
 src=$work/src
-mkdir -p "$src" "$work/cases" "$work/home"
-for dir in "$root"/Tools/FletSelfHost/*/; do
-    name=$(basename "$dir"); case $name in build|bin|obj|tests) continue;; esac
-    cp -R "$dir" "$src/"
-done
-cp "$root/Tools/FletSelfHost/CompileDriver.flet" "$root/Tools/FletSelfHost/Driver.flet" "$src/"
-mkdir -p "$src/Ccmel" "$src/Host" "$src/Llvm/Bytecode" "$src/Llvm/Ir"
-cp "$root/Tools/Ccmel/src/Ccmel/ByteSink.flet" "$root/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet" "$src/Ccmel/"
-cp "$root/Tools/Ccmel/src/Host/Numbers.flet" "$src/Host/Numbers.flet"
-for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
-    sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' "$root/Tools/FletLlvm/$rel" > "$src/Llvm/$rel"
-done
-cp -R "$root/Tools/FrogCliSelfHost/src/." "$src/"
-# Hosted on `frog run --il`, the CLI reads its environment and files through std: grant them.
-cat > "$src/project.pad" <<'PAD'
-project frog_selfhost {
-    version     = "0.1.0"
-    froglet     = "0.1"
-    include std
-    capability process "Invoke clang/linker and run compiled programs"
-    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR
-    capability fs "/"
-}
-PAD
+mkdir -p "$work/cases" "$work/home"
+bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
 # One call of `check` per case, each announced on stderr, where the diagnostics are printed too. `--no-fix`: these are
 # the messages themselves; frog check would otherwise apply the certain repairs first and check what they leave.

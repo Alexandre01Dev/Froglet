@@ -51,31 +51,9 @@ awk -F '\t' -v a="$first" -v b="$last" 'NR == 1 || (NR >= a && NR <= b) { print;
 # The probes and their manifest.
 awk -F '\t' -v out="$work/probes" -f "$here/foreign_forms_probes.awk" "$work/table.tsv" > "$work/manifest.tsv" || exit 1
 
-# The CLI's sources, assembled as Tools/FrogCliSelfHost/assemble.ps1 does (as q3_messages.sh).
+# The CLI's sources.
 src=$work/src
-mkdir -p "$src/Ccmel" "$src/Host" "$src/Llvm/Bytecode" "$src/Llvm/Ir"
-for d in "$root"/Tools/FletSelfHost/*/; do
-    case $(basename "$d") in build|bin|obj|tests) ;; *) cp -R "$d" "$src/" ;; esac
-done
-cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src/"
-cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src/Ccmel/"
-cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src/Host/"
-for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
-    sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
-        "$root/Tools/FletLlvm/$f" > "$src/Llvm/$f"
-done
-cp -R "$root"/Tools/FrogCliSelfHost/src/. "$src/"
-rm -f "$src/Bench.flet"
-cat > "$src/project.pad" <<'PAD'
-project frog_selfhost {
-    version     = "0.1.0"
-    froglet     = "0.1"
-    include std
-    capability process "Invoke clang/linker and run compiled programs"
-    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR
-    capability fs "/"
-}
-PAD
+bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
 # The hosted compiler, 100 probes per process (a loaded machine runs about 170 in ten minutes).
 : > "$work/check.log"

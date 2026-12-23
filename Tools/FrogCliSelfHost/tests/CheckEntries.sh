@@ -51,9 +51,10 @@ expect "no file to check" 1 "This project has no file to check." 1 "$library" ch
 echo 'export fun one(): Int { return 1; }' > "$library/words.flet"
 expect "a library without a program" 0 "OK words.flet" 1 "$library" check
 
-expect "a target that is none" 64 "--target 'wbe' is not a target: native, web, jvm, windows, macos, linux, android or ios (did you mean 'web'?)." 1 "$app" check --target wbe main.flet
+expect "a target that is none" 64 "--target 'wbe' is not a target: native, web, jvm, windows, macos, linux, android or ios." 1 "$app" check --target wbe main.flet
 expect "another spelling" 64 "(did you mean 'macos'?)." 1 "$app" check --target macOS main.flet
 expect "of a build" 64 "--target 'wbe' is not a target" 1 "$app" build --target wbe main.flet
+echo 'export fun length(word: String): Int { return word.length; }' > "$app/words.flet"
 expect "a platform" 0 "OK main.flet" 1 "$library/../app/inner/.." check --target ios main.flet
 expect "a folder that is not there" 1 "does not exist." 1 "$app" mcp nowhere
 

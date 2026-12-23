@@ -601,6 +601,11 @@ export fun runFacts(args: CliArguments): Int {
         }
         root = project as String;
     }
+    if (FletProjectManifest.findIn(root) != null) {
+        ProjectState state = ProjectState(root);
+        if (state.refusal != null) { return sayRefused(state.refusal as String, state.hint); }
+        if (state.needed) { cli.eprint("The project's packages are not installed: files that use them do not compile. Run frog install."); }
+    }
     FletHost host = defaultHost();
     String target = args.getValue("target") ?? "native";
     if (target == "web") {
@@ -610,11 +615,6 @@ export fun runFacts(args: CliArguments): Int {
     } else if (target != "native") {
         String? near = nearestName(target, DefaultPlatformSelection.platformNames(), if (target.length < 6) 1 else target.length / 3);
         return sayUsage("facts", "--target '${target}' is not a target: native, web, jvm, windows, macos, linux, android or ios" + (if (near == null) "." else " (did you mean '${near as String}'?)."));
-    }
-    if (FletProjectManifest.findIn(root) != null) {
-        ProjectState state = ProjectState(root);
-        if (state.refusal != null) { return sayRefused(state.refusal as String, state.hint); }
-        if (state.needed) { cli.eprint("The project's packages are not installed: files that use them do not compile. Run frog install."); }
     }
     if (args.positionals.length == 0) {
         files = projectFiles(root, linksUnder(root) ?? Set<String>());

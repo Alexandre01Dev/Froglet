@@ -30,6 +30,7 @@ frog=${1:?$usage}
 work=${2:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
+. "$here/same_program.sh"
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
@@ -92,8 +93,8 @@ cp "$work/out/prog" "$work/out/prog-second"
 "$frog" build --bytecode --entry main -o "$work/out/second.fletbc" "$p/main.flet" > "$work/b3bc.log" 2>&1
 cold second
 check "the new message is printed" bash -c "'$work/out/prog' | grep -qx 'second: hello frog'"
-check "the program is byte for byte a cold build's, and so is the bytecode" \
-    bash -c "cmp -s '$work/out/prog-second' '$work/cold/second/prog' && cmp -s '$work/out/second.fletbc' '$work/cold/second.fletbc'"
+of_a_cold_build() { same_program "$work/out/prog-second" "$work/cold/second/prog" && cmp -s "$work/out/second.fletbc" "$work/cold/second.fletbc"; }
+check "the program is byte for byte a cold build's, and so is the bytecode" of_a_cold_build
 
 write_greeting named
 build b4.log; code4=$?

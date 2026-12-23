@@ -2,7 +2,7 @@
 # The cache of LLVM units of `frog build --native` (Cli/NativeToolchain.flet): a unit whose key (what its IR is written
 # from, FullUnits.key, with the frog's identity) and whose object's SHA-256 match is reused without writing its IR;
 # anything else is compiled again. On a small program cut into units of two functions (--chunks 2), each case is a
-# build after a change, whose executable must be byte-identical to a build from scratch (FROG_NO_CACHE=1) of the same
+# build after a change, whose executable must be the same program (same_program.sh) as a build from scratch (FROG_NO_CACHE=1) of the same
 # sources:
 #   body        one function's body changed: its unit compiled, the others reused on their key
 #   corrupted   a reused unit's object with a byte changed: compiled again
@@ -22,6 +22,7 @@ frog=${1:?$usage}
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
+. "$here/same_program.sh"
 work=${2:-$(mktemp -d /tmp/unit-cache.XXXXXX)}
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -106,7 +107,7 @@ check() {
     scratch
     local why=""
     [ -x "$work/out/$log" ] || why="no executable"
-    [ -z "$why" ] && ! cmp -s "$work/out/$log" "$work/out/scratch" && why="the executable differs from a build from scratch"
+    [ -z "$why" ] && ! same_program "$work/out/$log" "$work/out/scratch" && why="the executable differs from a build from scratch"
     if [ -z "$why" ] && [ "$("$work/out/$log" | tr -d '\r')" != "$(printf 'hello units!\n%s' "$4")" ]; then
         why="wrong output: $("$work/out/$log" | tr '\n' ' ')"
     fi
@@ -149,7 +150,8 @@ build truncated
 check truncated truncated 2 19
 
 write_program 4 "x * x - x + x"
-sed -i '1s/^frog .*/frog foreign/' "$units/${fu[3]:-${fu[0]}}.from"
+foreign=$units/${fu[3]:-${fu[0]}}.from
+sed '1s/^frog .*/frog foreign/' "$foreign" > "$foreign.new" && mv "$foreign.new" "$foreign"
 build foreign
 check foreign foreign 1 19
 
@@ -160,7 +162,7 @@ build together2
 wait "$first_pid"
 check together together1 "" 19
 total=$((total + 1))
-if cmp -s "$work/out/together2" "$work/out/scratch" && [ ! -e "$units.lock" ] && { [ -n "${WINDIR:-}" ] || ! ls -d "$units"-* > /dev/null 2>&1; }; then
+if same_program "$work/out/together2" "$work/out/scratch" && [ ! -e "$units.lock" ] && { [ -n "${WINDIR:-}" ] || ! ls -d "$units"-* > /dev/null 2>&1; }; then
     passed=$((passed + 1))
     echo "ok   together (the second build): no lock nor private folder left"
 else

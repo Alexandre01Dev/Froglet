@@ -84,7 +84,7 @@ cat > "$work/app.lock" <<'EOF'
   }
 }
 EOF
-in_dir app facts main.flet
+in_dir app api main.flet
 [ "$code" != 0 ] && says "$out" "FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'."
 check "a command that installs nothing says that the lock is missing" $? "exit $code: $out"
 in_dir app run
@@ -163,7 +163,7 @@ check "with the project's own line too, it reads the folder of that line" $? "ex
 cp "$work/grant/frog.lock" "$work/granted.lock"
 sed '/capabilities/,/\]/d' "$work/granted.lock" > "$work/grant/frog.lock"
 cp "$work/grant/frog.lock" "$work/ungranted.lock"
-in_dir grant facts main.flet
+in_dir grant api main.flet
 [ "$code" != 0 ] && says "$out" "FLET1737: Package 'acme.files' 0.1.0 declares the capability 'fs', which frog.lock does not grant it"
 check "the compiler refuses a package whose lock does not grant what it declares" $? "exit $code: $out"
 in_dir grant run
@@ -190,7 +190,7 @@ in_dir optional check --no-fix main.flet
 [ "$code" = 1 ] && says "$out" "FLET1739" && ! says "$out" "FLET1736"
 check "code that needs it all the same is refused by the forbid line alone" $? "exit $code: $out"
 file optional/project.pad 'project optional {\n    include std\n    dependencies { acme.maybe { path = "../lib/maybe" } }\n}\n'
-in_dir optional facts main.flet
+in_dir optional api main.flet
 [ "$code" = 1 ] && says "$out" "FLET1736" && says "$out" "the package declares it optional ('env?') and this project has not granted it" &&
     says "$out" "or grant it: 'frog install --allow-capability env'."
 check "without a forbid line, the refusal says that it is optional, and how to grant it" $? "exit $code: $out"
@@ -371,7 +371,7 @@ check "a project that only declares the capability is held to its own line too" 
 hostile() { # <label> <sed script on the right lock> <what is said>
     sed "$2" "$work/app.lock" > "$work/app/frog.lock"
     cp "$work/app/frog.lock" "$work/hostile.lock"
-    in_dir app facts main.flet
+    in_dir app api main.flet
     [ "$code" != 0 ] && says "$out" "$3" && cmp -s "$work/hostile.lock" "$work/app/frog.lock"
     check "$1" $? "exit $code: $out"
 }

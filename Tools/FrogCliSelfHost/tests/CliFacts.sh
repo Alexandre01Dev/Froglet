@@ -136,6 +136,7 @@ ln -s ../../rope/rope.flet shop/linked.flet
 ln -s ../rope linked
 
 f facts --syntax-only
+f facts main.flet --target linus
 mkdir -p .frog/packages/ada.knots/src/knots
 printf 'project ada.knots {\n    version = "1.0.0"\n    description = "A fixture"\n    license = "MIT"\n    sources = "src"\n    include std\n}\n' > .frog/packages/ada.knots/project.pad
 printf 'export fun one(): Int { return 1; }\n' > .frog/packages/ada.knots/src/knots.flet
@@ -170,7 +171,6 @@ only facts --json
 only facts main.flet native/clock.flet main.flet
 only facts shop/price.flet --json
 only facts main.flet --target web
-f facts main.flet --target linus
 only facts .frog/packages/ada.knots/src/knots.flet --json
 if [ "$mode" != "--write" ]; then
     # The C# frog says that a folder dependency is not installed, which it always is.
