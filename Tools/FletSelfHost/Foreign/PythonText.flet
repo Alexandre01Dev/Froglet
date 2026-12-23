@@ -1,0 +1,110 @@
+// The text of a Python file, which may be in another encoding than UTF-8: its first two lines say it (PEP 263).
+import Host.Chars.{stringFromUtf8, utf8Bytes};
+import Host.Files.{readAllBytes, readAllText, FileText};
+import Diagnostics.FixTable.{splitOn};
+
+export class PythonText {
+    var text: String;
+    /// The file as it is, when that is not in UTF-8: Python is given these.
+    var bytes: List<UInt8> = [];
+    /// Why Python or frog cannot read it, or "".
+    var problem: String = "";
+
+    init(text: String) {
+        this.text = text;
+    }
+}
+
+/// The encoding that a comment of the first two lines names, in small letters, or "": `# -*- coding: latin-1 -*-`.
+fun encodingOf(text: String): String {
+    List<String> lines = splitOn(text.substring(0, min(text.length, 600)), "\n");
+    for (k in 0..min(lines.length, 2)) {
+        String line = lines[k].trim();
+        if (line != "" && !line.startsWith("#")) {
+            return "";
+        }
+        Int at = line.indexOf("coding");
+        String rest = if (at < 0) "" else line.substring(at + 6);
+        if (rest.startsWith(":") || rest.startsWith("=")) {
+            rest = rest.substring(1).trim().toLower();
+            var end = 0;
+            while (end < rest.length && "abcdefghijklmnopqrstuvwxyz0123456789-_.".contains(rest.substring(end, 1))) {
+                end += 1;
+            }
+            return rest.substring(0, end);
+        }
+    }
+    return "";
+}
+
+/// What Windows-1252 has where Latin-1 has control characters, from 128 on; 0 for the five that stand for nothing.
+fun windowsCode(byte: Int): Int {
+    List<Int> codes = [8364, 0, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 0, 381, 0,
+        0, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 0, 382, 376];
+    return codes[byte - 128];
+}
+
+/// `bytes`, one character each, as a String.
+fun fromSingleBytes(bytes: List<UInt8>, isWindows: Bool): String {
+    List<UInt8> out = [];
+    for (byte in bytes) {
+        Int code = if (isWindows && byte >= 128 && byte < 160) windowsCode(byte) else byte;
+        if (code < 128) {
+            out.add(code);
+        } else if (code < 2048) {
+            out.add(192 + code / 64);
+            out.add(128 + code % 64);
+        } else {
+            out.add(224 + code / 4096);
+            out.add(128 + code / 64 % 64);
+            out.add(128 + code % 64);
+        }
+    }
+    return stringFromUtf8(out, 0, out.length);
+}
+
+fun isSame(first: List<UInt8>, second: List<UInt8>): Bool {
+    for (k in 0..min(first.length, second.length)) {
+        if (first[k] != second[k]) {
+            return false;
+        }
+    }
+    return first.length == second.length;
+}
+
+/// The file at `path`, or null when it cannot be read.
+export fun readPythonText(path: String): PythonText? {
+    FileText? read = readAllText(path);
+    if (read == null) {
+        return null;
+    }
+    String said = encodingOf(read.text);
+    String encoding = said.replace("_", "-");
+    PythonText made = PythonText(read.text);
+    Bool isUtf8 = ["", "utf-8", "utf8", "utf-8-sig"].contains(encoding);
+    // U+FFFD, which stands for what is no text.
+    List<UInt8> lost = [239, 191, 189];
+    if (isUtf8 && !read.text.contains(fromUtf8(lost))) {
+        return made;
+    }
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        return made;
+    }
+    if (isUtf8) {
+        // The file may write that character itself.
+        if (!isSame(utf8Bytes(read.text), bytes)) {
+            made.bytes = bytes;
+            made.problem = "This file is not in UTF-8, which Python takes it for: save it in UTF-8, or name what it is in on its first line, `# -*- coding: latin-1 -*-`.";
+        }
+        return made;
+    }
+    Bool isLatin = ["latin-1", "latin1", "iso-8859-1", "iso8859-1", "l1", "ascii", "us-ascii"].contains(encoding);
+    if (isLatin || ["cp1252", "windows-1252"].contains(encoding)) {
+        made.text = fromSingleBytes(bytes, !isLatin);
+    } else {
+        made.problem = "This file says that it is in `${said}`, which frog does not read: save it in UTF-8.";
+    }
+    made.bytes = bytes;
+    return made;
+}

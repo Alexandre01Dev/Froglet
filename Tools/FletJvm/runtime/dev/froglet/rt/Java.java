@@ -9,6 +9,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -31,6 +32,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * [e (e {kv         a List, a Set, a Map       aJ aI aD ...  an array of a primitive type      ]name;e  an array of a class
  * oe pI pJ pD       an Optional, an OptionalInt, an OptionalLong, an OptionalDouble
  * Hname;            a record, an enum or an object of the Java class or interface
+ * Wc:l;e            the same as e, an object of the generic class c: the letter of the box of each of its types, i j s b f d c z, or -;
+ *                   {@code W*;e}, one of the class and the types of the object that the method is called on
+ * Pnc;X             any object, of the type n of that object, of the class c: a number goes in the box that this type is
  * Gname;ne..r       a function of n parameters, as the interface; r is V when it gives nothing
  * </pre>
  */
@@ -187,8 +191,20 @@ public final class Java {
 
     // Objects.
 
-    /** The Java object that an instance of the program holds. */
+    /** Whether some object of the program knows the types of what it holds; and what the one a method is called on now knows. */
+    private static volatile boolean hasNotes;
+    private static final ThreadLocal<String> NOTE = new ThreadLocal<>();
+
+    /** The Java object that a method is called on. */
     public static Object held(Object value, String function) {
+        if (hasNotes) {
+            NOTE.set(value instanceof FObject ? ((FObject) value).$note : null);
+        }
+        return heldIn(value, function);
+    }
+
+    /** The Java object that an instance of the program holds. */
+    private static Object heldIn(Object value, String function) {
         if (value instanceof FObject) {
             for (Class<?> made = value.getClass(); made != null; made = made.getSuperclass()) {
                 if (HOLDERS.contains(made)) {
@@ -262,8 +278,16 @@ public final class Java {
 
     private static Object toJava(Object value, String shape, int at, String function) {
         char kind = shape.charAt(at);
-        if (kind == '?' || (value == null && kind == 'X')) {
+        if (kind == '?' || (value == null && (kind == 'X' || kind == 'P'))) {
             return value == null ? null : toJava(value, shape, at + 1, function);
+        }
+        if (kind == 'P') {
+            int end = shape.indexOf(';', at);
+            String note = hasNotes ? NOTE.get() : null;
+            String owner = shape.substring(at + 2, end) + ":";
+            int place = owner.length() + shape.charAt(at + 1) - '0';
+            char box = note != null && note.startsWith(owner) && place < note.length() ? note.charAt(place) : '-';
+            return box == '-' ? toJava(value, shape, end + 1, function) : boxed(value, box, function);
         }
         if (kind == '*') {
             return toJava(value == null ? new FList() : value, shape, at + 1, function);
@@ -325,7 +349,7 @@ public final class Java {
                 return array;
             }
             case 'H': {
-                Object given = value instanceof FObject ? held(value, function) : anyToJava(value, function);
+                Object given = value instanceof FObject ? heldIn(value, function) : anyToJava(value, function);
                 Class<?> wanted = known(shape.substring(at + 1, shape.indexOf(';', at)));
                 if (!wanted.isInstance(given)) {
                     throw wrong(function, "expects a `" + wanted.getName() + "`, and was given a '" + Rt.typeName(value) + "'.");
@@ -335,6 +359,33 @@ public final class Java {
             case 'G':
                 return function((Fn) value, shape, at, function);
             default:
+                return value;
+        }
+    }
+
+    /** A value in the box that a type of a generic class is. */
+    private static Object boxed(Object value, char box, String function) {
+        switch (box) {
+            case 'i':
+                return toInt(value, function);
+            case 'j':
+                return whole(value, "Int64", function);
+            case 's':
+                return toShort(value, function);
+            case 'b':
+                return toByte(value, function);
+            case 'c':
+                return toChar(value, function);
+            case 'f':
+            case 'd':
+                if (!(value instanceof Double || value instanceof Long)) {
+                    throw wrong(function, "expects 'Float', but received '" + Rt.typeName(value) + "'.");
+                }
+                return box == 'f' ? (Object) (float) Rt.toFloat(value) : (Object) Rt.toFloat(value);
+            default:
+                if (!(value instanceof Boolean)) {
+                    throw wrong(function, "expects 'Bool', but received '" + Rt.typeName(value) + "'.");
+                }
                 return value;
         }
     }
@@ -365,7 +416,10 @@ public final class Java {
                     Array.setShort(array, k, toShort(Rt.toInt(items[k]), function));
                     break;
                 case 'B':
-                    // A byte of the program goes from 0 to 255.
+                    // A byte of the program goes from 0 to 255, and Java's own from -128 to 127.
+                    if (Rt.toInt(items[k]) < -128 || Rt.toInt(items[k]) > 255) {
+                        throw wrong(function, "takes bytes, from 0 to 255 or as Java counts them from -128, and was given " + items[k] + ".");
+                    }
                     Array.setByte(array, k, (byte) Rt.toInt(items[k]));
                     break;
                 case 'F':
@@ -382,6 +436,10 @@ public final class Java {
     }
 
     private static Object anyToJava(Object value, String function) {
+        if (value instanceof Long && (Long) value == (int) (long) (Long) value) {
+            // As a number written in Java: an Integer, or a Long when it is too large for one.
+            return (int) (long) (Long) value;
+        }
         if (value instanceof FEnum && ENUM_NAMES.containsKey(value.getClass())) {
             return known(ENUM_NAMES.get(value.getClass())).getEnumConstants()[((FEnum) value).$tag];
         }
@@ -403,7 +461,7 @@ public final class Java {
             return toJava(value, "{XX", function);
         }
         if (value instanceof FObject) {
-            return held(value, function);
+            return heldIn(value, function);
         }
         if (value instanceof Value) {
             throw wrong(function, "was given a '" + Rt.typeName(value)
@@ -457,6 +515,17 @@ public final class Java {
         switch (kind) {
             case '?':
                 return toProgram(value, shape, at + 1, function);
+            case 'W': {
+                int end = shape.indexOf(';', at);
+                Object made = toProgram(value, shape, end + 1, function);
+                if (made instanceof FObject) {
+                    ((FObject) made).$note = shape.charAt(at + 1) == '*' ? (hasNotes ? NOTE.get() : null) : shape.substring(at + 1, end);
+                    hasNotes = true;
+                }
+                return made;
+            }
+            case 'P':
+                return toProgram(value, shape, shape.indexOf(';', at) + 1, function);
             case 'o':
                 return ((Optional<?>) value).isPresent() ? toProgram(((Optional<?>) value).get(), shape, at + 1, function) : null;
             case 'p':
@@ -552,7 +621,10 @@ public final class Java {
         if (value instanceof Number || value instanceof Character || value instanceof String || value instanceof Boolean) {
             return scalar(value);
         }
-        return object(value, null, function);
+        if (value instanceof Object[]) {
+            return toProgram(Arrays.asList((Object[]) value), "[X", 0, function);
+        }
+        return value.getClass().isArray() ? toProgram(value, "aX", 0, function) : object(value, null, function);
     }
 
     private static Object called(Object member, Object receiver, Object... arguments) {
@@ -616,7 +688,9 @@ public final class Java {
                 given[k] = toProgram(arguments[k], shape, next, shown);
                 next = after(shape, next);
             }
+            String note = NOTE.get();
             Object answer = function.callAll(given);
+            NOTE.set(note);
             return shape.charAt(next) == 'V' ? null : toJava(answer, shape, next, shown);
         }
 
@@ -715,6 +789,9 @@ public final class Java {
                 return after(shape, shape.indexOf(';', at) + 1);
             case 'H':
                 return shape.indexOf(';', at) + 1;
+            case 'P':
+            case 'W':
+                return after(shape, shape.indexOf(';', at) + 1);
             case 'G': {
                 int next = shape.indexOf(';', at) + 1;
                 int end = next + 1;

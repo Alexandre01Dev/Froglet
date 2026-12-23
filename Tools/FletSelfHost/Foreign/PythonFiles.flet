@@ -3,6 +3,7 @@
 import Foreign.PythonReader.{readPython, PythonFile, PythonImport};
 import Foreign.PythonHome.{PythonHome};
 import Foreign.PythonModules.{findPythonModule, isInsidePython, PythonFound};
+import Foreign.PythonText.{readPythonText, PythonText};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension};
 
@@ -17,6 +18,9 @@ export class PythonSource {
     var file: PythonFile;
     /// The imports it runs, in a .pyi's place too.
     var runs: List<PythonImport>;
+    /// The file as it is, when that is not in UTF-8, and why frog cannot read it, or "".
+    var bytes: List<UInt8> = [];
+    var problem: String = "";
 
     init(name: String, module: String, path: String, text: String, file: PythonFile) {
         this.name = name;
@@ -82,7 +86,7 @@ export class PythonSources {
         if (found == null) {
             return null;
         }
-        FileText? read = if (found.isBinary) null else readAllText(found.path);
+        PythonText? read = if (found.isBinary) null else readPythonText(found.path);
         String text = if (read == null) found.text else read.text;
         PythonSource made = PythonSource(name, "", if (found.path == "") name else found.path, text, readPython(text, found.path, this.minor, this.system));
         this.all.add(made);
@@ -98,7 +102,7 @@ export class PythonSources {
 
     fun addFile(name: String, path: String): PythonSource? {
         PythonSource? known = this.named(name);
-        FileText? text = if (known == null) readAllText(path) else null;
+        PythonText? text = if (known == null) readPythonText(path) else null;
         if (text == null) {
             return known;
         }
@@ -107,6 +111,8 @@ export class PythonSources {
         var module = if (path.startsWith(below)) path.substring(below.length) else "";
         module = if (module.endsWith("/__init__.py")) module.substring(0, module.length - 12) else if (module == "") "" else module.substring(0, module.length - 3);
         PythonSource made = PythonSource(name, module.replace("/", "."), path, text.text, readPython(text.text, path, this.minor, this.system));
+        made.bytes = text.bytes;
+        made.problem = text.problem;
         String stub = path + "i";
         FileText? types = if (fileExists(stub)) readAllText(stub) else null;
         if (types != null) {
@@ -258,7 +264,7 @@ export fun installedSources(name: String, found: PythonFound?, home: PythonHome?
     sources.isInstalled = true;
     sources.home = home;
     String path = if (found == null || found.path == "") name else found.path;
-    FileText? read = if (found == null || found.isBinary) null else readAllText(path);
+    PythonText? read = if (found == null || found.isBinary) null else readPythonText(path);
     String text = if (read != null) read.text else if (found == null) "" else found.text;
     PythonSource made = PythonSource(name, "", path, text, readPython(text, path, sources.minor, system));
     sources.all.add(made);

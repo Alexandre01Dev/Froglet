@@ -130,7 +130,7 @@ class LuaWriter extends ScriptingShape {
             for (part in type.parts) { parts.add(this.typeInC(part)); }
             return this.bodyOf(place, if (type.name == "List") "l" else if (type.name == "Set") "s" else "m", "table", "0", "0", parts, none, parts.length);
         }
-        return this.bodyOf(place, if (isReal(type)) "d" else if (type.name == "Bool") "b" else "t", if (isReal(type)) "number" else if (type.name == "Bool") "boolean" else "string", "0", "0", none, none, 0);
+        return this.bodyOf(place, if (isReal(type)) "d" else if (type.name == "Bool") "b" else "t", if (isReal(type)) "number" else if (type.name == "Bool") "boolean" else "string", "0", if (type.name == "Float32") "1" else "0", none, none, 0);
     }
 
     // ───────────────────────────── the functions and the classes, in C ─────────────────────────────

@@ -71,32 +71,38 @@ sometimes a package of its own (`libpython3.13` on Debian). It does not run on W
 | Python | Froglet | |
 |---|---|---|
 | `int`, `float`, `bool`, `str` | `Int`, `Float`, `Bool`, `String` | an `int` of more than 64 bits is an Error, `FLET2003` |
-| `bytes` | `List<UInt8>` | |
+| `bytes` | `List<UInt8>` | where a function takes an `Any`, `pyBytes(list)` of `froglet.python` makes bytes of a list |
 | `T \| None`, `Optional[T]` | `T?` | |
 | `list[T]`, `Sequence[T]`, `Iterable[T]` | `List<T>` | an iterator or a generator is read to its end: an endless one never returns |
 | `set[T]`, `dict[K, V]` | `Set<T>`, `Map<K, V>` | |
 | `tuple[A, B]` a function gives | a record named after it: `MinMaxResult` for `min_max` | its fields are `first`, `second`... |
 | `tuple[T, ...]`, `tuple` elsewhere | `List<T>` | |
-| a dataclass, a `NamedTuple`, a `TypedDict` | a record | a dataclass with methods is a class |
-| an `Enum` | an enum with the same names | |
+| a dataclass, a `NamedTuple`, a `TypedDict` | a record | a dataclass is a class when it has methods, `__post_init__` or any other `__name__` function, a field with `compare=False` or `init=False`, or `eq=False`: a copy made of its fields would not be it |
+| an `Enum` | an enum with the same names | a second name of one value is the same case: `Status.CANCELLED == Status.CANCELED` |
+| a `Flag`, an `IntFlag` | an `Int`, and constants: `Perm.READ` | `Perm.READ + Perm.WRITE` for both; one that frog cannot work out is read by a call, `Perm.ALL()` |
 | a class | a class that holds the object | see below; one of an installed package that has operators, `[]` or `for` is an `Any` |
 | `Callable[[A], R]` | `fun(A): R` | |
 | `Literal["r", "w"]` | the type of its values | |
 | `int \| float` | `Float` | |
 | `Any`, a class frog does not know, no annotation | `Any` | a parameter takes `Any?`, null included |
 
+A name of this table is the one of `typing`, `collections` or Python itself: a `Text` that a file imports from `xml.dom.minidom` is that class.
+
 Values are copied. An object whose class extends a dataclass that is a record is refused where that record is said (`FLET2005`), and never cut: write the two
 classes in one file, and both are classes. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
 is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 
-- **Defaults and names** keep their meaning. A default that is not a plain value (`size=len(x)`) shows as `null`, which stands for
-  it: Python computes it. Parameters that must be given come first, so a keyword-only one is best given by its name.
+- **Defaults and names** keep their meaning: an argument that is left out is left out of Python's call. Where frog cannot be sure of the default it reads, it shows
+  `null`, which stands for it, and the comment says what was read: for one that is not a plain value (`size=len(x)`), for a method, which a class that
+  extends this one may give another, for a function known by a `.pyi`, and for `x: float = 1`, which is an `int` to Python. A parameter that takes `None`
+  itself, or any value, keeps the value that is written. Parameters that must be given come first, so a keyword-only one is best given by its name.
 - `*args` is a List and `**kwargs` a Map: `total([1, 2, 3], named: {"a": 4})`.
 - A name in capitals with a plain value (`SIDES = 4`) is a constant. Any other variable of a module is read as it is now: `math.pi`,
-  `sys.platform` under the module's alias, or by a call when it is imported by its name: `import tools.{made}`, then `made()`.
+  `re.IGNORECASE`, `sys.platform` under the module's alias, or by a call when it is imported by its name: `import tools.{made}`, then `made()`.
 - Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
   is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
+- A file is in UTF-8, or in Latin-1 or Windows-1252 when its first lines say so (`# -*- coding: latin-1 -*-`). Any other is refused, `FLET1393`.
 - A `str` that is no text, a file name of other bytes as `os.listdir` gives it, is an Error, `FLET2005`: `os.fsencode` gives its bytes.
 
 ### Classes
@@ -136,7 +142,8 @@ base that frog does not know, as `dict`) is asked of the same object held by an 
 ### Without annotations
 
 A parameter without an annotation takes any value, and a result without one is an `Any`: a number, a text, a List, a Map or a
-Set when Python gave one, else the object itself. In a file that imports Python, a method, an attribute, an index, a call and
+Set when Python gave one, else the object itself. Given back to Python as an `Any`, it is again what it was: a tuple, `bytes`, a `frozenset`. An object
+of a class that extends `str`, `int` or `float` is that object when the class is of one of the program's files, and the plain value when it is a package's. In a file that imports Python, a method, an attribute, an index, a call and
 a `for` on an `Any` reach the object by name when the program runs, with named arguments too:
 
 ```python
@@ -276,7 +283,7 @@ The lines `interop python`, in `project.pad` and at the top of a file, are those
 
 `include froglet.python;` gives `PyObject`, any object of Python, with methods that do what an expression of Python does with it (`attr`,
 `call`, `callMethod`, `item`, `at`, `items`, `toInt`, `toFloat`, `toBool`, `toStr`, their `...OrNull` and `...List` forms, `isNone`, `truthy`,
-`value`), and `pyImport`, `pyBuiltin`, `pyEval`, `pyExec`, `pyInt`, `pyFloat`, `pyBool`, `pyStr`, `pyList`, `pyDict`, `pyNone`. `pyCall`, `pyAttr` and
+`value`), and `pyImport`, `pyBuiltin`, `pyEval`, `pyExec`, `pyInt`, `pyFloat`, `pyBool`, `pyStr`, `pyBytes`, `pyList`, `pyDict`, `pyNone`. `pyCall`, `pyAttr` and
 `pyModule` give a `PyObject`.
 
 ### Limits

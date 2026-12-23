@@ -162,6 +162,15 @@ def real(value, name) -> float:
     return float(value)
 
 
+def single(value, name) -> float:
+    value = real(value, name)
+    try:
+        _SINGLE.pack(value)
+    except OverflowError:
+        raise OverflowError(f"{name} is {value}, too large for a Float32") from None
+    return value
+
+
 def truth(value, name) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f"{name} must be a bool, not {type(value).__name__}")
@@ -181,10 +190,15 @@ def member(value, kind, name) -> int:
     return value.value
 
 
+class Bytes(bytes):
+    """The bytes of a value, which keep the objects in it until the call that takes them returns."""
+
+
 def bytes_of(write, value) -> tuple:
     out = Writer()
     write(out, value)
-    made = b"".join(out.parts)
+    made = Bytes(b"".join(out.parts))
+    made.held = out.held
     return made, len(made)
 
 
@@ -250,14 +264,16 @@ def number_of(value, kind, name, nullable=False):
 
 # ── Values as bytes (Docs/froglet/c-abi.md) ──
 
-_WORD, _REAL = struct.Struct("<q"), struct.Struct("<d")
+_WORD, _REAL, _SINGLE = struct.Struct("<q"), struct.Struct("<d"), struct.Struct("<f")
 
 
 class Writer:
-    __slots__ = ("parts",)
+    # `held`: the objects written, which an iterator may have made.
+    __slots__ = ("parts", "held")
 
     def __init__(self) -> None:
         self.parts = []
+        self.held = []
 
 
 class Reader:
@@ -289,6 +305,10 @@ def write_within(least, most):
 
 def write_real(out, value) -> None:
     out.parts.append(_REAL.pack(real(value, "a number")))
+
+
+def write_single(out, value) -> None:
+    out.parts.append(_REAL.pack(single(value, "a number")))
 
 
 def write_truth(out, value) -> None:
@@ -348,6 +368,7 @@ def write_member(kind):
 def write_object(kind, nullable=False):
     def write(out, value) -> None:
         out.parts.append(_WORD.pack(number_of(value, kind(), "an object", nullable) or 0))
+        out.held.append(value)
     return write
 
 

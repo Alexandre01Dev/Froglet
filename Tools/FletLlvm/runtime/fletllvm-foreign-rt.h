@@ -697,6 +697,7 @@ typedef struct FletHeld {
     int32_t calls;      /* that use it now */
     bool manual;        /* let go by the program only */
     const FletOpen *open;   /* of one an Any holds, without an instance */
+    const char *note;
 } FletHeld;
 
 static void flet_let_go(FletHeld *held) {
@@ -814,6 +815,7 @@ static void flet_hold_in(FletCall *call, FrogletValue *field, void *address, voi
         held->calls = 0;
         held->manual = manual;
         held->open = NULL;
+        held->note = NULL;
     }
     froglet_release(field);
     *field = made;
@@ -910,6 +912,7 @@ void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen
         held->calls = 0;
         held->manual = false;
         held->open = open;
+        held->note = NULL;
     } else if (open->release != NULL) {
         open->release(address);
     }
@@ -923,6 +926,17 @@ static FletHeld *flet_held_in(FrogletValue given) {
     FletHeld *held = flet_open_of(given);
     FletLlvmClassDesc *of = held == NULL ? fletllvm_class_of(froglet_as_object(given)->klass) : NULL;
     return of != NULL && of->field_count > 0 ? flet_held_of(&((FletLlvmObjectCell *)(void *)froglet_as_object(given))->fields[0]) : held;
+}
+
+void flet_set_note(const FletValue *value, const char *note) {
+    FletHeld *held = flet_held_in(FLET_VALUE(value));
+    if (held != NULL)
+        held->note = note;
+}
+
+const char *flet_note(const FletValue *value) {
+    FletHeld *held = flet_held_in(FLET_VALUE(value));
+    return held == NULL || held->note == NULL ? "" : held->note;
 }
 
 void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open) {

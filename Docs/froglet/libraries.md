@@ -642,7 +642,7 @@ It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:
 | `fun(A): B`, as a parameter | any callable | `Func<A, B>`, `Action<A>` | `impl Fn(A) -> Result<B, Error>` | `std::function<B(A)>` |
 | an `Error` thrown, an `Err` | `ScoringError` | `ScoringException` | `Result<_, scoring::Error>` | `scoring::Error` |
 
-- **Numbers are checked**: 300 is no `UInt8`, and Froglet holds none above 9223372036854775807, not even as a `UInt64`.
+- **Numbers are checked**: 300 is no `UInt8`, 1e300 is no `Float32`, and Froglet holds none above 9223372036854775807, not even as a `UInt64`.
 - **Records, lists and maps are copied** each time they cross: changing the one you gave changes nothing in the library. **An
   object of a class is shared**: it stays in the library, and what you hold is a reference to it.
 - **Objects are let go of by themselves**, when your language lets go of the reference. C# can do it earlier: `using`, or
@@ -650,6 +650,9 @@ It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:
 - **Names follow the language**: `maxHeight` is `max_height` in Python, Rust and C++, `MaxHeight` in C#. A name that is a word
   of the language gets a `_` (`lambda_`), or what is usual there (`@class`, `r#type`). A library that is called as a module of
   Ruby's or Lua's own gets another name there: `json.flet` is `require "json_library"` in Ruby.
+- **Two names that would be one there**, `max_height` and `maxHeight` in Python, or a field `value` and a method `setValue` in Rust: the second gets a number,
+  `max_height2`, and the build says so (`FLETC1516`). Give one of them another name to choose yours. Go, Swift and Zig
+  put a `_` after it and Nim a number, without a word.
 - **Overloads** have a name each in Python, Ruby, PHP, Lua and Rust, with the types of their parameters: `area_float`, `area_float_float`. C#
   and C++ have overloads too.
 - **Defaults** (`times: Int = 1`) stay defaults, except in Rust, which has none.

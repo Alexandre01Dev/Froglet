@@ -80,6 +80,10 @@ export class JavaMethod {
     var isVarargs: Bool = false;
     /// Made by the compiler for the JVM alone.
     var isSynthetic: Bool = false;
+    /// Of a record: its constructor gives a part another value than the one it is given, or its reader, `equals` or `hashCode` is written.
+    var changesParts: Bool = false;
+    /// How long its code is in a class file; 0 when that is not known.
+    var codeLength: Int = 0;
     var throws: List<String> = [];
     /// `(DD)D`: its types as the JVM names it by. A source reader leaves it to the class path, which knows the classes.
     var descriptor: String = "";

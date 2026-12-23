@@ -8,6 +8,8 @@ public abstract class FObject extends Value {
     /** What a hook gives when the class has no such method. */
     public static final Object NO_HOOK = new Object();
     private static int numbers;
+    /** What is known of the types of the generic Java object it holds: {@code Cache:ij} for a {@code Cache<Integer, Long>}. */
+    String $note;
     /** The number its text shows, given the first time it is shown. */
     private int number;
     private boolean isShowing;

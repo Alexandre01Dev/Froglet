@@ -14,7 +14,7 @@
 
 enum {
     FLET_PY_NONE, FLET_PY_BOOL, FLET_PY_INT, FLET_PY_FLOAT, FLET_PY_TEXT, FLET_PY_BYTES, FLET_PY_LIST, FLET_PY_TUPLE, FLET_PY_ITERATOR,
-    FLET_PY_SET, FLET_PY_DICT, FLET_PY_OPTION, FLET_PY_RECORD, FLET_PY_ENUM, FLET_PY_OBJECT, FLET_PY_FUNCTION, FLET_PY_ANY
+    FLET_PY_SET, FLET_PY_DICT, FLET_PY_OPTION, FLET_PY_RECORD, FLET_PY_ENUM, FLET_PY_FLAG, FLET_PY_OBJECT, FLET_PY_FUNCTION, FLET_PY_ANY
 };
 
 typedef struct FletPythonType {
@@ -73,7 +73,7 @@ typedef struct FletPythonEnum {
 typedef struct FletPythonClass {
     FletPythonModule *module;
     const char *name;
-    const int32_t *number;
+    const int32_t *number;                          /* NULL for a Flag, whose objects are numbers in the program */
     bool is_any;                                    /* froglet.python's PyObject, which any object is */
     void *class_;
 } FletPythonClass;
@@ -657,8 +657,13 @@ static void flet_py_misfit(FletCall *call, const FletPythonType *type, PyObject 
         if (size >= 0)
             snprintf(counted, sizeof counted, " of %lld", (long long)size);
     }
+    /* Two modules may have a class of one name. */
+    char *module = name != NULL && strcmp(name, type->written) == 0 ? flet_py_text_of(flet_py_class_of(object), "__module__") : NULL;
+    if (module != NULL)
+        snprintf(counted, sizeof counted, " of %.27s", module);
     flet_py_fail_saying(call, "FLET2005", call->name == flet_py_called_name ? "%s takes '%s', and Python gave it '%s'%s."
         : "'%s' says it gives '%s', and gave '%s'%s.", call->name, type->written, name != NULL ? name : "?", counted);
+    free(module);
     free(name);
 }
 
@@ -1067,6 +1072,16 @@ static PyObject *flet_py_give_enum(FletCall *call, FletPythonEnum *of, const Fle
     return members == NULL ? NULL : flet_py_new(members[variant]);
 }
 
+/* The members of a Flag that a number is made of. */
+static PyObject *flet_py_give_flag(FletCall *call, FletPythonClass *of, const FletValue *value) {
+    PyObject *class_ = flet_py_find(call, of->module, NULL, of->name, &of->class_);
+    int64_t given = flet_to_int(call, value, 'l');
+    PyObject *number = flet_failed(call) ? NULL : flet_py_made(call, py.PyLong_FromLongLong(given));
+    PyObject *made = number == NULL ? NULL : flet_py_made(call, py.PyObject_Vectorcall(class_, &number, 1, NULL));
+    py.Py_DecRef(number);
+    return made;
+}
+
 /* A value whose type is not said. */
 static PyObject *flet_py_give_any(FletCall *call, const FletValue *value) {
     static const FletPythonType whole = { FLET_PY_INT, "int", 0, NULL, NULL, NULL }, real = { FLET_PY_FLOAT, "float", 0, NULL, NULL, NULL },
@@ -1078,8 +1093,15 @@ static PyObject *flet_py_give_any(FletCall *call, const FletValue *value) {
     case FLET_IS_INT: return flet_py_out(call, &whole, value);
     case FLET_IS_REAL: return flet_py_out(call, &real, value);
     case FLET_IS_TEXT: return flet_py_give_text(call, value);
-    case FLET_IS_LIST: return flet_py_give_list(call, &flet_py_any, value, 0);
-    case FLET_IS_SET: return flet_py_give_set(call, &flet_py_any, value, false);
+    /* What Python gave goes back as Python gave it: a tuple, bytes, a frozenset. */
+    case FLET_IS_LIST: {
+        FletOrigin origin = flet_origin(value);
+        if (origin == FLET_FROM_BYTES)
+            return flet_py_give_bytes(call, value);
+        PyObject *list = flet_py_give_list(call, &flet_py_any, value, 0);
+        return origin == FLET_FROM_TUPLE ? flet_py_turn(call, list, py.PySequence_Tuple) : list;
+    }
+    case FLET_IS_SET: return flet_py_give_set(call, &flet_py_any, value, flet_origin(value) == FLET_FROM_FROZEN);
     case FLET_IS_MAP: return flet_py_give_dict(call, &flet_py_any, &flet_py_any, value);
     case FLET_IS_FUNCTION: return flet_py_function(call, NULL, value);
     case FLET_IS_RECORD:
@@ -1155,6 +1177,7 @@ static PyObject *flet_py_out(FletCall *call, const FletPythonType *type, const F
     case FLET_PY_TEXT: return flet_py_give_text(call, value);
     case FLET_PY_BYTES: return flet_py_give_bytes(call, value);
     case FLET_PY_ENUM: return flet_py_give_enum(call, (FletPythonEnum *)type->made, value);
+    case FLET_PY_FLAG: return flet_py_give_flag(call, (FletPythonClass *)type->made, value);
     case FLET_PY_FUNCTION: return flet_py_function(call, (const FletPythonTakes *)type->made, value);
     case FLET_PY_OBJECT: {
         PyObject *held = (PyObject *)flet_to_held(call, value, *((FletPythonClass *)type->made)->number);
@@ -1193,6 +1216,7 @@ static void flet_py_take_bytes(FletCall *call, const FletPythonType *type, PyObj
         flet_py_misfit(call, type, object);
     else
         flet_give_numbers(call, to, 'h', bytes, (size_t)length);
+    flet_set_origin(to, FLET_FROM_BYTES);
     py.Py_DecRef(plain);
 }
 
@@ -1314,7 +1338,7 @@ static void flet_py_take_enum(FletCall *call, const FletPythonType *type, FletPy
 static FletPythonClass *flet_py_known_class(PyObject *class_) {
     for (FletPythonModule *const *module = flet_python_home.modules; *module != NULL; module++) {
         for (FletPythonClass *const *of = (*module)->classes; (*module)->loaded != NULL && *of != NULL; of++) {
-            if (!(*of)->is_any && flet_py_find(NULL, *module, NULL, (*of)->name, &(*of)->class_) == class_)
+            if (!(*of)->is_any && (*of)->number != NULL && flet_py_find(NULL, *module, NULL, (*of)->name, &(*of)->class_) == class_)
                 return *of;
         }
     }
@@ -1336,6 +1360,21 @@ static void flet_py_take_object(FletCall *call, const FletPythonType *type, Flet
     flet_give_held(call, to, number, flet_py_new(object), flet_py_release);
 }
 
+static void flet_py_take_flag(FletCall *call, const FletPythonType *type, FletPythonClass *of, PyObject *object, FletValue *to) {
+    PyObject *class_ = flet_py_find(call, of->module, NULL, of->name, &of->class_);
+    if (flet_failed(call))
+        return;
+    if (py.PyObject_IsInstance(object, class_) != 1) {
+        flet_py_misfit(call, type, object);
+        return;
+    }
+    static const FletPythonType whole = { FLET_PY_INT, "int", 0, NULL, NULL, NULL };
+    PyObject *number = flet_py_made(call, py.PyObject_GetAttrString(object, "value"));
+    if (number != NULL)
+        flet_py_in(call, &whole, number, to);
+    py.Py_DecRef(number);
+}
+
 /* An object of a class that one of the program's Python files declares, as the type the program knows it by. */
 static bool flet_py_take_known(FletCall *call, PyObject *object, PyObject *class_, FletValue *to) {
     for (FletPythonModule *const *module = flet_python_home.modules; *module != NULL; module++) {
@@ -1350,6 +1389,12 @@ static bool flet_py_take_known(FletCall *call, PyObject *object, PyObject *class
         for (FletPythonEnum *const *of = (*module)->enums; *of != NULL; of++) {
             if (flet_py_enum_values(NULL, *of) != NULL && (*of)->class_ == class_) {
                 flet_py_take_enum(call, &flet_py_any, *of, object, to);
+                return true;
+            }
+        }
+        for (FletPythonClass *const *of = (*module)->classes; *of != NULL; of++) {
+            if ((*of)->number == NULL && flet_py_find(NULL, *module, NULL, (*of)->name, &(*of)->class_) == class_) {
+                flet_py_take_flag(call, &flet_py_any, *of, object, to);
                 return true;
             }
         }
@@ -1385,6 +1430,11 @@ static void flet_py_take_any(FletCall *call, PyObject *object, FletValue *to) {
         return;
     }
     bool is_member = class_ != py_known.long_ && class_ != py_known.str && flet_py_is_a(object, py_known.enum_);
+    /* `class Celsius(float)` of one of the program's files is that class, not a float. */
+    bool is_plain = class_ == py_known.long_ || class_ == py_known.float_ || class_ == py_known.str || class_ == py_known.list || class_ == py_known.dict;
+    if (!is_plain && !is_member && (flet_py_is_a(object, py_known.long_) || flet_py_is_a(object, py_known.float_) || flet_py_is_a(object, py_known.str)) &&
+            flet_py_take_known(call, object, class_, to))
+        return;
     if (class_ == py_known.long_ || (!is_member && flet_py_is_a(object, py_known.long_))) {
         int over = 0;
         long long given = py.PyLong_AsLongLongAndOverflow(object, &over);
@@ -1408,6 +1458,7 @@ static void flet_py_take_any(FletCall *call, PyObject *object, FletValue *to) {
             flet_give_list(call, to, items, count);
         else
             flet_give_set(call, to, items, count);
+        flet_set_origin(to, class_ == py_known.tuple ? FLET_FROM_TUPLE : class_ == py_known.frozenset ? FLET_FROM_FROZEN : FLET_FROM_LIST);
     } else if (class_ == py_known.dict) {
         flet_py_take_dict(call, &flet_py_any, &flet_py_any, &flet_py_any, object, to);
     } else if (class_ == py_known.bytes || class_ == py_known.bytearray) {
@@ -1430,11 +1481,15 @@ static void flet_py_in_deep(FletCall *call, const FletPythonType *type, PyObject
         items = flet_py_take_items(call, type, type->first, object, type->kind == FLET_PY_TUPLE ? type->count : 0, &count);
         if (items != NULL)
             flet_give_list(call, to, items, count);
+        if (flet_py_class_of(object) == py_known.tuple)
+            flet_set_origin(to, FLET_FROM_TUPLE);
         return;
     case FLET_PY_SET:
         items = flet_py_take_items(call, type, type->first, object, 0, &count);
         if (items != NULL)
             flet_give_set(call, to, items, count);
+        if (flet_py_class_of(object) == py_known.frozenset)
+            flet_set_origin(to, FLET_FROM_FROZEN);
         return;
     case FLET_PY_DICT: flet_py_take_dict(call, type, type->first, type->second, object, to); return;
     case FLET_PY_RECORD: flet_py_take_record(call, type, (FletPythonRecord *)type->made, object, to); return;
@@ -1490,6 +1545,7 @@ static void flet_py_in(FletCall *call, const FletPythonType *type, PyObject *obj
     case FLET_PY_TEXT: flet_py_take_text(call, type, object, to); return;
     case FLET_PY_BYTES: flet_py_take_bytes(call, type, object, to); return;
     case FLET_PY_ENUM: flet_py_take_enum(call, type, (FletPythonEnum *)type->made, object, to); return;
+    case FLET_PY_FLAG: flet_py_take_flag(call, type, (FletPythonClass *)type->made, object, to); return;
     case FLET_PY_OBJECT: flet_py_take_object(call, type, (FletPythonClass *)type->made, object, to); return;
     default: break;
     }

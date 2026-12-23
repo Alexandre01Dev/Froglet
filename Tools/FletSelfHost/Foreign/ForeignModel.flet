@@ -77,6 +77,8 @@ export class ForeignType {
     var parts: List<ForeignType> = [];
     /// The type as the foreign file writes it.
     var written: String = "";
+    /// Java: what goes before the letters of its values, for an object of a generic class or a value of one of its types.
+    var generic: String = "";
 
     init(kind: ForeignKind, name: String = "", written: String = "") {
         this.kind = kind;
@@ -307,6 +309,8 @@ export class ForeignEnum {
     /// Java: the JVM's name of its class.
     var jvm: String = "";
     var variants: List<ForeignVariant> = [];
+    /// Its variants' other names: two names of one value are one variant.
+    var aliases: Map<String, String> = {};
     var doc: String = "";
     var place: ForeignPlace?;
 
@@ -393,6 +397,23 @@ export class ForeignSkipped {
     }
 }
 
+/// A method that an object of `owner` has from the class it extends, and that its language would not call for some of what it takes:
+/// `owner` has nearer ones, under other names here. A call of it on such an object is refused, for `reason`.
+export class ForeignUnsure {
+    var owner: String;
+    var name: String;
+    /// The types of its parameters, as the module writes them.
+    var types: List<String>;
+    var reason: String;
+
+    init(owner: String, name: String, types: List<String>, reason: String) {
+        this.owner = owner;
+        this.name = name;
+        this.types = types;
+        this.reason = reason;
+    }
+}
+
 /// Something wrong in a foreign file or in how a project uses it. The place is in the foreign file; none: the import's.
 export class ForeignProblem {
     var code: String;
@@ -453,6 +474,7 @@ export class ForeignModule {
     /// What the file keeps to itself, or has here under another name: said by the error of a line that asks for it, and in no
     /// list of what the file offers.
     var hidden: List<ForeignSkipped> = [];
+    var unsure: List<ForeignUnsure> = [];
     var problems: List<ForeignProblem> = [];
 
     init(language: String, path: String) {

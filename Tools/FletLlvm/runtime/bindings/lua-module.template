@@ -11,6 +11,7 @@
 #if !defined(_WIN32) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE 1
 #endif
+#include <float.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -205,7 +206,7 @@ struct Type {
     char kind;
     /* What it is called in Lua. */
     const char *name;
-    /* The least and the greatest of a whole number; for an object, its class, and whether it may be null. */
+    /* The least and the greatest of a whole number; for an object, its class, and whether it may be null; `most` is 1 for a Float32. */
     int64_t least, most;
     /* How many parts, fields or cases there are. After those of a function, what it gives, or NULL. */
     int32_t count;
@@ -476,10 +477,16 @@ static int64_t whole_of(Call *c, const Type *type, int index, const Where *where
     return whole;
 }
 
-static double real_of(Call *c, int index, const Where *where) {
+/* The least number that a Float32 would hold as infinity. */
+#define SINGLE_END 3.4028235677973366e38
+
+static double real_of(Call *c, const Type *type, int index, const Where *where) {
     if (lua_type(c->L, index) != NUMBER)
         expect(c, where, "number", index);
-    return real_at(c->L, index);
+    double real = real_at(c->L, index);
+    if (type->most == 1 && (real >= SINGLE_END || real <= -SINGLE_END) && real >= -DBL_MAX && real <= DBL_MAX)
+        refuse(c, where, "%.14g is too large for a Float32", real);
+    return real;
 }
 
 static bool truth_of(Call *c, int index, const Where *where) {
@@ -655,7 +662,7 @@ static void write_value(Call *c, const Type *type, int index, const Where *where
         write_word(c, (uint64_t)whole_of(c, type, index, where));
         break;
     case 'd': {
-        double real = real_of(c, index, where);
+        double real = real_of(c, type, index, where);
         char *to = room_for(c, 8);
         put_real(&to, real);
         break;
@@ -1109,7 +1116,7 @@ static void take(Call *c, char letter, const Param *param, Part *part) {
         part->whole = param->type->kind == 'o' ? (int64_t)(uintptr_t)handle_of(c, param->type, index, &where)
             : param->type->kind == 'e' ? name_of(c, param->type, index, &where) : whole_of(c, param->type, index, &where);
         break;
-    case 'r': part->real = real_of(c, index, &where); break;
+    case 'r': part->real = real_of(c, param->type, index, &where); break;
     case 'b': part->truth = truth_of(c, index, &where); break;
     case 't': part->bytes.at = text_of(c, index, &where, &part->bytes.length); break;
     case 'f':

@@ -410,8 +410,9 @@ class ClassParser {
                 if (said.length == given.length) {
                     names = said;
                 }
-            } else if (attribute == "Code" && names.length == 0) {
-                names = this.readCode(given, method.isStatic);
+            } else if (attribute == "Code") {
+                List<String> said = this.readCode(given, method);
+                names = if (names.length == 0) said else names;
             } else if (attribute == "RuntimeVisibleAnnotations" || attribute == "RuntimeInvisibleAnnotations") {
                 resultNullable = this.holdsNullable() || resultNullable;
             } else if (attribute == "RuntimeVisibleParameterAnnotations" || attribute == "RuntimeInvisibleParameterAnnotations") {
@@ -441,12 +442,13 @@ class ClassParser {
     }
 
     /// The names of a method's parameters, from the table of its variables.
-    fun readCode(given: List<JavaType>, isStatic: Bool): List<String> {
+    fun readCode(given: List<JavaType>, method: JavaMethod): List<String> {
         this.file.skip(4);
-        this.file.skip(this.file.four());
+        method.codeLength = this.file.four();
+        this.file.skip(method.codeLength);
         this.file.skip(this.file.two() * 8);
         List<Int> places = [];
-        var place = if (isStatic) 0 else 1;
+        var place = if (method.isStatic) 0 else 1;
         List<String> names = [];
         for (type in given) {
             places.add(place);

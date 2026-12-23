@@ -19,7 +19,10 @@
  *   !e  the same as e, and never null, where A would be
  *   Rn; En; Hn;    the record, the enum, the object (of a class or an interface) of the row n of the unit's types
  *   Gn;            a function of the program, as the interface of the row n
- *   A              any object      Nn;  any object that is of the class of the row n */
+ *   A              any object      Nn;  any object that is of the class of the row n
+ *   Wc:l..;e       the same as e, an object of the generic class c: for each of its types the letter of the box that its values are
+ *                  in, or -; `W*;e`, one of the class and the types of the object that the method is called on
+ *   Pne            the same as e, A or Nn;, of the type n of that object: a number goes in the box that this type is */
 #ifndef FLETLLVM_JVM_H
 #define FLETLLVM_JVM_H
 
@@ -831,6 +834,8 @@ static void flet_java_skip(const char **code) {
     case 'L': case 'U': (*code)++; flet_java_skip(code); break;
     case 'M': (*code)++; flet_java_skip(code); flet_java_skip(code); break;
     case '[': flet_java_row(code); flet_java_skip(code); break;
+    case 'W': *code = strchr(*code, ';') + 1; flet_java_skip(code); break;
+    case 'P': (*code)++; flet_java_skip(code); break;
     case 'R': case 'E': case 'H': case 'G': case 'N': flet_java_row(code); break;
     default: break;
     }
@@ -1000,10 +1005,28 @@ static void *flet_java_box(FletCall *call, FletJavaEnv env, char letter, const F
     return flet_failed(call) ? NULL : flet_java_host_object(call, env, FLET_JAVA_HOST_BOX, given);
 }
 
+/* The bytes of a list as Java's: those of a program go from 0 to 255, and Java's own from -128 to 127. */
+static void *flet_java_lend_bytes(FletCall *call, const FletValue *value, size_t *count) {
+    if (flet_origin(value) == FLET_FROM_BYTES)
+        return flet_lend_numbers(call, value, 'h', -1, count);
+    const int32_t *wide = (const int32_t *)flet_lend_numbers(call, value, 'i', -1, count);
+    int8_t *bytes = flet_failed(call) ? NULL : (int8_t *)flet_room(call, *count);
+    for (size_t k = 0; bytes != NULL && k < *count; k++) {
+        if (wide[k] < -128 || wide[k] > 255) {
+            char shown[32];
+            snprintf(shown, sizeof shown, "%ld", (long)wide[k]);
+            flet_java_fail(call, "FLET2005", "takes bytes, from 0 to 255 or as Java counts them from -128, and was given %s.", shown, NULL);
+            return NULL;
+        }
+        bytes[k] = (int8_t)wide[k];
+    }
+    return bytes;
+}
+
 static void *flet_java_take_numbers(FletCall *call, FletJavaEnv env, char primitive, const FletValue *value) {
     size_t count = 0, width;
     char letter = flet_java_width(primitive, &width);
-    void *numbers = flet_lend_numbers(call, value, letter, -1, &count);
+    void *numbers = primitive == 'B' ? flet_java_lend_bytes(call, value, &count) : flet_lend_numbers(call, value, letter, -1, &count);
     if (flet_failed(call) || count > INT32_MAX)
         return NULL;
     void *made = flet_java_new_array(env, primitive, (int32_t)count);
@@ -1032,9 +1055,14 @@ static void *flet_java_take_items(FletCall *call, FletJavaEnv env, const FletJav
     }
     void *made = of == NULL ? NULL : JNI(NewObjectArray, (int32_t)count, of, NULL);
     for (size_t k = 0; made != NULL && k < count; k++) {
+        /* A constructor of Java may call the program, which may change the list. */
         FletValue item = flet_item(call, list, (int64_t)k);
+        item = flet_hold_value(&item);
         const char *at = code;
         void *one = flet_java_take(call, env, unit, &at, &item);
+        flet_drop(&item);
+        if (!flet_failed(call) && flet_size(list) != (int64_t)count)
+            flet_fail_changed(call, list);
         if (flet_failed(call))
             return NULL;
         JNI(SetObjectArrayElement, made, (int32_t)k, one);
@@ -1061,14 +1089,19 @@ static void *flet_java_take_map(FletCall *call, FletJavaEnv env, const FletJavaU
     at = 0;
     while (given[1].l != NULL && place < count && flet_next_entry(call, map, &at, &k, &v)) {
         const char *codes[2] = { key, held };
-        const FletValue *values[2] = { &k, &v };
+        FletValue values[2] = { flet_hold_value(&k), flet_hold_value(&v) };
         for (int side = 0; side < 2; side++) {
-            void *one = flet_java_take(call, env, unit, &codes[side], values[side]);
+            void *one = flet_java_take(call, env, unit, &codes[side], &values[side]);
+            flet_drop(&values[side]);
+            if (!flet_failed(call) && flet_size(map) * 2 != count)
+                flet_fail_changed(call, map);
             if (flet_failed(call))
-                return NULL;
+                continue;
             JNI(SetObjectArrayElement, given[1].l, place++, one);
             JNI(DeleteLocalRef, one);
         }
+        if (flet_failed(call))
+            return NULL;
     }
     return flet_java_thrown(call, env) ? NULL : flet_java_host_object(call, env, FLET_JAVA_HOST_MAP, given);
 }
@@ -1099,11 +1132,13 @@ static void *flet_java_take_record(FletCall *call, FletJavaEnv env, const FletJa
     FletJavaValue *parts = make == NULL ? NULL : (FletJavaValue *)flet_room(call, (size_t)(type->count + 1) * sizeof *parts);
     for (int32_t k = 0; parts != NULL && k < type->count; k++) {
         FletValue part = flet_field(value, k);
+        part = flet_hold_value(&part);
         const char *code = type->parts[k].code;
         if (flet_java_is_primitive(*code))
             flet_java_take_primitive(call, *code, &part, &parts[k]);
         else
             parts[k].l = flet_java_take(call, env, unit, &code, &part);
+        flet_drop(&part);
     }
     if (parts == NULL || flet_failed(call))
         return NULL;
@@ -1132,7 +1167,11 @@ static void *flet_java_take_any(FletCall *call, FletJavaEnv env, const FletValue
     switch (flet_kind(value)) {
     case FLET_IS_NULL: return NULL;
     case FLET_IS_BOOL: return flet_java_box(call, env, 'z', value);
-    case FLET_IS_INT: return flet_java_box(call, env, 'j', value);
+    /* As a number written in Java: an Integer, or a Long when it is too large for one. */
+    case FLET_IS_INT: {
+        int64_t given = flet_to_int(call, value, 'l');
+        return flet_java_box(call, env, given == (int32_t)given ? 'i' : 'j', value);
+    }
     case FLET_IS_REAL: return flet_java_box(call, env, 'd', value);
     case FLET_IS_TEXT: return flet_java_take_text(call, env, value);
     case FLET_IS_LIST: case FLET_IS_SET: case FLET_IS_MAP: {
@@ -1173,16 +1212,34 @@ static void *flet_java_take_any(FletCall *call, FletJavaEnv env, const FletValue
     return NULL;
 }
 
+/* What is known of the types of the object that a method is called on, `c:l..;`, and its letters: of the call that runs on this thread. */
+static _Thread_local const char *flet_java_note = "", *flet_java_boxes = ";";
+
 /* The object of Java that `value` is, a local reference; NULL for null, or when the call has failed. `code` is left anywhere in
  * the letters: flet_java_skip goes past them. */
 static void *flet_java_take(FletCall *call, FletJavaEnv env, const FletJavaUnit *unit, const char **code, const FletValue *value) {
     if (flet_failed(call))
         return NULL;
     char c = *(*code)++;
+    if (c == 'W') {
+        *code = strchr(*code, ';') + 1;
+        return flet_java_take(call, env, unit, code, value);
+    }
+    if (c == 'P') {
+        size_t place = (size_t)(*(*code)++ - '0');
+        char box = place < strcspn(flet_java_boxes, ";") ? flet_java_boxes[place] : '-';
+        if (box == '-')
+            return flet_java_take(call, env, unit, code, value);
+        return flet_is_null(value) ? NULL : flet_java_box(call, env, box, value);
+    }
     if (c == '?') {
         if (flet_is_null(value))
             return NULL;
         c = *(*code)++;
+        if (c == 'P' || c == 'W') {
+            (*code)--;
+            return flet_java_take(call, env, unit, code, value);
+        }
     } else if (c == '*') {
         FletValue empty;
         flet_give_list(call, &empty, NULL, 0);
@@ -1520,6 +1577,13 @@ static void flet_java_give(FletCall *call, FletJavaEnv env, const FletJavaUnit *
     FletJavaValue given[1] = { { .l = object } };
     switch (c) {
     case 'V': return;
+    case 'W': {
+        const char *note = **code == '*' ? flet_java_note : *code;
+        *code = strchr(*code, ';') + 1;
+        flet_java_give(call, env, unit, code, object, to);
+        flet_set_note(to, note);
+        return;
+    }
     case 'T': flet_java_give_text(call, env, object, to); return;
     case 'Q': case 'K': {
         void *text = flet_java_host_object(call, env, FLET_JAVA_HOST_NAME, given);
@@ -1696,7 +1760,7 @@ static void flet_java_bring_back(FletCall *call, FletJavaEnv env, const FletJava
         char primitive = *code == 'Y' ? 'B' : code[1];
         size_t width, count = 0;
         char letter = flet_java_width(primitive, &width);
-        const void *was = flet_lend_numbers(call, value, letter, -1, &count);
+        const void *was = primitive == 'B' ? flet_java_lend_bytes(call, value, &count) : flet_lend_numbers(call, value, letter, -1, &count);
         int32_t length = JNI(GetArrayLength, given);
         void *now = count == 0 || (size_t)length != count ? NULL : flet_room(call, count * width);
         if (now == NULL)
@@ -1802,9 +1866,22 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
     if (id == NULL)
         return;
     int32_t count = 0;
+    const char *note = "", *boxes = ";";
+    if ((how == 'v' || how == 'r' || how == 'w') && *function->takes == 'H') {
+        const char *at = function->takes + 1, *name = unit->types[flet_java_row(&at)].name;
+        size_t named = strlen(name);
+        const char *known = flet_note(&args[0]);
+        if (strncmp(known, name, named) == 0 && known[named] == ':') {
+            note = known;
+            boxes = known + named + 1;
+        }
+    }
     for (const char *code = function->takes; *code != '\0'; count++) {
         const char *letters = code;
         before[count] = NULL;
+        /* What an argument was made with may have called the program, which may have called Java. */
+        flet_java_note = note;
+        flet_java_boxes = boxes;
         if (flet_java_is_primitive(*code)) {
             flet_java_take_primitive(call, *code++, &args[count], &given[count]);
             continue;
@@ -1857,8 +1934,10 @@ static void flet_java_run(FletCall *call, FletJavaEnv env, const FletJavaUnit *u
             return;
         if (flet_java_is_primitive(*gives))
             flet_java_give_primitive(call, *gives, read, result);
-        else if (*gives != 'V')
+        else if (*gives != 'V') {
+            flet_java_note = note;
             flet_java_give(call, env, unit, &gives, read.l, result);
+        }
     }
     const char *code = function->takes;
     for (int32_t k = 0; k < count && !flet_failed(call); k++) {
@@ -1893,7 +1972,10 @@ static void flet_java_call(void *module, const FletValue *args, FletValue *resul
         if (flet_java_is_plain(function)) {
             flet_java_run(call, env, unit, function, args, result);
         } else if (JNI(PushLocalFrame, 16) == 0) {
+            const char *note = flet_java_note, *boxes = flet_java_boxes;
             flet_java_run(call, env, unit, function, args, result);
+            flet_java_note = note;
+            flet_java_boxes = boxes;
             JNI(PopLocalFrame, NULL);
         } else {
             flet_java_thrown(call, env);
