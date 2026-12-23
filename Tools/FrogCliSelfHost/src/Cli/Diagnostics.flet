@@ -302,6 +302,9 @@ fun explainForeignDiagnostic(c: String): String? {
     if (c == "FLET1395") {
         return "FLET1395: A file of another language that cannot be called here.\nA web page runs no C, Rust, Python, Java nor C#: leave the module out of the web program, with a file for each platform (physics.native.flet, physics.web.flet) or a `when platform` arm. The message says so too when this frog does not read that language yet.";
     }
+    if (c == "FLET3105") {
+        return "FLET3105: A C function did what its declaration does not say.\nIt gave NULL where an `extern` promises a value: declare `Pointer?` or `String?`. Or it wrote past the end of the parameter that the message names: frog puts a guard after what C writes in, and stops the program when it is written over, since the memory after it may be too. The header does not say how many values the function writes. Write it there, `void position(double at[3]);` or `void fill(int n, double x[n]);`, or give the function a count right after the pointer.";
+    }
     if (c == "FLET3107") {
         return "FLET3107: An object of another language, or a handle of an extern block, that is no longer there.\nIt was let go with dispose(), it was moved into a Rust function that keeps it, or it was made with an empty constructor (`World()`) instead of by the function that gives one. Use the object before it is let go, and make a new one after.\n\n    World world = world_new() ?? throw Error(\"no world\");\n    world.dispose();\n    world_add(world, body);   // FLET3107";
     }

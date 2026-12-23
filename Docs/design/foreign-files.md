@@ -97,6 +97,9 @@ come last in the list, with their reason.
   ones they are given (cJSON's `AddItemToObject`, SDL's renderer and its window, libcurl's lists): a guess that is wrong frees memory in use. The
   program says it, with `using`, `dispose()` or the library's own function; or the header does, with
   `__attribute__((malloc(world_free, 1)))`. A leak is what C programmers expect, a crash is not.
+- **C writes only where there is room.** Which number counts which pointer is found once for the whole function
+  (`Foreign/CCounts.flet`). Lists that share a count are held to one length; a pointer that C writes through and that nothing counts is one value, or
+  the function is left out. A guard follows what C writes in: a function that goes past it stops the program with its name.
 - A text that C returns is copied, and freed only when the header or the body of the function shows that it is the caller's.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.

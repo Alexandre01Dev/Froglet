@@ -21,6 +21,7 @@ int primes(int32_t *out, int max) {
 }
 void halve(Point *point, int times) { while (times-- > 0) { point->x /= 2; point->y /= 2; } }
 void scale(int n, double *values) { while (n-- > 0) values[n] *= 2; }
+void corners(Point out[4], double side) { for (int k = 0; k < 4; k++) out[k] = (Point){ k % 2 * side, k / 2 * side }; }
 void every(Point *points, int stride) { points[stride].x = 0; }
 Path *path_new(void) { return calloc(1, sizeof(Path)); }
 void path_free(Path *path) { free(path); }

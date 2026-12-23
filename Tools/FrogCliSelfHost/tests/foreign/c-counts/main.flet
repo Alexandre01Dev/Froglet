@@ -1,0 +1,89 @@
+// Which number counts which pointer: lists that share a count, a count of their own, and numbers that count nothing.
+using interop.c;
+
+import lists.*
+
+fun says(what: fun(): Void): Void {
+    try {
+        what();
+        print("nothing was refused");
+    } catch (e: Error) {
+        print("${e.code} ${e.message}");
+    }
+}
+
+List<Float> sums = [0.0, 0.0, 0.0];
+vec_add(sums, [1.0, 2.0, 3.0], [10.0, 20.0, 30.0]);
+print(sums);
+print(dot([1.0, 2.0], [3.0, 4.0]));
+says(fun() { dot([1.0, 2.0, 3.0], [1.0, 2.0]); });
+says(fun() { vec_add([0.0], [1.0, 2.0], [1.0, 2.0]); });
+List<Int> large = [0, 0, 0, 0, 0];
+copy_bytes(large, [1, 2, 3]);
+print(large);
+List<Int> small = [0, 0];
+says(fun() { copy_bytes(small, [1, 2, 3]); });
+List<Int> letters = [1, 1, 1, 1];
+copy_text(letters, "frogs");
+print(letters);
+
+List<Int> packed = [0, 0, 0, 0, 0, 0];
+print("${pack("pond", packed)} ${packed} ${pack("a longer text", packed)}");
+List<Int> hidden = [0, 0, 0];
+print("${encrypt([1, 2, 3, 4], [255, 0], hidden)} ${hidden}");
+print(sum_of([1, 2, 3]));
+List<Float> squares = [2.0, 3.0];
+square(squares);
+print("${squares} ${sum_bytes([1, 2, 3, 4, 5])}");
+
+print("${text_width("pond", 16)} ${say("pond", 3)} ${cache_of("frogs", 100)} ${find("a pond", "pond", 1)} ${count_letters("a pond")}");
+var weight = 0;
+print("${get_integer("weight", 2, ref weight)} ${weight}");
+print(after(Frog(step: 2), 10));
+
+print("${join(["one", "three"])} ${join_all(["one", "three", ""])} ${until_null(["a", "b"])} ${until_null([])}");
+Node five = node_new(5) ?? throw Error("no node");
+Node six = node_new(6) ?? throw Error("no node");
+print(node_sum([five, six, five, six, five, six]));
+node_replace(five, fun(step: Int) { print("step ${step}"); });
+print(node_value(five));
+says(fun() { node_replace(five, fun(step: Int) { five.dispose(); }); });
+says(fun() { node_replace(five, fun(step: Int) { node_replace(five, fun(again: Int) { }); }); });
+says(fun() { node_replace(six, fun(step: Int) { if (step == 2) { throw Error("STOP", "after C let the first one go"); } }); });
+print("${node_value(six)}");
+five.dispose();
+six.dispose();
+says(fun() { node_sum([five]); });
+
+// The list grows, or loses elements, while C goes over its numbers.
+List<Int> numbers = [1, 2, 3];
+double_all(numbers, fun(value: Int) {
+    for (k in 0..1000) {
+        numbers.add(value);
+    }
+});
+var sum = 0;
+for (n in numbers) {
+    sum += n;
+}
+print("${numbers.length} ${numbers[:4]} ${sum}");
+List<Int> bytes = [1, 2, 3, 4];
+fill_all(bytes, fun(at: Int) {
+    if (at == 0) {
+        for (k in 0..100000) { bytes.add(9); }
+    }
+});
+print("${bytes.length} ${bytes[:6]}");
+fill_all(bytes, fun(at: Int) { bytes.clear(); });
+print(bytes);
+
+List<Int> dest = [0, 0, 0, 0];
+var length = 4;
+squeeze(dest, ref length, [5, 0, 6, 0, 7]);
+print("${dest} ${length}");
+length = 4000;
+says(fun() { squeeze(dest, ref length, [1]); });
+var low = 0;
+var high = 0;
+minmax([4, -2, 9], ref low, ref high);
+print("${low} to ${high}");
