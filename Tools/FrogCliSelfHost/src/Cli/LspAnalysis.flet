@@ -6,10 +6,13 @@ import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, FileSelectionHeader};
+import Syntax.SyntaxToken.{SyntaxToken};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
-import Cli.AnalysisSession.{machinePlatform};
+import Cli.AnalysisSession.{machinePlatform, targetJvm, targetWeb};
 import Cli.ForeignTools.{claimForeignFiles};
 import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
@@ -29,6 +32,19 @@ export fun checkHost(): FletHost {
     claimForeignFiles(host);
     host.foreignUnits = KeptForeignUnits(host);
     host.slang = DewSlangTools();
+    return host;
+}
+
+/// That host for a program headed `target jvm` or `target web`.
+export fun checkHostFor(target: String): FletHost {
+    FletHost host = checkHost();
+    if (target == "jvm") {
+        targetJvm(host);
+    } else if (target == "web") {
+        targetWeb(host, false);
+        host.isForPage = true;
+        host.takesExtern = false;
+    }
     return host;
 }
 
@@ -66,14 +82,40 @@ export class LspAnalysis {
     }
 }
 
-/// Checks the file `path` whose text is `text` (the editor's), as `frog check --no-fix <path>` does.
-export fun analyzeFile(path: String, text: FileText, host: FletHost): LspAnalysis {
+/// The target that the first lines of a program name for the whole of it: `target jvm`, `target web`; else "", the machine's.
+export fun headedTarget(file: SyntaxTree): String {
+    for (header in file.root.selectionHeaders) {
+        if (header.isTarget() && header.names.length == 1 && ["jvm", "web"].contains(header.names[0].text)) {
+            return header.names[0].text;
+        }
+    }
+    return "";
+}
+
+/// Checks the file `path` whose text is `text` (the editor's), as `frog check --no-fix <path>` does. `importRoot`: the folder that
+/// its imports start from, when it is not its own.
+export fun analyzeFile(path: String, text: FileText, host: FletHost, importRoot: String? = null): LspAnalysis {
     Duration start = now();
-    CompiledSource compiled = compileSource(SourceText.fromCodes(text.text, text.codes, path), host);
+    host.importRoot = importRoot;
+    CompiledSource? made = null;
+    try {
+        made = compileSource(SourceText.fromCodes(text.text, text.codes, path), host);
+    } finally {
+        host.importRoot = null;
+    }
+    CompiledSource compiled = made as CompiledSource;
     List<Diagnostic> shown = hintedDiagnostics(withoutRepeats(compiled.diagnostics));
     LspAnalysis analysis = LspAnalysis();
     for (d in shown) {
         analysis.add(d);
+    }
+    String? leftOut = compiled.leftOut;
+    if (leftOut != null) {
+        // For another platform: nothing of it was checked, and the editor says so on the line that asks it.
+        Int at = text.text.indexOf(leftOut);
+        Int place = if (at < 0) 0 else at;
+        analysis.add(Diagnostic("FLET4110", "This file is headed '${leftOut}': nothing of it is checked here.", path, TextSpan(place, leftOut.length),
+            SourceText.fromCodes(text.text, text.codes, path).getPosition(place)));
     }
     analysis.compiled = compiled.module != null;
     analysis.phases = lastPhaseTimes();
@@ -143,6 +185,9 @@ export fun diagnosticJson(d: Diagnostic, source: SourceText, related: List<Strin
         List<String> data = [stringField("write", write as String), jsonField("certain", if (d.writeIsCertain) "true" else "false")];
         if (d.writeJoinsNext) {
             data.add(jsonField("joinsNext", "true"));
+        }
+        if (d.writeLine > 0) {
+            data.add(intField("line", d.writeLine - 1));
         }
         fields.add(jsonField("data", jsonObject(data)));
     }

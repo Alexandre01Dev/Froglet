@@ -43,8 +43,22 @@ void flet_fail(FletCall *call, const char *code, const char *message);
 void flet_fail_count(FletCall *call, size_t count, const char *type);
 /* Where the failure of the call comes from on the other side: a line shown after the Error when nothing catches it. */
 void flet_say_where(FletCall *call, const char *where);
+/* The failure of the call asks to end the program with `exit`, Python's SystemExit for one: when nothing catches it, that is its status
+ * and `text` what it says, or NULL. */
+void flet_say_exit(FletCall *call, int32_t exit, const char *text);
 /* Memory of the call: zeros, freed when it ends. */
 void *flet_room(FletCall *call, size_t size);
+
+/* After what C may write in comes a guard, which it has to leave as it is: one that is written over stops the program, with the name
+ * of the function and of its parameter (FLET3105), instead of leaving it with memory that is no longer its own. */
+#define FLET_GUARD 256
+void flet_set_guard(void *guard);
+void flet_check_guard(FletCall *call, const void *guard, const char *parameter);
+/* One value that C writes, in a local of the shim. */
+#define FLET_ONE(TYPE, NAME) struct { TYPE value; unsigned char guard[FLET_GUARD]; } NAME; flet_set_guard(NAME.guard)
+/* Several, in memory of the call; flet_check_items looks at their guard. */
+void *flet_items(FletCall *call, size_t count, size_t size);
+void flet_check_items(FletCall *call, const void *items, size_t size, const char *parameter);
 
 /* ── Values read. One that is not of the type asked for fails the call (FLET2005). ── */
 
@@ -86,10 +100,28 @@ FletValue flet_set_items(FletCall *call, const FletValue *set);
 int32_t flet_is_variant(FletCall *call, const FletValue *value, int32_t enumeration);
 /* The entries of a map, by their place: false past the last one. `at` starts at 0. */
 bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValue *key, FletValue *value);
+/* How many a list, a set or a map holds now. A shim that reads one while the other side runs its own code, a constructor for one,
+ * holds each value it reads (flet_hold_value), and fails with flet_fail_changed when there are no longer as many: that code may have
+ * called the program, which may have changed what was given. */
+int64_t flet_size(const FletValue *value);
+void flet_fail_changed(FletCall *call, const FletValue *value);
+/* What a list or a set was on the other side, which its type in the program does not say: a shim gives it back as that. */
+typedef enum FletOrigin { FLET_FROM_LIST, FLET_FROM_TUPLE, FLET_FROM_BYTES, FLET_FROM_FROZEN } FletOrigin;
+void flet_set_origin(FletValue *value, FletOrigin origin);
+FletOrigin flet_origin(const FletValue *value);
 /* A list of numbers as a C array of `letter`: its own when it can be, else a copy. `exact` is the count it must have, or
- * -1. flet_take_numbers brings back what the function left there. */
+ * -1. flet_take_numbers brings back what the function left in the first `count`, those that were lent. */
 void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count);
-void flet_take_numbers(FletCall *call, const FletValue *list, char letter, const void *numbers);
+void flet_take_numbers(FletCall *call, const FletValue *list, char letter, const void *numbers, size_t count);
+/* The same for C, which may write past the end of a copy: flet_take_written looks at its guard. */
+void *flet_lend_written(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count);
+void flet_take_written(FletCall *call, const FletValue *list, char letter, const void *numbers, size_t count, const char *parameter);
+/* Lists that one number counts have the same length, `count` and `other`; or a list that C writes in has room for `needed`. Else the
+ * call fails (FLET2005). */
+void flet_same_count(FletCall *call, size_t count, size_t other);
+void flet_has_room(FletCall *call, size_t count, int64_t needed, const char *parameter);
+/* Puts `item` in place of the element `index` of a list, when it still has one; takes it. */
+void flet_put_item(FletCall *call, const FletValue *list, int64_t index, FletValue *item);
 /* Puts `items` in place of what a list holds; takes them. */
 void flet_refill_list(FletCall *call, const FletValue *list, FletValue *items, int64_t count);
 
@@ -140,6 +172,8 @@ void *flet_to_held(FletCall *call, const FletValue *value, int32_t klass);
 void *flet_take_held(FletCall *call, const FletValue *value, int32_t klass);
 /* The address, or NULL when it holds none. */
 void *flet_peek_held(FletCall *call, const FletValue *value, int32_t klass);
+/* The same for a function that may put another object in its place: used until the call ends, and by no other call (FLET3109). */
+void *flet_replace_held(FletCall *call, const FletValue *value, int32_t klass);
 /* Makes an instance hold `address`, as flet_give_manual: what it held is not released, as when C writes over a pointer. */
 void flet_hold(FletCall *call, const FletValue *value, void *address, void (*release)(void *address));
 void flet_dispose_held(FletCall *call, const FletValue *value);

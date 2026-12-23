@@ -11,6 +11,8 @@ import Host.Numbers.{tryParseFloat};
 /// The languages, by the word an import names them with.
 export const foreignC = "c";
 export const foreignRust = "rust";
+/// The constructor of a generated class that only the classes made from it call: `super.foreign(held)`.
+export const foreignMaker = "foreign";
 export const foreignPython = "python";
 export const foreignJava = "java";
 export const foreignCSharp = "csharp";
@@ -245,6 +247,8 @@ export class ForeignFunction {
     var place: ForeignPlace?;
     /// The C function of the shim that makes the call.
     var glue: String = "";
+    /// The parameters of the other side that are the length of a list here, each in a sentence: a call that gives one too many is told so.
+    var lengths: List<String> = [];
     /// How a program compiled to Java's classes calls it: `static java/lang/Math max (JJ)J`, or `virtual`, `interface`,
     /// `istatic` for a static method of an interface, `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
     var jvm: String = "";
@@ -346,8 +350,9 @@ export class ForeignClass {
     var isHidden: Bool = false;
     /// The C function of the shim that lets it go.
     var release: String = "";
-    /// Without a constructor, a program may make an empty one all the same, which a function of the other side then fills.
-    var startsEmpty: Bool = true;
+    /// Without a constructor, a program makes an empty one all the same, which a function of the other side then fills: `sqlite3 **`. Else
+    /// the call of one is refused (noConstructor).
+    var startsEmpty: Bool = false;
     /// Its constructors are given the instance and fill it, rather than give what it holds.
     var fills: Bool = false;
     /// The function of the shim that `dispose()` calls, when it does more than let it go: close() of a Java object.
@@ -460,6 +465,36 @@ export class ForeignModule {
         this.path = path;
         this.files.add(path);
     }
+}
+
+/// Whether a value of `type` holds an object of the class `name`: `Frog`, `Frog?`, `List<Frog>`.
+fun givesObject(type: ForeignType, name: String): Bool {
+    return (type.kind == ForeignKind.Object && type.name == name) || (type.kind != ForeignKind.Function && type.parts.any(fun(part: ForeignType): Bool => givesObject(part, name)));
+}
+
+/// Why `Pond()` makes nothing: the class has no constructor that a program may call, with what gives one of its objects; "" when it is made so.
+export fun noConstructor(module: ForeignModule, name: String): String {
+    for (held in module.classes) {
+        if (held.name != name || held.makers.length > 0 || held.startsEmpty || held.isInterface || held.isStatic) {
+            continue;
+        }
+        List<String> givers = [];
+        for (function in module.functions) {
+            if (givesObject(function.result, name)) {
+                givers.add("${function.name}(...)");
+            }
+        }
+        for (other in module.classes) {
+            for (function in other.statics) {
+                if (givesObject(function.result, name)) {
+                    givers.add("${other.name}.${function.name}(...)");
+                }
+            }
+        }
+        String shown = if (givers.length == 0) "and nothing here gives one" else "${givers[:min(givers.length, 3)].join(", ")} give${if (givers.length == 1) "s" else ""} one";
+        return "`${name}` has no constructor that a program may call: ${shown}";
+    }
+    return "";
 }
 
 /// Whether Froglet can declare `name`: letters, digits and `_`. A file that is being typed has others.

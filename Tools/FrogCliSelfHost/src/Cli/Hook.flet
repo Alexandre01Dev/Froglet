@@ -139,7 +139,7 @@ fun errorsNow(path: String, root: String?, host: FletHost, result: HookResult, s
         result.lines.add("${shownPath(d.filePath, root)}:${d.position.line}:${d.position.column} ${d.code} ${text}");
         String? write = d.write;
         if (write != null) {
-            result.lines.add("  write: ${write}");
+            result.lines.add(d.shownWrite("  write"));
         }
     }
 }

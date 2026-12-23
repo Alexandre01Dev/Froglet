@@ -72,7 +72,26 @@ function send() {
   worker.postMessage({ id: current.id, files: current.files, entry: current.entry });
 }
 
-function answered({ id, answer, stopped }) {
+const asks = new Map(); // what an editor asked, until the Worker answers
+
+/**
+ * What an editor asks about a place of a text, with the answer of `frog lsp`: `what` is "completion" ({ items }),
+ * "signature" or "hover"; `file` is the name of the file in `files`, and `offset` the number of characters before the
+ * place. Null when there is nothing to say.
+ */
+export async function ask(what, files, file, offset) {
+  await charge();
+  const asked = ++turn, answer = new Promise((resolve) => asks.set(asked, resolve));
+  worker.postMessage({ asked, what, files: { ...files }, file, offset });
+  return answer;
+}
+
+function answered({ id, asked, answer, stopped }) {
+  if (asked) {
+    asks.get(asked)?.(stopped ? null : JSON.parse(answer));
+    asks.delete(asked);
+    return;
+  }
   if (id !== current?.id) return;
   const { files, entry, resolve, sent, timer } = current;
   clearTimeout(timer);
@@ -93,6 +112,8 @@ function late() {
   current = null;
   worker.terminate();
   ready = null;
+  for (const [, give] of asks) give(null);
+  asks.clear();
   resolve({ ok: false, module: null, problems: [ofCompiler(entry, "it did not answer")] });
   if (waiting) charge().then(send, () => {});
 }

@@ -142,6 +142,20 @@ export fun isForeignVersion(text: String): Bool {
     return text.length > 0 && text.length <= 100 && isAlphanumeric(text.substring(0, 1)) && madeOf(text, asciiLetters() + asciiDigits() + ".-+_!") && !text.contains("..");
 }
 
+/// Whether each part of `>=1.2, <1.5` is one word after its sign, that no tool could take for an option: `1.0 --index-url x` is not.
+fun hasVersionsAlone(range: String): Bool {
+    for (part in splitText(range, ",")) {
+        var version = part.trim();
+        while (version != "" && "=<>~!^".contains(version.substring(0, 1))) {
+            version = version.substring(1).trim();
+        }
+        if (version == "" || version.startsWith("-") || version.contains(" ")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Why `range` cannot be the versions asked of a package of `language`; null when its tool may be given it.
 export fun foreignRangeRefusal(language: String, range: String): String? {
     if (language == foreignJava) {
@@ -150,7 +164,7 @@ export fun foreignRangeRefusal(language: String, range: String): String? {
     Bool isRust = language == foreignRust;
     Bool isPython = language == foreignPython;
     String marks = if (isRust) ".-+*,=<>~^ " else if (isPython) ".-+*,=<>~!_ " else ".-+*,[]() ";
-    if (range.length > 0 && range.length <= 100 && madeOf(range, asciiLetters() + asciiDigits() + marks)) {
+    if (range.length > 0 && range.length <= 100 && madeOf(range, asciiLetters() + asciiDigits() + marks) && (language == foreignCSharp || hasVersionsAlone(range))) {
         return null;
     }
     String forms = if (isRust) "cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5" else if (isPython) "pip reads as versions: 2.5, ==2.5.5, >=2.1, <3"

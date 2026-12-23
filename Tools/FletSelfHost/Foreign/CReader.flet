@@ -131,8 +131,10 @@ export class CParameter {
     var type: CType;
     /// `float m[16]`: the length the file says an array parameter has, or -1.
     var count: Int;
-    /// `__counted_by(n)`: the parameter that says how many.
+    /// `__counted_by(n)`, `float m[n]`: the parameter that says how many, or what else the file says there.
     var countedBy: String = "";
+    /// `float m[]`: several values.
+    var isArray: Bool = false;
     var isNonNull: Bool = false;
     /// A `char *` that is only read, though its type does not say so.
     var isText: Bool = false;
@@ -1070,7 +1072,7 @@ export class CReader {
             if (word == "__counted_by" || word == "__sized_by" || word == "__counted_by_or_null") {
                 this.skipOne();
                 if (this.sees("(") && word != "__sized_by") {
-                    declarator.countedBy = this.tokenAfter(1).text;
+                    declarator.countedBy = this.countHere(1);
                 }
                 this.skipBrackets();
             } else if (word.startsWith("__attribute") || word == "__declspec" || word == "asm" || word == "__asm" || word == "__asm__") {
@@ -1079,7 +1081,7 @@ export class CReader {
                     // __attribute__((counted_by(n)))
                     for (k in 1..5) {
                         if (this.tokenAfter(k).text == "counted_by" || this.tokenAfter(k).text == "__counted_by__") {
-                            declarator.countedBy = this.tokenAfter(k + 2).text;
+                            declarator.countedBy = this.countHere(k + 2);
                         }
                     }
                     declarator.releasedBy = this.releaserHere(declarator.releasedBy);
@@ -1095,6 +1097,13 @@ export class CReader {
                 return;
             }
         }
+    }
+
+    /// The parameter that a count between brackets names, `count` tokens from here, or `?` for one that is computed.
+    fun countHere(count: Int): String {
+        CToken name = this.tokenAfter(count);
+        CToken after = this.tokenAfter(count + 1);
+        return if (name.kind == CTokenKind.Name && (after.text == ")" || after.text == "]")) name.text else "?";
     }
 
     /// Past the attribute at `(`: the function that its `malloc` says, else `known`.
@@ -1201,9 +1210,13 @@ export class CReader {
                 this.skipOne();
             }
             if (!this.sees("]")) {
+                String said = this.countHere(0);
                 CInteger? count = this.readExpression(2);
                 if (count != null) {
                     array.count = count.value;
+                } else if (declarator.countedBy == "") {
+                    // `double x[n]` in the parameters of a function.
+                    declarator.countedBy = said;
                 }
             }
             while (!this.atEnd() && !this.sees("]")) {
@@ -1252,6 +1265,7 @@ export class CReader {
                 CType pointer = CType(CKind.Pointer);
                 pointer.target = type.target;
                 parameter.count = type.count;
+                parameter.isArray = true;
                 parameter.type = pointer;
             } else if (type.kind == CKind.Function) {
                 CType pointer = CType(CKind.Pointer);

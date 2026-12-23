@@ -1,0 +1,11 @@
+5 of 8: [Point(0, 0), Point(1, 2), Point(2, 4), Point(3, 6), Point(4, 8), Point(-1, -1), Point(-1, -1), Point(-1, -1)]
+[Point(10, 0.5), Point(11, 2.5), Point(12, 4.5), Point(13, 6.5), Point(14, 8.5), Point(9, -0.5), Point(9, -0.5), Point(9, -0.5)]
+-1
+0 [] 0
+6: [2, 3, 5, 7, 11, 13]
+[3, 5]
+Point(2, 1)
+[Point(0, 0), Point(3, 0), Point(0, 3), Point(3, 3)]
+FLET2005 'corners' takes a list of 4 elements, and was given 1.
+7
+30

@@ -1,8 +1,7 @@
-/// <summary>Its constructor calls whatever the program gave.</summary>
-public readonly struct Nosy
+/// <summary>Making one calls whatever the program gave.</summary>
+public record Nosy(string Name)
 {
-    public readonly string Name;
-    public Nosy(string name) { Hostile.Call(); Name = name; }
+    public int Order { get; init; } = Hostile.Call();
 }
 
 public class Shy
@@ -20,7 +19,7 @@ public static class Hostile
 {
     static Action? kept;
     public static void Keep(Action? action) => kept = action;
-    internal static void Call() => kept?.Invoke();
+    internal static int Call() { kept?.Invoke(); return 0; }
 
     public static int Count(List<Nosy> all) => all.Count;
     public static List<Nosy> Same(List<Nosy> all) => all;

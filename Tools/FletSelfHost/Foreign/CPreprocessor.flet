@@ -90,6 +90,8 @@ export class CPreprocessor {
     var reading: Int;
     var filesRead: Int = 0;
     var replaced: Int = 0;
+    /// The folders where `#include "name"` is looked for last: those of the headers whose source is being read.
+    var headerFolders: List<String> = [];
 
     init(platform: CPlatform) {
         this.platform = platform;
@@ -308,12 +310,20 @@ export class CPreprocessor {
         this.preprocessFile(path, isSystem);
     }
 
-    /// `#include "name"`: beside the file, in its folder's `include`, or in the `include` of the folder above.
+    /// `#include "name"`: beside the file, in its folder's `include`, in the `include` of the folder above, or beside a header whose
+    /// source this is.
     fun besideFile(path: String, name: String): String? {
         String folder = getDirectoryName(path) ?? "";
-        for (place in ["", "include", "../include", ".."]) {
-            String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), name));
+        List<String> places = [folder, combine(folder, "include"), getFullPath(combine(folder, "../include")), getFullPath(combine(folder, ".."))];
+        for (other in this.headerFolders) {
+            places.add(other);
+        }
+        for (place in places) {
+            String candidate = getFullPath(combine(place, name));
             if (fileExists(candidate)) {
+                if (place != folder && !this.out.folders.contains(place)) {
+                    this.out.folders.add(place);
+                }
                 return candidate;
             }
         }
@@ -674,9 +684,11 @@ fun standardHeader(name: String, platform: CPlatform): String? {
     };
 }
 
-/// `path` as a C compiler for `platform` reads it: its tokens and those of what it includes.
-export fun preprocessC(path: String, platform: CPlatform): CTokens {
+/// `path` as a C compiler for `platform` reads it: its tokens and those of what it includes. `headerFolders`: where the headers whose
+/// source it is are.
+export fun preprocessC(path: String, platform: CPlatform, headerFolders: List<String>? = null): CTokens {
     CPreprocessor reader = CPreprocessor(platform);
+    reader.headerFolders = headerFolders ?? reader.headerFolders;
     reader.preprocessFile(path, false);
     return reader.preprocessed();
 }

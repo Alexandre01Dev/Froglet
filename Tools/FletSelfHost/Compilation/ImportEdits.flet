@@ -1,0 +1,98 @@
+// The import that a file lacks, written: the line that names one thing more of a module, or a new line after the last import. The
+// compiler's hints propose it when a value's type, or a name, is of a module the file does not take it from.
+import Compilation.SourceModuleGraph.{SourceModule};
+import Foreign.ForeignModel.{ForeignModule, foreignLanguageOf, foreignJava, foreignCSharp, isPlainName};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, ForeignImportDeclarationSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Diagnostics.Hints.{Hint, rewriteLine};
+import Diagnostics.FixTable.{splitOn};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// The line of a file, from 1, and what to write there.
+export class ImportEdit {
+    var line: Int;
+    var text: String;
+
+    init(line: Int, text: String) {
+        this.line = line;
+        this.text = text;
+    }
+
+    /// `hint` with this edit in place of a line of its own.
+    fun onto(hint: Hint, isCertain: Bool): Hint {
+        hint.write = this.text;
+        hint.line = this.line;
+        hint.certain = isCertain;
+        return hint;
+    }
+}
+
+/// The import line of `module` that names the module `home`, with `name` too; null when no import does, or when it is not written plainly.
+fun widened(module: SourceModule, home: SourceModule, name: String): ImportEdit? {
+    ImportDeclarationSyntax? statement = module.importsOf.get(home.sourceIndex);
+    if (statement == null || statement.isWildcard()) {
+        return null;
+    }
+    SourceText text = module.syntaxTree.text;
+    if (!statement.isGrouped()) {
+        // `import zoo.make`
+        TextSpan last = statement.pathSegments[statement.pathSegments.length - 1].span();
+        String? alone = if (statement.renames.length > 0) null else rewriteLine(text, last.start, last.end(), "{${text.getText(last)}, ${name}}");
+        return if (alone == null) null else ImportEdit(text.getPosition(last.start).line, alone);
+    }
+    SyntaxToken? close = statement.closeBraceToken;
+    if (statement.importedNames.length == 0 || close == null) {
+        return null;
+    }
+    TextSpan last = statement.importedNames[statement.importedNames.length - 1].span();
+    // After the last name there may be `as m`, a comma, or a brace on the next line.
+    String row = splitOn(text.getText(TextSpan.fromBounds(last.end(), close.span().start)), "\n")[0];
+    String rest = row.trim();
+    if (rest.contains("//")) {
+        return null;
+    }
+    Int at = last.end() + (if (rest == "") 0 else row.indexOf(rest) + rest.length);
+    String? line = rewriteLine(text, at, at, if (rest.endsWith(",")) " ${name}," else ", ${name}");
+    return if (line == null) null else ImportEdit(text.getPosition(last.start).line, line);
+}
+
+/// How a program imports `name` from `home`, a module that it does not import from; "" when frog does not know how it is called.
+/// `moduleName`: the name that another import gave it.
+fun importLineOf(home: SourceModule, moduleName: String, name: String): String {
+    ForeignUnit? unit = home.foreign;
+    if (unit != null && (unit.language() == foreignJava || unit.language() == foreignCSharp) && foreignLanguageOf(unit.module.path) == null) {
+        for (written in unit.declares) {
+            if (unit.declares[written] == name) {
+                return "import ${unit.language()} \"${written}\"";
+            }
+        }
+        return "";
+    }
+    for (word in splitOn(moduleName, ".")) {
+        if (!isPlainName(word)) {
+            return "";
+        }
+    }
+    return "import ${moduleName}.{${name}}";
+}
+
+/// The edit that gives `module` the name `name` of `home`, or null when frog does not know one.
+export fun importOf(module: SourceModule, home: SourceModule, moduleName: String, name: String): ImportEdit? {
+    if (module.importsOf.containsKey(home.sourceIndex)) {
+        return widened(module, home, name);
+    }
+    String line = importLineOf(home, moduleName, name);
+    Int last = -1;
+    for (statement in module.syntaxTree.root.statements) {
+        if (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax || statement is ForeignImportDeclarationSyntax) {
+            last = statement.span().end();
+        }
+    }
+    SourceText text = module.syntaxTree.text;
+    String? own = if (line == "" || last < 0) null else rewriteLine(text, last, last, "");
+    return if (own == null) null else ImportEdit(text.getPosition(last).line, "${own}\n${line}${if (own.endsWith(";")) ";" else ""}");
+}

@@ -85,7 +85,8 @@ sometimes a package of its own (`libpython3.13` on Debian). It does not run on W
 | `int \| float` | `Float` | |
 | `Any`, a class frog does not know, no annotation | `Any` | a parameter takes `Any?`, null included |
 
-Values are copied. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
+Values are copied. An object whose class extends a dataclass that is a record is refused where that record is said (`FLET2005`), and never cut: write the two
+classes in one file, and both are classes. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
 is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 
 - **Defaults and names** keep their meaning. A default that is not a plain value (`size=len(x)`) shows as `null`, which stands for
@@ -96,6 +97,7 @@ is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 - Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
   is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
+- A `str` that is no text, a file name of other bytes as `os.listdir` gives it, is an Error, `FLET2005`: `os.fsencode` gives its bytes.
 
 ### Classes
 
@@ -130,6 +132,17 @@ file imports the classes whose methods it uses: `import tools.{make, Stack}`. A 
 the first one, so a `Square` goes where a `Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
+
+A class of an installed module that has operators, `datetime.datetime` or `pathlib.Path`, is a function that makes one, and what it makes is an `Any`. What the
+class itself has is read by name with `pyAttr`, held by an `Any`, and so is a module inside a module:
+
+```froglet
+import python "datetime" as datetime
+import python "os" as os
+
+print((datetime.pyAttr("datetime") as Any).now());    // Python's datetime.datetime.now()
+print((os.pyAttr("path") as Any).exists("/tmp"));     // os.path.exists("/tmp")
+```
 
 ### Without annotations
 
@@ -214,7 +227,8 @@ try {
 }
 ```
 
-When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`.
+When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`. `sys.exit(3)`, whose Error is
+`SystemExit`, then ends the program with the status 3, as Python does, without a message.
 
 An Error thrown by a function of the program goes through Python as an exception, and comes out as itself, of its own class and
 with its fields. Python code can catch it, with `except Exception` or by name: `from froglet import FrogletError`, whose

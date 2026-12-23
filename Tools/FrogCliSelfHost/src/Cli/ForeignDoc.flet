@@ -12,14 +12,18 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.FixTable.{splitOn};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{noConstructor, ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.CSharpMetadata.{DotnetTypes};
 import Foreign.JavaPath.{classesOfJar};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, mavenJar};
 import ProjectSystem.FletForeignPackages.{FletLockedForeign, isSameForeign};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Host.FileSystem.{currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
+import Foreign.ForeignPackages.{nugetPlace};
+import Foreign.PythonHome.{PythonHome, findPython};
+import Foreign.PythonModules.{PythonFound, findPythonModule};
+import Foreign.PythonPackages.{modulesOfPackage};
+import Host.FileSystem.{isDirectory, currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -91,6 +95,14 @@ fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all
             return ForeignPage("usage: frog doc ${language.name}:<name> [word]   (what `import ${language.name} \"<name>\" as x` offers)", 2);
         }
     }
+    PythonHome? home = if (language.name == foreignPython) findPython(findProjectRoot(currentDirectory()) ?? currentDirectory()) else null;
+    if (home != null && findPythonModule(home, name) == null) {
+        // A package by its own name, PyYAML: its first module, yaml.
+        List<String> modules = modulesOfPackage(home, name);
+        if (modules.length > 0 && modules[0] != name) {
+            return namedPage(language, modules[0], wanted, all);
+        }
+    }
     ForeignPage? whole = packagePage(language, name, wanted);
     if (whole != null) {
         return whole;
@@ -134,6 +146,14 @@ fun packagePage(language: ForeignLanguage, name: String, wanted: List<String>): 
         String place = "/${package.name.toLower()}/";
         List<String> own = dotnetLibraries(["${package.name}@${package.version}"]).filter(fun(path: String): Bool => path.replace("\\", "/").toLower().contains(place));
         names = DotnetTypes(dotnetReferences(), own).packageTypes();
+    }
+    Bool isHere = if (language.name == foreignJava) fileExists(mavenJar(mavenFolder(), package.name, package.version)) else isDirectory(nugetPlace(package));
+    if (names.length == 0 && isHere) {
+        List<String> brings = [];
+        for (need in package.needs) {
+            brings.add("frog doc ${language.name}:${splitOn(need, " ")[0]}");
+        }
+        return ForeignPage("${package.name} ${package.version} is on this machine and has no ${if (language.name == foreignJava) "class" else "type"} of its own${if (brings.length == 0) "" else "; it brings others: ${brings.join(", ")}"}.", 0);
     }
     if (names.length == 0) {
         return ForeignPage("${package.key()} is not on this machine: `frog install` puts it there.", 1);
@@ -225,7 +245,7 @@ fun pageOf(unit: ForeignUnit, title: PageTitle, wanted: List<String>, all: Bool)
             lines.add("");
         }
         // A class whose own name was not asked for shows the members that were.
-        addDeclaration(lines, d, source, withComments, if (isWanted(d.name, wanted)) d.children else membersWanted(d, wanted));
+        addDeclaration(lines, d, source, withComments, if (isWanted(d.name, wanted)) d.children else membersWanted(d, wanted), unit.module);
     }
     List<String> left = [];
     for (skipped in unit.module.skipped) {
@@ -267,7 +287,7 @@ fun membersWanted(d: Declaration, wanted: List<String>): List<Declaration> {
     return if (hasMembers) d.children.filter(fun(child: Declaration): Bool => !child.isPrivate && isWanted(child.name, wanted)) else List<Declaration>();
 }
 
-fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, members: List<Declaration>) {
+fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, members: List<Declaration>, module: ForeignModule) {
     if (withComments) {
         addComment(lines, d, source, "");
     }
@@ -276,11 +296,17 @@ fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, with
         return;
     }
     lines.add("${declarationText(d, d.detail)} {");
+    String none = if (d.kind == DeclarationKind.Class) noConstructor(module, d.name) else "";
+    if (none != "") {
+        lines.add("    // ${none}.");
+    }
     for (child in members) {
         if (child.kind == DeclarationKind.EnumMember) {
             addMember(lines, child, source, withComments, child.name + (child.detail ?? ""));
-        } else if (child.kind == DeclarationKind.Constructor && child.parameters.length > 0) {
+        } else if (child.kind == DeclarationKind.Constructor && child.name != "foreign" && none == "") {
             addMember(lines, child, source, withComments, "init${if (child.name == "init") "" else " " + child.name}${child.detail ?? "()"}");
+        } else if (child.kind == DeclarationKind.Function) {
+            addMember(lines, child, source, withComments, "static ${declarationText(child, child.detail)}");
         } else if (child.kind != DeclarationKind.Constructor && !child.isPrivate) {
             addMember(lines, child, source, withComments, declarationText(child, child.detail));
         }

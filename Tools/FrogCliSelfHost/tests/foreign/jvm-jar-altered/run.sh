@@ -21,7 +21,7 @@ cd app
 printf 'project app {\n    version = "0.1.0"\n    include std\n    dependencies { "java:com.acme:words" = "1.0" }\n}\n' > project.pad
 printf '{ "formatVersion": 1, "requires": {}, "packages": {}, "foreign": { "requires": { "java:com.acme:words": "1.0" }, "packages": { "java:com.acme:words 1.0": { "hash": "sha256:%s" } } } }\n' "$hash" > frog.lock
 printf 'public class Pond { public static String welcome(String name) { return "hello " + name; } }\n' > Pond.java
-printf 'import Pond.{welcome}\n\nprint(welcome("ana"));\n' > main.flet
+printf 'using interop.java;\n\nimport Pond.{welcome}\n\nprint(welcome("ana"));\n' > main.flet
 quiet() { grep -v '^NOTE: Picked up JDK_JAVAC_OPTIONS' | sed -E "s/[0-9a-f]{64}/<hash>/g"; }
 FROG_MAVEN_URL="file://$dir/repository" "$frog" install 2>&1 | grep -v downloaded
 export RAN="$dir/ran"
@@ -35,3 +35,8 @@ rm -rf build
 "$frog" build --target jvm main.flet 2>&1 | quiet
 "$frog" run --target jvm main.flet 2>&1 | quiet
 if [ -e build/main.jar ]; then echo "a jar was made"; else echo "no jar was made"; fi
+echo "== frog install says which file to delete, then brings it"
+"$frog" install 2>&1 | quiet
+rm "$USERPROFILE/.frog/maven/$library/words-1.0.jar"
+FROG_MAVEN_URL="file://$dir/repository" "$frog" install 2>&1 | grep -v downloaded
+"$frog" run --target jvm main.flet 2>&1 | quiet

@@ -54,7 +54,21 @@ no more: `import python "math"`. A project that wants it on every line has the F
 | `import physics.{step} using interop.c;` | that one, when a `physics.rs` is there too and the file announces both languages; `import c "physics.h" as p` says it too |
 | `import c "sqlite3.h" as sqlite` | what is not a file of yours, by the name its language gives it: a library of the machine by its header, `import rust "regex" as regex`, `import python "math"`, `import java "java.util.UUID"`, `import csharp "System.Text.StringBuilder"` |
 
-`import physics` looks for `physics.flet`, then `physics.dew`, then a file of another language with that name.
+`import physics.{step}` looks for `physics.flet`, then `physics.dew`, then a file of another language with that name; `import physics` alone is
+not a statement. A folder is part of the name, `import csrc.physics.{step}`. A `-` in the name of a file or of a folder is written `_`:
+`import my_words.{count}` finds `my-words.rs`.
+
+**The type of an object is imported too**, by the file that uses what the object has. A function gives it without that, and it can be passed on:
+
+```froglet
+using interop.rust;
+
+import zoo.{make, Frog}
+
+print(make().greet());      // without Frog in the import, greet is not known here
+```
+
+The error says which name to add, and `frog check` adds it.
 
 ## What crosses
 
@@ -64,7 +78,7 @@ no more: `import python "math"`. A project that wants it on every line has the F
 | `String` | `char *`, `char[n]` | `String`, `&str`, `char`, `Path`, `impl Into<String>` |
 | `T?` | a pointer that may be NULL | `Option<T>` |
 | `List`, `Set`, `Map` | a pointer and its length, `T[n]` | `Vec`, slices, iterators, `HashSet`, `HashMap` and their like |
-| a record | a struct | a struct whose fields are `pub` |
+| a record | a struct | a struct whose fields are `pub`, without methods nor `Drop` |
 | an enum | constants | an enum, with what its variants hold |
 | a class | a struct that is only known by its pointer | a struct with methods |
 | a function | a function pointer, with its `void *` | `impl Fn`, `&dyn Fn`, `Box<dyn Fn>` |
@@ -87,14 +101,29 @@ need, and call that.
 ## C
 
 - **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above; else the files of its
-  folder that define what it declares. Then the same for each header of the project that they include.
-- **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The
-  parameter that counts comes right after, and is found by its name (`count`, `n`, `len`, `size`...) or by `__counted_by`. A list whose
-  elements C may change (`int *values`, `Vec2 *points`) holds what C left in it after the call: `int load(Vec2 *points, int capacity)` fills
-  the list you give, which says how many it may write.
-- **`Vec2 *speed`**, alone, is one value that C writes: pass it with `ref`. `const Vec2 *` is only read. When the names say that it may be several
-  and not how many (`int n, double *x`, or `Vec2 *points, int stride`), the function is left out (`FLET1391`): C would write past the one value
-  you give. Say the length with `__counted_by`, or write a small function that takes it after the pointer.
+  folder that define what it declares. Then the same for each header of the project that they include. A source finds the project's
+  headers with `#include "physics.h"`, whichever of these folders each is in. A function that nothing defines stops the build with its name and the places where
+  frog looked (`FLET1391`).
+- **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The number that
+  counts is the one after the pointer, or before it (`int n, double *x`), and is known by its name (`count`, `n`, `len`, `size`, `num_points`...), or
+  by the brackets of the header, `double x[n]`. A list whose elements C may change (`int *values`, `Vec2 *points`) holds what C left in it
+  after the call: `int load(Vec2 *points, int capacity)` fills the list you give, which says how many it may write.
+- **Several lists.** Pointers side by side share the count that follows them: `dot(const double *a, const double *b, int n)` takes two lists of
+  the same length, else the call is refused (`FLET2005`). A list that C fills beside one it reads may be longer, not shorter. With as many
+  counts as pointers, each has its own: `src, dst, srcSize, dstCapacity`.
+- **A text and a number.** After a `const char *`, a number is its length only when its name says so (`len`, `length`, `text_length`):
+  `say(const char *text, int count)` keeps its two parameters.
+- **Several texts or objects**: `const char *const *words, int count` is `List<String>`, and `Node **nodes, int count` is `List<Node>`, which C
+  reads. A `Node **node` alone is where C puts an object: give it an instance, `Node()`.
+- **One struct and a number.** One struct with the name of its type, then a bare `n` or `size`, is no list: `after(const Frog *frog, int n)` is
+  `after(frog: Frog, n: Int32)`. When frog takes for a length a number that is not one, call the function from one of yours, in a header of yours, that
+  gives the number another name.
+- **`Vec2 *speed`**, alone, is one value that C writes: pass it with `ref`. `const Vec2 *` is only read.
+- **What nothing says.** A function that writes several values without saying how many (`uint8_t *pixels, int width, int height`, `double *values`)
+  is left out (`FLET1391`): it could write past what you give it. Say it in the header, `double values[count]`, or write a small C function whose count
+  comes right after the pointer. frog goes by names, and C can do more than they say: when it writes past what you gave, by 256 bytes
+  at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
+  For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
   kept (`on_`, `set_`, `register_`...).
@@ -113,7 +142,12 @@ need, and call that.
 - **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
   the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
   memory without saying it leaks, as it does from C.
-- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`.
+- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`. A text that a function
+  takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
+  so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
+  yours, `static inline int work_alone(int hours) { return work(NULL, hours); }`, and import that.
+- **A struct is of the header it is imported from.** `Vec` of `vec.h` and `Vec` of `world.h`, which includes `vec.h`, are two types for Froglet: import all
+  that uses it from one header, `import world.{Vec, len, wind}`, which offers what it includes.
 - **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
   library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The header of the C library
   itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
@@ -174,8 +208,11 @@ places where frog looked.
 
 - `words.rs` alone is a module of a crate that frog makes: the standard library is there, and the crates that the project has
   (`frog add rust regex`, then `use regex::Regex;`).
-- A Cargo package is a folder beside the program: `import shapes.{area}` finds `shapes/Cargo.toml` and offers what the first file of its
-  library declares `pub`. cargo compiles it, with the crates that its `Cargo.toml` asks for: `frog install` pins them in `frog.lock` and downloads them.
+- **An object is made with the name of its type**: `Frog::new("bob")` is `Frog("bob")`, and `Frog::with_name("bob")` is
+  `Frog.with_name("bob")`. A `new` that gives a `Result` keeps its name, `Port.new("8080")`, and the Result is matched.
+- A Cargo package is a folder beside the program: `import shapes.{area}` finds `shapes/Cargo.toml` and offers what its library offers to other crates, its
+  `pub use` included. `import shapes.solid.{volume}` takes from its module `solid`, when it is a file of its own, and `import rust "shapes::solid" as solid` from
+  any. cargo compiles it, with the crates that its `Cargo.toml` asks for: `frog install` pins them in `frog.lock` and downloads them.
 - `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
   whose code is the type's name and whose message is what it displays.
 - A panic is an `Error` whose code is `Panic`. A failure with a file has its kind as its code: `NotFound`, `PermissionDenied`.
@@ -190,8 +227,13 @@ places where frog looked.
   printed, and the program goes on.
 - An item under a `#[cfg]` is there when it is for this machine. When only rustc can tell, `target_feature = "avx2"`, it is there if the file has both
   sides, written alike, and a constant is then read by a function, `LANES()`; else it is left out, with the condition.
-- Left out: generic, `async` and `unsafe` functions, what a macro writes, a plain `fn` as a parameter (take an `impl Fn`), and an `Option` of an
-  `Option`, since one null cannot say both `None` and `Some(None)`.
+- An object of Rust crosses alone, `&Book` or `Book`, and in a list that a function gives, `Vec<Book>`. It does not cross in a list that a function takes
+  (`&[Book]`, `Vec<Book>`), in an `Option` that it takes, in what a closure takes, nor as `Option<&Book>`: a function that adds to a shelf, one
+  book a call, does the same.
+- A type of another file is that file's: a function of `area.rs` that takes `&crate::shapes::Shape` is left out. Put them in one file, or in a Cargo package.
+- Left out besides: tuples (give a struct), `Duration` (give a number), an `Option` of an `Option`, since one null cannot say both `None` and
+  `Some(None)`, a plain `fn` as a parameter (take an `impl Fn`), generic, `async` and `unsafe` functions, and what a macro writes. `frog doc shelf.rs`
+  lists what a file has that is left out, with the reason.
 
 ## What a project allows
 

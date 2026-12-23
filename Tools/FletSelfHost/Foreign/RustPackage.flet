@@ -60,6 +60,67 @@ export fun rustPackageOf(path: String): RustPackage? {
     return null;
 }
 
+/// The folder `path`, or the one whose last names have `-` where `path` has `_`: `import my_shapes` finds the folder my-shapes.
+fun folderNamed(path: String): String? {
+    String? parent = if (isDirectory(path)) null else getDirectoryName(path);
+    if (parent == null) {
+        return if (isDirectory(path)) path else null;
+    }
+    String dashed = combine(parent, getFileName(path).replace("_", "-"));
+    return if (isDirectory(dashed)) dashed else null;
+}
+
+/// The package that a program names `name`, `my-shapes`, `my_shapes` or `libs/shapes/Cargo.toml`, from a file in `folder`; null when no
+/// folder of that name is one.
+export fun rustPackageNamed(name: String, folder: String): RustPackage? {
+    String written = if (name.endsWith("/Cargo.toml")) name.substring(0, name.length - 11) else name;
+    for (spelled in [written, written.replace("-", "_")]) {
+        String? found = if (folder == "" || spelled == "" || spelled.startsWith("..")) null else folderNamed(getFullPath(combine(folder, spelled)));
+        RustPackage? package = if (found == null) null else rustPackageIn(found);
+        if (package != null && fileExists(package.root)) {
+            return package;
+        }
+    }
+    return null;
+}
+
+/// The file of the module `shapes/solid` of the package in the folder `shapes`, for the path of it that an import names, or null.
+export fun rustModuleFile(path: String): String? {
+    var folder = getDirectoryName(path) ?? "";
+    var inside = getFileName(path);
+    for (level in 0..6) {
+        if (folder == "") {
+            return null;
+        }
+        RustPackage? package = rustPackageNamed(getFileName(folder), getDirectoryName(folder) ?? "");
+        if (package != null) {
+            String stem = combine(getDirectoryName(package.root) ?? "", inside);
+            for (candidate in [stem + ".rs", combine(stem, "mod.rs")]) {
+                if (fileExists(candidate)) {
+                    return getFullPath(candidate);
+                }
+            }
+            return null;
+        }
+        inside = "${getFileName(folder)}/${inside}";
+        folder = getDirectoryName(folder) ?? "";
+    }
+    return null;
+}
+
+/// The package that the file `path` is in, wherever in its sources, or null.
+export fun rustPackageAround(path: String): RustPackage? {
+    var folder = getDirectoryName(path) ?? "";
+    for (level in 0..8) {
+        RustPackage? package = if (folder == "") null else rustPackageIn(folder);
+        if (package != null) {
+            return if (path.startsWith("${getDirectoryName(package.root) ?? ""}/") && fileExists(package.root)) package else null;
+        }
+        folder = getDirectoryName(folder) ?? "";
+    }
+    return null;
+}
+
 /// cargo's folder, where the crates it downloaded are.
 export fun cargoHome(): String {
     String asked = environmentVariable("CARGO_HOME") ?? "";

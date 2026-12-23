@@ -1,0 +1,31 @@
+error FLET1438: Type 'Frog' has no static method or named constructor 'new'.
+  --> <dir>/wrong.flet:5:12
+  |
+5 | print(Frog.new().name());
+  |            ^^^
+  = help: An object is made with the name of its class: Frog(...).
+  = write: print(Frog().name());
+
+error FLET1438: Type 'Pond' has no static method or named constructor 'with_frgo'.
+  --> <dir>/wrong.flet:6:12
+  |
+6 | print(Pond.with_frgo("kim").count());
+  |            ^^^^^^^^^
+  = help: Nearest: with_frog.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief
+fixed <dir>/main.flet:5 FLET1438 syntax hint.FLET1438.an-object-is-made-with-the
+  - Pond pond = Pond.new();
+  + Pond pond = Pond();
+fixed <dir>/main.flet:6 FLET1438 syntax hint.FLET1438.an-object-is-made-with-the
+  - Frog frog = Frog.new("bob");
+  + Frog frog = Frog("bob");
+fixed 2 in 1 file
+OK main.flet
+import pond.{Pond, Frog, Port}
+
+Pond pond = Pond();
+Frog frog = Frog("bob");
+print(pond.count(), frog.name(), Pond.with_frog("kim").count());
+match (Port.new("8080")) { Ok(port) => print(port.number()), Err(e) => print(e) }

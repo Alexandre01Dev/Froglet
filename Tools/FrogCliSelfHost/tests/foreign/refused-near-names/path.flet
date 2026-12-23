@@ -1,0 +1,7 @@
+using interop.c;
+
+include "physcs.h" as p;
+include "csrc/stat.h" as s;
+import python "tools.py" as t
+
+print(1);

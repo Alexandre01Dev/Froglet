@@ -34,6 +34,9 @@ export class Diagnostic {
     /// it is the line the author meant, and nothing else could be meant), false when it is to check. `frog fix`
     /// applies the certain ones only. Not part of the C# Diagnostic either.
     var writeIsCertain: Bool = false;
+    /// The line of the file, from 1, that `write` replaces, when it is not the diagnostic's own (0): the import that lacks a name. Such a
+    /// `write` of two lines adds the second after it.
+    var writeLine: Int = 0;
     /// `write` replaces the diagnostic's line and the next one, joined into one line (Hints.returnThenMarkup).
     var writeJoinsNext: Bool = false;
     /// FLET1202 on `name = value`: set by the bytecode compiler when it found the name nowhere (no local, parameter,
@@ -63,6 +66,12 @@ export class Diagnostic {
         this.position = position;
         this.severity = FletDiagnosticSeverity.Error;
         this.origin = FletDiagnosticOrigin.Compiler;
+    }
+
+    /// `write` as it is printed after `lead` ("  write"): with its line when that is not the error's.
+    fun shownWrite(lead: String): String {
+        String head = "${lead}${if (this.writeLine > 0) " line ${this.writeLine}" else ""}: ";
+        return head + (this.write ?? "").replace("\n", "\n" + " ".repeat(head.length));
     }
 
     fun toString(): String {

@@ -1,0 +1,2 @@
+Circle(round, 2)
+FLET2005: 'make' gave a 'Circle' where it says 'Shape', which 'Circle' extends: a 'Shape' is a record here, whose copy would lose the rest. Write the two classes in one file: then both are classes.

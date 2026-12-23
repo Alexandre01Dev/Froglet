@@ -1,0 +1,7 @@
+animal, 0, none, dog x 1
+animal, 0, none, dog x 1
+dog, 4, rex, animal
+puppy, dog, animal
+dog x 2 dog x 10 puppy x 20 puppy x 2
+dog slowly 1 dog fast 1
+object number 1 text a number 3

@@ -31,6 +31,8 @@ export class Declaration {
     var visibleWithin: TextSpan;
     var isExported = false;
     var isPrivate = false;
+    /// A member of the class itself, `Clock.now()`, not of its objects.
+    var isStatic = false;
     /// The type a function gives back, or null when it is not written.
     var valueType: String? = null;
     /// What a variable starts as, or, `isElement`, what a loop goes through to give it.
@@ -513,6 +515,9 @@ fun classMembers(classNode: ClassDeclarationSyntax): List<Declaration> {
         }
         if (member is VariableDeclarationSyntax field) {
             declared.isPrivate = field.isPrivate();
+            declared.isStatic = field.isStatic();
+        } else if (member is FunctionDeclarationSyntax function) {
+            declared.isStatic = function.isStatic();
         }
         members.add(declared);
     }

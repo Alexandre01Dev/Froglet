@@ -1,0 +1,16 @@
+error FLET1302: words.rs uses the crate `regex`, which this project does not ask for: `frog add rust regex` adds it.
+  --> <dir>/words.rs:2:1
+  |
+2 | use regex::Regex;
+  | ^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1302: conf.py imports `yamlish`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `yamlish` or another name.
+  --> <dir>/conf.py:4:1
+  |
+4 | import yamlish
+  | ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

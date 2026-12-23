@@ -4,7 +4,8 @@
 // is used.
 import Cli.PackageJob.{PackageJob, runApart};
 import Cli.Registries.{registryAddress, isOfThisMachine};
-import Cli.ForeignCSharp.{DotnetSdk, findSdk};
+import Cli.ForeignCSharp.{DotnetSdk, findSdk, heldNuget};
+import Cli.Held.{HeldPackage, noteHeld, changedSince};
 import Cli.Json.{JsonValue, parseJson};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion, isSameForeign};
 import Foreign.ForeignModel.{foreignCSharp};
@@ -51,7 +52,7 @@ fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonVa
         settings.add(word);
     }
     if (runApart(job.folder, "env", settings) != 0) {
-        job.refuse("NuGet did not install ${job.asked[0].key()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+        job.refuse("NuGet did not install ${job.shown()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
         return null;
     }
     FileText? text = readAllText(lock);
@@ -69,7 +70,7 @@ export fun installCSharp(job: PackageJob) {
         return;
     }
     if (!job.mayChoose && missingNuget(job.pinned) == null) {
-        job.found = job.pinned;
+        holdInstalled(job, job.pinned, []);
         return;
     }
     if (separator() == "\\") {
@@ -123,9 +124,10 @@ export fun installCSharp(job: PackageJob) {
             }
             return;
         }
-        job.found = job.pinned;
+        holdInstalled(job, job.pinned, absent);
         return;
     }
+    List<FletLockedForeign> found = [];
     for (k in 0..chosen.keys.length) {
         String name = chosen.keys[k];
         String version = chosen.items[k].get("resolved")?.text ?? "";
@@ -136,7 +138,11 @@ export fun installCSharp(job: PackageJob) {
         }
         FletLockedForeign package = FletLockedForeign(foreignCSharp, name, version);
         package.hash = "sha512:${hash}";
-        job.found.add(package);
+        found.add(package);
+    }
+    holdInstalled(job, found, absent);
+    if (job.error != null) {
+        return;
     }
     for (k in 0..chosen.keys.length) {
         JsonValue? needs = chosen.items[k].get("dependencies");
@@ -147,6 +153,29 @@ export fun installCSharp(job: PackageJob) {
             }
         }
     }
+}
+
+/// Gives `found` as installed, once each package is what it was when it came. `placed`: those that came now.
+fun holdInstalled(job: PackageJob, found: List<FletLockedForeign>, placed: List<FletLockedForeign>) {
+    List<HeldPackage> known = [];
+    List<HeldPackage> fresh = [];
+    for (package in found) {
+        HeldPackage held = heldNuget(package.name, package.version, package.hash);
+        if (!held.isNoted() || placed.any(fun(each: FletLockedForeign): Bool => each.key() == package.key())) {
+            fresh.add(held);
+        } else {
+            known.add(held);
+        }
+    }
+    Map<String, String> changed = changedSince(known);
+    for (held in known) {
+        if (changed.containsKey(held.key)) {
+            job.refuse("${held.key} is no longer the package that frog.lock pins: ${changed[held.key]} was changed on this machine.", "Delete ${held.folder}, then install again.");
+            return;
+        }
+    }
+    noteHeld(fresh);
+    job.found = found;
 }
 
 /// Asks for the version of `package` that is pinned, when the line of project.pad is one that it answers: a version alone, the lowest

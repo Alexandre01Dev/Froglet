@@ -56,6 +56,9 @@ audit: 5 items, no audit.lock
 exit 0
 ```
 
+A file of another language is listed where it is imported, wherever the module that imports it is, in the packages that are folders too. The files that go into
+the program with it, such as the `.c` of a header, have a line each: `goes with <file>`.
+
 For an agent, one line per item: the section, the place, the item.
 
 ```bash

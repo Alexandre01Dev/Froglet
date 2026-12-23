@@ -17,6 +17,7 @@
     const line = once(async () => { const frog = await import(place(froglet + "frog-cli.js")); await frog.charge(); return frog; });
     const desk = once(() => import(place(ribbit + "ribbit-ide.js")));
     const colours = once(() => import(place(painter)));
+    const choices = once(() => import(place(home + "choix.js")));
     const pages = once(async () => (await fetch(place(codes))).json());
 
     /** The frog of each exercise: it comes when it is about to be seen. */
@@ -81,8 +82,12 @@
 
         // ---- Changing the text
 
-        /** Puts a field over the code of a file, on the same lines: what one types is under the caret, in its colours. */
-        edit(file, at) {
+        /**
+         * Puts a field under the code of a file, on the same lines: what one types is under the caret, in its colours. The
+         * field is there as soon as a pointer comes over the code, so that a drag, a double click or Shift with a click
+         * select in it as in any field; the colours are over it and let the pointer through.
+         */
+        prepare(file) {
             if (!file.area) {
                 const box = document.createElement("div"), area = (file.area = document.createElement("textarea"));
                 box.style.cssText = "position:relative;width:max-content;min-width:100%";
@@ -95,8 +100,22 @@
                 box.append(file.pre, area);
                 area.addEventListener("input", () => this.typed(file, area.value));
                 area.addEventListener("keydown", (event) => this.key(event, area));
-                colours().catch(() => {});
+                area.addEventListener("focus", () => { colours().catch(() => {}); this.propose(file); }, { once: true });
             }
+        }
+        /** The list of what can be written at the caret (home/choix.js). */
+        async propose(file) {
+            if (!home || file.list || !/\.(flet|fletx)$/.test(file.name)) return;
+            file.list = {};
+            const { suggestions } = await choices().catch(() => ({}));
+            file.list = suggestions?.(file.area, {
+                words,
+                ask: async (what, offset) => (await compiler()).ask(what, this.texts(), file.name, offset),
+                place: (offset) => part(file.code, Math.max(0, Math.min(offset, file.text.length - 1)), Math.max(1, Math.min(offset + 1, file.text.length)))?.getClientRects()[0] ?? file.area.getBoundingClientRect(),
+            });
+        }
+        edit(file, at) {
+            this.prepare(file);
             file.area.focus({ preventScroll: true });
             if (at !== undefined) file.area.setSelectionRange(at, at);
         }
@@ -392,6 +411,14 @@
         const block = of(event.target.closest("figure"));
         if (event.ctrlKey || event.metaKey) block.run();
         else block.edit(block.files.find(({ pre }) => pre === event.target), 0);
+    });
+    // A pointer over the code: the field is put in its place before the button goes down. A finger scrolls first: its tap
+    // is the click above.
+    document.addEventListener("pointerover", (event) => {
+        const pre = event.pointerType !== "touch" && event.buttons === 0 && event.target.closest?.("figure[data-way] pre[data-file]");
+        if (!pre || pre.hasAttribute("aria-hidden") || !getSelection().isCollapsed) return;
+        const block = of(pre.closest("figure"));
+        block.prepare(block.files.find((one) => one.pre === pre));
     });
     // The compiler comes while the pointer rests on a block, before the click that needs it.
     if (!navigator.connection?.saveData) for (const figure of document.querySelectorAll("figure[data-way]")) {

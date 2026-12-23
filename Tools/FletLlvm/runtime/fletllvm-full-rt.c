@@ -5781,10 +5781,12 @@ static int64_t fletllvm_elements_out(char scalar, const FrogletList *list, char 
 }
 
 /* What the library left of a list's elements goes back in the list, which held scalars: nothing to release. */
-static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buffer) {
+static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buffer, int64_t count) {
+    if (count > list->count)
+        count = list->count;
     if (fletllvm_holds_bytes(list)) {
         size_t width = fletllvm_scalar_width(scalar);
-        for (int64_t i = 0; i < list->count; i++) {
+        for (int64_t i = 0; i < count; i++) {
             FrogletValue value;
             if (!fletllvm_scalar_in(scalar, buffer + (size_t)i * width, &value))
                 return false;
@@ -5796,7 +5798,7 @@ static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buf
     switch (scalar) {
 #define X(LETTER) \
     case LETTER: \
-        for (int64_t i = 0; i < list->count; i++) { \
+        for (int64_t i = 0; i < count; i++) { \
             FrogletValue value; \
             if (!fletllvm_scalar_in(LETTER, buffer + (size_t)i * fletllvm_scalar_width(LETTER), &value)) \
                 return false; \
@@ -5815,6 +5817,7 @@ typedef struct FletLlvmLent {
     FrogletValue value; /* what was given; for a ref what its variable holds, counted, and then what goes back to it */
     FletLlvmSlot cell;  /* where a ref scalar or pointer is lent; for a list, where its elements are */
     void *buffer;       /* a String's or a list's C copy */
+    int64_t count;      /* of a list's elements lent */
 } FletLlvmLent;
 
 /* Whether a value meets a parameter's contract, as the virtual machine holds the arguments of a function it enters to
@@ -5901,6 +5904,7 @@ static void fletllvm_lend_list(const FletLlvmExtern *function, FletLlvmLent *all
             fletllvm_fail_misfit(status, function, how->scalar, misfit, fletllvm_holds_bytes(list)
                 ? froglet_from_i64(((const uint8_t *)list->items)[misfit]) : ((const FrogletValue *)list->items)[misfit]);
         slot[0].address = lent->buffer;
+        lent->count = list->count;
     }
     lent->cell = slot[0];
 }
@@ -5981,7 +5985,7 @@ static void fletllvm_fail_range(FrogletStatus *status, const FletLlvmExtern *fun
 static void fletllvm_take_back(const FletLlvmExtern *function, FletLlvmLent *lent, FrogletStatus *status) {
     const FletLlvmCrossing *how = &lent->how;
     if (how->list) {
-        if (lent->buffer != NULL && !fletllvm_elements_in(how->scalar, froglet_as_list(lent->value), (const char *)lent->buffer))
+        if (lent->buffer != NULL && !fletllvm_elements_in(how->scalar, froglet_as_list(lent->value), (const char *)lent->buffer, lent->count))
             fletllvm_fail_range(status, function);
     } else if (how->reference && how->scalar != 'p') {
         if (!fletllvm_scalar_in(how->scalar, &lent->cell, &lent->value))
@@ -6345,12 +6349,13 @@ int main(int argc, char **argv) {
         froglet_futures_settle(&status);
     if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
         fletllvm_uncaught_handlers(&mod, &status);
-    if (status.code != NULL) {
+    /* sys.exit() of a Python file: its status, without the message of an Error. */
+    if (status.code != NULL && !flet_exits(&status, &exit_code)) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
         flet_show_where(&status);
         exit_code = 2;
-    } else if (fletllvm_failure_mark[0] != 0) {
+    } else if (status.code == NULL && fletllvm_failure_mark[0] != 0) {
         fflush(stdout);
         fputs(fletllvm_failure_mark, stderr);
     }

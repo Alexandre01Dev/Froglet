@@ -3,8 +3,10 @@
 Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their
 names, their package manager. The programs of this page are in `Examples/Interop/library/`.
 
+The beginning of `scoring.flet`; the rest of it, the class `Card`, the enum `Medal` and `podium`, which the sections below use too, is in
+[`Examples/Interop/library/scoring.flet`](../../Examples/Interop/library/scoring.flet):
+
 ```froglet
-// scoring.flet
 /// One jump, in centimetres.
 export record Jump { distance: Int, height: Int, clean: Bool }
 
@@ -747,9 +749,10 @@ long and could use several cores uses [std.parallel](../../Bundled/std.parallel/
 The library starts at its first call, and stays until the process ends. Two parts of a program that use it, or two packages,
 share it; two different Froglet libraries know nothing of each other.
 
-## A module that calls C or Rust
+## A module that calls other languages
 
-A module that imports a C or a Rust file ([interop.md](interop.md)) makes a library like any other: the file is compiled into it.
+A module that imports a C or a Rust file ([interop.md](interop.md)) makes a library like any other: the file is compiled into it. One that imports
+[Python](python.md), [Java](java.md) or [C#](csharp.md) does too, and whoever uses its package needs that language on their machine: Python 3.9, a JVM, .NET 10.
 
 ## Another system, another processor
 

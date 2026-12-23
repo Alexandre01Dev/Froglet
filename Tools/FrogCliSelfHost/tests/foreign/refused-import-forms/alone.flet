@@ -1,0 +1,4 @@
+import shop
+import legs
+
+print(shop.price("fly"), hop(2));

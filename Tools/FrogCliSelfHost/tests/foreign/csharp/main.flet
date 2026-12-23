@@ -8,7 +8,8 @@ set_Counter(Counter() + 1);
 print("counter ${Counter()}");
 
 print("numbers ${Small(127)} ${Byte(1)} ${Short(65535)} ${Unsigned(4294967295)} ${Huge(false)} ${Long(-9223372036854775807)} ${Single(1.0)} ${Price(19.99)} ${Double(21)}");
-print("texts ${Next("a")} ${Not(true)} ${Text("été 🐸 日本")} ${Length("🐸")} ${Text("") == ""} ${Broken()} ${Zero().length}");
+print("texts ${Next("a")} ${Not(true)} ${Text("été 🐸 日本")} ${Length("🐸")} ${Text("") == ""} ${Zero().length}");
+try { Broken(); } catch (error: Error) { print("texts ${error.code}: ${error.message}"); }
 String long_ = "0123456789".repeat(100000);
 print("a long text ${Text(long_) == long_}");
 print("nothing ${Maybe(null)} ${Maybe("x")} ${Add(1, null)} ${Add(1, 2)} ${Holes(["a", null])}");

@@ -1,30 +1,30 @@
-return: passed passed
-return if: passed passed
-return match: passed passed
-typed const: passed passed
-assign: passed passed
-assign if: passed passed
-field: passed passed
+return: passed refused
+return if: passed refused
+return match: passed refused
+typed const: passed refused
+assign: passed refused
+assign if: passed refused
+field: passed refused
 map literal: passed passed
 list literal: passed passed
-list index: passed passed
+list index: passed refused
 list add: passed passed
 map set: passed passed
-map index: passed passed
-record: passed passed
-record with: passed passed
-enum: passed passed
-lambda: passed passed
-arrow: passed passed
-call lambda: passed passed
-argument: taken taken
-named: taken taken
-parens: taken taken
-interface: title given title given
-construct: passed passed
-overload: thing pair
-generic: passed passed
-generic record: passed passed
+map index: passed refused
+record: passed refused
+record with: passed refused
+enum: passed refused
+lambda: passed refused
+arrow: passed refused
+call lambda: passed refused
+argument: taken refused
+named: taken refused
+parens: taken refused
+interface: title given refused
+construct: passed refused
+overload: thing refused
+generic: passed refused
+generic record: passed refused
 map argument: 1 1
 member: a refused
 member set: passed refused
@@ -32,4 +32,4 @@ method: a refused
 record member: 1 refused
 newtype: 2.5 refused
 newtype typed: passed refused
-map get: passed passed
+map get: passed refused
