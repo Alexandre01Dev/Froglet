@@ -257,6 +257,28 @@ export class MossResolvedToken {
     }
 }
 
+/// A frame of a `@keyframes`, for the CSS.
+export class MossResolvedFrame {
+    /// Its places in the animation, in percent, and their CSS: "0%,50%".
+    var offsets: List<Float> = [];
+    var selector: String = "";
+    var properties: List<MossProperty> = [];
+    var values: List<MossValue> = [];
+
+    init() {
+    }
+}
+
+/// A `@keyframes` of a sheet, its frames by their first place.
+export class MossResolvedKeyframes {
+    var name: String;
+    var frames: List<MossResolvedFrame> = [];
+
+    init(name: String) {
+        this.name = name;
+    }
+}
+
 /// What resolving a sheet gives: its styles in ordinal order and its tokens in ordinal order.
 export class MossResolvedSheet {
     var styles: List<MossResolvedStyle> = [];
@@ -268,6 +290,8 @@ export class MossResolvedSheet {
     /// The names of the breakpoints, narrowest first, and the CSS media query of each one's range.
     var breakpoints: List<String> = [];
     var breakpointMedia: List<String> = [];
+    /// The animations' frames, by name.
+    var keyframes: List<MossResolvedKeyframes> = [];
 
     init() {
     }
@@ -364,7 +388,7 @@ class MossResolver {
         sheet.breakpoints = this.breakpoints;
         sheet.breakpointMedia = breakpointRanges(this.breakpointWidths);
         this.collectStyles();
-        this.resolveKeyframes(keyframeNodes);
+        sheet.keyframes = this.resolveKeyframes(keyframeNodes);
         List<String> styleNames = [];
         for (name in this.styleNodes) {
             styleNames.add(name);
@@ -580,7 +604,8 @@ class MossResolver {
         return keyframes;
     }
 
-    fun resolveKeyframes(nodes: Map<String, KeyframesNode>) {
+    fun resolveKeyframes(nodes: Map<String, KeyframesNode>): List<MossResolvedKeyframes> {
+        List<MossResolvedKeyframes> made = [];
         List<String> names = [];
         for (name in nodes) {
             names.add(name);
@@ -588,37 +613,52 @@ class MossResolver {
         sortOrdinal(names);
         for (name in names) {
             KeyframesNode node = nodes.get(name) as KeyframesNode;
-            var frames = 0;
+            MossResolvedKeyframes keyframes = MossResolvedKeyframes(node.name);
             for (frame in node.frames) {
-                var offsets = 0;
+                MossResolvedFrame one = MossResolvedFrame();
+                List<String> places = [];
                 var valid = true;
                 for (selector in frame.selectors) {
-                    var good = false;
+                    Float place = -1.0;
                     if (selector is IdentifierNode identifier) {
-                        good = identifier.name == "from" || identifier.name == "to";
+                        place = if (identifier.name == "from") 0.0 else if (identifier.name == "to") 100.0 else -1.0;
                     }
                     if (selector is NumberNode number) {
-                        good = number.unit == "%" && number.value >= 0.0 && number.value <= 100.0;
+                        if (number.unit == "%") { place = number.value; }
                     }
-                    if (good) {
-                        offsets += 1;
+                    if (place >= 0.0 && place <= 100.0) {
+                        if (!one.offsets.contains(place)) { one.offsets.add(place); }
                     } else {
                         this.diagnostics.report("LF1116", selector.span, "invalid keyframe selector", "use `from`, `to` or a percentage from 0% to 100%");
                         valid = false;
                     }
                 }
-                this.resolveDeclarations(frame.body, "@keyframes " + node.name, true);
-                if (valid && offsets > 0) {
-                    frames += 1;
+                this.resolveDeclarations(frame.body, "@keyframes " + node.name, one);
+                one.offsets.sort();
+                for (place in one.offsets) { places.add(cssNumber(place) + "%"); }
+                one.selector = places.join(",");
+                if (valid && places.length > 0) {
+                    List<MossResolvedFrame> frames = keyframes.frames;
+                    var at = frames.length;
+                    frames.add(one);
+                    while (at > 0 && frames[at - 1].offsets[0] > one.offsets[0]) {
+                        frames[at] = frames[at - 1];
+                        at -= 1;
+                    }
+                    frames[at] = one;
                 }
             }
-            if (frames == 0) {
+            if (keyframes.frames.length == 0) {
                 this.diagnostics.report("LF1116", node.span, "keyframes `${node.name}` has no valid frames", "add at least one valid frame selector");
+            } else {
+                made.add(keyframes);
             }
         }
+        return made;
     }
 
-    fun resolveDeclarations(block: BlockNode, context: String, inKeyframes: Bool) {
+    /// The declarations of a frame, put in `frame`.
+    fun resolveDeclarations(block: BlockNode, context: String, frame: MossResolvedFrame) {
         Set<String> declared = Set<String>();
         for (declaration in block.declarations()) {
             MossProperty? found = this.registry.find(declaration.name);
@@ -639,9 +679,11 @@ class MossResolver {
             if (atoms == null) {
                 continue;
             }
-            MossValue? parsed = mossParseValue(property, atoms as MossAtomList, this.diagnostics, inKeyframes);
+            MossValue? parsed = mossParseValue(property, atoms as MossAtomList, this.diagnostics, true);
             if (parsed != null) {
                 declared.add(property.name);
+                frame.properties.add(property);
+                frame.values.add(parsed as MossValue);
             }
         }
     }

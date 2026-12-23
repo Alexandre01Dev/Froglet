@@ -12,12 +12,13 @@
 //   @layer lf-variants.v<i>{.moss-card-active{…}}               the i-th variant of each style
 //   @layer lf-combos.c<i>{.moss-card-when-1{…}}                 the i-th `when` of each style, after its ancestors
 //
+//   @keyframes lf-kf-appear{0%{opacity:0;}…}                    the frames an `animation` names, by name
+//
 // A breakpoint's block (`@medium { }`) is under the media query of its range, and a platform's under the attributes a
-// host sets on the root (docs/moss.md of LilyFrame, "Platforms"). Not written: keyframes and the `animation` that
-// names them. A theme's block (`@dark`, written or restated from a themed token) is written twice, as the C# does:
+// host sets on the root (docs/moss.md of LilyFrame, "Platforms"). A theme's block (`@dark`, written or restated from a themed token) is written twice, as the C# does:
 // under `:where(:root)[data-theme=dark] ` and, inside `@media (prefers-color-scheme:dark)`, under
 // `:where(:root):not([data-theme]) `.
-import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, mossPlatformNames, statePseudo, stateIndex};
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedKeyframes, MossResolvedFrame, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, mossPlatformNames, statePseudo, stateIndex};
 import Moss.MossRegistry.{MossProperty};
 import Moss.MossValueParser.{MossValue};
 
@@ -35,10 +36,15 @@ export fun mossPageBaseCss(): String {
     return parts.join("");
 }
 
+/// The name frames have in the CSS, apart from those of a page's own sheets.
+fun keyframesName(name: String): String {
+    return "lf-kf-" + name;
+}
+
 /// PropertyDefinition.EmitCss: the CSS declarations of one MOSS declaration, `name:value` each.
 export fun mossCssDeclarations(property: MossProperty, value: MossValue): List<String> {
     String name = property.name;
-    String css = value.css;
+    var css = value.css;
     if (name == "maxWidth" || name == "maxHeight") {
         return [property.mossName + ":" + (if (css == "auto") "none" else css)];
     }
@@ -54,6 +60,7 @@ export fun mossCssDeclarations(property: MossProperty, value: MossValue): List<S
     if (name == "userSelect" || name == "appRegion") {
         return ["-webkit-" + property.mossName + ":" + css, property.mossName + ":" + css];
     }
+    if (value.keyframes != "") { css = keyframesName(css); }
     var target = property.mossName;
     if (name == "direction") { target = "flex-direction"; }
     if (name == "wrap") { target = "flex-wrap"; }
@@ -280,6 +287,17 @@ export fun mossCss(sheet: MossResolvedSheet): String {
     }
     for (i in 0..comboLayers.length) {
         out.add("@layer lf-combos.c" + str(i) + "{" + comboLayers[i].join("\n") + "}");
+    }
+    for (keyframes in sheet.keyframes) {
+        List<String> frames = [];
+        for (frame in keyframes.frames) {
+            List<String> declarations = [];
+            for (i in 0..frame.properties.length) {
+                for (d in mossCssDeclarations(frame.properties[i], frame.values[i])) { declarations.add(d + ";"); }
+            }
+            frames.add(frame.selector + "{" + declarations.join("") + "}");
+        }
+        out.add("@keyframes " + keyframesName(keyframes.name) + "{" + frames.join("") + "}");
     }
     return out.join("\n") + "\n";
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The CSS of a sheet's width, platform and media blocks: the example Examples/Froglet/moss-widths, compared whole, then
-# the default widths and a style that inherits. Only the MOSS part of the compiler is built, not the frog.
+# the default widths, a style that inherits, and the frames of the animations. Only the MOSS part of the compiler is built, not the frog.
 #
 #   FROG=<a frog> bash Tools/FletSelfHost/tests/moss_widths.sh [work folder]
 set -euo pipefail
@@ -27,5 +27,13 @@ check "the widths of a sheet that declares none" "\
 @media (min-width: 768px) and (max-width: 1199.98px){.moss-a{padding:3px;}}
 @media (min-width: 1200px){.moss-a{padding:4px;}}" \
     "$(MOSS_FILE=$work/defaults.moss "$work/moss-css" | grep -o '@media ([^{]*{.moss-a{[^}]*}}')"
+
+printf 'style a { animation: rise 140ms ease-out }\nstyle b { animation: none }\n@keyframes rise { to { opacity: 1 } 50%%, 25%% { opacity: 0.5 } from { opacity: 0; transform: translateY(6px) scale(0.98) } }\n@keyframes along { from { left: -35%% } to { left: 100%% } }\n' > "$work/frames.moss"
+check "the frames of the animations, and the name that asks for them" "\
+.moss-a{animation:lf-kf-rise 140ms ease-out 0ms 1 normal none;}
+.moss-b{animation:none;}
+@keyframes lf-kf-along{0%{left:-35%;}100%{left:100%;}}
+@keyframes lf-kf-rise{0%{opacity:0;transform:translateY(6px) scale(0.98);}25%,50%{opacity:0.5;}100%{opacity:1;}}" \
+    "$(MOSS_FILE=$work/frames.moss "$work/moss-css" | sed 's/^@layer lf-base{//' | grep '^\.moss\|^@keyframes' | sed '/^\.moss/s/;}}$/;}/')"
 
 exit $failed
