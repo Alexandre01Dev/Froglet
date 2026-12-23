@@ -2051,7 +2051,7 @@ export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<S
 /// The machine a program is built for, as a manifest's `native` entry names it (osx-arm64, linux-x64); "" for another.
 fun nativePlatform(tc: ToolchainPaths): String {
     String version = clangVersion(tc);
-    String system = if (version.contains("-apple-darwin")) "osx" else if (version.contains("-linux")) "linux" else if (version.contains("-windows")) "win" else "";
+    String system = if (version.contains("-apple-")) "osx" else if (version.contains("-linux")) "linux" else if (version.contains("-windows")) "win" else "";
     String machine = if (version.contains("Target: arm64-") || version.contains("Target: aarch64-")) "arm64" else if (version.contains("Target: x86_64-")) "x64" else "";
     return if (system == "" || machine == "") "" else "${system}-${machine}";
 }

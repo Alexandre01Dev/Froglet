@@ -270,7 +270,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
             // Not the program's to repair: what needs it is left out.
             break;
         }
-        module.problems.add(ForeignProblem("FLET1390", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
+        module.problems.add(ForeignProblem("FLET1397", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
             ForeignPlace(tokens.files[missing.file], missing.line, 1, 0)));
     }
     for (error in tokens.errors) {

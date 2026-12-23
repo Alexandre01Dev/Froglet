@@ -97,8 +97,10 @@ if(k instanceof $O)return k.c.m.equals||k.c.m.hashCode?$ho(k):k.c.s?"\0o"+k.c.n+
 return k instanceof $Q&&k.q[1]=="e"?"\0"+k.q+"\0"+(k.q=="PersistentList"?p(k.l):[...k.k.values()].map(p).sort().join("\0\0")):k};
 // An object whose class says what is equal to it stands for itself as a key, or for the first one equal to it.
 // A class's own toString, equals or hashCode, which may not come back to the object it is asked of.
-const ASKED=new Set;const $hc=(o,n,...a)=>{const k=n+$oid(o);if(ASKED.has(k))$E("FLET2601",`Value method '${o.c.n}.${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};
-const OK=new Map;const $ho=k=>{const h=k.c.n+"\0"+(k.c.m.hashCode?$S($hc(k,"hashCode")):""),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};
+const ASKED=new Set;
+const $hc=(o,n,...a)=>{const k=n+$oid(o);if(ASKED.has(k))$E("FLET2601",`Value method '${o.c.n}.${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};
+const OK=new Map;
+const $ho=k=>{const h=k.c.n+"\0"+(k.c.m.hashCode?$S($hc(k,"hashCode")):""),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};
 const OID=new WeakMap;let oid=0;const $oid=o=>{if(!OID.has(o))OID.set(o,++oid);return OID.get(o)};
 const $qv=c=>{c.v++;c.s=null};
 // A Map's key: a JavaScript Map tells two objects apart, so a Float, a record or an enum value is kept as the first one
@@ -113,7 +115,8 @@ const $my=(c,k)=>$mz(c,"containsKey",k)?$mz(c,"get",k):$E("FLET2502",`Map does n
 const $hf=h=>{h^=h>>>16;h=Math.imul(h,0x85EBCA6B);h^=h>>>13;h=Math.imul(h,0xC2B2AE35);return(h^h>>>16)>>>0};
 const $hm=(a,n)=>(a^n+0x9E3779B9+(a<<6)+(a>>>2))>>>0;
 const $ht=s=>{let h=2166136261;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h=Math.imul(Math.imul(h^c&255,16777619)^c>>>8,16777619)}return $hf(h)};
-const UNITS=["px","em","rem","vw","vh","%","fr"],HB=new DataView(new ArrayBuffer(8));
+const UNITS=["px","em","rem","vw","vh","%","fr"];
+const HB=new DataView(new ArrayBuffer(8));
 const $hn=f=>{if(!f)return 0;HB.setFloat64(0,f);return((Number.isNaN(f)?0:HB.getInt32(4))^HB.getInt32(0)&(Number.isNaN(f)?0x7FF00000:-1))>>>0};
 const $hs=(k,l)=>l.reduce((h,x)=>$hm(h,$hv(x)),$hf(0x51ED270B+k));
 const $hv=k=>{if(k===null)return 0;const f=$fn(k);if(f!==undefined)return $hn(f);if(typeof k=="string")return $ht(k);if(typeof k=="boolean")return $hm($hf(0x51ED270B+1),k?1:0);
@@ -257,7 +260,7 @@ const $ga=(t,v)=>{if(typeof v=="number"||typeof v=="bigint"?v<0||v>268435456:!(A
 const $mt=new Float64Array(16);
 const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
 // The values min and max choose from.
-const $al=(c,n)=>{const l=c instanceof $Q?QF.s(c):Array.isArray(c)?c:$E("FLET3002",`${n} expects a collection of numbers, but received '${$ty(c)}'.`);for(const x of l)if($fn(x)===undefined)$E("FLET3002",`${n} expects a collection of numbers, but it holds a '${$ty(x)}'.`);return l.length?l:$E("FLET2507",`${n}() requires a non-empty collection.`)};
+const $al=(c,n)=>{const l=c instanceof $Q?QF.s(c):Array.isArray(c)?c:$E("FLET3002",`${n} with one argument expects a List, Set or Deque of numbers, but received '${$ty(c)}'.`);for(const x of l)if($fn(x)===undefined)$E("FLET3002",`${n} expects a collection of numbers, but it holds a '${$ty(x)}'.`);return l.length?l:$E("FLET2507",`${n}() requires a non-empty collection.`)};
 const $nb=(a,b,n)=>{for(const x of[a,b])if($fn(x)===undefined)$E("FLET3002",`${n} expects numbers, but received '${$ty(x)}'.`)};
 // A page has no machine to ask: std.system, std.project and std.unbound say so beforehand (available) and a call fails.
 const $no=(m,w)=>$E("FLET3006",`std.${m}: a web page cannot ${w}.`);

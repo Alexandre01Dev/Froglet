@@ -333,7 +333,7 @@ export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, 
             words.add(source);
         }
         if (process.run(combine(combine(home, "bin"), programFile("javac")), words) != 0) {
-            throw Error("FLET1390", "javac refuses the project's Java files: its messages are above.");
+            throw Error("FLET1398", "javac refuses the project's Java files: its messages are above.");
         }
         addFolder(jar, folder, "");
     }
@@ -341,7 +341,7 @@ export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, 
         List<UInt8>? bytes = readAllBytes(path);
         ZipFile? library = if (bytes == null) null else ZipFile(bytes);
         if (library == null || !library.isArchive()) {
-            throw Error("FLET1390", "the Java library ${path} cannot be read: run 'frog install'.");
+            throw Error("FLET1398", "the Java library ${path} cannot be read: run 'frog install'.");
         }
         List<ZipEntry> entries = [];
         library.entriesEnding("", fun(entry: ZipEntry): Void { entries.add(entry); });

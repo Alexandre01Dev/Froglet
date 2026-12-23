@@ -292,7 +292,9 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
     for (diagnostic in diagnostics) {
         if (diagnostic.severity == FletDiagnosticSeverity.Error) { return CompiledSource(null, diagnostics); }
     }
-    return CompiledSource(primary.module, diagnostics);
+    CompiledSource made = CompiledSource(primary.module, diagnostics);
+    made.leftOut = primary.leftOut;
+    return made;
 }
 
 /// The text of a file a diagnostic points into, for reading the name it names.

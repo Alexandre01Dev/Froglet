@@ -961,7 +961,7 @@ def check_life(c, frog, work):
     program.write("other.py", "x = 1\n")
     program.tell("other.py", 1)
     c.check("a file the program does not name: it is not checked again", runs() == before, (before, runs()))
-    program.open("util.flet")
+    program.errors("util.flet", program.open("util.flet"))
     d = program.errors("main.flet", program.edit("util.flet", UTIL.replace("by: Int = 1", "by: Int")))
     c.check("an imported Froglet file edited, not saved: the program is checked again", d == ["FLET1205"], d)
     d = program.errors("main.flet", program.close("util.flet"))
@@ -974,9 +974,9 @@ def check_life(c, frog, work):
     since = program.open("uses.flet")
     found = program.client.diagnostics(program.uri("uses.flet"), since) or []
     c.check("a header that includes a missing one: said at the import, and in the header",
-            any(d["code"] == "FLET1390" and d["range"]["start"] == {"line": 0, "character": 7} and "odd.h:1" in d["message"]
+            any(d["code"] == "FLET1397" and d["range"]["start"] == {"line": 0, "character": 7} and "odd.h:1" in d["message"]
                 and d["relatedInformation"][0]["location"]["uri"].endswith("odd.h") for d in found)
-            and program.errors("odd.h", since) == ["FLET1390"], found)
+            and program.errors("odd.h", since) == ["FLET1397"], found)
     left_out = next((d for d in found if d["code"] == "FLET1391"), {})
     c.check("a name that cannot be used: the error on the name, with the place where C declares it", left_out.get("range", {}).get("start") == {"line": 0, "character": 19}
             and left_out["relatedInformation"][0]["location"]["range"]["start"] == {"line": 2, "character": 4}, left_out)
