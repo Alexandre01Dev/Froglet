@@ -89,6 +89,15 @@ FletValue flet_set_items(FletCall *call, const FletValue *set);
 int32_t flet_is_variant(FletCall *call, const FletValue *value, int32_t enumeration);
 /* The entries of a map, by their place: false past the last one. `at` starts at 0. */
 bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValue *key, FletValue *value);
+/* How many a list, a set or a map holds now. A shim that reads one while the other side runs its own code, a constructor for one,
+ * holds each value it reads (flet_hold_value), and fails with flet_fail_changed when there are no longer as many: that code may have
+ * called the program, which may have changed what was given. */
+int64_t flet_size(const FletValue *value);
+void flet_fail_changed(FletCall *call, const FletValue *value);
+/* What a list or a set was on the other side, which its type in the program does not say: a shim gives it back as that. */
+typedef enum FletOrigin { FLET_FROM_LIST, FLET_FROM_TUPLE, FLET_FROM_BYTES, FLET_FROM_FROZEN } FletOrigin;
+void flet_set_origin(FletValue *value, FletOrigin origin);
+FletOrigin flet_origin(const FletValue *value);
 /* A list of numbers as a C array of `letter`: its own when it can be, else a copy. `exact` is the count it must have, or
  * -1. flet_take_numbers brings back what the function left there. */
 void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count);

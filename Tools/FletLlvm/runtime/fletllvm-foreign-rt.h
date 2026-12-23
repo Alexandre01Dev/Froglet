@@ -437,6 +437,49 @@ bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValu
     return true;
 }
 
+int64_t flet_size(const FletValue *value) {
+    return value->kind == FROGLET_LIST ? froglet_as_list(FLET_VALUE(value))->count
+        : value->kind == FROGLET_SET || value->kind == FROGLET_MAP ? froglet_as_map(FLET_VALUE(value))->count : 0;
+}
+
+void flet_fail_changed(FletCall *call, const FletValue *value) {
+    flet_fail_saying(call, "FLET2005", " was given a %s that the program changed while it was read: give it a copy.",
+        value->kind == FROGLET_LIST ? "List" : value->kind == FROGLET_SET ? "Set" : "Map");
+}
+
+/* The same lists and sets as those of the program, under other addresses. */
+static const FrogletListDef flet_tuple_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletListDef flet_bytes_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletMapDef flet_frozen_def = {
+    "Set<Any>", FROGLET_MAP_ANY, FROGLET_NULL, (uint16_t)sizeof(FletLlvmSetEntry), (uint16_t)offsetof(FletLlvmSetEntry, key), 0, true
+};
+
+void flet_set_origin(FletValue *value, FletOrigin origin) {
+    if (value->kind == FROGLET_LIST && !fletllvm_holds_bytes(froglet_as_list(FLET_VALUE(value))) && (origin == FLET_FROM_TUPLE || origin == FLET_FROM_BYTES))
+        froglet_as_list(FLET_VALUE(value))->definition = origin == FLET_FROM_TUPLE ? &flet_tuple_def : &flet_bytes_def;
+    else if (value->kind == FROGLET_SET && origin == FLET_FROM_FROZEN)
+        froglet_as_map(FLET_VALUE(value))->definition = &flet_frozen_def;
+}
+
+FletOrigin flet_origin(const FletValue *value) {
+    if (value->kind == FROGLET_SET)
+        return froglet_as_map(FLET_VALUE(value))->definition == &flet_frozen_def ? FLET_FROM_FROZEN : FLET_FROM_LIST;
+    if (value->kind != FROGLET_LIST)
+        return FLET_FROM_LIST;
+    const FrogletList *list = froglet_as_list(FLET_VALUE(value));
+    if (list->definition == &flet_tuple_def)
+        return FLET_FROM_TUPLE;
+    if (fletllvm_holds_bytes(list))
+        return FLET_FROM_BYTES;
+    /* The program may have put something else in it since. */
+    bool holds_bytes = list->definition == &flet_bytes_def;
+    for (int64_t k = 0; holds_bytes && k < list->count; k++) {
+        FrogletValue item = ((const FrogletValue *)list->items)[k];
+        holds_bytes = item.kind == FROGLET_INTEGER && froglet_as_i64(item) >= 0 && froglet_as_i64(item) <= 255;
+    }
+    return holds_bytes ? FLET_FROM_BYTES : FLET_FROM_LIST;
+}
+
 void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count) {
     if (count != NULL)
         *count = 0;
