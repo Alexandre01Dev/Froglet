@@ -1,0 +1,10 @@
+// expects: page.flet:7:5 std.dom.send
+include std.dom;
+
+print("starts");
+fun tell() {
+    // (Reached through another function: named where the call is.)
+    send("pond", "a frog");
+}
+fun open() { tell(); }
+open();

@@ -49,8 +49,6 @@ export fun App(): Node {
                     message) — receive as <code>Pointer?</code> today and release with the library's free function.</li>
                 <li><strong>Exported extern constants</strong> and a <strong><code>borrowed</code> marker</strong> for
                     handle results so borrowed pointers keep their handle type without taking ownership.</li>
-                <li><strong>Declarations written from a header</strong> exist already, in the frog written in C#: with
-                    its <Xref page="ffi/bind">frog bind</Xref>, a header is read once, and you commit what was written. Reading a header at each build, with <code>import c "x.h"</code>, was rejected on purpose: a build would depend on the headers of the machine, and run a C preprocessor on packages nobody checked.</li>
             </ul>
         </Planned>
     </Page>;

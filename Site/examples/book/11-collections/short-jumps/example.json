@@ -1,0 +1,7 @@
+{
+    "id": "book/11-collections/short-jumps",
+    "expectCodes": [
+        "FLET2504"
+    ],
+    "expectExit": 2
+}

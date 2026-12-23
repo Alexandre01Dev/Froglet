@@ -1,0 +1,40 @@
+// Where a file announces that it imports files of another language (`using interop.c;`, SourceModuleGraph.checkAnnounced): what frog fix
+// and the editor write for one that does not.
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, InteropDirectiveSyntax, StatementSyntax};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// A line of a file, from 1, and the two lines that take its place.
+export class InteropLine {
+    var line: Int;
+    var write: String;
+
+    init(line: Int, write: String) {
+        this.line = line;
+        this.write = write;
+    }
+}
+
+/// The announcement of `language` in the file of `tree`: after those it has, else above its first statement.
+export fun interopLine(tree: SyntaxTree, language: String): InteropLine? {
+    String added = "using interop.${language};";
+    SourceText text = tree.text;
+    StatementSyntax? header = null;
+    StatementSyntax? first = null;
+    for (statement in tree.root.statements) {
+        if (statement is InteropDirectiveSyntax) {
+            header = statement;
+        } else if (first == null) {
+            first = statement;
+        }
+    }
+    StatementSyntax? beside = header ?? first;
+    if (beside == null) {
+        return null;
+    }
+    Int line = text.getPosition(beside.span().start).line;
+    String written = text.toString().substring(text.getLineStart(line - 1), text.getLineEnd(line - 1) - text.getLineStart(line - 1)).trim();
+    return InteropLine(line, if (header == null) "${added}\n${written}" else "${written}\n${added}");
+}

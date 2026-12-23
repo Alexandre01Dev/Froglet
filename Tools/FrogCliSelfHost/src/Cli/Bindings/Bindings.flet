@@ -7,9 +7,14 @@ import Cli.Bindings.CSharp.{csharpPackage};
 import Cli.Bindings.Go.{goPackage};
 import Cli.Bindings.Java.{javaPackage};
 import Cli.Bindings.JavaScript.{javascriptPackage};
+import Cli.Bindings.Lua.{luaPackage};
+import Cli.Bindings.Nim.{nimPackage};
+import Cli.Bindings.Php.{phpPackage};
 import Cli.Bindings.Python.{pythonPackage};
+import Cli.Bindings.Ruby.{rubyPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.Bindings.Swift.{swiftPackage};
+import Cli.Bindings.Zig.{zigPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, writeAllBytes, createFolder};
@@ -40,9 +45,14 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("go", "Go", true, goPackage),
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
         BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
+        BindingLanguage("lua", "Lua and LuaJIT", false, luaPackage),
+        BindingLanguage("nim", "Nim", true, nimPackage),
+        BindingLanguage("php", "PHP", false, phpPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
+        BindingLanguage("ruby", "Ruby", false, rubyPackage),
         BindingLanguage("rust", "Rust", true, rustPackage),
-        BindingLanguage("swift", "Swift", true, swiftPackage)
+        BindingLanguage("swift", "Swift", true, swiftPackage),
+        BindingLanguage("zig", "Zig", true, zigPackage)
     ];
 }
 
@@ -55,7 +65,7 @@ export fun bindingNames(): String {
 
 /// The words of `asked`, `python,csharp`, a language that goes by another name as it is called here.
 export fun wordsAsked(asked: String): List<String> {
-    Map<String, String> others = { "c#": "csharp", "c++": "cpp", "js": "javascript", "kotlin": "java", "node": "javascript", "ts": "javascript", "typescript": "javascript" };
+    Map<String, String> others = { "c#": "csharp", "c++": "cpp", "js": "javascript", "kotlin": "java", "luajit": "lua", "node": "javascript", "ts": "javascript", "typescript": "javascript" };
     List<String> words = [];
     for (word in splitOn(asked.toLower().replace(" ", ""), ",")) { words.add(others.get(word) ?? word); }
     return words;

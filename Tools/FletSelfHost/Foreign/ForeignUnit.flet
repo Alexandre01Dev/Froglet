@@ -11,6 +11,8 @@ import Text.TextSpan.{TextSpan};
 export class ForeignLibrary {
     var name: String;
     var file: String?;
+    /// What a program that is linked with a library of macOS names: the list of what it holds, in Apple's SDK.
+    var stub: String? = null;
 
     init(name: String, file: String? = null) {
         this.name = name;

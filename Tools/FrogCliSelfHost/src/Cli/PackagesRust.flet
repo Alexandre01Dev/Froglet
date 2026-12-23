@@ -9,7 +9,8 @@ import Cli.ForeignTools.{findRustc, programIn};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
 import Foreign.ForeignModel.{foreignRust};
-import Foreign.RustPackage.{quotable, RustPackage, rustPackageIn, cargoHome, crateFolder};
+import Foreign.ForeignFiles.{rustText};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir, environmentVariable};
 import Host.FileSystem.{combine, fileExists, isDirectory, getFileName, getDirectoryName, getFullPath, separator};
@@ -31,7 +32,7 @@ export fun findCargo(rustc: String): String? {
 /// packages by their folders.
 export fun rustManifest(root: String, asked: List<FletForeignDependency>, packages: List<RustPackage>): String {
     List<String> lines = ["# Written by frog, from project.pad.", "[package]", "name = \"${foreignCrate}\"", "version = \"0.0.0\"", "edition = \"2021\"", "", "[lib]",
-        "crate-type = [\"staticlib\"]", "path = \"${quotable(root)}\"", "", "[workspace]", "", "[dependencies]"];
+        "crate-type = [\"staticlib\"]", "path = \"${rustText(root)}\"", "", "[workspace]", "", "[dependencies]"];
     for (dependency in asked) {
         List<String> features = [];
         for (feature in dependency.features) {
@@ -41,7 +42,7 @@ export fun rustManifest(root: String, asked: List<FletForeignDependency>, packag
             else "${dependency.name} = { version = \"${dependency.range}\", features = [${features.join(", ")}] }");
     }
     for (package in packages) {
-        lines.add("${package.name} = { path = \"${quotable(package.folder)}\" }");
+        lines.add("${package.name} = { path = \"${rustText(package.folder)}\" }");
     }
     return lines.join("\n") + "\n";
 }
@@ -170,13 +171,13 @@ export class CargoPins {
 /// user's own cargo settings, or FROG_CRATES_INDEX. `clang`: frog's C compiler, which links the build scripts and the macros of the
 /// crates, and compiles the C that some hold; "" when nothing is compiled.
 export fun cargoSettings(folder: String, rustc: String, clang: String = ""): List<String> {
-    List<String> lines = ["[build]", "rustc = \"${quotable(rustc)}\"", "target-dir = \"${quotable(combine(folder, "target"))}\""];
+    List<String> lines = ["[build]", "rustc = \"${rustText(rustc)}\"", "target-dir = \"${rustText(combine(folder, "target"))}\""];
     if (clang != "" && separator() != "\\") {
         // The user's own choices come first: a linker for the machine's triple, CC and SDKROOT in the environment.
-        lines.add("[profile.release.build-override]\nstrip = \"none\"\n[target.'cfg(unix)']\nlinker = \"${quotable(clang)}\"\n[env]\nCC = \"${quotable(clang)}\"");
+        lines.add("[profile.release.build-override]\nstrip = \"none\"\n[target.'cfg(unix)']\nlinker = \"${rustText(clang)}\"\n[env]\nCC = \"${rustText(clang)}\"");
         if (lacksAppleTools()) {
             // rustc asks xcrun where the system's libraries are, and there it only opens a dialog that asks to install it.
-            lines.add("SDKROOT = \"${quotable(folder)}\"");
+            lines.add("SDKROOT = \"${rustText(folder)}\"");
         }
     }
     String index = registryAddress("FROG_CRATES_INDEX", "");

@@ -793,7 +793,7 @@ fun helpBesides(name: String): List<String> {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
             "--bytecode [file]     a .fletbc file; --target web --keep-all: a page with nothing cut",
             "--lib --for <language>  the C library and a package of that language (python, java, csharp, javascript, go, swift…; several",
-            "                      with commas, or all). Docs/froglet/libraries.md",
+            "                      with commas, or all); --python: the same for Python. Docs/froglet/libraries.md",
             "--for python|javascript  a program, a file that exports nothing, as a package whose command pip or npm installs",
             "--target jvm          a jar of Java's own classes, no JDK needed; with --lib (or --java) the exports as Java classes:",
             "                      --java-package <pkg>, --class <Name>, --java-release <n> from 8. Docs/froglet/java.md",

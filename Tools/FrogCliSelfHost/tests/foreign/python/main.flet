@@ -1,3 +1,5 @@
+using interop.python;
+
 import shapes.*
 
 print("${SIDES} ${RATIO} ${UNIT} ${made()}");

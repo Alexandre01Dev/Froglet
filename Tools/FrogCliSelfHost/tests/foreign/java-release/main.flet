@@ -1,4 +1,6 @@
 // `--java-release 8`: classes that Java 8 runs, checked against the JDK that Java 8 has.
+using interop.java;
+
 import Release.{target, greeted, lengths};
 import java "java.lang.Math" as math;
 

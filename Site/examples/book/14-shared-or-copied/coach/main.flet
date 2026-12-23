@@ -1,0 +1,13 @@
+class Frog {
+    var jumps: Int = 0;
+}
+
+fun train(frog: Frog) {
+    frog.jumps += 3;
+}
+
+const kero = Frog();
+const champion = kero;
+train(kero);
+train(champion);
+print(kero.jumps);

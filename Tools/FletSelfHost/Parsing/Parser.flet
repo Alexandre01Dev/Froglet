@@ -262,7 +262,33 @@ export class Parser {
             SyntaxToken word = this.nextToken();
             return InteropDirectiveSyntax(word, this.nextToken());
         }
+        if (this.cur.kind == SyntaxKind.UsingKeyword && this.isInteropName(1)) {
+            // `using interop.c;`: the files of C that this file imports.
+            SyntaxKind after = this.peek(4).kind;
+            if (after == SyntaxKind.NewLineToken || after == SyntaxKind.SemicolonToken || after == SyntaxKind.EndOfFileToken) {
+                SyntaxToken word = this.nextToken();
+                this.nextToken();
+                this.nextToken();
+                return InteropDirectiveSyntax(word, this.nextToken());
+            }
+        }
         return this.parseStatement();
+    }
+
+    /// Whether `interop.name` is written `offset` tokens further.
+    fun isInteropName(offset: Int): Bool {
+        return this.peek(offset).kind == SyntaxKind.IdentifierToken && this.peek(offset).text == "interop" &&
+            this.peek(offset + 1).kind == SyntaxKind.DotToken && this.peek(offset + 2).kind == SyntaxKind.IdentifierToken;
+    }
+
+    /// The name after `using` on a line that imports or includes: `interop.c`.
+    fun parseReaderName(): List<SyntaxToken> {
+        List<SyntaxToken> reader = [this.matchToken(SyntaxKind.IdentifierToken)];
+        while (this.cur.kind == SyntaxKind.DotToken) {
+            reader.add(this.nextToken());
+            reader.add(this.matchToken(SyntaxKind.IdentifierToken));
+        }
+        return reader;
     }
 
     fun parseStatement(): StatementSyntax {
@@ -522,6 +548,10 @@ export class Parser {
 
     fun parseImportDeclaration(): ImportDeclarationSyntax {
         ImportDeclarationSyntax declaration = this.parseImportPath();
+        if (this.cur.kind == SyntaxKind.UsingKeyword) {
+            declaration.usingKeyword = this.nextToken();
+            declaration.readerTokens = this.parseReaderName();
+        }
         if (this.hasSyntaxSuffix()) {
             declaration.withKeyword = this.nextToken();
             declaration.syntaxKeyword = this.nextToken();
@@ -568,6 +598,12 @@ export class Parser {
             pathSegments.add(this.matchToken(SyntaxKind.IdentifierToken));
         }
 
+        SyntaxToken? usingKeyword = null;
+        List<SyntaxToken> reader = [];
+        if (this.cur.kind == SyntaxKind.UsingKeyword) {
+            usingKeyword = this.nextToken();
+            reader = this.parseReaderName();
+        }
         SyntaxToken? asKeyword = null;
         SyntaxToken? alias = null;
         if (this.cur.kind == SyntaxKind.AsKeyword) {
@@ -576,6 +612,8 @@ export class Parser {
         }
 
         IncludeDeclarationSyntax declaration = IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        declaration.usingKeyword = usingKeyword;
+        declaration.readerTokens = reader;
         if (this.hasSyntaxSuffix()) {
             declaration.withKeyword = this.nextToken();
             declaration.syntaxKeyword = this.nextToken();
@@ -3636,11 +3674,7 @@ export class Parser {
         List<SyntaxToken> reader = [];
         if (this.cur.kind == SyntaxKind.UsingKeyword) {
             usingKeyword = this.nextToken();
-            reader.add(this.matchToken(SyntaxKind.IdentifierToken));
-            while (this.cur.kind == SyntaxKind.DotToken) {
-                reader.add(this.nextToken());
-                reader.add(this.matchToken(SyntaxKind.IdentifierToken));
-            }
+            reader = this.parseReaderName();
         }
 
         SyntaxToken? asKeyword = null;

@@ -74,7 +74,7 @@ export fun refuseCommand(name: String): Int {
 /// which ones a command reads).
 export fun unportedOptions(command: String): List<String> {
     if (command == "build") {
-        return ["python", "mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
+        return ["mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
             "print-native-files", "python-package", "wheel-version", "page", "page-reset", "moss-classes"];
     }
     if (command == "run") {

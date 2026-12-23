@@ -8,32 +8,11 @@
 //
 // What a worker runs may read no mutable static (FLET1983): these functions use their arguments, their locals
 // and Cli/Framing.flet, which has none. Only the server's thread writes to the standard output.
-import Cli.Framing.{readMessage};
+import Cli.Framing.{readMessage, isNamed};
 
 /// The inbox's items: a message's body after "m", the end of the input ("e"), a timer's wake ("t").
 export fun inboxMessage(body: String): String {
     return "m" + body;
-}
-
-/// Whether a body is the `exit` notification, read without parsing the JSON: its "method" key's value is "exit". A
-/// string value in JSON escapes its quotes, so `"method"` can only be a key.
-export fun isExitMessage(body: String): Bool {
-    if (body.length > 300) {
-        return false;
-    }
-    Int key = body.indexOf("\"method\"");
-    if (key < 0) {
-        return false;
-    }
-    var at = key + 8;
-    while (at < body.length) {
-        String c = body.substring(at, 1);
-        if (c != " " && c != "\t" && c != "\r" && c != "\n" && c != ":") {
-            break;
-        }
-        at += 1;
-    }
-    return body.substring(at).startsWith("\"exit\"");
 }
 
 /// The reader's worker: each message's body goes to the inbox as soon as it is read; the end of the input is "e".
@@ -47,7 +26,7 @@ export fun lspReader(inbox: WorkerChannel<String>) {
         }
         String text = body as String;
         inbox.sendBlocking(inboxMessage(text));
-        if (isExitMessage(text)) {
+        if (isNamed(text, "method", "exit")) {
             return;
         }
     }

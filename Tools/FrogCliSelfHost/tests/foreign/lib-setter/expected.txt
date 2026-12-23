@@ -1,0 +1,11 @@
+  warning: [FLETC1518] Left out of the C library: The getter of the field 'Bell.onRing' (line 4): its return type is the function 'fun(Int): Void': one crosses the C ABI as a parameter only. Export a function that does what this one does.
+  warning: [FLETC1518] Left out of the C library: The getter of the field 'Door.onOpen' (line 12): its return type is the function 'fun(String): Void': one crosses the C ABI as a parameter only. Export a function that does what this one does.
+[3] 3
+the door says Kim
+    def set_on_ring(self, value: Callable[[int], object]) -> None:
+    pub fn set_on_ring(&self, value: impl Fn(i64) -> Result<(), Error> + Send + Sync + 'static) -> Result<(), Error> {
+    public func setOnRing(value: @escaping (Int) throws -> Void) throws {
+    public void SetOnRing(Action<long> value)
+    setOnRing(value: (a: number) => void): void;
+    void set_on_ring(const std::function<void(std::int64_t)> &value);
+func (b *Bell) SetOnRing(value func(int64) error) error {

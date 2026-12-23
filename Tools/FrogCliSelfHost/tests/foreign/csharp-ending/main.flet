@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Busy.{Start, Heavy}
 
 Start(3, fun(x: Int): Int => x + 1);

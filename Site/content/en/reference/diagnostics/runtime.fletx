@@ -23,7 +23,7 @@ export fun App(): Node {
             <p>{"A number was divided by zero, with "}<code>{"/"}</code>{" or "}<code>{"%"}</code>{". It fails for a "}<code>{"Float"}</code>{" as for an "}<code>{"Int"}</code>{". When the zero is written in the program, the compiler refuses the line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Test the divisor first: "}<code>{"if (count == 0) { return 0; }"}</code>{"."}</p>
             <Example id="reference/expressions/operators/divide-by-zero"/>
-            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{", "}<Xref page="book/03-values">{"Values, var and const"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{"."}</p>
         </section>
         <section id="FLET2003">
             <h3><code>{"FLET2003"}</code> <small>{"running"}</small></h3>
@@ -106,7 +106,7 @@ export fun App(): Node {
             <p>{"A property or a method is read on a value that has none of this name. The value came through something without a type."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type of the variable: the compiler then finds the place."}</p>
             <Example id="reference/types/any/missing-member"/>
-            <p>{"See "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{", "}<Xref page="book/10-null-and-optional">{"Null, Optional and the ? that saves you"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{"."}</p>
         </section>
         <h2>{"The program stops itself"}</h2>
         <section id="FLET2010">
@@ -146,6 +146,7 @@ export fun App(): Node {
             <p><code>{"deepClone()"}</code>{" went more than 1000 levels down. The value most often holds itself: a child that points to its parent, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy the parts by hand, or share the object that comes back."}</p>
             <Example id="reference/diagnostics/flet2013/wrong"/>
+            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <h2>{"Futures"}</h2>
         <section id="FLET2031">
@@ -177,7 +178,7 @@ export fun App(): Node {
             <p>{"A value that can change was sent to a worker. It was typed "}<code>{"Any"}</code>{", so the compiler could not see it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the value its real type. Then give it up with "}<code>{"move"}</code>{", or send a record, a "}<code>{"PersistentList"}</code>{" or a string."}</p>
             <Example id="reference/diagnostics/flet2040/wrong"/>
-            <p>{"See "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>{"."}</p>
         </section>
         <section id="FLET2041">
             <h3><code>{"FLET2041"}</code> <small>{"running"}</small></h3>
@@ -220,6 +221,7 @@ export fun App(): Node {
             <ul><li><code>{"The worker function sent on a WorkerChannel cannot cross: it captures …."}</code></li><li><code>{"Argument … of Worker.spawn is a worker function that cannot cross: it captures …."}</code></li></ul>
             <p>{"A function was sent to a worker, and holds a value that can change. The compiler could not see it, because this value is typed "}<code>{"Any"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the value its real type, or pass it as an argument."}</p>
+            <p>{"See "}<Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>{"."}</p>
         </section>
         <h2>{"Lists, maps and strings"}</h2>
         <section id="FLET2501">
@@ -333,14 +335,14 @@ export fun App(): Node {
         </section>
         <h2>{"C libraries"}</h2>
         <section id="FLET3102">
-            <h3><code>{"FLET3102"}</code> <small>{"not reported yet, running"}</small></h3>
+            <h3><code>{"FLET3102"}</code> <small>{"not reported yet, compiling, running"}</small></h3>
             <p><code>{"Native library '…' could not be loaded: tried …."}</code></p>
             <p>{"The program starts, and the C library that it needs is not on this machine, or not where it looked. The message lists the places."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Install the library, or put its file beside the program."}</p>
             <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="ffi/native-libraries">{"Linking native libraries"}</Xref>{"."}</p>
         </section>
         <section id="FLET3103">
-            <h3><code>{"FLET3103"}</code> <small>{"not reported yet, running"}</small></h3>
+            <h3><code>{"FLET3103"}</code> <small>{"not reported yet, compiling, running"}</small></h3>
             <p><code>{"Native library '…' does not export a symbol named '…'."}</code></p>
             <p>{"The C library is there, and has no function of this name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Compare the name with the header of the library: a newer version may have changed it."}</p>

@@ -1,4 +1,6 @@
 // The types of a package are those of its files: a User of one is a User of the other.
+using interop.python;
+
 import app.{User, Level, Person, hello, made, shout, VERSION}
 import app.orders.{find}
 import app.tools.{join}

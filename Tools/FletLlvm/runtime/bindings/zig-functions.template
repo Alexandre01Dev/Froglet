@@ -1,0 +1,82 @@
+// ── Functions given to the library ──
+
+/// A function of Zig as the library calls it, until it lets go of it.
+pub const Function = extern struct {
+    call: *const fn (context: *anyopaque, arguments: ?[*]const u8, length: usize, result: *Bytes) callconv(.c) i32,
+    context: *anyopaque,
+    release: *const fn (context: *anyopaque) callconv(.c) void,
+};
+
+extern fn @SET@(text: *Bytes, bytes: ?[*]const u8, length: usize) i32;
+
+/// `run` with its `context`: it reads the arguments, calls, and writes the answer, which `holds` objects or not. The library
+/// lets go of it in the end, also of what was given to a call that failed; `drop` it when that call is not made.
+pub fn give(context: anytype, comptime holds: bool, comptime run: fn (@TypeOf(context), *Reader, *Writer) anyerror!void) Error!Function {
+    const Given = struct {
+        context: @TypeOf(context),
+        /// What it answered last, when that holds objects: the library reads them after the function returned.
+        answered: ?*Memory = null,
+
+        fn call(pointer: *anyopaque, arguments: ?[*]const u8, length: usize, result: *Bytes) callconv(.c) i32 {
+            const self: *@This() = @ptrCast(@alignCast(pointer));
+            var out: Writer = .{};
+            defer out.deinit();
+            var status: i32 = 0;
+            self.answer(if (arguments) |bytes| bytes[0..length] else "", &out) catch |failure| {
+                status = 1;
+                out.used = 0;
+                say(&out, failure) catch {
+                    out.used = 0;
+                };
+                if (own) |mine| mine.raised = failure;
+            };
+            if (own) |mine| mine.forget();
+            return if (@SET@(result, out.pointer(), out.used) == 0) status else 1;
+        }
+
+        fn answer(self: *@This(), arguments: []const u8, out: *Writer) anyerror!void {
+            const kept = try Memory.init(memory);
+            errdefer kept.deinit();
+            var from: Reader = .{ .bytes = arguments, .allocator = kept.arena.allocator(), .objects = &kept.objects };
+            if (holds) out.objects = kept;
+            try run(self.context, &from, out);
+            if (!holds) return kept.deinit();
+            if (self.answered) |last| last.deinit();
+            self.answered = kept;
+        }
+
+        fn release(pointer: *anyopaque) callconv(.c) void {
+            const self: *@This() = @ptrCast(@alignCast(pointer));
+            if (self.answered) |last| last.deinit();
+            memory.destroy(self);
+        }
+    };
+    const given = try memory.create(Given);
+    given.* = .{ .context = context };
+    return .{ .call = &Given.call, .context = given, .release = &Given.release };
+}
+
+pub fn drop(given: Function) void {
+    given.release(given.context);
+}
+
+fn say(out: *Writer, failure: anyerror) Error!void {
+    if (failure == error.@ERROR@) {
+        try Text.write(out, lastError().code);
+        return Text.write(out, lastError().message);
+    }
+    const name = @errorName(failure);
+    try Text.write(out, name);
+    try out.whole(@intCast("error.".len + name.len));
+    try out.many("error.");
+    try out.many(name);
+}
+
+/// The error of a call that was given a function: that function's own, when it is what made the call fail.
+pub fn raised(status: i32) anyerror!void {
+    if (status == 0) return;
+    const mine = own orelse return error.@ERROR@;
+    const failure = mine.raised orelse return error.@ERROR@;
+    mine.raised = null;
+    return if (lastError().is(@errorName(failure))) failure else error.@ERROR@;
+}

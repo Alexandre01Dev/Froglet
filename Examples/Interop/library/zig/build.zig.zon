@@ -1,0 +1,11 @@
+.{
+    .name = .contest,
+    .version = "0.1.0",
+    .fingerprint = 0x01a95cb55a3c7e19,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        // Where frog made it: `zig fetch --save` writes such a line.
+        .scoring = .{ .path = "../build/zig/scoring" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

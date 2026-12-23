@@ -1,3 +1,5 @@
+using interop.rust;
+
 include "words.rs" as w;
 
 for (count in w.most_used("the frog saw the fly", 1)) {

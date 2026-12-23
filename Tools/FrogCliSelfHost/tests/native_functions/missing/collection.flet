@@ -1,0 +1,8 @@
+// no warning: 0 1 1
+print("starts");
+class Pond { var frogs: SlotMap<String>; var names: PersistentMap<String, Int>; }
+const kept = PersistentMap<String, Int>();
+Pond pond = Pond();
+pond.frogs.insert("Kiki");
+pond.names = pond.names.set("Kiki", 1);
+print(kept.length, pond.frogs.length, pond.names.length);

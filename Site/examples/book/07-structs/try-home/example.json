@@ -1,0 +1,7 @@
+{
+    "id": "book/07-structs/try-home",
+    "exercise": {
+        "add": "var moss = Spot(4, 1); const before = moss; moss.home(); print(before, moss);",
+        "prints": "Spot(4, 1) Spot(0, 0)"
+    }
+}

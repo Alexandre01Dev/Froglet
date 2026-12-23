@@ -1,0 +1,5 @@
+import pond.weather.forecast;
+import pond.guests.greet;
+
+print(forecast());
+print(greet("Lily"));

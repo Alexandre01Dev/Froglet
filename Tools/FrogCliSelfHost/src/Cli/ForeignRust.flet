@@ -195,8 +195,10 @@ export fun rustSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     }
     String library = combine(folder, "libfroglet_foreign.a");
     String known = combine(folder, "foreign.d");
+    // rustc writes the pieces of the library in its output folder, which is the current one when nothing names it: two programs built at once
+    // would take each other's.
     ForeignStep step = ForeignStep(root, library, crate,
-        "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
+        "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --out-dir ${quotedPath(folder)} --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
     List<String> none = [];
     List<String>? inputs = rustInputs(known, root);
     step.knowsInputs = inputs != null;

@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Where.{Folder, Twice, Fails}
 include std.cli as cli
 

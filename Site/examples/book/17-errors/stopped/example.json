@@ -1,0 +1,7 @@
+{
+    "id": "book/17-errors/stopped",
+    "expectCodes": [
+        "FLET2501"
+    ],
+    "expectExit": 2
+}

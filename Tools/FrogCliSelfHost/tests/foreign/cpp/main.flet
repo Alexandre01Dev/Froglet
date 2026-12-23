@@ -1,4 +1,6 @@
 // bag.cpp is C++, its header is C: nothing else to write, and what it throws is an Error.
+using interop.c;
+
 import bag.*
 
 fun says(what: fun(): Void): Void {

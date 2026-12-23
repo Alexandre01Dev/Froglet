@@ -1,3 +1,5 @@
+using interop.rust;
+
 import text.{louder}
 
 print(louder("hello"));

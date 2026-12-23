@@ -1051,6 +1051,17 @@ export class LspServer {
             this.collectAfterCheck();
             return;
         }
+        try {
+            this.publishAnalysis(doc, analysis);
+        } catch (error: Error) {
+            // A reader that fails on a text being typed costs this answer, never the server.
+            cli.eprint("frog lsp: what the check of " + doc.path + " found is not shown: " + error.message);
+        }
+        this.collectAfterCheck();
+    }
+
+    /// Publishes what a check found, in its file, in the others it speaks of and in the open sheets.
+    fun publishAnalysis(doc: LspDocument, analysis: LspAnalysis) {
         this.publishDocument(doc, analysis);
         Map<String, List<String>> elsewhere = {};
         for (path in analysis.files) {
@@ -1071,7 +1082,6 @@ export class LspServer {
         }
         this.keepFound(doc.uri, elsewhere);
         this.checkOpenSheets();
-        this.collectAfterCheck();
     }
 
     /// A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past

@@ -1,0 +1,1 @@
+export fun shine(): String { return "the lamp shines"; }

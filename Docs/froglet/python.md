@@ -2,10 +2,10 @@
 
 Two directions:
 
-- **Python from Froglet**: a `.py` file beside a program is a module, and so is any module of the Python installed on the
-  machine. Nothing to declare, no line in `project.pad`. The first part of this page.
-- **Froglet from Python** (`frog build --python`): a Froglet library becomes a typed Python package, installed with
-  pip from a wheel. The second part.
+- **Python from Froglet**: a `.py` file beside a program is a module, once the program says `using interop.python;`
+  ([why](interop.md#saying-which-language)), and so is any module of the Python installed on the machine. The first part of this page.
+- **Froglet from Python** (`frog build --lib --for python`): a Froglet file becomes a typed Python package, which pip
+  installs. The second part.
 
 ## Python from Froglet
 
@@ -26,6 +26,8 @@ def mean(values: list[float]) -> float:
 `main.flet`:
 
 ```froglet
+using interop.python;
+
 import tools.{greet, mean}
 
 print(greet("Ada"));              // hello Ada
@@ -144,6 +146,8 @@ def day(year, month, day):
 ```
 
 ```froglet
+using interop.python;
+
 import loose.{day}
 
 Any date = day(2026, 12, 22);
@@ -265,7 +269,7 @@ understand is `FLET1875`, on that line. `Examples/FrogletPython` uses three such
 
 ### Older programs
 
-The lines `interop python`, in `project.pad` and at the top of a file, are still accepted, and no longer needed.
+The lines `interop python`, in `project.pad` and at the top of a file, are those of the frog in C#: they mean `using interop.python`, and are still read.
 
 `include froglet.python;` gives `PyObject`, any object of Python, with methods that do what an expression of Python does with it (`attr`,
 `call`, `callMethod`, `item`, `at`, `items`, `toInt`, `toFloat`, `toBool`, `toStr`, their `...OrNull` and `...List` forms, `isNone`, `truthy`,
@@ -282,6 +286,27 @@ The lines `interop python`, in `project.pad` and at the top of a file, are still
 - Opening a folder in an editor, or `frog check`, starts no Python and loads no library: only a program that runs does.
 
 ## Froglet from Python
+
+```bash
+frog build --lib --for python scoring.flet
+pip install ./build/python
+```
+
+```python
+from scoring import Card, Jump
+
+kim = Card("Kim")
+print(kim.add(Jump(120, 30, clean=True)))
+```
+
+The exports are Python functions, classes and dataclasses with their annotations and their docstrings, in a package that holds the compiled code:
+the program that installs it needs neither frog nor a compiler. `frog build --python` is the same command. A whole program becomes a command that
+pip installs with `frog build --for python main.flet`. [libraries.md](libraries.md#python) says how each type crosses, the errors, the threads and
+how to publish; `Examples/Interop/library` runs it.
+
+## The first frog
+
+What follows is `frog build --python` of the frog written in C#, which is frozen: its package holds bytecode and needs a runtime wheel.
 
 ```bash
 frog build --python scoring.flet -o build/python

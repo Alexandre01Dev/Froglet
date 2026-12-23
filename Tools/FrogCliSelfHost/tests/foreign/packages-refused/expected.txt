@@ -1,36 +1,36 @@
 frog add: 'evil; touch pwned': a crate's name is letters, digits, '-' and '_', starting with a letter.
-exit 2
+exit 64
 frog add: '../../etc/passwd': a crate's name is letters, digits, '-' and '_', starting with a letter.
-exit 2
+exit 64
 frog: unknown option '--config'.
 Help: frog help
 exit 64
 frog add: '$(touch pwned)': a crate's name is letters, digits, '-' and '_', starting with a letter.
-exit 2
+exit 64
 frog add: 'regex@1.0; touch pwned': '1.0; touch pwned' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
-exit 2
+exit 64
 frog add: 'numpy`touch pwned`': a Python package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
-exit 2
+exit 64
 frog add: 'numpy@git+https://example.org/evil': 'git+https://example.org/evil' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
-exit 2
+exit 64
 frog add: 'numpy@1.0 --index-url x': '1.0 --index-url x' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
-exit 2
+exit 64
 frog add: 'regex@1.0 --config x': '1.0 --config x' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
-exit 2
+exit 64
 frog add: 'guava': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
-exit 2
+exit 64
 frog add: 'com.google.guava:guava/../../x': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
-exit 2
+exit 64
 frog add: 'com.google.guava:guava@[1.0,2.0)': give one version, as Maven Central writes it (2.11.0), or * for the newest one: Maven's ranges are not read.
-exit 2
+exit 64
 frog add: 'Human&izer': a NuGet package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
-exit 2
+exit 64
 frog add: 'sqlite;x': a library's name is letters, digits, '.', '-', '_', '+' and '@', starting with a letter or a digit.
-exit 2
+exit 64
 frog add: say the language, then the package: frog add rust cobol. The languages: rust, python, java, csharp, c. A library written in Froglet is a folder, a line of project.pad: cobol { path = "../cobol" }.
-exit 2
+exit 64
 frog add: name the package: frog add rust <package>. frog search rust <words> finds one.
-exit 2
+exit 64
 error: no project.pad found in '<dir>'.
 exit 1
 error: <dir>/kept/project.pad cannot be written: nothing was changed.

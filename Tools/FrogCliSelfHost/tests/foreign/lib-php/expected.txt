@@ -1,0 +1,118 @@
+9.0 | 10.0 | 9.223372036854776e+18
+"hello you" | "hello hello Zoé 🐸! (ça va)" | "hello you (x)"
+{"from":{"row":2,"seat":2},"open":true,"size":3.0}
+"Beginner" | "Master" | null | 4 | null
+{"name":"KIM","level":"Master","rating":1000,"seat":null,"friends":["Zoé","Lou","the club"],"points":{"a":2,"b":3,"promoted":1}}
+{"Kim":null,"KIM":1000} | ["Club"]
+2
+["a draw","Zoé won","3 points, 0.5","2 games: a draw; Kim won","a draw, then Club"]
+"2 games: a draw; x won, then nothing"
+a draw
+score 3 0.5
+true | "Lou"
+true
+["Club\\Game","Club\\Timed"] | 1.5 | "timed t1"
+["timed t1: -","game blitz 5: fast"]
+null | "g0"
+4 | 50 | 2
+"found again" | true | true | true | false
+"clock" | 2 | "timed clock" | true | true
+"dark 7" | "game dark" | true
+["game made again: -"] | "made again"
+"a" | 0
+"Zoé 🐸" | 1
+6
+["t1"]
+2
+5 | -1
+"it went well" | "DivisionByZeroError: Modulo by zero" | "EMPTY: There is no number."
+[1,2] | 3
+"kept while the bell is" | true | "gone with it" | true
+100000
+"00636261" | "" | 12 | 4
+no number: Club\ClubException: There is no number.
+a move back: Club\ClubException: A move is not taken back.
+an Int8 of 200: ValueError: $a is 200, outside -128..127
+a UInt64 of -1: ValueError: $d is -1, outside 0..9223372036854775807
+a text for a number: TypeError: Club\half(): Argument #1 ($n) must be of type ?int, string given
+a number for a text: TypeError: Club\greeting(): Argument #1 ($name) must be of type string, int given
+half a letter: ValueError: $name is not valid UTF-8
+a member for what has a label: TypeError: Club\labelOf(): Argument #1 ($named) must be of type Club\Named, Club\Member given
+a class of the program's that has a label: TypeError: $named must be a Club\Named of the library, not Club\Named@anonymous
+one member for several: TypeError: Club\ratings(): Argument #1 ($members) must be of type Traversable|array, Club\Member given
+a number among texts: TypeError: an element of $names must be a string, not int
+a seat of 300: ValueError: $table->from->seat is 300, outside 0..255
+a seat of 300 in a member: ValueError: $member->seat->seat is 300, outside 0..255
+a member with a hat: Error: Unknown named parameter $hat
+a list for a map: TypeError: a key of $names must be a Club\Level, not int
+a text for a function: TypeError: Club\each(): Argument #2 ($say) must be of type callable, string given
+a function that gives a text: TypeError: what the function gives must be an int, not string
+a function that fails: LogicException: no, é
+a function that wants more: ArgumentCountError: Too few arguments
+an error of the program's: Club\ClubException: why not
+a copy of a game: Error: A Club\Timed cannot be cloned: it is not PHP's
+a game written down: Error: A Club\Timed cannot be serialized: it is not PHP's
+what a game has not: Error: Undefined property: Club\Timed::$hat
+the title of a game: Error: Cannot set property Club\Timed::$title
+moves that are a text: TypeError: $value must be an int, not string
+"its code" | "EMPTY"
+a call around a fiber: Club\ClubException: A fiber was left in the middle of a function given to the library: no other may call it before that one ends.
+"a" | "b" | null | 35 | 1
+true | 1000000
+"100,000 games" | true
+-9223372036854775808 | 9223372036854775807 | 4611686018427387905 | 9223372036854775807
+[[0,0],[1,9223372036854775807]]
+{"1":"1","1152921504606846976":"1152921504606846976"} | -9223372036854775803
+"a\u0000b" | "🐸" | "" | 0.10000000149011612
+3 | 4 | 6
+5 | 5 | "crate: 3"
+3 | 7
+"a number" | "a text 3" | "a shape" | "a map of 2"
+3 | "a side" | "its own" | "static" | 3 | 3
+7 | 11 | ["a text","deep","deeper"]
+0
+[0,1,2] | [0,1,2]
+{"type":"a","self":1,"class":2} | 123 | "Zoé Some" | "read true 0.5"
+6
+"a box of 0" | 3 | 0
+true | 2
+true | false
+333833500 | [1,2] | 2
+a half on another core: Pixels\PixelsException: 1 has no half.
+5
+a library that cannot start: Unlucky\UnluckyException: Division by zero.
+a library that cannot start: Unlucky\UnluckyException: Division by zero.
+Fatal error: Throwing from FFI callbacks is not allowed
+stored so far: php.ini keeps FFI from the pages of a web server: preload more (opcache.preload = <dir>/out/php/more/preload.php), or set ffi.enable = true.
+stored so far: php.ini keeps FFI from the pages of a web server: preload more (opcache.preload = <dir>/out/php/more/preload.php), or set ffi.enable = true.
+stored so far: php.ini keeps FFI from the pages of a web server: preload more (opcache.preload = <dir>/out/php/more/preload.php), or set ffi.enable = true.
+stored so far: []
+told: 0
+told: 5
+stored so far: [0]
+told: FLET3108: A function of PHP is only called during the request that gave it.
+told: 5
+stored so far: [0,1]
+told: FLET3108: A function of PHP is only called during the request that gave it.
+told: 5
+stored so far: []
+told: 0
+told: 5
+stored so far: [0]
+told: FLET3108: A function of PHP is only called during the request that gave it.
+told: 5
+stored so far: [0,1]
+told: FLET3108: A function of PHP is only called during the request that gave it.
+told: 5
+stored so far: []
+told: 0
+told: 5
+stored so far: [0]
+told: FLET3108: A function of PHP is only called during the request that gave it.
+told: 5
+the program ends inside a function
+Fatal error: Throwing from FFI callbacks is not allowed
+stored so far: An earlier request ended inside a function given to the library, by exit or a fatal error: this process cannot use the library any more. Start it again.
+360 points for Kim Gold
+the best first: Kim, Lou
+FOUL: A frog does not jump backwards.

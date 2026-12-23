@@ -22,7 +22,6 @@ export fun dewIsSeen(def: DewDef): Bool {
 /// Refuses the names of `file` that its module cannot have. `files` are those of its compilation, it included.
 export fun dewCheckNames(file: DewFile, files: List<DewFile>, problems: DewProblems) {
     List<DewType> seen = [];
-    List<String> names = [];
     List<String> none = [];
     // What a class has from Shader.
     List<String> members = ["passes", "program", "write"];
@@ -30,7 +29,6 @@ export fun dewCheckNames(file: DewFile, files: List<DewFile>, problems: DewProbl
         if (!dewIsSeen(def)) {
             continue;
         }
-        names.add(def.name);
         checkName(def.name, reservedNames(), file, def.span, problems);
         for (parameter in def.parameters) {
             checkName(parameter.name, if (def.givesValue()) none else members, file, parameter.span, problems);
@@ -47,18 +45,13 @@ export fun dewCheckNames(file: DewFile, files: List<DewFile>, problems: DewProbl
             addStructs(type, seen);
         }
     }
-    // This file last: of two structs of one name, its own is the one to change.
-    for (i in 0..files.length) {
-        DewFile each = files[files.length - 1 - i];
+    // (Two structs of one name: DewFroglet.useStruct.)
+    for (each in files) {
         for (def in each.structs) {
             DewType? type = def.type;
             if (type == null || !seen.contains(type)) {
                 continue;
             }
-            if (names.contains(def.name)) {
-                problems.error("FLET1381", "Froglet would see two things named '${def.name}' in ${file.shortName()}, which uses this struct: give one another name.", each.source, def.span);
-            }
-            names.add(def.name);
             checkName(def.name, reservedNames(), each, def.span, problems);
             for (field in 0..def.fieldNames.length) {
                 checkName(def.fieldNames[field], none, each, def.fieldSpans[field], problems);

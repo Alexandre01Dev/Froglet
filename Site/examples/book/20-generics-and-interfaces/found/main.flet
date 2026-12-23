@@ -1,0 +1,12 @@
+record Found<T> { thing: T, place: String }
+
+const hat = Found(thing: "straw hat", place: "the bridge");
+const coins = Found(thing: 12, place: "the old boat");
+
+fun label<T>(found: Found<T>): String {
+    return "${found.thing}, near ${found.place}";
+}
+
+print(label(hat));
+print(label(coins));
+print(coins.thing + 1);

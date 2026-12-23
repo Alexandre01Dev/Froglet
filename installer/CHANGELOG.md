@@ -1,5 +1,18 @@
 # frog releases
 
+## Next release
+
+- **The class names of a `.moss` file.** A class is named by what it declares (`lf-6ee4d30a7f80`), so two files of one page may
+  each have a style `card`. Releases 0.1.1 and 0.1.2 already did so; a frog built from the repository wrote `.moss-card`. **A
+  script, a style sheet or a test that names `.moss-card` stops working, and the build does not say so.** Name the part
+  yourself: `<section class={s.card} data-part="card">`, found by `[data-part=card]`.
+- **The frames of an animation** end with a hash of them: `@keyframes rise` is `lf-kf-rise-d83fc2` in the page, `lf-kf-rise` in
+  0.1.2. Two files may each have a `rise`. A script that compares `animationName` must look at the element instead.
+  Both: Docs/froglet/fletx.md, "The class names", and Examples/Froglet/moss-names.
+- **The `public` folder** is copied without its hidden files (`.env`, `.git`, `.DS_Store`, and also `.htaccess`; `.well-known`
+  is kept) nor what a link takes from outside it. The build names each one it leaves out. On Windows links
+  are not looked for: check that none of yours leads out of the folder.
+
 ## 0.1.2
 
 - **Project window.** `frog new --gui`, `frog config --gui` and `frog install --gui` open FrogLight's project window (installed by

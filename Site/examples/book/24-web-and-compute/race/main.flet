@@ -1,0 +1,4 @@
+// What the board says of a jump. The page itself is in main.fletx.
+export fun result(cm: Int): String {
+    return if (cm == 0) "still asleep" else "${cm} cm";
+}

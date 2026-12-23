@@ -1,0 +1,7 @@
+{
+    "id": "book/14-shared-or-copied/try-guest",
+    "exercise": {
+        "add": "print(pond);",
+        "prints": "[Kero, Lily]"
+    }
+}

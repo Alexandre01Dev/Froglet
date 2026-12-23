@@ -1,3 +1,5 @@
+using interop.java;
+
 import java "java.lang.Maths" as math;
 import java "StringBuilder";
 import Empty.{nothing};

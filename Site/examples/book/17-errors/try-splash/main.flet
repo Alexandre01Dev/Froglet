@@ -1,0 +1,6 @@
+fun jump(gap: Int): Result<String, String> {
+    return Ok("landed");
+}
+
+print(jump(60));
+print(jump(95));

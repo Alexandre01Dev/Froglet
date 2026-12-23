@@ -1,0 +1,13 @@
+build --lib --for php "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for php "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/more.flet" -o out --quiet
+build --lib --for php "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+build --lib --for php "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-workers/pixels.flet" -o out --quiet
+build --lib --for php "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/unlucky.flet" -o out --quiet
+$ php -d log_errors=0 main.php
+$ php -d log_errors=0 -d display_errors=1 numbers.php 2>&1 | sed -E 's/ in .* on line [0-9]+//' | grep -v '^$'
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; php_requests 3 request.php
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; php_requests 3 request.php -d ffi.enable=1
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; php_requests 3 request.php -d opcache.enable=1 -d "opcache.preload=$dir/out/php/more/preload.php"
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; QUERY_STRING=exit=1 php_requests 3 request.php -d ffi.enable=1
+build --lib --for php "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ cp -R "$FROG_REPO_ROOT/Examples/Interop/library/php" php && php php/main.php

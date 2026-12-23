@@ -1,0 +1,6 @@
+fun badge(nickname: String?): String {
+    return nickname.toUpper();
+}
+
+print(badge("Sleepy"));
+print(badge(null));

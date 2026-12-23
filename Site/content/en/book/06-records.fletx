@@ -1,152 +1,124 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/03-values"]}>
+    return <Page needs={["book/05-deciding-and-repeating"]}>
         <Lead>
-            A point has an x and a y. You could keep two variables per point, but with ten points you would have
-            twenty variables, and nothing would say which x goes with which y. A record groups the facts about one
-            thing into a single value, which you can pass around, compare and keep in a map.
+            For the race across the pond, every frog has a card with its name, its color and how far it jumps. Nobody would
+            write the three on separate sheets. A record is such a card: facts that belong together become one value.
         </Lead>
 
-        <h2>Facts that belong together</h2>
+        <h2>Write the card</h2>
         <p>
-            <code>record Name {"{"} field: Type, ... {"}"}</code> declares a record and, with it, a constructor of the
-            same name. You build one by giving every field by name, in any order.
+            Write <code>record</code>, a name, and the fields between braces, each with its type. To fill in a card, use the
+            name of the record like a function, and give each field its value.
         </p>
-        <Example id="book/06-records/declare"/>
-        <Margin kind="new">
-            A record declares a new type, here <code>Point</code>. By habit a type's name starts with a capital
-            letter, like <code>Int</code> and <code>String</code>, and a dot reads a field: <code>a.x</code>.
-        </Margin>
+        <Example id="book/06-records/card"/>
         <p>
-            There is no positional form, no default value and no <code>new</code>. <code>print</code> and <code>str</code> show
-            a record as its name followed by its field values, in declaration order.
-        </p>
-        <p>
-            The last two lines show the one way to change a record: you do not. <code>value with {"{"} field: newValue {"}"}</code> builds
-            a copy in which the listed fields are replaced, and the original stays as it was, whether a <code>var</code> or
-            a <code>const</code> holds it.
+            A dot reads a field: <code>lily.jump</code>. The fields come in any order, always with their names, and none may
+            be missing. <code>Frog("Kero", "green", 5)</code> is refused, and so is a card
+            without a color (<Diag code="FLET1276"/>).
         </p>
 
-        <h2>Equal when the fields are equal</h2>
+        <h2>A card does not change</h2>
         <p>
-            Two records are equal when they are of the same record type and their fields are equal, field by field.
-            They hash the same way, so a record can be a key of a <code>Map</code> or an element of a <code>Set</code>.
+            Lily has grown, and she now jumps four meters. Correcting her card is the first thing one tries, and it is a
+            mistake.
         </p>
-        <Example id="book/06-records/equality"/>
+        <Example id="book/06-records/no-change"/>
         <p>
-            Notice that <code>b</code> was built apart from <code>a</code>, and still finds the entry stored under <code>a</code>.
+            Put <code>{"lily = lily with { jump: 4 };"}</code> in the place of that line. It makes a new card, and
+            the variable <code>lily</code> takes it. In exchange, you can give a card to any function and know that its
+            fields will be the same afterwards.
+        </p>
+
+        <h2>Copy it with a change</h2>
+        <p>
+            After <code>with</code>, write only the fields that change. The others are copied.
+        </p>
+        <Example id="book/06-records/with"/>
+        <p>
+            The first card is still there, as it was. Change the color too, after a comma. A field that the record does not
+            have is refused (<Diag code="FLET1271"/>).
+        </p>
+
+        <h2>Same facts, same card</h2>
+        <p>
+            Two records are equal when they come from the same <code>record</code> and all their fields are equal. It does not
+            matter who filled them in.
+        </p>
+        <Example id="book/06-records/same-card"/>
+        <p>
+            A <code>Map</code> keeps a value under a key. Between the angle brackets are the type of the key and the
+            type of the value. What was stored with one card is found with the other, because they are equal.
+            Give <code>yours</code> another jump: the first line says <code>false</code>, and the map no longer finds
+            anything (<Diag code="FLET2502"/>).
         </p>
         <Margin kind="js">
-            There is no object literal: <code>{"{ \"x\": 1 }"}</code> is a <code>Map</code>. A record is the value
-            with named fields, compared by contents where JavaScript compares objects by identity, and <code>with</code> does
-            what a spread does.
+            Two objects with the same contents are different in JavaScript. Two records are equal, and <code>with</code> does
+            what <code>{"{ ...lily, jump: 4 }"}</code> does.
         </Margin>
+
+        <h2>Answer with two values</h2>
+        <p>
+            A function returns one value. When you want two of them, the winner and the lead for example, put them in a record.
+        </p>
+        <Example id="book/06-records/race"/>
+        <p>
+            Let Lily jump <code>7</code> and run it again.
+        </p>
 
         <h2>Taking a record apart</h2>
         <p>
-            A record pattern <code>{"Point { x: 0, y }"}</code> in a <code>match</code> tests the fields written with
-            a value and binds the fields written with a name alone. Fields that are not listed are not tested.
+            In a <code>match</code>, you can look at the fields. A field with a value must be equal to it. A field with its name
+            alone comes out, and you can use it on the right of the arrow.
         </p>
-        <Example id="book/06-records/patterns"/>
+        <Example id="book/06-records/apart"/>
         <p>
-            A pattern can sit inside another pattern, an enum payload for instance; the chapter on <Xref page="book/09-enums-and-match">pattern matching</Xref> covers
-            them all.
+            The last line takes every spot that is left, so no <code>_</code> is needed. A field that you do not write is not
+            looked at: <code>{"Spot { right: 0 }"}</code> fits however far ahead the frog is. The page
+            on <Xref page="reference/patterns">patterns</Xref> has the other forms.
         </p>
 
-        <h2>Records with type parameters</h2>
+        <h2>A list on a card can still grow</h2>
         <p>
-            A record can take type parameters. The constructor infers them from its arguments, and a generic function
-            can build and return records of other instantiations:
+            The card itself does not change. A list written on it can. A field <code>{"List<String>"}</code> holds a
+            list of texts.
         </p>
-        <Example id="book/06-records/generic"/>
+        <Example id="book/06-records/shared-list"/>
+        <p>
+            Only the twin learned to split, and Lily’s card says it too. <code>with</code> copied the card, and both cards
+            lead to the same list. For the same reason, two cards that each have a list of their own are not equal, even when
+            the lists say the same thing. For a card where nothing can change, use
+            a <Xref page="reference/types/persistent"><code>PersistentList</code></Xref>.
+        </p>
 
-        <h2>Every field, by name</h2>
+        <h2>What a record leaves out</h2>
         <p>
-            The constructor needs every field, by name, with a value of the field's type. Each mistake is reported at
-            compile time, before anything runs:
+            A record has fields and nothing else: no default values, no functions of its own. What you want to do with a card
+            goes in a function that takes it, like <code>race</code>.
         </p>
-        <Example id="book/06-records/positional"/>
-        <Example id="book/06-records/missing-field"/>
-        <Example id="book/06-records/field-type"/>
-
-        <h2>Fields never change</h2>
         <p>
-            A field cannot be assigned, even through a <code>var</code>. Build a new value with <code>with</code>, which
-            itself only accepts fields the record has.
-        </p>
-        <Example id="book/06-records/assign-field"/>
-        <Example id="book/06-records/with-unknown"/>
-        <p>
-            A value that never changes is easier to trust: a function that receives a <code>Point</code> cannot change
-            it behind your back. The variable that holds a record can still receive another record, as <code>p = p with {"{"} x: 5 {"}"}</code> does.
+            When in doubt, start with a record. When a small value has to change all the time, like a place on the screen, there is
+            the <Xref page="book/07-structs">struct</Xref>. When several parts of the program must see the same thing change,
+            there is the <Xref page="book/08-classes">class</Xref>. A record can also leave the type of a field open, to fill
+            it in later: see <Xref page="reference/items/records">records</Xref> in the reference.
         </p>
         <Margin kind="python">
-            A record is a frozen dataclass: immutable, compared by value, copied with a change by <code>with</code> where
-            Python calls <code>replace</code>. Unlike a dataclass, it has no methods.
+            A record is a frozen dataclass without methods. <code>with</code> is <code>replace</code>.
         </Margin>
-        <p>
-            A record body holds fields only. A method (<code>fun</code> inside the braces) or a default value is a
-            syntax error (<Diag code="FLET1101"/>). Write functions that take the record as a parameter, or use a
-            class or a struct when the type needs methods.
-        </p>
-
-        <h2>Immutable, but only one level deep</h2>
-        <p>
-            A record's fields never change, but a field may hold an object that does. A record that holds a <code>List</code> holds
-            that very list, shared with whoever else has it, and compares it by identity, as every object is compared:
-        </p>
-        <Example id="book/06-records/shallow"/>
-        <p>
-            For a record that is a value all the way down, give its collection fields a persistent type
-            (<code>PersistentList</code>, <code>PersistentMap</code>), which compare by contents and cannot be changed
-            (<Xref page="book/11-collections">Maps and sets</Xref>).
-        </p>
-        <p>
-            Because a record is fixed when it is built, from values that already exist, records can never form a
-            reference cycle. This is what lets the native tier reclaim them by reference counting alone
-            (<Xref page="book/14-shared-or-copied">Values and references</Xref>).
-        </p>
-        <Margin kind="hood">
-            A record whose fields are all numbers or <code>Bool</code> crosses to C as the C struct of those fields,
-            in declaration order: <code>{"record Vec2 { x: Float, y: Float }"}</code> is <code>{"struct { double x; double y; }"}</code>. The
-            chapter on <Xref page="book/25-calling-c">calling C</Xref> explains the rules.
-        </Margin>
-
-        <h2>Record, class or struct</h2>
-        <p>
-            A record is one of three ways to define a type with fields. The next two chapters cover the others:
-            classes for objects with identity and behaviour, structs for small mutable values that are copied.
-        </p>
-        <table>
-            <thead><tr><th></th><th>record</th><th>class</th><th>struct</th></tr></thead>
-            <tbody>
-                <tr><td>fields</td><td>immutable</td><td><code>var</code> or <code>readonly</code></td><td><code>var</code></td></tr>
-                <tr><td>assignment</td><td>shares an immutable value</td><td>shares the object</td><td>copies</td></tr>
-                <tr><td><code>==</code></td><td>by contents</td><td>by identity</td><td>by contents</td></tr>
-                <tr><td>methods</td><td>no</td><td>yes</td><td>yes</td></tr>
-                <tr><td>inheritance</td><td>no</td><td>single, plus interfaces</td><td>interfaces only</td></tr>
-                <tr><td>type parameters</td><td>yes</td><td>not yet</td><td>not yet</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Start with a record. Move to a class when the thing has an identity that outlives changes to its state (a
-            player, a connection, a window), and to a struct for small numeric values updated in place (a vector, a
-            colour). The reference page on <Xref page="reference/items/records">records</Xref> has the full rules.
-        </p>
 
         <Recap>
             <ul>
-                <li>A record is an immutable value, built with every field given by name.</li>
-                <li>A field is never assigned; <code>with</code> makes a copy with some fields replaced.</li>
-                <li>Records compare and hash by contents, so they work as map keys.</li>
-                <li>A record pattern in a <code>match</code> tests some fields and binds others.</li>
-                <li>Immutability is shallow: a mutable list in a field is shared and compared by identity.</li>
+                <li>A <code>record</code> keeps facts together. Each field is given by its name.</li>
+                <li>Its fields never change. <code>with</code> makes a copy with other values.</li>
+                <li>Two records are equal when all their fields are.</li>
+                <li>A list in a record is shared with its copies, and it can change.</li>
             </ul>
-            <Try>Declare a record <code>Book</code> with a title and a page count, and print the longest of three books.</Try>
         </Recap>
+        <Exercise id="book/06-records/try-train">
+            Training pays. Make <code>train</code> give back the card of the same frog, with a jump that is one meter longer.
+        </Exercise>
     </Page>;
 }

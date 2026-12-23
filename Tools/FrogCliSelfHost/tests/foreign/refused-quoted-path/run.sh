@@ -3,6 +3,6 @@ export USERPROFILE="$dir/home"
 mkdir 'a "b" c' && cd 'a "b" c' || exit
 printf 'int half(int n);\n' > physics.h; printf '#include "physics.h"\nint half(int n) { return n / 2; }\n' > physics.c
 printf 'pub fn loud(text: &str) -> String { text.to_uppercase() }\n' > words.rs
-printf 'import physics.{half}\n\nprint(half(4));\n' > c.flet; printf 'import words.{loud}\n\nprint(loud("a"));\n' > rust.flet
+printf 'using interop.c;\n\nimport physics.{half}\n\nprint(half(4));\n' > c.flet; printf 'using interop.rust;\n\nimport words.{loud}\n\nprint(loud("a"));\n' > rust.flet
 "$frog" run c.flet 2>&1
 "$frog" run rust.flet 2>&1

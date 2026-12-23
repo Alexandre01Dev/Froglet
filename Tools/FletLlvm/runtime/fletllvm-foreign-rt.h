@@ -1169,9 +1169,25 @@ void flet_call_back(FletCall *call, FletCallback *number, FletValue *given, int3
     flet_put(back, flet_failed(call) ? froglet_null() : answer);
 }
 
+/* A function of the program that failed where no call of it is outside: the last use of an object of the other side is gone, or the
+ * program ends. Nothing can catch the Error: it is told, and the program goes on, as after a __del__ of Python. */
+static bool flet_told(FletCall *call) {
+    FletValue error;
+    if (!flet_take_error(call, &error))
+        return false;
+    const char *code, *message;
+    flet_error_texts(call, &error, &code, &message);
+    fflush(stdout);
+    fprintf(stderr, "%s: %s\n  '%s' called a function of the program that failed, and nothing is there to catch it: the program goes on.\n",
+        code, message, call->name);
+    fflush(stderr);
+    flet_drop(&error);
+    return true;
+}
+
 void flet_leave(FletCall *call, FletValue *back) {
     flet_drop(back);
-    if (call->outer == NULL && flet_failed(call)) {
+    if (call->outer == NULL && flet_failed(call) && !flet_told(call)) {
         FrogletStatus *status = FLET_STATUS(call);
         char reason[512];
         snprintf(reason, sizeof reason, "called a function of the program that failed, and nothing is there to catch it: %s: %s", status->code,

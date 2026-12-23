@@ -1,0 +1,8 @@
+error FLET1306: Module 'shop' does not export 'discount'.
+  --> main.flet:1:1
+  |
+1 | import shop.{price, discount};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

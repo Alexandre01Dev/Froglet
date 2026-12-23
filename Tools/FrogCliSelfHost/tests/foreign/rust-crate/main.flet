@@ -1,3 +1,5 @@
+using interop.rust;
+
 import shapes.{square_area, Square}
 
 print(square_area(1.0));

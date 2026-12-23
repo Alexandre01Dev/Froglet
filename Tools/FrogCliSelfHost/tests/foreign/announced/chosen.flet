@@ -1,0 +1,4 @@
+using interop.rust;
+
+import both.{made_in}
+print(made_in());

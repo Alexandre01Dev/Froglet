@@ -7,12 +7,16 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
-import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax};
 import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
 import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
+import Foreign.ForeignNames.{bareName};
+import Compilation.InteropLines.{InteropLine, interopLine};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
@@ -1023,10 +1027,16 @@ fun moduleNameFor(file: ParsedFile, target: String): String? {
 
 /// The edit that imports `name` from `moduleName` (AutoImportHelper.CreateImportEdit): into the module's grouped
 /// import when there is one, else a new import after the last, else at the top.
-fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
+fun importEdit(file: ParsedFile, moduleName: String, name: String, announced: String = ""): String {
     String newline = if (file.text.contains("\r\n")) "\r\n" else "\n";
     ImportDeclarationSyntax? last = null;
+    var top = 0;
     for (statement in file.tree.root.statements) {
+        if (statement is InteropDirectiveSyntax header) {
+            // An import comes after what the file announces.
+            Int next = file.source.getPosition(header.span().end()).line;
+            top = if (next < file.source.lineCount()) file.source.getLineStart(next) else file.text.length;
+        }
         if (statement is ImportDeclarationSyntax importNode) {
             last = importNode;
             SyntaxToken? close = importNode.closeBraceToken;
@@ -1048,7 +1058,40 @@ fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
         }
         return editJson(file.source, TextSpan(file.text.length, 0), newline + statement + newline);
     }
-    return editJson(file.source, TextSpan(0, 0), statement + newline);
+    return editJson(file.source, TextSpan(top, 0), (if (announced == "") "" else announced + newline) + statement + newline);
+}
+
+/// What `file` has to announce to import `path`, `using interop.c;`, or "" when it needs not (SourceModuleGraph.checkAnnounced).
+fun announcementOf(file: ParsedFile, path: String): String {
+    ForeignLanguage? language = foreignLanguageOf(path);
+    if (language == null) {
+        return "";
+    }
+    for (statement in file.tree.root.statements) {
+        if (statement is InteropDirectiveSyntax header) {
+            if (header.language.text == language.name) {
+                return "";
+            }
+        }
+    }
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(file.path).manifest;
+    return if (manifest != null && manifest.interop.contains(language.name)) "" else "using interop.${language.name};";
+}
+
+/// The edits that import `name` of the module `path` stands for: the import, and what the file has to announce first.
+fun importEdits(file: ParsedFile, path: String, moduleName: String, name: String): List<String> {
+    String announced = announcementOf(file, path);
+    for (statement in file.tree.root.statements) {
+        if (announced != "" && (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax)) {
+            InteropLine? line = interopLine(file.tree, (foreignLanguageOf(path) as ForeignLanguage).name);
+            if (line != null) {
+                Int start = file.source.getLineStart(line.line - 1);
+                TextSpan span = TextSpan(start, file.source.getLineEnd(line.line - 1) - start);
+                return [importEdit(file, moduleName, name), editJson(file.source, span, line.write)];
+            }
+        }
+    }
+    return [importEdit(file, moduleName, name, announced)];
 }
 
 /// The imports that would declare the unknown name of a FLET1202, FLET1204 or FLET1214: an exported declaration of
@@ -1086,7 +1129,8 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
         }
         // A file that does not write the name is not read further; one of another language may write it otherwise.
         String text = readTextAlone(path) ?? "";
-        ParsedFile? other = if (foreignLanguageOf(path) != null || text.contains(name)) workspace.includedModule(path) else null;
+        Bool writes = if (foreignLanguageOf(path) == null) text.contains(name) else bareName(text).contains(bareName(name));
+        ParsedFile? other = if (writes) workspace.includedModule(path) else null;
         if (other == null) {
             continue;
         }
@@ -1096,7 +1140,7 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
             }
             String qualified = (moduleName as String) + "." + name;
             offered[qualified] = true;
-            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, [importEdit(file, moduleName as String, name)], false));
+            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, importEdits(file, path, moduleName as String, name), false));
             break;
         }
     }

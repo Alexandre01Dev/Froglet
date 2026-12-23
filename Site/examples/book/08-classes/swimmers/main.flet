@@ -1,0 +1,18 @@
+interface Swimmer {
+    fun swim(): String;
+}
+
+class Frog : Swimmer {
+    fun swim(): String { return "a frog kicks with both legs"; }
+}
+
+class Duck : Swimmer {
+    fun swim(): String { return "a duck paddles"; }
+}
+
+fun cross(swimmer: Swimmer) {
+    print("Across the pond,", swimmer.swim());
+}
+
+cross(Frog());
+cross(Duck());

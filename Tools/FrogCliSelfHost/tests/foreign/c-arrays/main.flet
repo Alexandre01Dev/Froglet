@@ -1,3 +1,5 @@
+using interop.c;
+
 import points.{Point, load, move_all, length, primes, halve, path_new, path_walk, path_free}
 
 List<Point> places = [];

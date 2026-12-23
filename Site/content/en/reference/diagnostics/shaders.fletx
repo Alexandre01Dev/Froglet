@@ -84,5 +84,11 @@ export fun App(): Node {
             <p>{"A warning, with two meanings. A piece placed in another one moves its points, and the one around it does not read them: the movement is lost. Or a texture is read only by some of the pixels, inside an "}<code>{"if"}</code>{": the card then reads it at its full size."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"For the first, use the "}<code>{"position"}</code>{" of the piece, or remove the movement. For the second, read the texture before the "}<code>{"if"}</code>{", or write "}<code>{"textureLod"}</code>{"."}</p>
         </section>
+        <section id="FLET1390">
+            <h3><code>{"FLET1390"}</code> <small>{"not reported yet"}</small></h3>
+            <ul><li><code>{"… is not imported: …."}</code></li><li><code>{"… calls …, and it could not be made for …: …."}</code></li><li><code>{"DEW cannot call … of …: …. It calls a public function that takes and gives float, int, bool, float2 to float4, float3x3 or float4x4."}</code></li></ul>
+            <p>{"A shader calls a function of a Slang file, and frog cannot make it. The end of the message gives the reason: the project does not allow Slang yet, the Slang compiler is not found or refuses the file, or the function takes or gives a type that DEW does not have."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Do what the message says. To allow Slang, write the names of the project and of the packages that hold Slang files in "}<code>{"project.pad"}</code>{": "}<code>{"dew { slang = [game] }"}</code>{". For a type that DEW does not have, write a small function beside the first one, which calls it with numbers and vectors."}</p>
+        </section>
     </Page>;
 }
