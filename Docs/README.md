@@ -43,6 +43,11 @@ The guide links to the [generated reference](index.html), the [delivered invento
 the `.fgram` file, `frog lower`, the editor features and the `FLW` codes, as the current code accepts and does them.
 [`DESIGN-LANG-WORKBENCH.md`](DESIGN-LANG-WORKBENCH.md) is its design, with what is planned and not built.
 
+## Froglet in an application of any language
+
+[`froglet/embed.md`](froglet/embed.md): `frog embed` makes a page or a script that a program in C, C++, C#, Rust, Python
+or a game engine opens, with its values, its functions and its styles.
+
 ## What Froglet guarantees
 
 [`froglet/guarantees.md`](froglet/guarantees.md) says, per backend, what a program that compiles is guaranteed, what

@@ -3,7 +3,8 @@
 A `.fletx` file is a Froglet file in which an expression may be markup, as `.tsx` is to TypeScript. It compiles to
 `std.dom` calls: the same file builds for a browser (`frog build --target web`) and for LilyFrame's native host
 (`frog build --lib`). A page can still be plain HTML and CSS with a Froglet script beside it ([dom.md](dom.md)); the two
-ways mix, and there is one runtime.
+ways mix, and there is one runtime. For a page that a program in another language opens, fills and listens to, a game's
+for one, there is nothing more to write: `frog embed` ([embed.md](embed.md)).
 
 ```froglet
 include std.dom;
