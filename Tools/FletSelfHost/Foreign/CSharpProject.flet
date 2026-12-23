@@ -1,8 +1,8 @@
 // The C# files a program is compiled with: the one an import names, and those of its folder that it uses, as one project of
 // C#. The others are read to know which: a file is of the project when one that is names a type it declares, or a method it
 // adds to a type.
-import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpToken, CSharpTokenKind, CSharpType, CSharpValue, readCSharp};
-import Foreign.CSharpText.{csharpWhole};
+import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpParameter, CSharpToken, CSharpTokenKind, CSharpType, CSharpValue, isValueOf, readCSharp};
+import Foreign.CSharpText.{csharpWhole, CSharpConstant, CSharpWhole, wholeAs, wholeOfConstant};
 import Foreign.ForeignModel.{ForeignPlace};
 import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText, FileText, filesNamed};
@@ -221,6 +221,23 @@ export class CSharpProject {
         return all;
     }
 
+    /// The method of a class above `declared` that `member` takes the place of, or null; `over`: the class that has it.
+    fun methodAbove(declared: CSharpDeclaration, member: CSharpMember): CSharpMember? {
+        var above = this.baseOf(declared);
+        var steps = 0;
+        while (above != null && steps < 40) {
+            CSharpDeclaration base = above;
+            for (other in this.membersOf(base)) {
+                if (other.kind == member.kind && other.name == member.name && !other.isStatic && sameTypes(other.parameters, member.parameters)) {
+                    return other;
+                }
+            }
+            above = this.baseOf(base);
+            steps += 1;
+        }
+        return null;
+    }
+
     /// The class of the project that this one is made from, or null.
     fun baseOf(declared: CSharpDeclaration): CSharpDeclaration? {
         for (base in declared.bases) {
@@ -263,6 +280,12 @@ export class CSharpProject {
         if (!(declared.isRecord || declared.form == CSharpForm.Struct) || declared.isAbstract || declared.isStatic || this.baseOf(declared) != null || this.interfacesOf(declared).length > 0) {
             return false;
         }
+        for (base in declared.bases) {
+            // What is disposed of is one object, not its copies.
+            if (["IDisposable", "System.IDisposable", "IAsyncDisposable", "System.IAsyncDisposable"].contains(base.name)) {
+                return false;
+            }
+        }
         for (other in this.fileOf(declared).declarations) {
             if (other != declared && this.baseOf(other) == declared) {
                 return false;
@@ -273,6 +296,16 @@ export class CSharpProject {
             if (member.kind == CSharpMemberKind.Event || (data && !member.isStatic && (!member.isPublic || !member.isRead))) {
                 return false;
             }
+            // One made again from what it holds would be changed again: `public double Amount { get; init; } = Amount * 1.2;`.
+            for (parameter in if (declared.isRecord && !member.isStatic) declared.parameters else List<CSharpParameter>()) {
+                Bool isSame = member.isStored && isValueOf(member.value, parameter.name);
+                if (member.name == parameter.name && member.kind != CSharpMemberKind.Method && !isSame) {
+                    return false;
+                }
+            }
+            if (member.isChanged && !member.isStatic) {
+                return false;
+            }
         }
         return declared.data().length > 0;
     }
@@ -280,19 +313,31 @@ export class CSharpProject {
     /// The numbers of an enum's values, those that can be worked out.
     fun valuesOf(declared: CSharpDeclaration): Map<String, Int> {
         Map<String, Int> known = {};
-        var next = 0;
+        String mark = "enum ${declared.fullName()}";
+        if (this.building.contains(mark)) {
+            // Two that name each other: the file is being typed.
+            return known;
+        }
+        this.building.add(mark);
+        String type = declared.result.name;
+        Int? next = 0;
         for (value in declared.values) {
-            Int? number = if (value.value.length == 0) next else csharpWhole(value.value, fun(name: String): Int? => known.get(name));
+            Int? number = if (value.value.length == 0) next else csharpWhole(value.value, fun(name: String): CSharpWhole? {
+                Int? own = known.get(name);
+                CSharpConstant? constant = if (own == null) this.constantIn(declared.fullName(), name) else null;
+                return if (own != null) wholeAs(own, type) else if (constant == null) null else wholeOfConstant(constant);
+            })?.value;
             if (number != null) {
                 known[value.name] = number;
-                next = number + 1;
             }
+            next = if (number == null) null else number + 1;
         }
+        this.building.pop();
         return known;
     }
 
     /// The value of the constant `name` for the members of `home`: `Limit`, `Settings.Limit`.
-    fun constantIn(home: String, name: String): List<CSharpToken>? {
+    fun constantIn(home: String, name: String): CSharpConstant? {
         var type = home;
         var member = name;
         Int dot = name.indexOf(".");
@@ -307,17 +352,26 @@ export class CSharpProject {
         CSharpDeclaration? declared = this.named(type);
         if (declared != null && declared.form == CSharpForm.Enum) {
             Int? number = this.valuesOf(declared).get(member);
-            return if (number == null || number < 0) null else [CSharpToken(CSharpTokenKind.Number, str(number), 0, 0)];
+            return if (number == null || number < 0) null else CSharpConstant([CSharpToken(CSharpTokenKind.Number, str(number), 0, 0)], declared.result.name);
         }
         if (declared != null) {
             for (known in this.membersOf(declared)) {
                 if (known.kind == CSharpMemberKind.Constant && known.name == member) {
-                    return known.value;
+                    return CSharpConstant(known.value, known.type.name);
                 }
             }
         }
         return null;
     }
+}
+
+fun sameTypes(first: List<CSharpParameter>, second: List<CSharpParameter>): Bool {
+    for (k in 0..first.length) {
+        if (second.length != first.length || first[k].type.written != second[k].type.written || first[k].way != second[k].way) {
+            return false;
+        }
+    }
+    return first.length == second.length;
 }
 
 fun readFile(path: String): CSharpFile {

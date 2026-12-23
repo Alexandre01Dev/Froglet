@@ -1,0 +1,16 @@
+using interop.csharp;
+
+include Exact as e;
+import Exact.{Status, Price, Spot, Span, Named, Rounded}
+
+print(e.Sign, e.Low, e.Wide, e.Back, e.High, e.Far, e.Mask, e.Sum, e.Beyond, e.Port);
+print(e.All());
+print(e.Has(e.Sign), e.IsStep(e.Step), e.Shift());
+
+print(e.Last(), e.Last() == e.Status_RateLimited(), e.IsLast(Status.TooMany), e.Status_MovedPermanently(), Status.Last == e.Last());
+
+Price made = e.MakePrice(10.0);
+print(e.Show(made), made.Amount(), Price(10.0).Amount());
+Rounded rounded = e.MakeRounded(1.5);
+print(e.ShowRounded(rounded), rounded.Value());
+print(e.ShowSpot(e.MakeSpot()), Spot(X: 3, Y: 4), e.MakeNamed() == Named(Name: "a"), e.Longer(Span(From: 1, To: "a")));

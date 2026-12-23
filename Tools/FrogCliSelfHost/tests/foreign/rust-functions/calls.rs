@@ -12,6 +12,11 @@ impl File {
 impl Drop for File { fn drop(&mut self) { OPEN.set(OPEN.get() - 1); } }
 pub fn files_open() -> i64 { OPEN.get() }
 
+/// One that does something when it goes is an object, whatever it shows.
+pub struct Lock { pub name: String }
+pub fn lock(name: &str) -> Lock { OPEN.set(OPEN.get() + 1); Lock { name: name.into() } }
+impl Drop for Lock { fn drop(&mut self) { OPEN.set(OPEN.get() - 1); } }
+
 pub struct Button { f: Box<dyn Fn() -> i64> }
 impl Button {
     pub fn new(f: Box<dyn Fn() -> i64>) -> Button { Button { f } }
