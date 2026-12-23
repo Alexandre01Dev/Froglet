@@ -260,7 +260,7 @@ export class FletProjectManifestLoader {
     static fun isSkipped(keyword: String): Bool {
         return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
             "parallel", "app", "windows", "macos", "linux", "android", "ios", "upstream", "command", "sandbox", "json-errors", "languages",
-            "datasets", "rename", "replace", "profile", "contracts", "fix"].contains(keyword);
+            "datasets", "rename", "replace", "profile", "contracts", "fix", "dew"].contains(keyword);
     }
 
     /// Whether a pack may hold `entry` (Docs/DESIGN-PACKS.md §1): it has no code and no native library, and it names

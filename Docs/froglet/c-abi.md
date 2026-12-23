@@ -4,7 +4,7 @@
 that Rust, C, C++, Go, Python or Swift can call: a static library, a shared library, and a public header. CCMEL, the
 native runtime (`Froglet/Native/froglet-rt.h`), is compiled in; the library needs libc and libm and nothing else.
 
-To use the library from Python, C#, Rust or C++, do not start here: `frog build --lib --for python` writes the package, and
+To use the library from Python, C#, Java, JavaScript, Go, Swift, Rust or C++, do not start here: `frog build --lib --for python` writes the package, and
 [libraries.md](libraries.md) shows it. This page is what those packages, and a program in C, are written on.
 
 This page is the contract. The decision is Part H of `LILYFRAME_PLAN.md` (§7d); the implementation is
