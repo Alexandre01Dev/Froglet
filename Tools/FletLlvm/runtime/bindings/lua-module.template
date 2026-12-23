@@ -1153,7 +1153,7 @@ static void push_failure(Call *c, Text *said) {
     lua_setmetatable(L, table);
 }
 
-/* A value that is always there: the parts of a call, and what goes back when it ends early. */
+/* Every function of this file that needs it holds the state first, then what it is about. */
 static State *state_of(lua_State *L) {
     return (State *)lua_touserdata(L, held - 1);
 }
