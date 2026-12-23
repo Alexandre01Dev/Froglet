@@ -7,7 +7,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
-import Foreign.ForeignModel.{foreignJava};
+import Foreign.ForeignModel.{foreignJava, foreignMaker};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped};
@@ -7881,7 +7881,7 @@ export class BytecodeCompiler {
         if (resolvedStaticType != null) {
             ClassBuilder staticType = resolvedStaticType;
             List<FunctionBuilder>? namedConstructors = staticType.namedConstructors.get(memberAccess.nameToken.text);
-            if (namedConstructors != null) {
+            if (namedConstructors != null && !this.isForClassesOnly(staticType, memberAccess.nameToken.text)) {
                 List<FunctionBuilder> named = namedConstructors;
                 FunctionBuilder? chosenConstructor = null;
                 if (named.length == 1) {
@@ -8013,7 +8013,7 @@ export class BytecodeCompiler {
         ClassBuilder? resolvedStaticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (resolvedStaticType != null) {
             ClassBuilder staticType = resolvedStaticType;
-            if (staticType.namedConstructors.containsKey(memberAccess.nameToken.text)) {
+            if (staticType.namedConstructors.containsKey(memberAccess.nameToken.text) && !this.isForClassesOnly(staticType, memberAccess.nameToken.text)) {
                 this.compileClassConstruction(call, staticType.name, staticType, memberAccess.nameToken.text);
                 return;
             }
@@ -8182,6 +8182,12 @@ export class BytecodeCompiler {
         this.compileOverloadedCall(call, "${classBuilder.name}.${memberAccess.nameToken.text}", candidates, memberAccess.receiver, fun(boundCall: CallExpressionSyntax, receiver: ExpressionSyntax?, candidate: OverloadCandidate) {
             this.compileObjectMethodCallTo(boundCall, receiver as ExpressionSyntax, classBuilder, candidate.callee as MethodBuilder, memberAccess.nameToken.text);
         });
+    }
+
+    /// The constructor that a class of another language has for the classes made from it (Foreign/ForeignModuleText.flet): it takes the
+    /// other language's own object, which no program has, and only `super.foreign(...)` names it.
+    fun isForClassesOnly(classBuilder: ClassBuilder, constructor: String): Bool {
+        return constructor == foreignMaker && classBuilder.module.source.foreign != null;
     }
 
     /// A method that the foreign file of a class declares, and that Froglet cannot use: the error says why.
@@ -10294,7 +10300,7 @@ export class BytecodeCompiler {
         ClassBuilder? staticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (staticType != null) {
             List<FunctionBuilder>? namedConstructors = staticType.namedConstructors.get(memberAccess.nameToken.text);
-            if (namedConstructors != null) {
+            if (namedConstructors != null && !this.isForClassesOnly(staticType, memberAccess.nameToken.text)) {
                 FunctionBuilder? chosenConstructor = null;
                 if (namedConstructors.length == 1) {
                     chosenConstructor = namedConstructors[0];

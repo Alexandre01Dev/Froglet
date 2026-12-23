@@ -1,7 +1,10 @@
 # `frog lsp`: the language server of the frog written in Froglet
 
 `frog lsp` serves the Language Server Protocol over its standard input and output, for any editor that speaks it.
-Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. It reads
+Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. A program headed `target jvm`
+or `target web` is checked for that target. A file that is not the program's first one is checked as a part of it: an import
+that is not found from its own folder is looked for from the root of the project, or without a `project.pad` from the folder
+above that holds a `main.flet`. It reads
 `project.pad`, packages, and the `include` of `.html`, `.css`, `.moss` and `.fletx` files, so it does not report the
 errors the C# server reports on code the newer compiler accepts. It never writes a file.
 
@@ -24,6 +27,7 @@ error.
 | `textDocument/documentSymbol`, `foldingRange`, `semanticTokens/full` | from the syntax tree, also while the file does not compile |
 | `textDocument/completion` | by context, also on Ctrl+Space without a trigger character. After a dot: the members of the receiver's type, read from the syntax trees, so `page.` lists a page's ids and `page.more.` its element's methods while the file does not compile. At statement start: locals, parameters, globals, imported names, the library, keywords and snippets (`for`, `fun`, `if`, `match`, …). Inside an expression: the same without statement snippets. Where a type goes: types. After `import` or `include`: the modules beside the file and in the project, whatever their language (`physics`, with the detail `physics.h, C`), then the library's; after `import`, the languages too, and those only before a string. Inside `import m.{ }`: the names m offers and that are not written yet. Inside `include "…"` and `import c "…"`: the files they can name, and for C the headers of the installed libraries. Nothing in a comment or a string. Trigger characters: `.` `:` `<` `"` `/`, and `{` and space, which answer only in an import. A list of more than 1,000 names is cut to those that hold what is typed |
 | hover, definition, completion in an included `.html`, `.css` or `.moss` file | an id's member and handle type, a class's rule in the linked style sheet, a MOSS property's kind and keywords, a token's declaration; the classes the linked sheets style inside `class="…"`; MOSS properties, their keywords and the sheet's tokens |
+| hover, definition, signature help on a function that shares its name | the one that the call gives its arguments to: by how many there are, their names, their types when they show |
 | `textDocument/signatureHelp` | the function, the `init`, the record or the enum variant that a call names, from any file, and the argument the caret is in, given by its place or by its name; the comment's line about each parameter |
 | `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and the `import` of a name that another file offers: a Froglet file's, a header's |
 | `froglet/introspect/document`, `froglet/introspect/analysis`, `froglet/contractAccess` | as the C# server answers them |
@@ -50,7 +54,8 @@ my-game/
   struck out, with the reason.
 - Hover on `step` shows `fun step(at: Vec2, ref speed: Vec2, dt: Float): Vec2`, the comment of the header, the declaration as C
   writes it, and `physics.h:3`. Hover on `physics` says how many names it has, and how many cannot be used.
-- Go to definition opens physics.h on the name, at the right column.
+- Go to definition opens physics.h on the name, at the right column, never on a comment that says the word. A name that no file
+  writes, as a method of the JDK or what a module of Python makes as it runs, has no definition.
 - A problem of the header (one it includes is missing) shows in the header and at the import. An error about a name that cannot be
   used points to where the header declares it. A name written in another case or with other underscores is corrected:
   `sqlite3.sqlite3_stmt` is `Sqlite3Stmt`.

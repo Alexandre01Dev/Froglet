@@ -268,6 +268,9 @@ export class FletHost {
     var sourceModuleProviderCount: Int = 0;
     /// Whether this host claims .moss files with MOSS, ported to Froglet (Moss/MossModule.flet). Not part of the C#
     /// host surface: only the self-hosted `frog` sets it, for the hosts it builds itself.
+    /// The folder that dotted imports start from when it is not the entry's: the editor checks one file of a program by itself,
+    /// and that program's imports start where its own entry is.
+    var importRoot: String? = null;
     var mossProvider: Bool = false;
     /// Whether this host claims .html and .htm files (Html/HtmlModule.flet): a page's ids, a fragment's component.
     /// Set only by the self-hosted `frog`, as mossProvider.
