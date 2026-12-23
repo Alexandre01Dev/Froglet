@@ -8,7 +8,8 @@
 # Such a const was not held to its type before 2026-12-22, and a program that tests it with an `assert` or a `panic` was
 # accepted. So where a Thing is needed it is a warning in this version (nullable_locals/lenient.flet, with the lines of
 # lenient.want), and a null given there is an error when the program runs (nullable_locals/places.flet: each place, and
-# places.web.txt what a page does). With the type written it is an error when compiling, as before.
+# places.web.txt what a page does: the same, since it holds a value to its type). With the type written it is an error
+# when compiling, as before.
 #
 #   Tools/FletSelfHost/tests/nullable_locals.sh <native frog> <work folder> [<FletVm binary>]
 #
