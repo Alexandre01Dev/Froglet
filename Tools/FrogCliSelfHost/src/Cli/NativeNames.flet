@@ -169,9 +169,10 @@ export class LibraryNeeds {
     var warnings: List<Diagnostic> = [];
 }
 
-export fun libraryNeeds(mod: BytecodeModule, host: FletHost): LibraryNeeds {
+/// `called`: a function its caller calls that has no glue; null when all have one.
+export fun libraryNeeds(mod: BytecodeModule, host: FletHost, called: String?): LibraryNeeds {
     LibraryNeeds needs = LibraryNeeds();
-    List<Bool> reached = reachedCode(mod, null, true);
+    List<Bool> reached = reachedCode(mod, called, true);
     for (i in 0..mod.instructions.length) {
         Instruction instruction = mod.instructions[i];
         if (reached[i] && instruction.opCode == OpCode.CallNative && isPageFunction(host.getFunction(instruction.operand).qualifiedName)) {

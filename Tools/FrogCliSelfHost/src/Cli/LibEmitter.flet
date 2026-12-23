@@ -1457,9 +1457,25 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
         return false;
     }
-    LibraryNeeds needs = libraryNeeds(compiled.module as BytecodeModule, host);
+    if (!buildLibraryOf(tc, compiled.module as BytecodeModule, host, exports, null, name, file, outDir, wantStatic, wantShared, devMode, quiet)) {
+        return false;
+    }
+    if (place != null) {
+        String? failure = writePageBeside(place as PagePlace, compiled.module as BytecodeModule, quiet);
+        if (failure != null) {
+            cli.eprint("error: ${failure as String}");
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The C library `name` of a program that is compiled, with `exports` as its functions, in `outDir`. `file` is what its
+/// messages name, `called` the export that has no glue (libraryNeeds).
+export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: FletHost, exports: LibExports, called: String?, name: String, file: String, outDir: String, wantStatic: Bool, wantShared: Bool, devMode: Bool, quiet: Bool): Bool {
+    LibraryNeeds needs = libraryNeeds(program, host, called);
     printDiagnostics(needs.warnings, true);
-    Module mod = readModule(writeBytecode(compiled.module as BytecodeModule, host));
+    Module mod = readModule(writeBytecode(program, host));
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {
         cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");
@@ -1575,13 +1591,6 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         print("  ${headerPath}");
         String noun = if (symbols.length == 1) "function" else "functions";
         print("  ${symbols.length} ${noun} exported: ${symbols.join(", ")}");
-    }
-    if (place != null) {
-        String? failure = writePageBeside(place as PagePlace, compiled.module as BytecodeModule, quiet);
-        if (failure != null) {
-            cli.eprint("error: ${failure as String}");
-            return false;
-        }
     }
     return true;
 }
