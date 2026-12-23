@@ -1031,6 +1031,11 @@ fun cmdBuild(args: CliArguments): Int {
         args.values["target"] = "jvm";
         args.flags["lib"] = true;
     }
+    if (args.hasFlag("python")) {
+        // And `--python` the one for Python programs.
+        args.values["for"] = "python";
+        args.flags["lib"] = true;
+    }
     if (args.getValue("target") == "jvm") {
         return if (args.hasFlag("lib")) javaLibrary(args, target) else jvmProgram(args, target, false);
     }
