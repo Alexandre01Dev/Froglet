@@ -160,3 +160,14 @@ java_run() { # <jar> <class> [java's options]: runs a class of the folder `class
 kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the library of a jar, with what Kotlin needs to run
     kotlinc -cp "$1" "$2" -include-runtime -d "$3"
 }
+
+zig_here() { # <arguments>: zig, its cache kept from one folder to the next
+    ZIG_GLOBAL_CACHE_DIR="$dir/../home/zig" zig "$@"
+}
+
+nim_here() { # <arguments>: nim, its files in the folder, quiet but for warnings and errors. Without Apple's tools zig compiles its C.
+    local cc=()
+    [ -z "${without_apple:-}${CC:-}" ] || cc=(--cc:clang "--clang.exe:$dir/cc" "--clang.linkerexe:$dir/cc")
+    [ ${#cc[@]} = 0 ] || { printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-zig cc}" > "$dir/cc" && chmod +x "$dir/cc"; }
+    nim "$1" --hints:off "--nimcache:$dir/nimcache" ${cc[@]+"${cc[@]}"} "${@:2}"
+}

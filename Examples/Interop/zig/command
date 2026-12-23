@@ -1,0 +1,2 @@
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; zig_here build-lib -dynamic -O ReleaseSafe --name greet greet.zig
+run main.flet

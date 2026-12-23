@@ -91,26 +91,6 @@ class RustWriter {
         return this.holdsOnly(type, test, seen);
     }
 
-    /// Whether a value of `type` holds one of `owner` with nothing between: Rust needs a box there.
-    fun holdsWithin(type: LibType, owner: String, seen: List<String>): Bool {
-        if (type.name == owner) { return true; }
-        if (type.name == "List" || type.name == "Map" || type.name == "Set" || seen.contains(type.name)) { return false; }
-        seen.add(type.name);
-        List<BoundValue> fields = [];
-        BoundRecord? record = this.library.boundRecord(type.name);
-        BoundEnum? one = this.library.boundEnum(type.name);
-        if (record != null) { fields = record.fields; }
-        if (one != null) {
-            for (case in one.cases) {
-                for (field in case.fields) { fields.add(field); }
-            }
-        }
-        for (field in fields) {
-            if (this.holdsWithin(field.type, owner, seen)) { return true; }
-        }
-        return false;
-    }
-
     /// The type of a value this side owns. `owner`: the record or enum it is a field of, or "".
     fun ownedType(type: LibType, owner: String): String {
         if (type.isNullable) { return "${this.std("Option")}<${this.ownedType(type.present(), owner)}>"; }
@@ -123,8 +103,7 @@ class RustWriter {
             return if (this.answers(type.parts[0], "whole")) "${this.std("HashMap")}<${inside}>" else "${this.std("Vec")}<(${inside})>";
         }
         String name = pascalCase(type.name);
-        List<String> seen = [];
-        return if (owner != "" && this.library.boundClass(type.name) == null && this.holdsWithin(type, owner, seen)) "${this.std("Box")}<${name}>" else name;
+        return if (owner != "" && this.library.boundClass(type.name) == null && this.library.holdsWithin(type, owner)) "${this.std("Box")}<${name}>" else name;
     }
 
     /// The type of a parameter: what a function only reads is lent to it.

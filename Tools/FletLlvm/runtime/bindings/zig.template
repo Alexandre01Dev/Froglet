@@ -1,0 +1,552 @@
+//! The native library of this package, and how Zig's values reach it. Nothing here is for others to use.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Allocator = std.mem.Allocator;
+
+pub const Error = error{ @ERROR@, OutOfMemory };
+
+/// What the library knows an object by: a number written as a pointer, never an address.
+pub const Handle = *opaque {};
+pub const Runtime = opaque {};
+
+extern fn @VERSION@() i32;
+extern fn @SHARED@(runtime: *?*Runtime) i32;
+extern fn @DESTROY@(runtime: ?*Runtime) void;
+extern fn @CODE@(runtime: ?*const Runtime) [*:0]const u8;
+extern fn @MESSAGE@(runtime: ?*const Runtime) [*:0]const u8;
+extern fn @FREE@(text: *Bytes) void;
+
+/// What the library is given is written in the memory of C, which the library itself uses.
+const memory = std.heap.c_allocator;
+
+// ── One thread's use of the library ──
+
+const Own = struct {
+    /// Where the calls of this thread leave their error.
+    runtime: *Runtime,
+    /// An error that the library knows nothing of, in the place of its own: `fail`, and what is refused here.
+    failure: ?Failure = null,
+    /// What a function given to the library failed with last.
+    raised: ?anyerror = null,
+
+    fn forget(self: *Own) void {
+        if (self.failure) |failure| {
+            memory.free(failure.code);
+            memory.free(failure.message);
+        }
+        self.failure = null;
+    }
+};
+
+threadlocal var own: ?*Own = null;
+
+fn ownThread() Error!*Own {
+    return own orelse {
+        if (@VERSION@() != @ABI@) @panic("@NAME@: its Zig files and its native library were not built together");
+        const made = try memory.create(Own);
+        errdefer memory.destroy(made);
+        // The library starts with the first of them. When it does not, each call says why.
+        var runtime: ?*Runtime = null;
+        _ = @SHARED@(&runtime);
+        made.* = .{ .runtime = runtime orelse return error.OutOfMemory };
+        own = made;
+        AtEnd.tell(made);
+        return made;
+    };
+}
+
+/// Where a call leaves its error: each one starts here.
+pub fn thread() Error!*Runtime {
+    const mine = try ownThread();
+    mine.forget();
+    return mine.runtime;
+}
+
+/// The same for what only fails when the program is wrong: a property.
+pub fn sureThread() *Runtime {
+    return thread() catch @panic("@NAME@: out of memory");
+}
+
+fn ended(value: ?*anyopaque) callconv(.c) void {
+    own = null;
+    const mine: *Own = @ptrCast(@alignCast(value orelse return));
+    mine.forget();
+    @DESTROY@(mine.runtime);
+    memory.destroy(mine);
+}
+
+/// Has the system call `ended` when this thread ends.
+const AtEnd = struct {
+    const is_windows = builtin.os.tag == .windows;
+    const Key = if (is_windows) u32 else if (builtin.os.tag == .macos) c_ulong else c_uint;
+
+    extern "c" fn pthread_key_create(key: *Key, destructor: *const fn (?*anyopaque) callconv(.c) void) c_int;
+    extern "c" fn pthread_setspecific(key: Key, value: ?*const anyopaque) c_int;
+    extern "kernel32" fn FlsAlloc(callback: *const fn (?*anyopaque) callconv(.c) void) callconv(.c) u32;
+    extern "kernel32" fn FlsSetValue(key: Key, value: ?*const anyopaque) callconv(.c) i32;
+
+    var key: Key = undefined;
+    /// 0 before the key is made, 1 meanwhile, 2 then, 3 when the system has none left.
+    var state: u8 = 0;
+
+    fn tell(mine: *Own) void {
+        if (@cmpxchgStrong(u8, &state, 0, 1, .acquire, .acquire) == null) {
+            const made = if (is_windows) made: {
+                key = FlsAlloc(&ended);
+                break :made key != 0xffffffff;
+            } else pthread_key_create(&key, &ended) == 0;
+            @atomicStore(u8, &state, if (made) 2 else 3, .release);
+        }
+        while (@atomicLoad(u8, &state, .acquire) == 1) std.atomic.spinLoopHint();
+        if (@atomicLoad(u8, &state, .acquire) == 2) {
+            _ = if (is_windows) FlsSetValue(key, mine) else pthread_setspecific(key, mine);
+        }
+    }
+};
+
+// ── Errors ──
+
+/// A failure of the library.
+pub const Failure = struct {
+    /// Which it is: the code of the library's own Error, or one of Froglet's (`FLET2002`, a division by zero).
+    code: []const u8,
+    message: []const u8,
+
+    pub fn is(self: Failure, code: []const u8) bool {
+        return std.mem.eql(u8, self.code, code);
+    }
+};
+
+/// Why the last call of this thread returned `error.@ERROR@`. Its texts are there until the next call of the thread.
+pub fn lastError() Failure {
+    const mine = own orelse return .{ .code = "", .message = "" };
+    return mine.failure orelse .{ .code = std.mem.span(@CODE@(mine.runtime)), .message = std.mem.span(@MESSAGE@(mine.runtime)) };
+}
+
+/// What a function given to the library fails with, to say a code and a message: `return fail("NO_WAY", "Not today.")`. Any
+/// other error does too, under its name.
+pub fn fail(code: []const u8, message: []const u8) Error {
+    const mine = try ownThread();
+    const kept = try memory.dupe(u8, code);
+    // Not by errdefer: this function gives an error when all went well.
+    const said = memory.dupe(u8, message) catch |failure| {
+        memory.free(kept);
+        return failure;
+    };
+    mine.forget();
+    mine.failure = .{ .code = kept, .message = said };
+    return error.@ERROR@;
+}
+
+/// The status of a call, as an error.
+pub fn done(status: i32) Error!void {
+    if (status != 0) return error.@ERROR@;
+}
+
+/// The same for a property, which fails only on an object that was let go of.
+pub fn sure(status: i32) void {
+    if (status != 0) std.debug.panic("@NAME@: {s}", .{lastError().message});
+}
+
+// ── Objects ──
+
+/// An object that a value holds, for whoever lets go of the value.
+const Held = struct {
+    handle: Handle,
+    release: *const fn (Handle) callconv(.c) void,
+    next: ?*Held,
+};
+
+/// The memory of a value that the library gave, and the objects in it.
+pub const Memory = struct {
+    arena: std.heap.ArenaAllocator,
+    objects: ?*Held = null,
+
+    fn init(allocator: Allocator) Allocator.Error!*Memory {
+        const made = try allocator.create(Memory);
+        made.* = .{ .arena = std.heap.ArenaAllocator.init(allocator) };
+        return made;
+    }
+
+    pub fn deinit(self: *Memory) void {
+        var next = self.objects;
+        while (next) |held| : (next = held.next) held.release(held.handle);
+        const allocator = self.arena.child_allocator;
+        self.arena.deinit();
+        allocator.destroy(self);
+    }
+};
+
+/// What a call gave, when it holds texts, lists or objects.
+pub fn Owned(comptime T: type) type {
+    return struct {
+        value: T,
+        memory: *Memory,
+
+        /// Frees the memory of `value` and lets go of the objects in it: `retain` the one you keep.
+        pub fn deinit(self: @This()) void {
+            self.memory.deinit();
+        }
+    };
+}
+
+// ── What the library made: a text, or a value as bytes ──
+
+pub const Bytes = extern struct {
+    utf8: ?[*]const u8 = null,
+    length: usize = 0,
+
+    fn all(self: Bytes) []const u8 {
+        return if (self.utf8) |utf8| utf8[0..self.length] else "";
+    }
+
+    pub fn free(self: *Bytes) void {
+        @FREE@(self);
+    }
+
+    /// The text of a call, or why there is none.
+    pub fn shown(self: Bytes, status: i32) []const u8 {
+        return if (status == 0) self.all() else lastError().message;
+    }
+
+    /// The text, in memory of the caller's.
+    pub fn text(self: *Bytes, allocator: Allocator) Allocator.Error![]u8 {
+        defer @FREE@(self);
+        return allocator.dupe(u8, self.all());
+    }
+
+    /// A value that needs no memory.
+    pub fn plain(self: *Bytes, comptime Kind: type) Kind.flet_type {
+        defer @FREE@(self);
+        var from: Reader = .{ .bytes = self.all(), .allocator = undefined };
+        return Kind.read(&from) catch unreachable;
+    }
+
+    /// A list or a text of one piece, which the caller frees.
+    pub fn flat(self: *Bytes, comptime Kind: type, comptime T: type, allocator: Allocator) Allocator.Error!T {
+        defer @FREE@(self);
+        var from: Reader = .{ .bytes = self.all(), .allocator = allocator };
+        return Kind.read(&from);
+    }
+
+    /// Any other value, with its memory. Without enough of it, the objects in the value are let go of.
+    pub fn owned(self: *Bytes, comptime Kind: type, allocator: Allocator) Allocator.Error!Owned(Kind.flet_type) {
+        defer @FREE@(self);
+        return self.held(Kind, allocator) catch |failure| {
+            if (self.held(Kind, memory)) |value| value.deinit() else |_| {}
+            return failure;
+        };
+    }
+
+    fn held(self: Bytes, comptime Kind: type, allocator: Allocator) Allocator.Error!Owned(Kind.flet_type) {
+        const kept = try Memory.init(allocator);
+        errdefer kept.deinit();
+        var from: Reader = .{ .bytes = self.all(), .allocator = kept.arena.allocator(), .objects = &kept.objects };
+        return .{ .value = try Kind.read(&from), .memory = kept };
+    }
+};
+
+// ── Values as bytes (Docs/froglet/c-abi.md of Froglet) ──
+
+/// The bytes of `value`, for one call: `deinit` them after it.
+pub fn write(comptime Kind: type, value: Kind.flet_type) Error!Writer {
+    var out: Writer = .{};
+    errdefer out.deinit();
+    try Kind.write(&out, value);
+    return out;
+}
+
+pub const Writer = struct {
+    memory: []u8 = &.{},
+    used: usize = 0,
+    /// How many values the one being written is in: a value that holds itself has no end.
+    depth: usize = 0,
+    /// Where the objects that are written are noted, when they are let go of later: those that a function gives.
+    objects: ?*Memory = null,
+
+    pub fn deinit(self: Writer) void {
+        memory.free(self.memory);
+    }
+
+    pub fn pointer(self: Writer) [*]const u8 {
+        return self.memory.ptr;
+    }
+
+    fn room(self: *Writer, count: usize) Error![]u8 {
+        if (self.memory.len - self.used < count) self.memory = try memory.realloc(self.memory, 2 * (self.used + count) + 32);
+        defer self.used += count;
+        return self.memory[self.used..][0..count];
+    }
+
+    pub fn whole(self: *Writer, value: i64) Error!void {
+        std.mem.writeInt(i64, (try self.room(8))[0..8], value, .little);
+    }
+
+    fn many(self: *Writer, bytes: []const u8) Error!void {
+        @memcpy(try self.room(bytes.len), bytes);
+    }
+
+    fn enter(self: *Writer) Error!void {
+        self.depth += 1;
+        // The library says so itself, of more than 200: this only ends what has no end.
+        if (self.depth > 1000) return fail("FLETC1517", "A value holds itself.");
+    }
+};
+
+pub const Reader = struct {
+    bytes: []const u8,
+    allocator: Allocator,
+    objects: ?*?*Held = null,
+
+    fn take(self: *Reader, count: usize) []const u8 {
+        defer self.bytes = self.bytes[count..];
+        return self.bytes[0..count];
+    }
+
+    pub fn whole(self: *Reader) i64 {
+        return std.mem.readInt(i64, self.take(8)[0..8], .little);
+    }
+};
+
+pub fn Whole(comptime T: type) type {
+    return struct {
+        pub const flet_type = T;
+
+        pub fn write(out: *Writer, value: T) Error!void {
+            // The library refuses the numbers above the greatest Int, which come out below zero here.
+            try out.whole(if (T == u64) @bitCast(value) else value);
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!T {
+            return if (T == u64) @bitCast(from.whole()) else @intCast(from.whole());
+        }
+    };
+}
+
+pub fn Real(comptime T: type) type {
+    return struct {
+        pub const flet_type = T;
+
+        pub fn write(out: *Writer, value: T) Error!void {
+            try out.whole(@bitCast(@as(f64, value)));
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!T {
+            return @floatCast(@as(f64, @bitCast(from.whole())));
+        }
+    };
+}
+
+pub const Truth = struct {
+    pub const flet_type = bool;
+
+    pub fn write(out: *Writer, value: bool) Error!void {
+        (try out.room(1))[0] = @intFromBool(value);
+    }
+
+    pub fn read(from: *Reader) Allocator.Error!bool {
+        return from.take(1)[0] != 0;
+    }
+};
+
+/// A text, or the bytes of a file, which cross alike.
+pub const Text = struct {
+    pub const flet_type = []const u8;
+
+    pub fn write(out: *Writer, value: []const u8) Error!void {
+        try out.whole(@intCast(value.len));
+        try out.many(value);
+    }
+
+    pub fn read(from: *Reader) Allocator.Error![]u8 {
+        return from.allocator.dupe(u8, from.take(@intCast(from.whole())));
+    }
+};
+
+/// The number of a case. Zig has changed the name of what gives it: this holds in every version.
+pub fn caseNumber(value: anytype) i32 {
+    return @as(*const i32, @ptrCast(&value)).*;
+}
+
+/// An enum whose cases hold nothing.
+pub fn Case(comptime T: type) type {
+    return struct {
+        pub const flet_type = T;
+
+        pub fn write(out: *Writer, value: T) Error!void {
+            try out.whole(caseNumber(value));
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!T {
+            const number: i32 = @intCast(from.whole());
+            return @as(*const T, @ptrCast(&number)).*;
+        }
+    };
+}
+
+pub fn Maybe(comptime Kind: type) type {
+    return struct {
+        pub const flet_type = ?Kind.flet_type;
+
+        pub fn write(out: *Writer, value: flet_type) Error!void {
+            try Truth.write(out, value != null);
+            if (value) |given| try Kind.write(out, given);
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!flet_type {
+            return if (try Truth.read(from)) try Kind.read(from) else null;
+        }
+    };
+}
+
+/// A value that may hold one of its own type: it is behind a pointer.
+pub fn One(comptime Kind: type) type {
+    return struct {
+        pub const flet_type = *const Kind.flet_type;
+
+        pub fn write(out: *Writer, value: flet_type) Error!void {
+            try out.enter();
+            try Kind.write(out, value.*);
+            out.depth -= 1;
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!flet_type {
+            const made = try from.allocator.create(Kind.flet_type);
+            made.* = try Kind.read(from);
+            return made;
+        }
+    };
+}
+
+pub fn Many(comptime Kind: type) type {
+    return struct {
+        pub const flet_type = []const Kind.flet_type;
+        /// Numbers of eight bytes go as they are in memory: every system the library is made for is little-endian.
+        const is_copied = Kind.flet_type == i64 or Kind.flet_type == f64;
+
+        pub fn write(out: *Writer, values: flet_type) Error!void {
+            try out.whole(@intCast(values.len));
+            if (is_copied) return out.many(std.mem.sliceAsBytes(values));
+            try out.enter();
+            for (values) |value| try Kind.write(out, value);
+            out.depth -= 1;
+        }
+
+        pub fn read(from: *Reader) Allocator.Error![]Kind.flet_type {
+            const values = try from.allocator.alloc(Kind.flet_type, @intCast(from.whole()));
+            if (is_copied) {
+                @memcpy(std.mem.sliceAsBytes(values), from.take(8 * values.len));
+            } else for (values) |*value| {
+                value.* = try Kind.read(from);
+            }
+            return values;
+        }
+    };
+}
+
+/// The map of Zig's library that keeps the order of its entries, as Froglet's does, by whichever name this Zig has for it.
+pub fn Map(comptime K: type, comptime V: type) type {
+    if (@hasDecl(std.array_hash_map, "Auto")) {
+        return if (K == []const u8) std.array_hash_map.String(V) else std.array_hash_map.Auto(K, V);
+    }
+    return if (K == []const u8) std.StringArrayHashMapUnmanaged(V) else std.AutoArrayHashMapUnmanaged(K, V);
+}
+
+/// A set, as Zig's library has them: a map whose values are nothing.
+pub fn Set(comptime T: type) type {
+    return Map(T, void);
+}
+
+/// One entry of a map whose keys Zig's maps do not take.
+pub fn KeyValue(comptime K: type, comptime V: type) type {
+    return struct { key: K, value: V };
+}
+
+/// The value of a set's entry.
+const Nothing = struct {
+    pub const flet_type = void;
+
+    pub fn write(_: *Writer, _: void) Error!void {}
+
+    pub fn read(_: *Reader) Allocator.Error!void {}
+};
+
+pub fn SetOf(comptime Kind: type) type {
+    return MapOf(Kind, Nothing);
+}
+
+pub fn MapOf(comptime K: type, comptime V: type) type {
+    return struct {
+        pub const flet_type = Map(K.flet_type, V.flet_type);
+
+        pub fn write(out: *Writer, values: flet_type) Error!void {
+            try out.whole(@intCast(values.count()));
+            try out.enter();
+            for (values.keys(), values.values()) |key, value| {
+                try K.write(out, key);
+                try V.write(out, value);
+            }
+            out.depth -= 1;
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!flet_type {
+            const count: usize = @intCast(from.whole());
+            var values: flet_type = .empty;
+            try values.ensureTotalCapacity(from.allocator, count);
+            for (0..count) |_| {
+                const key = try K.read(from);
+                values.putAssumeCapacity(key, try V.read(from));
+            }
+            return values;
+        }
+    };
+}
+
+pub fn PairOf(comptime K: type, comptime V: type) type {
+    return struct {
+        pub const flet_type = KeyValue(K.flet_type, V.flet_type);
+
+        pub fn write(out: *Writer, value: flet_type) Error!void {
+            try K.write(out, value.key);
+            try V.write(out, value.value);
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!flet_type {
+            const key = try K.read(from);
+            return .{ .key = key, .value = try V.read(from) };
+        }
+    };
+}
+
+/// An object of the class `T`, which `release` lets go of. `Kept`: `T`, or `?T`.
+pub fn Instance(comptime T: type, comptime Kept: type, comptime release: *const fn (Handle) callconv(.c) void) type {
+    return struct {
+        pub const flet_type = Kept;
+
+        pub fn write(out: *Writer, value: flet_type) Error!void {
+            const object: T = if (Kept == T) value else value orelse return out.whole(0);
+            try out.whole(@intCast(@intFromPtr(object.flet_handle)));
+            if (out.objects) |objects| {
+                // Given with the value: also when there is no memory left to note it.
+                errdefer release(object.flet_handle);
+                try hold(objects.arena.allocator(), &objects.objects, object.flet_handle);
+            }
+        }
+
+        pub fn read(from: *Reader) Allocator.Error!flet_type {
+            const number = from.whole();
+            if (Kept != T and number == 0) return null;
+            const handle: Handle = @ptrFromInt(@as(usize, @intCast(number)));
+            errdefer release(handle);
+            if (from.objects) |objects| try hold(from.allocator, objects, handle);
+            return .{ .flet_handle = handle };
+        }
+
+        fn hold(allocator: Allocator, objects: *?*Held, handle: Handle) Allocator.Error!void {
+            const held = try allocator.create(Held);
+            held.* = .{ .handle = handle, .release = release, .next = objects.* };
+            objects.* = held;
+        }
+    };
+}
