@@ -1,0 +1,137 @@
+// Global variables of the top-level code: read before and after they have a value, constant, in loops, captured, thrown over.
+Int SIZE = 5;
+Float RATE = 1.5;
+Float WHOLE = 2;
+String NAME = "pond";
+Bool OPEN = true;
+Int? NEVER = null;
+
+fun early(): Any? {
+    return LATE;
+}
+
+fun sizes(): String {
+    return "${SIZE} ${RATE} ${WHOLE} ${NAME} ${OPEN} ${NEVER} ${LATE}";
+}
+
+class Frog {
+    var legs: Int;
+
+    init() {
+        this.legs = SIZE - 1;
+        made += 1;
+    }
+
+    fun toString(): String {
+        return "${NAME} frog ${this.legs} ${made} ${AFTER}";
+    }
+}
+
+print("early ${early()}");
+Int LATE = 7;
+print("${early()} ${sizes()}");
+
+var made = 0;
+Any? AFTER = null;
+Frog first = Frog();
+print(first);
+AFTER = "after";
+print(Frog(), made);
+
+// A constant that a function changes is not one.
+var level = 1;
+fun raise(by: Int) { level += by; }
+raise(SIZE);
+print(level);
+
+// Conditional first values.
+var maybe = 0;
+if (SIZE > 3) {
+    maybe = 10;
+}
+Any? late2 = if (maybe > 5) "set" else null;
+print("${maybe} ${late2}");
+
+// Loops of the top-level code: numbers, texts, lists, objects, a value read after the loop.
+var sum = 0;
+var text = "";
+List<Int> seen = [];
+Frog? kept = null;
+var last = -1;
+for (i in 0..8) {
+    if (i == 2) { continue; }
+    if (i == 7) { break; }
+    var twice = i * 2;
+    sum += twice;
+    text = text + "${i},";
+    seen.add(twice);
+    if (i % 3 == 0) { kept = Frog(); }
+    last = i;
+}
+print(sum, text, seen, last, made);
+print("${kept}");
+
+// A loop whose variables a function value has.
+List<fun(): Int> calls = [];
+for (i in 0..3) {
+    var own = i * 10;
+    calls.add(fun(): Int => own + i);
+    own += 1;
+}
+for (call in calls) { print(call()); }
+
+// A variable of a loop that changes what it holds.
+Any? shape = 1;
+var turns = 0;
+while (turns < 6) {
+    shape = if (turns % 3 == 0) "text ${turns}" else if (turns % 3 == 1) [turns] else turns;
+    print("${shape}");
+    turns += 1;
+}
+
+// Thrown over: what the handler reads is what was there when it was thrown.
+var step = 0;
+var caught = 0;
+String where = "none";
+while (step < 5) {
+    try {
+        where = "in ${step}";
+        if (step % 2 == 1) { throw Error("ODD", "step ${step}"); }
+        where = "out ${step}";
+    } catch (e: Error) {
+        caught += 1;
+        print(e.code, where, caught);
+    }
+    step += 1;
+}
+print(step, caught, where);
+
+// Nested loops over a map and a list of the program.
+Map<String, Int> counts = {};
+for (word in ["a", "b", "a", "c", "b", "a"]) {
+    counts[word] = (counts.get(word) ?? 0) + 1;
+}
+for (key, value in counts) {
+    for (j in 0..value) { sum += j; }
+    print(key, value);
+}
+print(sum);
+
+// Swapped in a loop, so that each takes what the other let go of.
+List<Int> left = [1, 2];
+List<Int> right = [3];
+for (round in 0..5) {
+    List<Int> held = left;
+    left = right;
+    right = held;
+    left.add(round);
+}
+print(left, right);
+
+// A global given its value in a block that always runs, read by a function the block calls.
+var total = 0;
+for (n in 0..4) {
+    total += n;
+    raise(total);
+}
+print(total, level);

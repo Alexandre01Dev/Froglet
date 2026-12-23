@@ -1272,9 +1272,13 @@ class FullWriter {
                 String none = this.op("icmp eq i64 ${tag}, 0");
                 cell = this.op("select i1 ${none}, ptr @fletllvm_nothing, ptr ${cell}");
             }
+            // The parts of null are null.
+            Bool lacking = this.lacking;
+            this.lacking = lacking || fact % 64 >= 32;
             for (i in 0..facts.length) {
                 parts.add(this.fromMemory(cell, 16 + 16 * i, facts[i], state, memoryNote(11), e.local));
             }
+            this.lacking = lacking;
         } else {
             // One more than its variant, or 0 for null: numbers that follow each other, which a match takes in one step.
             String whole = this.op("and i64 ${e.tag}, -32769");
@@ -1288,11 +1292,12 @@ class FullWriter {
                 }
                 this.line("call void @fletllvm_open_enum(i64 ${e.bits}, i64 ${whole}, ptr %s0, i32 ${facts.length})");
                 // A part its variant lacks is null there.
+                Bool lacking = this.lacking;
                 this.lacking = true;
                 for (i in 0..facts.length) {
                     parts.add(this.fromMemory("%s${i}", 0, facts[i], state, "", e.local));
                 }
-                this.lacking = false;
+                this.lacking = lacking;
             }
         }
         VEntry open = this.inParts(fact, tag, parts);

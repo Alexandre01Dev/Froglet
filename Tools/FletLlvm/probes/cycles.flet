@@ -1,0 +1,138 @@
+// What can be part of a cycle and what cannot (Kinds.markPlain): each round makes one of every shape and drops it. A tree
+// of enum values or a chain of records never leads back to itself; an object, a list, a map or a captured variable can,
+// through anything they hold. What the program prints must be right whichever of them the collector takes, and the memory
+// it holds must not grow with the rounds.
+enum Tree { leaf, node(Tree, Int, Tree) }
+record Link { value: Int, next: Link? }
+class Node { var name: String; var parent: Node?; var children: List<Node>; init(name: String) { this.name = name; List<Node> none = []; this.children = none; } }
+class Owner { var card: Card?; var padding: String; init() { this.padding = "padding of an owner, longer than what a text keeps inline"; } }
+record Card { owner: Owner, label: String }
+enum Shape { dot, many(List<Shape>), named(String, Shape) }
+class Button { var press: fun(Int): Int; var count: Int; init() { this.press = fun(n: Int): Int => n; this.count = 0; } }
+class Registry { var entries: Map<String, Registry>; init() { Map<String, Registry> m = {}; this.entries = m; } }
+class Loose { var any: Any; init() { this.any = 0; } }
+record Box { any: Any }
+class Animal { var name: String; init(name: String) { this.name = name; }
+    fun friend(): Animal? { return null; } }
+class Dog extends Animal { var pal: Animal?; init(name: String) { super(name); }
+    override fun friend(): Animal? { return this.pal; } }
+record Event { who: Node, tree: Tree }
+class Queued { var queue: Deque<Queued>; init() { this.queue = Deque<Queued>(); } }
+class Held { var of: PersistentList<Held>?; init() { } }
+class Cell { var value: Any; init() { this.value = 0; } }
+record Step { run: fun(Int): Int, before: Step? }
+
+fun insert(t: Tree, v: Int): Tree {
+    return match (t) {
+        Tree.leaf => Tree.node(Tree.leaf, v, Tree.leaf),
+        Tree.node(l, x, r) => if (v < x) Tree.node(insert(l, v), x, r) else if (v > x) Tree.node(l, x, insert(r, v)) else t
+    };
+}
+fun sum(t: Tree): Int { return match (t) { Tree.leaf => 0, Tree.node(l, x, r) => sum(l) + x + sum(r) }; }
+
+fun trees(k: Int): Int {
+    Tree t = Tree.leaf;
+    for (i in 0..12) { t = insert(t, (i * 7 + k) % 13); }
+    Tree old = t;
+    t = insert(t, 100);
+    return sum(t) - sum(old);
+}
+fun total(l: Link?): Int { return if (l == null) 0 else l.value + total(l.next); }
+fun ran(s: Step?, x: Int): Int {
+    if (s == null) { return x; }
+    fun(Int): Int run = s.run;
+    return ran(s.before, run(x));
+}
+fun chain(k: Int): Int {
+    Link? l = null;
+    for (i in 0..5) { l = Link(value: i + k, next: l); }
+    Int n = total(l) - 5 * k;
+    Link a = Link(value: 1, next: null);
+    a = a with { next: a };
+    a = a with { next: a, value: 2 };
+    return n + a.value + (a.next?.value ?? 0);
+}
+fun family(k: Int): Int {
+    Node top = Node("top${k % 3}");
+    for (i in 0..3) { Node c = Node("child"); c.parent = top; top.children.add(c); }
+    return top.children.length;
+}
+fun owners(): Int {
+    Owner o = Owner();
+    o.card = Card(owner: o, label: "lll");
+    return (o.card as Card).label.length;
+}
+fun shapes(): Int {
+    List<Shape> all = [Shape.dot];
+    all.add(Shape.many(all));
+    all.add(Shape.named("s", Shape.many(all)));
+    return all.length;
+}
+fun buttons(): Int {
+    Button b = Button();
+    b.press = fun(n: Int): Int { b.count += n; return b.count; };
+    fun(Int): Int press = b.press;
+    return press(4) + b.count;
+}
+fun registries(): Int {
+    Registry r = Registry();
+    r.entries["self"] = r;
+    r.entries["other"] = Registry();
+    return r.entries.length;
+}
+fun loose(): Int {
+    Loose a = Loose();
+    a.any = Box(any: a);
+    Loose b = Loose();
+    List<Any> xs = [1, b];
+    xs.add(xs);
+    b.any = xs;
+    return xs.length;
+}
+fun animals(): Int {
+    Dog a = Dog("a");
+    Dog b = Dog("b");
+    a.pal = b;
+    b.pal = a;
+    Animal c = a;
+    return (c.friend()?.name ?? "").length;
+}
+fun events(k: Int): Int {
+    Node top = Node("top");
+    Node c = Node("child");
+    c.parent = top;
+    top.children.add(c);
+    Event e = Event(who: c, tree: Tree.node(Tree.leaf, k % 2, Tree.leaf));
+    List<Event> log = [e, e with { tree: Tree.leaf }];
+    return log.length;
+}
+fun queues(): Int {
+    Queued q = Queued();
+    q.queue.pushBack(q);
+    Held h = Held();
+    PersistentList<Held> none = PersistentList<Held>();
+    h.of = none.add(h);
+    return q.queue.length + (h.of?.length ?? 0);
+}
+fun cells(): Int {
+    Cell c = Cell();
+    c.value = [{ "in": c }];
+    Cell n = Cell();
+    n.value = 3;
+    return if (n.value is Int) 3 else 0;
+}
+fun steps(k: Int): Int {
+    Step? s = null;
+    for (i in 0..3) { s = Step(run: fun(x: Int): Int => x + i + k % 2, before: s); }
+    Int x = ran(s, 0);
+    fun(Int): Int again = fun(n: Int): Int => n;
+    again = fun(n: Int): Int { return if (n == 0) 0 else again(n - 1) + 1; };
+    return x + again(3);
+}
+
+fun round(k: Int): Int {
+    return trees(k) + chain(k) + family(k) + owners() + shapes() + buttons() + registries() + loose() + animals() + events(k) + queues() + cells() + steps(k);
+}
+var all = 0;
+for (k in 0..3000) { all += round(k); }
+print(all);

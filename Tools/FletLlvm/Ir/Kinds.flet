@@ -258,14 +258,21 @@ export class Kinds {
     var making: Int = 0;
     var takesThis: Map<Int, Bool> = {};
     var copied: Map<Int, Int> = {};
-    // What markPlain found: of each class's own fields, and of it and those that extend it, 0 not looked at, 1 being
-    // looked at, 2 leads to no cycle, 3 may; the same of a place of elements; the classes in the order of `first`.
-    var plainOwn: List<Int> = [];
-    var plainTree: List<Int> = [];
-    var plainCells: Map<Int, Int> = {};
-    /// The same of what the records and then the enums hold.
-    var plainTypes: List<Int> = [];
+    // For markPlain, the graph of what holds what: a node is a class, a record, an enum, then a place of elements or of a
+    // captured variable (cycleCells, by the place); the classes in the order of `first`. Of each node: when it was come to
+    // (0: not yet), the earliest node on the way (cyclePath) that it leads back to, whether it leads to a value of any
+    // kind, and whether a value of it can be part of a cycle, 0 not known yet, 1 yes, 2 no.
     var numbered: List<Int> = [];
+    var cycleCells: Map<Int, Int> = {};
+    var cycleSeen: List<Int> = [];
+    var cycleLow: List<Int> = [];
+    var cycleAny: List<Bool> = [];
+    var cyclic: List<Int> = [];
+    var cyclePath: List<Int> = [];
+    var cycleCount: Int = 0;
+    // The place each node after the types' stands for, and the nodes that lead straight to themselves.
+    var nodeCells: List<Int> = [];
+    var loops: Map<Int, Bool> = {};
     var methodsByName: Map<String, List<Int>> = {};
     var typeFacts: List<Int> = [];
     var typesByName: Map<String, Int> = {};
@@ -321,7 +328,7 @@ export class Kinds {
     var whenTrue: Int = 0;
     var whenFalse: Int = 0;
 
-    init(module: Module, ends: List<Int>) {
+    init(module: Module, ends: List<Int>, given: List<Bool>) {
         this.module = module;
         this.ends = ends;
         this.region = CodeRegion();
@@ -368,8 +375,8 @@ export class Kinds {
         this.pending.add(false);
         this.regions.add(null);
         this.globalCells = this.cellFact.length;
-        for (g in module.globalNames) {
-            this.newCell(NULL());
+        for (g in 0..module.globalNames.length) {
+            this.newCell(if (given[g]) 0 else NULL());
         }
         this.makeFields();
         for (record in module.records) {
@@ -569,140 +576,173 @@ export class Kinds {
         return if (same) 1 else 0;
     }
 
-    /// Finds the classes, the records, the enums, and the lists and maps an instruction makes, from which nothing leads
-    /// back to them: the cycle collector need not look at them.
+    /// Finds the classes, the records, the enums, and the lists and maps an instruction makes, no value of which can be
+    /// part of a cycle: the cycle collector need not look at them. A cycle goes through something that can be changed once
+    /// it is made. A record or an enum's value only holds what was there before it: a tree of them never leads back to
+    /// itself, whatever their types say.
     fun markPlain() {
         Module module = this.module;
         for (k in 0..module.classes.length) {
-            this.plainOwn.add(0);
-            this.plainTree.add(0);
             this.numbered.add(-1);
-        }
-        for (t in 0..module.records.length + module.enums.length) {
-            this.plainTypes.add(0);
         }
         for (k in 0..module.classes.length) {
             if (this.first[k] >= 0) {
                 this.numbered[this.first[k]] = k;
             }
         }
-        for (k in 0..module.classes.length) {
-            if (this.first[k] >= 0 && this.plainClass(k)) {
-                ClassDef c = module.classes[k];
-                c.plain = true;
-                // For the runtime (fletllvm_mod_types) and the code (FullWriter.cycleBit).
-                this.orders[k] = this.orders[k] + 16777216;
-            }
+        Int types = module.classes.length + module.records.length + module.enums.length;
+        for (t in 0..types) {
+            this.newNode();
         }
-        for (t in 0..module.records.length + module.enums.length) {
-            if (this.plainType(t)) {
-                Int at = module.classes.length + t;
-                this.orders[at] = this.orders[at] + 16777216;
+        for (t in 0..types) {
+            if ((t >= module.classes.length || this.first[t] >= 0) && this.inNoCycle(t)) {
+                if (t < module.classes.length) {
+                    module.classes[t].plain = true;
+                }
+                // For the runtime (fletllvm_mod_types) and the code (FullWriter.cycleBit).
+                this.orders[t] = this.orders[t] + 16777216;
             }
         }
         for (ip in 0..module.ops.length) {
             Int op = module.ops[ip];
-            if (op == 41 && this.kinds[ip] > 0) {
+            if ((op == 41 || op == 42) && this.kinds[ip] > 0) {
                 Int? known = this.siteCells.get(ip);
                 if (known != null) {
-                    this.flags[ip] = if (this.plainPlace(known as Int)) 1 else 0;
-                }
-            } else if (op == 42 && this.kinds[ip] > 0) {
-                Int? known = this.siteCells.get(ip);
-                if (known != null) {
-                    this.flags[ip] = if (this.plainMap(known as Int)) 1 else 0;
+                    Int place = known as Int;
+                    var plain = this.inNoCycle(this.placeNode(place));
+                    if (op == 42) {
+                        Int values = this.cellValues[this.find(place)];
+                        plain = plain && values >= 0 && this.inNoCycle(this.placeNode(values));
+                    }
+                    this.flags[ip] = if (plain) 1 else 0;
                 }
             }
         }
     }
 
-    /// Whether what a value of fact `fact` holds never leads back to it.
-    fun leadsNowhere(fact: Int): Bool {
+    fun newNode(): Int {
+        this.cycleSeen.add(0);
+        this.cycleLow.add(0);
+        this.cycleAny.add(false);
+        this.cyclic.add(0);
+        return this.cyclic.length - 1;
+    }
+
+    fun placeNode(place: Int): Int {
+        Int cell = this.find(place);
+        Int? known = this.cycleCells.get(cell);
+        if (known != null) {
+            return known as Int;
+        }
+        Int node = this.newNode();
+        this.cycleCells[cell] = node;
+        this.nodeCells.add(cell);
+        return node;
+    }
+
+    fun inNoCycle(node: Int): Bool {
+        if (this.cycleSeen[node] == 0) {
+            this.walkNode(node);
+        }
+        return this.cyclic[node] == 2;
+    }
+
+    /// Tarjan's search of the nodes that lead to each other, from `node`, which was not come to yet.
+    fun walkNode(node: Int) {
+        Module module = this.module;
+        Int records = module.classes.length;
+        Int enums = records + module.records.length;
+        Int places = enums + module.enums.length;
+        this.cycleCount += 1;
+        this.cycleSeen[node] = this.cycleCount;
+        this.cycleLow[node] = this.cycleCount;
+        Int bottom = this.cyclePath.length;
+        this.cyclePath.add(node);
+        if (node < records) {
+            for (cell in this.fieldCells[node]) {
+                this.follow(node, this.cellFact[this.find(cell)]);
+            }
+        } else if (node < places) {
+            Bool record = node < enums;
+            Int cells = if (record) this.recordCells[node - records] else this.enumCells[node - enums];
+            Int count = if (record) module.records[node - records].fields.length else this.enumWidth[node - enums];
+            for (i in 0..count) {
+                this.follow(node, this.cellFact[this.find(cells + i)]);
+            }
+        } else {
+            this.follow(node, this.cellFact[this.nodeCells[node - places]]);
+        }
+        if (this.cycleLow[node] != this.cycleSeen[node]) {
+            return;
+        }
+        // The nodes from `bottom` lead to each other. One alone that leads to itself is only told from one that does not by
+        // what it holds (loops).
+        var any = false;
+        var changes = false;
+        for (at in bottom..this.cyclePath.length) {
+            Int member = this.cyclePath[at];
+            any = any || this.cycleAny[member];
+            changes = changes || member < records || member >= places;
+        }
+        Bool alone = this.cyclePath.length == bottom + 1;
+        Bool cycle = any || (changes && (!alone || this.loops.containsKey(node)));
+        while (this.cyclePath.length > bottom) {
+            Int member = this.cyclePath[this.cyclePath.length - 1];
+            this.cyclePath.removeAt(this.cyclePath.length - 1);
+            this.cycleAny[member] = any;
+            this.cyclic[member] = if (cycle) 1 else 2;
+        }
+    }
+
+    /// `node` holds a value of fact `fact`.
+    fun follow(node: Int, fact: Int) {
         Int base = fact % 32;
         Int extra = fact / 64;
         if (base <= 3 || base == 6 || (base >= 10 && base <= 12)) {
-            return true;
+            return;
         }
-        if (extra == 0) {
-            return false;
-        }
-        if (base == 4) {
-            return this.plainType(extra - 1);
-        }
-        if (base == 8) {
-            return this.plainType(this.module.records.length + extra - 1);
-        }
-        if (base == 7) {
-            return this.plainMap(extra - 1);
-        }
-        if (base == 9) {
-            Int k = extra - 1;
-            if (this.plainTree[k] == 0) {
-                this.plainTree[k] = 1;
-                var plain = true;
-                for (at in this.first[k]..this.last[k] + 1) {
-                    if (plain && !this.plainClass(this.numbered[at])) {
-                        plain = false;
-                    }
-                }
-                this.plainTree[k] = if (plain) 2 else 3;
+        if (extra == 0 || !(base == 4 || base == 8 || base == 9 || base == 24 || holds(base)) || (base == 9 && this.first[extra - 1] < 0)) {
+            // A value of any kind can lead anywhere.
+            this.cycleAny[node] = true;
+        } else if (base == 4) {
+            this.leads(node, this.module.classes.length + extra - 1);
+        } else if (base == 8) {
+            this.leads(node, this.module.classes.length + this.module.records.length + extra - 1);
+        } else if (base == 9) {
+            for (at in this.first[extra - 1]..this.last[extra - 1] + 1) {
+                this.leads(node, this.numbered[at]);
             }
-            return this.plainTree[k] == 2;
-        }
-        if (base == 5) {
-            return this.plainPlace(extra - 1);
-        }
-        return false;
-    }
-
-    /// Whether nothing record `t`, or enum `t` less the number of records, holds leads back to it.
-    fun plainType(t: Int): Bool {
-        if (this.plainTypes[t] == 0) {
-            this.plainTypes[t] = 1;
-            Int records = this.module.records.length;
-            Int cells = if (t < records) this.recordCells[t] else this.enumCells[t - records];
-            Int count = if (t < records) this.module.records[t].fields.length else this.enumWidth[t - records];
-            var plain = true;
-            for (i in 0..count) {
-                if (plain && !this.leadsNowhere(this.cellFact[this.find(cells + i)])) {
-                    plain = false;
+        } else if (base == 24) {
+            for (f in this.groups[this.groupOf(extra - 1)]) {
+                for (cell in this.upvalueCells[f]) {
+                    this.leads(node, this.placeNode(cell));
                 }
             }
-            this.plainTypes[t] = if (plain) 2 else 3;
-        }
-        return this.plainTypes[t] == 2;
-    }
-
-    /// The same of a map, from the place of its keys.
-    fun plainMap(keys: Int): Bool {
-        Int values = this.cellValues[this.find(keys)];
-        return this.plainPlace(keys) && values >= 0 && this.plainPlace(values);
-    }
-
-    fun plainClass(k: Int): Bool {
-        if (this.plainOwn[k] == 0) {
-            this.plainOwn[k] = 1;
-            var plain = true;
-            for (cell in this.fieldCells[k]) {
-                if (plain && !this.leadsNowhere(this.cellFact[this.find(cell)])) {
-                    plain = false;
+        } else {
+            this.leads(node, this.placeNode(extra - 1));
+            if (keyed(base)) {
+                Int values = this.cellValues[this.find(extra - 1)];
+                if (values < 0) {
+                    this.cycleAny[node] = true;
+                } else {
+                    this.leads(node, this.placeNode(values));
                 }
             }
-            this.plainOwn[k] = if (plain) 2 else 3;
         }
-        return this.plainOwn[k] == 2;
     }
 
-    fun plainPlace(place: Int): Bool {
-        Int cell = this.find(place);
-        Int? known = this.plainCells.get(cell);
-        if (known != null) {
-            return known as Int == 2;
+    fun leads(node: Int, to: Int) {
+        if (to == node) {
+            this.loops[node] = true;
+        } else if (this.cycleSeen[to] == 0) {
+            this.walkNode(to);
         }
-        this.plainCells[cell] = 1;
-        Bool plain = this.leadsNowhere(this.cellFact[cell]);
-        this.plainCells[cell] = if (plain) 2 else 3;
-        return plain;
+        if (this.cyclic[to] == 0) {
+            // It is on the way.
+            this.cycleLow[node] = min(this.cycleLow[node], this.cycleLow[to]);
+        } else if (this.cycleAny[to]) {
+            this.cycleAny[node] = true;
+        }
     }
 
     fun enqueue(id: Int) {
@@ -3950,8 +3990,9 @@ export class Facts {
 
 /// What a whole program does: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
 /// one of the functions `entries`.
-export fun analysed(module: Module, ends: List<Int>, entries: List<Int>): Kinds {
-    Kinds kinds = Kinds(module, ends);
+/// `given`: the globals that have their value before anything can read them.
+export fun analysed(module: Module, ends: List<Int>, entries: List<Int>, given: List<Bool>): Kinds {
+    Kinds kinds = Kinds(module, ends, given);
     kinds.follow(entries);
     return kinds;
 }

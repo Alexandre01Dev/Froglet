@@ -140,6 +140,14 @@ does not know (a callback of the runtime, an extern function, another thread) ma
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
 - A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).
 
+Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tells of its global variables:
+
+- One that nothing can read before the top-level code gives it its value is never null. The code is followed in order from
+  its start; a call or a closure may run what it names, and once an object is made, any method.
+- One that is given a constant there and nothing else ever is that constant wherever it is loaded.
+- One that only the top-level code uses, in a loop, is a local of that code. A loop written outside any function then
+  costs what it costs in a function.
+
 `FROG_CHECK_KINDS=1` has the program check each value whose kind is taken for granted when it is loaded.
 
 ## What stays in a function's frame (stage 6)

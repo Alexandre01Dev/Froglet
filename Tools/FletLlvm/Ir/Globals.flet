@@ -1,0 +1,300 @@
+// What the top-level code of a program tells of its global variables, before anything else is worked out (Frames.factsOf):
+// - a global that nothing can read before the top-level code gives it its value is never null (Kinds);
+// - one that is given a constant there, and nothing else ever, is that constant wherever it is loaded;
+// - one that only the top-level code uses, in a loop, is a local of that code, which the code generator holds in a register.
+import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassConstructor, ClassMethod, Constant, EventHandlerDef};
+
+/// How many globals the top-level code has as locals, at most: each is followed through all its blocks.
+fun MOST_LOCALS(): Int {
+    return 100;
+}
+
+class Globals {
+    var module: Module;
+    var ends: List<Int>;
+    /// Where the top-level code ends.
+    var top: Int;
+    /// Whether each global has its value before anything can read it: false until that is known, or when it is not so.
+    var given: List<Bool> = [];
+    /// Whether something may have read each while it had none.
+    var early: List<Bool> = [];
+    /// The StoreGlobal instructions of each, and the first of the top-level code that always runs (given).
+    var stores: List<Int> = [];
+    var first: List<Int> = [];
+    /// Whether a function uses each; whether a closure, a reference or a cell has it.
+    var elsewhere: List<Bool> = [];
+    var shared: List<Bool> = [];
+    /// The functions that may have run, and those whose code is still to be looked at for that.
+    var ran: List<Bool> = [];
+    var todo: List<Int> = [];
+    /// The functions that run without an instruction that names them: methods, constructors.
+    var members: List<Int> = [];
+    var membersRan: Bool = false;
+
+    init(module: Module, ends: List<Int>) {
+        this.module = module;
+        this.ends = ends;
+        this.top = module.ops.length;
+        for (f in module.functions) {
+            this.ran.add(false);
+            if (f.entryPoint > 0 && f.entryPoint < this.top) {
+                this.top = f.entryPoint;
+            }
+        }
+        for (g in module.globalNames) {
+            this.given.add(false);
+            this.early.add(false);
+            this.stores.add(0);
+            this.first.add(-1);
+            this.elsewhere.add(false);
+            this.shared.add(false);
+        }
+    }
+
+    /// Who uses each global, and how.
+    fun findUses() {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        List<Bool> named = [];
+        for (f in this.module.functions) {
+            named.add(false);
+            for (c in f.captures) {
+                if (c.source == 2) {
+                    this.shared[c.index] = true;
+                }
+            }
+        }
+        for (ip in 0..ops.length) {
+            Int op = ops[ip];
+            if (op == 1 || op == 2 || op == 6 || op == 66) {
+                Int g = operands[ip];
+                if (op == 2) {
+                    this.stores[g] += 1;
+                }
+                if (op > 2) {
+                    this.shared[g] = true;
+                }
+                if (op == 66) {
+                    // Null again each time.
+                    this.early[g] = true;
+                }
+                if (ip >= this.top) {
+                    this.elsewhere[g] = true;
+                }
+            } else if ((op == 33 || op == 60) && operands[ip] >= 0 && operands[ip] < named.length) {
+                named[operands[ip]] = true;
+            }
+        }
+        for (k in this.module.classes) {
+            for (method in k.methods) {
+                this.noteMember(named, method.functionId);
+            }
+            for (method in k.staticMethods) {
+                this.noteMember(named, method.functionId);
+            }
+            for (constructor in k.constructors) {
+                this.noteMember(named, constructor.functionId);
+            }
+        }
+        for (f in 0..named.length) {
+            if (!named[f]) {
+                this.members.add(f);
+            }
+        }
+    }
+
+    fun noteMember(named: List<Bool>, f: Int) {
+        if (f >= 0 && f < named.length) {
+            named[f] = false;
+        }
+    }
+
+    /// Follows the top-level code from its start, for the globals it gives their value to before anything can read them.
+    fun findGiven() {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        // A handler of the program's errors runs at any time.
+        for (handler in this.module.events) {
+            this.run(handler.functionId);
+        }
+        // How far the jumps before go: what lies before that may be jumped over.
+        var beyond = 0;
+        for (ip in 0..this.top) {
+            Int op = ops[ip];
+            Int g = operands[ip];
+            if (op == 31 || op == 32 || op == 50) {
+                beyond = if (g > beyond) g else beyond;
+            } else if (op == 2 && ip >= beyond && !this.early[g] && !this.given[g]) {
+                this.given[g] = true;
+                this.first[g] = ip;
+            } else {
+                this.follow(op, g);
+            }
+        }
+    }
+
+    /// What instruction `op` may read or run, of the top-level code or of a function that may have run.
+    fun follow(op: Int, operand: Int) {
+        if (op == 1 || op == 6 || op == 66) {
+            this.read(operand);
+        } else if (op == 33 || op == 60) {
+            this.run(operand);
+        } else if (op == 34 || op == 36 || op == 37 || op == 67 || op == 70) {
+            // A method, or what makes something that has methods: the runtime may call any of them from then on.
+            if (!this.membersRan) {
+                this.membersRan = true;
+                for (f in this.members) {
+                    this.run(f);
+                }
+            }
+        }
+    }
+
+    fun read(g: Int) {
+        if (!this.given[g]) {
+            this.early[g] = true;
+        }
+    }
+
+    fun run(f: Int) {
+        if (f < 0 || f >= this.ran.length || this.ran[f]) {
+            return;
+        }
+        this.ran[f] = true;
+        this.todo.add(f);
+        if (this.todo.length > 1) {
+            return;
+        }
+        var next = 0;
+        while (next < this.todo.length) {
+            Function function = this.module.functions[this.todo[next]];
+            for (c in function.captures) {
+                if (c.source == 2) {
+                    this.read(c.index);
+                }
+            }
+            for (ip in function.entryPoint..this.ends[this.todo[next]]) {
+                this.follow(this.module.ops[ip], this.module.operands[ip]);
+            }
+            next += 1;
+        }
+        List<Int> none = [];
+        this.todo = none;
+    }
+
+    /// The constant global `g` always is, by its number, or -1.
+    fun constantOf(g: Int): Int {
+        if (!this.given[g] || this.stores[g] != 1 || this.shared[g]) {
+            return -1;
+        }
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        Int store = this.first[g];
+        if (store < 1) {
+            return -1;
+        }
+        Bool checked = ops[store - 1] == 13;
+        Int load = if (checked) store - 2 else store - 1;
+        if (load < 0 || ops[load] != 0) {
+            return -1;
+        }
+        for (ip in 0..this.top) {
+            if ((ops[ip] == 31 || ops[ip] == 32 || ops[ip] == 50) && operands[ip] > load && operands[ip] <= store) {
+                return -1;
+            }
+        }
+        Int kind = this.module.constants[operands[load]].kind;
+        if (checked) {
+            // Any other type may make another value of it.
+            String type = this.module.constants[operands[store - 1]].text;
+            if (!((kind == 3 && type == "Int") || (kind == 4 && type == "Float") || (kind == 5 && type == "String") || (kind > 0 && kind < 3 && type == "Bool"))) {
+                return -1;
+            }
+        }
+        return if (kind > 0 && kind < 6) operands[load] else -1;
+    }
+
+    /// Loads the constants that some globals are instead of them.
+    fun placeConstants() {
+        List<Int> constants = [];
+        for (g in 0..this.given.length) {
+            constants.add(this.constantOf(g));
+        }
+        for (ip in 0..this.module.ops.length) {
+            if (this.module.ops[ip] == 1 && constants[this.module.operands[ip]] >= 0) {
+                this.module.ops[ip] = 0;
+                this.module.operands[ip] = constants[this.module.operands[ip]];
+            }
+        }
+    }
+
+    /// Makes locals of the globals that only the loops of the top-level code need.
+    fun placeLocals() {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        // The last jump back to each instruction, and the locals the code has already.
+        List<Int> back = [];
+        var next = 0;
+        for (ip in 0..this.top) {
+            back.add(-1);
+        }
+        for (ip in 0..this.top) {
+            Int op = ops[ip];
+            if ((op == 31 || op == 32) && operands[ip] <= ip) {
+                back[operands[ip]] = ip;
+            }
+            if ((op == 3 || op == 4 || op == 5 || op == 65) && operands[ip] >= next) {
+                next = operands[ip] + 1;
+            }
+        }
+        for (ip in 0..this.top) {
+            if (ops[ip] == 60 && operands[ip] >= 0 && operands[ip] < this.module.functions.length) {
+                for (c in this.module.functions[operands[ip]].captures) {
+                    if (c.source == 0 && c.index >= next) {
+                        next = c.index + 1;
+                    }
+                }
+            }
+        }
+        Int before = next;
+        var last = -1;
+        Map<Int, Int> locals = {};
+        for (ip in 0..this.top) {
+            last = if (back[ip] > last) back[ip] else last;
+            Int g = operands[ip];
+            if (ip <= last && (ops[ip] == 1 || ops[ip] == 2) && !this.elsewhere[g] && !this.shared[g] && !locals.containsKey(g) && next - before < MOST_LOCALS()) {
+                locals[g] = next;
+                next += 1;
+            }
+        }
+        for (ip in 0..this.top) {
+            if (ops[ip] == 1 || ops[ip] == 2) {
+                Int? local = locals.get(operands[ip]);
+                if (local != null) {
+                    ops[ip] += 2;
+                    operands[ip] = local as Int;
+                }
+            }
+        }
+    }
+}
+
+/// Rewrites the code of `module`, a whole program whose functions' codes end at `ends`, for what is known of its globals;
+/// gives whether each has its value before anything can read it.
+export fun settleGlobals(module: Module, ends: List<Int>): List<Bool> {
+    Globals globals = Globals(module, ends);
+    globals.findUses();
+    globals.findGiven();
+    globals.placeConstants();
+    globals.placeLocals();
+    for (name in module.nativeNames) {
+        if (name.contains("Worker")) {
+            // A worker starts with what the globals hold then, and has null for what cannot go to another thread.
+            for (g in 0..globals.given.length) {
+                globals.given[g] = false;
+            }
+            break;
+        }
+    }
+    return globals.given;
+}

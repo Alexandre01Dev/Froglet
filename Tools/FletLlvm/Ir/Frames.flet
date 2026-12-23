@@ -7,12 +7,13 @@
 // functions such things are given to. A place of the frame serves again when the instruction that fills it runs again:
 // nothing may then still hold what it made before (stillHeld). Whatever is not sure is in the heap.
 import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassMethod, Parameter, Constant};
+import Ir.Globals.{settleGlobals};
 import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, opPops, opPushes};
 
 /// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
-/// one of the functions `entries`.
+/// one of the functions `entries`. The code of `module` is rewritten for what is known of its globals (Globals.flet).
 export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
-    Kinds kinds = analysed(module, ends, entries);
+    Kinds kinds = analysed(module, ends, entries, settleGlobals(module, ends));
     kinds.settle();
     Frames frames = Frames(module, kinds, ends);
     frames.find();
