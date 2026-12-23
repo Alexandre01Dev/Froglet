@@ -437,6 +437,34 @@ def first_error(a):
     return (a["stderr"] or a["stdout"]).strip().split("\n")[0][:240]
 
 
+def errors_of(answer):
+    """Every error a refusal lists: its code, its place and its words, in either form the frogs write them."""
+    lines = (answer["stderr"] + "\n" + answer["stdout"]).splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        long = re.match(r"error ([A-Z]+[0-9]+): ?(.*)", line)
+        short = re.match(r"\S+?:(\d+:\d+) ([A-Z]+[0-9]+):? ?(.*)", line)
+        if long:
+            place = re.search(r"-->\s*.*?:(\d+:\d+)", "\n".join(lines[i + 1:i + 3]))  # a message may show a line break
+            if place:  # none: the answer kept is cut there
+                found.append((long[1], place[1], long[2]))
+        elif short:
+            found.append((short[2], short[1], short[3]))
+    return found
+
+
+def refusals_alike(cs, new):
+    """For a program both refuse with the same first code: whether the lists are the same, the new one leaves out what
+    follows from an error it lists, or they are others."""
+    a, b = errors_of(cs), errors_of(new)
+    if not a or not b or a[0][0] != b[0][0]:
+        return None
+    a, b = [x[:2] for x in a], [x[:2] for x in b]
+    if len(new["stderr"]) >= 6000:
+        a, b = a[:len(b) - 1], b[:-1]
+    return "same" if a == b else "fewer" if set(b) <= set(a) else "other"
+
+
 def cause_of(case, new, detail):
     for line in read(HERE + "/causes.tsv").splitlines():
         if line and not line.startswith("#"):
@@ -451,7 +479,7 @@ STATES = ("same", "beyond", "differs", "waiting", "not run")
 
 
 def table(args):
-    native = 0
+    native, refused = 0, collections.Counter()
     wrong_pages = []
     rows, by_group, by_cause = [], collections.defaultdict(collections.Counter), collections.defaultdict(list)
     for c in cases(list(GROUPS)):
@@ -461,6 +489,8 @@ def table(args):
         cs, new = latest("cs", c), latest("new", c) or latest("node", c)
         state, detail = verdict(c, cs, new)
         native += latest("new", c) is not None
+        if cs and new and cs["exit"] == 1 and new["exit"] == 1:
+            refused[refusals_alike(cs, new)] += 1
         if page_is_wrong(c, cs, new):
             wrong_pages.append(c.id)
         by_group[c.group][state] += 1
@@ -476,6 +506,8 @@ def table(args):
         lines.append(f"| {g} | {n['same']} | {n['beyond']} | {n['differs']} | {n['waiting']} | {n['not run']} |")
     lines.append(f"| **all** | **{total['same']}** | {total['beyond']} | **{total['differs']}** | {total['waiting']} | {total['not run']} |")
     lines += ["", f"{native} answers of the frog written in Froglet are those of native programs; the others are those of pages that Node ran (`run --frog node`)."]
+    lines += ["", f"Of the programs both frogs refuse for the same first error, {refused['same']} get the same whole list, codes and places; for {refused['fewer']} "
+              f"the frog written in Froglet leaves out errors that follow from one it lists; {refused['other']} lists differ otherwise."]
     if wrong_pages:
         lines += ["", f"{len(wrong_pages)} examples of the site expect what neither frog gives, both answering alike (counted as the same): `{'`, `'.join(wrong_pages[:3])}`."]
     lines += ["", "| Cause | Programs | For example |", "|---|---:|---|"]
