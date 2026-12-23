@@ -222,6 +222,22 @@ if grep -rqF 'uniform Dew' "$work/site"; then ok page-has-the-glsl; else bad "pa
 
 # ==== what is kept ====
 
+# The name of a kept result is a hash of all that made it, each part with its length before it.
+mkdir -p "$work/keys/Cli" "$work/keys/Host"
+cp "$root/Tools/FrogCliSelfHost/src/Cli/Sha256.flet" "$work/keys/Cli/"
+cp "$root/Tools/FletSelfHost/Host/Chars.flet" "$root/Tools/FletSelfHost/Host/UnicodeTables.flet" "$work/keys/Host/"
+printf 'project keys {\n    include std\n}\n' > "$work/keys/project.pad"
+cat > "$work/keys/main.flet" <<'FLET'
+import Cli.Sha256.{sha256OfTexts};
+
+print(sha256OfTexts(["a\n\nb"]) == sha256OfTexts(["a", "b"]));
+print(sha256OfTexts(["a", "1:b"]) == sha256OfTexts(["a1:", "b"]));
+print(sha256OfTexts(["ab", ""]) == sha256OfTexts(["ab"]));
+print(sha256OfTexts(["ab", "c"]) == sha256OfTexts(["ab", "c"]));
+FLET
+(cd "$work/keys" && "$frog" run main.flet) > "$work/out" 2>&1
+if [ "$(tr '\n' ' ' < "$work/out")" = "false false false true " ]; then ok keys-of-two-jobs; else bad "keys-of-two-jobs: $(head -c 600 "$work/out")"; fi
+
 # With a compiler that only fails behind the same name, a kept result is still used: the version is the same.
 kept() { find "$work/home/.frog/cache/selfhost-rt/slang" -name made.txt | wc -l | tr -d ' '; }
 "$frog" dew sky.dew Sky > "$work/first" 2>&1
@@ -254,6 +270,18 @@ echo 'public float secret(float x) { return x; }' > "$work/secret.slang"
 wrong import-that-leaves 'import "../../secret"; public float wrong(float x) { return secret(x); }' 'secret.slang, which is outside of its own project or package'
 ln -s "$work/secret.slang" fx/linked.slang
 wrong link-that-leaves 'import linked; public float wrong(float x) { return secret(x); }' 'which is outside of its own project or package'
+# Slang has no way to write these names in an import, and none may become a word of the program. (A backslash is refused
+# with them, but frog reads no folder that has one.)
+for each in 'quote"here' $'line\nbreak'; do
+    mkdir -p "$work/$each"
+    cp -R project.pad main.flet sky.dew fx "$work/$each/"
+    (cd "$work/$each" && "$frog" dew sky.dew Sky) > "$work/out" 2>&1 && bad "folder-with-a-${each:0:4}: accepted"
+    has "folder-with-a-${each:0:4}" "$work/out" FLET1390 'has a quotation mark, a backslash or a line break, that Slang cannot import'
+done
+# A home with a line break in its name: what is kept there could not be told apart, so nothing is kept.
+mkdir -p "$work/home"$'\n'"two"
+HOME="$work/home"$'\n'"two" USERPROFILE="$work/home"$'\n'"two" "$frog" dew sky.dew Sky > "$work/out" 2>&1
+has kept-in-a-folder-with-a-line-break "$work/out" FLET1390 'has a line break: what is kept of it could not be read back'
 "$frog" dew sky.dew Sky --slang > "$work/out" 2>&1
 has export-says-why-not "$work/out" 'it calls density of cloud.slang, which your engine can import itself'
 

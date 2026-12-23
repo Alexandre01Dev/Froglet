@@ -227,6 +227,13 @@ export fun dewSlangMade(program: IrProgram, layout: DewLayout, target: DewTarget
     job.varyings = program.varyings.length;
     // One module for each function: the names of two files, and the program's, never meet.
     for (def in program.foreign) {
+        // Slang reads the name of an import as it is written: no escape gives it one of these.
+        for (each in ["\"", "\\", "\n", "\r"]) {
+            if (def.slangOf.contains(each)) {
+                refused.error = "the path of ${def.slangOf} has a quotation mark, a backslash or a line break, that Slang cannot import";
+                return refused;
+            }
+        }
         job.others[dewSlangName(def)] = "import \"${def.slangOf}\";\n${def.slangCall[0]}${dewSlangName(def)}${def.slangCall[1]}\n";
     }
     DewSlangMade made = tools.make(job);

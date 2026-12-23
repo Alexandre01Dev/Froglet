@@ -183,3 +183,12 @@ export fun sha256Hex(bytes: List<UInt8>): String {
 export fun sha256OfText(text: String): String {
     return sha256Hex(utf8Bytes(text));
 }
+
+/// The SHA-256 of several texts, each with its length before it: two different lists never give the same text.
+export fun sha256OfTexts(texts: List<String>): String {
+    List<String> parts = [];
+    for (text in texts) {
+        parts.add("${text.length}:${text}");
+    }
+    return sha256OfText(parts.join(""));
+}

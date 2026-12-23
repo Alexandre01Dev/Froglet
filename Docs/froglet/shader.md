@@ -188,7 +188,10 @@ dew { slang = [game, acme.water] }
 
 A package that has Slang files names itself in the same way in its own `project.pad`. Without both, or without the
 compiler, the import is an error that says what is missing. A bytecode file never takes one, so a page of a server never
-starts a compiler. As in a `glsl` block, nobody checks that a loop of the Slang file ends. macOS and Linux only for now.
+starts a compiler. As in a `glsl` block, nobody checks that a loop of the Slang file ends.
+
+macOS and Linux only for now, and in no folder that has a quotation mark or a line break in its name: Slang has no way to
+write it in an import.
 
 In this repository it is `Tools/FletSelfHost/Dew/DewSlangFile.flet` and `Tools/FrogCliSelfHost/src/Cli/SlangTools.flet`,
 and its test is `Tools/FrogCliSelfHost/tests/SlangImport.sh`.
