@@ -44,7 +44,8 @@ fun isValueOption(name: String): Bool {
            name == "runtime" || name == "chunks" || name == "template" ||
            name == "skip" || name == "only" || name == "report" ||
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
-           name == "allow-capability" || name == "page";
+           name == "allow-capability" || name == "page" ||
+           name == "types" || name == "types-out";
 }
 
 fun isKnownFlag(name: String): Bool {

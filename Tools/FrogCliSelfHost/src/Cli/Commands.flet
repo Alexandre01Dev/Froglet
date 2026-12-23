@@ -41,6 +41,7 @@ import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepair
 import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
+import Cli.Embed.{runEmbed};
 import Cli.FolderLock.{folderProject, installFolders};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Cli.Watch.{runCheckWatch};
@@ -51,7 +52,11 @@ include std.cli as cli;
 include std.process as process;
 
 export fun cliVersion(): String {
-    return "frog 0.1.0-selfhost (native Froglet, zero .NET)";
+    return "frog ${frogVersion()} (native Froglet, zero .NET)";
+}
+
+fun frogVersion(): String {
+    return "0.1.0-selfhost";
 }
 
 fun printHelp() {
@@ -77,6 +82,9 @@ fun printHelp() {
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
+    print("  embed <file|folder> [-o <d>] Make a page (.fletx) or a script (.flet) ready for an application of any language:");
+    print("                               --release adds the native library, --types <languages> [--types-out <folder>] typed");
+    print("                               bindings, --json one line of JSON for a program to read (Docs/froglet/embed.md)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path] [--filter name]  Discover and run Froglet tests");
     print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss), with AGENTS.md,");
@@ -175,6 +183,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.cssProvider = true;
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode") || args.hasFlag("lib"));
+    chosen.takesApp = !["build", "run", "test"].contains(args.command);
     if (!args.hasFlag("bytecode")) {
         DewSlangTools none = DewSlangTools();
         DewSlangTools tools = SlangTools();
@@ -1440,6 +1449,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") { return cmdTest(args); }
+    if (args.command == "embed") { return runEmbed(args, loadHost(args), diagnosticFormat(args), frogVersion()); }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }

@@ -71,7 +71,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
                 continue;
             }
         }
-        String label = if (isError) "error" else "warning";
+        String label = if (isError) "error" else if (sevStr.endsWith("Information")) "note" else "warning";
         cli.eprint("${label} ${d.code}: ${d.message}");
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
@@ -274,6 +274,10 @@ export fun explainDiagnostic(code: String): String? {
     if (shader != null) {
         return shader;
     }
+    String? embedded = explainEmbedDiagnostic(c);
+    if (embedded != null) {
+        return embedded;
+    }
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
     }
@@ -364,6 +368,29 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `frog embed` (Cli/Embed.flet, Docs/froglet/embed.md).
+fun explainEmbedDiagnostic(c: String): String? {
+    if (c == "FLET1880") {
+        return "FLET1880: A function of the application is called where there is no application.\n`extern \"app\" fun price(item: String): Int;` declares a function that the program showing this page, or running this script, gives it. `frog embed hud.fletx` makes the program such an application opens; `frog build`, `frog run` and `frog test` make one that stands alone, where nothing gives the function. `frog check` accepts it.";
+    }
+    if (c == "FLET1881") {
+        return "FLET1881: A function of the application whose types cannot cross to it.\nWhat crosses is a copy, written as JSON: Bool, Int, Float, String, T?, List<T>, Map<String, T>, and the records and enums of the project's files, nested freely. A class, a function, a `ref`, a tuple does not. Only the last parameter may be a function: it receives the answer, one value, when it comes (`then: fun(Int)`). Example: `extern \"app\" fun save(player: Player);` where Player is a class -> make it a record.";
+    }
+    if (c == "FLET1882") {
+        return "FLET1882: A value or a function of a program is not given to the application (a note).\n`frog embed` gives every `store` value and every `export fun` of the entry file whose types cross: Bool, Int, Float, String, T?, List<T>, Map<String, T>, and the records and enums of the project's files. The message says which type does not. The program runs as it is: only the application cannot reach that one.";
+    }
+    if (c == "FLET1883") {
+        return "FLET1883: `frog embed` cannot make this program.\nThe message says why: no file to embed in the folder, a page with no App to show, an App whose parameter has no default, two files that would be written under one name, a folder it cannot write in, or an .html file of the page's name that someone wrote, which it never overwrites.";
+    }
+    if (c == "FLET1884") {
+        return "FLET1884: The application sent a program something it does not take.\nA name the program does not have, a value of another type (`[2].count: an Int was expected, not \"x\"`), or the wrong number of values for a function. Nothing was changed, and no function was called. The names and types are in the description `frog embed` writes (.lily/embed/hud.json).";
+    }
+    if (c == "FLET1885") {
+        return "FLET1885: A function of the application failed, or the application does not have it.\nThe program called an `extern \"app\"` function that answers at once: the message is what the application said, or that it does not give the function (a page opened in a browser has no application at all). `try { price(item); } catch (error: Error) { ... }` goes on without it.";
     }
     return null;
 }

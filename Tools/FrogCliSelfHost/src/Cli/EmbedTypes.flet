@@ -1,0 +1,16 @@
+// The typed bindings of `frog embed --types` (Docs/froglet/embed.md): a file in the application's own language, made from
+// the description alone.
+import Cli.EmbedDescription.{EmbedDescription};
+
+export record TypedFile { name: String, text: String }
+
+/// The languages `typedFile` writes.
+export fun typedLanguages(): List<String> {
+    List<String> none = [];
+    return none;
+}
+
+/// The binding of the program `description` describes in `language`; null for a language that has none.
+export fun typedFile(description: EmbedDescription, language: String): TypedFile? {
+    return null;
+}
