@@ -1,0 +1,809 @@
+// The Zig package of a library: no dependency, the static library inside, linked by its build.zig. A module of two files:
+// src/<name>.zig is what a program reads, src/library.zig what calls the library.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, snakeCase, camelCase, pascalCase, docLines, isWhole, isReal};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.LibTypes.{LibType};
+import Cli.Sha256.{crc32, sha256OfText};
+import Host.Chars.{utf8Bytes};
+
+fun zigWords(): List<String> {
+    return ["addrspace", "align", "allowzero", "and", "anyframe", "anytype", "asm", "async", "await", "break", "callconv", "catch",
+        "comptime", "const", "continue", "defer", "else", "enum", "errdefer", "error", "export", "extern", "fn", "for", "if", "inline",
+        "linksection", "noalias", "noinline", "nosuspend", "opaque", "or", "orelse", "packed", "pub", "resume", "return", "struct",
+        "suspend", "switch", "test", "threadlocal", "try", "union", "unreachable", "usingnamespace", "var", "volatile", "while"];
+}
+
+/// What this file writes everywhere: Zig lets nothing have the name of what is around it.
+fun zigOwnWords(): List<String> {
+    return ["std", "library", "self", "allocator", "writer"];
+}
+
+/// What Zig calls a type or a value of its own: no function and no parameter may have such a name.
+fun isZigPrimitive(name: String): Bool {
+    if (["bool", "void", "type", "null", "undefined", "true", "false", "anyerror", "anyopaque", "noreturn", "isize", "usize", "comptime_int", "comptime_float"].contains(name) || name.startsWith("c_")) { return true; }
+    if (name.length < 2 || !"iuf".contains(name.substring(0, 1))) { return false; }
+    for (k in 1..name.length) {
+        if (!"0123456789".contains(name.substring(k, 1))) { return false; }
+    }
+    return true;
+}
+
+/// The name of a field or of a case, after a dot.
+fun zigField(name: String): String {
+    return if (zigWords().contains(name)) "@\"${name}\"" else name;
+}
+
+/// The name of a function.
+fun zigDeclared(name: String): String {
+    return if (isZigPrimitive(name)) "@\"${name}\"" else zigField(name);
+}
+
+/// A member of a class by its name there, its own or one of the class it extends.
+class ZigMember {
+    var function: BoundFunction;
+    var shown: String;
+
+    init(function: BoundFunction, shown: String) {
+        this.function = function;
+        this.shown = shown;
+    }
+}
+
+class ZigWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    var out: List<String> = [];
+    /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, the symbol of a function, and
+    /// `Error`, `Map`... after a dot for what is this file's own.
+    var names: Map<String, String> = {};
+    /// The names of the file that are given already.
+    var taken: List<String> = [];
+    var members: Map<String, List<ZigMember>> = {};
+    var errorCode: String;
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.errorCode = pascalCase(library.name) + "Error";
+        for (own in zigOwnWords()) { this.taken.add(own); }
+        this.nameZig();
+    }
+
+    // ───────────────────────────── names ─────────────────────────────
+
+    fun zigUnique(wanted: String, taken: List<String>): String {
+        var free = wanted;
+        while (taken.contains(free)) { free = free + "_"; }
+        taken.add(free);
+        return free;
+    }
+
+    fun zigFunctionName(function: BoundFunction): String {
+        String name = camelCase(function.name) + (if (function.overload == "") "" else pascalCase(function.overload));
+        return if (function.role == "set") "set" + name.substring(0, 1).toUpper() + name.substring(1) else name;
+    }
+
+    fun nameZig() {
+        for (name in this.library.typeNames()) { this.names[name] = this.zigUnique(pascalCase(name), this.taken); }
+        for (own in ["Error", "Failure", "Owned", "Map", "Set", "KeyValue"]) { this.names["." + own] = this.zigUnique(if (this.taken.contains(own)) "Library" + own else own, this.taken); }
+        for (one in this.library.enums) {
+            List<String> tags = [];
+            for (case in one.cases) { this.names["${one.name}.${case.name}"] = this.zigUnique(snakeCase(case.name), tags); }
+        }
+        for (function in this.library.functions) { this.names[function.link] = this.zigUnique(this.zigFunctionName(function), this.taken); }
+        for (own in ["lastError", "fail"]) { this.names["." + own] = this.zigUnique(own, this.taken); }
+        for (klass in this.library.classes) { this.zigMembers(klass); }
+    }
+
+    /// Everything that an object of `klass` answers to: Zig has no class that extends another.
+    fun zigMembers(klass: BoundClass): List<ZigMember> {
+        if (this.members.get(klass.name) != null) { return this.members[klass.name]; }
+        List<ZigMember> all = [];
+        List<String> taken = zigOwnWords();
+        for (own in ["init", "deinit", "retain"]) { taken.add(own); }
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above == null) { continue; }
+            for (member in this.zigMembers(above as BoundClass)) {
+                if (taken.contains(member.shown)) { continue; }
+                taken.add(member.shown);
+                all.add(ZigMember(member.function, member.shown));
+            }
+        }
+        for (function in klass.members) {
+            if (function.role == "new") {
+                this.names[function.link] = if (function.name == "new" && function.overload == "") "init" else this.zigUnique("init" + (if (function.name == "new") "" else pascalCase(function.name)) + pascalCase(function.overload), taken);
+                continue;
+            }
+            var isNew = true;
+            for (member in all) {
+                if (!function.isStatic && member.function.name == function.name && member.function.overload == function.overload && member.function.role == function.role) {
+                    member.function = function;
+                    this.names[function.link] = member.shown;
+                    isNew = false;
+                }
+            }
+            if (isNew) {
+                this.names[function.link] = this.zigUnique(this.zigFunctionName(function), taken);
+                if (!function.isStatic) { all.add(ZigMember(function, this.names[function.link])); }
+            }
+        }
+        this.members[klass.name] = all;
+        return all;
+    }
+
+    fun zigTypeName(name: String): String {
+        return this.names[name];
+    }
+
+    /// The fields of a record by their names in Zig.
+    fun zigFieldNames(fields: List<BoundValue>): List<String> {
+        List<String> found = [];
+        for (field in fields) { this.zigUnique(snakeCase(field.name), found); }
+        return found;
+    }
+
+    /// The parameters of a function by their names in Zig, where nothing may have the name of what is around it. `klass`: the
+    /// class it is a member of.
+    fun zigParameters(function: BoundFunction, klass: BoundClass?): List<String> {
+        List<String> taken = this.taken[:];
+        for (word in zigWords()) { taken.add(word); }
+        for (own in ["init", "deinit", "retain", "flet_runtime", "flet_result"]) { taken.add(own); }
+        if (klass != null) {
+            for (member in this.zigMembers(klass as BoundClass)) { taken.add(member.shown); }
+            for (member in klass.members) { taken.add(this.names[member.link]); }
+        }
+        List<String> found = [];
+        for (p in function.params) {
+            String name = snakeCase(p.name);
+            found.add(this.zigUnique(if (isZigPrimitive(name)) name + "_" else name, taken));
+        }
+        return found;
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    fun zigNumber(type: LibType): String {
+        return match (type.name) {
+            "Int8" => "i8",
+            "Int16" => "i16",
+            "Int32" => "i32",
+            "UInt8" => "u8",
+            "UInt16" => "u16",
+            "UInt32" => "u32",
+            "UInt64" => "u64",
+            "Float32" => "f32",
+            "Float" => "f64",
+            "Float64" => "f64",
+            "Bool" => "bool",
+            _ => "i64"
+        };
+    }
+
+    fun isZigNumber(type: LibType): Bool {
+        return isWhole(type) || isReal(type) || type.name == "Bool";
+    }
+
+    fun isZigPlainEnum(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return one != null && one.isPlain;
+    }
+
+    /// Whether Zig's maps take keys of `type`: they compare numbers and what is made of them, and texts, but no Float.
+    fun isZigKey(type: LibType): Bool {
+        return !type.isNullable && (type.name == "String" || this.isZigKeyPart(type));
+    }
+
+    fun isZigKeyPart(type: LibType): Bool {
+        if (type.isNullable) { return false; }
+        if (isWhole(type) || type.name == "Bool" || this.isZigPlainEnum(type)) { return true; }
+        BoundRecord? record = this.library.boundRecord(type.name);
+        if (record == null || !record.isStruct) { return false; }
+        for (field in record.fields) {
+            if (!this.isZigKeyPart(field.type)) { return false; }
+        }
+        return true;
+    }
+
+    /// Whether a value of `type` is behind a pointer in `owner`, the record or enum that has it: one that may hold itself.
+    fun isZigBehind(type: LibType, owner: String): Bool {
+        return owner != "" && this.library.boundClass(type.name) == null && this.library.holdsWithin(type, owner);
+    }
+
+    /// Whether a value of `type` needs memory: a text, a list, and what holds one.
+    fun needsMemory(type: LibType): Bool {
+        List<String> seen = [];
+        return this.needsMemoryIn(type, seen);
+    }
+
+    fun needsMemoryIn(type: LibType, seen: List<String>): Bool {
+        if (this.isZigNumber(type) || this.library.boundClass(type.name) != null) { return false; }
+        BoundRecord? record = this.library.boundRecord(type.name);
+        BoundEnum? one = this.library.boundEnum(type.name);
+        // Seen already: it holds itself, behind a pointer.
+        if ((record == null && one == null) || seen.contains(type.name)) { return true; }
+        seen.add(type.name);
+        List<BoundValue> fields = [];
+        if (record != null) { fields = record.fields[:]; }
+        if (one != null) {
+            for (case in one.cases) {
+                for (field in case.fields) { fields.add(field); }
+            }
+        }
+        for (field in fields) {
+            if (this.needsMemoryIn(field.type, seen)) { return true; }
+        }
+        seen.pop();
+        return false;
+    }
+
+    /// Whether a value of `type` is one piece of memory: a text, or a list of what needs none.
+    fun isZigFlat(type: LibType): Bool {
+        return type.name == "String" || (type.name == "List" && !this.needsMemory(type.parts[0]) && !this.library.holdsObject(type));
+    }
+
+    /// `owner`: the record or enum it is a field of, or "".
+    fun zigType(type: LibType, owner: String = ""): String {
+        if (type.isNullable) { return "?" + this.zigType(type.present(), owner); }
+        if (this.isZigNumber(type)) { return this.zigNumber(type); }
+        if (type.name == "String" || type.isBytes()) { return "[]const u8"; }
+        if (type.name == "List" || (type.name == "Set" && !this.isZigKey(type.parts[0]))) { return "[]const ${this.zigType(type.parts[0])}"; }
+        if (type.name == "Set") { return "${this.names[".Set"]}(${this.zigType(type.parts[0])})"; }
+        if (type.name == "Map") {
+            String inside = "(${this.zigType(type.parts[0])}, ${this.zigType(type.parts[1])})";
+            return if (this.isZigKey(type.parts[0])) this.names[".Map"] + inside else "[]const ${this.names[".KeyValue"]}${inside}";
+        }
+        return (if (this.isZigBehind(type, owner)) "*const " else "") + this.zigTypeName(type.name);
+    }
+
+    /// What writes and reads a value of `type` in bytes.
+    fun kindText(type: LibType, owner: String = ""): String {
+        BoundClass? klass = this.library.boundClass(type.name);
+        if (klass != null) {
+            String name = this.zigTypeName(klass.name);
+            return "library.Instance(${name}, ${if (type.isNullable) "?" else ""}${name}, &library.c.${klass.release})";
+        }
+        if (type.isNullable) { return "library.Maybe(${this.kindText(type.present(), owner)})"; }
+        if (isWhole(type)) { return "library.Whole(${this.zigNumber(type)})"; }
+        if (isReal(type)) { return "library.Real(${this.zigNumber(type)})"; }
+        if (type.name == "Bool") { return "library.Truth"; }
+        if (type.name == "String" || type.isBytes()) { return "library.Text"; }
+        if (type.name == "List" || type.name == "Set") { return "library.${if (type.name == "Set" && this.isZigKey(type.parts[0])) "SetOf" else "Many"}(${this.kindText(type.parts[0])})"; }
+        if (type.name == "Map") {
+            String inside = "(${this.kindText(type.parts[0])}, ${this.kindText(type.parts[1])})";
+            return if (this.isZigKey(type.parts[0])) "library.MapOf" + inside else "library.Many(library.PairOf${inside})";
+        }
+        if (this.isZigPlainEnum(type)) { return "library.Case(${this.zigTypeName(type.name)})"; }
+        String kind = "Kind_" + this.zigTypeName(type.name);
+        return if (this.isZigBehind(type, owner)) "library.One(${kind})" else kind;
+    }
+
+    // ───────────────────────────── comments ─────────────────────────────
+
+    fun zigComment(doc: String, indent: String, mark: String = "///") {
+        for (line in docLines(doc)) { this.out.add(if (line == "") indent + mark else "${indent}${mark} ${line.replace("\t", "    ").replace("\r", "")}"); }
+    }
+
+    /// The comment of a function: what Froglet lets a call leave out, which Zig does not, and what the caller has to let go of.
+    fun zigFunctionComment(function: BoundFunction, names: List<String>, indent: String) {
+        this.zigComment(function.doc, indent);
+        List<String> more = [];
+        List<String> left = [];
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            if (p.isOptional) { left.add("${names[k]} ${if (p.given == null) "null" else if (p.type.name == "String") zigText(p.given ?? "") else if (this.isZigPlainEnum(p.type)) "." + (p.given ?? "") else p.given ?? ""}"); }
+            if (p.cross == "function") { more.add("`${names[k]}` is called with `${names[k]}_context` first, which the library may keep as long as it keeps the function."); }
+        }
+        if (left.length > 0) { more.add("Defaults in Froglet: ${left.join(", ")}."); }
+        if (function.returns is BoundValue returns) {
+            if (returns.cross == "object") { more.add("The caller calls `deinit` on the object it gives."); }
+            else if (returns.cross == "text" || (returns.cross == "bytes" && this.needsMemory(returns.type) && this.isZigFlat(returns.type))) { more.add("The caller owns the returned memory."); }
+            else if (returns.cross == "bytes" && this.isOwnedResult(returns.type)) { more.add("The caller calls `deinit` on what it gives."); }
+        }
+        if (function.doc != "" && more.length > 0) { this.out.add("${indent}///"); }
+        for (line in more) { this.out.add("${indent}/// ${line}"); }
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    fun zigRecord(record: BoundRecord) {
+        String name = this.zigTypeName(record.name);
+        List<String> names = this.zigFieldNames(record.fields);
+        this.zigComment(record.doc, "");
+        if (record.fields.length == 0) {
+            this.out.add("pub const ${name} = struct {};");
+        } else {
+            this.out.add("pub const ${name} = ${if (record.isStruct) "extern " else ""}struct {");
+            for (k in 0..record.fields.length) {
+                BoundValue field = record.fields[k];
+                this.zigComment(field.doc, "    ");
+                this.out.add("    ${zigField(names[k])}: ${this.zigType(field.type, record.name)}${if (field.type.isNullable) " = null" else ""},");
+            }
+            this.out.add("};");
+        }
+        this.out.add("");
+    }
+
+    fun zigEnum(one: BoundEnum) {
+        this.zigComment(one.doc, "");
+        this.out.add("pub const ${this.zigTypeName(one.name)} = ${if (one.isPlain) "enum(i32)" else "union(enum)"} {");
+        for (case in one.cases) {
+            this.zigComment(case.doc, "    ");
+            String tag = zigField(this.names["${one.name}.${case.name}"]);
+            List<String> parts = [];
+            for (field in case.fields) { parts.add(this.zigType(field.type, one.name)); }
+            this.out.add("    ${tag}${if (one.isPlain) " = ${case.value}" else if (parts.length == 0) "" else if (parts.length == 1) ": " + parts[0] else ": struct { ${parts.join(", ")} }"},");
+        }
+        this.out.add("};");
+        this.out.add("");
+    }
+
+    /// How a value of `type` is written, a statement.
+    fun writeText(type: LibType, owner: String, value: String): String {
+        return "try ${this.kindText(type, owner)}.write(flet_out, ${value});";
+    }
+
+    fun readText(type: LibType, owner: String): String {
+        return "try ${this.kindText(type, owner)}.read(flet_from)";
+    }
+
+    fun kindHead(name: String) {
+        this.out.add("const Kind_${name} = struct {");
+        this.out.add("    pub const flet_type = ${name};");
+        this.out.add("");
+        this.out.add("    pub fn write(flet_out: *library.Writer, flet_value: ${name}) library.Error!void {");
+    }
+
+    fun kindMiddle(name: String) {
+        this.out.add("    }");
+        this.out.add("");
+        this.out.add("    pub fn read(flet_from: *library.Reader) std.mem.Allocator.Error!${name} {");
+    }
+
+    fun kindEnd() {
+        this.out.add("    }");
+        this.out.add("};");
+        this.out.add("");
+    }
+
+    fun recordKind(record: BoundRecord) {
+        String name = this.zigTypeName(record.name);
+        List<String> names = this.zigFieldNames(record.fields);
+        this.kindHead(name);
+        if (record.fields.length == 0) {
+            this.out.add("        _ = flet_value;");
+            this.out.add("        try library.Truth.write(flet_out, false);");
+        }
+        for (k in 0..record.fields.length) { this.out.add("        " + this.writeText(record.fields[k].type, record.name, "flet_value." + zigField(names[k]))); }
+        this.kindMiddle(name);
+        if (record.fields.length == 0) {
+            this.out.add("        _ = try library.Truth.read(flet_from);");
+            this.out.add("        return .{};");
+        } else {
+            this.out.add("        return .{");
+            for (k in 0..record.fields.length) { this.out.add("            .${zigField(names[k])} = ${this.readText(record.fields[k].type, record.name)},"); }
+            this.out.add("        };");
+        }
+        this.kindEnd();
+    }
+
+    fun enumKind(one: BoundEnum) {
+        String name = this.zigTypeName(one.name);
+        this.kindHead(name);
+        this.out.add("        switch (flet_value) {");
+        for (case in one.cases) {
+            String tag = zigField(this.names["${one.name}.${case.name}"]);
+            if (case.fields.length == 0) {
+                this.out.add("            .${tag} => try flet_out.whole(${case.value}),");
+                continue;
+            }
+            this.out.add("            .${tag} => |flet_held| {");
+            this.out.add("                try flet_out.whole(${case.value});");
+            for (k in 0..case.fields.length) { this.out.add("                " + this.writeText(case.fields[k].type, one.name, if (case.fields.length == 1) "flet_held" else "flet_held[${k}]")); }
+            this.out.add("            },");
+        }
+        this.out.add("        }");
+        this.kindMiddle(name);
+        this.out.add("        return switch (flet_from.whole()) {");
+        for (case in one.cases) {
+            String tag = zigField(this.names["${one.name}.${case.name}"]);
+            List<String> reads = [];
+            for (field in case.fields) { reads.add(this.readText(field.type, one.name)); }
+            this.out.add("            ${case.value} => ${if (reads.length == 0) "." + tag else if (reads.length == 1) ".{ .${tag} = ${reads[0]} }" else ".{ .${tag} = .{ ${reads.join(", ")} } }"},");
+        }
+        this.out.add("            else => unreachable,");
+        this.out.add("        };");
+        this.kindEnd();
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    /// Whether a result crosses with a memory of its own: `Owned`.
+    fun isOwnedResult(type: LibType): Bool {
+        return (this.needsMemory(type) && !this.isZigFlat(type)) || this.library.holdsObject(type);
+    }
+
+    /// The type of what a function gives, but for its error.
+    fun zigResult(function: BoundFunction): String {
+        if (function.returns is BoundValue returns) {
+            LibType type = returns.type;
+            if (returns.cross == "bytes" && this.isOwnedResult(type)) { return "${this.names[".Owned"]}(${this.zigType(type)})"; }
+            return if (returns.cross == "text" || returns.cross == "bytes") this.zigFlatType(type) else this.zigType(type);
+        }
+        return "void";
+    }
+
+    /// What the caller frees, it may change too.
+    fun zigFlatType(type: LibType): String {
+        String text = this.zigType(type);
+        return if (text.startsWith("[]const ")) "[]" + text.substring("[]const ".length) else text;
+    }
+
+    fun needsAllocator(function: BoundFunction): Bool {
+        if (function.returns is BoundValue returns) { return returns.cross == "text" || (returns.cross == "bytes" && (this.needsMemory(returns.type) || this.library.holdsObject(returns.type))); }
+        return false;
+    }
+
+    /// Whether a call of it gives no error: a property that needs no memory.
+    fun isSure(function: BoundFunction): Bool {
+        return function.role == "get" && !this.needsAllocator(function);
+    }
+
+    fun zigSignature(function: BoundFunction, names: List<String>, receiver: String): String {
+        List<String> given = [];
+        if (receiver != "") { given.add("self: ${receiver}"); }
+        if (this.needsAllocator(function)) { given.add("allocator: std.mem.Allocator"); }
+        for (k in 0..function.params.length) {
+            LibType type = function.params[k].type;
+            if (type.name != "fun") {
+                given.add("${names[k]}: ${this.zigType(type)}");
+                continue;
+            }
+            List<String> takes = ["@TypeOf(${names[k]}_context)"];
+            LibType gives = type.parts[type.parts.length - 1];
+            if (gives.name != "Void" && this.needsMemory(gives)) { takes.add("std.mem.Allocator"); }
+            for (part in type.parts[:type.parts.length - 1]) { takes.add(this.zigType(part)); }
+            given.add("${names[k]}_context: anytype");
+            given.add("comptime ${names[k]}: fn (${takes.join(", ")}) anyerror!${if (gives.name == "Void") "void" else this.zigType(gives)}");
+        }
+        String result = this.zigResult(function);
+        return "(${given.join(", ")}) ${if (this.isSure(function)) result else if (function.givenFunctions().length > 0) "anyerror!" + result else "${this.names[".Error"]}!${result}"}";
+    }
+
+    /// The lines that make `made` of the function `name`, one of the library's of one of Zig's. `before`: those given to the same
+    /// call already.
+    fun givenFunctionLines(type: LibType, name: String, made: String, before: List<String>) {
+        LibType gives = type.parts[type.parts.length - 1];
+        this.out.add("const ${made} = library.give(${name}_context, ${gives.name != "Void" && this.library.holdsObject(gives)}, struct {");
+        this.out.add("    fn run(flet_context: @TypeOf(${name}_context), flet_from: *library.Reader, flet_out: *library.Writer) anyerror!void {");
+        List<String> given = ["flet_context"];
+        if (gives.name != "Void" && this.needsMemory(gives)) { given.add("flet_from.allocator"); }
+        for (k in 0..type.parts.length - 1) {
+            this.out.add("        const flet_${k + 1} = ${this.readText(type.parts[k], "")};");
+            given.add("flet_${k + 1}");
+        }
+        if (type.parts.length == 1 && given.length == 1) { this.out.add("        _ = flet_from;"); }
+        if (gives.name == "Void") {
+            this.out.add("        _ = flet_out;");
+            this.out.add("        try ${name}(${given.join(", ")});");
+        } else {
+            this.out.add("        " + this.writeText(gives, "", "try ${name}(${given.join(", ")})"));
+        }
+        this.out.add("    }");
+        if (before.length == 0) {
+            this.out.add("}.run) catch |flet_failure| return flet_failure;");
+        } else {
+            this.out.add("}.run) catch |flet_failure| {");
+            for (other in before) { this.out.add("    library.drop(${other});"); }
+            this.out.add("    return flet_failure;");
+            this.out.add("};");
+        }
+    }
+
+    fun zigCallLines(function: BoundFunction, names: List<String>, hasSelf: Bool) {
+        Bool isSure = this.isSure(function);
+        List<String> given = ["flet_runtime"];
+        List<String> lent = [];
+        this.out.add("const flet_runtime = ${if (isSure) "library.sureThread()" else "try library.thread()"};");
+        if (hasSelf) { given.add("self.flet_handle"); }
+        // What may fail first, then the functions, which the library lets go of from there on.
+        for (k in 0..function.params.length) {
+            if (function.params[k].cross != "bytes") { continue; }
+            this.out.add("const flet_p${k} = try library.write(${this.kindText(function.params[k].type)}, ${names[k]});");
+            this.out.add("defer flet_p${k}.deinit();");
+        }
+        for (k in 0..function.params.length) {
+            if (function.params[k].cross != "function") { continue; }
+            this.givenFunctionLines(function.params[k].type, names[k], "flet_p${k}", lent);
+            lent.add("flet_p${k}");
+        }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            String name = names[k];
+            if (p.cross == "text") {
+                given.add("${name}.ptr");
+                given.add("${name}.len");
+            } else if (p.cross == "bytes") {
+                given.add("flet_p${k}.pointer()");
+                given.add("flet_p${k}.used");
+            } else if (p.cross == "struct") {
+                given.add("&${name}");
+            } else if (p.cross == "object") {
+                given.add(if (p.type.isNullable) "if (${name}) |flet_object| flet_object.flet_handle else null" else "${name}.flet_handle");
+            } else if (p.cross == "function") {
+                given.add("&flet_p${k}");
+            } else {
+                given.add(if (this.isZigPlainEnum(p.type)) "library.caseNumber(${name})" else name);
+            }
+        }
+        String wrapped = if (isSure) "library.sure" else if (lent.length > 0) "try library.raised" else "try library.done";
+        if (function.returns is BoundValue returns) {
+            LibType type = returns.type;
+            String shown = this.zigType(type);
+            if (returns.cross == "text" || returns.cross == "bytes") { this.out.add("var flet_result: library.Bytes = .{};"); }
+            else if (returns.cross == "object") { this.out.add("var flet_result: ?library.Handle = null;"); }
+            else { this.out.add("var flet_result: ${shown} = undefined;"); }
+            given.add("&flet_result");
+            this.out.add("${wrapped}(library.c.${function.link}(${given.join(", ")}));");
+            if (returns.cross == "text") { this.out.add("return flet_result.text(allocator);"); }
+            else if (returns.cross == "bytes") {
+                String kind = this.kindText(type);
+                this.out.add(if (this.isOwnedResult(type)) "return flet_result.owned(${kind}, allocator);" else if (this.needsMemory(type)) "return flet_result.flat(${kind}, ${this.zigFlatType(type)}, allocator);" else "return flet_result.plain(${kind});");
+            } else if (returns.cross == "object") {
+                this.out.add(if (type.isNullable) "return if (flet_result) |flet_object| .{ .flet_handle = flet_object } else null;" else "return .{ .flet_handle = flet_result.? };");
+            } else { this.out.add("return flet_result;"); }
+        } else {
+            this.out.add("${wrapped}(library.c.${function.link}(${given.join(", ")}));");
+        }
+    }
+
+    /// `receiver`: the type of its object, or "". `indent`: of the class it is in.
+    fun zigFunction(function: BoundFunction, name: String, receiver: String, klass: BoundClass?, indent: String) {
+        List<String> names = this.zigParameters(function, klass);
+        this.zigFunctionComment(function, names, indent);
+        this.out.add("${indent}pub fn ${zigDeclared(name)}${this.zigSignature(function, names, receiver)} {");
+        Int start = this.out.length;
+        this.zigCallLines(function, names, receiver != "");
+        for (k in start..this.out.length) { this.out[k] = "${indent}    ${this.out[k]}"; }
+        this.out.add("${indent}}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── classes ─────────────────────────────
+
+    fun zigClass(klass: BoundClass) {
+        String name = this.zigTypeName(klass.name);
+        List<ZigMember> members = this.zigMembers(klass);
+        List<String> shown = [];
+        for (member in members) { shown.add(member.shown); }
+        this.zigComment(klass.doc, "");
+        if (klass.doc != "") { this.out.add("///"); }
+        this.out.add("/// It stays in the library: a copy of this value is the same object. One `deinit` for each that a function gave, or `retain`.");
+        this.out.add("pub const ${name} = struct {");
+        this.out.add("    flet_handle: library.Handle,");
+        this.out.add("");
+        for (function in klass.members) {
+            if (function.role == "new" || function.isStatic) { this.zigFunction(function, this.names[function.link], "", klass, "    "); }
+        }
+        this.out.add("    /// Lets go of the object. Any use of it is then an error, and of a property a panic.");
+        this.out.add("    pub fn deinit(self: ${name}) void {");
+        this.out.add("        library.c.${klass.release}(self.flet_handle);");
+        this.out.add("    }");
+        this.out.add("");
+        this.out.add("    /// The same object, for one `deinit` more: to keep one that a list holds, or that a function is given.");
+        this.out.add("    pub fn retain(self: ${name}) ${name} {");
+        this.out.add("        _ = library.c.${klass.retain}(self.flet_handle);");
+        this.out.add("        return self;");
+        this.out.add("    }");
+        this.out.add("");
+        for (member in members) { this.zigFunction(member.function, member.shown, name, klass, "    "); }
+        for (other in this.zigAbove(klass)) {
+            String above = this.zigTypeName(other);
+            this.out.add("    /// The same object where a ${above} is asked.");
+            this.out.add("    pub fn ${this.zigUnique("as" + above, shown)}(self: ${name}) ${above} {");
+            this.out.add("        return .{ .flet_handle = self.flet_handle };");
+            this.out.add("    }");
+            this.out.add("");
+        }
+        for (other in this.library.below(klass.name)) {
+            String below = this.zigTypeName(other.name);
+            List<String> numbers = [];
+            if (!other.isInterface) { numbers.add("${other.number}"); }
+            for (lower in this.library.below(other.name)) {
+                if (!lower.isInterface) { numbers.add("${lower.number}"); }
+            }
+            if (numbers.length == 0) { continue; }
+            this.out.add("    /// The same object as the ${below} it is, or null when it is none.");
+            this.out.add("    pub fn ${this.zigUnique("as" + below, shown)}(self: ${name}) ?${below} {");
+            this.out.add("        return switch (library.c.${this.library.own["type"]}(self.flet_handle)) {");
+            this.out.add("            ${numbers.join(", ")} => .{ .flet_handle = self.flet_handle },");
+            this.out.add("            else => null,");
+            this.out.add("        };");
+            this.out.add("    }");
+            this.out.add("");
+        }
+        this.zigFormat(members, shown, name);
+        this.out.pop();
+        this.out.add("};");
+        this.out.add("");
+    }
+
+    /// The classes and the interfaces that `klass` is too, each once.
+    fun zigAbove(klass: BoundClass): List<String> {
+        List<String> found = [];
+        for (other in this.library.classes) {
+            if (other.name != klass.name && this.library.isBelow(klass, other.name)) { found.add(other.name); }
+        }
+        return found;
+    }
+
+    /// What `{f}` prints, for a class with Froglet's `toString`.
+    fun zigFormat(members: List<ZigMember>, shown: List<String>, name: String) {
+        if (shown.contains("format")) { return; }
+        for (member in members) {
+            BoundFunction function = member.function;
+            if (function.name != "toString" || function.role != "" || function.params.length > 0 || function.returns == null || (function.returns as BoundValue).type.text() != "String") { continue; }
+            this.out.add("    /// What `{f}` prints: the text of `toString`.");
+            this.out.add("    pub fn format(self: ${name}, writer: *std.Io.Writer) std.Io.Writer.Error!void {");
+            this.out.add("        const flet_runtime = library.thread() catch return error.WriteFailed;");
+            this.out.add("        var flet_result: library.Bytes = .{};");
+            this.out.add("        const flet_status = library.c.${function.link}(flet_runtime, self.flet_handle, &flet_result);");
+            this.out.add("        try writer.writeAll(flet_result.shown(flet_status));");
+            this.out.add("        flet_result.free();");
+            this.out.add("    }");
+            this.out.add("");
+            return;
+        }
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun publicZig(): List<String> {
+        this.out = List<String>();
+        this.zigComment(if (this.library.doc == "") "The library ${this.library.source}." else this.library.doc, "", "//!");
+        this.out.add("//!");
+        this.out.add("//! Written by `frog build --lib --for zig` from ${this.library.source}: a change here is lost with the next build.");
+        this.out.add("");
+        Int imports = this.out.length;
+        this.out.add("const std = @import(\"std\");");
+        this.out.add("const library = @import(\"library.zig\");");
+        this.out.add("");
+        this.out.add("/// What a call fails with: `error.${this.errorCode}` is an error of the library, which `${this.names[".lastError"]}` tells about.");
+        this.out.add("pub const ${this.names[".Error"]} = library.Error;");
+        this.out.add("pub const ${this.names[".Failure"]} = library.Failure;");
+        this.out.add("/// Why the last call of this thread returned `error.${this.errorCode}`: a code and a message, there until its next call.");
+        this.out.add("pub const ${this.names[".lastError"]} = library.lastError;");
+        if (this.library.takesFunctions()) {
+            this.out.add("/// What a function given to the library returns, to fail with a code and a message: `return fail(\"NO_WAY\", \"Not today.\")`.");
+            this.out.add("/// Any other error does too, under its name.");
+            this.out.add("pub const ${this.names[".fail"]} = library.fail;");
+        }
+        Int own = this.out.length;
+        this.out.add("");
+        for (one in this.library.enums) { this.zigEnum(one); }
+        for (record in this.library.records) { this.zigRecord(record); }
+        for (klass in this.library.classes) { this.zigClass(klass); }
+        for (function in this.library.functions) { this.zigFunction(function, this.names[function.link], "", null, ""); }
+        for (one in this.library.enums) {
+            if (!one.isPlain) { this.enumKind(one); }
+        }
+        for (record in this.library.records) { this.recordKind(record); }
+        this.zigLayout();
+        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("//   - ${reason.replace("\n", " ")}"); }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        // The types of this file that only some libraries need.
+        List<String> all = this.out[:own];
+        String text = this.out[own:].join("\n");
+        for (pair in [["Owned", "What a function gives that holds texts, lists or objects: a `value`, and its `deinit`."],
+            ["Map", "A map, which keeps the order of its entries: of Zig's library, `put` takes an allocator."],
+            ["Set", "A set: a map of Zig's library whose values are nothing."],
+            ["KeyValue", "One entry of a map whose keys Zig's maps do not take."]]) {
+            String name = this.names["." + pair[0]];
+            if (!text.contains(name + "(")) { continue; }
+            all.add("/// ${pair[1]}");
+            all.add("pub const ${name} = library.${pair[0]};");
+        }
+        for (line in this.out[own:]) { all.add(line); }
+        return all;
+    }
+
+    /// A record of numbers goes to the library as it is in memory: this does not compile where Zig lays one out otherwise than C.
+    fun zigLayout() {
+        List<String> checks = [];
+        for (record in this.library.records) {
+            if (!record.isStruct) { continue; }
+            String name = this.zigTypeName(record.name);
+            List<String> names = this.zigFieldNames(record.fields);
+            checks.add("    std.debug.assert(@sizeOf(${name}) == ${record.size});");
+            for (k in 1..names.length) { checks.add("    std.debug.assert(@offsetOf(${name}, \"${names[k]}\") == ${record.offsets[k]});"); }
+        }
+        if (checks.length == 0) { return; }
+        this.out.add("// Such a value goes to the library as it is in memory.");
+        this.out.add("comptime {");
+        for (check in checks) { this.out.add(check); }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// The declaration of a function of the library.
+    fun zigPrototype(function: BoundFunction, hasSelf: Bool): String {
+        List<String> takes = ["?*Runtime"];
+        if (hasSelf) { takes.add("?Handle"); }
+        for (p in function.params) {
+            if (p.cross == "text" || p.cross == "bytes") {
+                takes.add("[*]const u8");
+                takes.add("usize");
+            } else {
+                takes.add(if (p.cross == "struct") "*const anyopaque" else if (p.cross == "object") "?Handle" else if (p.cross == "function") "*const Function" else if (this.isZigPlainEnum(p.type)) "i32" else this.zigNumber(p.type));
+            }
+        }
+        if (function.returns is BoundValue returns) {
+            takes.add(if (returns.cross == "text" || returns.cross == "bytes") "*Bytes" else if (returns.cross == "object") "*?Handle" else if (returns.cross == "struct" || this.isZigPlainEnum(returns.type)) "*anyopaque" else "*" + this.zigNumber(returns.type));
+        }
+        return "    pub extern fn ${function.link}(${takes.join(", ")}) i32;";
+    }
+
+    fun nativeZig(): List<String> {
+        Map<String, String> words = {"ERROR": this.errorCode};
+        List<String> lines = [this.target.template("zig", this.library, words), ""];
+        if (this.library.takesFunctions()) {
+            lines.add(this.target.template("zig-functions", this.library, words));
+            lines.add("");
+        }
+        lines.add("/// What the library exports.");
+        lines.add("pub const c = struct {");
+        for (function in this.library.functions) { lines.add(this.zigPrototype(function, false)); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { lines.add(this.zigPrototype(member, member.role != "new" && !member.isStatic)); }
+            lines.add("    pub extern fn ${klass.retain}(Handle) ?Handle;");
+            lines.add("    pub extern fn ${klass.release}(Handle) void;");
+        }
+        if (this.library.classes.length > 0) { lines.add("    pub extern fn ${this.library.own["type"]}(?Handle) i32;"); }
+        lines.add("};");
+        return lines;
+    }
+}
+
+/// A text in Zig's quotes.
+fun zigText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// The number of a package among those of its name, which stays from one version to the next: Zig checks the half that comes of
+/// the name.
+fun zigFingerprint(name: String): String {
+    String digits = "0123456789abcdef";
+    Int crc = crc32(utf8Bytes(name));
+    var hex = "";
+    for (k in 0..8) {
+        hex = digits.substring(crc % 16, 1) + hex;
+        crc = crc / 16;
+    }
+    // Never 0 nor all ones, which Zig refuses.
+    return "0x${hex}7${sha256OfText("froglet " + name).substring(0, 7)}";
+}
+
+/// The Zig package of `library`.
+export fun zigPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    ZigWriter writer = ZigWriter(library, target);
+    String name = library.name;
+    // Zig takes no longer name.
+    String own = if (name.length > 32) name.substring(0, 32) else name;
+    made.add("${name}/src/${name}.zig", writer.publicZig());
+    made.add("${name}/src/library.zig", writer.nativeZig());
+    made.add("${name}/build.zig", ["const std = @import(\"std\");", "", "pub fn build(b: *std.Build) void {",
+        "    const target = b.standardTargetOptions(.{});", "    const module = b.addModule(${zigText(name)}, .{",
+        "        .root_source_file = b.path(\"src/${name}.zig\"),", "        .target = target,",
+        "        .optimize = b.standardOptimizeOption(.{}),", "        .link_libc = true,", "    });",
+        "    // The library itself, one for each system: `frog build --lib --for zig` makes it, on that system.",
+        "    const file = if (target.result.os.tag == .windows) \"${name}_static.lib\" else \"lib${name}.a\";",
+        "    module.addObjectFile(b.path(b.fmt(\"lib/{s}-{s}/{s}\", .{ @tagName(target.result.cpu.arch), @tagName(target.result.os.tag), file })));", "}"]);
+    made.add("${name}/build.zig.zon", [".{", "    .name = .${zigField(own)},", "    .version = \"${target.version}\",",
+        "    .fingerprint = ${zigFingerprint(own)},", "    .minimum_zig_version = \"0.15.1\",", "    .dependencies = .{},",
+        "    .paths = .{ \"build.zig\", \"build.zig.zon\", \"src\", \"lib\" },", "}"]);
+    made.copy(target.staticFile, "${name}/lib/${if (target.processor == "arm64") "aarch64" else "x86_64"}-${target.system}/${target.staticFile}");
+    made.tryIt = ["cd <your project>", "zig fetch --save {full}/${name}", "and in its build.zig: exe.root_module.addImport(${zigText(name)}, b.dependency(${zigText(name)}, .{ .target = target, .optimize = optimize }).module(${zigText(name)}));"];
+    return made;
+}

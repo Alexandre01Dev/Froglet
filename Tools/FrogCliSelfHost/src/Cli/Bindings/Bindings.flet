@@ -13,6 +13,7 @@ import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Ruby.{rubyPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.Bindings.Swift.{swiftPackage};
+import Cli.Bindings.Zig.{zigPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, writeAllBytes, createFolder};
@@ -48,7 +49,8 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("ruby", "Ruby", false, rubyPackage),
         BindingLanguage("rust", "Rust", true, rustPackage),
-        BindingLanguage("swift", "Swift", true, swiftPackage)
+        BindingLanguage("swift", "Swift", true, swiftPackage),
+        BindingLanguage("zig", "Zig", true, zigPackage)
     ];
 }
 

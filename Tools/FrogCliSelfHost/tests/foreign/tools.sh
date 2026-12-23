@@ -191,3 +191,14 @@ lua_host() { # <file.c>: a program that holds Lua, `host`, with the headers of t
     local lua; lua=$(ls -d /opt/homebrew/opt/lua/include/lua /usr/local/include/lua /usr/include/lua 2> /dev/null | head -1)
     c "$1" -I"$lua" -L"${lua%/include/lua}/lib" -llua -Wl,-rpath,"${lua%/include/lua}/lib" -lpthread -o host
 }
+
+zig_here() { # <arguments>: zig, its cache kept from one folder to the next
+    ZIG_GLOBAL_CACHE_DIR="$dir/../home/zig" zig "$@"
+}
+
+nim_here() { # <arguments>: nim, its files in the folder, quiet but for warnings and errors. Without Apple's tools zig compiles its C.
+    local cc=()
+    [ -z "${without_apple:-}${CC:-}" ] || cc=(--cc:clang "--clang.exe:$dir/cc" "--clang.linkerexe:$dir/cc")
+    [ ${#cc[@]} = 0 ] || { printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-zig cc}" > "$dir/cc" && chmod +x "$dir/cc"; }
+    nim "$1" --hints:off "--nimcache:$dir/nimcache" ${cc[@]+"${cc[@]}"} "${@:2}"
+}

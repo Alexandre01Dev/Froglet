@@ -1,0 +1,10 @@
+// greet.zig is made into a library first:
+//
+//     zig build-lib -dynamic -O ReleaseSafe --name greet greet.zig
+//     frog run main.flet
+//
+// The header beside the program is a module, and frog finds the library, libgreet.dylib (.so on Linux), by its name.
+import libgreet.{greet, fib}
+
+print(greet("Ada"));
+print("the 50th number of Fibonacci: ${fib(50)}");
