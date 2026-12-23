@@ -6383,12 +6383,7 @@ export class FletVirtualMachine {
         Int k = this.stackKinds[slot];
         if (k == 4) {
             Any? value = this.stackRefs[slot];
-            if (value is String) {
-                if (value is String text) {
-                    return text.length <= 16370;
-                }
-            }
-            return false;
+            return value is String;
         }
         if (k == 2) {
             this.stackRefs[slot] = "${this.stackInts[slot]}";
@@ -8025,6 +8020,10 @@ export class FletVirtualMachine {
         DisplayContext? existing = this.activeDisplay;
         if (existing != null) {
             return this.displayValue(value, existing, 0);
+        }
+        // A String alone is itself, whole, as in a native program: the bound is for what a list or a record shows.
+        if (value is String text) {
+            return text;
         }
         DisplayContext context = DisplayContext();
         this.activeDisplay = context;

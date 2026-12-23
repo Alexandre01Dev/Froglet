@@ -47,3 +47,10 @@ try {
 } catch (error: Error) {
     print(error.code, error.message);
 }
+
+// A long text is whole in another one, and what a list shows of it is cut.
+var long = "0,0";
+for (index in 0..13) {
+    long = "${long},${long}";
+}
+print(long.length, "[${long}]".length, str(long).length, json.parse("[${long}]").length, "${[long]}".length);
