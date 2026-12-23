@@ -47,7 +47,7 @@ languages](foreign-packages.md). To write in Froglet a library that other langua
 | `String` | `char *`, `char[n]` | `String`, `&str`, `char`, `Path`, `impl Into<String>` |
 | `T?` | a pointer that may be NULL | `Option<T>` |
 | `List`, `Set`, `Map` | a pointer and its length, `T[n]` | `Vec`, slices, iterators, `HashSet`, `HashMap` and their like |
-| a record | a struct | a struct whose fields are `pub` |
+| a record | a struct | a struct whose fields are `pub`, without methods nor `Drop` |
 | an enum | constants | an enum, with what its variants hold |
 | a class | a struct that is only known by its pointer | a struct with methods |
 | a function | a function pointer, with its `void *` | `impl Fn`, `&dyn Fn`, `Box<dyn Fn>` |

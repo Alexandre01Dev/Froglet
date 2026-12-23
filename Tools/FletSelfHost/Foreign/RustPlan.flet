@@ -255,6 +255,10 @@ class RustPlanner {
         if (struct_.isTuple || struct_.fields.length == 0 || (this.isCrate && struct_.derives.contains("non_exhaustive"))) {
             return false;
         }
+        if (this.file.traits.contains("Drop ${struct_.name}")) {
+            // Copied, it would do at once what it does when it goes.
+            return false;
+        }
         for (function in struct_.functions) {
             if (function.receiver != "") {
                 return false;

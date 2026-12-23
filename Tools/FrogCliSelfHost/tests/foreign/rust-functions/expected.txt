@@ -1,5 +1,7 @@
 37
 0 files open
+a door, 1 held
+0 held
 6
 cleaning
 the cleanup gave 14
