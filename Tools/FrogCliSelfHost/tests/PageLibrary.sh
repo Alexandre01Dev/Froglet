@@ -94,6 +94,28 @@ check "and once, however often it is built" "$page" cmp merged.html "$page"
 check "other.native.fletx is built for other.fletx, whose page it is" other.txt \
     eval 'grep -q Natively site/dist/other.html && ! grep -q Another site/dist/other.html && grep -q "src=\"other.fletx\"" site/dist/other.html'
 
+# On Windows links are not looked for, and a system may have no perl: the same copy, told so. (Windows' own paths and
+# programs were not tried.)
+mkdir -p copies/links/public/icons copies/plain/public/icons copies/away
+for one in links plain; do cp site/public/manifest.json site/public/icons/leaf.svg copies/$one/public/icons; printf 'KEY=1\n' > copies/$one/public/.env; done
+ln -s ../../../outside.txt copies/links/public/notes.txt; ln -s ../../site/public copies/away/public
+bash "$root/Tools/FrogCliSelfHost/assemble.sh" "$work/src" > /dev/null && cp public_copy.flet src/
+( cd src && "$frog" run public_copy.flet -- "$work/copies/links" "$work/copies/plain" "$work/copies/away" ) > copies.txt 2>&1
+cat > copies.want <<'TEXT'
+copied
+  on Windows, links are not looked for in the public folder: the site is given what one leads to
+  not in the site: .env (hidden, or a link out of the public folder or in a circle)
+the public folder 'links/public' holds links, or cannot be searched, and /nowhere/perl, which says where a link leads, is not there: install perl, or take the links away.
+copied
+  not in the site: .env (hidden, or a link out of the public folder or in a circle)
+the public folder 'away/public' is a link that leaves the project.
+TEXT
+sed "s|$work/copies/||" copies.txt > copies.got
+check "without perl a public folder with links is refused, and Windows says it does not look for them" copies.txt cmp copies.want copies.got
+( cd copies && find . -path '*dist*' -type f | sort ) > copies.given
+printf './links/dist/icons/leaf.svg\n./links/dist/icons/manifest.json\n./links/dist/notes.txt\n./plain/dist/icons/leaf.svg\n./plain/dist/icons/manifest.json\n' > copies.files
+check "and either way what is hidden stays out of the site" copies.given cmp copies.files copies.given
+
 # A project writes in its own folder only.
 for line in 'site = "../out"' 'public = "/etc"' 'site = "."'; do
     printf 'project escapes {\n    include std\n    %s\n}\n' "$line" > site/ui/project.pad

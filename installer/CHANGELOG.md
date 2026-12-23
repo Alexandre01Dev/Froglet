@@ -10,7 +10,8 @@
   0.1.2. Two files may each have a `rise`. A script that compares `animationName` must look at the element instead.
   Both: Docs/froglet/fletx.md, "The class names", and Examples/Froglet/moss-names.
 - **The `public` folder** is copied without its hidden files (`.env`, `.git`, `.DS_Store`, and also `.htaccess`; `.well-known`
-  is kept) nor what a link takes from outside it. The build names each one it leaves out.
+  is kept) nor what a link takes from outside it. The build names each one it leaves out. On Windows links
+  are not looked for: check that none of yours leads out of the folder.
 
 ## 0.1.2
 
