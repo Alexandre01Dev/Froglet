@@ -17,7 +17,7 @@ import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
-import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory};
+import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory, separator};
 import Host.System.{hostSystem};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
@@ -443,17 +443,23 @@ fun rustHome(prefix: String): String {
     return "m" + prefix.substring(5);
 }
 
+/// A path between the quotes of a text of Rust: a folder may have a quote in its name.
+fun rustText(path: String): String {
+    String plain = if (separator() == "\\") path.replace("\\", "/") else path.replace("\\", "\\\\");
+    return plain.replace("\"", "\\\"").replace("\n", "\\n");
+}
+
 /// The crate of a program's Rust files: the support of the runtime's folder, then each file, a module of it or a crate it
 /// depends on, and its shim.
 export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
     List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
-        "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
+        "#[path = \"${rustText(combine(runtimeFolder, "fletllvm-foreign.rs"))}\"] mod flet;"];
     for (k in 0..prefixes.length) {
         RustPackage? package = rustPackageOf(paths[k]);
         // The shim of a crate that the project uses names it itself (loadRustCrate).
         if (!shims[k].startsWith("pub use ::")) {
             out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
-                else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+                else "#[path = \"${rustText(paths[k])}\"] pub mod ${rustHome(prefixes[k])};");
         }
         out.add(shims[k]);
     }

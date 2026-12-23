@@ -75,11 +75,21 @@ export class RustFunction {
     var isAsync: Bool = false;
     var isUnsafe: Bool = false;
     var isGeneric: Bool = false;
+    /// The `#[cfg]` it has when only rustc can tell whether it holds, or "".
+    var condition: String = "";
 
     init(name: String, place: ForeignPlace) {
         this.name = name;
         this.place = place;
         this.result = RustType(RustKind.Tuple);
+    }
+
+    fun written(): String {
+        List<String> all = [this.receiver, this.result.written, "${this.isAsync} ${this.isUnsafe} ${this.isGeneric}"];
+        for (parameter in this.parameters) {
+            all.add(parameter.type.written);
+        }
+        return all.join("|");
     }
 }
 
@@ -87,6 +97,7 @@ export class RustField {
     var name: String;
     var type: RustType;
     var isPublic: Bool;
+    var condition: String = "";
     var doc: String = "";
     var place: ForeignPlace;
 
@@ -151,8 +162,9 @@ export class RustEnum {
 export class RustConstant {
     var name: String;
     var type: RustType;
-    /// The tokens of its value, end to end.
+    /// The tokens of its value, end to end; none when only rustc knows it.
     var value: List<RustToken> = [];
+    var condition: String = "";
     var doc: String = "";
     var place: ForeignPlace;
 
@@ -499,6 +511,8 @@ class RustParser {
     /// The item being read has `#[doc(hidden)]`; the file that `#[path]` names.
     var isHidden: Bool = false;
     var pathGiven: String = "";
+    /// What of its `#[cfg]` only rustc can tell, `target_feature="avx2"`, or "".
+    var condition: String = "";
 
     init(tokens: List<RustToken>, path: String, system: String, processor: String) {
         this.system = system;
@@ -613,6 +627,7 @@ class RustParser {
     /// Past `#[...]`; the names a `derive` lists go to `derives`. False when the item is for tests, or for another system.
     fun readAttributes(derives: List<String>): Bool {
         var used = true;
+        this.condition = "";
         while (this.sees("#")) {
             this.skipOne();
             this.accepts("!");
@@ -636,7 +651,15 @@ class RustParser {
                 if (name == "cfg") {
                     Int end = this.at;
                     this.at = from + 3;
-                    used = used && this.readsCondition();
+                    Bool? holds = this.readsCondition();
+                    used = used && holds != false;
+                    if (holds == null) {
+                        List<String> words = [];
+                        for (k in from + 3..end - 2) {
+                            words.add(this.tokens[k].text);
+                        }
+                        this.condition += "${if (this.condition == "") "" else ", "}${words.join("")}";
+                    }
                     this.at = end;
                 }
             }
@@ -644,32 +667,53 @@ class RustParser {
         return used;
     }
 
-    /// The condition of a `#[cfg(...)]` that starts here: what a program compiled on this machine, without its tests, has.
-    fun readsCondition(): Bool {
+    /// The condition of a `#[cfg(...)]` that starts here: what a program compiled on this machine, without its tests, has; null when only
+    /// rustc can tell.
+    fun readsCondition(): Bool? {
         String name = this.token().text;
         this.skipOne();
         if (this.accepts("(")) {
+            var some = false;
+            var unknown = false;
             var all = true;
-            var any = false;
             while (!this.atEnd() && !this.sees(")")) {
-                Bool one = this.readsCondition();
-                all = all && one;
-                any = any || one;
+                Bool? one = this.readsCondition();
+                unknown = unknown || one == null;
+                some = some || one == true;
+                all = all && one != false;
                 this.accepts(",");
             }
             this.accepts(")");
-            return if (name == "not") !any else if (name == "any") any else all;
+            if (name == "all") {
+                return if (!all) false else if (unknown) null else true;
+            }
+            if (unknown && !some) {
+                return null;
+            }
+            return if (name == "not") !some else some;
         }
         if (this.accepts("=")) {
             String value = this.token().text.replace("\"", "");
             this.skipOne();
+            if (name == "target_feature") {
+                // Those that every processor of the kind has; the others are the choice of rustc's target.
+                Bool isBase = if (this.processor == "aarch64") value == "neon" else value == "sse" || value == "sse2";
+                return if (isBase) true else null;
+            }
+            if (name == "target_has_atomic") {
+                return if (value == "128") null else ["8", "16", "32", "64", "ptr"].contains(value);
+            }
+            if (name == "target_env" && this.system != "macos") {
+                return null;
+            }
             return match (name) {
                 "target_os" => value == this.system,
                 "target_family" => value == (if (this.system == "windows") "windows" else "unix"),
                 "target_arch" => value == this.processor,
                 "target_pointer_width" => value == "64",
                 "target_endian" => value == "little",
-                "target_vendor" => value == "apple" && this.system == "macos",
+                "target_vendor" => value == (if (this.system == "macos") "apple" else if (this.system == "windows") "pc" else "unknown"),
+                "target_env" => value == "",
                 "feature" => this.features?.contains(value) ?? false,
                 "panic" => value == "unwind",
                 _ => false
@@ -684,6 +728,7 @@ class RustParser {
         this.isHidden = false;
         this.pathGiven = "";
         Bool used = this.readAttributes(derives);
+        String condition = this.condition;
         if (doc == "") {
             doc = this.token().doc;
         }
@@ -715,8 +760,16 @@ class RustParser {
             if (function != null && isPublic) {
                 function.isAsync = isAsync;
                 function.isUnsafe = isUnsafe;
+                function.condition = if (condition == "") function.condition else condition;
                 this.file.functions.add(function);
             }
+            return;
+        }
+        if (condition != "" && !this.sees("const") && !this.sees("static") && !this.sees("impl")) {
+            if (isPublic && (this.sees("struct") || this.sees("enum"))) {
+                this.file.unread.add(RustUnread(this.ahead(1).text, dependsOn(condition), this.place(this.ahead(1))));
+            }
+            this.skipItem();
             return;
         }
         if (this.sees("struct")) {
@@ -728,7 +781,7 @@ class RustParser {
             return;
         }
         if (this.sees("impl")) {
-            this.readImpl();
+            this.readImpl(condition);
             return;
         }
         if (this.sees("const") || this.sees("static")) {
@@ -743,6 +796,7 @@ class RustParser {
             }
             RustConstant constant = RustConstant(name.text, type, this.place(name));
             constant.doc = doc;
+            constant.condition = condition;
             if (this.accepts("=")) {
                 while (!this.atEnd() && !this.sees(";")) {
                     constant.value.add(this.token());
@@ -825,6 +879,7 @@ class RustParser {
             }
         }
         this.accepts("}");
+        this.settleConditions();
         this.placeLate();
         module.inside = this.file;
         this.file = around;
@@ -1021,7 +1076,8 @@ class RustParser {
         this.skipOne();
         while (!this.atEnd() && !this.sees(")")) {
             List<String> ignored = [];
-            this.readAttributes(ignored);
+            Bool used = this.readAttributes(ignored);
+            function.condition = if (this.condition == "") function.condition else this.condition;
             if (!this.readReceiver(function)) {
                 this.accepts("mut");
                 String parameter = this.token().text;
@@ -1034,7 +1090,10 @@ class RustParser {
                     }
                 }
                 this.accepts(":");
-                function.parameters.add(RustParameter(if (plain && parameter != "_") parameter else "", this.readType()));
+                RustParameter read = RustParameter(if (plain && parameter != "_") parameter else "", this.readType());
+                if (used) {
+                    function.parameters.add(read);
+                }
             }
             if (!this.accepts(",")) {
                 break;
@@ -1126,9 +1185,12 @@ class RustParser {
             made.isTuple = true;
             while (!this.atEnd() && !this.sees(")")) {
                 List<String> ignored = [];
-                this.readAttributes(ignored);
-                Bool open = this.readVisibility();
-                made.fields.add(RustField(str(made.fields.length), this.readType(), open, this.place(name)));
+                Bool used = this.readAttributes(ignored);
+                Bool open = this.readVisibility() && this.condition == "";
+                RustField field = RustField(str(made.fields.length), this.readType(), open, this.place(name));
+                if (used) {
+                    made.fields.add(field);
+                }
                 if (!this.accepts(",")) {
                     break;
                 }
@@ -1179,17 +1241,22 @@ class RustParser {
         while (!this.atEnd() && !this.sees("}")) {
             String doc = this.token().doc;
             List<String> ignored = [];
-            this.readAttributes(ignored);
+            Bool used = this.readAttributes(ignored);
+            String condition = this.condition;
             if (doc == "") {
                 doc = this.token().doc;
             }
-            Bool open = this.readVisibility();
+            // One that may not be there is not shown: a struct that has it is no record.
+            Bool open = this.readVisibility() && condition == "";
             RustToken name = this.token();
             this.skipOne();
             this.accepts(":");
             RustField field = RustField(name.text, this.readType(), open, this.place(name));
             field.doc = doc;
-            fields.add(field);
+            field.condition = condition;
+            if (used) {
+                fields.add(field);
+            }
             if (!this.accepts(",")) {
                 break;
             }
@@ -1216,7 +1283,8 @@ class RustParser {
         while (!this.atEnd() && !this.sees("}")) {
             String about = this.token().doc;
             List<String> ignored = [];
-            this.readAttributes(ignored);
+            Bool used = this.readAttributes(ignored);
+            var condition = this.condition;
             if (about == "") {
                 about = this.token().doc;
             }
@@ -1226,7 +1294,12 @@ class RustParser {
             variant.doc = about;
             if (this.accepts("(")) {
                 while (!this.atEnd() && !this.sees(")")) {
-                    variant.fields.add(RustField(str(variant.fields.length), this.readType(), true, variant.place));
+                    Bool isThere = this.readAttributes(ignored);
+                    condition = if (this.condition == "") condition else this.condition;
+                    RustField field = RustField(str(variant.fields.length), this.readType(), true, variant.place);
+                    if (isThere) {
+                        variant.fields.add(field);
+                    }
                     if (!this.accepts(",")) {
                         break;
                     }
@@ -1235,13 +1308,22 @@ class RustParser {
             } else if (this.accepts("{")) {
                 variant.isNamed = true;
                 this.readFields(variant.fields);
+                for (field in variant.fields) {
+                    condition = if (field.condition == "") condition else field.condition;
+                }
             }
             if (this.accepts("=")) {
                 while (!this.atEnd() && !this.sees(",") && !this.sees("}")) {
                     this.skipOne();
                 }
             }
-            made.variants.add(variant);
+            if (used && condition != "" && made.isPublic) {
+                made.isPublic = false;
+                this.file.unread.add(RustUnread(made.name, "its variant `${variant.name}`: ${dependsOn(condition)}", variant.place));
+            }
+            if (used) {
+                made.variants.add(variant);
+            }
             if (!this.accepts(",")) {
                 break;
             }
@@ -1250,7 +1332,7 @@ class RustParser {
         this.file.enums.add(made);
     }
 
-    fun readImpl() {
+    fun readImpl(condition: String) {
         this.skipOne();
         // `impl<'h> Match<'h>`: a lifetime is no type to choose.
         var isGeneric = this.sees("<");
@@ -1287,6 +1369,7 @@ class RustParser {
             List<String> ignored = [];
             this.isHidden = false;
             Bool used = this.readAttributes(ignored);
+            String own = if (this.condition == "") condition else this.condition;
             if (doc == "") {
                 doc = this.token().doc;
             }
@@ -1307,6 +1390,7 @@ class RustParser {
                     function.isAsync = isAsync;
                     function.isUnsafe = isUnsafe;
                     function.isGeneric = function.isGeneric || isGeneric;
+                    function.condition = if (own == "") function.condition else own;
                     functions.add(function);
                 }
             } else {
@@ -1317,6 +1401,7 @@ class RustParser {
             }
         }
         this.accepts("}");
+        functions = this.certain(functions, first.name + ".");
         for (made in this.file.structs) {
             if (made.name == first.name) {
                 for (function in functions) {
@@ -1337,6 +1422,50 @@ class RustParser {
         this.late.add(first.name);
         this.lateFunctions.add(functions);
         this.lateTypes.add(first);
+    }
+
+    /// `functions` without those that may not be there, which are told by what they depend on. One of the two sides of a condition,
+    /// `X` and `not(X)`, always is: when both are written alike, it is offered.
+    fun certain(functions: List<RustFunction>, owner: String): List<RustFunction> {
+        List<RustFunction> kept = [];
+        for (one in functions) {
+            var isSure = one.condition == "";
+            var isSecond = false;
+            for (other in functions) {
+                if (!isSure && other.name == one.name && areSides(one.condition, other.condition) && other.written() == one.written()) {
+                    isSure = true;
+                    isSecond = kept.contains(other);
+                }
+            }
+            if (!isSure) {
+                this.file.unread.add(RustUnread(owner + one.name, dependsOn(one.condition), one.place));
+            } else if (!isSecond) {
+                kept.add(one);
+            }
+        }
+        return kept;
+    }
+
+    fun settleConditions() {
+        this.file.functions = this.certain(this.file.functions, "");
+        List<RustConstant> kept = [];
+        for (one in this.file.constants) {
+            var isSure = one.condition == "";
+            var isSecond = false;
+            for (other in this.file.constants) {
+                if (!isSure && other.name == one.name && areSides(one.condition, other.condition) && other.type.written == one.type.written) {
+                    isSure = true;
+                    isSecond = kept.contains(other);
+                    one.value = List<RustToken>();
+                }
+            }
+            if (!isSure) {
+                this.file.unread.add(RustUnread(one.name, dependsOn(one.condition), one.place));
+            } else if (!isSecond) {
+                kept.add(one);
+            }
+        }
+        this.file.constants = kept;
     }
 
     var late: List<String> = [];
@@ -1555,6 +1684,15 @@ class RustParser {
     }
 }
 
+/// Why an item that has the `#[cfg]` `condition` is left out.
+fun dependsOn(condition: String): String {
+    return "it is there or not by `${condition}`, which only rustc can tell: write a function that is there in both cases";
+}
+
+fun areSides(first: String, second: String): Bool {
+    return first != "" && (second == "not(${first})" || first == "not(${second})");
+}
+
 /// The type a value of a trait crosses as: `impl Into<String>` is given a String, `impl Iterator<Item = T>` a list.
 fun standsFor(bound: RustType): RustType? {
     RustType? item = bound.result;
@@ -1578,6 +1716,7 @@ export fun readRust(text: String, path: String, system: String, processor: Strin
     RustParser parser = RustParser(tokens.readAll(), path, system, processor);
     parser.features = features;
     RustFile file = parser.readFile();
+    parser.settleConditions();
     parser.placeLate();
     var names = false;
     var locks = false;

@@ -159,7 +159,10 @@ places where frog looked.
 - When a function of yours fails, the Rust that called it is left at once, its cleanups run (the `drop` of a guard, with the functions of yours that
   it calls), and the Error comes out of the call. One that fails because an object goes with its last use has nothing to catch it: its Error is
   printed, and the program goes on.
-- Left out: generic, `async` and `unsafe` functions, and what a macro writes.
+- An item under a `#[cfg]` is there when it is for this machine. When only rustc can tell, `target_feature = "avx2"`, it is there if the file has both
+  sides, written alike, and a constant is then read by a function, `LANES()`; else it is left out, with the condition.
+- Left out: generic, `async` and `unsafe` functions, what a macro writes, a plain `fn` as a parameter (take an `impl Fn`), and an `Option` of an
+  `Option`, since one null cannot say both `None` and `Some(None)`.
 
 ## What a project allows
 

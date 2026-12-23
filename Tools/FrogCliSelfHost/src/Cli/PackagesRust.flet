@@ -39,7 +39,7 @@ export fun rustManifest(root: String, asked: List<FletForeignDependency>, packag
             else "${dependency.name} = { version = \"${dependency.range}\", features = [${features.join(", ")}] }");
     }
     for (package in packages) {
-        lines.add("${package.name} = { path = \"${package.folder.replace("\\", "/")}\" }");
+        lines.add("${package.name} = { path = \"${package.folder.replace("\\", "/").replace("\"", "\\\"")}\" }");
     }
     return lines.join("\n") + "\n";
 }
