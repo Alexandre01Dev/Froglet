@@ -1,0 +1,63 @@
+// Functions tests/dew.sh runs as Froglet functions: what the examples do not use.
+export struct Pair {
+    low: Float
+    high: Float
+}
+
+export fun angles(x: Float): Vec3 {
+    return vec3(asin(x), acos(x), atan(x))
+}
+
+export fun turned(p: Vec3, angle: Float = 0.5): Vec3 {
+    const c = cos(angle)
+    const s = sin(angle)
+    const turn = mat3(vec3(c, s, 0.0), vec3(-s, c, 0.0), vec3(0.0, 0.0, 2.0))
+    return inverse(turn) * (turn * p) + turn * p
+}
+
+export fun ends(p: Vec4): Pair {
+    return Pair(low: min(min(p.x, p.y), min(p.z, p.w)), high: max(max(p.x, p.y), max(p.z, p.w)))
+}
+
+export fun rounded(x: Float): Float {
+    return round(x) + mod(x, 3.0)
+}
+
+export fun steps(n: Int): Float {
+    const weights: Float[4] = [1.0, 0.5, 0.25, 0.125]
+    var sum = 0.0
+    for i in 0..4 {
+        if i == n { break }
+        sum += weights[i]
+    }
+    return sum
+}
+
+export fun mixed(a: Vec2, b: Vec2, wide: Bool): Vec2 {
+    var out = if (wide && a.x > 0.0) mix(a, b, 0.25) else reflect(a, normalize(b))
+    out.yx = out
+    return out
+}
+
+// Its class takes `strength` first: the others have a value of their own.
+export shader Placed(picture: Texture, weights: Float[3], strength: Float, tint: Color = white) {
+    pixel {
+        color = texture(picture, uv) * tint * strength * weights[1]
+    }
+}
+
+/// `half` is a word GLSL keeps for itself, and two pieces have one each: `half_`, then `half_2`.
+export shader Halves() {
+    pixel {
+        const half = uv.x * 0.5
+        color.r = half
+    }
+    Halved()
+}
+
+shader Halved() {
+    pixel {
+        const half = uv.y * 0.5
+        color.b = half + half * half
+    }
+}

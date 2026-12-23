@@ -1,0 +1,694 @@
+// A debugger for the machine: breakpoints, stepping, pause, stops on errors, the call stack and its variables. Port of
+// Froglet/Debugging/FletDebugger.cs and FletDebugStop.cs.
+//
+// The machine asks it before each instruction (FletDebugHook) and nothing runs while it answers, so a stop is one
+// call: `DebugClient.stopped` returns when the person says how to go on. Who the client is (an editor's protocol, a
+// test) is not known here, nor is how an expression is read: the client evaluates them.
+import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Bytecode.DebugTable.{DebugTable, DebugLocal};
+import Bytecode.FletFunction.{FletFunction};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletDebugHook};
+import Runtime.Values.{FletReference, FletReferenceCell, FletRuntimeError};
+import Debugging.ValueView.{ValueView, DebugVariable, DebugRead, displayFunctionName};
+
+export enum StopReason {
+    Entry,
+    Breakpoint,
+    Step,
+    Pause,
+    Failure
+}
+
+/// What the person asks after a stop.
+export enum Resume {
+    Go,
+    StepIn,
+    StepOver,
+    StepOut,
+    End
+}
+
+/// A breakpoint as asked: a line, and what makes it special.
+export class BreakpointRequest {
+    var line: Int = 0;
+    var condition: String? = null;
+    var hitCondition: String? = null;
+    var logMessage: String? = null;
+}
+
+/// What became of a breakpoint: the line it stops at (0: none), and why it does not when `verified` is false.
+export class BreakpointResult {
+    var id: Int;
+    var verified: Bool;
+    var sourceIndex: Int;
+    var line: Int;
+    var message: String?;
+
+    init(id: Int, verified: Bool, sourceIndex: Int, line: Int, message: String?) {
+        this.id = id;
+        this.verified = verified;
+        this.sourceIndex = sourceIndex;
+        this.line = line;
+        this.message = message;
+    }
+}
+
+/// The answer to an expression: a value, or why there is none and where, in characters from the expression's start.
+export class DebugAnswer {
+    var value: Any? = null;
+    var typeName: String? = null;
+    var problem: String? = null;
+    var at: Int = 0;
+}
+
+export interface DebugClient {
+    /// The program has stopped; the answer says how it goes on.
+    fun stopped(stop: DebugStop): Resume
+    /// Asked every few thousand instructions while the program runs, for what the person asks meanwhile. False ends it.
+    fun stillWanted(): Bool
+    /// The text of a log point.
+    fun logged(text: String)
+    /// A breakpoint whose condition cannot be evaluated any more, or can again.
+    fun breakpointChanged(result: BreakpointResult)
+    /// Why an expression can never be evaluated, or null.
+    fun problemOf(expression: String): String?
+    fun evaluate(frame: DebugFrame, expression: String): DebugAnswer
+}
+
+/// A place in a text, line and column from 1.
+export class TextPlace {
+    var line: Int = 1;
+    var column: Int = 1;
+}
+
+export fun placeIn(text: String, offset: Int): TextPlace {
+    TextPlace place = TextPlace();
+    var rest = text.substring(0, min(offset, text.length));
+    while (true) {
+        Int end = rest.indexOf("\n");
+        if (end < 0) {
+            place.column = rest.length + 1;
+            return place;
+        }
+        place.line += 1;
+        rest = rest.substring(end + 1);
+    }
+    return place;
+}
+
+class NamedValue {
+    var name: String;
+    var value: Any?;
+    var typeName: String?;
+    var start: Int;
+
+    init(name: String, value: Any?, typeName: String?, start: Int) {
+        this.name = name;
+        this.value = value;
+        this.typeName = typeName;
+        this.start = start;
+    }
+}
+
+/// One call of a stopped program, or its top level (`functionId` -1). Lines and columns count from 1.
+export class DebugFrame {
+    var debugger: Debugger;
+    var frameIndex: Int;
+    var functionId: Int;
+    var instruction: Int;
+    /// Where the top level is, or -1 when it has ended: a variable it declares further down does not exist yet.
+    var moduleInstruction: Int;
+    var name: String = "(module)";
+    var sourceIndex: Int = 0;
+    var path: String = "";
+    var line: Int = 0;
+    var column: Int = 0;
+
+    init(debugger: Debugger, frameIndex: Int, functionId: Int, instruction: Int, moduleInstruction: Int, isErrorPlace: Bool) {
+        this.debugger = debugger;
+        this.frameIndex = frameIndex;
+        this.functionId = functionId;
+        this.instruction = instruction;
+        this.moduleInstruction = moduleInstruction;
+        BytecodeModule module = debugger.vm.module;
+        DebugTable table = debugger.table;
+        Int point = if (instruction >= 0 && !isErrorPlace) table.pointAt[instruction] else -1;
+        if (point >= 0) {
+            this.sourceIndex = table.pointSources[point];
+            this.line = table.pointLines[point];
+            this.column = table.pointColumns[point];
+        } else if (instruction >= 0) {
+            this.sourceIndex = module.sourceIndexes[instruction];
+            TextPlace place = placeIn(module.sources[this.sourceIndex].text, module.spanStarts[instruction]);
+            this.line = place.line;
+            this.column = place.column;
+        }
+        this.path = module.sources[this.sourceIndex].filePath;
+        if (functionId >= 0) {
+            this.name = displayFunctionName(module.functions[functionId].name);
+        }
+    }
+
+    fun isModule(): Bool {
+        return this.functionId < 0;
+    }
+
+    /// Parameters, the variables in scope here, then what a closure captured. A name declared again in an inner block
+    /// is the inner variable.
+    fun collectLocals(): List<NamedValue> {
+        FletVirtualMachine vm = this.debugger.vm;
+        DebugTable table = this.debugger.table;
+        List<NamedValue> found = [];
+        Map<String, Int> places = {};
+        for (local in table.localsOf(this.functionId)) {
+            if (!local.isParameter && !local.isLiveAt(this.instruction)) {
+                continue;
+            }
+            Any? value = if (local.isGlobalSlot) vm.loadGlobal(local.slot) else this.readLocal(local.slot);
+            NamedValue named = NamedValue(local.name, value, local.typeName, local.start);
+            Int? place = places.get(local.name);
+            if (place == null) {
+                places[local.name] = found.length;
+                found.add(named);
+            } else if (found[place].start <= local.start) {
+                found[place] = named;
+            }
+        }
+        if (!this.isModule()) {
+            List<String?> names = table.captureNames[this.functionId];
+            List<FletReferenceCell>? cells = vm.frameUpvalues[this.frameIndex];
+            if (cells != null) {
+                for (index in 0..min(cells.length, names.length)) {
+                    String? name = names[index];
+                    if (name != null && places.get(name) == null) {
+                        places[name] = found.length;
+                        found.add(NamedValue(name, cells[index].value, null, -1));
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    fun readLocal(slot: Int): Any? {
+        FletVirtualMachine vm = this.debugger.vm;
+        if (this.isModule()) {
+            return null;
+        }
+        if (vm.frameHasCells[this.frameIndex] != 0) {
+            List<FletReferenceCell?>? cells = vm.frameLocalCells[this.frameIndex];
+            if (cells != null) {
+                FletReferenceCell? cell = cells[slot];
+                if (cell != null) {
+                    return cell.value;
+                }
+            }
+        }
+        return vm.readSlot(vm.frameBases[this.frameIndex] + slot);
+    }
+
+    fun collectGlobals(): List<NamedValue> {
+        FletVirtualMachine vm = this.debugger.vm;
+        DebugTable table = this.debugger.table;
+        List<NamedValue> found = [];
+        for (slot in 0..vm.module.globalNames.length) {
+            String name = vm.module.globalNames[slot];
+            if (name.startsWith("$") || (this.moduleInstruction >= 0 && this.moduleInstruction < table.globalDeclarations[slot])) {
+                continue;
+            }
+            found.add(NamedValue(name, vm.loadGlobal(slot), table.globalTypeNames[slot], -1));
+        }
+        return found;
+    }
+
+    fun shown(values: List<NamedValue>): List<DebugVariable> {
+        List<DebugVariable> made = [];
+        for (named in values) {
+            made.add(this.debugger.view.variable(named.name, named.value, named.typeName, named.name));
+        }
+        return made;
+    }
+
+    fun locals(): List<DebugVariable> {
+        return this.shown(this.collectLocals());
+    }
+
+    fun globals(): List<DebugVariable> {
+        return this.shown(this.collectGlobals());
+    }
+
+    /// The variable a name reads here, or null: a local before a global. A `ref` reads what is behind it.
+    fun resolve(name: String): DebugAnswer? {
+        NamedValue? named = namedIn(this.collectLocals(), name) ?? namedIn(this.collectGlobals(), name);
+        if (named == null) {
+            return null;
+        }
+        DebugAnswer answer = DebugAnswer();
+        answer.value = named.value;
+        answer.typeName = named.typeName;
+        Any? held = named.value;
+        if (held is FletReference reference) {
+            DebugRead read = this.debugger.view.dereference(reference);
+            answer.value = read.value;
+            if (!read.found) {
+                answer.problem = "The debugger cannot read through the ref '" + name + "'.";
+            }
+        }
+        return answer;
+    }
+}
+
+fun namedIn(values: List<NamedValue>, name: String): NamedValue? {
+    for (named in values) {
+        if (named.name == name) {
+            return named;
+        }
+    }
+    return null;
+}
+
+export class DebugStop {
+    var reason: StopReason;
+    var error: FletRuntimeError?;
+    /// The innermost call first; never empty.
+    var frames: List<DebugFrame>;
+    var hitIds: List<Int>;
+
+    init(reason: StopReason, error: FletRuntimeError?, frames: List<DebugFrame>, hitIds: List<Int>) {
+        this.reason = reason;
+        this.error = error;
+        this.frames = frames;
+        this.hitIds = hitIds;
+    }
+}
+
+/// `3`, `>= 3`, `< 10`, `% 2`: how many times a line must be reached.
+class HitCondition {
+    var comparison: String = "==";
+    var count: Int = 0;
+
+    fun isMet(hits: Int): Bool {
+        match (this.comparison) {
+            "==" => { return hits == this.count; }
+            ">=" => { return hits >= this.count; }
+            ">" => { return hits > this.count; }
+            "<=" => { return hits <= this.count; }
+            "<" => { return hits < this.count; }
+            _ => { return this.count > 0 && hits % this.count == 0; }
+        }
+    }
+}
+
+fun hitConditionOf(text: String): HitCondition? {
+    HitCondition made = HitCondition();
+    var rest = text.trim();
+    for (candidate in [">=", "<=", "==", ">", "<", "%"]) {
+        if (rest.startsWith(candidate)) {
+            made.comparison = candidate;
+            rest = rest.substring(candidate.length).trim();
+            break;
+        }
+    }
+    if (rest.length == 0 || rest.length > 15) {
+        return null;
+    }
+    for (i in 0..rest.length) {
+        Int digit = "0123456789".indexOf(rest.substring(i, 1));
+        if (digit < 0) {
+            return null;
+        }
+        made.count = made.count * 10 + digit;
+    }
+    return made;
+}
+
+class BoundBreakpoint {
+    var id: Int;
+    var sourceIndex: Int;
+    var line: Int;
+    var condition: String? = null;
+    var hitCondition: HitCondition? = null;
+    var logMessage: String? = null;
+    var hits: Int = 0;
+    var problem: String? = null;
+
+    init(id: Int, sourceIndex: Int, line: Int) {
+        this.id = id;
+        this.sourceIndex = sourceIndex;
+        this.line = line;
+    }
+}
+
+fun givenText(text: String?): String? {
+    return if (text == null || text.trim().length == 0) null else text;
+}
+
+/// A path as two programs may write it: `\` as `/`, and letters in one case, which the file systems of Windows and
+/// macOS do not tell apart.
+fun comparablePath(path: String): String {
+    return path.replace("\\", "/").toLower();
+}
+
+export class Debugger : FletDebugHook {
+    var vm: FletVirtualMachine;
+    var table: DebugTable;
+    var client: DebugClient;
+    var view: ValueView;
+    var stopsOnUncaught: Bool = true;
+    var stopsOnCaught: Bool = false;
+
+    var breakpoints: List<BoundBreakpoint> = [];
+    /// For each instruction, whether a breakpoint may stop there.
+    var watched: List<Bool> = [];
+    var nextId: Int = 1;
+
+    /// By depth, the last instruction run there and the line it entered last: where the callers are, and what tells a
+    /// line reached again (a loop) from the rest of the same line.
+    var instructionAt: List<Int> = [];
+    var lineAt: List<Int> = [];
+    var sourceAt: List<Int> = [];
+    var previousDepth: Int = 0;
+
+    var step: Resume;
+    var stepDepth: Int = 0;
+    var stepLine: Int = 0;
+    var stepSource: Int = 0;
+    var stepReturned: Bool = false;
+    var entryAsked: Bool = false;
+    var pauseAsked: Bool = false;
+    var ended: Bool = false;
+    var untilAsked: Int = 0;
+
+    init(vm: FletVirtualMachine, table: DebugTable, client: DebugClient) {
+        this.vm = vm;
+        this.table = table;
+        this.client = client;
+        this.view = ValueView(vm);
+        this.step = Resume.Go;
+        for (i in 0..vm.module.ops.length) {
+            this.watched.add(false);
+        }
+        this.makeRoom(64);
+    }
+
+    fun makeRoom(depth: Int) {
+        while (this.instructionAt.length <= depth) {
+            this.instructionAt.add(-1);
+            this.lineAt.add(0);
+            this.sourceAt.add(-1);
+        }
+    }
+
+    /// Before the machine runs the top level, or a function of its own after it.
+    fun executionStarts() {
+        this.previousDepth = -1;
+        for (depth in 0..this.instructionAt.length) {
+            this.instructionAt[depth] = -1;
+            this.lineAt[depth] = 0;
+        }
+        // A step past the end of what ran before arrives at the first statement of what runs next.
+        if (this.step != Resume.Go) {
+            this.step = Resume.StepIn;
+            this.stepDepth = 0;
+            this.stepReturned = true;
+        }
+    }
+
+    // ---- breakpoints ----
+
+    fun findSource(path: String): Int {
+        String wanted = comparablePath(path);
+        List<FletSourceText> sources = this.vm.module.sources;
+        for (index in 0..sources.length) {
+            if (comparablePath(sources[index].filePath) == wanted) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /// The first line with a statement at or after `line`, or 0: a blank line, a comment or a function's header moves
+    /// its breakpoint down, as in every debugger.
+    fun lineWithStatement(sourceIndex: Int, line: Int): Int {
+        var best = 0;
+        for (point in 0..this.table.pointLines.length) {
+            Int candidate = this.table.pointLines[point];
+            if (this.table.pointSources[point] == sourceIndex && candidate >= line && (best == 0 || candidate < best)) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /// Replaces every breakpoint of one file.
+    fun setBreakpoints(path: String, requests: List<BreakpointRequest>): List<BreakpointResult> {
+        Int source = this.findSource(path);
+        List<BreakpointResult> results = [];
+        List<BoundBreakpoint> kept = [];
+        for (breakpoint in this.breakpoints) {
+            if (breakpoint.sourceIndex != source) {
+                kept.add(breakpoint);
+            }
+        }
+        for (request in requests) {
+            Int id = this.nextId;
+            this.nextId += 1;
+            if (source < 0) {
+                results.add(BreakpointResult(id, false, -1, 0, "This file is not part of the program being debugged."));
+                continue;
+            }
+            Int line = this.lineWithStatement(source, request.line);
+            if (line == 0) {
+                results.add(BreakpointResult(id, false, source, 0, "No executable statement on this line or after it."));
+                continue;
+            }
+            BoundBreakpoint bound = BoundBreakpoint(id, source, line);
+            String? condition = givenText(request.condition);
+            if (condition != null) {
+                String? problem = this.client.problemOf(condition);
+                if (problem != null) {
+                    results.add(BreakpointResult(id, false, source, line, "Breakpoint condition '" + condition.trim() + "' is invalid: " + problem));
+                    continue;
+                }
+                bound.condition = condition;
+            }
+            String? hitText = givenText(request.hitCondition);
+            var problem: String? = null;
+            if (hitText != null) {
+                bound.hitCondition = hitConditionOf(hitText);
+                if (bound.hitCondition == null) {
+                    problem = "Unreadable hit condition '" + hitText + "': write a number, or >=, >, <=, <, == or % and a number.";
+                }
+            }
+            bound.logMessage = givenText(request.logMessage);
+            if (problem == null) {
+                kept.add(bound);
+            }
+            results.add(BreakpointResult(id, problem == null, source, line, problem));
+        }
+        this.breakpoints = kept;
+        for (instruction in this.table.pointInstructions) {
+            Int point = this.table.pointAt[instruction];
+            this.watched[instruction] = false;
+            for (breakpoint in kept) {
+                if (breakpoint.line == this.table.pointLines[point] && breakpoint.sourceIndex == this.table.pointSources[point]) {
+                    this.watched[instruction] = true;
+                }
+            }
+        }
+        return results;
+    }
+
+    /// The breakpoints of this line that stop the program now.
+    fun hitsAt(source: Int, line: Int, instruction: Int, depth: Int): List<Int> {
+        List<Int> hits = [];
+        for (breakpoint in this.breakpoints) {
+            if (breakpoint.line != line || breakpoint.sourceIndex != source) {
+                continue;
+            }
+            String? condition = breakpoint.condition;
+            if (condition != null) {
+                DebugAnswer answer = this.client.evaluate(this.innermost(instruction, depth, false), condition);
+                String? reason = answer.problem;
+                // A condition that cannot be evaluated does not stop, and says so once per new reason.
+                if (reason != breakpoint.problem) {
+                    breakpoint.problem = reason;
+                    String? told = if (reason == null) null else "Breakpoint condition '" + condition + "' on line " + str(line) + " could not be evaluated: " + reason;
+                    this.client.breakpointChanged(BreakpointResult(breakpoint.id, reason == null, source, line, told));
+                }
+                if (reason != null || !this.vm.isTruthy(answer.value)) {
+                    continue;
+                }
+            }
+            breakpoint.hits += 1;
+            HitCondition? hitCondition = breakpoint.hitCondition;
+            if (hitCondition != null && !hitCondition.isMet(breakpoint.hits)) {
+                continue;
+            }
+            String? message = breakpoint.logMessage;
+            if (message != null) {
+                this.client.logged(this.logText(message, this.innermost(instruction, depth, false)) + "\n");
+                continue;
+            }
+            hits.add(breakpoint.id);
+        }
+        return hits;
+    }
+
+    /// A log point's message, each part in braces evaluated.
+    fun logText(message: String, frame: DebugFrame): String {
+        List<String> parts = [];
+        var rest = message;
+        while (true) {
+            Int open = rest.indexOf("{");
+            Int length = if (open < 0) -1 else rest.substring(open + 1).indexOf("}");
+            if (length < 0) {
+                parts.add(rest);
+                return parts.join("");
+            }
+            parts.add(rest.substring(0, open));
+            DebugAnswer answer = this.client.evaluate(frame, rest.substring(open + 1, length));
+            String? problem = answer.problem;
+            Any? value = answer.value;
+            if (problem != null) {
+                parts.add("<" + problem + ">");
+            } else if (value is String text) {
+                parts.add(text);
+            } else {
+                parts.add(this.view.line(value, 256));
+            }
+            rest = rest.substring(open + length + 2);
+        }
+        return "";
+    }
+
+    // ---- the machine's questions ----
+
+    fun whileWaiting(): Bool {
+        if (!this.ended && !this.client.stillWanted()) {
+            this.ended = true;
+        }
+        return !this.ended;
+    }
+
+    fun beforeInstruction(vm: FletVirtualMachine, instruction: Int, depth: Int): Bool {
+        this.untilAsked -= 1;
+        if (this.untilAsked <= 0) {
+            this.untilAsked = 4096;
+            this.whileWaiting();
+        }
+        if (this.ended) {
+            return false;
+        }
+        if (depth >= this.instructionAt.length) {
+            this.makeRoom(depth * 2);
+        }
+        this.instructionAt[depth] = instruction;
+        if (depth > this.previousDepth) {
+            for (entered in max(this.previousDepth + 1, 0)..(depth + 1)) {
+                this.lineAt[entered] = 0;
+            }
+        }
+        this.previousDepth = depth;
+        if (depth < this.stepDepth && this.step != Resume.Go) {
+            this.stepDepth = depth;
+            this.stepReturned = true;
+        }
+        Int point = this.table.pointAt[instruction];
+        if (point < 0) {
+            return true;
+        }
+        Int line = this.table.pointLines[point];
+        Int source = this.table.pointSources[point];
+        Bool entersLine = this.lineAt[depth] != line || this.sourceAt[depth] != source;
+        this.lineAt[depth] = line;
+        this.sourceAt[depth] = source;
+        if (this.pauseAsked) {
+            return this.stop(StopReason.Pause, instruction, depth, null, []);
+        }
+        if (this.entryAsked) {
+            this.entryAsked = false;
+            return this.stop(StopReason.Entry, instruction, depth, null, []);
+        }
+        if (entersLine && this.watched[instruction]) {
+            List<Int> hits = this.hitsAt(source, line, instruction, depth);
+            if (hits.length > 0) {
+                return this.stop(StopReason.Breakpoint, instruction, depth, null, hits);
+            }
+        }
+        if (this.step != Resume.Go && this.stepArrives(source, line, depth)) {
+            return this.stop(StopReason.Step, instruction, depth, null, []);
+        }
+        return true;
+    }
+
+    fun stepArrives(source: Int, line: Int, depth: Int): Bool {
+        Bool otherLine = line != this.stepLine || source != this.stepSource;
+        if (this.step == Resume.StepIn) {
+            return this.stepReturned || depth > this.stepDepth || otherLine;
+        }
+        if (this.step == Resume.StepOver) {
+            return depth <= this.stepDepth && (this.stepReturned || otherLine);
+        }
+        return this.stepReturned && depth <= this.stepDepth;
+    }
+
+    fun atError(vm: FletVirtualMachine, error: FletRuntimeError, value: Any?, isCaught: Bool): Bool {
+        if (this.ended) {
+            return false;
+        }
+        if (if (isCaught) !this.stopsOnCaught else !this.stopsOnUncaught) {
+            return true;
+        }
+        Int depth = vm.frameCount;
+        this.makeRoom(depth);
+        return this.stop(StopReason.Failure, this.instructionAt[depth], depth, error, []);
+    }
+
+    /// Stops the program and waits for the answer; false when it is to end.
+    fun stop(reason: StopReason, instruction: Int, depth: Int, error: FletRuntimeError?, hitIds: List<Int>): Bool {
+        this.step = Resume.Go;
+        this.pauseAsked = false;
+        List<DebugFrame> frames = this.framesAt(instruction, depth, error != null);
+        Resume asked = this.client.stopped(DebugStop(reason, error, frames, hitIds));
+        if (asked == Resume.End) {
+            this.ended = true;
+            return false;
+        }
+        this.stepDepth = depth;
+        this.stepLine = frames[0].line;
+        this.stepSource = frames[0].sourceIndex;
+        this.stepReturned = false;
+        // Out of the top level is on to the end.
+        this.step = if (asked == Resume.StepOut && depth == 0) Resume.Go else asked;
+        return true;
+    }
+
+    /// Where the top level is, or -1: a function the machine runs by itself (the startup function, a timer's
+    /// continuation) has no top level below it.
+    fun moduleInstruction(instruction: Int, depth: Int): Int {
+        if (depth == 0) {
+            return instruction;
+        }
+        return if (this.vm.frameReturnIps[0] >= 0) this.instructionAt[0] else -1;
+    }
+
+    fun innermost(instruction: Int, depth: Int, isError: Bool): DebugFrame {
+        Int function = if (depth == 0) -1 else this.vm.frameFuncIds[depth - 1];
+        return DebugFrame(this, depth - 1, function, instruction, this.moduleInstruction(instruction, depth), isError);
+    }
+
+    fun framesAt(instruction: Int, depth: Int, isError: Bool): List<DebugFrame> {
+        List<DebugFrame> frames = [this.innermost(instruction, depth, isError)];
+        Int moduleInstruction = this.moduleInstruction(instruction, depth);
+        var index = depth - 2;
+        while (index >= 0) {
+            frames.add(DebugFrame(this, index, this.vm.frameFuncIds[index], this.instructionAt[index + 1], moduleInstruction, false));
+            index -= 1;
+        }
+        if (depth > 0 && moduleInstruction >= 0) {
+            frames.add(DebugFrame(this, -1, -1, moduleInstruction, moduleInstruction, false));
+        }
+        return frames;
+    }
+}

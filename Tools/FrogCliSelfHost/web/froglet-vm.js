@@ -91,8 +91,24 @@ const $tog=(e,n,f)=>{const r=$fl.toggleAttribute(e,n,f);if(n=="checked"&&"checke
 const $sat=(e,n,v)=>{$fl.setAttribute(e,n,v);if(n=="value"&&"value" in e&&e.value!==v)e.value=v;return null};
 const D="std.dom.";
 // std.math (FROGLET_SPEC.md 13.8) is the browser's Math, but for round (half away from zero) and pow (C's), as on every
-// backend.
+// backend. std.webgl is the browser's own WebGL2: its objects are used as they are, their members through $mem, and the
+// table holds what is not a member of one. $gv is a Froglet value as the browser takes it, $gr what the browser gives
+// back. onPixels gives the size of an element in pixels of the screen, exact where the browser says it, else its size
+// times the density. onContent says that elements came into one or left it. loadBytes gives the bytes behind an address,
+// or null when there are none, when the site refuses this page, or past the length it is given, where it stops reading;
+// imageOf the image held in bytes, or null. copyPicture takes the bottom left corner of its canvas, where WebGL draws a picture smaller than
+// it. A matrix is 16 numbers, column after column, computed in place: `into` may be one of the others; matrixPlace is the
+// size, then the turns around x, y and z, then the position.
 const $ma=(f,x)=>new $F(f($fu(x)));
+const $gv=v=>v instanceof $F?v.f:typeof v=="bigint"?Number(v):Array.isArray(v)?v.map($gv):v instanceof Map?Object.fromEntries([...v].map(([k,x])=>[k,$gv(x)])):v;
+const $gr=v=>v===undefined?null:typeof v=="number"&&!Number.isInteger(v)?new $F(v):v;
+const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){console.error("froglet: "+$msg($te(x)))}};
+const $gf=f=>typeof f=="function"?f:$E("FLET2028","A callback must be a function.");
+const $at=v=>v===undefined?v:Number(v);
+const $nl=l=>Array.isArray(l)?l.map(x=>typeof x=="number"?x:x instanceof $F?x.f:typeof x=="bigint"||typeof x=="boolean"?Number(x):$E("FLET3002","An array holds numbers.")):l;
+const $ga=(t,v)=>{if(typeof v=="number"||typeof v=="bigint"?v<0||v>268435456:!(Array.isArray(v)||ArrayBuffer.isView(v)))$E("FLET3002",`${t.name} takes a length from 0 to 268435456, a List or another array.`);return new t(typeof v=="bigint"?Number(v):$nl(v))};
+const $mt=new Float64Array(16);
+const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
 // A page has no machine to ask: std.system, std.project and std.unbound say so beforehand (available) and a call fails.
 const $no=(m,w)=>$E("FLET3006",`std.${m}: a web page cannot ${w}.`);
 // The bytes of a List<UInt8>, for fromUtf8.
@@ -194,7 +210,37 @@ const NATIVE={
 "nativemath.sqrt":x=>$ma(Math.sqrt,x),"nativemath.sin":x=>$ma(Math.sin,x),"nativemath.cos":x=>$ma(Math.cos,x),"nativemath.tan":x=>$ma(Math.tan,x),"nativemath.exp":x=>$ma(Math.exp,x),"nativemath.log":x=>$ma(Math.log,x),"nativemath.log10":x=>$ma(Math.log10,x),"nativemath.abs":x=>$ma(Math.abs,x),"nativemath.floor":x=>$ma(Math.floor,x),"nativemath.ceil":x=>$ma(Math.ceil,x),
 "nativemath.round":x=>$ma($rn,x),"nativemath.atan2":(y,x)=>new $F(Math.atan2($fu(y),$fu(x))),
 "nativemath.hypot":(x,y)=>new $F(Math.hypot($fu(x),$fu(y))),"nativemath.pow":(x,y)=>new $F($pw($fu(x),$fu(y))),
-"nativemath.isNaN":x=>Number.isNaN($fu(x)),"nativemath.isFinite":x=>Number.isFinite($fu(x))};
+"nativemath.isNaN":x=>Number.isNaN($fu(x)),"nativemath.isFinite":x=>Number.isFinite($fu(x)),
+"std.webgl.Float32Array":v=>$ga(Float32Array,v),"std.webgl.Int32Array":v=>$ga(Int32Array,v),"std.webgl.Uint32Array":v=>$ga(Uint32Array,v),"std.webgl.Uint16Array":v=>$ga(Uint16Array,v),"std.webgl.Uint8Array":v=>$ga(Uint8Array,v),
+"std.webgl.webgl2":(c,o)=>$nn(c).getContext?c.getContext("webgl2",$gv(o??null)??undefined):null,
+"std.webgl.requestAnimationFrame":f=>{$gf(f);return requestAnimationFrame(t=>$gc(f,new $F(t)))},
+"std.webgl.cancelAnimationFrame":n=>(cancelAnimationFrame(n),null),
+"std.webgl.onScreen":(e,f)=>{$gf(f);new IntersectionObserver(l=>$gc(f,l[l.length-1].isIntersecting)).observe($nn(e));return null},
+"std.webgl.onPixels":(e,f)=>{$gf(f);const o=new ResizeObserver(l=>{const b=l[l.length-1],d=b.devicePixelContentBoxSize?.[0],c=b.contentBoxSize[0],r=globalThis.devicePixelRatio||1;
+$gc(f,d?d.inlineSize:Math.round(c.inlineSize*r),d?d.blockSize:Math.round(c.blockSize*r))});
+try{o.observe($nn(e),{box:"device-pixel-content-box"})}catch{o.observe(e)}return null},
+"std.webgl.onContent":(e,f)=>{$gf(f);new MutationObserver(()=>$gc(f)).observe($nn(e),{childList:true,subtree:true});return null},
+"std.webgl.loadBytes":(u,m,f)=>{$gf(f);(async()=>{const r=await fetch(u);if(!r.ok||!r.body)return null;const d=r.body.getReader(),k=[];let n=0;
+for(;;){const p=await d.read();if(p.done)break;n+=p.value.length;if(n>Number(m)){d.cancel();return null}k.push(p.value)}
+const o=new Uint8Array(n);let i=0;for(const p of k){o.set(p,i);i+=p.length}return o})().catch(()=>null).then(b=>$gc(f,b));return null},
+"std.webgl.imageOf":(b,t,f)=>{$gf(f);Promise.resolve().then(()=>createImageBitmap(new Blob([b],{type:t}))).catch(()=>null).then(i=>$gc(f,i));return null},
+"std.webgl.lessMotion":()=>matchMedia("(prefers-reduced-motion: reduce)").matches,
+"std.webgl.copyPicture":(a,b,w,h)=>{if(b.width!==w)b.width=w;if(b.height!==h)b.height=h;const c=b.getContext("2d");c.globalCompositeOperation="copy";c.drawImage(a,0,a.height-h,w,h,0,0,w,h);return null},
+"std.webgl.matrixProduct":(o,a,b)=>{$m4(o,a,b);const t=$mt;for(let c=0;c<16;c+=4)for(let r=0;r<4;r++)t[c+r]=a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3];o.set(t);return null},
+"std.webgl.matrixInverse":(o,m)=>{$m4(o,m);const t=$mt,p=(a,b,c,d)=>m[a]*m[b]-m[c]*m[d],
+a=p(0,5,1,4),b=p(0,6,2,4),c=p(0,7,3,4),d=p(1,6,2,5),e=p(1,7,3,5),f=p(2,7,3,6),g=p(8,13,9,12),h=p(8,14,10,12),i=p(8,15,11,12),j=p(9,14,10,13),k=p(9,15,11,13),l=p(10,15,11,14),q=a*l-b*k+c*j+d*i-e*h+f*g;
+if(!q||!Number.isFinite(q))return false;
+t[0]=m[5]*l-m[6]*k+m[7]*j;t[1]=m[2]*k-m[1]*l-m[3]*j;t[2]=m[13]*f-m[14]*e+m[15]*d;t[3]=m[10]*e-m[9]*f-m[11]*d;
+t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b;t[7]=m[8]*f-m[10]*c+m[11]*b;
+t[8]=m[4]*k-m[5]*i+m[7]*g;t[9]=m[1]*i-m[0]*k-m[3]*g;t[10]=m[12]*e-m[13]*c+m[15]*a;t[11]=m[9]*c-m[8]*e-m[11]*a;
+t[12]=m[5]*h-m[4]*j-m[6]*g;t[13]=m[0]*j-m[1]*h+m[2]*g;t[14]=m[13]*b-m[12]*d-m[14]*a;t[15]=m[8]*d-m[9]*b+m[10]*a;
+for(let n=0;n<16;n++)o[n]=t[n]/q;return true},
+"std.webgl.matrixPlace":(o,...v)=>{$m4(o);const[x,y,z,a,b,c,u,v2,w]=v.map($fu),A=Math.cos(a),B=Math.sin(a),C=Math.cos(b),D=Math.sin(b),E=Math.cos(c),F=Math.sin(c);
+o[0]=C*E*u;o[1]=C*F*u;o[2]=-D*u;o[3]=0;o[4]=(B*D*E-A*F)*v2;o[5]=(B*D*F+A*E)*v2;o[6]=B*C*v2;o[7]=0;
+o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null},
+"std.webgl.matrixReach":(m,...v)=>{$m4(m);const s=v.pop();if(!(s instanceof Float32Array)||s.length<27)throw $E("FLET3002","A sight is a Float32Array of 27 numbers: six sides of four, then the eye.");
+const[x,y,z,r]=v.map($fu),X=m[0]*x+m[4]*y+m[8]*z+m[12],Y=m[1]*x+m[5]*y+m[9]*z+m[13],Z=m[2]*x+m[6]*y+m[10]*z+m[14],q=c=>m[c]*m[c]+m[c+1]*m[c+1]+m[c+2]*m[c+2],k=-r*Math.sqrt(Math.max(q(0),q(4),q(8)));
+for(let i=0;i<24;i+=4)if(s[i]*X+s[i+1]*Y+s[i+2]*Z+s[i+3]<k)return new $F(-1);return new $F((X-s[24])**2+(Y-s[25])**2+(Z-s[26])**2)}};
 // std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
 for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
 
@@ -245,7 +291,14 @@ else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
 else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
 else if(o===null||o===undefined)$E("FLET3304",`The receiver of '${n}' is null.`);
 else if(o.e===1&&prop&&(n=="code"||n=="message"))return n=="code"?o.c:o.m;
-else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return v===undefined?null:v;if(typeof v=="function")return v.apply(o,a)}
+else if(ArrayBuffer.isView(o))switch(n){
+case"length":return o.length;case"part":return o.subarray($at(a[0]),$at(a[1]));
+case"get":case"set":{const i=a[0];if(!(i>=0&&i<o.length))$E("FLET2501","The index is outside the array.");
+if(n=="set"){o[i]=$gv(a[1]);return null}return o instanceof Float32Array?new $F(o[i]):o[i]}
+case"setAll":{const v=$nl(a[0]),s=Number(a[1]??0);if(s<0||s+v.length>o.length)$E("FLET2501",`${v.length} values from ${s} do not fit in an array of ${o.length}.`);o.set(v,s);return null}
+case"asInts":return new Int32Array(o.buffer,o.byteOffset,o.length);
+case"fill":o.fill($gv(a[0]),$at(a[1]),$at(a[2]));return null}
+else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return $gr(v);if(typeof v=="function")return $gr(v.apply(o,a.map($gv)))}
 $E("FLET2404",`A '${$tn(o)}' has no member '${n}' here.`)};
 
 // Flattens what markup collects as children (AppendChildren).

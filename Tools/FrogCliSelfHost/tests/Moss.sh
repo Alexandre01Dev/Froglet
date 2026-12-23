@@ -318,9 +318,10 @@ check "agent format: the style mistake in one line, with its hint" has agent-sty
 check "agent format: the one name at edit distance 1 as a write line (to check)" has agent-style-name '  write: print(className(s.card));'
 check "agent format: no FLET1202 on the alias, which exists" lacks agent-style-name "FLET1202 Undefined name 's'"
 # Each declaration under a theme, one per line: the media query if any, the selector with its classes as .X, the
-# declaration.
+# declaration. The scope weighs an attribute in the C#'s rules and nothing in this frog's (Moss/MossCss.flet says why).
 themed_rules() { # <css file>
-    tr '}' '\n' < "$1" | sed -E 's/^@layer [^{]*\{//; s/^@media ([^{]*)\{/\1 /; s/\.(lf|moss)-[A-Za-z0-9_-]+/.X/g' | grep 'data-theme' |
+    tr '}' '\n' < "$1" | sed -E 's/^@layer [^{]*\{//; s/^@media ([^{]*)\{/\1 /; s/\.(lf|moss)-[A-Za-z0-9_-]+/.X/g' |
+        sed -E 's/:where\(:root\)(\[data-theme=[a-z]+\]|:not\(\[data-theme\]\))/:where(:root\1)/g' | grep 'data-theme' |
         awk -F'{' '{n = split($2, d, ";"); for (i = 1; i <= n; i++) if (d[i] != "") print $1 " {" d[i] "}"}' | sort -u
 }
 same_themed() {
@@ -331,7 +332,7 @@ same_themed() {
 }
 check "themecss: the page builds" has themecss "exit 0"
 check "themecss: the same rules under the theme as the C# frog, class names aside" same_themed
-check "themecss: a theme block on html is on the root itself" grep -qF 'html:where(:root)[data-theme=dark]{color-scheme:dark;}' "$work/themecss-fl/app.css"
+check "themecss: a theme block on html is on the root itself" grep -qF 'html:where(:root[data-theme=dark]){color-scheme:dark;}' "$work/themecss-fl/app.css"
 check "themecss: user-select and app-region with their -webkit- twins, as the C# writes them" sh -c "grep -qF -- '-webkit-user-select:none;user-select:none;' '$work/themecss-fl/app.css' && grep -qF -- '-webkit-app-region:drag;app-region:drag;' '$work/themecss-fl/app.css'"
 check "themecss: a theme block the style writes wins over its themed token" sh -c "grep -c 'color:#ff0000' '$work/themecss-fl/app.css' | grep -qx 2"
 echo "$((total - failed)) of $total checks pass"

@@ -10,7 +10,7 @@
 // backend's boxed FrogletValue and back. The library's runtime unit (fletllvm-lib.c) is built once and cached; the
 // library's objects are linked into one, whose symbols other than the header's are made local, so two Froglet
 // libraries in one process never share a pool.
-import Host.Files.{writeAllText, readAllText, createFolder, FileText};
+import Host.Files.{writeAllText, readAllText, createFolder, environmentVariable, FileText};
 import Host.FileSystem.{combine, fileExists, getFileName};
 import Text.SourceText.{SourceText};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -1409,10 +1409,19 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
 
     Bool windows = isWindowsHost();
-    String optFlag = if (devMode) "-O1" else "-O2";
+    var compact = false;
+    try {
+        compact = environmentVariable("FROG_LIB_OPT") == "z";
+    } catch (e: Error) {
+        // A hosted compiler may have no grant to read this optional setting.
+        compact = false;
+    }
+    String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
     String includes = "-I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -I${shellWord(srcDir)}";
     String pic = if (windows) "" else " -fPIC";
-    String libRtObj = combine(tc.cacheDir, if (devMode) "fletllvm-lib-dev.o" else "fletllvm-lib-rel.o");
+    // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
+    String runtimeFileName = if (compact) "fletllvm-lib-z.o" else if (devMode) "fletllvm-lib-dev.o" else "fletllvm-lib-rel.o";
+    String libRtObj = combine(tc.cacheDir, runtimeFileName);
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
@@ -1439,7 +1448,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         if (windows) {
             cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else {
-            cmds.add("if [ \"$(uname)\" = Darwin ]; then ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-x -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}; else ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-soname,lib${name}.so -s -lm -o ${shellWord(combine(outDir, "lib${name}.so"))}; fi");
+            String strip = if (compact) " -Wl,-dead_strip" else "";
+            cmds.add("if [ \"$(uname)\" = Darwin ]; then ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}; else ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-soname,lib${name}.so -s -lm -o ${shellWord(combine(outDir, "lib${name}.so"))}; fi");
         }
     }
     if (wantStatic) {

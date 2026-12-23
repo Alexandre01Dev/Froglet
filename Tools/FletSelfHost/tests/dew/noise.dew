@@ -1,0 +1,8 @@
+// What mistakes.dew imports from: `Noise`, which it spells wrong, and `hash`.
+export fun hash(p: Vec2): Float {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5)
+}
+
+export shader Noise(p: Vec2): Float {
+    return hash(floor(p))
+}

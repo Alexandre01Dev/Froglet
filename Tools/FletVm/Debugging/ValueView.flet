@@ -1,0 +1,550 @@
+// How a debugger shows a value of the machine: its type, one line of text, its fields or elements. Port of
+// Froglet/Debugging/FletDebugVariable.cs and FletValuePreview.cs.
+//
+// Showing a value never runs the program's code: an object's `toString` or `equals` could change the program, so an
+// object shows its fields. A text stops at a budget of characters, which also bounds a value that contains itself.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.DebugTable.{DebugTable};
+import Bytecode.FletClass.{FletClass, FletField};
+import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Runtime.FletVirtualMachine.{FletVirtualMachine};
+import Runtime.FletTypeFacts.{typeNameOf, displayRuntimeTypeName, genericArguments};
+import Runtime.Length.{FletLength, FletLengthUnit};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletReferenceCell, FletRuntimeError, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex};
+import Host.Text.{recordDisplaySeparator, recordKeyMarker};
+
+/// A named value of a stopped program. `path` is an expression that reads it again, null when none can.
+export class DebugVariable {
+    var name: String;
+    var value: Any?;
+    var typeName: String;
+    var text: String;
+    var path: String?;
+    var childCount: Int = 0;
+    /// The children are elements ([0], [1]…) rather than named fields.
+    var isIndexed: Bool = false;
+
+    init(name: String, value: Any?, typeName: String, text: String, path: String?) {
+        this.name = name;
+        this.value = value;
+        this.typeName = typeName;
+        this.text = text;
+        this.path = path;
+    }
+}
+
+/// What reading through a `ref` gives: `found` is false when it cannot be read without running code.
+export class DebugRead {
+    var found: Bool = false;
+    var value: Any? = null;
+}
+
+fun readOf(value: Any?): DebugRead {
+    DebugRead read = DebugRead();
+    read.found = true;
+    read.value = value;
+    return read;
+}
+
+export fun displayFunctionName(name: String): String {
+    if (name.startsWith("$" + "lambda:")) {
+        return "anonymous function";
+    }
+    if (name.startsWith("$" + "local:")) {
+        String rest = name.substring(7);
+        Int separator = rest.indexOf(":");
+        return if (separator < 0) name else rest.substring(separator + 1);
+    }
+    if (name.startsWith("<event ") && name.endsWith(">")) {
+        return "on " + name.substring(7, name.length - 8);
+    }
+    return name;
+}
+
+export class ValueView {
+    var vm: FletVirtualMachine;
+
+    init(vm: FletVirtualMachine) {
+        this.vm = vm;
+    }
+
+    /// A variable as the editor shows it: a `ref` shows the value behind it.
+    fun variable(name: String, value: Any?, declaredType: String?, path: String?): DebugVariable {
+        var shown = value;
+        var arrow = false;
+        if (value is FletReference reference) {
+            DebugRead read = this.dereference(reference);
+            if (read.found && !(read.value is FletReference)) {
+                shown = read.value;
+                arrow = true;
+            }
+        }
+        String text = if (arrow) "ref → " + this.preview(shown) else this.line(shown, 96);
+        DebugVariable made = DebugVariable(name, shown, this.describeType(shown, declaredType), text, path);
+        made.childCount = this.countChildren(shown);
+        made.isIndexed = shown is FletList || shown is FletSet || shown is FletDeque || shown is FletPriorityQueue || shown is FletSortedSet || shown is FletPersistentList;
+        return made;
+    }
+
+    /// Reads the value behind a `ref` without running the program's code.
+    fun dereference(reference: FletReference): DebugRead {
+        FletVirtualMachine vm = this.vm;
+        if (reference.kind == referenceLocal()) {
+            if (reference.slot >= 0 && reference.slot < vm.stackPointer) {
+                return readOf(vm.readSlot(reference.slot));
+            }
+            return DebugRead();
+        }
+        if (reference.kind == referenceGlobal()) {
+            if (reference.slot >= 0 && reference.slot < vm.globals.length) {
+                return readOf(vm.loadGlobal(reference.slot));
+            }
+            return DebugRead();
+        }
+        if (reference.kind == referenceObjectField()) {
+            FletObject? target = reference.target;
+            if (target != null && reference.slot < target.classDefinition.fields.length) {
+                return readOf(target.getField(reference.slot));
+            }
+            return DebugRead();
+        }
+        if (reference.kind == referenceIndex()) {
+            return this.element(reference.receiver, reference.index);
+        }
+        FletReferenceCell? cell = reference.cell;
+        if (cell != null) {
+            return readOf(cell.value);
+        }
+        return DebugRead();
+    }
+
+    /// `receiver[index]` for a list, a deque or a map, without running the program's code.
+    fun element(receiver: Any?, index: Any?): DebugRead {
+        if (index is Int at) {
+            if (receiver is FletList list) {
+                Int position = if (at < 0) at + list.items.length else at;
+                return if (position >= 0 && position < list.items.length) readOf(list.items[position]) else DebugRead();
+            }
+            if (receiver is FletDeque deque) {
+                return if (at >= 0 && at < deque.count) readOf(deque.getAt(at)) else DebugRead();
+            }
+            if (receiver is FletPersistentList many) {
+                return if (at >= 0 && at < many.count()) readOf(many.getAt(at)) else DebugRead();
+            }
+        }
+        // A key that is an object is compared by its own code.
+        if (receiver is FletMap && !(index is FletObject)) {
+            FletMap map = receiver as FletMap;
+            Int position = this.vm.mapFind(map, index);
+            return if (position >= 0) readOf(map.values[position]) else DebugRead();
+        }
+        return DebugRead();
+    }
+
+    // ---- types ----
+
+    fun runtimeType(value: Any?): String {
+        if (value is FletClosure closure) {
+            FletFunction function = this.vm.module.functions[closure.functionId];
+            List<String> parameters = [];
+            for (parameter in function.parameters) {
+                if (parameter.name != "this") {
+                    parameters.add(parameter.typeName ?? "Any");
+                }
+            }
+            return "fun(" + parameters.join(", ") + "): " + (function.returnTypeName ?? "Void");
+        }
+        return displayRuntimeTypeName(typeNameOf(value), recordKeyMarker(), recordDisplaySeparator());
+    }
+
+    /// The declared type when the source gives one that says more than the value's own.
+    fun describeType(value: Any?, declaredType: String?): String {
+        String runtime = this.runtimeType(value);
+        if (declaredType == null || declaredType.length == 0 || declaredType == "Any") {
+            return runtime;
+        }
+        String declared = declaredType;
+        if (value == null || declared == runtime) {
+            return declared;
+        }
+        if ((value is FletObject || value is FletRecordValue || value is FletEnumValue) && !declared.startsWith(runtime)) {
+            return declared + " (" + runtime + ")";
+        }
+        return declared;
+    }
+
+    // ---- children ----
+
+    fun countChildren(value: Any?): Int {
+        if (value is FletObject target) { return target.classDefinition.fields.length; }
+        if (value is FletRecordValue record) { return record.fields.length; }
+        if (value is FletEnumValue choice) { return choice.payload.length; }
+        if (value is FletRuntimeError) { return 3; }
+        if (value is FletClosure closure) { return closure.cells.length; }
+        if (value is FletMap map) { return map.count(); }
+        if (value is FletPersistentMap many) { return many.count(); }
+        if (value is FletSortedMap sorted) { return sorted.count(); }
+        return this.itemsOf(value).length;
+    }
+
+    /// The elements of a list, a set, a deque or a queue, in the order the program would read them.
+    fun itemsOf(value: Any?): List<Any?> {
+        if (value is FletList list) { return list.items; }
+        if (value is FletSet bag) { return this.liveKeys(bag.table); }
+        if (value is FletDeque deque) { return deque.toList(); }
+        if (value is FletSortedSet sorted) { return sorted.keys; }
+        if (value is FletPersistentList many) { return many.toItems(); }
+        if (value is FletPriorityQueue queue) {
+            List<Any?> ordered = [];
+            for (position in queue.popOrderIndices()) {
+                ordered.add(queue.items[position]);
+            }
+            return ordered;
+        }
+        List<Any?> none = [];
+        return none;
+    }
+
+    /// The positions of a map's entries: a removed one leaves a hole until the map is made compact.
+    fun livePositions(map: FletMap): List<Int> {
+        List<Int> positions = [];
+        for (position in 0..map.keys.length) {
+            if (map.live[position] != 0) {
+                positions.add(position);
+            }
+        }
+        return positions;
+    }
+
+    fun liveKeys(map: FletMap): List<Any?> {
+        List<Any?> keys = [];
+        for (position in this.livePositions(map)) {
+            keys.add(map.keys[position]);
+        }
+        return keys;
+    }
+
+    fun entriesOf(value: Any?, keys: List<Any?>, values: List<Any?>) {
+        if (value is FletSortedMap sorted) {
+            for (position in 0..sorted.keys.length) {
+                keys.add(sorted.keys[position]);
+                values.add(sorted.values[position]);
+            }
+            return;
+        }
+        var table: FletMap? = null;
+        if (value is FletMap map) { table = map; }
+        if (value is FletPersistentMap many) { table = many.table; }
+        if (table != null) {
+            for (position in this.livePositions(table)) {
+                keys.add(table.keys[position]);
+                values.add(table.values[position]);
+            }
+        }
+    }
+
+    /// The children of a variable from `start`, at most `count` of them.
+    fun children(parent: DebugVariable, start: Int, count: Int): List<DebugVariable> {
+        Any? value = parent.value;
+        List<DebugVariable> made = [];
+        Int first = max(0, start);
+        Int last = min(first + max(0, count), parent.childCount);
+        String? path = parent.path;
+        if (value is FletObject target) {
+            for (index in first..last) {
+                FletField field = target.classDefinition.fields[index];
+                made.add(this.variable(field.name, target.getField(index), field.typeName, memberPath(path, field.name)));
+            }
+            return made;
+        }
+        if (value is FletRecordValue record) {
+            for (index in first..last) {
+                FletRecordFieldDefinition field = record.definition.fields[index];
+                made.add(this.variable(field.name, record.fields[index], field.typeName, memberPath(path, field.name)));
+            }
+            return made;
+        }
+        if (value is FletEnumValue choice) {
+            for (index in first..last) {
+                made.add(this.variable("[" + str(index) + "]", choice.payload[index], null, null));
+            }
+            return made;
+        }
+        if (value is FletRuntimeError error) {
+            List<String> names = ["code", "message", "file"];
+            List<Any?> parts = [error.code, error.message, error.filePath];
+            for (index in first..last) {
+                made.add(this.variable(names[index], parts[index], "String", if (index < 2) memberPath(path, names[index]) else null));
+            }
+            return made;
+        }
+        if (value is FletClosure closure) {
+            DebugTable? table = this.vm.module.debugTable;
+            for (index in first..last) {
+                var name = "capture " + str(index);
+                if (table != null && closure.functionId < table.captureNames.length && index < table.captureNames[closure.functionId].length) {
+                    name = table.captureNames[closure.functionId][index] ?? name;
+                }
+                made.add(this.variable(name, closure.cells[index].value, null, null));
+            }
+            return made;
+        }
+        if (value is FletMap || value is FletPersistentMap || value is FletSortedMap) {
+            List<Any?> keys = [];
+            List<Any?> values = [];
+            this.entriesOf(value, keys, values);
+            String? valueType = this.mapValueType(parent.typeName);
+            for (index in first..last) {
+                String key = this.line(keys[index], 48);
+                Bool readable = path != null && value is FletMap && (keys[index] is String || keys[index] is Int);
+                made.add(this.variable(key, values[index], valueType, if (readable) (path ?? "") + "[" + key + "]" else null));
+            }
+            return made;
+        }
+        List<Any?> items = this.itemsOf(value);
+        String? elementType = this.elementType(parent.typeName);
+        Bool readable = path != null && (value is FletList || value is FletDeque || value is FletPersistentList);
+        for (index in first..last) {
+            String name = "[" + str(index) + "]";
+            made.add(this.variable(name, items[index], elementType, if (readable) (path ?? "") + name else null));
+        }
+        return made;
+    }
+
+    fun elementType(typeName: String): String? {
+        for (collection in ["List", "Set", "Deque", "PriorityQueue", "SortedSet", "PersistentList"]) {
+            List<String>? arguments = genericArguments(typeName, collection, 1);
+            if (arguments != null) {
+                return arguments[0];
+            }
+        }
+        return null;
+    }
+
+    fun mapValueType(typeName: String): String? {
+        for (collection in ["Map", "SortedMap", "PersistentMap"]) {
+            List<String>? arguments = genericArguments(typeName, collection, 2);
+            if (arguments != null) {
+                return arguments[1];
+            }
+        }
+        return null;
+    }
+
+    // ---- text ----
+
+    /// One line of at most `budget` characters: an object shows its fields, and an object inside it only its name.
+    fun line(value: Any?, budget: Int): String {
+        ValueWriter writer = ValueWriter(this, budget, false);
+        writer.write(value, 0);
+        return writer.done();
+    }
+
+    /// The value as an evaluation console shows it: four levels deep, twenty elements of a collection, 4096 characters.
+    fun preview(value: Any?): String {
+        ValueWriter writer = ValueWriter(this, 4096, true);
+        writer.write(value, 0);
+        return writer.done();
+    }
+}
+
+fun memberPath(path: String?, name: String): String? {
+    return if (path == null) null else path + "." + name;
+}
+
+fun quoted(text: String): String {
+    var s = text.replace("\\", "\\\\").replace("\"", "\\\"");
+    s = s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    return "\"" + s + "\"";
+}
+
+class ValueWriter {
+    var view: ValueView;
+    var budget: Int;
+    /// The console's form, rather than the variables list's: more of the value, and what was left out is counted.
+    var full: Bool;
+    var parts: List<String> = [];
+    var length: Int = 0;
+    var showing: List<Any> = [];
+
+    init(view: ValueView, budget: Int, full: Bool) {
+        this.view = view;
+        this.budget = budget;
+        this.full = full;
+    }
+
+    fun add(text: String) {
+        this.parts.add(text);
+        this.length += text.length;
+    }
+
+    fun done(): String {
+        String text = this.parts.join("");
+        return if (text.length > this.budget) text.substring(0, this.budget) + "…" else text;
+    }
+
+    fun write(value: Any?, depth: Int) {
+        if (this.length >= this.budget) {
+            return;
+        }
+        if (value == null) {
+            this.add("null");
+        } else if (value is Bool flag) {
+            this.add(if (flag) "true" else "false");
+        } else if (value is Int whole) {
+            this.add(str(whole));
+        } else if (value is Float number) {
+            this.add(str(number));
+        } else if (value is String text) {
+            // A long text is cut before it is quoted: only its start can show.
+            this.add(quoted(if (text.length > this.budget) text.substring(0, this.budget) else text));
+        } else if (value is FletObject target) {
+            List<String?> names = [];
+            for (field in target.classDefinition.fields) {
+                names.add(field.name);
+            }
+            String open = target.classDefinition.name + " {";
+            if (depth > 0 && !this.full) {
+                this.add(open + "…}");
+            } else {
+                this.fields(value, names, target.fieldsSnapshot(), open, "}", depth);
+            }
+        } else if (value is FletRecordValue record) {
+            List<String?> names = [];
+            for (field in record.definition.fields) {
+                names.add(field.name);
+            }
+            this.fields(value, names, record.fields, record.definition.name + "(", ")", depth);
+        } else if (value is FletEnumValue choice) {
+            String name = choice.enumName + "." + choice.variantName;
+            if (choice.payload.length == 0) {
+                this.add(name);
+            } else {
+                List<String?> names = [];
+                for (part in choice.payload) {
+                    names.add(null);
+                }
+                this.fields(value, names, choice.payload, name + "(", ")", depth);
+            }
+        } else if (value is FletList || value is FletPersistentList) {
+            this.sequence(value, "[", "]", depth);
+        } else if (value is FletSet || value is FletSortedSet) {
+            this.sequence(value, "Set{", "}", depth);
+        } else if (value is FletDeque) {
+            this.sequence(value, "Deque[", "]", depth);
+        } else if (value is FletPriorityQueue) {
+            this.sequence(value, "PriorityQueue[", "]", depth);
+        } else if (value is FletMap || value is FletSortedMap || value is FletPersistentMap) {
+            this.entries(value, depth);
+        } else if (value is FletClosure closure) {
+            FletFunction function = this.view.vm.module.functions[closure.functionId];
+            String name = displayFunctionName(function.name);
+            List<String> parameters = [];
+            for (parameter in function.parameters) {
+                if (parameter.name != "this") {
+                    String? typeName = parameter.typeName;
+                    parameters.add(if (typeName == null) parameter.name else parameter.name + ": " + typeName);
+                }
+            }
+            this.add((if (name == "anonymous function") "fun" else "fun " + name) + "(" + parameters.join(", ") + ")");
+        } else if (value is FletRuntimeError error) {
+            this.add(error.code + ": " + error.message);
+        } else if (value is FletLength || value is FletLengthUnit) {
+            this.add(this.view.vm.toDisplayString(value));
+        } else if (value is FletReference) {
+            this.add("ref");
+        } else {
+            this.add(this.view.runtimeType(value));
+        }
+    }
+
+    /// Whether to leave a container unread: already being shown, or too deep for the console's form.
+    fun leaves(value: Any, count: Int, depth: Int): Bool {
+        return count > 0 && (this.showing.contains(value) || (this.full && depth >= 4));
+    }
+
+    fun shownOf(count: Int): Int {
+        return if (this.full) min(count, 20) else count;
+    }
+
+    fun countLeft(shown: Int, count: Int) {
+        if (shown < count) {
+            this.add((if (shown > 0) ", " else "") + "… (+" + str(count - shown) + ")");
+        }
+    }
+
+    fun fields(value: Any, names: List<String?>, values: List<Any?>, open: String, close: String, depth: Int) {
+        this.add(open);
+        if (this.leaves(value, values.length, depth)) {
+            this.add("…" + close);
+            return;
+        }
+        this.showing.add(value);
+        Int shown = this.shownOf(values.length);
+        for (index in 0..shown) {
+            if (this.length >= this.budget) {
+                break;
+            }
+            String? name = names[index];
+            this.add((if (index == 0) "" else ", ") + (if (name == null) "" else name + ": "));
+            this.write(values[index], depth + 1);
+        }
+        this.countLeft(shown, values.length);
+        this.showing.removeAt(this.showing.length - 1);
+        this.add(close);
+    }
+
+    fun sequence(value: Any, open: String, close: String, depth: Int) {
+        List<Any?> items = this.view.itemsOf(value);
+        if (this.leaves(value, items.length, depth)) {
+            this.add(open + "…" + close);
+            return;
+        }
+        this.showing.add(value);
+        if (!this.full && depth == 0 && items.length > 3) {
+            this.add("(" + str(items.length) + ") ");
+        }
+        this.add(open);
+        Int shown = this.shownOf(items.length);
+        for (index in 0..shown) {
+            if (this.length >= this.budget) {
+                break;
+            }
+            if (index > 0) {
+                this.add(", ");
+            }
+            this.write(items[index], depth + 1);
+        }
+        this.countLeft(shown, items.length);
+        this.add(close);
+        this.showing.removeAt(this.showing.length - 1);
+    }
+
+    fun entries(value: Any, depth: Int) {
+        List<Any?> keys = [];
+        List<Any?> values = [];
+        this.view.entriesOf(value, keys, values);
+        if (this.leaves(value, keys.length, depth)) {
+            this.add("{…}");
+            return;
+        }
+        this.showing.add(value);
+        this.add("{");
+        Int shown = this.shownOf(keys.length);
+        for (index in 0..shown) {
+            if (this.length >= this.budget) {
+                break;
+            }
+            if (index > 0) {
+                this.add(", ");
+            }
+            this.write(keys[index], depth + 1);
+            this.add(": ");
+            this.write(values[index], depth + 1);
+        }
+        this.countLeft(shown, keys.length);
+        this.add("}");
+        this.showing.removeAt(this.showing.length - 1);
+    }
+}

@@ -7,7 +7,7 @@
 // `capability`, `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its
 // `packages`.
 // Every other setting C# knows is skipped, unchecked: its own reader checks it (ProjectSystem/FletSyntaxSettings.flet:
-// `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
+// `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, `dew`, the dated editions, the `capability` lines), or
 // nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
 // A word nobody knows is FLET1501 in the project's own manifest and skipped in a dependency's, as in C#.
 import Text.SourceText.{SourceText};
@@ -257,7 +257,7 @@ export class FletProjectManifestLoader {
     static fun isSkipped(keyword: String): Bool {
         return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
             "parallel", "app", "windows", "macos", "linux", "android", "ios", "upstream", "command", "sandbox", "json-errors", "languages",
-            "datasets", "rename", "replace", "profile", "contracts", "fix"].contains(keyword);
+            "datasets", "rename", "replace", "profile", "contracts", "dew", "fix"].contains(keyword);
     }
 
     /// Whether a pack may hold `entry` (Docs/DESIGN-PACKS.md §1): it has no code and no native library, and it names

@@ -2,7 +2,7 @@
 // FletNumericType.cs) that a running program asks: what a type name says, and whether one type is assignable to
 // another. Whether a value is assignable needs the module (a closure's function, a record's definition) and lives in
 // FletVirtualMachine.flet, as C#'s IsUnresolvedRuntimeValueAssignableTo does in FletVirtualMachine.Records.cs.
-import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletRuntimeError};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletRuntimeError, FletHostValue};
 import Runtime.Length.{FletLength, FletLengthUnit};
 import Bytecode.FletClass.{FletClass};
 import Bytecode.FletEnum.{FletRecordDefinition};
@@ -80,6 +80,9 @@ export fun typeNameOf(value: Any?): String {
     }
     if (value is FletLengthUnit) {
         return "LengthUnit";
+    }
+    if (value is FletHostValue hostValue) {
+        return hostValue.typeName;
     }
     return "Any";
 }

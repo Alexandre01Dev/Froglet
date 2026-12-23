@@ -6,6 +6,7 @@
 import Bytecode.FletFunction.{FletFunction};
 import Bytecode.FletClass.{FletClass};
 import Bytecode.FletEnum.{FletEnumDefinition, FletRecordDefinition, FletEventHandler, FletExportedGlobal};
+import Bytecode.DebugTable.{DebugTable};
 import Host.Text.{recordDisplaySeparator};
 
 /// SourceText: the file path and the text (empty when the file was stripped).
@@ -40,6 +41,8 @@ export class BytecodeModule {
     /// (C# binds them to the host's function ids while reading; this machine binds them when it is created.)
     var nativeNames: List<String>;
     var nativeIsGlobal: List<Bool>;
+    /// What a debugger needs to show the program; null when the file has none or nobody asked for it.
+    var debugTable: DebugTable? = null;
 
     init(sources: List<FletSourceText>, constants: List<Any?>, ops: List<Int>, operands: List<Int>, operands2: List<Int>, sourceIndexes: List<Int>, spanStarts: List<Int>, spanLengths: List<Int>, globalNames: List<String>, exportedGlobals: List<FletExportedGlobal>, functions: List<FletFunction>, classes: List<FletClass>, enums: List<FletEnumDefinition>, records: List<FletRecordDefinition>, eventHandlers: List<FletEventHandler>, nativeNames: List<String>, nativeIsGlobal: List<Bool>) {
         if (sources.length == 0) {

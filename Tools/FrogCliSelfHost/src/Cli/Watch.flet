@@ -94,7 +94,8 @@ fun isSource(path: String): Bool {
 
 fun isWatched(name: String): Bool {
     return isSource(name) || name.endsWith(".fleti") || name.endsWith(".moss") || name.endsWith(".css") ||
-        name.endsWith(".html") || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
+        name.endsWith(".html") || name.endsWith(".dew") || name == FletProjectManifest.defaultFileName ||
+        name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
 }
 
 /// The files under `dir` the watch reads: sources, interface files, styles, pages, manifests; no hidden folder or

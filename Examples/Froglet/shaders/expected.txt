@@ -1,0 +1,37 @@
+Noise(0) = 0.7171
+Noise(1) = 0.2554
+Noise(2) = 0.4929
+Noise(3) = 0.7698
+World: 1 pass, 5 values, 3 attributes
+  dewModel: Mat4 at 0
+  dewCamera: Mat4 at 64
+  time: Float at 128
+  level: Float at 132
+  haze: Color at 144
+the same program: true
+  128: 1.500
+  132: 0.450
+  144: 0.784
+  148: 0.831
+  152: 0.878
+  156: 1.000
+Blur reads the picture: true
+Lamps:
+  128: 0.200
+  132: 0.200
+  136: 0.200
+  144: 1.000
+  148: 2.000
+  152: 3.000
+  160: 1.000
+  164: 0.500
+  168: 0.250
+  172: 8.000
+  176: 4.000
+  180: 5.000
+  184: 6.000
+  192: 0.750
+  196: 0.750
+  200: 0.750
+  204: 9.000
+  0: 0.250

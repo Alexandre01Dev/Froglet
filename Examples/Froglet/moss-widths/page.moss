@@ -1,0 +1,16 @@
+// One card that adapts to the width of the page and to the device it is on.
+breakpoints { compact: 0px; medium: 768px; wide: 1200px }
+
+style box {
+    padding: 8px;
+    @medium { padding: 16px; :hover { padding: 18px } }
+    @wide { padding: 24px }
+    @mobile { gap: 4px }
+    @macos { gap: 5px }
+    @windows11 { gap: 6px }
+    @reduced-motion { opacity: 1 }
+    @print { display: none }
+}
+
+// Its own padding, and still the parent's on a medium page.
+style card extends box { padding: 10px; :hover { padding: 12px } }

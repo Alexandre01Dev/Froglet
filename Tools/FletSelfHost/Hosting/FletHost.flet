@@ -263,6 +263,9 @@ export class FletHost {
     /// Whether this host claims .css files (Css/CssModule.flet): `include "app.css" as css;` gives one style per class.
     /// Not part of the C# host surface either: only the self-hosted `frog` sets it.
     var cssProvider: Bool = false;
+    /// Whether the build is for a page, whose .dew files carry no SPIR-V: with `--surface` too, where buildTarget stays the
+    /// surface's. Only the self-hosted `frog` sets it.
+    var isForPage: Bool = false;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
     /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).

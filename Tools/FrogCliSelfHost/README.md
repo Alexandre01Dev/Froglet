@@ -49,6 +49,23 @@ What every native build does, `--dev` or not:
   elsewhere), else clang's default linker; on Windows with `/Brepro`, so that the same objects give the same program,
   byte for byte.
 
+## Compact C libraries
+
+Set `FROG_LIB_OPT=z` for a `build --lib` invocation to favor a smaller library. For example, on macOS or Linux run
+
+```sh
+FROG_LIB_OPT=z frog build --lib --shared scoring.flet -o build
+```
+
+The compiler passes `-Oz` to clang for the LLVM module, C wrappers and library runtime. On macOS the linker also
+removes unreachable code from the shared library with `-Wl,-dead_strip`. The option applies to both shared and
+static libraries and takes precedence over `--dev`. Other values leave the usual `-O2` or `--dev`'s `-O1` in place.
+Native programs keep their own optimization settings.
+
+The compact runtime has its own cache entry. Switching profiles in one output folder recompiles the LLVM module
+with the requested flags. Repeating a compact build with the same inputs can reuse that module and runtime.
+Check the size and speed of the resulting library on your own workload.
+
 ## Rebuilding the frog while working on the language
 
 ```sh

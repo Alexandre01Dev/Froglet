@@ -11,6 +11,7 @@ import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Framing.{readMessage, writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
 import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, hoverAt, definitionsAt, typeDefinitionsAt, referencesAt, isLibraryName, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, projectFiles, locationJson};
@@ -81,90 +82,24 @@ export class LspServer {
         }
     }
 
-    // ---- framing ----
-
-    /// The next header line, without its line end, or null when the input has ended. Read with readText, as the
-    /// body is: on Windows, readText reads the input as bytes from its first call on.
-    fun readHeaderLine(): String? {
-        List<String> characters = [];
-        while (true) {
-            String? next = cli.readText(1);
-            if (next == null) {
-                return if (characters.length == 0) null else characters.join("");
-            }
-            String c = next as String;
-            if (c == "\n") {
-                return characters.join("");
-            }
-            if (c != "\r") {
-                characters.add(c);
-            }
-            if (characters.length > 1000) {
-                return characters.join("");
-            }
-        }
-        return null;
-    }
-
-    /// The body of the next message, or null when the input has ended.
-    fun readMessage(): String? {
-        var length = -1;
-        while (true) {
-            String? line = this.readHeaderLine();
-            if (line == null) {
-                return null;
-            }
-            String header = (line as String).trim();
-            if (header.length == 0) {
-                if (length >= 0) {
-                    break;
-                }
-                continue;
-            }
-            Int colon = header.indexOf(":");
-            if (colon > 0 && header.substring(0, colon).trim().toLower() == "content-length") {
-                String digits = header.substring(colon + 1).trim();
-                var value = 0;
-                var valid = digits.length > 0;
-                for (i in 0..digits.length) {
-                    Int d = "0123456789".indexOf(digits.substring(i, 1));
-                    if (d < 0) {
-                        valid = false;
-                        break;
-                    }
-                    value = value * 10 + d;
-                }
-                length = if (valid) value else -1;
-            }
-        }
-        if (length == 0) {
-            return "";
-        }
-        return cli.readText(length);
-    }
-
-    /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
-    /// print does.
-    fun send(json: String) {
-        cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
-    }
+    // ---- messages ----
 
     fun reply(id: String, result: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
     }
 
     fun replyError(id: String, code: Int, message: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
     }
 
     fun notify(method: String, params: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
     }
 
     fun request(method: String, params: String): String {
         String id = lspQuote("frog-" + str(this.nextRequestId));
         this.nextRequestId += 1;
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
         return id;
     }
 
@@ -175,7 +110,7 @@ export class LspServer {
             if (this.dirty.length > 0) {
                 this.checkDirty();
             }
-            String? body = this.readMessage();
+            String? body = readMessage();
             if (body == null) {
                 this.log("the input ended");
                 return if (this.shutdownAsked) 0 else 1;

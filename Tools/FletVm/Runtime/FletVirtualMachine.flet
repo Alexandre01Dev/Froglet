@@ -12,7 +12,7 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.OpCode.{opCodeName};
-import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
 import Runtime.FastProgram.{FastProgram, compileFastProgram};
@@ -258,6 +258,20 @@ fun typeShapeKind(value: Any?): Int {
     return -1;
 }
 
+/// What a debugger asks of a machine (Debugging/Debugger.flet). `depth` counts the open call frames, 0 in the top level.
+/// A false answer ends the program with debuggerStopCode().
+export interface FletDebugHook {
+    fun beforeInstruction(vm: FletVirtualMachine, instruction: Int, depth: Int): Bool
+    fun atError(vm: FletVirtualMachine, error: FletRuntimeError, value: Any?, isCaught: Bool): Bool
+    /// Asked again and again while the program only waits for a timer.
+    fun whileWaiting(): Bool
+}
+
+/// The code of the failure a debugger ends a program with: no program sees it, as for the machine's own refusals.
+export fun debuggerStopCode(): String {
+    return "FLETVM90";
+}
+
 export class FletVirtualMachine {
     var module: BytecodeModule;
     var host: IFletHostModule;
@@ -410,6 +424,14 @@ export class FletVirtualMachine {
     var instructionBudget: Int;
     /// Asked by enterFunction before a call with a return point opens a frame (FletCallRedirect); null: none.
     var callRedirect: FletCallRedirect? = null;
+    /// Asked before each instruction and at each error (FletDebugHook); null: none, and the machine runs at full speed.
+    var debugHook: FletDebugHook? = null;
+    /// Runs what native programs run and this machine otherwise refuses: a String read by index, a function value whose
+    /// own signature is written differently from the type expected. Set by a debugger, which runs a program meant for
+    /// `frog run`.
+    var asNative: Bool = false;
+    /// The error the hook last heard of, so that one error crossing nested executions is told once.
+    var debuggedError: FletRuntimeError? = null;
     var inSettle: Bool = false;
     var fastOp: List<Int> = [];
     var fastA: List<Int> = [];
@@ -727,7 +749,19 @@ export class FletVirtualMachine {
         this.inSettle = false;
         this.resetExecutionState(true);
         this.nextObjectIdentity = 1;
-        FletExecutionResult result = this.executeInstructions(0, false, 0);
+        return this.finish(this.executeInstructions(0, false, 0));
+    }
+
+    /// Runs a function that takes nothing once the top level has run, its globals kept: a program's entry function.
+    fun executeFunction(functionId: Int): FletExecutionResult {
+        this.resetExecutionState(false);
+        List<FletReferenceCell> noCells = [];
+        List<Any?> noArguments = [];
+        return this.finish(this.invokeClosure(FletClosure(functionId, noCells, this.takeSerial()), noArguments));
+    }
+
+    /// The end of a run: the continuations it queued, then the program's `runtime.error` handlers when it failed.
+    fun finish(result: FletExecutionResult): FletExecutionResult {
         FletExecutionResult settled = this.settle(result);
         FletRuntimeError? error = settled.error;
         // A refusal (FLETVM) is this machine's, not the program's: no handler of the program sees it.
@@ -2237,6 +2271,9 @@ export class FletVirtualMachine {
             return this.takeAbort();
         }
         if (thrown != null) {
+            if (this.debugHook != null && !this.debuggerHeard(thrown)) {
+                return this.failure(this.error(debuggerStopCode(), "The debugger ended the program."));
+            }
             if (!this.tryHandleThrownError(thrown)) {
                 this.unhandledErrorValue = thrown.value;
                 this.hasUnhandledErrorValue = true;
@@ -4299,7 +4336,8 @@ export class FletVirtualMachine {
         List<String> smallIntStrings = this.smallIntStrings;
         List<Int> fastMisses = this.fastMisses;
         List<Int> slowOpCounts = this.slowOpCounts;
-        Bool countOps = slowOpCounts.length > 0;
+        // One local for the two rare watchers of this loop, the bench's counters and a debugger.
+        Bool countOps = slowOpCounts.length > 0 || this.debugHook != null;
         List<Int> leafKind = this.leafKind;
         List<Int> leafSlotA = this.leafSlotA;
         List<Int> leafSlotB = this.leafSlotB;
@@ -4347,7 +4385,7 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
-            if (tryFast && budget < 0 && this.frameCount > 0) {
+            if (tryFast && budget < 0 && this.frameCount > 0 && !(countOps && this.debugHook != null)) {
                 this.stackPointer = sp;
                 Int fastStart = ip;
                 if (typedOn && typedEntry[ip] >= 0) {
@@ -4387,7 +4425,16 @@ export class FletVirtualMachine {
             }
             Int op = ops[ip];
             executed += 1;
-            if (countOps && op >= 0 && op < slowOpCounts.length) { slowOpCounts[op] = slowOpCounts[op] + 1; }
+            if (countOps) {
+                if (op >= 0 && op < slowOpCounts.length) { slowOpCounts[op] = slowOpCounts[op] + 1; }
+                if (this.debugHook != null) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    if (!this.debuggerLetsRun(ip)) {
+                        return this.failure(this.error(debuggerStopCode(), "The debugger ended the program."));
+                    }
+                }
+            }
             if (budget >= 0 && executed > budget) {
                 this.executedInstructionCount = executed;
                 this.stackPointer = sp;
@@ -5242,6 +5289,9 @@ export class FletVirtualMachine {
                 if (error.code.startsWith("FLETVM")) {
                     return this.failure(error);
                 }
+                if (countOps && !this.debuggerHeard(FletThrownError(error, error))) {
+                    return this.failure(this.error(debuggerStopCode(), "The debugger ended the program."));
+                }
                 if (this.tryHandleThrownError(FletThrownError(error, error))) {
                     sp = this.stackPointer;
                     executed = this.executedInstructionCount;
@@ -6086,9 +6136,40 @@ export class FletVirtualMachine {
         }
         this.truncateStack(found.stackPointer);
         this.push(thrown.value);
+        this.debuggedError = null;
         this.caughtErrors.add(thrown);
         this.entryPoint = found.catchInstructionPointer;
         return true;
+    }
+
+    /// Whether a handler of the program takes this error, without unwinding to it.
+    fun willBeCaught(thrown: FletThrownError): Bool {
+        for (handler in this.exceptionHandlers) {
+            if (this.isValueAssignableTo(thrown.value, handler.catchTypeName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun debuggerLetsRun(ip: Int): Bool {
+        FletDebugHook? hook = this.debugHook;
+        return hook == null || hook.beforeInstruction(this, ip, this.frameCount);
+    }
+
+    /// Tells the debugger about an error, before the machine looks for a handler. False when it ends the program.
+    fun debuggerHeard(thrown: FletThrownError): Bool {
+        FletDebugHook? hook = this.debugHook;
+        if (hook == null) {
+            return true;
+        }
+        FletRuntimeError error = thrown.runtimeError;
+        FletRuntimeError? last = this.debuggedError;
+        if (error.code == debuggerStopCode() || (last != null && last == error)) {
+            return true;
+        }
+        this.debuggedError = error;
+        return hook.atError(this, error, thrown.value, this.willBeCaught(thrown));
     }
 
     fun removeHandlersForCurrentFrame() {
@@ -6802,6 +6883,9 @@ export class FletVirtualMachine {
             if (function.parameters.length != parameterCount) {
                 return false;
             }
+            if (this.asNative) {
+                return true;
+            }
             for (i in 0..parameterCount) {
                 FletParameterInfo parameter = function.parameters[i];
                 if (parameter.isReference) {
@@ -7363,6 +7447,12 @@ export class FletVirtualMachine {
         if (left is FletReference leftReference) {
             if (right is FletReference rightReference) {
                 return this.referencesEqual(leftReference, rightReference);
+            }
+            return false;
+        }
+        if (left is FletHostValue leftHost) {
+            if (right is FletHostValue rightHost) {
+                return leftHost.names(rightHost);
             }
             return false;
         }
@@ -8137,6 +8227,11 @@ export class FletVirtualMachine {
         var clock = this.clockNow();
         while (clock < deadline) {
             clock = this.clockNow();
+            FletDebugHook? hook = this.debugHook;
+            if (hook != null && !hook.whileWaiting()) {
+                this.continuationFailures.add(this.error(debuggerStopCode(), "The debugger ended the program."));
+                return true;
+            }
         }
         var upTo = deadline;
         if (clock > upTo) {
@@ -8572,6 +8667,15 @@ export class FletVirtualMachine {
                 return this.error("FLET2502", "SortedMap does not contain key '${this.toDisplayString(index)}'.");
             }
             this.push(foundValue);
+            return null;
+        }
+        if (this.asNative && receiver is String) {
+            String text = receiver as String;
+            Int position = this.listIndex(index, text.length);
+            if (position < 0) {
+                return this.error("FLET2501", "String index out of bounds.");
+            }
+            this.push(text.substring(position, 1));
             return null;
         }
         return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexing.");

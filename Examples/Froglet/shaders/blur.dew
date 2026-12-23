@@ -1,0 +1,10 @@
+export effect Blur(radius: Float = 2.0) {
+    pixel {
+        var sum = picture(uv)
+        for i in 1..5 {
+            const step = vec2(Float(i) * radius, 0.0) / size
+            sum += picture(uv + step) + picture(uv - step)
+        }
+        color = sum / 9.0
+    }
+}
