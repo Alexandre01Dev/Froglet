@@ -37,6 +37,6 @@ export fun App(): Node {
         <p>The command is the native program, so neither Python nor Node is started when it runs. From Python, <code>jump_count.run("one", "two")</code> runs it and gives what <code>subprocess.run</code> does; from JavaScript, <code>run(["one", "two"])</code>.</p>
 
         <h2>Another system</h2>
-        <p>A native library is built for the machine frog runs on: build it on each system you publish for. The jar is one file for all.</p>
+        <p>A native library is built for the machine frog runs on: build it on each system you publish for. The jar of plain classes is one file for all.</p>
     </Page>;
 }

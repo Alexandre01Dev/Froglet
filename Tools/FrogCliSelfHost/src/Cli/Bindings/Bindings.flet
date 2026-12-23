@@ -71,8 +71,7 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
         }
         var isKnown = false;
         for (language in known) {
-            // Kotlin takes the jar that Java does.
-            if (language.name == word || (word == "kotlin" && language.name == "java")) {
+            if (language.name == word) {
                 isKnown = true;
                 if (!found.contains(language)) { found.add(language); }
             }

@@ -35,6 +35,7 @@ the module that `Cli/NativeModule.flet` makes in memory, the one the native back
 | `FullBody.flet` | the instructions of one function |
 | `FullClasses.flet`, `FullEmitter.flet` | the classes of the program's types and closures; the whole program |
 | `JavaApi.flet` | the public members of a library, and their source for editors |
+| `JavaTypes.flet` | what each of its types is to Java, its enums and the source for editors: shared with the jar that keeps the library compiled for the machine (`Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet`), so that both have the same classes, names and signatures. `tests/foreign/lib-java` compares them |
 | `FullNatives.flet` | which method of the runtime each function of the standard modules is |
 | `RuntimeClasses.flet` | the runtime (`runtime/dev/froglet/rt`, Java 8), compiled and deflated: written by `scripts/embed-runtime.sh`, checked by `--check` |
 

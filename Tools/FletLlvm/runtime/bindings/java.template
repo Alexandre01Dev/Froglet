@@ -276,6 +276,8 @@ static void *flet_close_text(FletCall *call, FletText *result) {
 
 static void *flet_close_bytes(FletCall *call, FletText *result) {
     FletJavaEnv env = call->env;
+    if (result->length > INT32_MAX)
+        flet_refuse(call, "java/lang/OutOfMemoryError", "an answer of more than two billion bytes");
     void *made = call->failed ? NULL : JNI(NewByteArray, (int32_t)result->length);
     if (made != NULL)
         JNI(SetByteArrayRegion, made, 0, (int32_t)result->length, result->utf8);

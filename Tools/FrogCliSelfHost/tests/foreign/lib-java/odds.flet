@@ -1,6 +1,6 @@
 /// What club.flet has not: functions of three parameters and four, defaults of every kind, a class that says when two of it are
 /// the same, an abstract class, objects of classes that stay inside, a record without fields, an instance that is given away
-/// before it is made.
+/// before it is made, what the library prints.
 
 export record Nothing { }
 
@@ -88,6 +88,9 @@ export fun given(a: Int = -5, b: Float = -1.5, c: Float32 = 2.5, d: Int32 = 7, e
 }
 export fun same(nothing: Nothing): Nothing { return nothing; }
 export fun all(nothing: List<Nothing?>): Int { return nothing.length; }
+
+/// What the library prints comes between what Java prints.
+export fun say(text: String): Void { print("said: ${text}"); }
 
 /// Its parameter has its own name, and a word of Java's.
 export fun name(name: String, class_: Int, default: Bool): String { return "${name} ${class_} ${default}"; }

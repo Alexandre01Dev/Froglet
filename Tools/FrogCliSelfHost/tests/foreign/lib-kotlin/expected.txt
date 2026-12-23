@@ -1,0 +1,29 @@
+KIM Master 1000 null [Zoé, Lou, the club] {a=2, promoted=1}
+none 3 [ZOÉ, LOU, THE CLUB]
+chess 3 4 50
+3
+[t1, t3]
+2
+-1 5
+[1]
+starts
+plays
+has nothing above
+nobody
+Zoé
+3 to 0.5
+Match
+After
+Kim null
+KIM 1000
+[3, 2, 1]
+EMPTY: There is no number.
+java.lang.IllegalStateException: mine
+Refused.kt:6:16: error: null cannot be a value of a non-null type 'String'.
+Refused.kt:7:28: error: initializer type mismatch: expected 'Long', actual 'Long?'.
+Refused.kt:8:41: error: initializer type mismatch: expected 'Map<String, Long>', actual '(Mutable)Map<String, Long?>'.
+Refused.kt:9:18: error: argument type mismatch: actual type is 'List<Member?>', but '(Mutable)List<Member>' was expected.
+Refused.kt:10:28: error: initializer type mismatch: expected 'Level', actual 'Level?'.
+Refused.kt:11:45: error: null cannot be a value of a non-null type 'Long'.
+Refused.kt:12:12: error: null cannot be a value of a non-null type 'String'.
+Refused.kt:13:37: error: unsafe call on receiver of nullable type 'Game?'. Consider using a safe call '?.' or non-null asserted call '!!.'.
