@@ -389,7 +389,7 @@ static void *flet_java_called(FletJavaEnv env, void *host, int64_t kept, int64_t
 static void flet_java_let_go(FletJavaEnv env, void *host, int64_t kept);
 
 static void *flet_java_new_text(FletJavaEnv env, const char *text, size_t length);
-static char *flet_java_read_text(FletJavaEnv env, void *text, size_t *length);
+static char *flet_java_read_text(FletJavaEnv env, void *text, size_t *length, bool *is_cut);
 
 /* What was thrown while the machine started. */
 static char *flet_java_first_failure(FletJavaEnv env, const char *what) {
@@ -400,7 +400,7 @@ static char *flet_java_first_failure(FletJavaEnv env, const char *what) {
         void *object = JNI(FindClass, "java/lang/Object");
         void *id = object == NULL ? NULL : JNI(GetMethodID, object, "toString", "()Ljava/lang/String;");
         void *text = id == NULL ? NULL : JNI(CallObjectMethodA, thrown, id, NULL);
-        said = text == NULL ? NULL : flet_java_read_text(env, text, NULL);
+        said = text == NULL ? NULL : flet_java_read_text(env, text, NULL, NULL);
         JNI(ExceptionClear);
     }
     char *made = flet_java_joined("Java starts and %s: %s", what, said == NULL ? "it does not say why" : said);
@@ -695,9 +695,9 @@ static bool flet_java_thrown(FletCall *call, FletJavaEnv env) {
         void *first = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 0);
         void *second = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 1);
         void *third = said == NULL ? NULL : JNI(GetObjectArrayElement, said, 2);
-        char *code = first == NULL ? NULL : flet_java_read_text(env, first, NULL);
-        char *message = second == NULL ? NULL : flet_java_read_text(env, second, NULL);
-        char *where = third == NULL ? NULL : flet_java_read_text(env, third, NULL);
+        char *code = first == NULL ? NULL : flet_java_read_text(env, first, NULL, NULL);
+        char *message = second == NULL ? NULL : flet_java_read_text(env, second, NULL, NULL);
+        char *where = third == NULL ? NULL : flet_java_read_text(env, third, NULL, NULL);
         flet_fail(call, code == NULL ? "Throwable" : code, message == NULL ? "" : message);
         if (where != NULL)
             flet_say_where(call, where);
@@ -779,8 +779,23 @@ static size_t flet_java_to_utf8(const uint16_t *units, size_t length, char *out)
     return (size_t)(to - (uint8_t *)out);
 }
 
+/* Whether a text has half of a character alone, which no String holds. */
+static bool flet_java_is_cut(const uint16_t *units, size_t length) {
+    for (size_t k = 0; k < length; k++) {
+        if (units[k] >= 0xD800 && units[k] < 0xDC00 && k + 1 < length && units[k + 1] >= 0xDC00 && units[k + 1] < 0xE000)
+            k++;
+        else if (units[k] >= 0xD800 && units[k] < 0xE000)
+            return true;
+    }
+    return false;
+}
+
+static void flet_java_fail_cut(FletCall *call) {
+    flet_java_fail(call, "FLET2005", "gave a text with half of a character (a surrogate alone), which a String does not hold: give its chars as an int[].", NULL, NULL);
+}
+
 /* The text in UTF-8, ended by a zero, to free; NULL when there is no memory for it. */
-static char *flet_java_read_text(FletJavaEnv env, void *text, size_t *length) {
+static char *flet_java_read_text(FletJavaEnv env, void *text, size_t *length, bool *is_cut) {
     size_t count = (size_t)JNI(GetStringLength, text);
     char *made = (char *)malloc(count * 3 + count * sizeof(uint16_t) + 2);
     if (made == NULL)
@@ -788,6 +803,8 @@ static char *flet_java_read_text(FletJavaEnv env, void *text, size_t *length) {
     /* The units are read behind the place of the bytes, which never catch up with them. */
     uint16_t *units = (uint16_t *)(void *)(made + count * 3 + (count & 1));
     JNI(GetStringRegion, text, 0, (int32_t)count, units);
+    if (is_cut != NULL)
+        *is_cut = flet_java_is_cut(units, count);
     size_t size = flet_java_to_utf8(units, count, made);
     made[size] = '\0';
     if (length != NULL)
@@ -1251,15 +1268,22 @@ static void flet_java_give(FletCall *call, FletJavaEnv env, const FletJavaUnit *
 
 static void flet_java_give_text(FletCall *call, FletJavaEnv env, void *text, FletValue *to) {
     size_t length = 0;
-    char *read = flet_java_read_text(env, text, &length);
+    bool is_cut = false;
+    char *read = flet_java_read_text(env, text, &length, &is_cut);
     if (read == NULL)
         flet_fail(call, "FLET9030", "Out of memory.");
+    else if (is_cut)
+        flet_java_fail_cut(call);
     flet_give_bytes(call, to, read, length);
     free(read);
 }
 
 static void flet_java_give_char(FletCall *call, uint16_t unit, FletValue *to) {
     char text[4];
+    if (flet_java_is_cut(&unit, 1)) {
+        flet_java_fail_cut(call);
+        return;
+    }
     flet_give_bytes(call, to, text, flet_java_to_utf8(&unit, 1, text));
 }
 
@@ -1491,6 +1515,8 @@ static void flet_java_give(FletCall *call, FletJavaEnv env, const FletJavaUnit *
         if (text == NULL)
             return;
         JNI(GetCharArrayRegion, object, 0, count, units);
+        if (flet_java_is_cut(units, (size_t)count))
+            flet_java_fail_cut(call);
         flet_give_bytes(call, to, text, flet_java_to_utf8(units, (size_t)count, text));
         return;
     }
