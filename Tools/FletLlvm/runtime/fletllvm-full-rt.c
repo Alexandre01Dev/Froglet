@@ -70,6 +70,11 @@ enum {
     X(std_fs_readBytes, "std.fs.readBytes") X(std_fs_writeBytes, "std.fs.writeBytes") \
     X(std_fs_createFolder, "std.fs.createFolder") X(std_process_run, "std.process.run") \
     X(std_process_output, "std.process.output") X(std_platform_name, "std.platform.name") \
+    X(std_fory_decode, "std.fory.decode") X(std_fory_encode, "std.fory.encode") \
+    X(std_fory_headerStyle, "std.fory.headerStyle") X(std_fory_register, "std.fory.register") \
+    X(std_fory_registerId, "std.fory.registerId") X(std_fory_schemaHash, "std.fory.schemaHash") \
+    X(std_codec_contentType, "std.codec.contentType") X(std_codec_fromBytes, "std.codec.fromBytes") \
+    X(std_codec_toBytes, "std.codec.toBytes") \
     X(std_json_decode, "std.json.decode") X(std_json_encode, "std.json.encode") \
     X(std_json_parse, "std.json.parse") X(std_json_tryParse, "std.json.tryParse") X(std_json_quote, "std.json.quote") \
     X(std_json_Json_get, "std.json.$Json.get") X(std_json_Json_at, "std.json.$Json.at") \
@@ -173,6 +178,8 @@ typedef struct FletLlvmEnumDesc {
      * (FletLlvmModule.enum_cells). */
     int32_t *arities;
     int32_t first_cell;
+    /* By variant, the types of its parts (fletllvm_mod_set_enum_type); NULL in most programs. */
+    const char ***types;
 } FletLlvmEnumDesc;
 
 typedef struct FletLlvmRecordDesc {
@@ -189,6 +196,8 @@ typedef struct FletLlvmRecordDesc {
     /* What a type name that means it starts with, before U+001E and a name (FletRecordDefinition.runtimeTypeKey); NULL in
      * a program that an older frog wrote. */
     const char *key;
+    /* The types of its fields as the runtime names them (fletllvm_mod_set_record_type); NULL in most programs. */
+    const char **types;
 } FletLlvmRecordDesc;
 
 struct FletLlvmModule {
@@ -938,6 +947,32 @@ void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int3
         e->variant_defs[variant_index].variant = (uint16_t)variant_index;
         e->variant_defs[variant_index].cyclic = true;
     }
+}
+
+void fletllvm_mod_set_enum_type(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, int32_t part, const char *type_name) {
+    if (mod->shared || enum_index < 0 || enum_index >= mod->enum_count)
+        return;
+    FletLlvmEnumDesc *e = &mod->enums[enum_index];
+    if (variant_index < 0 || variant_index >= e->variant_count || e->arities == NULL || part < 0 || part >= e->arities[variant_index])
+        return;
+    if (e->types == NULL)
+        e->types = (const char ***)calloc((size_t)e->variant_count, sizeof *e->types);
+    if (e->types != NULL && e->types[variant_index] == NULL)
+        e->types[variant_index] = (const char **)calloc((size_t)e->arities[variant_index], sizeof **e->types);
+    if (e->types != NULL && e->types[variant_index] != NULL)
+        e->types[variant_index][part] = type_name;
+}
+
+void fletllvm_mod_set_record_type(FletLlvmModule *mod, int32_t record_index, int32_t field_index, const char *type_name) {
+    if (mod->shared || record_index < 0 || record_index >= mod->record_count)
+        return;
+    FletLlvmRecordDesc *r = &mod->records[record_index];
+    if (field_index < 0 || field_index >= r->field_count)
+        return;
+    if (r->types == NULL)
+        r->types = (const char **)calloc((size_t)r->field_count, sizeof *r->types);
+    if (r->types != NULL)
+        r->types[field_index] = type_name;
 }
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count) {
@@ -3944,6 +3979,7 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 #ifdef FLETLLVM_PAGE
 #include "fletllvm-dom.h"
 #endif
+#include "fletllvm-fory.h"
 
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
@@ -3959,6 +3995,10 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
 #endif
     if (id >= FLETLLVM_N_std_json_decode && id <= FLETLLVM_N_std_json_Json_isObject && fletllvm_json_call(id, false, args, argc, out, status))
         return;
+    if (id >= FLETLLVM_N_std_fory_decode && id <= FLETLLVM_N_std_codec_toBytes) {
+        fletllvm_fory_call(mod, id, args, argc, out, status);
+        return;
+    }
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
             if (i > 0) froglet_print_space();
@@ -4412,6 +4452,10 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if (id >= FLETLLVM_N_trace_mark && id <= FLETLLVM_N_trace_report) {
         froglet_move(out, id == FLETLLVM_N_trace_report ? froglet_from_bool(false) : froglet_null());
+        return;
+    }
+    if (strncmp(name, "std.dom.", 8) == 0) {
+        froglet_fail(status, "FLET3301", "std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.");
         return;
     }
     /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */

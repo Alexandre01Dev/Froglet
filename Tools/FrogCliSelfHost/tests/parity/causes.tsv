@@ -22,3 +22,4 @@ process-capability-missing	FLET4202 at the start of the line, where the C# frog 
 tests/(ExternBlockTests|FrogBuildLibTests|CLibraryTests|JsonEncodeTests|TraceModuleTests|ForeignBindingsTests|UnboundModuleTests)	The program the C# test held was compiled by a host of the test's own, with other modules or another platform
 web-upper-dotless-i	JavaScript's toUpperCase makes I of ı (U+0131); the other engines keep it
 probes/FletLlvm/long-texts	A String of more than 16,384 characters stays whole in another text in a native program, where the C# virtual machine cuts it
+probes/FletLlvm/failing-equals	The C# virtual machine loses its place after an equals that failed; the new frog says what the program raised

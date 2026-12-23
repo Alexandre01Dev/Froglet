@@ -76,6 +76,10 @@ void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index,
 
 void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t variant_count);
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name);
+/* The type of a part of a variant, and of a field of a record, as the runtime names it: given to a program that calls
+ * std.fory or std.codec only (fletllvm-fory.h). */
+void fletllvm_mod_set_enum_type(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, int32_t part, const char *type_name);
+void fletllvm_mod_set_record_type(FletLlvmModule *mod, int32_t record_index, int32_t field_index, const char *type_name);
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count);
 void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key);

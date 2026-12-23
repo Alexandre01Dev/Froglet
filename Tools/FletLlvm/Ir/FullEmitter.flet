@@ -6733,6 +6733,8 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_mod_set_class_assignable(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_enum(ptr, i32, i32, ptr, i32)");
     out.add("declare void @fletllvm_mod_set_enum_variant(ptr, i32, i32, ptr)");
+    out.add("declare void @fletllvm_mod_set_enum_type(ptr, i32, i32, i32, ptr)");
+    out.add("declare void @fletllvm_mod_set_record_type(ptr, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record(ptr, i32, i32, ptr, i32)");
     out.add("declare void @fletllvm_mod_set_record_key(ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_record_field(ptr, i32, i32, ptr, ptr)");
@@ -7233,6 +7235,11 @@ fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols
             out.add("  call void @fletllvm_mod_set_class_assignable(ptr %mod, i32 ${ci}, i32 ${ai}, ptr @.str.${an})");
         }
     }
+    // std.fory and std.codec read a value by the types its record or its variant declares, as the runtime names them.
+    var byType = false;
+    for (native in module.nativeNames) {
+        byType = byType || native.startsWith("std.fory.") || native.startsWith("std.codec.");
+    }
     for (ei in 0..module.enums.length) {
         EnumDef en = module.enums[ei];
         Int enId = pool.intern(en.name);
@@ -7243,6 +7250,12 @@ fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols
             out.add("  call void @fletllvm_mod_set_enum_variant(ptr %mod, i32 ${ei}, i32 ${vi}, ptr @.str.${vnId})");
             if (ev.payloadTypes.length > 0) {
                 out.add("  call void @fletllvm_mod_set_enum_arity(ptr %mod, i32 ${ei}, i32 ${vi}, i32 ${ev.payloadTypes.length})");
+            }
+            if (byType) {
+                List<String> types = ev.runtimePayloadTypes ?? ev.payloadTypes;
+                for (ti in 0..types.length) {
+                    out.add("  call void @fletllvm_mod_set_enum_type(ptr %mod, i32 ${ei}, i32 ${vi}, i32 ${ti}, ptr @.str.${pool.intern(types[ti])})");
+                }
             }
         }
     }
@@ -7256,6 +7269,9 @@ fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols
             Int fnId = pool.intern(rf.name);
             Int ftId = pool.intern(rf.typeName);
             out.add("  call void @fletllvm_mod_set_record_field(ptr %mod, i32 ${ri}, i32 ${fi}, ptr @.str.${fnId}, ptr @.str.${ftId})");
+            if (byType) {
+                out.add("  call void @fletllvm_mod_set_record_type(ptr %mod, i32 ${ri}, i32 ${fi}, ptr @.str.${pool.intern(rf.runtimeTypeName ?? rf.typeName)})");
+            }
         }
     }
     if (facts != null) {

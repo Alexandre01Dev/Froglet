@@ -22,6 +22,8 @@ fun runtimeFunctions(): Map<String, List<String>> {
         "std": ["print", "String", "str", "len", "abs", "min", "max", "fromCharCode", "Int", "Float", "Bool", "assert",
             "panic", "Error", "typeOf", "clamp", "range", "cpuCount", "Worker", "WorkerChannel", "Set", "sleep", "now",
             "toUtf8", "fromUtf8"],
+        "std.fory": ["decode", "encode", "headerStyle", "register", "registerId", "schemaHash"],
+        "std.codec": ["contentType", "fromBytes", "toBytes"],
         "std.json": ["decode", "encode", "parse", "tryParse", "quote", "\$Json.get", "\$Json.at", "\$Json.has", "\$Json.keys", "\$Json.items",
             "\$Json.length", "\$Json.text", "\$Json.int", "\$Json.float", "\$Json.bool", "\$Json.isNull", "\$Json.isString",
             "\$Json.isNumber", "\$Json.isArray", "\$Json.isObject"],
