@@ -240,5 +240,5 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.
 - A type of a package stays in the C# file: a method that gives one is left out. Native libraries inside a package are not
   loaded.
-- A web page, a bytecode file and a library (`frog build --lib`) cannot call C#.
+- A web page and a bytecode file cannot call C#. A library (`frog build --lib`) can: whoever uses its package needs .NET 10 on their machine.
 - Run on macOS (ARM64). The same code is meant for Linux, where it has not been run. On Windows it does not build yet.

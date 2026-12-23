@@ -132,6 +132,17 @@ the first one, so a `Square` goes where a `Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
 
+A class of an installed module that has operators, `datetime.datetime` or `pathlib.Path`, is a function that makes one, and what it makes is an `Any`. What the
+class itself has is read by name with `pyAttr`, held by an `Any`, and so is a module inside a module:
+
+```froglet
+import python "datetime" as datetime
+import python "os" as os
+
+print((datetime.pyAttr("datetime") as Any).now());    // Python's datetime.datetime.now()
+print((os.pyAttr("path") as Any).exists("/tmp"));     // os.path.exists("/tmp")
+```
+
 ### Without annotations
 
 A parameter without an annotation takes any value, and a result without one is an `Any`: a number, a text, a List, a Map or a

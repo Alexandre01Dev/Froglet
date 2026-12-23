@@ -97,12 +97,15 @@ a function of the module.
 ### Null
 
 Java does not say which references may be null, so Froglet believes the declaration: a `String` result is a `String`. When null comes
-anyway, the call throws the Error `FLET3111`, which names the method. Write `@Nullable` before the type, of any package, or give an
-`Optional`, and the Froglet type is `String?`:
+anyway, the call throws the Error `FLET3111`, which names the method. Give an `Optional`, or write `@Nullable` before the type, and the
+Froglet type is `String?`:
 
 ```java
-public static @Nullable String find(String word) { ... }     // find(word: String): String?
+public static Optional<String> find(String word) { ... }     // find(word: String): String?
+public static @Nullable String last(String word) { ... }     // last(word: String): String?
 ```
+
+Java has no `@Nullable` of its own: take the one of a library you use, of any package, or declare it in one line, `@interface Nullable {}`.
 
 An argument is held to the same rule: null is refused by the compiler where the parameter is no `@Nullable`.
 
