@@ -76,7 +76,7 @@ check included-page-sheet "$work/included/room.css" "$work/alone/room.css"
 sed '/^<style>$/,/^<\/style>$/d' "$work/beside.templates.html" > "$work/beside.got"
 check bytecode-templates "$work/beside.got" "$work/templates.want"
 sed -n '/^<style>$/,/^<\/style>$/p' "$work/beside.templates.html" | sed '1d;$d' > "$work/beside-sheet.got"
-diff -B "$work/beside-sheet.got" "$work/alone/room.css" > "$work/beside-sheet.diff"; : > "$work/none.want"
+diff -B "$work/beside-sheet.got" <(cat "$work/alone/room.css"; echo) > "$work/beside-sheet.diff"; : > "$work/none.want"
 check bytecode-sheet "$work/beside-sheet.diff" "$work/none.want"
 printf 'style card {\n    content: "</style><script>alert(1)</script> \\"} @import url(file:///etc/x); </style>"\n}\n' > "$p/room.moss"
 (cd "$p" && timeout 300 "$frog" build --bytecode main.flet -o "$work/hostile.fletbc") > "$work/hostile.log" 2>&1
