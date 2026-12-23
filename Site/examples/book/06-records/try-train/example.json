@@ -1,0 +1,7 @@
+{
+    "id": "book/06-records/try-train",
+    "exercise": {
+        "add": "print(train(Frog(name: \"Moss\", jump: 1)));",
+        "prints": "Frog(Moss, 2)"
+    }
+}

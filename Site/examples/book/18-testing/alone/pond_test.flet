@@ -1,0 +1,9 @@
+import pond.{arrive};
+
+fun testFirst() {
+    assert(arrive() == 1);
+}
+
+fun testAlsoFirst() {
+    assert(arrive() == 1);
+}

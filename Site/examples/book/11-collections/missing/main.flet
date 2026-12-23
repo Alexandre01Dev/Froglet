@@ -1,0 +1,9 @@
+Map<String, Int> flies = {Kero: 12, Lily: 4};
+
+print(flies.get("Moss", 0));
+print(flies.containsKey("Moss"));
+
+Int? eaten = flies.get("Moss");
+if (eaten == null) {
+    print("Moss is still asleep");
+}

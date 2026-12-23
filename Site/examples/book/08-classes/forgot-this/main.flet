@@ -1,0 +1,11 @@
+class Frog {
+    var jumps: Int = 0;
+
+    fun jump() {
+        jumps += 1;
+    }
+}
+
+const kero = Frog();
+kero.jump();
+print(kero.jumps);

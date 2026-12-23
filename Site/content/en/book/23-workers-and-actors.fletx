@@ -1,188 +1,165 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try, Term};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/22-async"]}>
         <Lead>
-            Async code waits well, but two of its tasks never compute at the same time. When the work is heavy and the
-            machine has eight cores, you want eight of them busy. Froglet gives you that without a lock, a mutex or a
-            data race to chase.
+            How many frogs live in the pond? One frog alone counts all day. Four of them take a corner each, count at the same
+            time, and in the evening somebody adds four numbers. Your computer has several cores, and a program can share out
+            its work in the same way.
         </Lead>
 
-        <h2>A worker is a thread with its own runtime</h2>
+        <h2>A corner for each</h2>
         <p>
-            A <Term id="worker">worker</Term> is an operating-system thread running a Froglet runtime of its own, with
-            its own memory, over the same compiled program. Workers share no mutable memory, so there is no data race
-            to make, no lock in the language and no atomic counter. They communicate by passing values.
+            How many of the numbers below 20,000 are prime? A prime number can be divided by 1 and by itself, and by nothing
+            else. Trying them all is long work, and it is easy to cut up. <code>Worker.spawn</code> starts a <Term id="worker">worker</Term>. You give it a
+            function and what that function needs, and your program goes on at once.
         </p>
         <Example id="book/23-workers-and-actors/sum"/>
         <p>
-            <code>Worker.spawn(function, arguments…)</code> starts a worker that calls the function with the
-            arguments, and returns a <code>{"Worker<R>"}</code> at once, where <code>R</code> is what the function
-            returns. <code>Worker</code> is built in, as <code>Future</code> is.
+            Look at <code>main</code>. Each of the four workers gets a quarter of the numbers. <code>join()</code> is
+            a <Xref page="book/22-async">future</Xref>: you await the count of each worker, and add it to the others.
         </p>
         <p>
-            <code>worker.join()</code> is a <code>{"Future<R>"}</code>: await it to get the result. Top-level code,
-            which cannot await, calls <code>joinBlocking()</code> instead. A run ends only once every worker it started
-            has ended, joined or not, so no thread outlives the program.
+            Each worker is a thread, which means that the system can run it on a core of its own. <code>cpuCount()</code> says how
+            many cores there are. Give <code>Worker.spawn</code> the name of a function written outside of any class or
+            function, or write a lambda in the call.
         </p>
-        <Margin kind="hood">
-            There is no other thread API: no <code>Thread</code> class, no mutex, no shared heap. A worker is a thread,
-            and a task inside a worker is an async function on that worker's scheduler.
+        <Note>
+            A page cannot start threads. The programs of this chapter that need them are here to read, with what
+            they print. The others run.
+        </Note>
+
+        <h2>No common notebook</h2>
+        <p>
+            Kero and Lily each look at one corner, and want to add what they saw to the same number. frog refuses.
+        </p>
+        <Example id="book/23-workers-and-actors/one-notebook"/>
+        <p>
+            Every worker has a memory of its own, and <code>seen</code> is in yours. So each one gives its number back, and you
+            add them: write <code>return corner * 10;</code> as the only line of <code>look</code>. A worker can read
+            a <code>const</code> of the file if nothing in it can change, such as a number or a text.
+        </p>
+        <Margin kind="cpp">
+            There is no lock in the language. Workers share no value that can change, so Froglet code has no data race to write.
+            C code that you call is outside this rule.
         </Margin>
 
-        <h2>The compiler must see what the worker reaches</h2>
+        <h2>Give the list away</h2>
         <p>
-            The function given to <code>Worker.spawn</code> is one declared at module scope, or a lambda written in the
-            call. It is never a function value held in a variable, nor a method, which would carry its object. The
-            compiler must see everything the worker can reach.
-        </p>
-        <p>
-            <code>cpuCount()</code> says how many cores the machine has, to choose how many workers to start. A worker
-            may also ask for a kind of core (<code>affinity: Affinity.Performance</code>, from the
-            module <code>std.workers</code>), which each system honours as it can.
-        </p>
-
-        <h2>Values cross by copy, by move, or handed back</h2>
-        <p>
-            A value given to a worker, sent to it or returned by it crosses from one runtime to another, in one of
-            three ways:
-        </p>
-        <ul>
-            <li><strong>By copy</strong>, when it is immutable all the way down: numbers, strings, <code>Bool</code>,
-                durations, records and enums of such values, <code>Result</code>, optionals, persistent lists and maps.
-                Nothing can write through such a value, so the "copy" is free.</li>
-            <li><strong>By move</strong>, for a mutable collection of immutable elements, or an object of a
-                self-contained class: the sender writes <code>move</code> and gives it up, and the receiver owns it.</li>
-            <li><strong>Handed back</strong>: a worker's result, whatever it is, since the worker's memory is gone once it ends.</li>
-        </ul>
-        <Example id="book/23-workers-and-actors/move"/>
-        <p>
-            The list goes to the worker and comes back, and neither trip copies it.
-        </p>
-        <Margin kind="rust">
-            As with channels of <code>Send</code> data, what crosses is owned by one side at a time. The difference is
-            that each worker has its own heap: there is no shared memory, so there is nothing to lock.
-        </Margin>
-
-        <h2>Two owners of one list are refused</h2>
-        <p>
-            Without <code>move</code>, two runtimes would hold the same mutable list. That is what the compiler refuses.
+            A number or a text never changes, so it goes to a worker just like that, and so does
+            a <Xref page="book/06-records">record</Xref> made of them. A list can change. Here the judge adds up the jumps, while somebody writes one more into the list.
         </p>
         <Example id="book/23-workers-and-actors/no-move"/>
         <p>
-            After <code>move</code>, the variable holds nothing until it is assigned again, and the compiler follows that
-            through every branch and loop.
+            Write <code>move jumps</code> in the call. That gives the list away, without copying it. Now frog refuses the next
+            line (<Diag code="FLET1988"/>), because the list is no longer yours. Add the jump before you give the list, or
+            give a copy: <code>const copy = jumps[:];</code>, and then <code>move copy</code>.
         </p>
-        <Example id="book/23-workers-and-actors/used-after-move"/>
         <p>
-            <code>move</code> names a local variable that this function made and never shared: not a parameter, which
-            the caller may still hold, and not a field. If the value was shared, move a copy
-            (<code>var copy = items[:];</code>, then <code>move copy</code>).
+            What a worker returns belongs to you. This list goes there, is changed, and comes back, and it is never copied.
         </p>
+        <Example id="book/23-workers-and-actors/move"/>
 
-        <h2>No mutable globals in a worker</h2>
+        <h2>When one of them fails</h2>
         <p>
-            A worker cannot read or write the program's mutable top-level variables, which would silently be copies of
-            its own. Only constants holding immutable values are visible to it.
-        </p>
-        <Example id="book/23-workers-and-actors/static"/>
-
-        <h2>An error in a worker is never lost</h2>
-        <p>
-            A worker that throws fails its <code>join</code> with the same code and message, so a <code>catch</code> treats
-            it as any other error. A worker that failed while nothing joined it fails the whole run
-            (<code>FLET2041</code>).
+            A worker can stop with an <Xref page="book/17-errors">error</Xref>. You hear of it at <code>join</code>, with the
+            same code and the same message.
         </p>
         <Example id="book/23-workers-and-actors/worker-error"/>
-
-        <h2>A channel streams values between workers</h2>
         <p>
-            For a stream of values rather than one result, a <code>{"WorkerChannel<T>"}</code> is a queue that several
-            workers may hold. It has the surface of std.sync's <code>Channel</code>, plus <code>sendBlocking</code> and
-            the function <code>receiveBlocking</code> for code with no scheduler.
+            If you never call <code>join</code>, the program still waits for the worker before it ends. And if the worker
+            failed, the program ends with an error too (<Diag code="FLET2041"/>).
+        </p>
+
+        <h2>One number after another</h2>
+        <p>
+            Sometimes you do not want to wait for the evening. A <code>WorkerChannel</code> is the basket of the last chapter,
+            between a worker and your program, or between two workers. Here the worker puts numbers in as it finds them, and
+            the program takes them out.
         </p>
         <Example id="book/23-workers-and-actors/channel"/>
         <p>
-            When every runtime of a program waits, for a channel value or a worker's end, and nothing can wake any of
-            them, the run fails with <code>FLET2042</code> instead of hanging.
+            When four numbers are in it, <code>sendBlocking</code> waits for room. <code>close</code> says that no more will
+            come, and the <code>for await</code> ends when the last one is out.
         </p>
 
         <h2>A pool runs a loop on every core</h2>
         <p>
-            Most parallel code is a loop. <code>std.parallel</code> keeps a pool of <code>cpuCount()</code> workers
-            for the whole program and hands it the elements in chunks: <code>parallel.map(xs, f)</code> gives the
-            results in order, <code>parallel.sum(n, f)</code> an exact total, <code>parallel.all([...])</code> runs
-            tasks side by side. Its syntax says the same in
-            place: <code>pool for (x in xs) {"{"} work(x) {"}"}</code> waits for every
-            element, <code>await pool for (x in xs) {"{"} x * x {"}"}</code> gives the values,
-            and <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> binds both once they are done.
-            The function or body runs on another worker, so it follows the rules above: it reads consts and its own
-            values, and the compiler says so where it is written.
+            For a loop you need not start the workers yourself. Write <code>pool</code> in front of it, and Froglet shares out
+            the turns among a group of workers, a <Term id="pool">pool</Term>.
         </p>
-
-        <h2>An actor handles one message at a time</h2>
+        <Code text={"pool for (frog in frogs) {\n    wash(frog);\n}\n\nconst squares = await pool for (n in numbers) { n * n };"}/>
         <p>
-            An <Term id="actor">actor</Term>, from <code>std.actors</code>, is a task with a mailbox and a state that
-            nothing else touches. Its handler takes the current state and one message, and returns the next state.
-            Messages are handled one at a time, in the order they were sent.
-        </p>
-        <p>
-            The messages are a type of the program's own, usually an enum, so every message sent is checked when
-            compiling. A <code>Supervisor</code> restarts an actor whose handler fails, as in Erlang.
-        </p>
-        <Example id="book/23-workers-and-actors/actor"/>
-        <ul>
-            <li><code>spawn(name, initial, handle, supervisor)</code> starts the actor; <code>initial</code> is the state it
-                starts and restarts from.</li>
-            <li><code>send</code> waits while the mailbox is full, so a fast sender goes at the actor's pace.</li>
-            <li><code>call</code> sends a message carrying a <code>{"Reply<T>"}</code> and waits for <code>answer</code>,
-                or fails with <code>CallTimeout</code>.</li>
-            <li>The failing message is dropped, the state goes back to <code>initial</code>, and the messages still in
-                the mailbox are kept. More than <code>maxRestarts</code> failures within <code>period</code>, and the
-                Supervisor gives up and stops its actors.</li>
-        </ul>
-
-        <h2>Actors make state safe, workers make it parallel</h2>
-        <p>
-            Actors run inside one runtime, on its scheduler: they make shared state safe, not parallel. For parallel
-            work, give each worker its own actors, and connect workers with channels.
+            The first loop waits until all the frogs are clean. The second one gives a list back, in the order
+            of <code>numbers</code>. Each turn runs in a worker, so it cannot add to a variable outside
+            (<Diag code="FLET1982"/>): ask for the values, and add them afterwards. With fewer than 256 turns, Froglet runs them
+            one after the other.
         </p>
         <Margin kind="careful">
-            Typed IL runs async code, <code>std.actors</code> and <code>std.sync</code>. A module that spawns a worker, or
-            awaits a worker's <code>join()</code> or a worker channel's <code>send</code>, <code>receive</code> or <code>next</code>,
-            stays on the VM (<code>FLETIL1407</code>).
+            In such a loop, and in a lambda that you give to <code>Worker.spawn</code>, use the constants of the file.
+            A <code>const</code> of the function around it is accepted today, and then the program stops
+            (<Diag code="FLET2046"/> and <Diag code="FLET2040"/>).
         </Margin>
 
-        <h2>Where it runs</h2>
+        <h2>Moss keeps the jar</h2>
         <p>
-            The virtual machine runs workers, channels and actors. A host may run a worker's function on typed IL when
-            it is typed and captures nothing; <code>worker.tier()</code> says where it ran. The native C backend refuses
-            a program that spawns a worker or makes a channel (<code>FLETC1530</code>), and the web build refuses async
-            code (<code>FLETJS002</code>).
+            Kero brings flies, Lily eats some, and in the last chapter two frogs ate the same one. So Moss sits down beside the
+            jar, and nobody else touches it. You tell him what you want, and he does one thing after the other. He is
+            an <Term id="actor">actor</Term>.
+        </p>
+        <Example id="book/23-workers-and-actors/jar"/>
+        <p>
+            The <Xref page="book/09-enums-and-match">enum</Xref> lists what one may ask. <code>keep</code> gets the flies that
+            are there and one wish, and returns the flies that are there afterwards. Nobody else has this number. Even
+            if <code>keep</code> has to wait for something, Moss takes the next wish only when this one is done.
         </p>
         <p>
-            Not there yet: spawning from typed IL or native code, cancelling a worker, nested supervisors, links
-            between actors, and actors across machines.
+            Send him the text <code>"fly"</code> in place of a wish, and frog refuses it before the program starts
+            (<Diag code="FLET1216"/>). All actors take turns on one thread. They keep things in order, and make nothing faster.
+        </p>
+
+        <h2>Ask him how many</h2>
+        <p>
+            To get an answer, put a <code>Reply</code> into the wish, like an envelope with your address on it. Moss puts the
+            number in, and it comes back to you.
+        </p>
+        <Example id="book/23-workers-and-actors/ask"/>
+        <p>
+            <code>send</code> hands over a wish and goes on, unless 64 of them are already in line: then it waits for
+            room. <code>call</code> waits for the answer, five seconds at most, and then throws an error. For another limit,
+            add <code>timeout: 1s</code>.
+        </p>
+
+        <h2>He gets it wrong, and starts afresh</h2>
+        <p>
+            Somebody asks Moss for fifty flies, and he has six. His function throws an error. Without help, the program would
+            end there. But Lily is his <code>Supervisor</code>, and sets him going again.
+        </p>
+        <Example id="book/23-workers-and-actors/afresh"/>
+        <p>
+            The wish that failed is dropped, and those behind it stay in line. Moss starts from the first number, 10, so one fly
+            less makes 9. After more than three failures in five seconds, Lily gives up, and the program ends with the error.
         </p>
         <p>
-            The reference has the details for <Xref page="reference/concurrency/workers">workers</Xref> and
-            for <Xref page="reference/concurrency/actors">actors</Xref>. Field Notes has more programs,
-            on <Xref page="notes/workers">workers</Xref> and on <Xref page="notes/concurrency">work done in
-            parallel</Xref>.
+            To wait for many things, <code>await</code> is enough. To calculate on several cores, take workers or a pool. When
+            several want to change the same thing, give it to an actor. The reference has the rules
+            of <Xref page="reference/concurrency/workers">workers</Xref> and
+            of <Xref page="reference/concurrency/actors">actors</Xref>, and the Field Notes have programs that <Xref page="notes/concurrency">work in parallel</Xref>.
         </p>
 
         <Recap>
             <ul>
-                <li><code>Worker.spawn</code> runs a function on a thread with its own runtime; <code>join</code> gives its result or its error.</li>
-                <li>Immutable values cross by copy, mutable collections by <code>move</code>, and results are handed back.</li>
-                <li>The compiler checks each crossing, and refuses a value two runtimes could both change.</li>
-                <li>A <code>{"WorkerChannel<T>"}</code> streams values between workers; a deadlock is reported, not hung.</li>
-                <li>An actor handles one message at a time with private state, and a Supervisor restarts it.</li>
+                <li>A worker runs a function on a thread of its own. <code>join</code> gives its result, or its error.</li>
+                <li>Workers share nothing that can change. A list is given away with <code>move</code>.</li>
+                <li><code>pool for</code> shares out the turns of a loop.</li>
+                <li>An actor keeps one thing, and handles one message after another.</li>
+                <li>A <code>Supervisor</code> starts an actor again when it fails.</li>
             </ul>
-            <Try>Split the sum of the numbers from 1 to a million between four workers and add their results.</Try>
         </Recap>
+        <Exercise id="book/23-workers-and-actors/try-empty">
+            The day is over, and the jar is emptied into the pond. Add a wish <code>Empty</code>, after which no fly is left.
+        </Exercise>
     </Page>;
 }

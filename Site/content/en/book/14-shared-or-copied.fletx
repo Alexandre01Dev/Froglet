@@ -1,195 +1,154 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref, Term};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/13-iterators"]}>
         <Lead>
-            Give a list to a function, and the function can add to it. Give it a number, and whatever it does, your
-            number stays. Both are right, and the rule behind them fits in one table. This chapter draws it, so that
-            you know, for every value, whether the other side sees your changes.
+            Pin a list of names to the wall, and whoever adds a name changes it for everybody. Hand out photocopies, and each
+            frog scribbles on its own. A program does both. Which one it is depends on the kind of value.
         </Lead>
 
-        <h2>Objects and lists are shared</h2>
+        <h2>Two names, one list</h2>
         <p>
-            An object made from a class, a <code>List</code>, a <code>Map</code> or a <code>Set</code> is never copied
-            by assignment or by a call. A second variable is a second name for the same object, and a change made
-            through one name is seen through the other:
+            Picture a list as a sheet of paper on the wall, and a variable as a name tag pinned to it. The
+            line <code>const same = pond;</code> makes a second tag, and pins it to the sheet that is already there.
         </p>
-        <Example id="book/14-shared-or-copied/shared"/>
-        <Margin kind="hood">
-            Sharing costs one count, never a copy: there is no copy on write. On the native tier each object counts
-            the names that hold it and is freed when the count reaches zero.
+        <Example id="book/14-shared-or-copied/two-names"/>
+        <p>
+            Moss was added through <code>same</code>, and <code>pond</code> shows him too, because there is only one sheet. Add
+            a frog through <code>pond</code>, and look at <code>same</code>. Maps, sets and the
+            other <Xref page="book/11-collections">collections</Xref> that can change work the same way.
+        </p>
+
+        <h2>Objects are shared too</h2>
+        <p>
+            An object made from a <Xref page="book/08-classes">class</Xref> hangs on the wall like a list. When you give it to a
+            function, the function gets one more tag on the same object.
+        </p>
+        <Example id="book/14-shared-or-copied/coach"/>
+        <p>
+            Kero trains twice, once under each name, and both sessions count. Write <code>const champion = Frog();</code> and
+            there are two frogs: Kero then has 3 jumps.
+        </p>
+
+        <h2>Your number stays yours</h2>
+        <p>
+            A number is so small that it is written on the tag itself. A function that receives it writes it on a tag of its
+            own, and can change that one as it likes.
+        </p>
+        <Example id="book/14-shared-or-copied/your-number"/>
+        <p>
+            In <code>grow</code>, <code>size</code> became 31, and <code>kero</code> is still 30. The mark on the door stayed,
+            since <code>marks</code> and <code>door</code> are pinned to the same list. When a function should change your number,
+            you say so with <Xref page="book/15-ref"><code>ref</code></Xref>, in the next chapter.
+        </p>
+        <p>
+            Write <code>marks = [1, 2];</code> in place of <code>marks.add(size);</code>, and <code>grow</code> only moves its own
+            tag to another sheet. Yours stays where it was.
+        </p>
+
+        <h2>A struct is photocopied</h2>
+        <p>
+            A <Xref page="book/07-structs">struct</Xref> is copied each time it gets a new place: another variable, a
+            function, a list, or the variable of a <code>for</code>.
+        </p>
+        <Example id="book/14-shared-or-copied/lily-pads"/>
+        <p>
+            Moving <code>trip</code> leaves <code>home</code> where it is. The loop changes nothing in the list, because each
+            turn works on a photocopy. To change the pads in the list, go through their
+            place: <code>{"for (i in 0..pads.length) { pads[i].x = 9; }"}</code>.
+        </p>
+        <Margin kind="python">
+            Lists and objects behave as you know them. The struct is what is new: assigning it makes a copy.
         </Margin>
-        <p>A function that receives a list receives the list itself:</p>
-        <Example id="book/14-shared-or-copied/argument"/>
 
-        <h2>const does not freeze the list</h2>
+        <h2>A record never changes</h2>
         <p>
-            <code>const</code> says the name will always refer to the same list, not that the list cannot
-            change: <code>fixed.add(8)</code> is accepted. To promise that a function only reads a list, give it
-            a <code>ReadList</code>, or wait for <code>readonly</code> in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
+            Lily has trained and jumps farther. Her <Xref page="book/06-records">record</Xref> stays as it is.
+            Use <code>with</code> to make a new one from it.
         </p>
-
-        <h2>Structs are copied, records never change</h2>
+        <Example id="book/14-shared-or-copied/record"/>
         <p>
-            A <code>struct</code> is a small value, such as a point or a colour, and it is copied at every boundary:
-            assignment, a call, a return. A <code>record</code> is immutable: its fields never change, so sharing it
-            and copying it cannot be told apart, and Froglet shares it. To get a record with one field changed,
-            use <code>with</code>:
+            <code>lily</code> and <code>same</code> still show 31. Since nothing can change a record, it does not matter
+            whether two names share it or each have a copy. A <code>String</code> and the value of
+            an <Xref page="book/09-enums-and-match">enum</Xref> are the same in this.
         </p>
-        <Example id="book/14-shared-or-copied/copied"/>
-        <Margin kind="csharp">
-            Close to C#: classes are references, structs are values, records are immutable. One difference: a Froglet
-            record is always immutable, there is no <code>record class</code> with setters.
+        <Margin kind="careful">
+            A record can hold a list. The record always keeps the same list, but the list can still grow, and everybody who
+            holds the record sees it.
         </Margin>
 
-        <h2>Declaring says nothing about change</h2>
+        <h2>const pins the name</h2>
         <p>
-            Froglet has no <code>val</code>. A variable is declared with <code>var</code> (its type inferred), with
-            its type first (<code>{"List<Int> scores = [];"}</code>, the same as <code>var</code> with a type), or
-            with <code>const</code>, which forbids giving the name another value later. None of the three says
-            whether the value itself can change: that is the kind of the value.
+            With <code>const</code>, a name stays on the same thing. The thing can still change. One line of this
+            program is allowed, and another is refused.
+        </p>
+        <Example id="book/14-shared-or-copied/const-list"/>
+        <p>
+            Moss may come in: it is still the same sheet, with one more name. But <code>{"pond = [\"Zoe\"];"}</code> wants to
+            pin the name tag to another sheet, and <code>const</code> forbids it (<Diag code="FLET1206"/>). Take that
+            line out, or declare <code>pond</code> with <code>var</code>.
+        </p>
+        <p>
+            For a list that a function may read and not change, there is <code>readonly</code>,
+            in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
         </p>
 
-        <h2>The whole rule in one table</h2>
+        <h2>Ask for a photocopy</h2>
         <p>
-            What happens when a value is assigned, passed or compared depends on its kind:
+            You want to remember who was there before the pond emptied. A second name would not help: it would show the empty
+            pond. Ask for a copy with <code>clone()</code>.
         </p>
+        <Example id="book/14-shared-or-copied/own-copy"/>
+        <p>
+            Take <code>.clone()</code> away, and both lines show an empty list. The copy is one sheet deep: if the list holds
+            objects or other lists, both sheets lead to the same ones. How to copy those as well is
+            in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
+        </p>
+
+        <h2>Equal, or the same one?</h2>
+        <p>
+            Two records with the same contents are equal, and so are two texts, two numbers or two structs. Two lists are equal
+            only when they are one and the same sheet.
+        </p>
+        <Example id="book/14-shared-or-copied/equal"/>
+        <p>
+            In the last line the names are the same, but the list was just made, so it is another one. Objects compare like
+            lists, unless their class has a method <Xref page="reference/items/classes"><code>equals</code></Xref> that says what
+            equal means for them.
+        </p>
+
+        <h2>The whole rule</h2>
         <table>
-            <thead><tr><th>Kind</th><th>Types</th><th>Assignment and arguments</th><th>==</th></tr></thead>
+            <thead><tr><th>What it is</th><th>A second name, or a function</th><th>Equal when</th></tr></thead>
             <tbody>
-                <tr><td>value</td><td>numbers, <code>Bool</code>, <code>String</code>, records, enums, units, persistent collections</td><td>the same immutable value</td><td>by contents</td></tr>
-                <tr><td>struct</td><td><code>struct</code> types</td><td>a copy</td><td>by contents</td></tr>
-                <tr><td>object</td><td>class instances, <code>List</code>, <code>Map</code>, <code>Set</code> and the other mutable collections, functions</td><td>the same object, shared</td><td>by identity</td></tr>
+                <tr><td>a list, a map, a set, an object, a lambda</td><td>gets the same one</td><td>it is the same one</td></tr>
+                <tr><td>a struct</td><td>gets a copy</td><td>the contents are equal</td></tr>
+                <tr><td>a number, a <code>Bool</code>, a <code>String</code>, a record, an enum</td><td>gets a value that cannot change</td><td>the contents are equal</td></tr>
             </tbody>
         </table>
-        <Example id="book/14-shared-or-copied/copies-and-shares"/>
         <p>
-            Strings and records are not copied in memory, but nothing can change them, so sharing and copying cannot
-            be told apart. Only a struct is really copied (<Xref page="book/07-structs">chapter 7</Xref>).
+            <code>var</code> or <code>const</code> makes no difference here. The page
+            on <Xref page="reference/memory/value-semantics">value and reference semantics</Xref> goes through every type.
         </p>
-        <Margin kind="rust">
-            No <code>let mut</code> and no moves: mutability belongs to the type, not to the binding. Two variables can
-            change one list, which Rust would refuse; immutable records keep that discipline easy.
-        </Margin>
-
-        <h2>A parameter is a local variable</h2>
         <p>
-            A parameter is initialized with the argument. Assigning it changes nothing for the caller, while changing
-            the object it refers to is visible to everyone who holds that object.
-        </p>
-        <Example id="book/14-shared-or-copied/arguments"/>
-
-        <h2>Equality follows the kind</h2>
-        <p>
-            Two values are equal when their contents are; two objects are equal only when they are the same object. A
-            class can give its own meaning to equality with an <code>equals</code> method
-            (<Xref page="book/08-classes">chapter 8</Xref>).
-        </p>
-        <Example id="book/14-shared-or-copied/equality"/>
-
-        <h2>ref: lending a variable</h2>
-        <p>
-            A parameter marked <code>ref</code> receives the caller's storage instead of a value: the function reads
-            and writes the caller's variable, list element, field or map entry. The call repeats the word, so a
-            reader of the call sees that the argument may change. Inside a function, <code>ref var name = target</code> declares
-            a local alias. <Xref page="book/15-ref">Chapter 15</Xref> is about <code>ref</code> in full.
-        </p>
-        <Example id="book/14-shared-or-copied/ref-parameters"/>
-
-        <h2>Said at the call, too</h2>
-        <p>
-            Forgetting <code>ref</code> at the call is an error, not a silent copy:
-        </p>
-        <Example id="book/14-shared-or-copied/ref-missing"/>
-
-        <h2>A ref has its exact type</h2>
-        <p>
-            An <code>Int</code> variable cannot be lent as a <code>ref Float</code>, although an Int widens to a Float
-            as a value: the function could store a Float in it.
-        </p>
-        <Example id="book/14-shared-or-copied/ref-invariant"/>
-
-        <h2>A ref is never kept</h2>
-        <p>
-            Froglet has no lifetime annotations, yet a reference can never point at storage that is gone. The first
-            reason: a ref cannot be returned, stored in a variable, a field, a global or a collection
-            (<code>FLET1211</code>), captured by a closure (<code>FLET1287</code>), or declared outside a function
-            (<code>FLET1228</code>). Reading a ref anywhere else reads its value.
-        </p>
-        <Example id="book/14-shared-or-copied/ref-escape"/>
-        <Example id="book/14-shared-or-copied/ref-closure"/>
-
-        <h2>No two refs to one thing</h2>
-        <p>
-            Two refs of one call may not alias (<code>FLET1232</code>): not the same variable twice, and not two
-            elements of one collection unless their indexes are distinct constants. <code>swap(ref list[0], ref list[2])</code> is
-            accepted; with <code>i</code> and <code>j</code> it is not, since they may be equal.
-        </p>
-        <Example id="book/14-shared-or-copied/ref-alias-twice"/>
-        <p>
-            Nor may a call take a ref into a container together with the container (<code>FLET1239</code>): the
-            function could replace the container and leave the element reference dangling.
-        </p>
-
-        <h2>Not after the list changed</h2>
-        <p>
-            An alias is not used after its container changes size or is replaced (<code>FLET1241</code>). The check
-            follows every path through branches and loops.
-        </p>
-        <Example id="book/14-shared-or-copied/ref-stale"/>
-        <p>
-            None of these rules needs a check at run time, and each message comes with a fix. What the call site
-            cannot show, such as a function reaching the same list through a global, is handled at run time: a
-            reference to an element is a checked handle, and an index past the end is <code>FLET2501</code>, never a
-            stray write. Calls to native host functions are exempt from the alias rule. The
-            page <Xref page="reference/memory/safety">Reference safety</Xref> has every case.
-        </p>
-
-        <h2>How memory comes back</h2>
-        <p>
-            A Froglet program never frees memory by hand, and the language has no <code>new</code>, no destructor and
-            no weak references. How unused memory goes back depends on the <Term id="tier">tier</Term>:
-        </p>
-        <ul>
-            <li>The virtual machine and typed IL run on .NET, whose garbage collector reclaims memory; a host such as a game engine chooses its latency mode.</li>
-            <li>The native tier counts references: a value is freed as soon as the last reference goes, and a cycle collector (trial deletion) finds cycles.</li>
-            <li>The web build uses the JavaScript engine's collector.</li>
-        </ul>
-
-        <h2>Values never form a cycle</h2>
-        <p>
-            The native cycle collector has little to look at, because records, enums and persistent collections can
-            never form a cycle. They are immutable and built from values that already exist, and comparing or hashing
-            one never looks inside a list, map or object it holds. Only class fields declared <code>var</code>, mutable
-            collections and the variables closures share can form cycles. You have nothing to annotate.
-        </p>
-        <Code text={"include std.memory as memory;\nmemory.collect();          // collect unreachable cycles now (natively; 0 on the VM)\nmemory.bytes();            // the program's bytes: natively counted, .NET's heap on the VM, -1 on the web\nmemory.underPressure();    // true once each time memory crosses the pressure mark"}/>
-        <p>
-            <code>std.memory</code> is the first part of the <code>Memory</code> namespace the specification
-            describes; <code>Memory.stats()</code> and <code>Memory.snapshot</code> are planned, and the final shape is
-            still open.
-        </p>
-
-        <h2>What a frame may not do</h2>
-        <p>
-            In a game, the cost that matters is allocation during a frame. Creating objects, lists and strings
-            allocates; numbers, local variables and loops over ranges do not. Functions marked as real-time, such as
-            a game's update events, refuse operations that allocate with <code>FLET5004</code>;
-            the <Xref page="reference/runtime/realtime">real-time rules</Xref> list them.
+            You never take a sheet off the wall yourself. When no tag is left on it, Froglet takes its room back
+            (<Xref page="reference/memory/model">how memory works</Xref>).
         </p>
 
         <Recap>
             <ul>
-                <li>Class instances, lists, maps and sets are shared objects, compared by identity.</li>
-                <li>Numbers, strings, records and enums are values; structs are copied at every boundary.</li>
-                <li><code>const</code> fixes the name, not the value: change belongs to the type.</li>
-                <li><code>ref</code>, written at the parameter and at the call, lends storage; it is never kept, never aliased, never stale.</li>
-                <li>.NET's collector reclaims memory on the VM and IL; natively, reference counting and a small cycle collector.</li>
+                <li>Lists, maps, sets and objects are shared: a change through one name shows through all.</li>
+                <li>Structs are copied each time they get a new place.</li>
+                <li>Numbers, texts, records and enums cannot change, so nobody can change yours.</li>
+                <li><code>const</code> holds the name, and the list can still change.</li>
+                <li>For a list of your own, write <code>clone()</code>.</li>
             </ul>
-            <Try>Write a function that takes a <code>{"List<Int>"}</code> and an <code>Int</code>, changes both, and print both afterwards to see which change the caller keeps.</Try>
         </Recap>
+        <Exercise id="book/14-shared-or-copied/try-guest">
+            <code>withMoss</code> should answer the guest list with Moss on it. It also writes him on the sheet of the pond,
+            where he does not live. Correct the function so that <code>pond</code> stays as it was.
+        </Exercise>
     </Page>;
 }

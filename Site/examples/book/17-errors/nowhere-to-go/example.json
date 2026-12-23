@@ -1,0 +1,7 @@
+{
+    "id": "book/17-errors/nowhere-to-go",
+    "expectCodes": [
+        "FLET1268"
+    ],
+    "expectExit": 1
+}

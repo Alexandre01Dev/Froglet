@@ -1,0 +1,7 @@
+const nap = (hours: Int) -> {
+    const minutes = hours * 60;
+    "Moss sleeps for ${minutes} minutes"
+};
+
+print(nap(2));
+print(nap(9));

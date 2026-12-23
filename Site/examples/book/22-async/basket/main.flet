@@ -1,0 +1,22 @@
+import std.sync.{Channel};
+
+const basket = Channel(capacity: 2);
+
+fun fish() {
+    for (number in 1..5) {
+        await basket.send("fish ${number}");
+        print("Kero brings fish", number);
+    }
+    basket.close();
+}
+
+fun cook() {
+    for await (fish in basket) {
+        await sleep(500ms);
+        print("    Moss cooks", fish);
+    }
+    print("the kitchen closes");
+}
+
+fish().detach();
+cook().detach();

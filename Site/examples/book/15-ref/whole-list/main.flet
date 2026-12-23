@@ -1,0 +1,13 @@
+fun refill(jar: List<String>) {
+    jar.add("gnat");
+}
+
+fun swap(ref jar: List<String>) {
+    jar = ["moth", "dragonfly"];
+}
+
+var jar = ["fly"];
+refill(jar);
+print(jar);
+swap(ref jar);
+print(jar);

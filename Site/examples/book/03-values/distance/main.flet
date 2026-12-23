@@ -1,0 +1,7 @@
+const total = 2.5 + 3.25 + 1.9;
+const average = total / 3;
+
+print(total);
+print(average);
+print(average.toFixed(2));
+print(Int(average));

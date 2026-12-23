@@ -52,6 +52,7 @@ export fun App(): Node {
             <p><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file."}</code></p>
             <p>{"The program declares a function of a C library with "}<code>{"extern"}</code>{", and today's frog cannot build such a program: "}<code>{"frog check"}</code>{" accepts it, "}<code>{"frog run"}</code>{" and "}<code>{"frog build"}</code>{" stop here. "}<Xref page="ffi/index">{"Calling C"}</Xref>{" says what is planned."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Do the work in a small C program, and start it with "}<code>{"std.process"}</code>{"; or call your Froglet functions from C, with "}<code>{"frog build --lib"}</code>{"."}</p>
+            <p>{"See "}<Xref page="book/25-calling-c">{"Calling C"}</Xref>{"."}</p>
         </section>
         <section id="FLETSH01">
             <h3><code>{"FLETSH01"}</code></h3>

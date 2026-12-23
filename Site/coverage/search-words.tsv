@@ -1,9 +1,9 @@
 say	to	language
 # To start
 install | download | setup | get started | getting started | quickstart | installation | how to start	install tools/installers book/01-hello	
-hello world | first program | hello	book/01-hello#hello-world notes/hello	
-main | main function | entry point | static void main | if __name__ | fun main | fn main | func main	reference/runtime/startup book/01-hello#no-main-to-write	
-playground | try it online | online editor | repl | interactive shell | irb	web/playground book/24-web-and-compute#the-playground	
+hello world | first program | hello	book/01-hello notes/hello	
+main | main function | entry point | static void main | if __name__ | fun main | fn main | func main	reference/runtime/startup	
+playground | try it online | online editor | repl | interactive shell | irb	web/playground book/24-web-and-compute	
 keyword | keywords | reserved word | reserved words	book/appendix-a-keywords reference/lexical/tokens#keywords	
 grammar | ebnf | bnf | syntax | language specification	reference/grammar	
 glossary | vocabulary | definitions	glossary	
@@ -17,7 +17,7 @@ f-string | f-strings | fstring | template literal | template string | string int
 number of decimals | round to two decimals | toFixed | format a number	std/core#tofixed	
 # Names and values
 let | val | variable | variables | declare a variable | mutable variable | let mut | :=	reference/items/variables book/03-values#var-can-change-const-cannot	
-final | constant | constants | immutable variable | readonly variable | static final	reference/items/variables#what-const-protects book/03-values#const-fixes-the-name-not-the-value	
+final | constant | constants | immutable variable | readonly variable | static final	reference/items/variables#what-const-protects book/03-values#var-can-change-const-cannot	
 global variable | global variables | module variable	notes/variables#top-level-variables reference/items/visibility#what-an-imported-module-may-hold	
 scope | shadowing | block scope | hoisting	reference/names/scopes	
 type inference | inferred type | auto	reference/types/inference	
@@ -34,7 +34,7 @@ cast | casting | type conversion | convert | typecast | type casting | conversio
 parseInt | parse an int | atoi | string to int | string to number | text to number | Integer.parseInt | strconv | int.Parse | parse a number	notes/text#read-a-whole-number-from-text	
 toString | to string | int to string | number to string | String.valueOf | itoa | to_string | __str__	std/prelude#str-string-typeof-and-len reference/types/conversions#to-a-string	
 typeof | instanceof | isinstance | type test | type of a value | is operator | gettype	reference/expressions/casts#is std/prelude#str-string-typeof-and-len	
-dynamic | dynamic typing | unknown | gradual typing | untyped | duck typing | any type | object type | interface{}	reference/types/any book/03-values#any-null-and-t	
+dynamic | dynamic typing | unknown | gradual typing | untyped | duck typing | any type | object type | interface{}	reference/types/any book/03-values#a-type-is-a-promise	
 typedef | type alias | newtype | distinct type	reference/items/type-aliases	
 generics | generic | template | templates | type parameter | type parameters | generic class | parametric polymorphism	reference/types/generics notes/generics	
 type erasure | monomorphization | monomorphisation | reified	reference/types/generics#erasure	
@@ -43,7 +43,7 @@ tuple | tuples | pair | return two values | multiple return values | return seve
 destructuring | unpacking | destructure | structural matching	book/06-records#taking-a-record-apart reference/patterns#record-patterns	
 units | duration | angle | milliseconds | css units | degrees	reference/types/units notes/primitives#units	
 # Null
-null check | null | nil | none | undefined | nullable | null pointer | NullPointerException | null reference exception | null safety | cannot read properties of undefined | nullptr	reference/types/nullable notes/nullability book/10-null-and-optional#check-before-you-use	
+null check | null | nil | none | undefined | nullable | null pointer | NullPointerException | null reference exception | null safety | cannot read properties of undefined | nullptr	reference/types/nullable notes/nullability book/10-null-and-optional#look-before-you-use-it	
 optional chaining | ?. | safe navigation | elvis | elvis operator | null coalescing | ?? | ??= | null-conditional	reference/expressions/null-operators notes/nullability#safe-member-access	
 Option | Optional | Some | Maybe | Option<T>	reference/types/nullable#optional reference/types/optional-result	
 # Choosing and repeating
@@ -69,12 +69,12 @@ pass by reference | out parameter | inout | &mut | ref | by reference	reference/
 varargs | variadic | rest parameters | *args	reference/items/functions#parameters	
 decorator | decorators | annotation | annotations | attribute | attributes | pragma	reference/items/attributes	
 macro | macros | metaprogramming | dsl | preprocessor | #define | syntax extension	workbench/index reference/library-syntax tools/manifest/directives#features-and-extensions	
-eval | reflection | dynamic import | introspection	book/19-modules-and-projects#a-package-reaches-only-what-it-declares	
+eval | reflection | dynamic import | introspection	book/26-capabilities	
 # Types one declares
 class | classes | oop | object-oriented | object oriented programming | object	reference/items/classes notes/classes	
 constructor | constructors | __init__ | new | initializer | factory method	reference/items/classes#constructors notes/classes#several-constructors	
 inheritance | extends | subclass | super | base class | override | virtual | abstract class | polymorphism	reference/items/classes#inheritance notes/classes#inheritance	
-this | self	book/08-classes#every-member-through-this	
+this | self	book/08-classes#this-frog-and-no-other	
 static | static method | class method | companion object | static field	reference/items/classes#static-members notes/structs#static-members	
 private | public | protected | internal | access modifier | access modifiers | visibility | encapsulation | export | exports	reference/items/visibility	
 interface | interfaces | trait | traits | protocol | protocols | typeclass | type class | implements | impl | concept | mixin	reference/items/interfaces notes/interfaces	
@@ -87,7 +87,7 @@ event | events | signal | signals | observer | emit | event listener | pub sub |
 # Errors
 try/catch | try catch | try except | try/except | exception | exceptions | throw | raise | except | rescue | catch an error | throw an exception | error handling | handle errors | errors	reference/statements/try notes/errors book/17-errors	
 finally | ensure	reference/statements/try#finally	
-Result | Either | Ok | Err | Result<T, E> | if err != nil | error as a value | expected | question mark operator | unwrap	reference/types/optional-result book/17-errors#failure-as-a-value-result	
+Result | Either | Ok | Err | Result<T, E> | if err != nil | error as a value | expected | question mark operator | unwrap	reference/types/optional-result book/17-errors#no-is-an-answer-too	
 custom exception | custom error | error class | error type	reference/runtime/errors#error-classes notes/errors#error-classes	
 panic | abort | assert | assertion | crash | uncaught exception | unhandled exception	std/prelude#panic-and-assert reference/runtime/errors#an-error-nothing-catches	
 exit code | exit codes | sys.exit | process.exit | os.Exit | exit status | return code	tools/frog/exit-codes reference/runtime/errors#an-error-nothing-catches	
@@ -103,8 +103,8 @@ btree | b-tree | treemap | sorted map | ordered map | sorted set | ordered set |
 immutable list | immutable collection | persistent data structure | frozen list | persistent collection	reference/types/persistent notes/persistent-collections	
 data structure | data structures | which collection	notes/data-structures std/collections	
 slice | sublist | subarray | xs[1:3] | slicing	reference/expressions/collections#slices notes/collections#slices	
-negative index | last element | index out of range | IndexError | out of bounds | index out of bounds	book/11-collections#counting-from-the-end book/11-collections#past-the-end	
-key not found | KeyError | missing key	book/11-collections#a-key-that-is-not-there	
+negative index | last element | index out of range | IndexError | out of bounds | index out of bounds	book/11-collections#in-the-order-they-come	
+key not found | KeyError | missing key	book/11-collections#a-name-that-is-not-there	
 sort | sorted | sorting | order by | sort a list | sort by key | comparator	std/collections#sorting notes/collections#sorting	
 List.map | map a list | xs.map | .map | map over a list	reference/expressions/iterators book/13-iterators#map	
 filter | List.filter | filter a list	reference/expressions/iterators book/13-iterators#filter	
@@ -112,7 +112,7 @@ reduce | fold | List.reduce | sum of a list | accumulate | aggregate	reference/e
 list comprehension | linq | iterator chain | flatMap | map filter reduce | take while	reference/expressions/iterators book/13-iterators	
 iterator | iterators | iterable | generator | generators | yield | __iter__ | lazy evaluation	book/13-iterators reference/types/collections#iteration	
 len | length | size | count elements	std/prelude#str-string-typeof-and-len std/collections#list	
-contains | indexOf | includes | find in a list | search a list | in operator	std/collections#list book/11-collections#searching-and-changing	
+contains | indexOf | includes | find in a list | search a list | in operator	std/collections#list	
 clone | copy a list | deep copy | shallow copy | deepcopy | structuredClone | copy an object	reference/memory/copies book/16-clone-and-readonly	
 # Text
 string | strings | str | text	reference/types/text notes/strings std/core#string	
@@ -133,7 +133,7 @@ publish a package | npm publish | cargo publish | crates.io | pypi | registry | 
 private registry | private package | self-hosted registry	notes/private-package tools/frogpkg/private	
 local package | path dependency | monorepo | workspace | git dependency	tools/packages/git	
 semver | version range | version ranges | caret version	tools/manifest/dependencies#version-ranges	
-new project | create a project | project structure | folder structure | project layout | scaffold | npm init | cargo new | boilerplate	tools/frog/new book/19-modules-and-projects#a-project-s-folders	
+new project | create a project | project structure | folder structure | project layout | scaffold | npm init | cargo new | boilerplate	tools/frog/new book/19-modules-and-projects#make-it-a-project	
 standard library | stdlib | std	std/index	
 # The tools
 run | run a program | execute | run a file | go run | cargo run | node | launch	tools/frog/run	
@@ -228,9 +228,9 @@ trace | tracing | black box | telemetry | crash report	std/trace notes/trace
 # Words that ask, and say nothing of the subject: they are left out when there are others
 a | an | the | of | to | in | on | for | from | with | by | and | or | is | are | be | do | does | did | i | you | we | it | my | your | this | that | these | those | how | what | why | when | where | which | who | can | could | should | would | will | use | using | used | make | get | want | need | way | some | me | us | as | at | into | about | there | froglet | have | has | not | work | works | something | anything | thing | things | program | code | example | tutorial | help	-	
 installer | télécharger | téléchargement | démarrer | commencer | par où commencer	install tools/installers book/01-hello	fr
-bonjour le monde | premier programme | débuter | apprendre à programmer	book/01-hello#hello-world notes/hello	fr
+bonjour le monde | premier programme | débuter | apprendre à programmer	book/01-hello notes/hello	fr
 afficher | affichage | écrire à l'écran | afficher du texte | imprimer	std/prelude#print notes/hello	fr
-bac à sable en ligne | essayer en ligne	web/playground book/24-web-and-compute#the-playground	fr
+bac à sable en ligne | essayer en ligne	web/playground book/24-web-and-compute	fr
 mot-clé | mots-clés | mots réservés	book/appendix-a-keywords	fr
 comparaison | comparer les langages	compare/index book/introduction	fr
 prix | tarif | entreprise	enterprise	fr
@@ -246,7 +246,7 @@ convertir | conversion de type | transtypage	reference/expressions/casts referen
 texte en nombre | chaîne en entier | convertir une chaîne en nombre	notes/text#read-a-whole-number-from-text	fr
 type | types | système de types	reference/types/overview	fr
 générique | génériques | type paramétré	reference/types/generics notes/generics	fr
-valeur nulle | nul | valeur manquante | pointeur nul | vérifier null	reference/types/nullable notes/nullability book/10-null-and-optional#check-before-you-use	fr
+valeur nulle | nul | valeur manquante | pointeur nul | vérifier null	reference/types/nullable notes/nullability book/10-null-and-optional#look-before-you-use-it	fr
 filtrage par motif | motif | motifs | selon	reference/statements/match reference/patterns	fr
 condition | conditions | si sinon | si | sinon	reference/statements/if notes/flow#if-and-else	fr
 boucle | boucles | répéter | parcourir | pour chaque | itérer | parcourir une liste | boucle for	reference/statements/loops notes/flow#for-over-a-collection	fr
@@ -281,7 +281,7 @@ trier | tri | trier une liste	std/collections#sorting notes/collections#sorting	
 itérateur | itérateurs | transformer une liste	reference/expressions/iterators book/13-iterators	fr
 filtrer | filtrer une liste	reference/expressions/iterators book/13-iterators#filter	fr
 somme d'une liste | additionner	reference/expressions/iterators book/13-iterators#fold	fr
-dernier élément | indice hors limites	book/11-collections#counting-from-the-end book/11-collections#past-the-end	fr
+dernier élément | indice hors limites	book/11-collections#in-the-order-they-come	fr
 copier | cloner | copie profonde | copier une liste	reference/memory/copies book/16-clone-and-readonly	fr
 chaîne | chaînes | chaîne de caractères | chaînes de caractères | texte	reference/types/text notes/strings std/core#string	fr
 découper une chaîne | couper une chaîne | joindre | concaténer	notes/text#split-a-line-into-fields notes/strings#joining-strings	fr
@@ -290,7 +290,7 @@ expression régulière | expressions régulières	canon/regex	fr
 importer | module | modules	reference/names/modules notes/modules	fr
 paquet | paquets | dépendance | dépendances | bibliothèque | bibliothèques | gestionnaire de paquets | ajouter une dépendance	tools/packages/overview tools/frog/packages	fr
 publier un paquet | publier une bibliothèque	notes/publish tools/frogpkg/publishing	fr
-nouveau projet | créer un projet | structure d'un projet	tools/frog/new book/19-modules-and-projects#a-project-s-folders	fr
+nouveau projet | créer un projet | structure d'un projet	tools/frog/new book/19-modules-and-projects#make-it-a-project	fr
 lancer | lancer un programme | exécuter | exécuter un programme	tools/frog/run	fr
 compiler | compilateur | compilation | exécutable | construire	tools/frog/build	fr
 corriger | corriger automatiquement | réparer	tools/frog/fix tools/frog/check	fr

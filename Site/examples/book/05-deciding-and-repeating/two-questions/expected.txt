@@ -1,0 +1,2 @@
+Lily goes out
+flies left: 4

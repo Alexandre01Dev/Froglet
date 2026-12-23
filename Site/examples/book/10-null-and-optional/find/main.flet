@@ -1,0 +1,7 @@
+fun find(name: String): String? {
+    if (name == "Kero") { return "Springs"; }
+    return null;
+}
+
+String? found = find("Moss");
+print(found?.length ?? 0);

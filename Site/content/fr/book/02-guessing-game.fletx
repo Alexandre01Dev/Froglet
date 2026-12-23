@@ -1,0 +1,142 @@
+// from: 40f1aab0
+include std.dom;
+import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/01-hello"]}>
+        <Lead>
+            Moss se cache sous un nénuphar. Il y en a cent, numérotés de 1 à 100. Lily dit un numéro, et il répond plus haut,
+            plus bas ou trouvé. Vous allez écrire ce jeu morceau par morceau. Inutile de tout retenir : chaque morceau aura
+            son chapitre.
+        </Lead>
+
+        <h2>Plus haut, plus bas ou trouvé</h2>
+        <p>
+            Un programme peut choisir ce qu’il fait. Après <code>if</code>, « si », vient une question entre parenthèses, puis,
+            entre accolades, ce qu’il faut faire quand la réponse est oui. <code>else</code>, « sinon », s’occupe de tous les
+            autres cas.
+        </p>
+        <Example id="book/02-guessing-game/one-guess"/>
+        <p>
+            <code>const</code> donne un nom à une valeur : ici, <code>secret</code> vaut 42. À l’écran, <code>higher</code> veut
+            dire plus haut, <code>lower</code> plus bas, et <code>found</code> trouvé.
+        </p>
+        <p>
+            <code>{"<"}</code> demande si le
+            côté gauche est plus petit, et <code>{">"}</code> s’il est plus grand. Changez <code>guess</code>, le numéro que
+            dit Lily : essayez 25, puis 42.
+        </p>
+
+        <h2>Donner un nom à la réponse</h2>
+        <p>
+            Lily va demander souvent, et personne n’a envie de réécrire ces lignes pour chaque numéro. Mettez-les dans
+            une <Term id="function">fonction</Term> : un morceau de programme qui a un nom, et qu’on appelle quand on en a
+            besoin.
+        </p>
+        <Example id="book/02-guessing-game/answer"/>
+        <p>
+            <code>fun</code> commence une fonction. Celle-ci s’appelle <code>answer</code>, « réponse ». Elle prend un nombre
+            entier, un <code>Int</code>, qu’elle nomme <code>guess</code>, et elle rend un texte,
+            un <code>String</code>. <code>return</code> dit lequel, et quitte la fonction aussitôt. Le
+            dernier <code>return</code> sert donc au seul cas qui reste : Lily a trouvé. Ajoutez un appel avec le numéro de
+            votre choix.
+        </p>
+
+        <h2>Lily essaie plusieurs numéros</h2>
+        <p>
+            Des nombres entre crochets forment une liste. <code>for</code> les prend l’un après l’autre, et fait pour
+            chacun ce qui est entre les accolades. C’est une boucle.
+        </p>
+        <Example id="book/02-guessing-game/player"/>
+        <p>
+            <code>var</code> donne un nom à une valeur qui va changer, et <code>tries += 1</code> lui ajoute un. Dans un
+            texte, <code>{"\${tries}"}</code> est remplacé par la valeur de <code>tries</code>, le nombre d’essais. Deux signes
+            égal, <code>==</code>, demandent si deux valeurs sont les mêmes.
+        </p>
+        <p>
+            <code>break</code> quitte la boucle : Lily ne dit jamais 80. Enlevez cette ligne, et elle continue après avoir
+            trouvé Moss.
+        </p>
+
+        <h2>Lily vise le milieu</h2>
+        <p>
+            Lily est vive, et elle a une meilleure idée. Elle dit toujours le numéro du milieu, parmi les nénuphars qui
+            restent. Chaque réponse en élimine alors à peu près la moitié.
+        </p>
+        <Example id="book/02-guessing-game/middle"/>
+        <p>
+            <code>while</code>, « tant que », recommence aussi longtemps que la réponse à sa question est
+            oui. <code>!=</code> veut dire « est différent de ». <code>/</code> divise et, entre deux nombres entiers, laisse
+            tomber ce qui vient après la virgule : le milieu de 1 et 49 est 25, celui de 26 et 49 est 37.
+        </p>
+        <p>
+            Essayez d’autres secrets. De 1 à 100, il ne faut jamais plus de sept numéros à Lily. Restez entre les deux : avec
+            150, elle chercherait sans fin.
+        </p>
+
+        <h2>50 est un nombre, "50" est un texte</h2>
+        <p>
+            Ce programme est faux, exprès. Ce que quelqu’un tape au clavier arrive dans un programme sous forme de texte, même
+            si cela ressemble à un nombre.
+        </p>
+        <Example id="book/02-guessing-game/typed-text"/>
+        <p>
+            <code>answer</code> demande un <code>Int</code>, et <code>"50"</code> est un <code>String</code>. frog le voit avant
+            que le programme démarre, parce que la fonction dit ce qu’elle prend. Enlevez les guillemets, et Moss répond.
+        </p>
+        <p>
+            Remettez-les, et écrivez <code>fun answer(guess): String</code>. Le programme démarre, puis s’arrête à la première
+            comparaison (<Diag code="FLET2001"/>). Écrivez donc le type de ce que vos fonctions prennent.
+            Le <Xref page="book/03-values">chapitre suivant</Xref> en dit plus sur les types.
+        </p>
+        <Note>
+            <strong>Pour jouer vous-même.</strong> Sur votre ordinateur, <Xref page="std/planned">std.cli</Xref> a une fonction
+            qui lit une ligne tapée dans le terminal. Cette page ne peut pas se servir du clavier de cette façon. Et Froglet
+            n’a pas encore de fonction qui change le texte <code>"50"</code> en
+            nombre : <Xref page="reference/types/conversions">Conversions</Xref> montre comment en écrire une.
+        </Note>
+
+        <h2>Un numéro secret sorti d’un calcul</h2>
+        <p>
+            Jusqu’ici, vous savez où est Moss. Froglet n’a pas encore de fonction qui tire un nombre au hasard. Le programme
+            fabrique donc les siens : il prend un nombre, le multiplie, lui ajoute quelque chose, et garde ce qui reste après
+            une division.
+        </p>
+        <Example id="book/02-guessing-game/secret"/>
+        <p>
+            <code>%</code> donne le reste d’une division. Quand on divise par 100, c’est un nombre de 0 à 99 ; avec un de plus,
+            il va de 1 à 100. Les grands nombres viennent d’un exemple de la norme du langage C. La fonction
+            change <code>seed</code>, « la graine », à chaque fois : chaque appel donne donc un autre numéro.
+        </p>
+        <p>
+            Relancez : les trois numéros sont les mêmes, parce que le programme repart du
+            même <code>seed</code>. Changez <code>2026</code>, et Moss se cache ailleurs.
+        </p>
+        <Margin kind="careful">
+            Quand on connaît <code>seed</code>, on peut calculer tous les numéros qui suivent. Cela suffit pour un jeu, mais
+            pas pour un mot de passe.
+        </Margin>
+
+        <h2>Où retrouver chaque morceau</h2>
+        <p>
+            Les valeurs et leurs types sont au <Xref page="book/03-values">chapitre 3</Xref>, les fonctions
+            au <Xref page="book/04-functions">chapitre 4</Xref>. <code>if</code>, <code>for</code>, <code>while</code> et <code>break</code> sont
+            au <Xref page="book/05-deciding-and-repeating">chapitre 5</Xref>, et les listes
+            au <Xref page="book/11-collections">chapitre 11</Xref>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li><code>if</code> choisit, <code>for</code> et <code>while</code> répètent, <code>break</code> quitte une boucle.</li>
+                <li>Une fonction a un nom, prend des valeurs, et en rend une avec <code>return</code>.</li>
+                <li><code>const</code> nomme une valeur qui reste, <code>var</code> une valeur qui change.</li>
+                <li><code>50</code> est un nombre et <code>"50"</code> un texte. frog ne prend pas l’un pour l’autre.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/02-guessing-game/try-pond">
+            Lily s’emballe et dit 150. Faites répondre à <code>answer</code> le
+            texte <code>"out of the pond"</code>, « hors de la mare », pour tout nombre au-dessus de 100. Les questions sont
+            posées de haut en bas : la place de la vôtre compte.
+        </Exercise>
+    </Page>;
+}

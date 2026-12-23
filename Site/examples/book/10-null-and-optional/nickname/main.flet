@@ -1,0 +1,6 @@
+String name = "Moss";
+String? nickname = null;
+print(name, nickname ?? "(no nickname)");
+
+nickname = "Sleepy";
+print(name, nickname ?? "(no nickname)");

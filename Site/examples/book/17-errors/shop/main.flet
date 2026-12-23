@@ -1,0 +1,15 @@
+fun visit(rain: Bool) {
+    print("open the shop");
+    defer print("close the shop");
+    if (rain) {
+        throw Error("RAIN", "the shop is flooded");
+    }
+    print("sell two flies");
+}
+
+visit(false);
+try {
+    visit(true);
+} catch (error) {
+    print(error.message);
+}
