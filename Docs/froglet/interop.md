@@ -146,9 +146,9 @@ need, and call that.
   (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
   `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
 - **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
-  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. frog does not see all the ways to keep one: a function that
-  also keeps the block through a cast, or gives it to a function pointer, must return a copy. Otherwise it is not freed: a function that gives you
-  memory without saying it leaks, as it does from C. A text ends at its first zero, even when C also gives its length.
+  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
+  memory without saying it leaks, as it does from C. frog does not see all the ways to keep one: a function that also keeps the block through a
+  cast, or gives it to a function pointer, must return a copy. A text ends at its first zero, even when C also gives its length.
 - **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`. A text that a function
   takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
   so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
