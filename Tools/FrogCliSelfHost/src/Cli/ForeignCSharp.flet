@@ -1,7 +1,7 @@
 // The step of a program's C# files: one assembly, made by the compiler of the .NET SDK from the files, their glue and what the
 // glue is written with, then put inside the program by the C that starts .NET (Tools/FletLlvm/runtime/fletllvm-dotnet.h).
 import Llvm.Bytecode.Module.{ShimDef};
-import Cli.ForeignStep.{ForeignStep, answerPath, quotedPath};
+import Cli.ForeignStep.{ForeignStep, answerPath, quotedPath, refuseQuotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.DotnetPackages.{packageLibraries};
 import Cli.Held.{HeldPackage, noteHeld, changedSince};
@@ -231,6 +231,7 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         glues.add(shim.text);
         for (file in shim.files) {
             if (!sources.contains(file)) {
+                refuseQuotedPath(file, "C#");
                 sources.add(file);
             }
         }
@@ -262,8 +263,8 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         texts.add(if (text == null) "" else text.text);
     }
     List<String> packages = packageLibraries(asked, sdk.major, sdk.references);
-    String options = compilerLines(sdk, library, packages, compiled).join("\n") + "\n";
     holdNugetPackages(asked);
+    String options = compilerLines(sdk, library, packages, compiled).join("\n") + "\n";
     String tag = textTag("${csharpSupport()}\n${glues.join("\n")}\n${options}\n${texts.join("\n")}");
     CSharpAssembly program = csharpAssembly(prefixes, glues, library, packages, sdk.major, sdk.root, tag);
     createFolder(folder);

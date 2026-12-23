@@ -12,7 +12,7 @@ import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, re
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
-import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, crateFolder};
+import Foreign.RustPackage.{quotable, RustPackage, rustPackageIn, rustPackageOf, crateFolder};
 import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
@@ -447,13 +447,13 @@ fun rustHome(prefix: String): String {
 /// depends on, and its shim.
 export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
     List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
-        "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
+        "#[path = \"${quotable(combine(runtimeFolder, "fletllvm-foreign.rs"))}\"] mod flet;"];
     for (k in 0..prefixes.length) {
         RustPackage? package = rustPackageOf(paths[k]);
         // The shim of a crate that the project uses names it itself (loadRustCrate).
         if (!shims[k].startsWith("pub use ::")) {
             out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
-                else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+                else "#[path = \"${quotable(paths[k])}\"] pub mod ${rustHome(prefixes[k])};");
         }
         out.add(shims[k]);
     }

@@ -18,6 +18,11 @@ export class RustPackage {
     }
 }
 
+/// `path` between the quotes of a text of Rust or of a Cargo.toml.
+export fun quotable(path: String): String {
+    return path.replace("\\", "/").replace("\"", "\\\"");
+}
+
 /// The package of `folder`, or null when it has no Cargo.toml, or one without a package.
 export fun rustPackageIn(folder: String): RustPackage? {
     FileText? manifest = readAllText(combine(folder, "Cargo.toml"));
