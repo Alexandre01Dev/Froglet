@@ -451,7 +451,9 @@ path. A library whose stamp is unchanged is not rebuilt; a fresh checkout takes 
 platform. `frog run` maps those names for `extern` on every tier, and installs first when a library is missing or
 its sources changed (`FrogNativeInstaller.NeedsInstall`, which runs no tool). The project's own `native … source`,
 `cargo` and download lines are handled the same way (owner `_project`), so a package's author runs and tests the
-package before publishing it. Other hosts ask for the same map:
+package before publishing it. The frog written in Froglet builds the project's own `native … source` library when it
+builds a program that calls it, at the same place; it does not run cargo or download a library. Other hosts ask for the
+same map:
 
 ```csharp
 FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, diagnostics);
