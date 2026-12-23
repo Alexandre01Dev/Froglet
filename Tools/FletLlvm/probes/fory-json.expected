@@ -1,0 +1,310 @@
+1 -9223372036854775808 1.5 -0 10000000000000000 1E-05 0.1 true false "a"
+"é\uD83D\uDC38\u003C\u003E\u0026\u0027\u0022\\/\t\n\r\b\f\u0000\u001F\u007F\u002B\u0060~ ÿĀ" "\uFFFD" "漢字ñ€"
+[1,2] [3,255] [] {"1":1,"a":"b","true":[1],"1.5":2,"Small":3,"[1, 2]":4} {} [1,"x"] [1,"two",3.5,true,[4],{"five":5}]
+{"name":"n","count":3,"tag":null,"at":{"x":1,"y":-2.5},"extra":{"a":1},"more":[1,null],"wait":1.5,"small":0.1} "Large" "Dot" {"Circle":1.5} {"Rect":[1,2]} {"Maybe":null} {"Of":{"name":"n","count":3,"tag":null,"at":{"x":1,"y":-2.5},"extra":{"a":1},"more":[1,null],"wait":1.5,"small":0.1}}
+{"Any2":["Dot",[{"Circle":2}]]} null
+failed FLET3301 Json codec: JSON cannot represent NaN or infinity. failed FLET3301 Json codec: JSON cannot represent NaN or infinity. failed FLET3301 Json codec: A Function value has no JSON form; use a Map, a List, a record or a scalar. failed FLET3301 Json codec: A Function value has no JSON form; use a Map, a List, a record or a scalar. failed FLET3301 Json codec: A Result value has no JSON form; use a Map, a List, a record or a scalar. failed FLET3301 Json codec: A Result value has no JSON form; use a Map, a List, a record or a scalar.
+failed FLET3301 Json codec: JSON values nest at most 64 levels deep.
+128 130 failed FLET3301 Json codec: JSON values nest at most 64 levels deep.
+failed FLET3301 Json codec: JSON values nest at most 64 levels deep.
+1 Int: 1 Int Int8: 1 Int UInt64: 1 Int Float: 1 Float Float32: 1 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 1 Float Any: 1 Int Int?: 1 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-1 Int: -1 Int Int8: -1 Int UInt64: FLET3302 JSON at $: -1 does not fit in UInt64. Float: -1 Float Float32: -1 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -1 Float Any: -1 Int Int?: -1 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+0 Int: 0 Int Int8: 0 Int UInt64: 0 Int Float: 0 Float Float32: 0 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 0 Float Any: 0 Int Int?: 0 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-0 Int: 0 Int Int8: 0 Int UInt64: 0 Int Float: -0 Float Float32: -0 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -0 Float Any: 0 Int Int?: 0 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1.0 Int: FLET3302 JSON at $: 1.0 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1.0 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1.0 is not an integer that fits in UInt64. Float: 1 Float Float32: 1 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 1 Float Any: 1 Float Int?: FLET3302 JSON at $: 1.0 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1.5 Int: FLET3302 JSON at $: 1.5 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1.5 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1.5 is not an integer that fits in UInt64. Float: 1.5 Float Float32: 1.5 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 1.5 Float Any: 1.5 Float Int?: FLET3302 JSON at $: 1.5 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1e2 Int: FLET3302 JSON at $: 1e2 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1e2 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1e2 is not an integer that fits in UInt64. Float: 100 Float Float32: 100 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 100 Float Any: 100 Float Int?: FLET3302 JSON at $: 1e2 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1E+2 Int: FLET3302 JSON at $: 1E+2 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1E+2 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1E+2 is not an integer that fits in UInt64. Float: 100 Float Float32: 100 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 100 Float Any: 100 Float Int?: FLET3302 JSON at $: 1E+2 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-1.5e-3 Int: FLET3302 JSON at $: -1.5e-3 is not an integer that fits in Int. Int8: FLET3302 JSON at $: -1.5e-3 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: -1.5e-3 is not an integer that fits in UInt64. Float: -0.0015 Float Float32: -0.001500000013038516 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -0.0015 Float Any: -0.0015 Float Int?: FLET3302 JSON at $: -1.5e-3 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+127 Int: 127 Int Int8: 127 Int UInt64: 127 Int Float: 127 Float Float32: 127 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 127 Float Any: 127 Int Int?: 127 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+128 Int: 128 Int Int8: FLET3302 JSON at $: 128 does not fit in Int8. UInt64: 128 Int Float: 128 Float Float32: 128 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 128 Float Any: 128 Int Int?: 128 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-129 Int: -129 Int Int8: FLET3302 JSON at $: -129 does not fit in Int8. UInt64: FLET3302 JSON at $: -129 does not fit in UInt64. Float: -129 Float Float32: -129 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -129 Float Any: -129 Int Int?: -129 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+9223372036854775807 Int: 9223372036854775807 Int Int8: FLET3302 JSON at $: 9223372036854775807 does not fit in Int8. UInt64: 9223372036854775807 Int Float: 9.223372036854776E+18 Float Float32: 9.223372036854776E+18 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 9.223372036854776E+18 Float Any: 9223372036854775807 Int Int?: 9223372036854775807 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+9223372036854775808 Int: FLET3302 JSON at $: 9223372036854775808 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 9223372036854775808 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 9223372036854775808 is not an integer that fits in UInt64. Float: 9.223372036854776E+18 Float Float32: 9.223372036854776E+18 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 9.223372036854776E+18 Float Any: 9.223372036854776E+18 Float Int?: FLET3302 JSON at $: 9223372036854775808 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-9223372036854775808 Int: -9223372036854775808 Int Int8: FLET3302 JSON at $: -9223372036854775808 does not fit in Int8. UInt64: FLET3302 JSON at $: -9223372036854775808 does not fit in UInt64. Float: -9.223372036854776E+18 Float Float32: -9.223372036854776E+18 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -9.223372036854776E+18 Float Any: -9223372036854775808 Int Int?: -9223372036854775808 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-9223372036854775809 Int: FLET3302 JSON at $: -9223372036854775809 is not an integer that fits in Int. Int8: FLET3302 JSON at $: -9223372036854775809 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: -9223372036854775809 is not an integer that fits in UInt64. Float: -9.223372036854776E+18 Float Float32: -9.223372036854776E+18 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -9.223372036854776E+18 Float Any: -9.223372036854776E+18 Float Int?: FLET3302 JSON at $: -9223372036854775809 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+123456789012345678901234567890 Int: FLET3302 JSON at $: 123456789012345678901234567890 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 123456789012345678901234567890 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 123456789012345678901234567890 is not an integer that fits in UInt64. Float: 1.2345678901234568E+29 Float Float32: 1.2345678918272927E+29 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 1.2345678901234568E+29 Float Any: 1.2345678901234568E+29 Float Int?: FLET3302 JSON at $: 123456789012345678901234567890 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+0.1 Int: FLET3302 JSON at $: 0.1 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 0.1 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 0.1 is not an integer that fits in UInt64. Float: 0.1 Float Float32: 0.10000000149011612 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 0.1 Float Any: 0.1 Float Int?: FLET3302 JSON at $: 0.1 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1e400 Int: FLET3302 JSON at $: 1e400 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1e400 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1e400 is not an integer that fits in UInt64. Float: Infinity Float Float32: Infinity Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: Infinity Float Any: Infinity Float Int?: FLET3302 JSON at $: 1e400 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+-1e400 Int: FLET3302 JSON at $: -1e400 is not an integer that fits in Int. Int8: FLET3302 JSON at $: -1e400 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: -1e400 is not an integer that fits in UInt64. Float: -Infinity Float Float32: -Infinity Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: -Infinity Float Any: -Infinity Float Int?: FLET3302 JSON at $: -1e400 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+1e-400 Int: FLET3302 JSON at $: 1e-400 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 1e-400 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 1e-400 is not an integer that fits in UInt64. Float: 0 Float Float32: 0 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 0 Float Any: 0 Float Int?: FLET3302 JSON at $: 1e-400 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+3.4028236e38 Int: FLET3302 JSON at $: 3.4028236e38 is not an integer that fits in Int. Int8: FLET3302 JSON at $: 3.4028236e38 is not an integer that fits in Int8. UInt64: FLET3302 JSON at $: 3.4028236e38 is not an integer that fits in UInt64. Float: 3.4028236E+38 Float Float32: Infinity Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 3.4028236E+38 Float Any: 3.4028236E+38 Float Int?: FLET3302 JSON at $: 3.4028236e38 is not an integer that fits in Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+16777217 Int: 16777217 Int Int8: FLET3302 JSON at $: 16777217 does not fit in Int8. UInt64: 16777217 Int Float: 16777217 Float Float32: 16777216 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 16777217 Float Any: 16777217 Int Int?: 16777217 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+true Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: true Bool String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: true Bool Int?: FLET3302 JSON at $: expected a number for Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+false Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: false Bool String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: false Bool Int?: FLET3302 JSON at $: expected a number for Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+null Int: FLET3302 JSON at $: null where a Int is required. Int8: FLET3302 JSON at $: null where a Int8 is required. UInt64: FLET3302 JSON at $: null where a UInt64 is required. Float: FLET3302 JSON at $: null where a Float is required. Float32: FLET3302 JSON at $: null where a Float32 is required.
+  Bool: FLET3302 JSON at $: null where a Bool is required. String: FLET3302 JSON at $: null where a String is required. Duration: FLET3302 JSON at $: null where a Duration is required. Any: null Null Int?: null Null
+  List: FLET3302 JSON at $: null where a List<Int> is required. Bytes: FLET3302 JSON at $: null where a List<UInt8> is required. Set: FLET3302 JSON at $: null where a Set<Int> is required. Map: FLET3302 JSON at $: null where a Map<String, Int> is required. Point: FLET3302 JSON at $: null where a Point is required. Kind: FLET3302 JSON at $: null where a Kind is required. Shape: FLET3302 JSON at $: null where a Shape is required.
+"text" Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: FLET3302 JSON at $: expected true or false. String: text String Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: text String Int?: FLET3302 JSON at $: expected a number for Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: Kind has no variant "text". Shape: FLET3302 JSON at $: Shape has no variant "text".
+[] Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: [] List Int?: FLET3302 JSON at $: expected a number for Int.
+  List: [] List Bytes: [] List Set: Set{} Set Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+{} Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: {} Map Int?: FLET3302 JSON at $: expected a number for Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: {} Map Point: FLET3302 JSON at $: Point needs the property "x". Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+[1] Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: [1] List Int?: FLET3302 JSON at $: expected a number for Int.
+  List: [1] List Bytes: [1] List Set: Set{1} Set Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+{"a":1} Int: FLET3302 JSON at $: expected a number for Int. Int8: FLET3302 JSON at $: expected a number for Int8. UInt64: FLET3302 JSON at $: expected a number for UInt64. Float: FLET3302 JSON at $: expected a number for Float. Float32: FLET3302 JSON at $: expected a number for Float32.
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: FLET3302 JSON at $: expected a Duration in seconds. Any: {a: 1} Map Int?: FLET3302 JSON at $: expected a number for Int.
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: {a: 1} Map Point: FLET3302 JSON at $: Point needs the property "x". Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: Shape has no variant "a".
+ 5  Int: 5 Int Int8: 5 Int UInt64: 5 Int Float: 5 Float Float32: 5 Float
+  Bool: FLET3302 JSON at $: expected true or false. String: FLET3302 JSON at $: expected a string. Duration: 5 Float Any: 5 Int Int?: 5 Int
+  List: FLET3302 JSON at $: expected an array. Bytes: FLET3302 JSON at $: expected an array. Set: FLET3302 JSON at $: expected an array. Map: FLET3302 JSON at $: expected an object. Point: FLET3302 JSON at $: expected a Point object. Kind: FLET3302 JSON at $: expected a Kind variant name. Shape: FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}.
+ FLET3302 Invalid JSON: The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. LineNumber: 0 | BytePositionInLine: 0.
+  FLET3302 Invalid JSON: The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. LineNumber: 0 | BytePositionInLine: 1.
+01 FLET3302 Invalid JSON: Invalid leading zero before '1'. LineNumber: 0 | BytePositionInLine: 1.
+- FLET3302 Invalid JSON: Expected a digit ('0'-'9'), but instead reached end of data. LineNumber: 0 | BytePositionInLine: 1.
++1 FLET3302 Invalid JSON: '+' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+1. FLET3302 Invalid JSON: Expected a digit ('0'-'9'), but instead reached end of data. LineNumber: 0 | BytePositionInLine: 2.
+.5 FLET3302 Invalid JSON: '.' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+1e FLET3302 Invalid JSON: Expected a digit ('0'-'9'), but instead reached end of data. LineNumber: 0 | BytePositionInLine: 2.
+1e+ FLET3302 Invalid JSON: Expected a digit ('0'-'9'), but instead reached end of data. LineNumber: 0 | BytePositionInLine: 3.
+1x FLET3302 Invalid JSON: 'x' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 1.
+tru FLET3302 Invalid JSON: 'tru' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 3.
+trux FLET3302 Invalid JSON: 'trux' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 3.
+falsy FLET3302 Invalid JSON: 'falsy' is an invalid JSON literal. Expected the literal 'false'. LineNumber: 0 | BytePositionInLine: 4.
+nulL FLET3302 Invalid JSON: 'nulL' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 3.
+nul FLET3302 Invalid JSON: 'nul' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 3.
+[ FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 1.
+[1 FLET3302 Invalid JSON: '1' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 2.
+[1, FLET3302 Invalid JSON: Expected start of a property name or value, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 2.
+[1,] FLET3302 Invalid JSON: The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 3.
+[,1] FLET3302 Invalid JSON: ',' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 1.
+[1 2] FLET3302 Invalid JSON: '2' is invalid after a value. Expected either ',', '}', or ']'. LineNumber: 0 | BytePositionInLine: 3.
+] FLET3302 Invalid JSON: ']' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+{ FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 1.
+{"a" FLET3302 Invalid JSON: Expected a value, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 4.
+{"a": FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 5.
+{"a":1 FLET3302 Invalid JSON: '1' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 6.
+{"a":1, FLET3302 Invalid JSON: Expected start of a property name or value, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 6.
+{"a":1,} FLET3302 Invalid JSON: The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 7.
+{a:1} FLET3302 Invalid JSON: 'a' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.
+{1:1} FLET3302 Invalid JSON: '1' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.
+{"a" 1} FLET3302 Invalid JSON: '1' is invalid after a property name. Expected a ':'. LineNumber: 0 | BytePositionInLine: 5.
+{"a":1 "b":2} FLET3302 Invalid JSON: '"' is invalid after a value. Expected either ',', '}', or ']'. LineNumber: 0 | BytePositionInLine: 7.
+} FLET3302 Invalid JSON: '}' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+"abc FLET3302 Invalid JSON: Expected end of string, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 4.
+"a\x" FLET3302 Invalid JSON: 'x' is an invalid escapable character within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 3.
+"a\u12" FLET3302 Invalid JSON: '"' is not a hex digit following '\u' within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 6.
+"a\u12G4" FLET3302 Invalid JSON: 'G' is not a hex digit following '\u' within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 6.
+"a\ FLET3302 Invalid JSON: Expected end of string, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 3.
+"\" FLET3302 Invalid JSON: Expected end of string, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 3.
+1 1 FLET3302 Invalid JSON: '1' is invalid after a single JSON value. Expected end of data. LineNumber: 0 | BytePositionInLine: 2.
+[]] FLET3302 Invalid JSON: ']' is invalid after a single JSON value. Expected end of data. LineNumber: 0 | BytePositionInLine: 2.
+/* c */ 1 FLET3302 Invalid JSON: '/' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+NaN FLET3302 Invalid JSON: 'N' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+é FLET3302 Invalid JSON: '0xC3' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+"a
+" FLET3302 Invalid JSON: '0x0A' is invalid within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 2.
+"a	" FLET3302 Invalid JSON: '0x09' is invalid within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 2.
+[1,
+ 2,
+  x] FLET3302 Invalid JSON: 'x' is an invalid start of a value. LineNumber: 2 | BytePositionInLine: 2.
+
+
+ } FLET3302 Invalid JSON: '}' is an invalid start of a value. LineNumber: 2 | BytePositionInLine: 1.
+  FLET3302 Invalid JSON: '0x00' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+1  FLET3302 Invalid JSON: '0x00' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 1.
+[true,fals] FLET3302 Invalid JSON: 'fals]' is an invalid JSON literal. Expected the literal 'false'. LineNumber: 0 | BytePositionInLine: 10.
+[1} FLET3302 Invalid JSON: '}' is invalid without a matching open. LineNumber: 0 | BytePositionInLine: 2.
+{"a":1] FLET3302 Invalid JSON: ']' is invalid without a matching open. LineNumber: 0 | BytePositionInLine: 6.
+'|u0041|n|t|'||/|/|b|f|r' A
+	"\// String [A
+	"\//] List {A
+	"\//: 1} Map Point(1, 2) Point Point(1, 2) Point
+'|uD83D|uDC38' 🐸 String [🐸] List {🐸: 1} Map Point(1, 2) Point Point(1, 2) Point
+'|uD83D' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+'|uDC38' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'.
+'|uD83Dx' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+'|uD83D|n' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+'|uD83D|u0041' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x41'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x41'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x41'. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x41'.
+'|uDC38|uD83D' failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'. Point(1, 2) Point failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0xDC38'.
+'|u0000'   String [ ] List { : 1} Map Point(1, 2) Point Point(1, 2) Point
+'|uFFFD|uFFFF' �￿ String [�￿] List {�￿: 1} Map Point(1, 2) Point Point(1, 2) Point
+{'x':1,'y':2} Point(1, 2) Point
+{'y':2,'x':1,'z':3} Point(1, 2) Point
+{'x':1} FLET3302 JSON at $: Point needs the property "y".
+{'x':1,'y':null} FLET3302 JSON at $.y: null where a Float is required.
+{'x':1,'y':'2'} FLET3302 JSON at $.y: expected a number for Float.
+{'x':1,'x':3,'y':2} Point(3, 2) Point
+{'|u0078':1,'y':2} Point(1, 2) Point
+{'x':1,'|u0078':5,'y':2} Point(5, 2) Point
+{'X':1,'y':2} FLET3302 JSON at $: Point needs the property "x".
+[1,2] FLET3302 JSON at $: expected a Point object.
+{'x':1,'y':2,'|uD83D':1} failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+{'x':1,'y|uD83D':2,'y':3} Point(1, 3) Point
+{'x':1,'y':3,'y|uD83D':2} Point(1, 3) Point
+{'x':1,'y':3,'|uD83Dyy':2} failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+{'a':1,'ab':2} Quote(1, 2) Quote
+{'|u0061':1,'a|u0062':2} Quote(1, 2) Quote
+{'a|u0062':2} FLET3302 JSON at $: Quote needs the property "a".
+{'a':1,'a|uD83D':2,'ab':3} Quote(1, 3) Quote
+{'a':1,'ab':3,'a|uD83D':2} failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.
+{'name':'n','count':3,'more':[1,null],'wait':1.5,'small':0.1} Item(n, 3, null, null, null, [1, null], 1.5, 0.10000000149011612) Item
+{'name':'n','count':300,'more':[1,null],'wait':1.5,'small':0.1} FLET3302 JSON at $.count: 300 does not fit in Int8.
+{'name':null,'count':3,'more':[1,null],'wait':1.5,'small':0.1} FLET3302 JSON at $.name: null where a String is required.
+{'name':'n','count':3,'more':[1,'x'],'wait':1.5,'small':0.1} FLET3302 JSON at $.more[1]: expected a number for Int.
+{'name':'n','count':3,'more':[1,null],'wait':'1s','small':0.1} FLET3302 JSON at $.wait: expected a Duration in seconds.
+{'name':'n','count':3,'more':[1,null],'wait':1.5,'small':1e39} Item(n, 3, null, null, null, [1, null], 1.5, Infinity) Item
+{'name':'n','count':3,'more':[1,null],'wait':1.5,'smal':0.1} FLET3302 JSON at $: Item needs the property "small".
+{'name':'n','tag':1,'count':3,'more':[1,null],'wait':1.5,'small':0.1} FLET3302 JSON at $.tag: expected a string.
+{'name':'n','at':{'x':1,'y':2},'extra':[1,{'k':null}],'tag':'t','count':3,'more':[1,null],'wait':1.5,'small':0.1} Item(n, 3, t, Point(1, 2), [1, {k: null}], [1, null], 1.5, 0.10000000149011612) Item
+{'name':'n','at':{'x':1},'count':3,'more':[1,null],'wait':1.5,'small':0.1} FLET3302 JSON at $.at: Point needs the property "y".
+{'name':'n','extra':null,'count':3,'more':[1,null],'wait':1.5,'small':0.1} Item(n, 3, null, null, null, [1, null], 1.5, 0.10000000149011612) Item
+{'name':'n','count':3,'more':{},'wait':1.5,'small':0.1} FLET3302 JSON at $.more: expected an array.
+null FLET3302 JSON at $: null where a Item is required.
+{'inner':{'a':[{'name':'n','count':3,'more':[1,null],'wait':1.5,'small':0.1}],'b':[]},'set':[1,1,2],'bytes':[1,255],'kinds':{'Small':'Dot','Large':{'Circle':1}}} Deep({a: [Item(n, 3, null, null, null, [1, null], 1.5, 0.10000000149011612)], b: []}, Set{1, 2}, [1, 255], {Small: Dot, Large: Circle(1)}) Deep
+{'inner':{'a':[{'name':'n','count':3,'more':[1,2.5],'wait':1.5,'small':0.1}]},'set':[],'bytes':[],'kinds':{}} FLET3302 JSON at $.inner.a[0].more[1]: 2.5 is not an integer that fits in Int.
+{'inner':{},'set':[1,'a'],'bytes':[],'kinds':{}} FLET3302 JSON at $.set[1]: expected a number for Int.
+{'inner':{},'set':[],'bytes':[1,256],'kinds':{}} FLET3302 JSON at $.bytes[1]: 256 does not fit in UInt8.
+{'inner':{},'set':[],'bytes':[],'kinds':{'Huge':'Dot'}} FLET3302 JSON at $.kinds: Kind has no variant "Huge".
+{'inner':{'é 🐸':[1]},'set':[],'bytes':[],'kinds':{}} FLET3302 JSON at $.inner.é 🐸[0]: expected a Item object.
+{'inner':{'a':null},'set':[],'bytes':[],'kinds':{}} FLET3302 JSON at $.inner.a: null where a List<Item> is required.
+{'1':1,'-2':2,'+3':3,'007':4} {1: 1, -2: 2, 3: 3, 7: 4} Map FLET3302 JSON at $: Kind has no variant "1". FLET3302 JSON at $: JSON object keys cannot be read as Float. {1: 1, -2: 2, +3: 3, 007: 4} Map
+{'300':1} {300: 1} Map FLET3302 JSON at $: Kind has no variant "300". FLET3302 JSON at $: JSON object keys cannot be read as Float. {300: 1} Map
+{'1.0':1} FLET3302 JSON at $: the key "1.0" is not an integer. FLET3302 JSON at $: Kind has no variant "1.0". FLET3302 JSON at $: JSON object keys cannot be read as Float. {1.0: 1} Map
+{' 1':1} FLET3302 JSON at $: the key " 1" is not an integer. FLET3302 JSON at $: Kind has no variant " 1". FLET3302 JSON at $: JSON object keys cannot be read as Float. { 1: 1} Map
+{'':1} FLET3302 JSON at $: the key "" is not an integer. FLET3302 JSON at $: Kind has no variant "". FLET3302 JSON at $: JSON object keys cannot be read as Float. {: 1} Map
+{'-':1} FLET3302 JSON at $: the key "-" is not an integer. FLET3302 JSON at $: Kind has no variant "-". FLET3302 JSON at $: JSON object keys cannot be read as Float. {-: 1} Map
+{'+':1} FLET3302 JSON at $: the key "+" is not an integer. FLET3302 JSON at $: Kind has no variant "+". FLET3302 JSON at $: JSON object keys cannot be read as Float. {+: 1} Map
+{'+-1':1} FLET3302 JSON at $: the key "+-1" is not an integer. FLET3302 JSON at $: Kind has no variant "+-1". FLET3302 JSON at $: JSON object keys cannot be read as Float. {+-1: 1} Map
+{'1|u0000':1} {1: 1} Map FLET3302 JSON at $: Kind has no variant "1 ". FLET3302 JSON at $: JSON object keys cannot be read as Float. {1 : 1} Map
+{'1|u0000|u0000':1} {1: 1} Map FLET3302 JSON at $: Kind has no variant "1  ". FLET3302 JSON at $: JSON object keys cannot be read as Float. {1  : 1} Map
+{'|u00001':1} FLET3302 JSON at $: the key " 1" is not an integer. FLET3302 JSON at $: Kind has no variant " 1". FLET3302 JSON at $: JSON object keys cannot be read as Float. { 1: 1} Map
+{'9223372036854775807':1} {9223372036854775807: 1} Map FLET3302 JSON at $: Kind has no variant "9223372036854775807". FLET3302 JSON at $: JSON object keys cannot be read as Float. {9223372036854775807: 1} Map
+{'9223372036854775808':1} FLET3302 JSON at $: the key "9223372036854775808" is not an integer. FLET3302 JSON at $: Kind has no variant "9223372036854775808". FLET3302 JSON at $: JSON object keys cannot be read as Float. {9223372036854775808: 1} Map
+{'-9223372036854775808':1} {-9223372036854775808: 1} Map FLET3302 JSON at $: Kind has no variant "-9223372036854775808". FLET3302 JSON at $: JSON object keys cannot be read as Float. {-9223372036854775808: 1} Map
+{'-0':1,'0':2} {0: 2} Map FLET3302 JSON at $: Kind has no variant "-0". FLET3302 JSON at $: JSON object keys cannot be read as Float. {-0: 1, 0: 2} Map
+{'é':1} FLET3302 JSON at $: the key "é" is not an integer. FLET3302 JSON at $: Kind has no variant "é". FLET3302 JSON at $: JSON object keys cannot be read as Float. {é: 1} Map
+{'|u0661':1} FLET3302 JSON at $: the key "١" is not an integer. FLET3302 JSON at $: Kind has no variant "١". FLET3302 JSON at $: JSON object keys cannot be read as Float. {١: 1} Map
+{'1':1,'1':2} {1: 2} Map FLET3302 JSON at $: Kind has no variant "1". FLET3302 JSON at $: JSON object keys cannot be read as Float. {1: 2} Map
+{'Small':1,'Large':2} FLET3302 JSON at $: the key "Small" is not an integer. {Small: 1, Large: 2} Map FLET3302 JSON at $: JSON object keys cannot be read as Float. {Small: 1, Large: 2} Map
+{'small':1} FLET3302 JSON at $: the key "small" is not an integer. FLET3302 JSON at $: Kind has no variant "small". FLET3302 JSON at $: JSON object keys cannot be read as Float. {small: 1} Map
+{} {} Map {} Map {} Map {} Map
+'Dot' Dot Shape FLET3302 JSON at $: Kind has no variant "Dot".
+'dot' FLET3302 JSON at $: Shape has no variant "dot". FLET3302 JSON at $: Kind has no variant "dot".
+'Circle' FLET3302 JSON at $.Circle: Circle needs its payload. FLET3302 JSON at $: Kind has no variant "Circle".
+{'Circle':1.5} Circle(1.5) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Circle':'x'} FLET3302 JSON at $.Circle: expected a number for Float. FLET3302 JSON at $: expected a Kind variant name.
+{'Circle':null} FLET3302 JSON at $.Circle: null where a Float is required. FLET3302 JSON at $: expected a Kind variant name.
+{'Dot':null} Dot Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Dot':1} FLET3302 JSON at $.Dot: Dot carries no payload. FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':[1,2]} Rect(1, 2) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':[1]} FLET3302 JSON at $.Rect: Rect needs an array of 2 values. FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':[1,2,3]} FLET3302 JSON at $.Rect: Rect needs an array of 2 values. FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':1} FLET3302 JSON at $.Rect: Rect needs an array of 2 values. FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':[1,2.5]} FLET3302 JSON at $.Rect[1]: 2.5 is not an integer that fits in Int. FLET3302 JSON at $: expected a Kind variant name.
+{'Rect':null} FLET3302 JSON at $.Rect: Rect needs an array of 2 values. FLET3302 JSON at $: expected a Kind variant name.
+{'Maybe':null} Maybe(null) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Maybe':4} Maybe(4) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Of':null} Of(null) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Of':{}} FLET3302 JSON at $.Of: Item needs the property "small". FLET3302 JSON at $: expected a Kind variant name.
+{'Of':{'name':'n','count':3,'more':[1,null],'wait':1.5,'small':0.1}} Of(Item(n, 3, null, null, null, [1, null], 1.5, 0.10000000149011612)) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'All':['Dot',{'Circle':1},{'All':[]}]} All([Dot, Circle(1), All([])]) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'All':['Dot',{'Circle':[]}]} FLET3302 JSON at $.All[1].Circle: expected a number for Float. FLET3302 JSON at $: expected a Kind variant name.
+{'Any2':[null,1]} Any2(null, 1) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Any2':[[1],{'a':'b'}]} Any2([1], {a: b}) Shape FLET3302 JSON at $: expected a Kind variant name.
+{'Circle':1,'Dot':null} FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}. FLET3302 JSON at $: expected a Kind variant name.
+{} FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}. FLET3302 JSON at $: expected a Kind variant name.
+{'Oval':1} FLET3302 JSON at $: Shape has no variant "Oval". FLET3302 JSON at $: expected a Kind variant name.
+1 FLET3302 JSON at $: expected a Shape as a variant name or {"Variant": payload}. FLET3302 JSON at $: expected a Kind variant name.
+null FLET3302 JSON at $: null where a Shape is required. FLET3302 JSON at $: null where a Kind is required.
+'Small' FLET3302 JSON at $: Shape has no variant "Small". Small Kind
+{'Small':null} FLET3302 JSON at $: Shape has no variant "Small". FLET3302 JSON at $: expected a Kind variant name.
+[1,null,2] FLET3302 JSON at $[1]: null where a Int is required. FLET3302 JSON at $[1]: null where a UInt8 is required. FLET3302 JSON at $[0]: expected a string. FLET3302 JSON at $[1]: null where a Int is required. [1, null, 2] List
+['a',null] FLET3302 JSON at $[0]: expected a number for Int. FLET3302 JSON at $[0]: expected a number for UInt8. [a, null] List FLET3302 JSON at $[0]: expected a number for Int. [a, null] List
+[1.5] FLET3302 JSON at $[0]: 1.5 is not an integer that fits in Int. FLET3302 JSON at $[0]: 1.5 is not an integer that fits in UInt8. FLET3302 JSON at $[0]: expected a string. FLET3302 JSON at $[0]: 1.5 is not an integer that fits in Int. [1.5] List
+[1,300] [1, 300] List FLET3302 JSON at $[1]: 300 does not fit in UInt8. FLET3302 JSON at $[0]: expected a string. Set{1, 300} Set [1, 300] List
+[-1] [-1] List FLET3302 JSON at $[0]: -1 does not fit in UInt8. FLET3302 JSON at $[0]: expected a string. Set{-1} Set [-1] List
+[[1]] FLET3302 JSON at $[0]: expected a number for Int. FLET3302 JSON at $[0]: expected a number for UInt8. FLET3302 JSON at $[0]: expected a string. FLET3302 JSON at $[0]: expected a number for Int. [[1]] List
+[ ] [] List [] List [] List Set{} Set [] List
+63 131 [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] List FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 63. FLET3302 Invalid JSON: 'x' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 63. [1, [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] List
+FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 315. Loop(1, null) Loop
+182 FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 378. FLET3302 Invalid JSON: '1' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 379.
+64 133 [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] List FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: 'x' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+182 FLET3302 Invalid JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: '1' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 385.
+65 145 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+147 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384.
+66 145 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+147 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384.
+255 145 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+147 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384.
+257 145 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+147 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384.
+300 145 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 64. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON array. LineNumber: 1 | BytePositionInLine: 63.
+FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 320. Loop(1, null) Loop
+147 FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384. FLET3302 Invalid JSON: The maximum configured depth of 64 has been exceeded. Cannot read next JSON object. LineNumber: 0 | BytePositionInLine: 384.
+22FF22 failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. FLET3302 JSON at $: expected an object. FLET3302 JSON at $: expected a Point object.
+22C3A922 é String FLET3302 JSON at $: expected an object. FLET3302 JSON at $: expected a Point object.
+7B22FF223A317D failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. FLET3302 JSON at $: Point needs the property "x".
+7B2278223A312C2279223A322C22FF223A317D failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. Point(1, 2) Point
+7B2278223A312C2279223A322C227A223A22FF227D failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. Point(1, 2) Point
+FF FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0. FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0. FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+EFBBBF31 FLET3302 Invalid JSON: '0xEF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0. FLET3302 Invalid JSON: '0xEF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0. FLET3302 Invalid JSON: '0xEF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+74C3A9 FLET3302 Invalid JSON: 'té' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: 'té' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: 'té' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1.
+74FF FLET3302 Invalid JSON: 't�' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: 't�' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: 't�' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 1.
+5BFF FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: '0xFF' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 1.
+22F09F90B822 🐸 String FLET3302 JSON at $: expected an object. FLET3302 JSON at $: expected a Point object.
+22F09F9022 failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. FLET3302 JSON at $: expected an object. FLET3302 JSON at $: expected a Point object.
+22EDA0BD22 failed FLET3001 Native function 'std.codec.fromBytes' failed: Cannot transcode invalid UTF-8 JSON text to UTF-16 string. FLET3302 JSON at $: expected an object. FLET3302 JSON at $: expected a Point object.
+31FF FLET3302 Invalid JSON: '0xFF' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: '0xFF' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 1. FLET3302 Invalid JSON: '0xFF' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 1.
+"�" "a�\u003C" "\uFFFD" "\uFFFD" "é\uFFFD�é" "\uFFFD\uD83D\uDC38\uFFFD"
+{"\uFFFD":1,"a�":2} ["\uFFFD","�"]

@@ -1,0 +1,257 @@
+// Lists, sets and maps of std.fory both ways, and the headers, the arrays and the chunks another peer can write them with.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+fun ints(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Int>>(b)); }); }
+fun small(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Int8>>(b)); }); }
+fun octets(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<UInt8>>(b)); }); }
+fun wholes(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<UInt64>>(b)); }); }
+fun reals(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Float>>(b)); }); }
+fun halves(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Float32>>(b)); }); }
+fun flags(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Bool>>(b)); }); }
+fun texts(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<String>>(b)); }); }
+fun holes(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<String?>>(b)); }); }
+fun gaps(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Int?>>(b)); }); }
+fun rows(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<List<Int>>>(b)); }); }
+fun anys(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Any>>(b)); }); }
+fun bare(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List>(b)); }); }
+fun set(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Set<String>>(b)); }); }
+fun numbers(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Set<Int>>(b)); }); }
+fun any(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun ages(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<String, Int>>(b)); }); }
+fun maybe(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<String, Int?>>(b)); }); }
+fun open(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<String, Any>>(b)); }); }
+fun wide(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<Any, Any>>(b)); }); }
+fun deep(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<Int, Map<String, List<Float>>>>(b)); }); }
+
+// Both ways.
+List<Int> none = [];
+List<Int> some = [1, -2, 9223372036854775807];
+List<Int8> bytes8 = [-128, 127, 0];
+List<Int16> shorts = [-32768, 32767];
+List<Int32> words32 = [-2147483648, 2147483647];
+List<UInt8> octet = [0, 127, 255];
+List<UInt16> ports = [0, 65535];
+List<UInt32> wide32 = [0, 4294967295];
+List<UInt64> wide64 = [0, 9223372036854775807];
+List<Float> floats = [1.5, -0.0, 0.1];
+List<Float32> float32s = [0.5, 0.1];
+List<Bool> bools = [true, false, true];
+List<String> words = ["frog", "", "🐸"];
+List<String> silent = [];
+List<String?> holed = ["a", null, "c"];
+List<String?> hollow = [null, null];
+List<Int?> gapped = [1, null, -1];
+List<Int?> whole = [1, 2];
+List<List<Int>> grid = [[1, 2], none, [3]];
+List<Any> mixed = [1, "two", 3.0, true, [4, "five"], { six: 6 }, 7];
+List<Any> alike = [1, 2, 3];
+List<Any?> loose = [null, 1, null, "x"];
+List<Any?> nulls = [null];
+List nothing = [];
+print(hex(fory.encode(none)), ints(fory.encode(none)), any(fory.encode(none)), texts(fory.encode(none)));
+print(hex(fory.encode(some)), ints(fory.encode(some)), any(fory.encode(some)));
+print(hex(fory.encode(bytes8)), small(fory.encode(bytes8)), ints(fory.encode(bytes8)), any(fory.encode(bytes8)));
+print(hex(fory.encode(shorts)), ints(fory.encode(shorts)), small(fory.encode(shorts)));
+print(hex(fory.encode(words32)), ints(fory.encode(words32)), any(fory.encode(words32)));
+print(hex(fory.encode(octet)), octets(fory.encode(octet)), ints(fory.encode(octet)), any(fory.encode(octet)));
+print(hex(fory.encode(ports)), ints(fory.encode(ports)), any(fory.encode(ports)));
+print(hex(fory.encode(wide32)), ints(fory.encode(wide32)), any(fory.encode(wide32)));
+print(hex(fory.encode(wide64)), wholes(fory.encode(wide64)), any(fory.encode(wide64)));
+print(hex(fory.encode(floats)), reals(fory.encode(floats)), halves(fory.encode(floats)), any(fory.encode(floats)));
+print(hex(fory.encode(float32s)), halves(fory.encode(float32s)), reals(fory.encode(float32s)), ints(fory.encode(float32s)));
+print(hex(fory.encode(bools)), flags(fory.encode(bools)), any(fory.encode(bools)), ints(fory.encode(bools)));
+print(hex(fory.encode(words)), texts(fory.encode(words)), holes(fory.encode(words)), any(fory.encode(words)), set(fory.encode(words)));
+print(hex(fory.encode(silent)), texts(fory.encode(silent)), any(fory.encode(silent)), ints(fory.encode(silent)));
+print(hex(fory.encode(holed)), holes(fory.encode(holed)), texts(fory.encode(holed)), any(fory.encode(holed)));
+print(hex(fory.encode(hollow)), holes(fory.encode(hollow)), texts(fory.encode(hollow)), any(fory.encode(hollow)));
+print(hex(fory.encode(gapped)), gaps(fory.encode(gapped)), ints(fory.encode(gapped)), any(fory.encode(gapped)));
+print(hex(fory.encode(whole)), gaps(fory.encode(whole)), ints(fory.encode(whole)), small(fory.encode(whole)));
+print(hex(fory.encode(grid)), rows(fory.encode(grid)), any(fory.encode(grid)));
+print(hex(fory.encode(mixed)), anys(fory.encode(mixed)), any(fory.encode(mixed)), bare(fory.encode(mixed)), ints(fory.encode(mixed)));
+print(hex(fory.encode(alike)), anys(fory.encode(alike)), ints(fory.encode(alike)));
+print(hex(fory.encode(loose)), anys(fory.encode(loose)), any(fory.encode(loose)));
+print(hex(fory.encode(nulls)), hex(fory.encode(nothing)), bare(fory.encode(nothing)));
+Set<String> pond = Set<String>();
+pond.add("lily");
+pond.add("reed");
+Set<Int> primes = Set<Int>();
+for (prime in [2, 3, 5]) { primes.add(prime); }
+primes.remove(3);
+Set<Any> odd = Set<Any>();
+odd.add(1);
+odd.add("one");
+print(hex(fory.encode(pond)), set(fory.encode(pond)), texts(fory.encode(pond)), any(fory.encode(pond)));
+print(hex(fory.encode(primes)), numbers(fory.encode(primes)), ints(fory.encode(primes)), any(fory.encode(primes)));
+print(hex(fory.encode(odd)), any(fory.encode(odd)));
+print(hex(fory.encode(Set<Int>())), numbers(fory.encode(Set<Int>())));
+Map<String, Int> aged = { treefrog: 3, bullfrog: 7 };
+Map<String, Int> ageless = {};
+Map<String, Int?> known = { known: 1, unknown: null, again: 2, more: 3 };
+Map<String, Any> opened = { a: 1, b: 2, c: "three", d: [4], e: "five" };
+List<Float> level = [1.0, 2.5];
+List<Float> flat = [];
+Map<String, List<Float>> inner = { a: level, b: flat };
+Map<String, List<Float>> outer = {};
+Map<Int, Map<String, List<Float>>> nested = { 1: inner, 7: outer };
+Map<Any, Any> free = { 1: "one", two: 2, 3: "three" };
+print(hex(fory.encode(aged)), ages(fory.encode(aged)), maybe(fory.encode(aged)), any(fory.encode(aged)));
+print(hex(fory.encode(ageless)), ages(fory.encode(ageless)), any(fory.encode(ageless)));
+print(hex(fory.encode(known)), maybe(fory.encode(known)), ages(fory.encode(known)), any(fory.encode(known)));
+print(hex(fory.encode(opened)), open(fory.encode(opened)), any(fory.encode(opened)), ages(fory.encode(opened)));
+print(hex(fory.encode(nested)), deep(fory.encode(nested)), any(fory.encode(nested)));
+print(hex(fory.encode(free)), wide(fory.encode(free)), any(fory.encode(free)));
+aged.remove("treefrog");
+print(hex(fory.encode(aged)));
+Map<Int, Int> long = {};
+for (i in 0..600) { long[i] = i * i; }
+List<UInt8> chunked = fory.encode(long);
+print(chunked.length, match (fory.decode<Map<Int, Int>>(chunked)) { Ok(back) => "${back.length} ${back == long}", Err(error) => error.message });
+List<Int> many = [];
+for (i in 0..100000) { many.add(i - 50000); }
+List<UInt8> long47 = fory.encode(many);
+print(long47.length, match (fory.decode<List<Int>>(long47)) { Ok(back) => "${back.length} ${back == many}", Err(error) => error.message });
+String text = "";
+for (i in 0..200) { text = text + "ribbit é"; }
+List<String> texts2 = [text, text];
+print(match (fory.decode<List<String>>(fory.encode(texts2))) { Ok(back) => "${back == texts2}", Err(error) => error.message });
+
+// A list that was read is as any other: it takes values its message did not have.
+match (fory.decode<Any>(fory.encode(octet))) {
+    Ok(value) => {
+        List<Any> read = value;
+        read.add(300);
+        read.add("text");
+        print(read, hex(fory.encode(read)));
+    },
+    Err(error) => print(error.message)
+}
+match (fory.decode<List<UInt8>>(fory.encode(octet))) {
+    Ok(read) => { read.add(7); print(read, hex(fory.encode(read))); },
+    Err(error) => print(error.message)
+}
+match (fory.decode<List<Int>>(fory.encode(octet))) {
+    Ok(read) => { read.add(300); read[0] = -1; print(read, hex(fory.encode(read))); },
+    Err(error) => print(error.message)
+}
+
+// What another peer can write. A type that takes none of it is not shown.
+fun line(type: String, read: String) {
+    if (read.indexOf("byte 3: expected " + type.replace("?", "")) < 0) { print("  ${type}:", read); }
+}
+fun every(what: String, message: String) {
+    List<UInt8> b = bytes("01FF" + message);
+    print(what, message);
+    line("List<Int>", ints(b));
+    line("List<Int8>", small(b));
+    line("List<UInt8>", octets(b));
+    line("List<UInt64>", wholes(b));
+    line("List<Float>", reals(b));
+    line("List<Float32>", halves(b));
+    line("List<Bool>", flags(b));
+    line("List<String>", texts(b));
+    line("List<String?>", holes(b));
+    line("List<Int?>", gaps(b));
+    line("List<List<Int>>", rows(b));
+    line("List<Any>", anys(b));
+    line("Set<Int>", numbers(b));
+    line("Any", any(b));
+}
+every("nothing", "1600");
+every("no elements", "160000");
+every("no elements, header", "16000F");
+every("one type", "160208070204");
+every("one type, nulls", "16030A07FF02FDFF04");
+every("each its type", "16020007020504");
+every("each its type, nulls", "160302FF0702FDFF0102");
+every("each its type, texts", "160200150661150662");
+every("references", "16030915000661000662FE00");
+every("references to what is not", "16020915000661FE07");
+every("references, each its type", "160301000702000704000706");
+every("declared", "1602040204");
+every("declared and one type", "16020C0204");
+every("declared, nulls", "160306FF02FDFF04");
+every("reserved bits", "160218070204");
+every("reserved bits", "160280");
+every("too many", "16FFFFFFFF0F08070204");
+every("too many for the budget", "16E80708070204");
+every("a set", "17030807020204");
+every("cut", "160308070204");
+every("cut in a type", "160308");
+every("an unknown type", "16020839");
+every("one None", "16020824");
+every("one binary", "16010829020102");
+every("lists in a list", "160208160108070201080704");
+every("Bool array", "2B03010001");
+every("Bool array of 2", "2B03010201");
+every("Int8 array", "2C0380FF01");
+every("Int16 array", "2D0400800100");
+every("Int16 array, odd", "2D03008001");
+every("Int32 array", "2E0800000080FFFFFFFF".substring(0, 20));
+every("Int64 array", "2F08FEFFFFFFFFFFFFFF");
+every("Int64 array of 4 bytes", "2F04FEFFFFFF");
+every("UInt8 array", "300300FF01");
+every("UInt16 array", "3104FFFF0100");
+every("UInt32 array", "3204FFFFFFFF");
+every("UInt64 array", "3308FFFFFFFFFFFFFF7F");
+every("UInt64 array above", "331001000000000000000000000000000080");
+every("Float8 array", "34020000");
+every("Float16 array", "3504003E00BC");
+every("BFloat16 array", "3604C03F80BF");
+every("Float32 array", "3704CDCCCC3D");
+every("Float64 array", "38089A9999999999B93F");
+every("array longer than the message", "2F1000");
+every("binary", "290300FF01");
+every("binary longer than the message", "29FFFFFFFF0F00");
+every("a map", "18010807070204");
+
+fun maps(what: String, message: String) {
+    List<UInt8> b = bytes("01FF18" + message);
+    print(what, message);
+    line("Map<String, Int>", ages(b));
+    line("Map<String, Int?>", maybe(b));
+    line("Map<String, Any>", open(b));
+    line("Map<Any, Any>", wide(b));
+    line("Map<Int, Map<String, List<Float>>>", deep(b));
+    line("Any", any(b));
+}
+maps("no pairs", "00");
+maps("one pair", "0100011507066102");
+maps("two of one key", "0200021507066102066104");
+maps("two chunks", "020001150706610200011507066204");
+maps("declared", "012401066102");
+maps("a declared key", "01040107066102");
+maps("a declared value", "01200115066102");
+maps("references", "02090215070006610002FE00FE01");
+maps("null in references", "0109011507FD0002");
+maps("null in value references", "0109011507000661FD");
+maps("a null value", "0110150661");
+maps("a null value, declared key", "01140661");
+maps("a null key", "01020702");
+maps("a null key, declared value", "01220204");
+maps("both null", "0112");
+maps("both null, then a pair", "021200011507066102");
+maps("a null value of a reference", "011115000661");
+maps("reserved bits", "0140011507066102");
+maps("a chunk of none", "0100001507");
+maps("a chunk of too many", "0100021507066102066204");
+maps("too many", "FFFFFFFF0F00FF1507066102");
+maps("cut", "0200021507066102");
+maps("other keys", "01000107070202");
+maps("a map in a map", "0100010718020100011538046208000000000000F03F");

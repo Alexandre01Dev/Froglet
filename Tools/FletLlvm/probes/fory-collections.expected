@@ -1,0 +1,728 @@
+01FF2F00 [] List [] List FLET3302 Malformed Fory XLang data at byte 3: expected List<String> but the data holds Int64Array.
+01FF2F180100000000000000FEFFFFFFFFFFFFFFFFFFFFFFFFFFFF7F [1, -2, 9223372036854775807] List [1, -2, 9223372036854775807] List
+01FF2C03807F00 [-128, 127, 0] List [-128, 127, 0] List [-128, 127, 0] List
+01FF2D040080FF7F [-32768, 32767] List FLET3302 Malformed Fory XLang data at byte 8: -32768 does not fit in Int8.
+01FF2E0800000080FFFFFF7F [-2147483648, 2147483647] List [-2147483648, 2147483647] List
+01FF2903007FFF [0, 127, 255] List [0, 127, 255] List [0, 127, 255] List
+01FF31040000FFFF [0, 65535] List [0, 65535] List
+01FF320800000000FFFFFFFF [0, 4294967295] List [0, 4294967295] List
+01FF33100000000000000000FFFFFFFFFFFFFF7F [0, 9223372036854775807] List [0, 9223372036854775807] List
+01FF3818000000000000F83F00000000000000809A9999999999B93F [1.5, -0, 0.1] List [1.5, -0, 0.1] List [1.5, -0, 0.1] List
+01FF37080000003FCDCCCC3D [0.5, 0.10000000149011612] List [0.5, 0.10000000149011612] List FLET3302 Malformed Fory XLang data at byte 3: expected List<Int> but the data holds Float32Array.
+01FF2B03010001 [true, false, true] List [true, false, true] List FLET3302 Malformed Fory XLang data at byte 3: expected List<Int> but the data holds BoolArray.
+01FF160308151266726F670012F09F90B8 [frog, , 🐸] List [frog, , 🐸] List [frog, , 🐸] List Set{frog, , 🐸} Set
+01FF160000 [] List [] List [] List
+01FF16030A15FF0661FDFF0663 [a, null, c] List FLET3302 Malformed Fory XLang data at byte 10: a null element in a collection of String. [a, null, c] List
+01FF160202FDFD [null, null] List FLET3302 Malformed Fory XLang data at byte 6: a null element in a collection of String. [null, null] List
+01FF16030A07FF02FDFF01 [1, null, -1] List FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int. [1, null, -1] List
+01FF160208070204 [1, 2] List [1, 2] List [1, 2] List
+01FF1603082F100100000000000000020000000000000000080300000000000000 [[1, 2], [], [3]] List [[1, 2], [], [3]] List
+01FF1607000702150E74776F140000000000000840010116020007081512666976651801000115070E7369780C070E [1, two, 3, true, [4, five], {six: 6}, 7] List [1, two, 3, true, [4, five], {six: 6}, 7] List [1, two, 3, true, [4, five], {six: 6}, 7] List FLET3302 Malformed Fory XLang data at byte 8: expected Int but the data holds String.
+01FF16030807020406 [1, 2, 3] List [1, 2, 3] List
+01FF160402FDFF0702FDFF150678 [null, 1, null, x] List [null, 1, null, x] List
+01FF160102FD 01FF160000 [] List
+01FF17020815126C696C791272656564 Set{lily, reed} Set [lily, reed] List Set{lily, reed} Set
+01FF17020807040A Set{2, 5} Set FLET3302 Malformed Fory XLang data at byte 3: expected List<Int> but the data holds Set. Set{2, 5} Set
+01FF1702000702150E6F6E65 Set{1, one} Set
+01FF170000 Set{} Set
+01FF180200021507227472656566726F67062262756C6C66726F670E {treefrog: 3, bullfrog: 7} Map {treefrog: 3, bullfrog: 7} Map {treefrog: 3, bullfrog: 7} Map
+01FF1800 {} Map {} Map
+01FF180400011507166B6E6F776E0210151E756E6B6E6F776E0002150716616761696E04126D6F726506 {known: 1, unknown: null, again: 2, more: 3} Map FLET3302 Malformed Fory XLang data at byte 16: a null value in a map of Int. {known: 1, unknown: null, again: 2, more: 3} Map
+01FF180500021507066102066204000115150663167468726565000115160664010807080001151506651266697665 {a: 1, b: 2, c: three, d: [4], e: five} Map {a: 1, b: 2, c: three, d: [4], e: five} Map FLET3302 Malformed Fory XLang data at byte 20: expected Int but the data holds String.
+01FF180200020718020200021538066110000000000000F03F00000000000004400662000E00 {1: {a: [1, 2.5], b: []}, 7: {}} Map {1: {a: [1, 2.5], b: []}, 7: {}} Map
+01FF180300010715020E6F6E65000115070E74776F040001071506167468726565 {1: one, two: 2, 3: three} Map {1: one, two: 2, 3: three} Map
+01FF1801000115072262756C6C66726F670E
+2854 600 false
+800006 100000 false
+false
+[0, 127, 255, 300, text] 01FF160500070007FE0107FE0307D804151274657874
+[0, 127, 255, 7] 01FF2904007FFF07
+[-1, 127, 255, 300] 01FF2F20FFFFFFFFFFFFFFFF7F00000000000000FF000000000000002C01000000000000
+nothing 1600
+  List<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Int8>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<UInt64>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Float>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Float32>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Bool>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<String>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<String?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Int?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<List<Int>>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  List<Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  Set<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 4, 0 left.
+no elements 160000
+  List<Int>: [] List
+  List<Int8>: [] List
+  List<UInt64>: [] List
+  List<Float>: [] List
+  List<Float32>: [] List
+  List<Bool>: [] List
+  List<String>: [] List
+  List<String?>: [] List
+  List<Int?>: [] List
+  List<List<Int>>: [] List
+  List<Any>: [] List
+  Set<Int>: Set{} Set
+  Any: [] List
+no elements, header 16000F
+  List<Int>: [] List
+  List<Int8>: [] List
+  List<UInt64>: [] List
+  List<Float>: [] List
+  List<Float32>: [] List
+  List<Bool>: [] List
+  List<String>: [] List
+  List<String?>: [] List
+  List<Int?>: [] List
+  List<List<Int>>: [] List
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+  Set<Int>: Set{} Set
+  Any: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+one type 160208070204
+  List<Int>: [1, 2] List
+  List<Int8>: [1, 2] List
+  List<UInt64>: [1, 2] List
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<Int?>: [1, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found VarInt64.
+  List<Any>: [1, 2] List
+  Set<Int>: Set{1, 2} Set
+  Any: [1, 2] List
+one type, nulls 16030A07FF02FDFF04
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int8.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of UInt64.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<Int?>: [1, null, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found VarInt64.
+  List<Any>: [1, null, 2] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int.
+  Any: [1, null, 2] List
+each its type 16020007020504
+  List<Int>: [1, 2] List
+  List<Int8>: [1, 2] List
+  List<UInt64>: [1, 2] List
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected Float but the data holds VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected Float32 but the data holds VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected Bool but the data holds VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected String but the data holds VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected String but the data holds VarInt64.
+  List<Int?>: [1, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected List<Int> but the data holds VarInt64.
+  List<Any>: [1, 2] List
+  Set<Int>: Set{1, 2} Set
+  Any: [1, 2] List
+each its type, nulls 160302FF0702FDFF0102
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int8.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of UInt64.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 7: expected Float but the data holds VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 7: expected Float32 but the data holds VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 7: expected Bool but the data holds VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 7: expected String but the data holds VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 7: expected String but the data holds VarInt64.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 11: expected Int but the data holds Bool.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 7: expected List<Int> but the data holds VarInt64.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 12: a Bool must be 0 or 1, found 2.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 9: a null element in a collection of Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 12: a Bool must be 0 or 1, found 2.
+each its type, texts 160200150661150662
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected Int but the data holds String.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected Int8 but the data holds String.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected UInt64 but the data holds String.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected Float but the data holds String.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected Float32 but the data holds String.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected Bool but the data holds String.
+  List<String>: [a, b] List
+  List<String?>: [a, b] List
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected Int but the data holds String.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected List<Int> but the data holds String.
+  List<Any>: [a, b] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected Int but the data holds String.
+  Any: [a, b] List
+references 16030915000661000662FE00
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int8 but found String.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of UInt64 but found String.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found String.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found String.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found String.
+  List<String>: [a, b, a] List
+  List<String?>: [a, b, a] List
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found String.
+  List<Any>: [a, b, a] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  Any: [a, b, a] List
+references to what is not 16020915000661FE07
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int8 but found String.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of UInt64 but found String.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found String.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found String.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found String.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 11: a reference to value #7, which was never written.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 11: a reference to value #7, which was never written.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found String.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 11: a reference to value #7, which was never written.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found String.
+  Any: FLET3302 Malformed Fory XLang data at byte 11: a reference to value #7, which was never written.
+references, each its type 160301000702000704000706
+  List<Int>: [1, 2, 3] List
+  List<Int8>: [1, 2, 3] List
+  List<UInt64>: [1, 2, 3] List
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 7: expected Float but the data holds VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 7: expected Float32 but the data holds VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 7: expected Bool but the data holds VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 7: expected String but the data holds VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 7: expected String but the data holds VarInt64.
+  List<Int?>: [1, 2, 3] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 7: expected List<Int> but the data holds VarInt64.
+  List<Any>: [1, 2, 3] List
+  Set<Int>: Set{1, 2, 3} Set
+  Any: [1, 2, 3] List
+declared 1602040204
+  List<Int>: [1, 2] List
+  List<Int8>: [2, 4] List
+  List<UInt64>: [2, 4] List
+  List<Float>: FLET3302 Truncated Fory XLang data: 8 more byte(s) needed at byte 5, 2 left.
+  List<Float32>: FLET3302 Truncated Fory XLang data: 4 more byte(s) needed at byte 5, 2 left.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: a Bool must be 0 or 1, found 2.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 7: a string claims 1 bytes but only 0 remain.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 7: a string claims 1 bytes but only 0 remain.
+  List<Int?>: [1, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: an array claims 2 bytes but only 1 remain.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+  Set<Int>: Set{1, 2} Set
+  Any: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+declared and one type 16020C0204
+  List<Int>: [1, 2] List
+  List<Int8>: [2, 4] List
+  List<UInt64>: [2, 4] List
+  List<Float>: FLET3302 Truncated Fory XLang data: 8 more byte(s) needed at byte 5, 2 left.
+  List<Float32>: FLET3302 Truncated Fory XLang data: 4 more byte(s) needed at byte 5, 2 left.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: a Bool must be 0 or 1, found 2.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 7: a string claims 1 bytes but only 0 remain.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 7: a string claims 1 bytes but only 0 remain.
+  List<Int?>: [1, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: an array claims 2 bytes but only 1 remain.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+  Set<Int>: Set{1, 2} Set
+  Any: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+declared, nulls 160306FF02FDFF04
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 8: a null element in a collection of Int.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: a null element in a collection of Int8.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 8: a null element in a collection of UInt64.
+  List<Float>: FLET3302 Truncated Fory XLang data: 8 more byte(s) needed at byte 6, 4 left.
+  List<Float32>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 10, 0 left.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 7: a Bool must be 0 or 1, found 2.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 8: a null element in a collection of String.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 10: a string claims 1 bytes but only 0 remain.
+  List<Int?>: [1, null, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 7: an array of 8-byte elements has 2 bytes.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 8: a null element in a collection of Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: the elements are written as a declared type, but no element type is known here.
+reserved bits 160218070204
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x18 sets reserved bits.
+reserved bits 160280
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: collection header 0x80 sets reserved bits.
+too many 16FFFFFFFF0F08070204
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Any: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+too many for the budget 16E80708070204
+  List<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  List<Int8>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  List<UInt64>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of Float but found VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of Float32 but found VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of Bool but found VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of String but found VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of String but found VarInt64.
+  List<Int?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 7: expected elements of List<Int> but found VarInt64.
+  List<Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  Set<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 9, 0 left.
+a set 17030807020204
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<Int?>: [1, 1, 2] List
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found VarInt64.
+  List<Any>: [1, 1, 2] List
+  Set<Int>: Set{1, 2} Set
+  Any: Set{1, 2} Set
+cut 160308070204
+  List<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  List<Int8>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  List<UInt64>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found VarInt64.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found VarInt64.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found VarInt64.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found VarInt64.
+  List<Int?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found VarInt64.
+  List<Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  Set<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 8, 0 left.
+cut in a type 160308
+  List<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Int8>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<UInt64>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Float>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Float32>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Bool>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<String>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<String?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Int?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<List<Int>>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  List<Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  Set<Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 5, 0 left.
+an unknown type 16020839
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+  Any: FLET3302 Malformed Fory XLang data at byte 6: unknown type id 57.
+one None 16020824
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found None.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int8 but found None.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of UInt64 but found None.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found None.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found None.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found None.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found None.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found None.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found None.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of List<Int> but found None.
+  List<Any>: [null, null] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found None.
+  Any: [null, null] List
+one binary 16010829020102
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found Binary.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int8 but found Binary.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of UInt64 but found Binary.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found Binary.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found Binary.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found Binary.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found Binary.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found Binary.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found Binary.
+  List<List<Int>>: [[1, 2]] List
+  List<Any>: [[1, 2]] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found Binary.
+  Any: [[1, 2]] List
+lists in a list 160208160108070201080704
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found List.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int8 but found List.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of UInt64 but found List.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float but found List.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Float32 but found List.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Bool but found List.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found List.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of String but found List.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found List.
+  List<List<Int>>: [[1], [2]] List
+  List<Any>: [[1], [2]] List
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 6: expected elements of Int but found List.
+  Any: [[1], [2]] List
+Bool array 2B03010001
+  List<Bool>: [true, false, true] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds BoolArray.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds BoolArray.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds BoolArray.
+  Any: [true, false, true] List
+Bool array of 2 2B03010201
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 7: a Bool must be 0 or 1, found 2.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds BoolArray.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds BoolArray.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds BoolArray.
+  Any: FLET3302 Malformed Fory XLang data at byte 7: a Bool must be 0 or 1, found 2.
+Int8 array 2C0380FF01
+  List<Int>: [-128, -1, 1] List
+  List<Int8>: [-128, -1, 1] List
+  List<UInt8>: [128, 255, 1] List
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 7: -128 does not fit in UInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int8Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int8Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int8Array.
+  Any: [-128, -1, 1] List
+Int16 array 2D0400800100
+  List<Int>: [-32768, 1] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: -32768 does not fit in Int8.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 8: -32768 does not fit in UInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int16Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int16Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int16Array.
+  Any: [-32768, 1] List
+Int16 array, odd 2D03008001
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 4: an array of 2-byte elements has 3 bytes.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 4: an array of 2-byte elements has 3 bytes.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 4: an array of 2-byte elements has 3 bytes.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int16Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int16Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int16Array.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: an array of 2-byte elements has 3 bytes.
+Int32 array 2E0800000080FFFFFFFF
+  List<Int>: [-2147483648, -1] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 12: -2147483648 does not fit in Int8.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 12: -2147483648 does not fit in UInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int32Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int32Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int32Array.
+  Any: [-2147483648, -1] List
+Int64 array 2F08FEFFFFFFFFFFFFFF
+  List<Int>: [-2] List
+  List<Int8>: [-2] List
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 12: -2 does not fit in UInt64.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int64Array.
+  Any: [-2] List
+Int64 array of 4 bytes 2F04FEFFFFFF
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 4: an array of 8-byte elements has 4 bytes.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 4: an array of 8-byte elements has 4 bytes.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 4: an array of 8-byte elements has 4 bytes.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int64Array.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: an array of 8-byte elements has 4 bytes.
+UInt8 array 300300FF01
+  List<Int>: [0, 255, 1] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 7: 255 does not fit in Int8.
+  List<UInt8>: [0, 255, 1] List
+  List<UInt64>: [0, 255, 1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds UInt8Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds UInt8Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds UInt8Array.
+  Any: [0, 255, 1] List
+UInt16 array 3104FFFF0100
+  List<Int>: [65535, 1] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: 65535 does not fit in Int8.
+  List<UInt64>: [65535, 1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds UInt16Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds UInt16Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds UInt16Array.
+  Any: [65535, 1] List
+UInt32 array 3204FFFFFFFF
+  List<Int>: [4294967295] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in Int8.
+  List<UInt64>: [4294967295] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds UInt32Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds UInt32Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds UInt32Array.
+  Any: [4294967295] List
+UInt64 array 3308FFFFFFFFFFFFFF7F
+  List<Int>: [9223372036854775807] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in Int8.
+  List<UInt64>: [9223372036854775807] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds UInt64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds UInt64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds UInt64Array.
+  Any: [9223372036854775807] List
+UInt64 array above 331001000000000000000000000000000080
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 20: 9223372036854775808 is above the largest UInt64 Froglet holds today.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 20: 9223372036854775808 is above the largest UInt64 Froglet holds today.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 20: 9223372036854775808 is above the largest UInt64 Froglet holds today.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds UInt64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds UInt64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds UInt64Array.
+  Any: FLET3302 Malformed Fory XLang data at byte 20: 9223372036854775808 is above the largest UInt64 Froglet holds today.
+Float8 array 34020000
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<UInt8>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Float>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Float32>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Bool>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<String>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<List<Int>>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  Set<Int>: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: type id 52 (Float8Array) is reserved or not supported.
+Float16 array 3504003E00BC
+  List<Float>: [1.5, -1] List
+  List<Float32>: [1.5, -1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Float16Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Float16Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Float16Array.
+  Any: [1.5, -1] List
+BFloat16 array 3604C03F80BF
+  List<Float>: [1.5, -1] List
+  List<Float32>: [1.5, -1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds BFloat16Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds BFloat16Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds BFloat16Array.
+  Any: [1.5, -1] List
+Float32 array 3704CDCCCC3D
+  List<Float>: [0.10000000149011612] List
+  List<Float32>: [0.10000000149011612] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Float32Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Float32Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Float32Array.
+  Any: [0.10000000149011612] List
+Float64 array 38089A9999999999B93F
+  List<Float>: [0.1] List
+  List<Float32>: [0.1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Float64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Float64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Float64Array.
+  Any: [0.1] List
+array longer than the message 2F1000
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 4: an array claims 16 bytes but only 1 remain.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 4: an array claims 16 bytes but only 1 remain.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 4: an array claims 16 bytes but only 1 remain.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Int64Array.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Int64Array.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Int64Array.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: an array claims 16 bytes but only 1 remain.
+binary 290300FF01
+  List<Int>: [0, 255, 1] List
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 7: 255 does not fit in Int8.
+  List<UInt8>: [0, 255, 1] List
+  List<UInt64>: [0, 255, 1] List
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Binary.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Binary.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Binary.
+  Any: [0, 255, 1] List
+binary longer than the message 29FFFFFFFF0F00
+  List<Int>: FLET3302 Malformed Fory XLang data at byte 8: an array claims 4294967295 bytes but only 1 remain.
+  List<Int8>: FLET3302 Malformed Fory XLang data at byte 8: an array claims 4294967295 bytes but only 1 remain.
+  List<UInt8>: FLET3302 Malformed Fory XLang data at byte 8: an array claims 4294967295 bytes but only 1 remain.
+  List<UInt64>: FLET3302 Malformed Fory XLang data at byte 8: an array claims 4294967295 bytes but only 1 remain.
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Binary.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Binary.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Binary.
+  Any: FLET3302 Malformed Fory XLang data at byte 8: an array claims 4294967295 bytes but only 1 remain.
+a map 18010807070204
+  List<String?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<String?> but the data holds Map.
+  List<Int?>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Int?> but the data holds Map.
+  List<Any>: FLET3302 Malformed Fory XLang data at byte 3: expected List<Any?> but the data holds Map.
+  Any: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+no pairs 00
+  Map<String, Int>: {} Map
+  Map<String, Int?>: {} Map
+  Map<String, Any>: {} Map
+  Map<Any, Any>: {} Map
+  Map<Int, Map<String, List<Float>>>: {} Map
+  Any: {} Map
+one pair 0100011507066102
+  Map<String, Int>: {a: 1} Map
+  Map<String, Int?>: {a: 1} Map
+  Map<String, Any>: {a: 1} Map
+  Map<Any, Any>: {a: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: expected Int but the data holds String.
+  Any: {a: 1} Map
+two of one key 0200021507066102066104
+  Map<String, Int>: {a: 2} Map
+  Map<String, Int?>: {a: 2} Map
+  Map<String, Any>: {a: 2} Map
+  Map<Any, Any>: {a: 2} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: expected Int but the data holds String.
+  Any: {a: 2} Map
+two chunks 020001150706610200011507066204
+  Map<String, Int>: {a: 1, b: 2} Map
+  Map<String, Int?>: {a: 1, b: 2} Map
+  Map<String, Any>: {a: 1, b: 2} Map
+  Map<Any, Any>: {a: 1, b: 2} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: expected Int but the data holds String.
+  Any: {a: 1, b: 2} Map
+declared 012401066102
+  Map<String, Int>: {a: 1} Map
+  Map<String, Int?>: {a: 1} Map
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 9: a null key in a map of String.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+a declared key 01040107066102
+  Map<String, Int>: {a: 1} Map
+  Map<String, Int?>: {a: 1} Map
+  Map<String, Any>: {a: 1} Map
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: expected Map<String, List<Float>> but the data holds VarInt64.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+a declared value 01200115066102
+  Map<String, Int>: {a: 1} Map
+  Map<String, Int?>: {a: 1} Map
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 7: expected Int but the data holds String.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+references 02090215070006610002FE00FE01
+  Map<String, Int>: {a: 1} Map
+  Map<String, Int?>: {a: 1} Map
+  Map<String, Any>: {a: 1} Map
+  Map<Any, Any>: {a: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 9: expected Int but the data holds String.
+  Any: {a: 1} Map
+null in references 0109011507FD0002
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 9: a null where a String is required.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 9: a null where a String is required.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 9: a null where a String is required.
+  Map<Any, Any>: {null: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 9: a null where a Int is required.
+  Any: {null: 1} Map
+null in value references 0109011507000661FD
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 12: a null where a Int is required.
+  Map<String, Int?>: {a: null} Map
+  Map<String, Any>: {a: null} Map
+  Map<Any, Any>: {a: null} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 9: expected Int but the data holds String.
+  Any: {a: null} Map
+a null value 0110150661
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Int.
+  Map<String, Int?>: {a: null} Map
+  Map<String, Any>: {a: null} Map
+  Map<Any, Any>: {a: null} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Map<String, List<Float>>.
+  Any: {a: null} Map
+a null value, declared key 01140661
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Int.
+  Map<String, Int?>: {a: null} Map
+  Map<String, Any>: {a: null} Map
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Map<String, List<Float>>.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+a null key 01020702
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<Any, Any>: {null: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of Int.
+  Any: {null: 1} Map
+a null key, declared value 01220204
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a map side is written as a declared type, but no type is known here.
+both null 0112
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<Any, Any>: {null: null} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of Int.
+  Any: {null: null} Map
+both null, then a pair 021200011507066102
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of String.
+  Map<Any, Any>: {null: null, a: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null key in a map of Int.
+  Any: {null: null, a: 1} Map
+a null value of a reference 011115000661
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Int.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 6: unknown reference flag 0x15.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 6: unknown reference flag 0x15.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 6: unknown reference flag 0x15.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: a null value in a map of Map<String, List<Float>>.
+  Any: FLET3302 Malformed Fory XLang data at byte 6: unknown reference flag 0x15.
+reserved bits 0140011507066102
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: map chunk header 0x40 sets reserved bits.
+a chunk of none 0100001507
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+  Any: FLET3302 Malformed Fory XLang data at byte 6: a map chunk of zero pairs.
+a chunk of too many 0100021507066102066204
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+  Any: FLET3302 Malformed Fory XLang data at byte 6: map chunks hold more than the 1 pairs announced.
+too many FFFFFFFF0F00FF1507066102
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Map<Any, Any>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+  Any: FLET3302 Malformed Fory XLang data at byte 8: the payload declares more elements than its size can hold.
+cut 0200021507066102
+  Map<String, Int>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 11, 0 left.
+  Map<String, Int?>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 11, 0 left.
+  Map<String, Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 11, 0 left.
+  Map<Any, Any>: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 11, 0 left.
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 8: expected Int but the data holds String.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 11, 0 left.
+other keys 01000107070202
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<Any, Any>: {1: 1} Map
+  Map<Int, Map<String, List<Float>>>: FLET3302 Malformed Fory XLang data at byte 9: expected Map<String, List<Float>> but the data holds VarInt64.
+  Any: {1: 1} Map
+a map in a map 0100010718020100011538046208000000000000F03F
+  Map<String, Int>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<String, Int?>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<String, Any>: FLET3302 Malformed Fory XLang data at byte 8: expected String but the data holds VarInt64.
+  Map<Any, Any>: {1: {b: [1]}} Map
+  Map<Int, Map<String, List<Float>>>: {1: {b: [1]}} Map
+  Any: {1: {b: [1]}} Map

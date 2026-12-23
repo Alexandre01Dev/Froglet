@@ -1,0 +1,60 @@
+Frog 114 Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, two, {three: 3.5}], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null]) Frog
+  cut: 306135902 0
+  changed: 537583501 626
+  one less, one more: 391617706 11
+Frog as Any 114 Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, two, {three: 3.5}], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null]) Frog
+  cut: 306135902 0
+  changed: 281484892 626
+  one less, one more: 830867317 11
+Join 125 Join(Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, two, {three: 3.5}], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null])) Message
+  cut: 855913624 0
+  changed: 228791424 631
+  one less, one more: 686477662 11
+Many 55 Many([Leave, Chat(a, null), Move(3, Point(0, 1))]) Message
+  cut: 684969924 0
+  changed: 157440170 112
+  one less, one more: 370234991 0
+Many as Any 55 Many([Leave, Chat(a, null), Move(3, Point(0, 1))]) Message
+  cut: 684969924 0
+  changed: 847701567 112
+  one less, one more: 327206345 0
+Map 58 {a: 1, b: two, c: null, d: [1.5, true], e: Bull} Map
+  cut: 598374751 0
+  changed: 257621615 169
+  one less, one more: 364366021 0
+Map as Any 58 {a: 1, b: two, c: null, d: [1.5, true], e: Bull} Map
+  cut: 598374751 0
+  changed: 429642355 169
+  one less, one more: 639452783 0
+List<Int32> 16 [1, -2, 300000] List
+  cut: 938385670 0
+  changed: 429228479 112
+  one less, one more: 379365484 0
+List<Any> as List<Int32> 9 [1, 2, 3] List
+  cut: 740231580 0
+  changed: 126918125 27
+  one less, one more: 22449193 0
+references 14 [a, b, b] List
+  cut: 294446174 0
+  changed: 499732225 26
+  one less, one more: 650545468 0
+numbered Frog 108 Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, two, {three: 3.5}], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null]) Frog
+  cut: 536985882 0
+  changed: 404103900 620
+  one less, one more: 251552900 11
+numbered Frog as Any 108 Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, two, {three: 3.5}], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null]) Frog
+  cut: 536985882 0
+  changed: 326942480 620
+  one less, one more: 333299135 11
+Json Frog 238 Frog(Kermit, 9, Point(1.5, 2.5), K, [Point(1, 2), Point(0, -1)], Set{green, é}, [1, |é], 1.5, Dart, {a: 1, b: 300}, [true, false], 200, [1, null]) Frog
+  cut: 320028851 0
+  changed: 750561441 282
+  one less, one more: 84006590 72
+Json Frog as Any 252 {name: Kermit, size: 9, home: {x: 1.5, y: 2.5}, nick: K, spots: [{x: 1, y: 2}, {x: 0, y: -1}], tags: [green, é], extra: [1, two, {three: 3.5}], wait: 1.5, kind: Dart, ages: {a: 1, b: 300}, bits: [true, false], small: 200, holes: [1, null]} Map
+  cut: 275953433 0
+  changed: 794593625 608
+  one less, one more: 641048298 206
+Json Many 65 Many([Leave, Chat(a, null), Move(3, Point(0, 1))]) Message
+  cut: 938199335 0
+  changed: 440125676 19
+  one less, one more: 631233955 4

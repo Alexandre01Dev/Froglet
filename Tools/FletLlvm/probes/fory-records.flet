@@ -1,0 +1,176 @@
+// Records in std.fory: the order of fields on the wire, what is nested, recursive or null, and messages that are not theirs.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+record Point { x: Float, y: Float }
+record Mixed { name: String, count: Int, ratio: Float, small: Int8, flag: Bool, wide: Int32, maybe: Int?, half: Float32, port: UInt16, big: UInt32,
+    huge: UInt64, byte: UInt8, short: Int16, longWait: Duration, maybeFlag: Bool?, maybeReal: Float?, maybeSmall: Int8? }
+record Frog { name: String, sizeCm: Int32, home: Point, nickname: String?, spots: List<Point>, tags: Set<String>, extra: Any, more: Any?, second: Point? }
+record Node { value: Int, next: Node? }
+record Tree { label: String, children: List<Tree> }
+record Family { byName: Map<String, Person>, oldest: Person? }
+record Person { name: String, friends: List<Person>, of: Family? }
+record Cases { HTTPCode: Int, httpCode2: Int, a1B: Int, aBC: Int, abC: Int, x_y: Int, URL: String, idOfURL: String, _hidden: Int, A: Int, B2b: Int }
+record Lists { ints: List<Int>, bytes: List<UInt8>, texts: List<String>, anys: List<Any>, holes: List<Int?>, bare: List, maybe: List<Int>?, rows: List<List<Int>>,
+    map: Map<String, Int>, open: Map<String, Any?>, set: Set<Int> }
+record Nothing { }
+record Only { read: Int, text: String?, list: List<Int> }
+record Pair { first: Any, second: Any }
+record Loop { items: List<Any> }
+record Clock { at: fun(): Int }
+record HoldsClock { clock: Clock }
+
+fun point(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Point>(b)); }); }
+fun mixed(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Mixed>(b)); }); }
+fun frog(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Frog>(b)); }); }
+fun any(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun node(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Node>(b)); }); }
+fun tree(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Tree>(b)); }); }
+fun lists(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Lists>(b)); }); }
+fun maybe(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Point?>(b)); }); }
+
+Point p = Point(x: 1.5, y: -2.0);
+List<UInt8> b = fory.encode(p);
+print(hex(b), point(b), any(b), maybe(b), node(b));
+b = fory.encode(Mixed(name: "n", count: 1, ratio: 2.0, small: 3, flag: true, wide: 4, maybe: 5, half: 0.5, port: 8080, big: 70000, huge: 9, byte: 255, short: -2,
+    longWait: 2500ms, maybeFlag: null, maybeReal: 0.25, maybeSmall: null));
+print(hex(b), mixed(b), any(b));
+Set<String> tags = Set<String>();
+tags.add("green");
+Frog kermit = Frog(name: "Kermit", sizeCm: 9, home: p, nickname: null, spots: [p, Point(x: 0.0, y: 3.0)], tags: tags, extra: 42, more: null, second: null);
+List<Point> spotless = [];
+for (one in [kermit, kermit with { nickname: "K", extra: "text", more: p }, kermit with { extra: [1, "two", p], second: p, spots: spotless }]) {
+    b = fory.encode(one);
+    print(hex(b));
+    print(frog(b));
+    print(any(b));
+}
+List<Frog> pond = [kermit, kermit with { extra: true }];
+b = fory.encode(pond);
+print(hex(b), of(fun(): String { return said(fory.decode<List<Frog>>(b)); }), any(b));
+Node chain = Node(value: 1, next: Node(value: 2, next: Node(value: 3, next: null)));
+b = fory.encode(chain);
+print(hex(b), node(b), any(b));
+List<Tree> leaves = [];
+Tree oak = Tree(label: "oak", children: [Tree(label: "left", children: leaves), Tree(label: "right", children: [Tree(label: "leaf", children: leaves)])]);
+b = fory.encode(oak);
+print(hex(b), tree(b));
+List<Person> nobody = [];
+Person ann = Person(name: "Ann", friends: nobody, of: null);
+Map<String, Person> names = { ann: ann };
+Person bob = Person(name: "Bob", friends: [ann], of: Family(byName: names, oldest: ann));
+b = fory.encode(bob);
+print(hex(b), of(fun(): String { return said(fory.decode<Person>(b)); }));
+b = fory.encode(Cases(HTTPCode: 1, httpCode2: 2, a1B: 3, aBC: 4, abC: 5, x_y: 6, URL: "u", idOfURL: "i", _hidden: 7, A: 8, B2b: 9));
+print(hex(b), of(fun(): String { return said(fory.decode<Cases>(b)); }), fory.schemaHash<Cases>());
+List<Int> ints = [1, 2];
+List<UInt8> few = [3, 4];
+List<String> words = ["w"];
+List<Int?> holes = [null, 5];
+List<List<Int>> rows = [ints, ints];
+Map<String, Int> map = { k: 1 };
+Map<String, Any?> open = { n: null, s: "s", i: 1 };
+Set<Int> set = Set<Int>();
+set.add(8);
+Lists all = Lists(ints: ints, bytes: few, texts: words, anys: [1, "a"], holes: holes, bare: [2, 3], maybe: null, rows: rows, map: map, open: open, set: set);
+b = fory.encode(all);
+print(hex(b));
+print(lists(b));
+b = fory.encode(all with { maybe: ints, anys: [] });
+print(hex(b));
+print(lists(b));
+b = fory.encode(Nothing());
+print(hex(b), of(fun(): String { return said(fory.decode<Nothing>(b)); }), any(b));
+
+// A record this program only ever reads: its fields hold what the message has, null among it.
+b = bytes("01FF1D0000060339ABC00E080500000000000000FF0A6F6B");
+print(hex(b), of(fun(): String { return said(fory.decode<Only>(b)); }));
+fun readOnly(b: List<UInt8>): Int {
+    var sum = 0;
+    match (fory.decode<Only>(b)) {
+        Ok(only) => {
+            Only held = only;
+            String? text = held.text;
+            held.list.add(1);
+            print(held.read + 1, text == null, held.list, held.list[0] + held.list.length, held);
+            sum = held.read;
+        },
+        Err(error) => print(error.message)
+    }
+    return sum;
+}
+print(readOnly(b), readOnly(bytes("01FF1D0000060339ABC00F080500000000000000FD")));
+match (fory.decode<Pair>(fory.encode(Pair(first: 1, second: [1])))) {
+    Ok(pair) => print(pair, pair.first, pair.second),
+    Err(error) => print(error.message)
+}
+
+// Fields that were read are as any others.
+match (fory.decode<Lists>(fory.encode(all with { maybe: ints }))) {
+    Ok(read) => {
+        read.ints.add(9);
+        read.bytes.add(255);
+        read.texts.add("x");
+        read.anys.add("more");
+        read.rows[0].add(7);
+        read.map["z"] = 26;
+        read.set.add(1);
+        print(read, read.ints.length + read.bytes[0], read.texts[0].length, "${read.maybe}", read == all);
+        print(lists(fory.encode(read)));
+    },
+    Err(error) => print(error.message)
+}
+match (fory.decode<Node>(fory.encode(chain))) {
+    Ok(read) => {
+        Int sum = 0;
+        Node? at = read;
+        while (true) {
+            Node? now = at;
+            if (now == null) { break; }
+            sum += now.value;
+            at = now.next;
+        }
+        print(sum, read == chain, read with { value: 10 });
+    },
+    Err(error) => print(error.message)
+}
+
+// Refused: a value with no form, by its type or as it is, and one that is too deep.
+print(of(fun(): String { return hex(fory.encode(Clock(at: fun(): Int { return 1; }))); }));
+print(of(fun(): String { return hex(fory.encode(HoldsClock(clock: Clock(at: fun(): Int { return 1; })))); }));
+print(of(fun(): String { return said(fory.decode<HoldsClock>(bytes("01"))); }));
+print(of(fun(): String { return hex(fory.encode<Any>(fun(): Int { return 1; })); }));
+print(of(fun(): String { return hex(fory.encode(Pair(first: 1, second: fun(): Int { return 1; }))); }));
+print(of(fun(): String { return "${fory.schemaHash<Clock>()}"; }));
+List<Any> itself = [1];
+itself.add(itself);
+print(of(fun(): String { return hex(fory.encode(itself)); }));
+print(of(fun(): String { return hex(fory.encode(Loop(items: itself))); }));
+Node? deep = null;
+for (i in 0..98) { deep = Node(value: i, next: deep); }
+print(of(fun(): String { return "${fory.encode(Node(value: 1, next: deep)).length}"; }), node(fory.encode(Node(value: 1, next: deep))).length);
+print(of(fun(): String { return "${fory.encode(Node(value: 1, next: Node(value: 2, next: deep))).length}"; }));
+print(of(fun(): String { return "${fory.encode(Node(value: 1, next: Node(value: 2, next: Node(value: 3, next: deep)))).length}"; }));
+String lists100 = "";
+for (i in 0..99) { lists100 = lists100 + "160108"; }
+print(any(bytes("01FF" + lists100 + "160000")).length, any(bytes("01FF" + lists100 + "160108160000")), any(bytes("01FF" + lists100 + "160108160108160000")));
+
+// Messages that are not of the type asked for.
+print(node(fory.encode(p)), point(fory.encode(chain)), point(fory.encode(3)), point(bytes("01FD")), maybe(bytes("01FD")), any(bytes("01FF1D00000803BDC86CC1")));
+print(any(bytes("01FF1D061D0C8C700803BDC86CC0")), any(bytes("01FF1B07")), any(bytes("01FF1D00000C0166")), any(bytes("01FF1D01")), any(bytes("01FF1D0005")));

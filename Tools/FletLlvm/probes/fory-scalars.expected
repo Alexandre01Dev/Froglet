@@ -1,0 +1,1161 @@
+Int8 -128 01FF0280 -128 Int
+Int8 127 01FF027F 127 Int
+Int8 0 01FF0200 0 Int
+Int8 1 01FF0201 1 Int
+Int8 -1 01FF02FF -1 Int
+Int16 -32768 01FF030080 -32768 Int
+Int16 32767 01FF03FF7F 32767 Int
+Int16 0 01FF030000 0 Int
+Int16 1 01FF030100 1 Int
+Int16 -1 01FF03FFFF -1 Int
+Int32 -2147483648 01FF05FFFFFFFF0F -2147483648 Int
+Int32 2147483647 01FF05FEFFFFFF0F 2147483647 Int
+Int32 0 01FF0500 0 Int
+Int32 1 01FF0502 1 Int
+Int32 -1 01FF0501 -1 Int
+UInt8 0 01FF0900 0 Int
+UInt8 255 01FF09FF 255 Int
+UInt8 0 01FF0900 0 Int
+UInt8 1 01FF0901 1 Int
+Byte 0 01FF0900 0 Int
+Byte 255 01FF09FF 255 Int
+Byte 0 01FF0900 0 Int
+Byte 1 01FF0901 1 Int
+UInt16 0 01FF0A0000 0 Int
+UInt16 65535 01FF0AFFFF 65535 Int
+UInt16 0 01FF0A0000 0 Int
+UInt16 1 01FF0A0100 1 Int
+UInt32 0 01FF0C00 0 Int
+UInt32 4294967295 01FF0CFFFFFFFF0F 4294967295 Int
+UInt32 0 01FF0C00 0 Int
+UInt32 1 01FF0C01 1 Int
+Int -9223372036854775808 01FF07FFFFFFFFFFFFFFFFFF -9223372036854775808 Int
+Int 9223372036854775807 01FF07FEFFFFFFFFFFFFFFFF 9223372036854775807 Int
+Int 0 01FF0700 0 Int
+Int -1 01FF0701 -1 Int
+Int 63 01FF077E 63 Int
+Int 64 01FF078001 64 Int
+Int -64 01FF077F -64 Int
+Int -65 01FF078101 -65 Int
+Int 8191 01FF07FE7F 8191 Int
+Int 8192 01FF07808001 8192 Int
+Int 72057594037927935 01FF07FEFFFFFFFFFFFFFF01 72057594037927935 Int
+Int 72057594037927936 01FF07808080808080808002 72057594037927936 Int
+Int 36028797018963967 01FF07FEFFFFFFFFFFFF7F 36028797018963967 Int
+Int 36028797018963968 01FF07808080808080808001 36028797018963968 Int
+Int64 -300 01FF07D704 -300 Int
+Int64 300 01FF07D804 300 Int
+UInt64 0 01FF0E00 0 Int
+UInt64 127 01FF0E7F 127 Int
+UInt64 128 01FF0E8001 128 Int
+UInt64 9223372036854775807 01FF0EFFFFFFFFFFFFFFFF7F 9223372036854775807 Int
+UInt64 72057594037927936 01FF0E808080808080808001 72057594037927936 Int
+Float32 0 01FF1300000000 0 Float
+Float32 -0 01FF1300000080 -0 Float
+Float32 1.5 01FF130000C03F 1.5 Float
+Float32 -0.1 01FF13CDCCCCBD -0.10000000149011612 Float
+Float32 0.1 01FF13CDCCCC3D 0.10000000149011612 Float
+Float32 NaN 01FF130000C07F NaN Float
+Float32 Infinity 01FF130000807F Infinity Float
+Float32 -Infinity 01FF13000080FF -Infinity Float
+Float32 16777217 01FF130000804B 16777216 Float
+Float32 1E-300 01FF1300000000 0 Float
+Float32 5 01FF130000A040 5 Float
+Float32 1E-45 01FF1301000000 1.401298464324817E-45 Float
+Float 0 01FF140000000000000000 0 Float
+Float -0 01FF140000000000000080 -0 Float
+Float 1.5 01FF14000000000000F83F 1.5 Float
+Float -0.1 01FF149A9999999999B9BF -0.1 Float
+Float 0.1 01FF149A9999999999B93F 0.1 Float
+Float NaN 01FF14000000000000F87F NaN Float
+Float Infinity 01FF14000000000000F07F Infinity Float
+Float -Infinity 01FF14000000000000F0FF -Infinity Float
+Float 16777217 01FF140000001000007041 16777217 Float
+Float 1E+300 01FF149C7500883CE4377E 1E+300 Float
+Float 1E-300 01FF1459F3F8C21F6EA501 1E-300 Float
+Float 5 01FF140000000000001440 5 Float
+Float 1E-45 01FF14B96A37AD01D69636 1E-45 Float
+Bool true 01FF0101 true Bool
+Bool false 01FF0100 false Bool
+String  01FF1500  String
+String abc 01FF150E616263 abc String
+String é 01FF150AC3A9 é String
+String ÿ 01FF150AC3BF ÿ String
+String Ā 01FF150AC480 Ā String
+String 🐸 01FF1512F09F90B8 🐸 String
+String a🐸é 01FF151E61F09F90B8C3A9 a🐸é String
+String � 01FF150EEFBFBD � String
+String x�y 01FF151678EFBFBD79 x�y String
+String 
+	 01FF150A0A09 
+	 String
+Duration 1.5 01FF25020065CD1D 1.5 Float
+Duration 0 01FF250000000000 0 Float
+Duration -1.5 01FF25030065CD1D -1.5 Float
+Duration 0.001 01FF250040420F00 0.001 Float
+Duration -0.001 01FF2501C0878B3B -0.0010000000000000009 Float
+Duration 0.1 01FF250000E1F505 0.1 Float
+Duration 1E-09 01FF250001000000 1E-09 Float
+Duration 4E-10 01FF250000000000 0 Float
+Duration 5E-10 01FF250000000000 0 Float
+Duration 1.5E-09 01FF250002000000 2E-09 Float
+Duration 2.5E-09 01FF250002000000 2E-09 Float
+Duration 0.9999999999 01FF250200000000 1 Float
+Duration -1E-10 01FF250000000000 0 Float
+Duration 9.2E+18 01FF258080C0D9B3D0FBACFF00000000 9.2E+18 Float
+Duration 9.3E+18 failed FLET3301 fory.encode: the Duration 9.3E+18 s has no DURATION form
+Duration NaN failed FLET3301 fory.encode: the Duration NaN s has no DURATION form
+Duration Infinity failed FLET3301 fory.encode: the Duration Infinity s has no DURATION form
+Duration -Infinity failed FLET3301 fory.encode: the Duration -Infinity s has no DURATION form
+Duration 3 01FF250600000000 3 Float
+Duration 1000000000000000 01FF258080B4CCD4DFC60300000000 1000000000000000 Float
+Any 1 01FF0702 1 Int
+Any 1.5 01FF14000000000000F83F 1.5 Float
+Any true 01FF0101 true Bool
+Any t 01FF150674 t String
+Int? null 01FD null Null
+Int? -3 01FF0705 -3 Int
+String? null 01FD null Null
+String? n 01FF15066E n String
+Bool 01FF0101
+  Number: true Bool
+  Bool: true Bool
+  Any: true Bool
+  Bool?: true Bool
+Bool of 2 01FF0102
+  Number: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 2.
+  Bool: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 2.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 2.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 2.
+Int8 01FF0280
+  Int8: -128 Int
+  Int16: -128 Int
+  Int32: -128 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 4: -128 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 4: -128 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 4: -128 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 4: -128 does not fit in UInt32.
+  Int: -128 Int
+  Int64: -128 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 4: -128 does not fit in UInt64.
+  Number: -128 Int
+  Any: -128 Int
+  Int?: -128 Int
+Int16 01FF030080
+  Int8: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in Int8.
+  Int16: -32768 Int
+  Int32: -32768 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in UInt32.
+  Int: -32768 Int
+  Int64: -32768 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 5: -32768 does not fit in UInt64.
+  Number: -32768 Int
+  Any: -32768 Int
+  Int?: -32768 Int
+Int32 01FF04FFFFFFFF
+  Int8: -1 Int
+  Int16: -1 Int
+  Int32: -1 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt32.
+  Int: -1 Int
+  Int64: -1 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt64.
+  Number: -1 Int
+  Any: -1 Int
+  Int?: -1 Int
+VarInt32 01FF05FFFFFFFF0F
+  Int8: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in Int16.
+  Int32: -2147483648 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in UInt32.
+  Int: -2147483648 Int
+  Int64: -2147483648 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 8: -2147483648 does not fit in UInt64.
+  Number: -2147483648 Int
+  Any: -2147483648 Int
+  Int?: -2147483648 Int
+VarInt32 too long 01FF05FFFFFFFF1F
+  Int8: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Int16: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Int32: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Byte: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Int: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Int64: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Number: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Any: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+  Int?: FLET3302 Malformed Fory XLang data at byte 8: a varuint32 overflows 32 bits.
+VarInt32 padded 01FF058080808000
+  Int8: 0 Int
+  Int16: 0 Int
+  Int32: 0 Int
+  UInt8: 0 Int
+  Byte: 0 Int
+  UInt16: 0 Int
+  UInt32: 0 Int
+  Int: 0 Int
+  Int64: 0 Int
+  UInt64: 0 Int
+  Number: 0 Int
+  Any: 0 Int
+  Int?: 0 Int
+Int64 01FF06FEFFFFFFFFFFFFFF
+  Int8: -2 Int
+  Int16: -2 Int
+  Int32: -2 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 11: -2 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 11: -2 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 11: -2 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 11: -2 does not fit in UInt32.
+  Int: -2 Int
+  Int64: -2 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 11: -2 does not fit in UInt64.
+  Number: -2 Int
+  Any: -2 Int
+  Int?: -2 Int
+VarInt64 01FF07FFFFFFFFFFFFFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in UInt32.
+  Int: -9223372036854775808 Int
+  Int64: -9223372036854775808 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 12: -9223372036854775808 does not fit in UInt64.
+  Number: -9223372036854775808 Int
+  Any: -9223372036854775808 Int
+  Int?: -9223372036854775808 Int
+TaggedInt64 short 01FF08FEFFFFFF
+  Int8: -1 Int
+  Int16: -1 Int
+  Int32: -1 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt32.
+  Int: -1 Int
+  Int64: -1 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 7: -1 does not fit in UInt64.
+  Number: -1 Int
+  Any: -1 Int
+  Int?: -1 Int
+TaggedInt64 short, positive 01FF0802000000
+  Int8: 1 Int
+  Int16: 1 Int
+  Int32: 1 Int
+  UInt8: 1 Int
+  Byte: 1 Int
+  UInt16: 1 Int
+  UInt32: 1 Int
+  Int: 1 Int
+  Int64: 1 Int
+  UInt64: 1 Int
+  Number: 1 Int
+  Any: 1 Int
+  Int?: 1 Int
+TaggedInt64 long 01FF01FFFFFFBFFFFFFFFF
+  Number: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 255.
+  Bool: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 255.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 255.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 4: a Bool must be 0 or 1, found 255.
+TaggedInt64 long 01FF0801FFFFFFBFFFFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in Int16.
+  Int32: -1073741825 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in UInt32.
+  Int: -1073741825 Int
+  Int64: -1073741825 Int
+  UInt64: FLET3302 Malformed Fory XLang data at byte 12: -1073741825 does not fit in UInt64.
+  Number: -1073741825 Int
+  Any: -1073741825 Int
+  Int?: -1073741825 Int
+UInt8 01FF09FF
+  Int8: FLET3302 Malformed Fory XLang data at byte 4: 255 does not fit in Int8.
+  Int16: 255 Int
+  Int32: 255 Int
+  UInt8: 255 Int
+  Byte: 255 Int
+  UInt16: 255 Int
+  UInt32: 255 Int
+  Int: 255 Int
+  Int64: 255 Int
+  UInt64: 255 Int
+  Number: 255 Int
+  Any: 255 Int
+  Int?: 255 Int
+UInt16 01FF0AFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 5: 65535 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 5: 65535 does not fit in Int16.
+  Int32: 65535 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 5: 65535 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 5: 65535 does not fit in UInt8.
+  UInt16: 65535 Int
+  UInt32: 65535 Int
+  Int: 65535 Int
+  Int64: 65535 Int
+  UInt64: 65535 Int
+  Number: 65535 Int
+  Any: 65535 Int
+  Int?: 65535 Int
+UInt32 01FF0BFFFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: 4294967295 does not fit in UInt16.
+  UInt32: 4294967295 Int
+  Int: 4294967295 Int
+  Int64: 4294967295 Int
+  UInt64: 4294967295 Int
+  Number: 4294967295 Int
+  Any: 4294967295 Int
+  Int?: 4294967295 Int
+VarUInt32 01FF0CFFFFFFFF0F
+  Int8: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 8: 4294967295 does not fit in UInt16.
+  UInt32: 4294967295 Int
+  Int: 4294967295 Int
+  Int64: 4294967295 Int
+  UInt64: 4294967295 Int
+  Number: 4294967295 Int
+  Any: 4294967295 Int
+  Int?: 4294967295 Int
+UInt64 01FF0DFFFFFFFFFFFFFF7F
+  Int8: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775807 does not fit in UInt32.
+  Int: 9223372036854775807 Int
+  Int64: 9223372036854775807 Int
+  UInt64: 9223372036854775807 Int
+  Number: 9223372036854775807 Int
+  Any: 9223372036854775807 Int
+  Int?: 9223372036854775807 Int
+UInt64 above 01FF0D0000000000000080
+  Int8: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in UInt32.
+  Int: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int.
+  Int64: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in UInt64.
+  Number: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int.
+  Int?: FLET3302 Malformed Fory XLang data at byte 11: 9223372036854775808 does not fit in Int.
+VarUInt64 01FF0EFFFFFFFFFFFFFFFF7F
+  Int8: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 12: 9223372036854775807 does not fit in UInt32.
+  Int: 9223372036854775807 Int
+  Int64: 9223372036854775807 Int
+  UInt64: 9223372036854775807 Int
+  Number: 9223372036854775807 Int
+  Any: 9223372036854775807 Int
+  Int?: 9223372036854775807 Int
+VarUInt64 above 01FF0EFFFFFFFFFFFFFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt32.
+  Int: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Int64: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt64.
+  Number: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Int?: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+TaggedUInt64 short 01FF0FFEFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 7: 2147483647 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 7: 2147483647 does not fit in Int16.
+  Int32: 2147483647 Int
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: 2147483647 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: 2147483647 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: 2147483647 does not fit in UInt16.
+  UInt32: 2147483647 Int
+  Int: 2147483647 Int
+  Int64: 2147483647 Int
+  UInt64: 2147483647 Int
+  Number: 2147483647 Int
+  Any: 2147483647 Int
+  Int?: 2147483647 Int
+TaggedUInt64 long 01FF0F01FFFFFFFFFFFFFFFF
+  Int8: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int8.
+  Int16: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int16.
+  Int32: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int32.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt8.
+  Byte: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt8.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt16.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt32.
+  Int: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Int64: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in UInt64.
+  Number: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Any: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+  Int?: FLET3302 Malformed Fory XLang data at byte 12: 18446744073709551615 does not fit in Int.
+TaggedUInt64 long, small 01FF0F010500000000000000
+  Int8: 5 Int
+  Int16: 5 Int
+  Int32: 5 Int
+  UInt8: 5 Int
+  Byte: 5 Int
+  UInt16: 5 Int
+  UInt32: 5 Int
+  Int: 5 Int
+  Int64: 5 Int
+  UInt64: 5 Int
+  Number: 5 Int
+  Any: 5 Int
+  Int?: 5 Int
+Float8 01FF1000
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Int: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Float: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Number: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  String: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  String?: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: type id 16 (Float8) is reserved or not supported.
+Float16 one and a half 01FF11003E
+  Float32: 1.5 Float
+  Float: 1.5 Float
+  Float64: 1.5 Float
+  Angle: 1.5 Float
+  Number: 1.5 Float
+  Any: 1.5 Float
+  Float32?: 1.5 Float
+Float16 smallest 01FF110100
+  Float32: 5.960464477539063E-08 Float
+  Float: 5.960464477539063E-08 Float
+  Float64: 5.960464477539063E-08 Float
+  Angle: 5.960464477539063E-08 Float
+  Number: 5.960464477539063E-08 Float
+  Any: 5.960464477539063E-08 Float
+  Float32?: 5.960464477539063E-08 Float
+Float16 below zero 01FF1100BC
+  Float32: -1 Float
+  Float: -1 Float
+  Float64: -1 Float
+  Angle: -1 Float
+  Number: -1 Float
+  Any: -1 Float
+  Float32?: -1 Float
+Float16 zero below zero 01FF110080
+  Float32: -0 Float
+  Float: -0 Float
+  Float64: -0 Float
+  Angle: -0 Float
+  Number: -0 Float
+  Any: -0 Float
+  Float32?: -0 Float
+Float16 infinite 01FF11007C
+  Float32: Infinity Float
+  Float: Infinity Float
+  Float64: Infinity Float
+  Angle: Infinity Float
+  Number: Infinity Float
+  Any: Infinity Float
+  Float32?: Infinity Float
+Float16 nan 01FF11007E
+  Float32: NaN Float
+  Float: NaN Float
+  Float64: NaN Float
+  Angle: NaN Float
+  Number: NaN Float
+  Any: NaN Float
+  Float32?: NaN Float
+Float16 largest 01FF11FF7B
+  Float32: 65504 Float
+  Float: 65504 Float
+  Float64: 65504 Float
+  Angle: 65504 Float
+  Number: 65504 Float
+  Any: 65504 Float
+  Float32?: 65504 Float
+BFloat16 01FF12C03F
+  Float32: 1.5 Float
+  Float: 1.5 Float
+  Float64: 1.5 Float
+  Angle: 1.5 Float
+  Number: 1.5 Float
+  Any: 1.5 Float
+  Float32?: 1.5 Float
+BFloat16 nan 01FF12C07F
+  Float32: NaN Float
+  Float: NaN Float
+  Float64: NaN Float
+  Angle: NaN Float
+  Number: NaN Float
+  Any: NaN Float
+  Float32?: NaN Float
+Float32 01FF130000C03F
+  Float32: 1.5 Float
+  Float: 1.5 Float
+  Float64: 1.5 Float
+  Angle: 1.5 Float
+  Number: 1.5 Float
+  Any: 1.5 Float
+  Float32?: 1.5 Float
+Float64 01FF14000000000000F83F
+  Float32: 1.5 Float
+  Float: 1.5 Float
+  Float64: 1.5 Float
+  Angle: 1.5 Float
+  Number: 1.5 Float
+  Any: 1.5 Float
+  Float32?: 1.5 Float
+Float64 tenth 01FF149A9999999999B93F
+  Float32: 0.10000000149011612 Float
+  Float: 0.1 Float
+  Float64: 0.1 Float
+  Angle: 0.1 Float
+  Number: 0.1 Float
+  Any: 0.1 Float
+  Float32?: 0.10000000149011612 Float
+String empty 01FF1500
+  Number:  String
+  String:  String
+  Any:  String
+  String?:  String
+String Latin-1 01FF1508E9FF
+  Number: éÿ String
+  String: éÿ String
+  Any: éÿ String
+  String?: éÿ String
+String Latin-1 with zero 01FF150C410042
+  Number: A B String
+  String: A B String
+  Any: A B String
+  String?: A B String
+String UTF-16 01FF1511410042D8
+  Number: A� String
+  String: A� String
+  Any: A� String
+  String?: A� String
+String UTF-16 pair 01FF15113DD838DC
+  Number: 🐸 String
+  String: 🐸 String
+  Any: 🐸 String
+  String?: 🐸 String
+String UTF-16 odd 01FF150D410042
+  Number: FLET3302 Malformed Fory XLang data at byte 7: a UTF-16 string has an odd number of bytes.
+  String: FLET3302 Malformed Fory XLang data at byte 7: a UTF-16 string has an odd number of bytes.
+  Any: FLET3302 Malformed Fory XLang data at byte 7: a UTF-16 string has an odd number of bytes.
+  String?: FLET3302 Malformed Fory XLang data at byte 7: a UTF-16 string has an odd number of bytes.
+String UTF-8 01FF150AC3A9
+  Number: é String
+  String: é String
+  Any: é String
+  String?: é String
+String UTF-8 broken 01FF1512F09F90C3
+  Number: �� String
+  String: �� String
+  Any: �� String
+  String?: �� String
+String of encoding 3 01FF150741
+  Number: FLET3302 Malformed Fory XLang data at byte 5: a string uses the reserved encoding 3.
+  String: FLET3302 Malformed Fory XLang data at byte 5: a string uses the reserved encoding 3.
+  Any: FLET3302 Malformed Fory XLang data at byte 5: a string uses the reserved encoding 3.
+  String?: FLET3302 Malformed Fory XLang data at byte 5: a string uses the reserved encoding 3.
+String longer than the message 01FF1512414243
+  Number: FLET3302 Malformed Fory XLang data at byte 4: a string claims 4 bytes but only 3 remain.
+  String: FLET3302 Malformed Fory XLang data at byte 4: a string claims 4 bytes but only 3 remain.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: a string claims 4 bytes but only 3 remain.
+  String?: FLET3302 Malformed Fory XLang data at byte 4: a string claims 4 bytes but only 3 remain.
+String of a huge length 01FF15FEFFFFFFFFFFFFFFFF
+  Number: FLET3302 Malformed Fory XLang data at byte 12: a string claims 4611686018427387903 bytes but only 0 remain.
+  String: FLET3302 Malformed Fory XLang data at byte 12: a string claims 4611686018427387903 bytes but only 0 remain.
+  Any: FLET3302 Malformed Fory XLang data at byte 12: a string claims 4611686018427387903 bytes but only 0 remain.
+  String?: FLET3302 Malformed Fory XLang data at byte 12: a string claims 4611686018427387903 bytes but only 0 remain.
+None 01FF24
+  Number: null Null
+  Any: null Null
+Duration 01FF25020065CD1D
+  Number: 1.5 Float
+  Duration: 1.5 Float
+  Any: 1.5 Float
+  Duration?: 1.5 Float
+Duration negative 01FF25010000000000
+  Number: FLET3302 Malformed Fory XLang data at byte 8: 1 byte(s) follow the value.
+  Duration: FLET3302 Malformed Fory XLang data at byte 8: 1 byte(s) follow the value.
+  Any: FLET3302 Malformed Fory XLang data at byte 8: 1 byte(s) follow the value.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 8: 1 byte(s) follow the value.
+Duration below zero 01FF250100000000
+  Number: -1 Float
+  Duration: -1 Float
+  Any: -1 Float
+  Duration?: -1 Float
+Duration ns below zero 01FF2502FFFFFFFF
+  Number: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries -1 ns, outside [0, 10^9).
+  Duration: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries -1 ns, outside [0, 10^9).
+  Any: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries -1 ns, outside [0, 10^9).
+  Duration?: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries -1 ns, outside [0, 10^9).
+Duration ns too many 01FF250200CA9A3B
+  Number: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries 1000000000 ns, outside [0, 10^9).
+  Duration: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries 1000000000 ns, outside [0, 10^9).
+  Any: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries 1000000000 ns, outside [0, 10^9).
+  Duration?: FLET3302 Malformed Fory XLang data at byte 8: a DURATION carries 1000000000 ns, outside [0, 10^9).
+Duration ns most 01FF2502FFC99A3B
+  Number: 1.999999999 Float
+  Duration: 1.999999999 Float
+  Any: 1.999999999 Float
+  Duration?: 1.999999999 Float
+Timestamp 01FF2600
+  Number: FLET3302 Malformed Fory XLang data at byte 3: Timestamp values cannot be decoded here.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: Timestamp values cannot be decoded here.
+Date 01FF2700
+  Number: FLET3302 Malformed Fory XLang data at byte 3: Date values cannot be decoded here.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: Date values cannot be decoded here.
+Decimal 01FF2800
+  Number: FLET3302 Malformed Fory XLang data at byte 3: Decimal values cannot be decoded here.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: Decimal values cannot be decoded here.
+Array 01FF2A00
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Int: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Float: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Number: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  String: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  String?: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: type id 42 (Array) is reserved or not supported.
+unknown 01FF39
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Int: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Float: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Number: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  String: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  String?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 57.
+unknown 01FF00
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Int: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Float: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Number: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  String: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  String?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: unknown type id 0.
+unknown 01FFFFFFFFFF0F
+  Int8: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Int16: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Int32: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Int: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Int64: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Float32: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Float: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Float64: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Angle: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Number: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Bool: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  String: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Duration: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Any: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Int?: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  String?: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 7: unknown type id 4294967295.
+Struct 01FF1B07
+  Number: FLET3302 Malformed Fory XLang data at byte 4: this program has no type for Struct #7; register one with fory.register.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: this program has no type for Struct #7; register one with fory.register.
+CompatibleStruct 01FF1C07
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Int: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Float: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Number: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  String: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Any: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  String?: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: compatible structs (meta share) are not supported; configure the peer in schema-consistent mode (Java CompatibleMode.SCHEMA_CONSISTENT, pyfory compatible=False).
+NamedStruct 01FF1D00000801
+  Int8: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Int16: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Int32: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Byte: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Int: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Int64: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Float32: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Float: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Float64: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Angle: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Number: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Bool: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  String: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Duration: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Any: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Int?: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  String?: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 4 bytes but only 0 remain.
+Ext 01FF1F05
+  Number: FLET3302 Malformed Fory XLang data at byte 4: Ext #5 values cannot be decoded here.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: Ext #5 values cannot be decoded here.
+Union 01FF2101FF0502
+  Number: FLET3302 Malformed Fory XLang data at byte 3: Union values cannot be decoded here.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: Union values cannot be decoded here.
+none left 01FF
+  Int8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Int16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Int32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  UInt8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Byte: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  UInt16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  UInt32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Int: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Int64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  UInt64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Float32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Float: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Float64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Angle: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Number: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Bool: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  String: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Duration: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Int?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Bool?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  String?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Float32?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+  Duration?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 2, 0 left.
+null 01FD
+  Int8: FLET3302 Malformed Fory XLang data at byte 2: null where a Int8 is required.
+  Int16: FLET3302 Malformed Fory XLang data at byte 2: null where a Int16 is required.
+  Int32: FLET3302 Malformed Fory XLang data at byte 2: null where a Int32 is required.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt8 is required.
+  Byte: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt8 is required.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt16 is required.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt32 is required.
+  Int: FLET3302 Malformed Fory XLang data at byte 2: null where a Int is required.
+  Int64: FLET3302 Malformed Fory XLang data at byte 2: null where a Int is required.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt64 is required.
+  Float32: FLET3302 Malformed Fory XLang data at byte 2: null where a Float32 is required.
+  Float: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Float64: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Angle: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Number: null Null
+  Bool: FLET3302 Malformed Fory XLang data at byte 2: null where a Bool is required.
+  String: FLET3302 Malformed Fory XLang data at byte 2: null where a String is required.
+  Duration: FLET3302 Malformed Fory XLang data at byte 2: null where a Duration is required.
+  Any: null Null
+  Int?: null Null
+  Bool?: null Null
+  String?: null Null
+  Float32?: null Null
+  Duration?: null Null
+null and more 01FD00
+  Int8: FLET3302 Malformed Fory XLang data at byte 2: null where a Int8 is required.
+  Int16: FLET3302 Malformed Fory XLang data at byte 2: null where a Int16 is required.
+  Int32: FLET3302 Malformed Fory XLang data at byte 2: null where a Int32 is required.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt8 is required.
+  Byte: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt8 is required.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt16 is required.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt32 is required.
+  Int: FLET3302 Malformed Fory XLang data at byte 2: null where a Int is required.
+  Int64: FLET3302 Malformed Fory XLang data at byte 2: null where a Int is required.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 2: null where a UInt64 is required.
+  Float32: FLET3302 Malformed Fory XLang data at byte 2: null where a Float32 is required.
+  Float: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Float64: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Angle: FLET3302 Malformed Fory XLang data at byte 2: null where a Float is required.
+  Number: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  Bool: FLET3302 Malformed Fory XLang data at byte 2: null where a Bool is required.
+  String: FLET3302 Malformed Fory XLang data at byte 2: null where a String is required.
+  Duration: FLET3302 Malformed Fory XLang data at byte 2: null where a Duration is required.
+  Any: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  Int?: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  String?: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 2: 1 byte(s) follow the value.
+a null message 03
+  Int8: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Int8 is required.
+  Int16: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Int16 is required.
+  Int32: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Int32 is required.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 1: a null message where a UInt8 is required.
+  Byte: FLET3302 Malformed Fory XLang data at byte 1: a null message where a UInt8 is required.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 1: a null message where a UInt16 is required.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 1: a null message where a UInt32 is required.
+  Int: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Int is required.
+  Int64: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Int is required.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 1: a null message where a UInt64 is required.
+  Float32: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Float32 is required.
+  Float: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Float is required.
+  Float64: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Float is required.
+  Angle: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Float is required.
+  Number: null Null
+  Bool: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Bool is required.
+  String: FLET3302 Malformed Fory XLang data at byte 1: a null message where a String is required.
+  Duration: FLET3302 Malformed Fory XLang data at byte 1: a null message where a Duration is required.
+  Any: null Null
+  Int?: null Null
+  Bool?: null Null
+  String?: null Null
+  Float32?: null Null
+  Duration?: null Null
+a null message and more 0300
+  Int8: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Int16: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Int32: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  UInt8: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Byte: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  UInt16: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  UInt32: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Int: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Int64: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  UInt64: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Float32: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Float: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Float64: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Angle: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Number: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Bool: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  String: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Duration: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Any: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Int?: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Bool?: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  String?: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Float32?: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+  Duration?: FLET3302 Unsupported Fory header 0x03: out-of-band buffers and reserved flags are not supported.
+no header 
+  Int8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Int16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Int32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  UInt8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Byte: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  UInt16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  UInt32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Int: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Int64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  UInt64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Float32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Float: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Float64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Angle: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Number: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Bool: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  String: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Duration: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Int?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Bool?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  String?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Float32?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+  Duration?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 0, 0 left.
+native mode 00FF0702
+  Int8: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Int16: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Int32: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  UInt8: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Byte: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  UInt16: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  UInt32: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Int: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Int64: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  UInt64: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Float32: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Float: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Float64: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Angle: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Number: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Bool: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  String: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Duration: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Any: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Int?: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Bool?: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  String?: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Float32?: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+  Duration?: FLET3302 The data is Fory native-mode (not XLang): its header has no XLang flag.
+header 4 04FF0702
+  Int8: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Int16: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Int32: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  UInt8: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Byte: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  UInt16: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  UInt32: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Int: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Int64: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  UInt64: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Float32: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Float: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Float64: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Angle: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Number: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Bool: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  String: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Duration: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Any: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Int?: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Bool?: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  String?: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Float32?: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+  Duration?: FLET3302 Unsupported Fory header 0x04: out-of-band buffers and reserved flags are not supported.
+header 255 FF
+  Int8: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Int16: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Int32: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  UInt8: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Byte: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  UInt16: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  UInt32: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Int: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Int64: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  UInt64: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Float32: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Float: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Float64: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Angle: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Number: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Bool: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  String: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Duration: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Any: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Int?: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Bool?: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  String?: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Float32?: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+  Duration?: FLET3302 Unsupported Fory header 0xFF: out-of-band buffers and reserved flags are not supported.
+guide 02FF0702
+  Int8: 1 Int
+  Int16: 1 Int
+  Int32: 1 Int
+  UInt8: 1 Int
+  Byte: 1 Int
+  UInt16: 1 Int
+  UInt32: 1 Int
+  Int: 1 Int
+  Int64: 1 Int
+  UInt64: 1 Int
+  Number: 1 Int
+  Any: 1 Int
+  Int?: 1 Int
+no value 01
+  Int8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Int16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Int32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  UInt8: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Byte: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  UInt16: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  UInt32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Int: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Int64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  UInt64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Float32: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Float: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Float64: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Angle: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Number: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Bool: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  String: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Duration: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Any: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Int?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Bool?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  String?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Float32?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+  Duration?: FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+flag 1 0101
+  Int8: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Int16: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Int32: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Byte: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Int: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Int64: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Float32: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Float: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Float64: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Angle: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Number: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Bool: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  String: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Duration: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Any: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Int?: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  String?: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x01.
+a reference to nothing 01FE00
+  Int8: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Int16: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Int32: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Byte: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Int: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Int64: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Float32: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Float: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Float64: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Angle: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Number: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Bool: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  String: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Duration: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Any: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Int?: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Bool?: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  String?: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Float32?: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+  Duration?: FLET3302 Malformed Fory XLang data at byte 3: a reference to value #0, which was never written.
+a value to refer to 01000702
+  Int8: 1 Int
+  Int16: 1 Int
+  Int32: 1 Int
+  UInt8: 1 Int
+  Byte: 1 Int
+  UInt16: 1 Int
+  UInt32: 1 Int
+  Int: 1 Int
+  Int64: 1 Int
+  UInt64: 1 Int
+  Number: 1 Int
+  Any: 1 Int
+  Int?: 1 Int
+more after it 01FF070200
+  Int8: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Int16: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Int32: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  UInt8: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Byte: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  UInt16: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  UInt32: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Int: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Int64: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  UInt64: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Number: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Any: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.
+  Int?: FLET3302 Malformed Fory XLang data at byte 4: 1 byte(s) follow the value.

@@ -1,0 +1,76 @@
+// std.codec: the three codecs by name, what Raw takes and gives, and every refusal.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+include codec;
+record Point { x: Float, y: Float }
+enum Shape { Dot, Circle(Float) }
+fun out<T>(read: Result<T, Error>): String { return said(read); }
+for (name in ["Json", "Binary", "Raw", "json", "", "Fory \"x\"", "Json "]) {
+    print(name, of(fun(): String { return codec.contentType(name); }));
+    print(of(fun(): String { return hex(codec.toBytes(name, 5)); }));
+    print(of(fun(): String { return hex(codec.toBytes(name, "é🐸")); }));
+    print(of(fun(): String { return hex(codec.toBytes(name, Point(x: 1.0, y: 2.0))); }));
+    print(of(fun(): String { return said(codec.fromBytes<Int>(name, bytes("35"))); }));
+    print(of(fun(): String { return said(codec.fromBytes<String>(name, bytes("35"))); }));
+}
+List<UInt8> few = [0, 1, 255];
+List<Int> wide = [1, 2, 300];
+List<Int> below = [1, -2];
+List<Any> texts = [1, "a", 300];
+List<Any> texts2 = [300, "a"];
+List<Int?> holes = [1, null];
+List<Float> reals = [1.0];
+List<Any> empty = [];
+List<Bool> flags = [true];
+Map<String, Int> map = { a: 1 };
+Map<Int, Point?> noPoints = {};
+print(hex(codec.toBytes("Raw", few)), hex(codec.toBytes("Raw", [1, 2])), hex(codec.toBytes("Raw", empty)), hex(codec.toBytes("Raw", "")), hex(codec.toBytes("Raw", "🐸".substring(0, 1))));
+print(of(fun(): String { return hex(codec.toBytes("Raw", wide)); }), of(fun(): String { return hex(codec.toBytes("Raw", below)); }));
+print(of(fun(): String { return hex(codec.toBytes("Raw", texts)); }), of(fun(): String { return hex(codec.toBytes("Raw", texts2)); }));
+print(of(fun(): String { return hex(codec.toBytes("Raw", holes)); }), of(fun(): String { return hex(codec.toBytes("Raw", reals)); }), of(fun(): String { return hex(codec.toBytes("Raw", flags)); }));
+print(of(fun(): String { return hex(codec.toBytes("Raw", map)); }), of(fun(): String { return hex(codec.toBytes("Raw", 1.5)); }), of(fun(): String { return hex(codec.toBytes("Raw", true)); }));
+print(of(fun(): String { return hex(codec.toBytes("Raw", Shape.Dot)); }), of(fun(): String { return hex(codec.toBytes<Point?>("Raw", null)); }), of(fun(): String { return hex(codec.toBytes<Any?>("Raw", null)); }));
+print(of(fun(): String { return hex(codec.toBytes<List<Point>>("Raw", [Point(x: 1.0, y: 2.0)])); }), of(fun(): String { return hex(codec.toBytes("Raw", noPoints)); }));
+for (message in ["", "61", "C3A9", "F09F90B8", "FF", "C3", "C0AF", "EDA0BD", "F4908080", "EFBFBD", "EFBBBF61", "0061", "E282", "EFBFBD80", "3130"]) {
+    List<UInt8> b = bytes(message);
+    print(message, out(codec.fromBytes<String>("Raw", b)), out(codec.fromBytes<String?>("Raw", b)), out(codec.fromBytes<List<UInt8>>("Raw", b)), out(codec.fromBytes<List<Byte>>("Raw", b)),
+        out(codec.fromBytes<List<Int>>("Raw", b)), out(codec.fromBytes<List>("Raw", b)), out(codec.fromBytes<Any>("Raw", b)));
+}
+List<UInt8> b = bytes("0102");
+print(of(fun(): String { return said(codec.fromBytes<Any?>("Raw", b)); }), of(fun(): String { return said(codec.fromBytes<Int>("Raw", b)); }));
+print(of(fun(): String { return said(codec.fromBytes<List<Int8>>("Raw", b)); }), of(fun(): String { return said(codec.fromBytes<List<UInt8>?>("Raw", b)); }));
+print(of(fun(): String { return said(codec.fromBytes<Point>("Raw", b)); }), of(fun(): String { return said(codec.fromBytes<List<Point>>("Raw", b)); }), of(fun(): String { return said(codec.fromBytes<Map<String, Point?>>("Raw", b)); }));
+match (codec.fromBytes<List<Int>>("Raw", b)) { Ok(read) => { read.add(1000); print(read, of(fun(): String { return hex(codec.toBytes("Raw", read)); })); }, Err(error) => print(error.message) }
+match (codec.fromBytes<List<UInt8>>("Raw", b)) { Ok(read) => { read.add(100); print(read, hex(codec.toBytes("Raw", read))); }, Err(error) => print(error.message) }
+match (codec.fromBytes<Any>("Raw", b)) { Ok(read) => { List<Any> any = read; any.add("x"); print(any); }, Err(error) => print(error.message) }
+
+// Binary is std.fory by another name.
+print(hex(codec.toBytes("Binary", Shape.Circle(1.5))), hex(fory.encode(Shape.Circle(1.5))));
+print(of(fun(): String { return hex(codec.toBytes<Any>("Binary", fun(): Int { return 1; })); }));
+print(out(codec.fromBytes<Shape>("Binary", fory.encode(Shape.Circle(1.5)))), out(codec.fromBytes<Shape>("Binary", bytes("01FF0702"))), out(codec.fromBytes<Shape>("Binary", bytes(""))));
+print(of(fun(): String { return said(codec.fromBytes<Result<Int, Int>>("Binary", b)); }));
+
+// Bytes that are not bytes.
+fun loose(value: Any): Any { return value; }
+for (codecName in ["Json", "Binary", "Raw"]) {
+    for (held in [wide, below, texts, texts2, holes, loose("text"), loose(5)]) {
+        print(codecName, held, of(fun(): String { return said(codec.fromBytes<Any>(codecName, held as List<UInt8>)); }), of(fun(): String { return said(fory.decode<Any>(held as List<UInt8>)); }));
+    }
+}

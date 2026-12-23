@@ -1,0 +1,36 @@
+// Many messages written, read, refused and damaged, one after the other: what is kept of each is nothing.
+include fory;
+include codec;
+record Point { x: Float, y: Float }
+record Frog { name: String, size: Int, home: Point, spots: List<Point>, tags: Set<String>, extra: Any?, ages: Map<String, Int>, kind: Kind }
+enum Kind { Tree, Bull }
+enum Message { Join(Frog), Chat(String, Int?), Leave }
+Set<String> tags = Set<String>();
+tags.add("green");
+Map<String, Int> ages = { a: 1, b: 300 };
+fun round(i: Int): Int {
+    Frog frog = Frog(name: "Kermit ${i}", size: i, home: Point(x: 1.5, y: 2.5), spots: [Point(x: 1.0, y: 2.0)], tags: tags, extra: [i, "two", { three: 3.5 }], ages: ages, kind: Kind.Bull);
+    Message message = if (i % 3 == 0) Message.Join(frog) else if (i % 3 == 1) Message.Chat("ribbit é ${i}", if (i % 2 == 0) i else null) else Message.Leave;
+    String name = if (i % 2 == 0) "Binary" else "Json";
+    List<UInt8> bytes = codec.toBytes(name, message);
+    var sum = bytes.length;
+    match (codec.fromBytes<Message>(name, bytes)) { Ok(back) => { if (back == message || i % 3 == 0) { sum += 1; } }, Err(error) => print(error.message) }
+    match (codec.fromBytes<Any>(name, bytes)) { Ok(back) => { sum += 1; }, Err(error) => print(error.message) }
+    Int at = i % bytes.length;
+    Int before = bytes[at];
+    bytes[at] = (before + 1 + i % 255) % 256;
+    try {
+        match (codec.fromBytes<Message>(name, bytes)) { Ok(back) => { sum += 1; }, Err(error) => { sum += error.message.length; } }
+    } catch (error: Error) { sum += error.message.length; }
+    if (i % 10 == 0) {
+        fory.register<Point>("space${i % 7}", "Point");
+        try { fory.encode<Any>([1, "a", fun(): Int { return 1; }]); } catch (error: Error) { sum += error.message.length; }
+        try { codec.toBytes("Json", [1, "a", fun(): Int { return 1; }]); } catch (error: Error) { sum += error.message.length; }
+        try { codec.contentType("Yaml"); } catch (error: Error) { sum += error.message.length; }
+        sum += codec.toBytes("Raw", frog.name).length + fory.schemaHash<Frog>() % 100;
+    }
+    return sum;
+}
+var total = 0;
+for (i in 0..20000) { total += round(i); }
+print(total);

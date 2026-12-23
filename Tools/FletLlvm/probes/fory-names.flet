@@ -1,0 +1,108 @@
+// The names and the numbers of types in std.fory, how names are packed, schemaHash, and headerStyle.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+record Point { x: Float, y: Float }
+record XMLHttpRequest { url: String }
+record Vec2 { x: Float32, y: Float32 }
+record AB { v: Int }
+record Under_score { v: Int }
+record Lower { v: Int, other: Other?, all: List<Any?>, by: Map<String, Lower>, set: Set<Int>, any: Any, d: Duration, bytes: List<UInt8> }
+record Other { b: Int?, a: String, back: Lower? }
+enum Color { Red, Green }
+enum Shape { Dot, Circle(Float), Rect(Float?, Shape), Paint(Color, List<Shape>) }
+fun point(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Point>(b)); }); }
+fun any(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun does(act: fun(): Void) { try { act(); print("done"); } catch (error: Error) { print(error.code, error.message); } }
+Point p = Point(x: 1.0, y: 2.0);
+Vec2 v = Vec2(x: 1.0, y: 2.0);
+print(hex(fory.encode(XMLHttpRequest(url: "u"))), hex(fory.encode(v)), hex(fory.encode(AB(v: 1))), hex(fory.encode(Under_score(v: 1))));
+
+print(fory.schemaHash<Int>(), fory.schemaHash<Int?>(), fory.schemaHash<Any>(), fory.schemaHash<Any?>(), fory.schemaHash<Bool>(), fory.schemaHash<String>());
+print(fory.schemaHash<Duration>(), fory.schemaHash<List<UInt8>>(), fory.schemaHash<List<Int>>(), fory.schemaHash<List<Int?>>(), fory.schemaHash<List<Float32>>());
+print(fory.schemaHash<Map<String, List<Int>>>(), fory.schemaHash<Set<String>>(), fory.schemaHash<List>(), fory.schemaHash<Map<Any, Any>>());
+print(fory.schemaHash<Point>(), fory.schemaHash<Point?>(), fory.schemaHash<Vec2>(), fory.schemaHash<Lower>(), fory.schemaHash<Other>(), fory.schemaHash<List<Lower>>());
+print(fory.schemaHash<Color>(), fory.schemaHash<Shape>(), fory.schemaHash<XMLHttpRequest>());
+
+// Every way a name is packed, and back.
+for (name in ["Point", "point", "p", "P", "PP", "aP", "PointOfView", "aLongNameOfAType", "ALLCAPS", "name$1", "x_y", "x.y", "X.y", "a|b", "A|b", "é", "Ünder", "🐸", "with space", "Name9", "9", "abcde",
+    "abcdef", "Abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "éééééééééé", "-", "\"", "a/b", "x".substring(0, 1) + "🐸".substring(0, 1)]) {
+    for (space in ["", "game", "Game.World_2", "a.b.c", "no$such", "org.example.averyveryverylongnamespace", "é"]) {
+        fory.register<Point>(space, name);
+        List<UInt8> b = fory.encode(p);
+        print(space, name, hex(b), point(b), any(b), fory.schemaHash<Point>());
+    }
+}
+fory.register<Point>("game", "Point");
+List<Any> both = [p, v, p, AB(v: 1), Point(x: 0.0, y: 0.0), Color.Red, Color.Green, Shape.Dot];
+fory.register<Vec2>("game", "Vec2");
+fory.register<AB>("Vec2", "game");
+fory.register<Color>("game", "Color");
+print(hex(fory.encode(both)), any(fory.encode(both)));
+
+// Numbers.
+for (id in [0, 1, 127, 128, 4294967294]) {
+    fory.registerId<Point>(id);
+    print(hex(fory.encode(p)), point(fory.encode(p)), any(fory.encode(p)), fory.schemaHash<Point>());
+}
+fory.registerId<Color>(7);
+fory.registerId<Shape>(8);
+print(hex(fory.encode(both)), any(fory.encode(both)), fory.schemaHash<Shape>());
+
+// Refused.
+does(fun(): Void { fory.registerId<Point>(-1); });
+does(fun(): Void { fory.registerId<Point>(4294967295); });
+does(fun(): Void { fory.registerId<Point>(7); });
+does(fun(): Void { fory.registerId<Color>(7); });
+does(fun(): Void { fory.registerId<Int>(-1); });
+does(fun(): Void { fory.registerId<Int>(3); });
+does(fun(): Void { fory.registerId<List<Point>>(3); });
+does(fun(): Void { fory.registerId<Any>(3); });
+does(fun(): Void { fory.registerId<Point?>(9); });
+print(hex(fory.encode(p)));
+does(fun(): Void { fory.register<Vec2>("Vec2", "game"); });
+does(fun(): Void { fory.register<Vec2>("", "AB"); });
+does(fun(): Void { fory.register<Point>("game", "Vec2"); });
+does(fun(): Void { fory.register<Point>("game", "Color"); });
+does(fun(): Void { fory.register<Point>("", "Shape"); });
+does(fun(): Void { fory.register<Lower>("", "Other"); });
+does(fun(): Void { fory.register<Lower>("", "Lower"); });
+does(fun(): Void { fory.register<Point>("", ""); });
+does(fun(): Void { fory.register<Point>("a\nb", "c"); });
+does(fun(): Void { fory.register<Point>("", "a\tb"); });
+does(fun(): Void { fory.register<List<Int>>("a", "b"); });
+does(fun(): Void { fory.register<List<Point>>("a", "b"); });
+does(fun(): Void { fory.register<Map<String, Point?>>("a", ""); });
+does(fun(): Void { fory.register<Set<Point?>>("a", "b"); });
+does(fun(): Void { fory.register<List<UInt8>>("a", "b"); });
+does(fun(): Void { fory.register<Duration>("a", "b"); });
+String long = "";
+for (i in 0..255) { long = long + "n"; }
+does(fun(): Void { fory.register<Point>(long, long); });
+print(fory.encode(p).length, point(fory.encode(p)));
+does(fun(): Void { fory.register<Point>("", long + "n"); });
+does(fun(): Void { fory.register<Point>(long + "n", "a"); });
+
+does(fun(): Void { fory.headerStyle("guide"); });
+print(hex(fory.encode(7)), any(fory.encode(7)));
+does(fun(): Void { fory.headerStyle("Guide"); });
+does(fun(): Void { fory.headerStyle(""); });
+print(hex(fory.encode(7)));
+does(fun(): Void { fory.headerStyle("spec"); });
+print(hex(fory.encode(7)));

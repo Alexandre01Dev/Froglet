@@ -1,0 +1,157 @@
+// The Json codec of std.codec: what it writes, and texts of every shape read as many types, with what is wrong with each.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+include codec;
+record Point { x: Float, y: Float }
+record Item { name: String, count: Int8, tag: String?, at: Point?, extra: Any?, more: List<Int?>, wait: Duration, small: Float32 }
+record Deep { inner: Map<String, List<Item>>, set: Set<Int>, bytes: List<UInt8>, kinds: Map<Kind, Shape> }
+record Loop { value: Int, next: Loop? }
+record Quote { a: Int, ab: Int }
+enum Kind { Small, Large }
+enum Shape { Dot, Circle(Float), Rect(Float, Int), Maybe(Int?), Of(Item?), All(List<Shape>), Any2(Any, Any) }
+fun json(value: Any): String { return of(fun(): String { return fromUtf8(codec.toBytes("Json", value)); }); }
+fun char(code: Int): String { List<UInt8> b = []; b.add(code); return match (codec.fromBytes<String>("Raw", b)) { Ok(text) => text, Err(error) => "" }; }
+String q = char(34);
+String back = char(92);
+String frog = "🐸";
+
+// Written.
+print(json(1), json(-9223372036854775807 - 1), json(1.5), json(-0.0), json(100000000.0 * 100000000.0), json(0.00001), json(0.1), json(true), json(false), json("a"));
+print(json("é" + frog + "<>&'" + q + back + "/" + char(9) + char(10) + char(13) + char(8) + char(12) + char(0) + char(31) + char(127) + "+`~ ÿĀ"), json(frog.substring(0, 1)), json("漢字ñ€"));
+List<Any> itself = [1];
+List<Int> ints = [1, 2];
+List<UInt8> few = [3, 255];
+Map<Any, Any> keys = { 1: 1, a: "b", true: [1] };
+keys[1.5] = 2;
+keys[Kind.Small] = 3;
+keys[ints] = 4;
+Set<Any> set = Set<Any>();
+set.add(1);
+set.add("x");
+Map<String, Int> none = {};
+print(json(ints), json(few), json([]), json(keys), json(none), json(set), json([1, "two", 3.5, true, [4], { five: 5 }]));
+List<Int?> some = [1, null];
+Item item = Item(name: "n", count: 3, tag: null, at: Point(x: 1.0, y: -2.5), extra: { a: 1 }, more: some, wait: 1500ms, small: 0.1);
+print(json(item), json(Kind.Large), json(Shape.Dot), json(Shape.Circle(1.5)), json(Shape.Rect(1.0, 2)), json(Shape.Maybe(null)), json(Shape.Of(item)));
+print(json(Shape.Any2(Shape.Dot, [Shape.Circle(2.0)])), of(fun(): String { return fromUtf8(codec.toBytes<Int?>("Json", null)); }));
+Float infinite = match (codec.fromBytes<Float>("Json", toUtf8("1e400"))) { Ok(value) => value, Err(error) => 0.0 };
+Result<Int, String> good = Ok(1);
+print(json(infinite), json([1.0, infinite - infinite]), json(fun(): Int { return 1; }), json({ a: fun(): Int { return 1; } }), json(good), json([good]));
+itself.add(itself);
+print(json(itself));
+List<Any> nest = [];
+for (i in 0..63) { List<Any> around = []; around.add(nest); nest = around; }
+print(json(nest).length, json([nest]).length, json([[nest]]));
+Loop? loop = null;
+for (i in 0..64) { loop = Loop(value: i, next: loop); }
+print(json(Loop(value: 0, next: loop)));
+
+// Read.
+fun asInt(t: String): String { return of(fun(): String { return said(codec.fromBytes<Int>("Json", toUtf8(t))); }); }
+fun asInt8(t: String): String { return of(fun(): String { return said(codec.fromBytes<Int8>("Json", toUtf8(t))); }); }
+fun asUInt64(t: String): String { return of(fun(): String { return said(codec.fromBytes<UInt64>("Json", toUtf8(t))); }); }
+fun asFloat(t: String): String { return of(fun(): String { return said(codec.fromBytes<Float>("Json", toUtf8(t))); }); }
+fun asFloat32(t: String): String { return of(fun(): String { return said(codec.fromBytes<Float32>("Json", toUtf8(t))); }); }
+fun asBool(t: String): String { return of(fun(): String { return said(codec.fromBytes<Bool>("Json", toUtf8(t))); }); }
+fun asString(t: String): String { return of(fun(): String { return said(codec.fromBytes<String>("Json", toUtf8(t))); }); }
+fun asDuration(t: String): String { return of(fun(): String { return said(codec.fromBytes<Duration>("Json", toUtf8(t))); }); }
+fun asAny(t: String): String { return of(fun(): String { return said(codec.fromBytes<Any>("Json", toUtf8(t))); }); }
+fun asIntOrNull(t: String): String { return of(fun(): String { return said(codec.fromBytes<Int?>("Json", toUtf8(t))); }); }
+fun asInts(t: String): String { return of(fun(): String { return said(codec.fromBytes<List<Int>>("Json", toUtf8(t))); }); }
+fun asBytes(t: String): String { return of(fun(): String { return said(codec.fromBytes<List<UInt8>>("Json", toUtf8(t))); }); }
+fun asHoles(t: String): String { return of(fun(): String { return said(codec.fromBytes<List<String?>>("Json", toUtf8(t))); }); }
+fun asSet(t: String): String { return of(fun(): String { return said(codec.fromBytes<Set<Int>>("Json", toUtf8(t))); }); }
+fun asMap(t: String): String { return of(fun(): String { return said(codec.fromBytes<Map<String, Int>>("Json", toUtf8(t))); }); }
+fun asNumbered(t: String): String { return of(fun(): String { return said(codec.fromBytes<Map<Int8, Any?>>("Json", toUtf8(t))); }); }
+fun asKinds(t: String): String { return of(fun(): String { return said(codec.fromBytes<Map<Kind, Int>>("Json", toUtf8(t))); }); }
+fun asReals(t: String): String { return of(fun(): String { return said(codec.fromBytes<Map<Float, Int>>("Json", toUtf8(t))); }); }
+fun asPoint(t: String): String { return of(fun(): String { return said(codec.fromBytes<Point>("Json", toUtf8(t))); }); }
+fun asItem(t: String): String { return of(fun(): String { return said(codec.fromBytes<Item>("Json", toUtf8(t))); }); }
+fun asDeep(t: String): String { return of(fun(): String { return said(codec.fromBytes<Deep>("Json", toUtf8(t))); }); }
+fun asKind(t: String): String { return of(fun(): String { return said(codec.fromBytes<Kind>("Json", toUtf8(t))); }); }
+fun asShape(t: String): String { return of(fun(): String { return said(codec.fromBytes<Shape>("Json", toUtf8(t))); }); }
+fun asQuote(t: String): String { return of(fun(): String { return said(codec.fromBytes<Quote>("Json", toUtf8(t))); }); }
+fun asLoop(t: String): String { return of(fun(): String { return said(codec.fromBytes<Loop>("Json", toUtf8(t))); }); }
+// ' stands for ", and | for a backslash.
+fun text(written: String): String { return written.replace("'", q).replace("|", back); }
+for (t in ["1", "-1", "0", "-0", "1.0", "1.5", "1e2", "1E+2", "-1.5e-3", "127", "128", "-129", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+    "123456789012345678901234567890", "0.1", "1e400", "-1e400", "1e-400", "3.4028236e38", "16777217", "true", "false", "null", text("'text'"), "[]", "{}", "[1]", text("{'a':1}"), " 5 "]) {
+    print(t, "Int:", asInt(t), "Int8:", asInt8(t), "UInt64:", asUInt64(t), "Float:", asFloat(t), "Float32:", asFloat32(t));
+    print("  Bool:", asBool(t), "String:", asString(t), "Duration:", asDuration(t), "Any:", asAny(t), "Int?:", asIntOrNull(t));
+    print("  List:", asInts(t), "Bytes:", asBytes(t), "Set:", asSet(t), "Map:", asMap(t), "Point:", asPoint(t), "Kind:", asKind(t), "Shape:", asShape(t));
+}
+for (t in ["", " ", "01", "-", "+1", "1.", ".5", "1e", "1e+", "1x", "tru", "trux", "falsy", "nulL", "nul", "[", "[1", "[1,", "[1,]", "[,1]", "[1 2]", "]", "{", text("{'a'"), text("{'a':"), text("{'a':1"), text("{'a':1,"),
+    text("{'a':1,}"), text("{a:1}"), "{1:1}", text("{'a' 1}"), text("{'a':1 'b':2}"), "}", text("'abc"), text("'a|x'"), text("'a|u12'"), text("'a|u12G4'"), text("'a|"), text("'|'"), "1 1", "[]]", "/* c */ 1", "NaN", "é",
+    text("'a" + char(10) + "'"), text("'a" + char(9) + "'"), "[1," + char(10) + " 2," + char(10) + "  x]", char(10) + char(10) + " }", char(0), "1" + char(0), "[true,fals]", "[1}", text("{'a':1]")]) {
+    print(t, asAny(t));
+}
+for (t in ["'|u0041|n|t|'||/|/|b|f|r'", "'|uD83D|uDC38'", "'|uD83D'", "'|uDC38'", "'|uD83Dx'", "'|uD83D|n'", "'|uD83D|u0041'", "'|uDC38|uD83D'", "'|u0000'", "'|uFFFD|uFFFF'"]) {
+    print(t, asString(text(t)), asAny(text("[" + t + "]")), asMap(text("{" + t + ":1}")), asPoint(text("{" + t + ":1,'x':1,'y':2}")), asPoint(text("{'x':1,'y':2," + t + ":1}")));
+}
+for (t in ["{'x':1,'y':2}", "{'y':2,'x':1,'z':3}", "{'x':1}", "{'x':1,'y':null}", "{'x':1,'y':'2'}", "{'x':1,'x':3,'y':2}", "{'|u0078':1,'y':2}", "{'x':1,'|u0078':5,'y':2}", "{'X':1,'y':2}", "[1,2]", "{'x':1,'y':2,'|uD83D':1}",
+    "{'x':1,'y|uD83D':2,'y':3}", "{'x':1,'y':3,'y|uD83D':2}", "{'x':1,'y':3,'|uD83Dyy':2}"]) { print(t, asPoint(text(t))); }
+for (t in ["{'a':1,'ab':2}", "{'|u0061':1,'a|u0062':2}", "{'a|u0062':2}", "{'a':1,'a|uD83D':2,'ab':3}", "{'a':1,'ab':3,'a|uD83D':2}"]) { print(t, asQuote(text(t))); }
+String whole = "{'name':'n','count':3,'more':[1,null],'wait':1.5,'small':0.1}";
+for (t in [whole, whole.replace("3", "300"), whole.replace("'n'", "null"), whole.replace("null", "'x'"), whole.replace("1.5", "'1s'"), whole.replace("0.1", "1e39"), whole.replace("'small'", "'smal'"), whole.replace("'count'", "'tag':1,'count'"),
+    whole.replace("'count'", "'at':{'x':1,'y':2},'extra':[1,{'k':null}],'tag':'t','count'"), whole.replace("'count'", "'at':{'x':1},'count'"), whole.replace("'count'", "'extra':null,'count'"), whole.replace("[1,null]", "{}"), "null"]) {
+    print(t, asItem(text(t)));
+}
+for (t in ["{'inner':{'a':[" + whole + "],'b':[]},'set':[1,1,2],'bytes':[1,255],'kinds':{'Small':'Dot','Large':{'Circle':1}}}", "{'inner':{'a':[" + whole.replace("1,null", "1,2.5") + "]},'set':[],'bytes':[],'kinds':{}}",
+    "{'inner':{},'set':[1,'a'],'bytes':[],'kinds':{}}", "{'inner':{},'set':[],'bytes':[1,256],'kinds':{}}", "{'inner':{},'set':[],'bytes':[],'kinds':{'Huge':'Dot'}}", "{'inner':{'é " + frog + "':[1]},'set':[],'bytes':[],'kinds':{}}",
+    "{'inner':{'a':null},'set':[],'bytes':[],'kinds':{}}"]) { print(t, asDeep(text(t))); }
+for (t in ["{'1':1,'-2':2,'+3':3,'007':4}", "{'300':1}", "{'1.0':1}", "{' 1':1}", "{'':1}", "{'-':1}", "{'+':1}", "{'+-1':1}", "{'1|u0000':1}", "{'1|u0000|u0000':1}", "{'|u00001':1}", "{'9223372036854775807':1}", "{'9223372036854775808':1}", "{'-9223372036854775808':1}",
+    "{'-0':1,'0':2}", "{'é':1}", "{'|u0661':1}", "{'1':1,'1':2}", "{'Small':1,'Large':2}", "{'small':1}", "{}"]) {
+    print(t, asNumbered(text(t)), asKinds(text(t)), asReals(text(t)), asMap(text(t)));
+}
+for (t in ["'Dot'", "'dot'", "'Circle'", "{'Circle':1.5}", "{'Circle':'x'}", "{'Circle':null}", "{'Dot':null}", "{'Dot':1}", "{'Rect':[1,2]}", "{'Rect':[1]}", "{'Rect':[1,2,3]}", "{'Rect':1}", "{'Rect':[1,2.5]}", "{'Rect':null}", "{'Maybe':null}", "{'Maybe':4}",
+    "{'Of':null}", "{'Of':{}}", "{'Of':" + whole + "}", "{'All':['Dot',{'Circle':1},{'All':[]}]}", "{'All':['Dot',{'Circle':[]}]}", "{'Any2':[null,1]}", "{'Any2':[[1],{'a':'b'}]}", "{'Circle':1,'Dot':null}", "{}", "{'Oval':1}", "1", "null", "'Small'", "{'Small':null}"]) {
+    print(t, asShape(text(t)), asKind(text(t)));
+}
+for (t in ["[1,null,2]", "['a',null]", "[1.5]", "[1,300]", "[-1]", "[[1]]", "[ ]"]) { print(t, asInts(text(t)), asBytes(text(t)), asHoles(text(t)), asSet(text(t)), asAny(text(t))); }
+for (depth in [63, 64, 65, 66, 255, 257, 300]) {
+    String open = "";
+    String close = "";
+    for (i in 0..depth) { open = open + "["; close = close + "]"; }
+    print(depth, asAny(open + close).length, asAny(open + "1" + close), asAny(open), asAny(open + "x"), asAny("[1," + char(10) + open + close + "]"));
+    print(asAny(open.replace("[", text("{'a':"))), asLoop(text("{'value':1,'next':null}")));
+    String objects = "";
+    for (i in 0..depth) { objects = objects + text("{'[{':"); }
+    print(asAny(objects).length, asAny(objects), asInt(objects + "1"));
+}
+// UTF-8 that is not, in what is read, in a name, and in a text that is no JSON.
+fun raw(b: List<UInt8>): String {
+    return of(fun(): String { return said(codec.fromBytes<Any>("Json", b)); }) + " " + of(fun(): String { return said(codec.fromBytes<Map<String, Any>>("Json", b)); }) + " " + of(fun(): String { return said(codec.fromBytes<Point>("Json", b)); });
+}
+for (message in ["22FF22", "22C3A922", "7B22FF223A317D", "7B2278223A312C2279223A322C22FF223A317D", "7B2278223A312C2279223A322C227A223A22FF227D", "FF", "EFBBBF31", "74C3A9", "74FF", "5BFF", "22F09F90B822", "22F09F9022", "22EDA0BD22", "31FF"]) {
+    print(message, raw(bytes(message)));
+}
+/// Half a surrogate pair is always written as the escape of U+FFFD, and U+FFFD as it is.
+fun halves(): Void {
+    String high = frog.substring(0, 1);
+    String low = frog.substring(1, 1);
+    List<UInt8> three = [239, 191, 189];
+    String mark = fromUtf8(three);
+    print(json(mark), json("a" + mark + "<"), json(high), json(low), json("é" + low + mark + "é"), json(high + frog + low));
+    Map<String, Any> keys = {};
+    keys[high] = 1;
+    keys["a" + mark] = 2;
+    print(json(keys), json([high, mark]));
+}
+halves();

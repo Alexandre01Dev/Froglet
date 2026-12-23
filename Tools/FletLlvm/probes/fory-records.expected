@@ -1,0 +1,43 @@
+01FF1D00000803BDC86CC0000000000000F83F00000000000000C0 Point(1.5, -2) Point Point(1.5, -2) Point Point(1.5, -2) Point FLET3302 Malformed Fory XLang data at byte 11: expected Node but the data holds NamedStruct 'Point'.
+01FF1D00000803B11720C000000000000000400000003FFEFF901F0103FF020908F0A204FF000000000000D03FFDFDFF0A040065CD1D066E Mixed(n, 1, 2, 3, true, 4, 5, 0.5, 8080, 70000, 9, 255, -2, 2.5, null, 0.25, null) Mixed Mixed(n, 1, 2, 3, true, 4, 5, 0.5, 8080, 70000, 9, 255, -2, 2.5, null, 0.25, null) Mixed
+01FF1D00000603162E3012FF0754000000000000F83F00000000000000C0FD1A4B65726D6974FDFD020C000000000000F83F00000000000000C000000000000000000000000000000840010C16677265656E
+Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, 42, null, null) Frog
+Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, 42, null, null) Frog
+01FF1D00000603162E3012FF151274657874000000000000F83F00000000000000C0FF1D030803BDC86CC0000000000000F83F00000000000000C01A4B65726D6974FF064BFD020C000000000000F83F00000000000000C000000000000000000000000000000840010C16677265656E
+Frog(Kermit, 9, Point(1.5, -2), K, [Point(1.5, -2), Point(0, 3)], Set{green}, text, Point(1.5, -2), null) Frog
+Frog(Kermit, 9, Point(1.5, -2), K, [Point(1.5, -2), Point(0, 3)], Set{green}, text, Point(1.5, -2), null) Frog
+01FF1D00000603162E3012FF1603000702150E74776F1D030803BDC86CC0000000000000F83F00000000000000C0000000000000F83F00000000000000C0FD1A4B65726D6974FDFF000000000000F83F00000000000000C0000C010C16677265656E
+Frog(Kermit, 9, Point(1.5, -2), null, [], Set{green}, [1, two, Point(1.5, -2)], null, Point(1.5, -2)) Frog
+Frog(Kermit, 9, Point(1.5, -2), null, [], Set{green}, [1, two, Point(1.5, -2)], null, Point(1.5, -2)) Frog
+01FF1602081D00000603162E3012FF0754000000000000F83F00000000000000C0FD1A4B65726D6974FDFD020C000000000000F83F00000000000000C000000000000000000000000000000840010C16677265656E12FF0101000000000000F83F00000000000000C0FD1A4B65726D6974FDFD020C000000000000F83F00000000000000C000000000000000000000000000000840010C16677265656E [Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, 42, null, null), Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, true, null, null)] List [Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, 42, null, null), Frog(Kermit, 9, Point(1.5, -2), null, [Point(1.5, -2), Point(0, 3)], Set{green}, true, null, null)] List
+01FF1D0000060335C32002FF04FF06FD Node(1, Node(2, Node(3, null))) Node Node(1, Node(2, Node(3, null))) Node
+01FF1D000006034E2420020C000C126C656674010C000C126C6561661672696768740E6F616B Tree(oak, [Tree(left, []), Tree(right, [Tree(leaf, [])])]) Tree
+01FF1D000008033C91939A010C000C0E416E6EFD0E426F62FF0124010E616E6E000C0E416E6EFDFF000C0E416E6EFD Person(Bob, [Person(Ann, [], null)], Family({ann: Person(Ann, [], null)}, Person(Ann, [], null))) Person
+01FF1D00000803881224800E1006080A1202040C06690675 Cases(1, 2, 3, 4, 5, 6, u, i, 7, 8, 9) Cases 4951218406418880186
+01FF1D00000803AD129C80020007021506610208070406020304020EFDFF0A1001000000000000000200000000000000012401066B02FD0314066E04011506730673040107066902020C10010000000000000002000000000000001001000000000000000200000000000000010C10010C0677
+Lists([1, 2], [3, 4], [w], [1, a], [null, 5], [2, 3], null, [[1, 2], [1, 2]], {k: 1}, {n: null, s: s, i: 1}, Set{8}) Lists
+01FF1D00000803AD129C8000000208070406020304020EFDFF0A1001000000000000000200000000000000012401066B02FF10010000000000000002000000000000000314066E04011506730673040107066902020C10010000000000000002000000000000001001000000000000000200000000000000010C10010C0677
+Lists([1, 2], [3, 4], [w], [], [null, 5], [2, 3], [1, 2], [[1, 2], [1, 2]], {k: 1}, {n: null, s: s, i: 1}, Set{8}) Lists
+01FF1D00000A0335D33A1A60 Nothing() Nothing Nothing() Nothing
+01FF1D0000060339ABC00E080500000000000000FF0A6F6B Only(7, ok, [5]) Only
+8 false [5, 1] 7 Only(7, ok, [5, 1])
+-7 true [5, 1] 7 Only(-8, null, [5, 1])
+7 -8
+Pair(1, [1]) 1 [1]
+Lists([1, 2, 9], [3, 4, 255], [w, x], [1, a, more], [null, 5], [2, 3], [1, 2], [[1, 2, 7], [1, 2]], {k: 1, z: 26}, {n: null, s: s, i: 1}, Set{8, 1}) 6 1 [1, 2] false
+Lists([1, 2, 9], [3, 4, 255], [w, x], [1, a, more], [null, 5], [2, 3], [1, 2], [[1, 2, 7], [1, 2]], {k: 1, z: 26}, {n: null, s: s, i: 1}, Set{8, 1}) Lists
+6 true Node(10, Node(2, Node(3, null)))
+failed FLET3301 fory.encode: Clock.at: the type 'fun(): Int' cannot be read: Unexpected '(): Int' in type 'fun(): Int'.
+01FF1D0000100474EE58E5D12DC250
+FLET3302 Truncated Fory XLang data: 1 more byte(s) needed at byte 1, 0 left.
+failed FLET3301 fory.encode: Function values have no XLang form
+failed FLET3301 fory.encode: Function values have no XLang form
+-311827707594457719
+failed FLET3301 fory.encode: the value nests deeper than 100 levels; a collection that contains itself cannot be encoded
+failed FLET3301 fory.encode: the value nests deeper than 100 levels; a collection that contains itself cannot be encoded
+242 988
+failed FLET3301 fory.encode: the value nests deeper than 100 levels; a collection that contains itself cannot be encoded
+failed FLET3301 fory.encode: the value nests deeper than 100 levels; a collection that contains itself cannot be encoded
+205 FLET3302 Malformed Fory XLang data at byte 303: values nest deeper than 100 levels. FLET3302 Malformed Fory XLang data at byte 303: values nest deeper than 100 levels.
+FLET3302 Malformed Fory XLang data at byte 11: expected Node but the data holds NamedStruct 'Point'. FLET3302 Malformed Fory XLang data at byte 10: expected Point but the data holds NamedStruct 'Node'. FLET3302 Malformed Fory XLang data at byte 3: expected Point but the data holds VarInt64. FLET3302 Malformed Fory XLang data at byte 2: null where a Point is required. null Null FLET3302 Truncated Fory XLang data: 8 more byte(s) needed at byte 11, 0 left.
+FLET3302 Malformed Fory XLang data at byte 5: unknown meta string encoding 29. FLET3302 Malformed Fory XLang data at byte 4: this program has no type for Struct #7; register one with fory.register. FLET3302 Malformed Fory XLang data at byte 7: a meta string claims 6 bytes but only 1 remain. FLET3302 Malformed Fory XLang data at byte 4: a meta string refers to entry 4294967295, which was never written. FLET3302 Malformed Fory XLang data at byte 5: unknown meta string encoding 5.

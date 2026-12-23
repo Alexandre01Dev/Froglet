@@ -1,0 +1,111 @@
+// Every start of a message, and every message with one byte changed, is an Err or a value and never a crash: a number for
+// all the answers of each message, and how many of them are values.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+include codec;
+record Point { x: Float32, y: Float32 }
+record Frog { name: String, size: Int32, home: Point, nick: String?, spots: List<Point>, tags: Set<String>, extra: Any?, wait: Duration, kind: Kind, ages: Map<String, Int>, bits: List<Bool>, small: UInt8, holes: List<Int?> }
+enum Kind { Tree, Bull, Dart }
+enum Message { Join(Frog), Move(Int, Point), Chat(String, String?), Leave, Many(List<Message>) }
+Int answers = 0;
+Int values = 0;
+Bool shown = false;
+fun note(answer: String) {
+    if (shown) { print(answer); }
+    Int sum = answers;
+    for (unit in toUtf8(answer)) { sum = (sum * 31 + unit) % 1000000007; }
+    answers = sum;
+    if (!answer.startsWith("FLET") && !answer.startsWith("failed")) { values += 1; }
+}
+fun damage(what: String, b: List<UInt8>, act: fun(List<UInt8>): String) {
+    answers = 0;
+    values = 0;
+    List<UInt8> cut = [];
+    for (byte in b) {
+        note(act(cut));
+        cut.add(byte);
+    }
+    print(what, b.length, act(b));
+    print("  cut:", answers, values);
+    answers = 0;
+    values = 0;
+    for (at in 0..b.length) {
+        for (change in [1, 2, 4, 8, 16, 32, 64, 128, 255]) {
+            List<UInt8> changed = [];
+            for (i in 0..b.length) { changed.add(b[i]); }
+            Int before = b[at];
+            changed[at] = (before + change) % 256;
+            note(act(changed));
+        }
+    }
+    print("  changed:", answers, values);
+    answers = 0;
+    values = 0;
+    for (at in 0..b.length) {
+        List<UInt8> less = [];
+        List<UInt8> more = [];
+        for (i in 0..b.length) {
+            if (i != at) { less.add(b[i]); }
+            more.add(b[i]);
+            if (i == at) { more.add(b[i]); }
+        }
+        note(act(less));
+        note(act(more));
+    }
+    print("  one less, one more:", answers, values);
+}
+Set<String> tags = Set<String>();
+tags.add("green");
+tags.add("é");
+List<Point> spots = [Point(x: 1.0, y: 2.0), Point(x: 0.0, y: -1.0)];
+Map<String, Int> ages = { a: 1, b: 300 };
+List<Bool> bits = [true, false];
+List<Int?> holes = [1, null];
+Frog frog = Frog(name: "Kermit", size: 9, home: Point(x: 1.5, y: 2.5), nick: "K", spots: spots, tags: tags, extra: [1, "two", { three: 3.5 }], wait: 1500ms, kind: Kind.Dart, ages: ages, bits: bits, small: 200, holes: holes);
+List<Message> many = [Message.Leave, Message.Chat("a", null), Message.Move(3, Point(x: 0.0, y: 1.0))];
+Map<String, Any?> open = { a: 1, b: "two", c: null, d: [1.5, true], e: Kind.Bull };
+fun asAny(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun asFrog(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Frog>(b)); }); }
+fun asMessage(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Message>(b)); }); }
+fun asOpen(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Map<String, Any?>>(b)); }); }
+fun asInts(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<List<Int32>>(b)); }); }
+fun jsonFrog(b: List<UInt8>): String { return of(fun(): String { return said(codec.fromBytes<Frog>("Json", b)); }); }
+fun jsonAny(b: List<UInt8>): String { return of(fun(): String { return said(codec.fromBytes<Any>("Json", b)); }); }
+fun jsonMessage(b: List<UInt8>): String { return of(fun(): String { return said(codec.fromBytes<Message>("Json", b)); }); }
+damage("Frog", fory.encode(frog), asFrog);
+damage("Frog as Any", fory.encode(frog), asAny);
+damage("Join", fory.encode(Message.Join(frog)), asMessage);
+damage("Many", fory.encode(Message.Many(many)), asMessage);
+damage("Many as Any", fory.encode(Message.Many(many)), asAny);
+damage("Map", fory.encode(open), asOpen);
+damage("Map as Any", fory.encode(open), asAny);
+List<Int32> ints = [1, -2, 300000];
+damage("List<Int32>", fory.encode(ints), asInts);
+List<Any> loose = [1, 2, 3];
+damage("List<Any> as List<Int32>", fory.encode(loose), asInts);
+damage("references", bytes("01FF16030915000661000662FE01"), asAny);
+fory.registerId<Frog>(1);
+fory.registerId<Point>(2);
+fory.registerId<Kind>(3);
+damage("numbered Frog", fory.encode(frog), asFrog);
+damage("numbered Frog as Any", fory.encode(frog), asAny);
+damage("Json Frog", codec.toBytes("Json", frog with { extra: [1, "|é"] }), jsonFrog);
+damage("Json Frog as Any", codec.toBytes("Json", frog), jsonAny);
+damage("Json Many", codec.toBytes("Json", Message.Many(many)), jsonMessage);

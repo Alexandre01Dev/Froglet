@@ -1,0 +1,103 @@
+// Enums in std.fory: those of names only, those whose variants hold values, and messages that hold others.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+enum Color { Red, Green, Blue }
+enum Shape { Dot, Circle(Float), Rect(Float, Float), Labelled(String, Int32?), Loose(Any), Maybe(Int?), Many(List<Int>, Map<String, Color>, Any) }
+enum Tree { Leaf(Int), Node(Tree, Tree) }
+enum Expr { Num(Int), Sum(List<Expr>), Neg(Expr?), Named(Scope) }
+record Scope { name: String, value: Expr, color: Color? }
+record Paint { color: Color, shape: Shape, backup: Color?, other: Shape?, palette: List<Color>, by: Map<Color, Shape> }
+enum Read { Nope, One(Int), Two(String, Bool) }
+enum Holder { Fine, Bad(fun(): Int) }
+
+fun color(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Color>(b)); }); }
+fun shape(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Shape>(b)); }); }
+fun any(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun read(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Read>(b)); }); }
+fun nothing(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Color?>(b)); }); }
+
+for (one in [Color.Red, Color.Green, Color.Blue]) {
+    List<UInt8> b = fory.encode(one);
+    print(hex(b), color(b), any(b), shape(b), nothing(b));
+}
+List<Int> ints = [1, 2];
+Map<String, Color> colors = { a: Color.Red, b: Color.Blue };
+List<Shape> shapes = [Shape.Dot, Shape.Circle(2.5), Shape.Rect(1.0, 3.0), Shape.Labelled("x", null), Shape.Labelled("y", 7), Shape.Loose(1), Shape.Loose([1, Color.Red]),
+    Shape.Loose(Shape.Dot), Shape.Maybe(null), Shape.Maybe(3), Shape.Many(ints, colors, "any"), Shape.Many(ints, colors, Color.Green)];
+for (one in shapes) {
+    List<UInt8> b = fory.encode(one);
+    print(hex(b), shape(b), any(b), color(b));
+}
+List<UInt8> b = fory.encode(shapes);
+print(hex(b), of(fun(): String { return said(fory.decode<List<Shape>>(b)); }), any(b));
+Tree tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
+b = fory.encode(tree);
+print(hex(b), of(fun(): String { return said(fory.decode<Tree>(b)); }));
+List<Expr> terms = [Expr.Num(1), Expr.Neg(null), Expr.Named(Scope(name: "s", value: Expr.Neg(Expr.Num(2)), color: Color.Blue))];
+b = fory.encode(Expr.Sum(terms));
+print(hex(b), of(fun(): String { return said(fory.decode<Expr>(b)); }));
+List<Color> palette = [Color.Blue, Color.Red];
+Map<Color, Shape> by = { };
+by[Color.Red] = Shape.Dot;
+by[Color.Green] = Shape.Circle(1.0);
+Paint paint = Paint(color: Color.Red, shape: Shape.Circle(1.0), backup: null, other: Shape.Dot, palette: palette, by: by);
+b = fory.encode(paint);
+print(hex(b), of(fun(): String { return said(fory.decode<Paint>(b)); }), any(b));
+List<Color> blank = [];
+b = fory.encode(paint with { backup: Color.Blue, other: null, palette: blank });
+print(hex(b), of(fun(): String { return said(fory.decode<Paint>(b)); }));
+
+// What was read is as any other value of its enum.
+match (fory.decode<Shape>(fory.encode(Shape.Labelled("z", 9)))) {
+    Ok(back) => print(match (back) { Labelled(text, number) => "${text.length} ${number}", _ => "other" }, back == Shape.Labelled("z", 9)),
+    Err(error) => print(error.message)
+}
+match (fory.decode<Shape>(fory.encode(Shape.Labelled("z", null)))) {
+    Ok(back) => print(match (back) { Labelled(text, number) => "${text} ${number == null}", _ => "other" }),
+    Err(error) => print(error.message)
+}
+match (fory.decode<Color>(fory.encode(Color.Green))) {
+    Ok(back) => print(back == Color.Green, back != Color.Red, match (back) { Red => 1, Green => 2, Blue => 3 }),
+    Err(error) => print(error.message)
+}
+match (fory.decode<Read>(bytes("01FF230000060344801801FF0708"))) {
+    Ok(back) => print(match (back) { Nope => "nope", One(n) => "one ${n + 1}", Two(text, flag) => "${text} ${flag}" }),
+    Err(error) => print(error.message)
+}
+
+// What another peer can write; Read is number 5 and never made here.
+fory.registerId<Read>(5);
+fory.registerId<Color>(6);
+for (message in ["2205 00FD", "220500FF24", "22050000 24", "220500FF0702", "2205 01FF0702", "220501FF0502", "220501FD", "220501FE00", "2205 0100 0702", "220501FF150661",
+    "220502FF16020015066101 01", "220502FF160208150661 0662", "220502FF1601001506 61", "220502FF160204", "220502FF160210", "220502FF160203FF150661FF0100", "220502FF160202FDFF0100",
+    "220502FF160201001506610 00101", "220502FD", "220502FF1700", "220502FF24", "220503FD", "22 0601", "2105 01FF0702", "210902FF1602001506610101", "2205", "22", "220501FF", "2300000803",
+    "1906 01", "190603", "1905", "1906", "1A060901", "2206 01"]) {
+    List<UInt8> b = bytes("01FF" + message.replace(" ", ""));
+    print(message, read(b), color(b), any(b));
+}
+print(color(bytes("01FD")), nothing(bytes("01FD")), read(bytes("01FD")));
+
+// Refused.
+print(of(fun(): String { return hex(fory.encode(Holder.Fine)); }), of(fun(): String { return hex(fory.encode(Holder.Bad(fun(): Int { return 1; }))); }));
+print(of(fun(): String { return hex(fory.encode(Shape.Loose(fun(): Int { return 1; }))); }));
+print(of(fun(): String { return "${fory.schemaHash<Holder>()}"; }));
+Result<Int, String> good = Ok(1);
+print(of(fun(): String { return hex(fory.encode(good)); }), of(fun(): String { return hex(fory.encode<Any>(good)); }));
+print(of(fun(): String { return said(fory.decode<Result<Int, String>>(bytes("01FF0702"))); }));

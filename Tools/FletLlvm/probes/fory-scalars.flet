@@ -1,0 +1,301 @@
+// Every scalar of std.fory at its limits, and every scalar a message can hold read as each type that takes one.
+include fory;
+fun hex(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String made = "";
+    for (b in bytes) { made = made + digits.substring(b / 16, 1) + digits.substring(b % 16, 1); }
+    return made;
+}
+fun digit(text: String, at: Int): Int { return "0123456789ABCDEF".indexOf(text.substring(at, 1)); }
+fun bytes(text: String): List<UInt8> {
+    List<UInt8> made = [];
+    for (i in 0..text.length / 2) { made.add(digit(text, i * 2) * 16 + digit(text, i * 2 + 1)); }
+    return made;
+}
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value} ${typeOf(value)}", Err(error) => "${error.code} ${error.message}" };
+}
+fun of(act: fun(): String): String {
+    try { return act(); } catch (error: Error) { return "failed ${error.code} ${error.message}"; }
+}
+include codec;
+fun f(text: String): Float { return match (codec.fromBytes<Float>("Json", toUtf8(text))) { Ok(v) => v, Err(e) => 0.0 }; }
+
+fun toInt8(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int8>(b)); }); }
+fun toInt16(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int16>(b)); }); }
+fun toInt32(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int32>(b)); }); }
+fun toUInt8(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<UInt8>(b)); }); }
+fun toByte(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Byte>(b)); }); }
+fun toUInt16(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<UInt16>(b)); }); }
+fun toUInt32(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<UInt32>(b)); }); }
+fun toInt(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int>(b)); }); }
+fun toInt64(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int64>(b)); }); }
+fun toUInt64(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<UInt64>(b)); }); }
+fun toFloat32(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Float32>(b)); }); }
+fun toFloat(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Float>(b)); }); }
+fun toFloat64(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Float64>(b)); }); }
+fun toAngle(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Angle>(b)); }); }
+fun toNumber(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Number>(b)); }); }
+fun toBool(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Bool>(b)); }); }
+fun toString(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<String>(b)); }); }
+fun toDuration(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Duration>(b)); }); }
+fun toAny(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Any>(b)); }); }
+fun toIntOrNull(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Int?>(b)); }); }
+fun toBoolOrNull(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Bool?>(b)); }); }
+fun toStringOrNull(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<String?>(b)); }); }
+fun toFloat32OrNull(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Float32?>(b)); }); }
+fun toDurationOrNull(b: List<UInt8>): String { return of(fun(): String { return said(fory.decode<Duration?>(b)); }); }
+// A type that takes no such value is not shown.
+fun line(type: String, read: String) {
+    if (read.indexOf(" but the data holds ") < 0) { print("  ${type}:", read); }
+}
+fun every(what: String, message: String) {
+    List<UInt8> b = bytes(message);
+    print(what, message);
+    line("Int8", toInt8(b));
+    line("Int16", toInt16(b));
+    line("Int32", toInt32(b));
+    line("UInt8", toUInt8(b));
+    line("Byte", toByte(b));
+    line("UInt16", toUInt16(b));
+    line("UInt32", toUInt32(b));
+    line("Int", toInt(b));
+    line("Int64", toInt64(b));
+    line("UInt64", toUInt64(b));
+    line("Float32", toFloat32(b));
+    line("Float", toFloat(b));
+    line("Float64", toFloat64(b));
+    line("Angle", toAngle(b));
+    line("Number", toNumber(b));
+    line("Bool", toBool(b));
+    line("String", toString(b));
+    line("Duration", toDuration(b));
+    line("Any", toAny(b));
+    line("Int?", toIntOrNull(b));
+    line("Bool?", toBoolOrNull(b));
+    line("String?", toStringOrNull(b));
+    line("Float32?", toFloat32OrNull(b));
+    line("Duration?", toDurationOrNull(b));
+}
+Int least = -9223372036854775807 - 1;
+fun fromInt8(value: Int8) { print("Int8 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toInt8(b)}"; })); }
+fun fromInt16(value: Int16) { print("Int16 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toInt16(b)}"; })); }
+fun fromInt32(value: Int32) { print("Int32 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toInt32(b)}"; })); }
+fun fromInt(value: Int) { print("Int ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toInt(b)}"; })); }
+fun fromInt64(value: Int64) { print("Int64 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toInt64(b)}"; })); }
+fun fromUInt8(value: UInt8) { print("UInt8 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toUInt8(b)}"; })); }
+fun fromByte(value: Byte) { print("Byte ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toByte(b)}"; })); }
+fun fromUInt16(value: UInt16) { print("UInt16 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toUInt16(b)}"; })); }
+fun fromUInt32(value: UInt32) { print("UInt32 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toUInt32(b)}"; })); }
+fun fromUInt64(value: UInt64) { print("UInt64 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toUInt64(b)}"; })); }
+fun fromFloat32(value: Float32) { print("Float32 ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toFloat32(b)}"; })); }
+fun fromFloat(value: Float) { print("Float ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toFloat(b)}"; })); }
+fun fromBool(value: Bool) { print("Bool ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toBool(b)}"; })); }
+fun fromString(value: String) { print("String ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toString(b)}"; })); }
+fun fromDuration(value: Duration) { print("Duration ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toDuration(b)}"; })); }
+fun fromAny(value: Any) { print("Any ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toAny(b)}"; })); }
+fun fromIntOrNull(value: Int?) { print("Int? ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toIntOrNull(b)}"; })); }
+fun fromStringOrNull(value: String?) { print("String? ${value}", of(fun(): String { List<UInt8> b = fory.encode(value); return "${hex(b)} ${toStringOrNull(b)}"; })); }
+fromInt8(-128);
+fromInt8(127);
+fromInt8(0);
+fromInt8(1);
+fromInt8(-1);
+fromInt16(-32768);
+fromInt16(32767);
+fromInt16(0);
+fromInt16(1);
+fromInt16(-1);
+fromInt32(-2147483648);
+fromInt32(2147483647);
+fromInt32(0);
+fromInt32(1);
+fromInt32(-1);
+fromUInt8(0);
+fromUInt8(255);
+fromUInt8(0);
+fromUInt8(1);
+fromByte(0);
+fromByte(255);
+fromByte(0);
+fromByte(1);
+fromUInt16(0);
+fromUInt16(65535);
+fromUInt16(0);
+fromUInt16(1);
+fromUInt32(0);
+fromUInt32(4294967295);
+fromUInt32(0);
+fromUInt32(1);
+fromInt(least);
+fromInt(9223372036854775807);
+fromInt(0);
+fromInt(-1);
+fromInt(63);
+fromInt(64);
+fromInt(-64);
+fromInt(-65);
+fromInt(8191);
+fromInt(8192);
+fromInt(72057594037927935);
+fromInt(72057594037927936);
+fromInt(36028797018963967);
+fromInt(36028797018963968);
+fromInt64(-300);
+fromInt64(300);
+fromUInt64(0);
+fromUInt64(127);
+fromUInt64(128);
+fromUInt64(9223372036854775807);
+fromUInt64(72057594037927936);
+Float infinite = f("1e400");
+Float nan = infinite - infinite;
+fromFloat32(0.0);
+fromFloat32(-0.0);
+fromFloat32(1.5);
+fromFloat32(-0.1);
+fromFloat32(0.1);
+fromFloat32(nan);
+fromFloat32(infinite);
+fromFloat32(-infinite);
+fromFloat32(16777217.0);
+fromFloat32(f("1.0e-300"));
+fromFloat32(5);
+fromFloat32(f("1.0e-45"));
+fromFloat(0.0);
+fromFloat(-0.0);
+fromFloat(1.5);
+fromFloat(-0.1);
+fromFloat(0.1);
+fromFloat(nan);
+fromFloat(infinite);
+fromFloat(-infinite);
+fromFloat(16777217.0);
+fromFloat(f("1.0e300"));
+fromFloat(f("1.0e-300"));
+fromFloat(5);
+fromFloat(f("1.0e-45"));
+fromBool(true);
+fromBool(false);
+fromString("");
+fromString("abc");
+fromString("é");
+fromString("ÿ");
+fromString("Ā");
+fromString("🐸");
+fromString("a🐸é");
+fromString("🐸".substring(0, 1));
+fromString("x" + "🐸".substring(1, 1) + "y");
+fromString("\n\t");
+fun d(value: Any): Duration { return value; }
+fromDuration(1500ms);
+fromDuration(0ms);
+fromDuration(-1500ms);
+fromDuration(1ms);
+fromDuration(-1ms);
+fromDuration(d(0.1));
+fromDuration(d(f("1.0e-9")));
+fromDuration(d(f("4.0e-10")));
+fromDuration(d(f("5.0e-10")));
+fromDuration(d(f("1.5e-9")));
+fromDuration(d(f("2.5e-9")));
+fromDuration(d(0.9999999999));
+fromDuration(d(f("-1.0e-10")));
+fromDuration(d(f("9.2e18")));
+fromDuration(d(f("9.3e18")));
+fromDuration(d(nan));
+fromDuration(d(infinite));
+fromDuration(d(-infinite));
+fromDuration(d(3.0));
+fromDuration(d(f("1.0e15")));
+fromAny(1);
+fromAny(1.5);
+fromAny(true);
+fromAny("t");
+fromIntOrNull(null);
+fromIntOrNull(-3);
+fromStringOrNull(null);
+fromStringOrNull("n");
+every("Bool", "01FF0101");
+every("Bool of 2", "01FF0102");
+every("Int8", "01FF0280");
+every("Int16", "01FF030080");
+every("Int32", "01FF04FFFFFFFF");
+every("VarInt32", "01FF05FFFFFFFF0F");
+every("VarInt32 too long", "01FF05FFFFFFFF1F");
+every("VarInt32 padded", "01FF058080808000");
+every("Int64", "01FF06FEFFFFFFFFFFFFFF");
+every("VarInt64", "01FF07FFFFFFFFFFFFFFFFFF");
+every("TaggedInt64 short", "01FF08FEFFFFFF");
+every("TaggedInt64 short, positive", "01FF0802000000");
+every("TaggedInt64 long", "01FF01FFFFFFBFFFFFFFFF");
+every("TaggedInt64 long", "01FF0801FFFFFFBFFFFFFFFF");
+every("UInt8", "01FF09FF");
+every("UInt16", "01FF0AFFFF");
+every("UInt32", "01FF0BFFFFFFFF");
+every("VarUInt32", "01FF0CFFFFFFFF0F");
+every("UInt64", "01FF0DFFFFFFFFFFFFFF7F");
+every("UInt64 above", "01FF0D0000000000000080");
+every("VarUInt64", "01FF0EFFFFFFFFFFFFFFFF7F");
+every("VarUInt64 above", "01FF0EFFFFFFFFFFFFFFFFFF");
+every("TaggedUInt64 short", "01FF0FFEFFFFFF");
+every("TaggedUInt64 long", "01FF0F01FFFFFFFFFFFFFFFF");
+every("TaggedUInt64 long, small", "01FF0F010500000000000000");
+every("Float8", "01FF1000");
+every("Float16 one and a half", "01FF11003E");
+every("Float16 smallest", "01FF110100");
+every("Float16 below zero", "01FF1100BC");
+every("Float16 zero below zero", "01FF110080");
+every("Float16 infinite", "01FF11007C");
+every("Float16 nan", "01FF11007E");
+every("Float16 largest", "01FF11FF7B");
+every("BFloat16", "01FF12C03F");
+every("BFloat16 nan", "01FF12C07F");
+every("Float32", "01FF130000C03F");
+every("Float64", "01FF14000000000000F83F");
+every("Float64 tenth", "01FF149A9999999999B93F");
+every("String empty", "01FF1500");
+every("String Latin-1", "01FF1508E9FF");
+every("String Latin-1 with zero", "01FF150C410042");
+every("String UTF-16", "01FF1511410042D8");
+every("String UTF-16 pair", "01FF15113DD838DC");
+every("String UTF-16 odd", "01FF150D410042");
+every("String UTF-8", "01FF150AC3A9");
+every("String UTF-8 broken", "01FF1512F09F90C3");
+every("String of encoding 3", "01FF150741");
+every("String longer than the message", "01FF1512414243");
+every("String of a huge length", "01FF15FEFFFFFFFFFFFFFFFF");
+every("None", "01FF24");
+every("Duration", "01FF25020065CD1D");
+every("Duration negative", "01FF25010000000000");
+every("Duration below zero", "01FF250100000000");
+every("Duration ns below zero", "01FF2502FFFFFFFF");
+every("Duration ns too many", "01FF250200CA9A3B");
+every("Duration ns most", "01FF2502FFC99A3B");
+every("Timestamp", "01FF2600");
+every("Date", "01FF2700");
+every("Decimal", "01FF2800");
+every("Array", "01FF2A00");
+every("unknown", "01FF39");
+every("unknown", "01FF00");
+every("unknown", "01FFFFFFFFFF0F");
+every("Struct", "01FF1B07");
+every("CompatibleStruct", "01FF1C07");
+every("NamedStruct", "01FF1D00000801");
+every("Ext", "01FF1F05");
+every("Union", "01FF2101FF0502");
+every("none left", "01FF");
+every("null", "01FD");
+every("null and more", "01FD00");
+every("a null message", "03");
+every("a null message and more", "0300");
+every("no header", "");
+every("native mode", "00FF0702");
+every("header 4", "04FF0702");
+every("header 255", "FF");
+every("guide", "02FF0702");
+every("no value", "01");
+every("flag 1", "0101");
+every("a reference to nothing", "01FE00");
+every("a value to refer to", "01000702");
+every("more after it", "01FF070200");
