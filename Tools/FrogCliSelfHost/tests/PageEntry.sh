@@ -70,6 +70,29 @@ grep -o '<p>[A-Za-z]*</p>' "$work/included/home.html" > "$work/text.got"; printf
 check included-page-text-kept "$work/text.got" "$work/text.want"
 check included-page-sheet "$work/included/room.css" "$work/alone/room.css"
 
+# Beside a bytecode file, for a browser that reads .flet: the same templates, and the same sheet in the same block. A
+# sheet cannot end its element.
+(cd "$p" && timeout 300 "$frog" build --bytecode main.flet -o "$work/beside.fletbc") > "$work/beside.log" 2>&1
+sed '/^<style>$/,/^<\/style>$/d' "$work/beside.templates.html" > "$work/beside.got"
+check bytecode-templates "$work/beside.got" "$work/templates.want"
+sed -n '/^<style>$/,/^<\/style>$/p' "$work/beside.templates.html" | sed '1d;$d' > "$work/beside-sheet.got"
+diff -B "$work/beside-sheet.got" "$work/alone/room.css" > "$work/beside-sheet.diff"; : > "$work/none.want"
+check bytecode-sheet "$work/beside-sheet.diff" "$work/none.want"
+printf 'style card {\n    content: "</style><script>alert(1)</script> \\"} @import url(file:///etc/x); </style>"\n}\n' > "$p/room.moss"
+(cd "$p" && timeout 300 "$frog" build --bytecode main.flet -o "$work/hostile.fletbc") > "$work/hostile.log" 2>&1
+grep -o '<style\|</style\|</script\|^<!--/fletx' "$work/hostile.templates.html" > "$work/hostile.got"; printf '<style\n</style\n<!--/fletx\n' > "$work/hostile.want"
+check bytecode-sheet-stays-in-its-element "$work/hostile.got" "$work/hostile.want"
+# And it names no other file: a .moss file has neither @import nor url().
+: > "$work/other-file.got"
+for sheet in '@import "file:///etc/x.css";\nstyle card {\n    display: flex\n}\n' 'style card {\n    background: url("file:///etc/x.png")\n}\n'; do
+    printf "$sheet" > "$p/room.moss"; rm -f "$work/other.templates.html"
+    (cd "$p" && timeout 300 "$frog" build --bytecode main.flet -o "$work/other.fletbc") 2>&1 | grep -o 'error LF[0-9]*' | head -1 >> "$work/other-file.got"
+    [ -e "$work/other.templates.html" ] && echo "written" >> "$work/other-file.got"
+done
+printf 'error LF1011\nerror LF1111\n' > "$work/other-file.want"
+check a-sheet-names-no-other-file "$work/other-file.got" "$work/other-file.want"
+printf 'style card {\n    display: flex\n}\n' > "$p/room.moss"
+
 # A program that imports no screen gets the page it had: no block, no link.
 printf 'include std.dom;\ndocument.body.append(document.createElement("p"));\n' > "$p/plain.flet"
 build plain.flet plain

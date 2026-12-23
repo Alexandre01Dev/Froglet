@@ -531,6 +531,23 @@ export fun screenCss(mod: BytecodeModule, folder: String): String? {
     return sheets.join("\n");
 }
 
+/// What a page needs beside the bytecode of a program, in one block the next build finds: the style sheets of the .moss
+/// files its screens include, and their templates. Null when it needs nothing.
+export fun partsOfModule(mod: BytecodeModule): String? {
+    Map<String, String> templates = templatesOfModule(mod);
+    Map<String, String> sheets = mossSheetsOf(mod);
+    if (templates.length == 0 && sheets.length == 0) { return null; }
+    List<String> names = [];
+    for (name in sheets) { names.add(name); }
+    names.sort();
+    var styles = "";
+    for (name in names) {
+        // Nothing in a sheet closes its element: `<\/` is `</` in a string of CSS.
+        styles = styles + "<style>\n" + sheets[name].replace("</", "<\\/") + "\n</style>\n";
+    }
+    return templatesHtml(templates).replace("<!--fletx-templates-->\n", "<!--fletx-templates-->\n" + styles);
+}
+
 /// The style sheets of the .moss files the module's sources include, as the C# frog writes them beside a site's page
 /// (FletPage.StyleSheetsOf): `<name>.css` for `<name>.moss`, by name, each .moss file found from the source that
 /// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too.
