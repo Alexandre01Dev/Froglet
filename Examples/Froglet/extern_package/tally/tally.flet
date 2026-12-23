@@ -1,0 +1,25 @@
+// The functions of the C library tally (../app/native/tally.c) as Froglet's: what C cannot check is checked here, before the call.
+extern "tally" {
+    fun tally_mean(values: List<Float>): Float
+    fun tally_sort(ref numbers: List<Int32>, count: Int32)
+    fun tally_word(mean: Float): String? free "tally_free"
+}
+
+export fun mean(values: List<Float>): Float {
+    if (values.length == 0) {
+        throw Error("TallyEmpty", "The mean of no value.");
+    }
+    return tally_mean(values);
+}
+
+/// `numbers` from the least to the greatest, in a new list.
+export fun sorted(numbers: List<Int32>): List<Int32> {
+    var copy = numbers[:];
+    // The library is told the length of the list it is given, and no other.
+    tally_sort(ref copy, copy.length);
+    return copy;
+}
+
+export fun word(mean: Float): String {
+    return tally_word(mean) ?? "none";
+}

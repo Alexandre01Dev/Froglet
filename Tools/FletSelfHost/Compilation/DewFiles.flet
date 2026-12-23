@@ -26,11 +26,11 @@ export class DewFiles extends DewLoader {
         if (fileExists(beside)) {
             return beside;
         }
-        FletInstalledPackage? target = this.installed?.tryGet(segments[0]);
+        FletInstalledPackage? target = this.installed?.ownerOf(segments);
         if (target == null) {
             return null;
         }
-        String theirs = getFullPath(combine(target.rootDirectory, combineAll(segments)) + dewExtension);
+        String theirs = getFullPath(target.pathOf(segments) + dewExtension);
         return if (fileExists(theirs)) theirs else null;
     }
 

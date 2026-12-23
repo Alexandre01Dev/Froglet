@@ -271,6 +271,30 @@ export class EventHandlerDef {
     }
 }
 
+/// A native library the program's extern functions call: its name in the program, the project's manifest and its folder,
+/// the file it gives for each platform, and the symbols called.
+export class ExternLibrary {
+    var name: String;
+    var folder: String;
+    var manifest: String = "";
+    var files: Map<String, String> = {};
+    var symbols: List<String> = [];
+
+    init(name: String, folder: String) {
+        this.name = name;
+        this.folder = folder;
+    }
+}
+
+/// The extern functions of a program (CallExtern): how many, and the C of them all, which defines
+/// fletllvm_extern_call(mod, id, args, argc, out, status) and is compiled and linked with the units
+/// (Tools/FrogCliSelfHost/src/Cli/ExternUnit.flet).
+export class ExternUnit {
+    var count: Int = 0;
+    var functions: String = "";
+    var libraries: List<ExternLibrary> = [];
+}
+
 export class Module {
     var strings: List<String> = [];
     var sourcePaths: List<String> = [];
@@ -287,6 +311,8 @@ export class Module {
     var enums: List<EnumDef> = [];
     var records: List<RecordDef> = [];
     var events: List<EventHandlerDef> = [];
+    /// Null for a program without externs, and for every module read from a bytecode file, which holds none.
+    var externs: ExternUnit? = null;
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];

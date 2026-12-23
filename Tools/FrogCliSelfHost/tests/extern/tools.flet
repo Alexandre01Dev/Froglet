@@ -1,0 +1,25 @@
+// The binding tests/Extern.sh runs: one extern a type.
+export extern "tools" {
+    fun tools_add(a: Int32, b: Int32): Int32
+    fun tools_negate(value: Int): Int
+    fun tools_next(value: UInt32): UInt32
+    fun tools_twice(value: UInt64): UInt64
+    fun tools_large(): UInt64
+    fun tools_not(value: Bool): Bool
+    fun tools_tenth(value: Float32): Float32
+    fun tools_third(value: Float): Float
+    fun tools_greet(name: String?): String? free "tools_free"
+    fun tools_freed(): Int32
+    fun tools_label(which: Int32): String
+    fun tools_sum32(values: List<Float32>): Float
+    fun tools_sum64(values: List<Float>): Float
+    fun tools_scale(values: List<Float>)
+    fun tools_steps(ref out: List<Int32>, count: Int32)
+    fun tools_bits(ref out: List<UInt32>, count: Int32)
+    fun tools_waves(ref out: List<Float32>, count: Int32)
+    fun tools_open(value: Int32): Pointer
+    fun tools_read(box: Pointer): Int32
+    fun tools_close(box: Pointer)
+    fun tools_opened(): Int32
+    fun tools_nothing(): Pointer
+}
