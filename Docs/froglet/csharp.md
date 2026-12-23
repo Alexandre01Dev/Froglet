@@ -107,7 +107,7 @@ Values are copied. What C# does to its copy of a list stays in C#: give the list
 | `DateTime`, `DateOnly`, `TimeOnly`, `Guid`, `Uri` | `String`: `2026-12-22T18:00:00`, `2026-12-22`, `18:00:00` |
 | `TimeSpan` | `Duration`: `250ms` |
 | `Exception` | `Error` |
-| `object` | `Any`: numbers, texts, lists, maps, and what the module's own types are |
+| `object` | `Any`: numbers, texts, lists, maps, and what the module's own types are; a whole number is an `int` for C# when it fits one, as a number written in C# is, else a `long` |
 
 `ref` and `out` are `ref`:
 
@@ -160,8 +160,9 @@ error it was, of its own class.
 | Code | When |
 |---|---|
 | `FLET3111` | a method gave null, and its type says it never does: write `string?` |
-| `FLET2005` | a value is not of the type asked for, or is out of its range |
+| `FLET2005` | a value is not of the type asked for, or is out of its range; a list given as an `object` holds itself; a text of C# holds half of a character |
 | `FLET3107` | an object was used after `dispose()` |
+| `FLET3109` | `dispose()` was called inside a call that uses the object, which is left as it was |
 | `FLET3108` | a function of the program was called from another thread |
 | `FLET3110` | .NET was not found, or does not start: the message says where it looked |
 | `FLET1391` | a name that the file has and Froglet cannot use, and why: it is generic, or it is not `public` |

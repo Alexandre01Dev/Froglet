@@ -3,7 +3,8 @@ constants 1000 0.5 1500000000 0.0125 true a "quoted" ${text}
 fields {Ada: 36} 3 5
 counter 8
 numbers -127 254 65535 4294967295 5 -9223372036854775807 0.3333333432674408 21.989 42
-texts b false été 🐸 日本 2 true a�b 3
+texts b false été 🐸 日本 2 true 3
+texts FLET2005: 'Broken' gave a text with half of a character, such as an emoji cut in two, which no String holds: give its units, as an array of ushort.
 a long text true
 nothing null X null 3 [a, null, null]
 lists [1, 2, 3] [] 3.5 [255, 2, 1] [a, b] [[1, 2, 3], [2, 4, 6], [3, 6, 9]] [2, 3, 1] [x, y]

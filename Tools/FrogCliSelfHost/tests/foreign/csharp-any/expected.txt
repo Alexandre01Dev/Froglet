@@ -1,7 +1,7 @@
-null Int64 1 Double 1.5 String text Boolean True
-x null x null x Int64 2
+null Int32 1 Double 1.5 String text Boolean True
+x null x null x Int32 2
 nobody -1 x -1 nobody 2
-list of Int64 1,String two,null map of a=Int64 1,b=list of Int64 2
+list of Int32 1,String two,null map of a=Int32 1,b=list of Int32 2
 Pet Pet { Name = Rex, Legs = 4 } Size Large
 itself true true
 [1, 2.5, three, true, c, Pet(Rex, 4), Large, [1, 2], {a: 1}, 2026-01-02T00:00:00]
