@@ -1,0 +1,38 @@
+// An object of Rust calls the program when it is let go, and the program adds to the very collection that lets it go.
+import thing.{Thing}
+
+fun quiet(name: String) { }
+
+List<Thing?> things = [];
+fun goneFromList(name: String) {
+    for (k in 0..50) { things.add(Thing("spare ${k}", quiet)); }
+}
+fun fill() {
+    for (k in 0..3) { things.add(Thing("thing ${k}", goneFromList)); }
+}
+fill();
+things.truncate(1);
+print("${things.length} things, then ${things[1]?.name()}");
+things.resize(51);
+print(things.length);
+things[0] = Thing("another", quiet);
+print("${things.length} things, the first is ${things[0]?.name()}");
+things.remove(things[0]);
+print(things.length);
+
+Map<String, Thing> open = {};
+fun goneFromMap(name: String) {
+    for (k in 0..50) { open["spare ${k}"] = Thing("spare ${k}", quiet); }
+}
+open["a"] = Thing("first", goneFromMap);
+open["a"] = Thing("second", quiet);
+print("${open.length} open, a is ${open["a"].name()}");
+
+Deque<Thing> waiting = Deque<Thing>();
+fun goneFromDeque(name: String) {
+    for (k in 0..50) { waiting.pushBack(Thing("spare", quiet)); }
+}
+waiting.pushBack(Thing("first", goneFromDeque));
+waiting.pushBack(Thing("next", quiet));
+waiting[0] = Thing("second", quiet);
+print("${waiting.length} waiting, the first is ${waiting[0].name()}");

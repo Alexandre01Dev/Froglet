@@ -1,0 +1,113 @@
+// std.xml: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.xml as xml;
+include std.json as json;
+
+/// A refusal, up to its reason: the reason is in C#'s own words only where C# writes it.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message.substring(0, error.message.indexOf(". ") + 1);
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(xml.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(xml.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("<r a=\"1\" b='x y'><c>5</c><c>6</c><d>t</d></r>");
+read("<r>5</r>");
+read("<r><a>1</a>text</r>");
+read("<r/>");
+read("<r><a> </a></r>");
+read("<r>");
+read("<r a=\"1\">2</r>");
+read("<?xml version=\"1.0\"?>\n<!-- c -->\n<r>a &amp; &#65;&#x42;<![CDATA[<b>]]></r>\n");
+read("<!DOCTYPE r><r/>");
+read("");
+read("x");
+read("<r></s>");
+read("<r>&x;</r>");
+read("<r a=1/>");
+read("<r a=\"1\" a=\"2\"/>");
+read("<a:r xmlns:a=\"u\"/>");
+read("<r xmlns=\"u\"><b/></r>");
+read("<r xmlns:p=\"u\" p:a=\"1\"/>");
+read("<a:r/>");
+read("<r><a>1</a><b>2</b><a>3</a></r>");
+read("<r>\n  <a>1</a>\n</r>");
+read("<r>\n 5\n</r>");
+read("<r/><s/>");
+read("<r>a<!-- c -->b</r>");
+read("<r>1<?p x?></r>");
+read("<r a=\"x\ny\"/>");
+read("<r a='&lt;&quot;'/>");
+read("<r>  </r>");
+read("<1/>");
+read("<r a=\"<\"/>");
+read("<r><a b=\"1\"/><a>2</a></r>");
+read("<r><a>007</a><b>1.50</b><c>true</c></r>");
+write("{\"a\":1}");
+write("{\"b\":\"x\",\"t\":{\"k\":1.50,\"u\":{\"z\":true}},\"a\":[1,2],\"e\":[],\"o\":{}}");
+write("[1]");
+write("1");
+write("{\"a\":null}");
+write("{\"a\":{\"b\":[{\"c\":1},{\"c\":2,\"d\":{\"e\":1}}]}}");
+write("{\"a b\":1,\"\":2,\"é\":3,\"a.b\":4,\"\\\"q\":5}");
+write("{\"s\":\"\",\"s1\":\" x\",\"s2\":\"a\\nb\",\"s3\":\"a\\\"b\\\\c\",\"s4\":\"tab\\t\",\"s5\":\"é😀\",\"s6\":\"true\",\"s7\":\"1\",\"s8\":\"null\",\"s9\":\"a: b\",\"s10\":\"# c\",\"s11\":\"-\",\"s12\":\"1.5\",\"s13\":\"~\",\"s14\":\"'x'\",\"s15\":\"\\u0001\"}");
+write("{\"n\":1.0,\"n2\":1e3,\"n3\":12345678901234567890,\"n4\":-0.5,\"n5\":1e300,\"n6\":0.00001,\"n7\":100000000000000000000}");
+write("{\"m\":[[1,2],[3]],\"x\":[1,\"a\",true,1.5]}");
+write("{\"a\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":2}],\"b\":1}");
+write("{\"r\":{\"@a\":1,\"#text\":\"x\"}}");
+write("{\"r\":{\"c\":1,\"@a\":\"<&\\\">'\",\"b\":\"<&>\\\"'\"}}");
+write("{\"r\":{\"#text\":\"x\",\"c\":1}}");
+write("{\"a\":1,\"b\":2}");
+write("{}");
+write("{\"r\":{\"a\":{},\"b\":[],\"c\":[1,{\"d\":2}]}}");
+write("{\"r\":\"\"}");
+write("{\"1a\":1}");
+write("{\"r\":{\"@1\":1}}");
+write("{\"r\":\"a\\nb\"}");
+write("{\"r\":{\"@a\":\"x\\ny\\tz\"}}");
+write("{\"r\":{\"a\":{\"b\":{\"c\":1}}}}");
+write("{\"r\":{\"a\":\"x\\r\\ny\"}}");
+write("{\"r\":{\"a\":{\"#text\":\"t\"}}}");
+write("{\"r\":{\"@a\":1}}");
+write("{\"a b\":1}");
+write("{\"\":1}");
+write("{\"a:b\":1}");
+write("{\"{u}r\":{\"@xmlns\":\"u\",\"{u}b\":\"\"}}");
+write("{\"r\":{\"@xmlns\":\"u\"}}");
+write("{\"r\":{\"@{http://www.w3.org/2000/xmlns/}p\":\"u\",\"@{u}a\":1}}");
+write("{\"{u}r\":\"x\"}");
+write("{\"r\":\"\\u0001\"}");
+write("{\"r\":\"a\\r\\nb\\tc\\u00a0é😀\"}");
+write("{\"r\":{\"@a\":\"\\r\\n\\t<>&'\\\"\"}}");
+write("{\"r\":{\"a\":\"\",\"b\":null}}");
+write("{\"r\":{\"a\":\"\",\"b\":\" \"}}");
+write("{\"r\":{\"#text\":\"\"}}");
+write("{\"r\":{\"@a\":1,\"#text\":\"\"}}");
+write("{\"r\":{\"a\":[]}}");
+write("{\"r\":{\"a\":[[1]]}}");
+write("{\"r\":[1]}");
+write("{\"r\":true}");
+write("{\"r\":null}");
+write("{\"r\":{\"c\":1,\"#text\":\"x\"}}");
+write("{\"r\":{\"@a\":1,\"@A\":2,\"b\":{\"@c\":3}}}");
+write("{\"r\":{\"@a b\":1}}");
+write("{\"r\":{\"@\":1}}");
+write("{\"é\":1}");
+write("{\"r\":{\"@a\":{\"x\":1}}}");
+write("{\"r-1.x\":1}");
+write("{\"-a\":1}");
+write("{\"a<b\":1}");
+write("{\"r\":{\"#text\":\"x\",\"@a\":1,\"c\":{\"d\":\"y\"}}}");
+write("{\"r\":{\"a\":{\"#text\":\"x\",\"c\":1},\"b\":2}}");

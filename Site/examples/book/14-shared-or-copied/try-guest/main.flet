@@ -1,0 +1,7 @@
+fun withMoss(frogs: List<String>): List<String> {
+    frogs.add("Moss");
+    return frogs;
+}
+
+const pond = ["Kero", "Lily"];
+print(withMoss(pond));

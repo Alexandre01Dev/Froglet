@@ -1,243 +1,136 @@
 // covers: docs-tooling.guide.functions-children-strings
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            You have called <code>print</code> since your first program. Writing your own function gives a piece of
-            work a name: you write it once, call it wherever you need it, and a long program reads as a few
-            well-named steps.
+            When Kero says “the short way”, every frog of the pond knows which three jumps he means. Nobody explains them
+            again. A function does this in a program: it gives a name to a few lines, and then the name is enough.
         </Lead>
 
-        <h2>A name for a piece of work</h2>
+        <h2>Give a name to a few lines</h2>
         <p>
-            The word <code>fun</code>, a name, parameters in parentheses, an optional result type after a colon, and
-            a body in braces. Parameters and results follow the same gradual rule as variables: a type, where
-            written, is checked; without one, any value passes.
+            Write <code>fun</code>, a name, a pair of parentheses, and the lines between braces. To run them, write the name
+            with its parentheses. That is a call.
         </p>
-        <Example id="book/04-functions/declare"/>
-        <Margin kind="new">
-            Declaring a function does not run it: its body runs each time you call it, by writing its name and
-            parentheses. The values in the call are the arguments; they go to the parameters in the order written.
-        </Margin>
+        <Example id="book/04-functions/short-way"/>
         <p>
-            Notice four things. <code>return</code> ends the function with a value, and a function that ends without
-            one returns <code>null</code>; <code>Void</code> declares that it returns nothing. A top-level function is
-            visible in the whole file, before and after its declaration, and may call itself, as <code>factorial</code> does.
-            Arguments are evaluated once each, left to right. And <code>greet</code> builds its text with
-            interpolation, <code>{"\"\${name}\""}</code>: strings are immutable, so a function never changes a String
-            it receives (<Xref page="book/03-values">Strings and text</Xref>).
-        </p>
-        <p>
-            There is no expression body: <code>fun area(w, h) = w * h</code> is not Froglet. The short form, with <code>=&gt;</code>, belongs
-            to anonymous functions, further down.
+            Take away the two calls, and the program prints <code>a little rest</code> alone. The lines of a function wait until
+            somebody calls it. A call may also stand higher in the file than the function.
         </p>
 
-        <h2>Types you write are checked</h2>
+        <h2>Tell it what to work with</h2>
         <p>
-            The checker compares every call it can resolve with the declaration, before anything runs: the number of
-            arguments, the type of each one, and the type of what comes back.
+            Kero jumps far and Moss does not. What changes from one call to the next goes between the parentheses, with its
+            type.
         </p>
-        <Example id="book/04-functions/arity"/>
-        <Example id="book/04-functions/argument-type"/>
-        <Example id="book/04-functions/return-type"/>
+        <Example id="book/04-functions/jump"/>
         <p>
-            The checker does not prove that a typed function returns on every path. A path that reaches the end of
-            the body returns <code>null</code>, and the declared result type refuses it at run time:
-        </p>
-        <Example id="book/04-functions/missing-return"/>
-
-        <h2>Defaults and names at the call</h2>
-        <p>
-            A parameter may have a default value, and a call may name its arguments. Positional arguments come first;
-            named ones follow, in any order. The compiler rewrites every such call into a plain positional call, so
-            they cost nothing at run time.
-        </p>
-        <Example id="book/04-functions/named-defaults"/>
-        <Margin kind="python">
-            Defaults and named arguments work as in Python, with a colon: <code>f(1, b: 3)</code>. There are no
-            star arguments, <code>*args</code> or <code>**kwargs</code>, and a list default is a new list at each
-            call, not one shared list.
-        </Margin>
-        <p>
-            A default is a constant: a literal, <code>null</code>, a negative number, or a list or map of constants.
-            A required parameter cannot follow one with a default, and <code>ref</code> parameters cannot have one.
-            Named arguments and defaults work for Froglet functions, methods and constructors; native functions (such
-            as <code>print</code>), collection methods, events and <code>Error(…)</code> take positional arguments
-            only.
-        </p>
-        <Example id="book/04-functions/named-mistakes"/>
-        <Example id="book/04-functions/default-rules"/>
-        <p>
-            One default looks right and is refused. An empty list literal <code>[]</code> is a <code>{"List<Any>"}</code>, and
-            a <code>{"List<Any>"}</code> is not a <code>{"List<String>"}</code>: mutable collections are
-            invariant. So <code>{"into: List<String> = []"}</code> is refused with <Diag code="FLET1216"/>. Give the
-            parameter the raw type <code>List</code>, as in the example, or a non-empty literal.
+            <code>name</code> and <code>meters</code> are the <Term id="parameter">parameters</Term> of the function. The
+            values of the call, its <Term id="argument">arguments</Term>, fill them in the order they are written.
+            Write <code>jump(1, "Moss")</code> and the program is refused before it starts, because <code>1</code> is not
+            a <code>String</code> (<Diag code="FLET1216"/>). You may leave a type out, as for a variable. The parameter then
+            takes any value.
         </p>
 
-        <h2>A function is a value</h2>
+        <h2>Get an answer back</h2>
         <p>
-            A named function can be passed, stored and returned like a number. <code>fun</code> without a name makes
-            an anonymous function, with a body in braces or an expression after <code>=&gt;</code>. The type of a
-            function value is written <code>{"fun(Int, String): Bool"}</code>.
+            Each frog eats three flies a day. How many do three frogs eat in a week? A function can work it out and give you
+            the answer. Write a colon and the type of the answer after the parentheses, and the answer itself
+            after <code>return</code>.
         </p>
-        <Example id="book/04-functions/values"/>
+        <Example id="book/04-functions/flies"/>
         <p>
-            A call through a function value takes positional arguments only, and every argument: named arguments and
-            defaults belong to calls the compiler resolves statically.
+            The call stands for its answer: you can keep it in a constant, print it or add ten to it. <code>return</code> also
+            ends the function, so a line written after it does not run. An answer of another type is
+            refused (<Diag code="FLET1217"/>).
         </p>
+
+        <h2>When the answer gets lost</h2>
         <p>
-            The types of an anonymous function are not inferred from the function type it is passed to. An untyped
-            lambda is a dynamic <code>Function</code>, and a typed parameter refuses it at run time:
+            This function shows its answer on the screen and forgets to give it back, on purpose.
         </p>
-        <Example id="book/04-functions/untyped-lambda"/>
+        <Example id="book/04-functions/lost-answer"/>
+        <p>
+            You can read <code>63</code>, but the program has nothing to add ten to. A function that ends
+            without <code>return</code> gives <code>null</code>, which means “no value”. Write <code>return frogs * days * 3;</code> in
+            place of the <code>print</code> inside the function, and the program prints <code>73</code>.
+        </p>
         <Margin kind="careful">
-            Annotate the lambdas you pass to typed parameters: write <code>fun(x: Int): Int =&gt; x * 2</code>, not
-            the bare <code>fun(x) =&gt; x * 2</code>.
+            With the <code>if</code> of the next chapter, a function can end in several places. Give each of them
+            its <code>return</code>. frog does not tell you about one that you forgot, and the call then
+            gives <code>null</code>.
         </Margin>
 
-        <h2>Closures keep what they capture</h2>
+        <h2>Values that a call can leave out</h2>
         <p>
-            An anonymous function or a local function can use the variables around it. It captures them by
-            reference: the function and its surroundings share one storage, which outlives the call that created it.
+            Most frogs jump two meters, once. Write such a usual value after the type of the parameter, and a call may leave
+            it out.
         </p>
-        <Example id="book/04-functions/closures"/>
+        <Example id="book/04-functions/left-out"/>
         <p>
-            Notice that <code>a</code> and <code>b</code> count apart: each call of <code>makeCounter</code> makes a
-            new <code>count</code>. A loop variable is a fresh storage on each iteration, so each closure made in the
-            loop sees its own <code>i</code>.
+            Moss keeps the usual two meters and says only how many times. An argument with its name can come in any order, but
+            after those that have none. The usual value is called the default. It must be a plain value, such as a number or
+            a text: a call is refused there (<Diag code="FLET1295"/>). The parameters that have a default come last
+            (<Diag code="FLET1296"/>).
         </p>
-        <Margin kind="new">
-            A variable declared inside a function is local: it is made fresh each time the function runs, and the
-            rest of the program cannot see it. To use a result outside, return it.
+        <Margin kind="python">
+            The same as in Python, with a colon: <code>times: 3</code>. A list as a default is a new list at each call. There
+            is no <code>*args</code> and no <code>**kwargs</code>.
         </Margin>
+
+        <h2>What is inside stays inside</h2>
         <p>
-            A local function is visible after its declaration and inside its own body, so it may call itself. It
-            cannot call a local function declared after it, so two local functions cannot call each other. The
-            chapter on <Xref page="book/12-lambdas">closures and function values</Xref> goes further.
+            A function sees the variables at the top of the file, and can change them. What it declares itself is its own.
         </p>
+        <Example id="book/04-functions/inside"/>
         <p>
-            On the tiers: the virtual machine runs every function value. Typed IL runs closures too, but a function
-            that captures variables cannot be an entry point of the tier, and such a function stays on the VM with
-            the reason <code>FLETIL1405</code>. The native tier refuses generic functions.
+            <code>eaten</code> keeps its number from one call to the next. <code>flies</code> and <code>full</code> are made
+            anew each time. Add <code>print(full);</code> at the end, and frog says that it does not know this
+            name (<Diag code="FLET1202"/>). To use such a value outside, return it.
         </p>
 
-        <h2>if gives a value</h2>
+        <h2>Hand over a function</h2>
         <p>
-            When two cases differ only by a value, <code>if</code> can choose the value itself, as in <code>if (condition) a else b</code>. The <code>else</code> is
-            required, each branch is one expression (no braces), and both branches must have a common type.
+            Without its parentheses, the name of a function is a value like any other. You can give it to another function,
+            which calls it when it wants.
         </p>
-        <Example id="book/04-functions/if-expression"/>
-
-        <h2>Which operator goes first</h2>
-        <p>From the tightest to the loosest:</p>
-        <table>
-            <thead><tr><th>Operators</th><th>Kind</th></tr></thead>
-            <tbody>
-                <tr><td><code>.</code> <code>?.</code> <code>[]</code> <code>()</code></td><td>member access, index, call</td></tr>
-                <tr><td><code>?</code> (postfix)</td><td>error propagation (<Xref page="book/17-errors">Result</Xref>)</td></tr>
-                <tr><td><code>!</code> <code>-</code> <code>+</code></td><td>unary</td></tr>
-                <tr><td><code>as</code> <code>as?</code></td><td>casts</td></tr>
-                <tr><td><code>*</code> <code>/</code> <code>%</code></td><td>multiplicative</td></tr>
-                <tr><td><code>+</code> <code>-</code></td><td>additive</td></tr>
-                <tr><td><code>..</code></td><td>range (in <code>for</code> only)</td></tr>
-                <tr><td><code>{"<"}</code> <code>{"<="}</code> <code>{">"}</code> <code>{">="}</code></td><td>comparison</td></tr>
-                <tr><td><code>==</code> <code>!=</code></td><td>equality</td></tr>
-                <tr><td><code>&amp;&amp;</code></td><td>logical and</td></tr>
-                <tr><td><code>||</code> <code>??</code></td><td>logical or, null fallback</td></tr>
-                <tr><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code></td><td>assignment</td></tr>
-            </tbody>
-        </table>
-        <Example id="book/04-functions/precedence"/>
+        <Example id="book/04-functions/hand-over"/>
         <p>
-            Binary operators group left to right. <code>&amp;&amp;</code>, <code>||</code> and <code>??</code> stop
-            as soon as the answer is known. The compiler gives <code>??</code> the precedence of <code>||</code>, where
-            the specification puts it one level lower: parenthesize when you mix them.
-        </p>
-        <p>
-            There is no <code>++</code> or <code>--</code>, no <code>**</code>, no conditional operator <code>? :</code> (use
-            an <code>if</code> expression), and no operator overloading. Unit values such as <code>2s</code>, <code>90deg</code> or <code>12px</code> add
-            to values of the same unit and multiply by plain numbers
-            (<Xref page="book/03-values">Data types</Xref>).
+            <code>fun(Int): Int</code> is the type of a function that takes an <code>Int</code> and answers with one. On the
+            last line, the arrow writes a small function on the spot, without a name. Change <code>10</code> to another
+            number. The chapter on <Xref page="book/12-lambdas">lambdas</Xref> has more of them.
         </p>
 
-        <h2>A block of children</h2>
+        <h2>Notes for the next reader</h2>
         <p>
-            A call can receive its parameter named <code>children</code> as a block written after the closing
-            parenthesis, on the same line. Froglet uses it to build trees of values, such as user interfaces.
-        </p>
-        <Example id="book/04-functions/child-blocks"/>
-        <p>
-            Inside the block, each expression statement contributes its value, an <code>if</code> what its taken
-            branch contributes, and a <code>for</code> what every iteration contributes; local declarations
-            contribute nothing. The result is one list: nested lists are flattened and <code>null</code> is
-            skipped.
-        </p>
-        <p>
-            It is not JSX and needs no special type: the receiving function sees a plain list. The parentheses are
-            required, and statements other than expressions, declarations, <code>if</code> and <code>for</code> are
-            refused (<Diag code="FLET1110"/>).
-        </p>
-
-        <h2>Notes for the reader</h2>
-        <p>
-            A line comment starts with <code>//</code> and runs to the end of the line. A block comment starts with <code>/*</code> and
-            runs to the next <code>*/</code>, across lines if needed; it may sit in the middle of
-            an expression. Inside a string literal, both are ordinary text. Comments are written in English, like the
-            rest of a Froglet code base.
+            frog skips what follows <code>//</code> up to the end of the line, and all that stands
+            between <code>/*</code> and <code>*/</code>. These are <Term id="comment">comments</Term>, for people.
         </p>
         <Example id="book/04-functions/comments"/>
         <p>
-            Block comments do not nest. The first <code>*/</code> closes the comment, whatever opened inside it, and
-            the text after it is code again:
-        </p>
-        <Example id="book/04-functions/nested-block"/>
-        <p>A block comment that is never closed swallows the rest of the file, and is reported where it starts:</p>
-        <Example id="book/04-functions/unterminated"/>
-        <p>
-            To comment out a region that already holds block comments, put <code>//</code> in front of each of its
-            lines; editors do it with one key.
-        </p>
-
-        <h2>Notes that tools read</h2>
-        <p>
-            Lines starting with <code>///</code> directly before a declaration document it. The first line is the
-            summary; after an empty <code>///</code> line comes the longer description. By convention, the line <code>@param name</code> describes a parameter and <code>@returns</code> the result.
-        </p>
-        <Example id="book/04-functions/doc-comments"/>
-        <p>
-            For the compiler, a documentation comment is a comment and changes nothing in the program. Tools read
-            it: the language server shows it on hover and in completion, and <code>frog doc</code> puts it in a
-            library's documentation package, with the summary and the description apart:
-        </p>
-        <Code text={"\"signature\": \"fun area(width: Float, height: Float): Float\",\n\"summary\": \"Returns the area of a rectangle.\",\n\"doc\": \"Both sides are in the same unit; the result is in that unit, squared.\\n@param width The horizontal side.\\n…\""}/>
-        <p>
-            <code>frog doc</code> keeps the <code>@param</code> and <code>@returns</code> lines in the description as
-            written; it does not attach them to the parameters yet. A block comment written <code>/** … */</code> is
-            an ordinary block comment, not documentation.
+            Three slashes just above a function describe it. Your editor can show that text where the function is used,
+            and <code>frog doc</code> puts it in the <Xref page="tools/packages/docs">documentation of a library</Xref>. A
+            comment that starts with <code>/*</code> stops at the first <code>*/</code>, so you cannot put one inside another
+            (<Xref page="reference/lexical/comments">Comments</Xref>).
         </p>
         <p>
-            Interface files (<code>.fleti</code>), which describe native modules, use the same comments, with lines
-            such as <code>Real-time:</code> and <code>Allocation:</code> to say what a function may do in a game's
-            frame. The page on <Xref page="tools/packages/docs">package documentation</Xref> shows how
-            documentation comments and pages become a library's documentation.
-        </p>
-        <p>
-            The reference has the rest: <Xref page="reference/items/functions">Functions</Xref>, <Xref page="reference/expressions/calls">Calls</Xref>, <Xref page="reference/expressions/lambdas">Lambdas</Xref>, <Xref page="reference/expressions/operators">Operators</Xref> and
-            the lexical rules of <Xref page="reference/lexical/comments">Comments</Xref>.
+            The reference tells the rest: several <Xref page="reference/items/functions">functions with the same name</Xref>,
+            and a <Xref page="reference/expressions/calls">block of children</Xref> after a call.
         </p>
 
         <Recap>
             <ul>
-                <li>Types on parameters and results are optional and checked where written; a missing return fails at run time.</li>
-                <li>Defaults are constants, and named arguments follow positional ones, for direct calls only.</li>
-                <li>A function is a value, and a closure shares the variables it captures.</li>
-                <li>An <code>if</code> with an <code>else</code> chooses a value, and a block after a call passes its <code>children</code>.</li>
-                <li>Comments are for the reader; a <code>///</code> comment before a declaration is for the tools too.</li>
+                <li><code>fun</code> gives a name to a few lines. The name with its parentheses runs them.</li>
+                <li>Parameters bring values in, and <code>return</code> brings one out.</li>
+                <li>Without <code>return</code>, a call gives <code>null</code>.</li>
+                <li>A parameter with a default can be left out, and an argument can carry its name.</li>
             </ul>
-            <Try>Write <code>isLeapYear(year: Int): Bool</code> and print its answer for 1900, 2000 and 2024.</Try>
         </Recap>
+        <Exercise id="book/04-functions/try-each">
+            Some frogs are hungrier than others. Give <code>flies</code> a third parameter, <code>each</code>, for the flies
+            that a frog eats in a day. It is <code>3</code> when the call leaves it out.
+        </Exercise>
     </Page>;
 }

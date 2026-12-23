@@ -1,0 +1,9 @@
+fun give(giver: Int, taker: Int, flies: Int) {
+    giver -= flies;
+    taker += flies;
+}
+
+var kero = 12;
+var lily = 3;
+give(kero, lily, 4);
+print(kero, lily);

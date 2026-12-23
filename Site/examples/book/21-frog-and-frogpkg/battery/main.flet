@@ -1,0 +1,5 @@
+import moss.lamp.shine;
+import lily.battery.charge;
+
+print(shine());
+print("battery:", charge(), "%");

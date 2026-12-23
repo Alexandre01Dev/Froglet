@@ -13,6 +13,7 @@ import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
+import Foreign.ForeignNames.{bareName};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
@@ -1086,7 +1087,8 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
         }
         // A file that does not write the name is not read further; one of another language may write it otherwise.
         String text = readTextAlone(path) ?? "";
-        ParsedFile? other = if (foreignLanguageOf(path) != null || text.contains(name)) workspace.includedModule(path) else null;
+        Bool writes = if (foreignLanguageOf(path) == null) text.contains(name) else bareName(text).contains(bareName(name));
+        ParsedFile? other = if (writes) workspace.includedModule(path) else null;
         if (other == null) {
             continue;
         }

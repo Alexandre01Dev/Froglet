@@ -1,0 +1,72 @@
+// std.kdl: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.kdl as kdl;
+include std.json as json;
+
+/// A refusal, up to its reason: the reason is in C#'s own words only where C# writes it.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message.substring(0, error.message.indexOf(". ") + 1);
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(kdl.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(kdl.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("a 1 \"x\" #true #null\n");
+read("a x=1 y=\"z\" {\n b 2\n}\n");
+read("a 1 {\n b 2\n}\n");
+read("a (t)1\n");
+read("(t)a 1\n");
+read("a #\"raw \\n\"#\n");
+read("a \"\"\"\n  x\n  y\n  \"\"\"\n");
+read("a 1.50 1e3 -2 +3 0b11 0o17 1.5e-3\n");
+read("/- a 1\nb 2\n");
+read("a /-1 2\n");
+read("a 1 \\\n 2\n");
+read("\"q n\" 1\n");
+read("a x=1 x=2\n");
+read("a x=1 { x 2; }\n");
+read("a true\n");
+read("a {");
+read("a \"x\n");
+read("a 1 }\n");
+read("a #nan\n");
+read("a #inf\n");
+read("");
+read("a \"\\u{e9}\\s\"\n");
+read("a b=c\n");
+read("a 1;;b 2");
+read("a\n");
+read("a { }\n");
+read("a 1\n\n// c\nb 2");
+read("a 12345678901234567890\n");
+read("a /* x /* y */ z */ 1\n");
+read("1 a\n");
+read("a =1\n");
+read("a x= 1\n");
+read("a \"x\"y\n");
+write("{\"a\":1}");
+write("{\"b\":\"x\",\"t\":{\"k\":1.50,\"u\":{\"z\":true}},\"a\":[1,2],\"e\":[],\"o\":{}}");
+write("[1]");
+write("1");
+write("{\"a\":null}");
+write("{\"a\":{\"b\":[{\"c\":1},{\"c\":2,\"d\":{\"e\":1}}]}}");
+write("{\"a b\":1,\"\":2,\"é\":3,\"a.b\":4,\"\\\"q\":5}");
+write("{\"s\":\"\",\"s1\":\" x\",\"s2\":\"a\\nb\",\"s3\":\"a\\\"b\\\\c\",\"s4\":\"tab\\t\",\"s5\":\"é😀\",\"s6\":\"true\",\"s7\":\"1\",\"s8\":\"null\",\"s9\":\"a: b\",\"s10\":\"# c\",\"s11\":\"-\",\"s12\":\"1.5\",\"s13\":\"~\",\"s14\":\"'x'\",\"s15\":\"\\u0001\"}");
+write("{\"n\":1.0,\"n2\":1e3,\"n3\":12345678901234567890,\"n4\":-0.5,\"n5\":1e300,\"n6\":0.00001,\"n7\":100000000000000000000}");
+write("{\"m\":[[1,2],[3]],\"x\":[1,\"a\",true,1.5]}");
+write("{\"a\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":2}],\"b\":1}");
+write("{\"a\":{\"\$args\":[1,\"x\"],\"b\":1}}");
+write("{\"a\":[[1]]}");
+write("{\"a\":[true,null,\"x\"]}");

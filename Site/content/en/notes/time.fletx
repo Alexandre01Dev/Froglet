@@ -64,7 +64,7 @@ export fun App(): Node {
             order of timers with the same deadline are in <Xref page="std/clock">clock and timers</Xref>.
         </p>
         <p>
-            More: <Xref page="book/22-async">async and await</Xref> in the Book; <Xref page="std/clock">clock and timers</Xref>; <Xref page="reference/types/units">Units and newtypes</Xref> in the Reference; <Xref page="notes/measuring-time">Measure time</Xref> in the Cookbook.
+            More: <Xref page="book/22-async">async and await</Xref> in the Book; <Xref page="std/clock">clock and timers</Xref>; <Xref page="reference/types/units">Units and newtypes</Xref> in the Reference; <Xref page="notes/measuring-time">Measuring time</Xref>.
         </p>
     </Page>;
 }

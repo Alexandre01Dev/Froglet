@@ -221,10 +221,13 @@ fun explainDewDiagnostic(c: String): String? {
         return "FLET1387: Reading or changing the finished picture in the wrong kind of shader.\nA `shader` colors a surface; an `effect` changes a picture already drawn, and only an effect has picture().\n\n    export effect Dim() {\n        pixel { color = picture(uv) * 0.5 }\n    }";
     }
     if (c == "FLET1388") {
-        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad.";
+        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad. A `glsl` block is read by WebGL2 and OpenGL only: the other targets read SPIR-V.";
     }
     if (c == "FLET1389") {
-        return "FLET1389: A warning: something is written and never seen.\nThe shader still works. Use the value, or remove what computes it.";
+        return "FLET1389: A warning: something is written and never seen, or a glsl block keeps a shader from Vulkan, Metal and Direct3D.\nThe shader still works. Use the value, or remove what computes it. Write the block in DEW, or say `dew { targets = [web, opengl] }` in project.pad.";
+    }
+    if (c == "FLET1390") {
+        return "FLET1390: A Slang file that is not allowed, not compiled, or has not what DEW can call.\nThe message says which. Your own Slang compiler is started for such a file, so the project names itself, and each package it allows, in project.pad, and a package names itself in its own:\n\n    dew { slang = [game, acme.water] }\n\nslangc and spirv-cross are looked for in \$VULKAN_SDK/bin, then in the folders of PATH. DEW calls a public function that takes and gives float, int, bool, float2 to float4, float3x3 or float4x4.";
     }
     return null;
 }
@@ -269,8 +272,17 @@ fun explainForeignDiagnostic(c: String): String? {
         return "${c}: ${what}\nfrog.lock says the exact version of every package and the hash of what it holds, so that every machine builds the same program. `frog install` " +
             "${if (c == "FLET1733") "downloads what is pinned, and refuses a file whose hash is another" else "writes it, and downloads what it pins"}. `frog check`, `build`, `run`, `test` and the editor never download. Keep frog.lock in version control.";
     }
-    if (c == "FLET1390") {
-        return "FLET1390: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
+    if (c == "FLET1397") {
+        return "FLET1397: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
+    }
+    if (c == "FLET1398") {
+        return "FLET1398: A Java file cannot be used as it is.\nEither it declares no class, and what others call must be in one: `public class Tools { ... }` in Tools.java; or javac refuses it, and its own messages are printed above; or a library of Java cannot be read, and `frog install` brings it again.";
+    }
+    if (c == "FLET1302") {
+        return "FLET1302: Nothing has the name that an import or an include asks for.\n`import physics.{step}` finds physics.flet beside the file, else a file of another language of that name: physics.h, .c, .rs, .py, .java or .cs. A folder is written with dots, `import csrc.physics.{step}`, or as a path, `include \"csrc/physics.h\" as p;`. What another language has itself is asked for by the name it has there, whole:\n\n    import python \"math\"\n    import java \"java.util.UUID\"\n    import csharp \"System.Text.StringBuilder\"\n    import rust \"regex\" as regex\n    import c \"sqlite3.h\" as sqlite\n\nA package that the project does not have yet: `frog add rust regex` (Docs/froglet/foreign-packages.md).";
+    }
+    if (c == "FLET3103") {
+        return "FLET3103: A library was found, and has no function of the name that the program calls.\nThe header is of another version than the library, or the name is another one there: C++ changes the names of its functions unless they are `extern \"C\"`, Go and Swift export only what `//export` or `@c` marks. `nm -gU libgreet.dylib` (macOS) or `nm -D libgreet.so` (Linux) lists what a library has.";
     }
     if (c == "FLET1391") {
         return "FLET1391: A name of a file of another language that Froglet cannot use.\nThe message says where it is declared and why. Most often it takes something that no Froglet value is: a variable number of arguments (`...`), a union, a pointer to a pointer. Write a small function in that language that takes what you have and calls it, and call that one.\n\n    /* logging.h: log_all(const char *format, ...) cannot be called; this can */\n    void log_line(const char *line);\n\nThe editor lists these names last, struck out, with the reason.";
@@ -291,7 +303,7 @@ fun explainForeignDiagnostic(c: String): String? {
         return "FLET3107: An object of another language, or a handle of an extern block, that is no longer there.\nIt was let go with dispose(), it was moved into a Rust function that keeps it, or it was made with an empty constructor (`World()`) instead of by the function that gives one. Use the object before it is let go, and make a new one after.\n\n    World world = world_new() ?? throw Error(\"no world\");\n    world.dispose();\n    world_add(world, body);   // FLET3107";
     }
     if (c == "FLET3108") {
-        return "FLET3108: A Froglet function called by another language when it cannot be.\nA function given to C or Rust is kept while the call it was given to runs. It is kept for ever when the name of what takes it says that it will be called later: `on_`, `set_`, `add_`, `register_`. Here it was called after it was let go, or from another thread than the one that gave it, or it failed with nothing there to catch its error. The program stops, since going on would run memory that is gone. Have the other side call it before it returns and on the same thread, and catch errors inside it.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
+        return "FLET3108: A Froglet function called by another language when it cannot be.\nA function given to C or Rust is kept while the call it was given to runs. It is kept for ever when the name of what takes it says that it will be called later: `on_`, `set_`, `add_`, `register_`. Here it was called after it was let go, or from another thread than the one that gave it, or it failed with nothing there to catch its error. The program stops, since going on would run memory that is gone. Have the other side call it before it returns and on the same thread, and catch errors inside it.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; one of PHP only during the request that gave it; one of Lua only by the state that gave it; while a fiber of Ruby or PHP waits inside one, no other fiber may call the library; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
     }
     if (c == "FLET3109") {
         return "FLET3109: An object of another language let go or changed while a call uses it.\ndispose() was called on an object from inside a function given to a call on that object, or a Rust method that changes the object (`&mut self`) was called while another of its methods ran. The first would free memory in use. Rust lets one call change an object (`&mut self`) while nothing else reads it. Froglet cannot check it when compiling, so it is checked when the call is made: a method called from inside a function given to another method of the same object breaks the rule. Take what you need out of the object first, and call it after the first call ends.";
@@ -394,6 +406,9 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLETC1518") {
         return "FLETC1518: Something exported is not in the library.\nA method or a field that no other language can be given is left out of its class, and an exported variable or struct is left out; the rest of the library is built. The message names it and says why; `frog explain FLETC1515` lists what cannot cross.";
+    }
+    if (c == "FLETC1502") {
+        return "FLETC1502: A native program may come to something its runtime does not have.\nIt runs until it comes to it, and stops there (a call fails with FLET3001, which a catch may take). `frog run`, `frog build` and `frog build --lib` compile to native code, whose runtime has std, std.math, std.json, std.fs, std.process, std.env, std.cli, std.memory, std.platform, std.trace and workers. A page's modules (std.dom, std.webgl) are for `frog build --target web`. The warning names the function and its first call; what nothing calls is not reported.";
     }
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";

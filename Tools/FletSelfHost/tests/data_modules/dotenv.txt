@@ -1,0 +1,60 @@
+{"A":"1","B":"x\ny","C":"q $x","D":"a b","E":""}
+FLET3309: Invalid dotenv input. Expected NAME=value on line 1.
+FLET3309: Invalid dotenv input. Duplicate variable on line 2.
+FLET3309: Invalid dotenv input. Invalid quoted value on line 1.
+FLET3309: Invalid dotenv input. Invalid quoted value on line 1.
+FLET3309: Invalid dotenv input. Invalid escape on line 1.
+FLET3309: Invalid dotenv input. Expected NAME=value on line 1.
+{}
+FLET3309: Invalid dotenv input. Invalid quoted value on line 2.
+{"A":"","B":"","C":"3"}
+{"A":"x","B":"a#b"}
+FLET3309: Invalid dotenv input. Expected NAME=value on line 1.
+{"A":"1"}
+{"A":"a\"b"}
+FLET3309: Invalid dotenv input. Expected NAME=value on line 1.
+FLET3309: Invalid dotenv input. Expected NAME=value on line 1.
+FLET3309: Invalid dotenv input. Invalid escape on line 1.
+a="1"
+|
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+FLET3309: Cannot write dotenv. Invalid variable name.
+s=""
+s1=" x"
+s2="a\nb"
+s3="a\u0022b\\c"
+s4="tab\t"
+s5="\u00E9\uD83D\uDE00"
+s6="true"
+s7="1"
+s8="null"
+s9="a: b"
+s10="# c"
+s11="-"
+s12="1.5"
+s13="~"
+s14="\u0027x\u0027"
+s15="\u0001"
+|
+n="1.0"
+n2="1e3"
+n3="12345678901234567890"
+n4="-0.5"
+n5="1e300"
+n6="0.00001"
+n7="100000000000000000000"
+|
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+A="x\u0022y\\z"
+B="\u00E9\uD83D\uDE00\u003C\u003E\u0026\u0027\u002B\u0060/"
+C="a\nb\tc\r\b\f\u0001\u007F"
+D="true"
+E="1.50"
+|
+FLET3309: Cannot write dotenv. Invalid variable name.
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+FLET3309: Cannot write dotenv. Expected a string, number or boolean.
+|

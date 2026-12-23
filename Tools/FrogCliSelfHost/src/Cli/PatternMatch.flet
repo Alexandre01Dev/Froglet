@@ -1,0 +1,192 @@
+// The regular expressions the C# frog checks a value with, matched on the whole text: character sets, groups, alternatives
+// and the quantifiers ? * + {n} {n,m}. The places reached are followed all at once, so no pattern takes long on any text.
+import Host.Chars.{codeUnitsOf};
+
+class PatternPiece {
+    /// A character set as inclusive pairs of codes, or the alternatives of a group.
+    var ranges: List<Int> = [];
+    var negated: Bool = false;
+    var alternatives: List<List<PatternPiece>>? = null;
+    var least: Int = 1;
+    var most: Int = 1;
+}
+
+class PatternReader {
+    var codes: List<Int>;
+    var at: Int = 0;
+
+    init(pattern: String) { this.codes = codeUnitsOf(pattern); }
+
+    fun codeHere(): Int { return if (this.at < this.codes.length) this.codes[this.at] else -1; }
+
+    fun alternativesHere(): List<List<PatternPiece>> {
+        List<List<PatternPiece>> found = [];
+        List<PatternPiece> current = [];
+        while (this.at < this.codes.length && this.codeHere() != 41) {
+            Int code = this.codeHere();
+            this.at += 1;
+            if (code == 124) {
+                found.add(current);
+                List<PatternPiece> fresh = [];
+                current = fresh;
+                continue;
+            }
+            // ^ and $: a pattern is always matched on the whole text.
+            if (code == 94 || code == 36) { continue; }
+            PatternPiece piece = PatternPiece();
+            if (code == 40) {
+                if (this.codeHere() == 63) { this.at += 2; }
+                piece.alternatives = this.alternativesHere();
+                this.at += 1;
+            } else if (code == 91) {
+                this.readSet(piece);
+            } else if (code == 46) {
+                piece.negated = true;
+                piece.ranges = [10, 10];
+            } else if (code == 92) {
+                this.escapedInto(piece.ranges);
+            } else {
+                piece.ranges = [code, code];
+            }
+            this.readQuantifier(piece);
+            current.add(piece);
+        }
+        found.add(current);
+        return found;
+    }
+
+    /// The set an escape stands for; its code when it is one character, else -1.
+    fun escapedInto(ranges: List<Int>): Int {
+        Int code = this.codeHere();
+        this.at += 1;
+        if (code == 115) {
+            for (each in [9, 13, 32, 32, 133, 133, 160, 160, 5760, 5760, 8192, 8202, 8232, 8233, 8239, 8239, 8287, 8287, 12288, 12288]) { ranges.add(each); }
+            return -1;
+        }
+        var one = code;
+        if (code == 117) {
+            one = 0;
+            for (k in 0..4) {
+                Int digit = this.codeHere();
+                this.at += 1;
+                one = one * 16 + (if (digit < 58) digit - 48 else (if (digit < 97) digit - 55 else digit - 87));
+            }
+        }
+        ranges.add(one);
+        ranges.add(one);
+        return one;
+    }
+
+    fun readSet(piece: PatternPiece) {
+        if (this.codeHere() == 94) {
+            piece.negated = true;
+            this.at += 1;
+        }
+        while (this.at < this.codes.length && this.codeHere() != 93) {
+            var first = this.codeHere();
+            this.at += 1;
+            if (first == 92) {
+                first = this.escapedInto(piece.ranges);
+            } else {
+                piece.ranges.add(first);
+                piece.ranges.add(first);
+            }
+            if (first >= 0 && this.codeHere() == 45 && this.at + 1 < this.codes.length && this.codes[this.at + 1] != 93) {
+                this.at += 1;
+                List<Int> last = [];
+                Int code = this.codeHere();
+                this.at += 1;
+                if (code == 92) { this.escapedInto(last); } else { last.add(code); }
+                piece.ranges[piece.ranges.length - 1] = last[0];
+            }
+        }
+        this.at += 1;
+    }
+
+    fun readQuantifier(piece: PatternPiece) {
+        Int code = this.codeHere();
+        if (code == 63) { piece.least = 0; }
+        else if (code == 42) { piece.least = 0; piece.most = 1000000; }
+        else if (code == 43) { piece.most = 1000000; }
+        else if (code == 123) {
+            this.at += 1;
+            piece.least = this.numberHere();
+            piece.most = piece.least;
+            if (this.codeHere() == 44) {
+                this.at += 1;
+                piece.most = if (this.codeHere() == 125) 1000000 else this.numberHere();
+            }
+        }
+        else { return; }
+        this.at += 1;
+    }
+
+    fun numberHere(): Int {
+        var number = 0;
+        while (this.codeHere() >= 48 && this.codeHere() <= 57) {
+            number = number * 10 + (this.codeHere() - 48);
+            this.at += 1;
+        }
+        return number;
+    }
+}
+
+fun inSet(piece: PatternPiece, code: Int): Bool {
+    List<Int> ranges = piece.ranges;
+    var i = 0;
+    while (i < ranges.length) {
+        if (code >= ranges[i] && code <= ranges[i + 1]) { return !piece.negated; }
+        i += 2;
+    }
+    return piece.negated;
+}
+
+/// The places `piece`, taken once, leads to from `places`.
+fun onceFrom(piece: PatternPiece, codes: List<Int>, places: List<Int>): List<Int> {
+    List<List<PatternPiece>>? alternatives = piece.alternatives;
+    if (alternatives != null) { return placesAfter(alternatives as List<List<PatternPiece>>, codes, places); }
+    List<Int> reached = [];
+    for (place in places) {
+        if (place < codes.length && inSet(piece, codes[place])) { reached.add(place + 1); }
+    }
+    return reached;
+}
+
+fun placesAfter(alternatives: List<List<PatternPiece>>, codes: List<Int>, from: List<Int>): List<Int> {
+    List<Int> all = [];
+    for (sequence in alternatives) {
+        List<Int> places = from;
+        for (piece in sequence) {
+            PatternPiece one = piece;
+            List<Bool> marked = [];
+            for (k in 0..codes.length + 1) { marked.add(false); }
+            List<Int> reached = [];
+            if (one.least == 0) {
+                for (place in places) { marked[place] = true; reached.add(place); }
+            }
+            List<Int> wave = places;
+            var count = 0;
+            while (count < one.most && wave.length > 0) {
+                wave = onceFrom(one, codes, wave);
+                count += 1;
+                if (count < one.least) { continue; }
+                List<Int> fresh = [];
+                for (place in wave) {
+                    if (!marked[place]) { marked[place] = true; reached.add(place); fresh.add(place); }
+                }
+                wave = fresh;
+            }
+            places = reached;
+        }
+        for (place in places) {
+            if (!all.contains(place)) { all.add(place); }
+        }
+    }
+    return all;
+}
+
+/// Whether the whole of `text` is of the form `pattern`.
+export fun matchesPattern(pattern: String, text: String): Bool {
+    List<Int> codes = codeUnitsOf(text);
+    return placesAfter(PatternReader(pattern).alternativesHere(), codes, [0]).contains(codes.length);
+}

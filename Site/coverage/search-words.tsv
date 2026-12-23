@@ -1,0 +1,350 @@
+say	to	language
+# To start
+install | download | setup | get started | getting started | quickstart | installation | how to start	install tools/installers book/01-hello	
+hello world | first program | hello	book/01-hello notes/hello	
+main | main function | entry point | static void main | if __name__ | fun main | fn main | func main	reference/runtime/startup	
+playground | try it online | online editor | repl | interactive shell | irb	web/playground book/24-web-and-compute	
+keyword | keywords | reserved word | reserved words	book/appendix-a-keywords reference/lexical/tokens#keywords	
+grammar | ebnf | bnf | syntax | language specification	reference/grammar	
+glossary | vocabulary | definitions	glossary	
+comparison | vs rust | vs python | vs go | vs kotlin | alternatives | compared to other languages	compare/index book/introduction	
+license | licence | price | commercial use | pricing	enterprise	
+changelog | release notes | what is new	changelog/index book/appendix-e-versions	
+edition | breaking change | breaking changes | upgrade | version	book/appendix-e-versions tools/frog/migrate	
+# Printing
+print | printing | println | println! | printf | console.log | System.out.println | fmt.Println | puts | echo | cout | std::cout | Console.WriteLine | print to the console | NSLog	std/prelude#print notes/hello	
+f-string | f-strings | fstring | template literal | template string | string interpolation | sprintf | String.format | format! | format string | string formatting	reference/lexical/strings#interpolation notes/strings#formatting	
+number of decimals | round to two decimals | toFixed | format a number	std/core#tofixed	
+# Names and values
+let | val | variable | variables | declare a variable | mutable variable | let mut | :=	reference/items/variables book/03-values#var-can-change-const-cannot	
+final | constant | constants | immutable variable | readonly variable | static final	reference/items/variables#what-const-protects book/03-values#var-can-change-const-cannot	
+global variable | global variables | module variable	notes/variables#top-level-variables reference/items/visibility#what-an-imported-module-may-hold	
+scope | shadowing | block scope | hoisting	reference/names/scopes	
+type inference | inferred type | auto	reference/types/inference	
+comment | comments | // | /*	reference/lexical/comments	
+semicolon | semicolons | line break | indentation	reference/statements/overview#separators	
+# Types
+int | integer | integers | i32 | i64 | long | short | int64 | uint32 | unsigned | number types	reference/types/numbers#the-types notes/primitives	
+double | f64 | f32 | floating point | real number | nan | infinity	reference/types/numbers#floats notes/primitives#floats	
+integer overflow | overflow | wrapping_add | checked arithmetic | Int.MaxValue	notes/primitives#overflow reference/types/numbers#arithmetic-and-promotion	
+bigint | big integer | bignum | arbitrary precision | bigdecimal | money	canon/math reference/types/numbers	
+char | character | characters | rune	reference/types/text#no-char-type notes/text#count-characters-not-utf-16-units	
+boolean | bool | truthy | falsy | true or false	reference/types/bool notes/flow#what-counts-as-true	
+cast | casting | type conversion | convert | typecast | type casting | conversion | reinterpret_cast	reference/expressions/casts notes/casts reference/types/conversions	
+parseInt | parse an int | atoi | string to int | string to number | text to number | Integer.parseInt | strconv | int.Parse | parse a number	notes/text#read-a-whole-number-from-text	
+toString | to string | int to string | number to string | String.valueOf | itoa | to_string | __str__	std/prelude#str-string-typeof-and-len reference/types/conversions#to-a-string	
+typeof | instanceof | isinstance | type test | type of a value | is operator | gettype	reference/expressions/casts#is std/prelude#str-string-typeof-and-len	
+dynamic | dynamic typing | unknown | gradual typing | untyped | duck typing | any type | object type | interface{}	reference/types/any book/03-values#a-type-is-a-promise	
+typedef | type alias | newtype | distinct type	reference/items/type-aliases	
+generics | generic | template | templates | type parameter | type parameters | generic class | parametric polymorphism	reference/types/generics notes/generics	
+type erasure | monomorphization | monomorphisation | reified	reference/types/generics#erasure	
+covariance | contravariance | variance | wildcard type	reference/types/generics#variance reference/types/collections#variance	
+tuple | tuples | pair | return two values | multiple return values | return several values	notes/records#passing-and-returning reference/items/records	
+destructuring | unpacking | destructure | structural matching	book/06-records#taking-a-record-apart reference/patterns#record-patterns	
+units | duration | angle | milliseconds | css units | degrees	reference/types/units notes/primitives#units	
+# Null
+null check | null | nil | none | undefined | nullable | null pointer | NullPointerException | null reference exception | null safety | cannot read properties of undefined | nullptr	reference/types/nullable notes/nullability book/10-null-and-optional#look-before-you-use-it	
+optional chaining | ?. | safe navigation | elvis | elvis operator | null coalescing | ?? | ??= | null-conditional	reference/expressions/null-operators notes/nullability#safe-member-access	
+Option | Optional | Some | Maybe | Option<T>	reference/types/nullable#optional reference/types/optional-result	
+# Choosing and repeating
+switch | switch case | case | pattern matching | when | match expression | select case	reference/statements/match notes/match reference/patterns	
+exhaustive | exhaustiveness | non-exhaustive | missing case	reference/statements/match#exhaustiveness	
+else if | elif | elsif | if else | if statement | condition | conditional	reference/statements/if notes/flow#if-and-else	
+ternary | ternary operator | conditional operator | inline if | if expression | ?:	reference/statements/if#the-if-expression notes/expressions#if-as-a-value	
+loop | loops | for loop | foreach | for each | for in | iterate | iteration | iterate over a list	reference/statements/loops notes/flow#for-over-a-collection book/05-deciding-and-repeating#counting-with-for	
+range | for i in range | xrange | 0..n	reference/statements/loops#for-over-a-range std/prelude#range	
+while loop | while | do while | until | repeat | infinite loop	reference/statements/loops#while notes/flow#while	
+break | continue | labeled break | goto | exit a loop	reference/statements/loops#break-and-continue	
+defer | cleanup | raii | try-with-resources | context manager | with statement | using statement | destructor | dispose | close a file	reference/statements/using notes/resources	
+# Functions
+def | fn | func | function | functions | method | procedure | subroutine | define a function	reference/items/functions notes/functions	
+arrow function | lambda | lambdas | anonymous function | closure | closures | => | function literal | callback | callbacks	reference/expressions/lambdas notes/closures	
+function pointer | higher-order function | higher order function | delegate | function type | pass a function	reference/types/functions notes/functions#functions-as-values	
+default argument | default arguments | default parameter | named argument | named arguments | keyword argument | kwargs | optional parameter	reference/expressions/calls#binding-arguments notes/functions#defaults-and-named-arguments	
+overload | overloading | function overloading | method overloading	reference/items/functions#overloads	
+operator overloading | bitwise | bitwise operators | bit shift | ++ | i++ | increment | power operator | ** | xor | ===	reference/expressions/operators#what-is-not-an-operator book/appendix-b-operators#what-froglet-does-not-have	
+operator precedence | precedence | order of operations | operators | operator | modulo | %	reference/expressions/operators	
+recursion | recursive | stack overflow | tail call	notes/functions#recursion notes/memory#deep-calls	
+pass by reference | out parameter | inout | &mut | ref | by reference	reference/memory/safety#ref-parameters book/15-ref notes/functions#ref-parameters	
+varargs | variadic | rest parameters | *args	reference/items/functions#parameters	
+decorator | decorators | annotation | annotations | attribute | attributes | pragma	reference/items/attributes	
+macro | macros | metaprogramming | dsl | preprocessor | #define | syntax extension	workbench/index reference/library-syntax tools/manifest/directives#features-and-extensions	
+eval | reflection | dynamic import | introspection	book/26-capabilities	
+# Types one declares
+class | classes | oop | object-oriented | object oriented programming | object	reference/items/classes notes/classes	
+constructor | constructors | __init__ | new | initializer | factory method	reference/items/classes#constructors notes/classes#several-constructors	
+inheritance | extends | subclass | super | base class | override | virtual | abstract class | polymorphism	reference/items/classes#inheritance notes/classes#inheritance	
+this | self	book/08-classes#this-frog-and-no-other	
+static | static method | class method | companion object | static field	reference/items/classes#static-members notes/structs#static-members	
+private | public | protected | internal | access modifier | access modifiers | visibility | encapsulation | export | exports	reference/items/visibility	
+interface | interfaces | trait | traits | protocol | protocols | typeclass | type class | implements | impl | concept | mixin	reference/items/interfaces notes/interfaces	
+struct | structs | value type | value types | copy type | plain old data	reference/items/structs notes/structs	
+record | records | data class | dataclass | namedtuple | case class | immutable object | value object	reference/items/records notes/records	
+enum | enums | enumeration | union | sum type | tagged union | algebraic data type | adt | discriminated union | sealed class | union type | variant	reference/items/enums notes/enums	
+getter | setter | getters and setters | property | properties | field | fields	reference/items/classes#fields	
+equals | hashCode | equality | == | deep equal | identity | compare two objects | __eq__	reference/expressions/operators#equality reference/items/classes#value-hooks	
+event | events | signal | signals | observer | emit | event listener | pub sub | publish subscribe | eventemitter | observer pattern	reference/items/events notes/events	
+# Errors
+try/catch | try catch | try except | try/except | exception | exceptions | throw | raise | except | rescue | catch an error | throw an exception | error handling | handle errors | errors	reference/statements/try notes/errors book/17-errors	
+finally | ensure	reference/statements/try#finally	
+Result | Either | Ok | Err | Result<T, E> | if err != nil | error as a value | expected | question mark operator | unwrap	reference/types/optional-result book/17-errors#no-is-an-answer-too	
+custom exception | custom error | error class | error type	reference/runtime/errors#error-classes notes/errors#error-classes	
+panic | abort | assert | assertion | crash | uncaught exception | unhandled exception	std/prelude#panic-and-assert reference/runtime/errors#an-error-nothing-catches	
+exit code | exit codes | sys.exit | process.exit | os.Exit | exit status | return code	tools/frog/exit-codes reference/runtime/errors#an-error-nothing-catches	
+error | crashes | does not compile | does not work | error message | error messages | compiler error | compile error | stack trace | backtrace | traceback | read an error	reference/diagnostics/reading reference/diagnostics/index tools/frog/explain	
+error code | error codes | list of errors	reference/diagnostics/index reference/diagnostics/reading	
+# Collections
+array | arrays | list | lists | vector | Vec | ArrayList | append | push | dynamic array | std::vector	std/collections#list notes/collections book/11-collections	
+dictionary | dict | hashmap | hash map | map | maps | associative array | hash table | key value | std::map | object literal	std/collections#map notes/collections#maps	
+set | sets | hashset | unique values | distinct | remove duplicates	std/collections#set notes/collections#sets	
+queue | stack | deque | linked list | fifo | lifo | ring buffer	std/collections#deque notes/collections#deques notes/data-structures	
+heap | priority queue | binary heap | heapq	std/collections#priorityqueue notes/collections#priority-queues	
+btree | b-tree | treemap | sorted map | ordered map | sorted set | ordered set | binary search tree	std/collections#sortedset-and-sortedmap notes/collections#sorted-maps	
+immutable list | immutable collection | persistent data structure | frozen list | persistent collection	reference/types/persistent notes/persistent-collections	
+data structure | data structures | which collection	notes/data-structures std/collections	
+slice | sublist | subarray | xs[1:3] | slicing	reference/expressions/collections#slices notes/collections#slices	
+negative index | last element | index out of range | IndexError | out of bounds | index out of bounds	book/11-collections#in-the-order-they-come	
+key not found | KeyError | missing key	book/11-collections#a-name-that-is-not-there	
+sort | sorted | sorting | order by | sort a list | sort by key | comparator	std/collections#sorting notes/collections#sorting	
+List.map | map a list | xs.map | .map | map over a list	reference/expressions/iterators book/13-iterators#map	
+filter | List.filter | filter a list	reference/expressions/iterators book/13-iterators#filter	
+reduce | fold | List.reduce | sum of a list | accumulate | aggregate	reference/expressions/iterators book/13-iterators#fold	
+list comprehension | linq | iterator chain | flatMap | map filter reduce | take while	reference/expressions/iterators book/13-iterators	
+iterator | iterators | iterable | generator | generators | yield | __iter__ | lazy evaluation	book/13-iterators reference/types/collections#iteration	
+len | length | size | count elements	std/prelude#str-string-typeof-and-len std/collections#list	
+contains | indexOf | includes | find in a list | search a list | in operator	std/collections#list	
+clone | copy a list | deep copy | shallow copy | deepcopy | structuredClone | copy an object	reference/memory/copies book/16-clone-and-readonly	
+# Text
+string | strings | str | text	reference/types/text notes/strings std/core#string	
+split | split a string | join | tokenize	notes/text#split-a-line-into-fields notes/strings#joining-strings	
+substring | uppercase | lowercase | trim | strip | replace | startsWith | string methods	std/core#string notes/strings	
+concatenate | concat | string concatenation | StringBuilder | join strings	notes/strings#joining-strings	
+regex | regexp | regular expression | regular expressions | re.match	canon/regex	
+unicode | utf-8 | utf8 | emoji | encoding | code point | utf-16 | bytes	std/utf8 notes/text reference/types/text	
+escape | newline | \n | multiline string | multi-line string | raw string | heredoc | quotes	reference/lexical/strings	
+pad | padding | align columns | left pad	notes/text#line-up-columns	
+# Modules, packages, the project
+import | require | use | include | module | modules | #include | using namespace	reference/names/modules notes/modules	
+namespace | namespaces | qualified name	reference/names/qualified	
+package manager | npm | cargo | pip | gem | nuget | maven | go get | yarn | poetry | dependency | dependencies | package | packages | library | libraries | add a dependency | install a package	tools/packages/overview tools/frog/packages	
+package.json | Cargo.toml | go.mod | pyproject.toml | pom.xml | csproj | makefile | gradle | cmake | build file | manifest | project file | project.pad	tools/manifest/project-pad tools/manifest/directives	
+lock file | lockfile | package-lock.json | Cargo.lock | reproducible build	tools/packages/lock	
+publish a package | npm publish | cargo publish | crates.io | pypi | registry | release a library	notes/publish tools/frogpkg/publishing tools/frogpkg/overview	
+private registry | private package | self-hosted registry	notes/private-package tools/frogpkg/private	
+local package | path dependency | monorepo | workspace | git dependency	tools/packages/git	
+semver | version range | version ranges | caret version	tools/manifest/dependencies#version-ranges	
+new project | create a project | project structure | folder structure | project layout | scaffold | npm init | cargo new | boilerplate	tools/frog/new book/19-modules-and-projects#make-it-a-project	
+standard library | stdlib | std	std/index	
+# The tools
+run | run a program | execute | run a file | go run | cargo run | node | launch	tools/frog/run	
+compile | build | compiler | executable | binary | exe | cargo build | gcc | javac	tools/frog/build backends/native	
+cross-compile | cross compilation | target | compile for windows | compile for linux	tools/frog/build#target	
+lint | linter | eslint | clippy | static analysis | tsc | mypy | type check | type checker	tools/frog/check	
+formatter | format code | prettier | gofmt | rustfmt | black | code style	tools/frog/fmt	
+autofix | fix errors | quick fix | codemod | auto correct	tools/frog/fix tools/frog/check	
+test | tests | testing | unit test | unit tests | jest | pytest | junit | cargo test | go test | tdd	tools/frog/test book/18-testing notes/testing	
+fixture | setup and teardown | before each	notes/testing#each-test-starts-afresh	
+debugger | debug | breakpoint | breakpoints | gdb | lldb | step through	tools/editors/debugger tools/frog/debug	
+profiler | profiling | flamegraph | slow program | why is it slow	notes/profile perf/profiling perf/fast-code	
+benchmark | benchmarks | stopwatch | timeit | criterion | measure time | performance test	notes/measuring-time#measure-how-long-code-takes benchmarks perf/tier-benchmarks	
+performance | speed | fast | optimize | optimization | hot path	perf/index perf/fast-code perf/automatic	
+vscode | vs code | visual studio code | editor | ide | syntax highlighting | autocomplete | intellisense | extension	tools/editors/overview tools/editors/vscode	
+language server | lsp	tools/editors/lsp	
+vim | nvim | neovim | emacs	tools/editors/neovim	
+intellij | rider | jetbrains | webstorm	tools/editors/jetbrains	
+documentation generator | javadoc | jsdoc | rustdoc | doxygen | docstring | doc comment	tools/packages/docs reference/lexical/comments#documentation-comments	
+ai agent | ai agents | copilot | claude | claude code | cursor | chatgpt | llm | codex | ai	tools/for-ai-agents tools/frog/mcp	
+mcp | mcp server | model context protocol	tools/frog/mcp	
+# The system
+read a file | open a file | write a file | file | files | file io | fs.readFile | fopen | open() | save to a file | std::fs | read file | write file	std/fs notes/files notes/working-with-files	
+directory | directories | folder | folders | list files | mkdir | glob | walk a directory | path | file path	notes/working-with-files#walk-a-folder-tree std/fs	
+environment variable | environment variables | env | getenv | process.env | os.environ | dotenv	std/fs#std-env notes/files#environment-variables	
+subprocess | exec | shell command | spawn a process | os.system | child_process | run a command | process	std/process notes/process notes/processes	
+command line arguments | command-line arguments | argv | sys.argv | process.argv | argparse | clap | flags | cli | command line	notes/cli-args std/cli notes/build-cli-tool	
+stdin | input() | readline | scanf | user input | read input | keyboard input | Console.ReadLine	book/02-guessing-game	
+random | random number | rand | Math.random | dice | random.randint	canon/math book/02-guessing-game#a-secret-number-from-a-formula	
+date | datetime | timestamp | Date.now | calendar | time zone | current time | today	notes/measuring-time#read-the-date-and-the-time-of-day canon/time	
+sleep | delay | setTimeout | setInterval | timer | wait | Thread.sleep | time.sleep	std/clock#sleep notes/time	
+json | parse json | JSON.parse | JSON.stringify | json.loads | serialize | deserialize | serde | serialization	std/json notes/json notes/json-tasks	
+csv | xml | yaml | toml | ini	std/data canon/data	
+http request | fetch | axios | requests.get | http client | curl | rest api | call an api | download a file | reqwest	notes/http-client std/http	
+http server | web server | server | express | flask | router | backend | rest server | django | http	std/http#a-server notes/http-server notes/web-server	
+websocket | websockets | tcp | udp | socket | sockets | tls	canon/ws canon/net	
+database | sql | sqlite | postgres | mysql | orm	canon/db	
+crypto | cryptography | sha256 | md5 | encrypt | encryption | password hash | hmac | uuid | base64	canon/crypto	
+log | logging | logger | log to a file	canon/log notes/working-with-files#add-a-line-to-a-log	
+gzip | zip | compress | unzip | compression	canon/compress	
+image | png | jpeg | images	canon/image	
+i18n | internationalization | localization | plural	canon/i18n	
+math | sqrt | sin | cos | abs | round | floor | ceil | pi | trigonometry	std/math std/planned#std-math std/core#int-and-float	
+cache | lru | lru cache | memoize | memoization	notes/caching	
+# At the same time
+async/await | async await | promise | promises | future | futures | async | await | asyncio | non-blocking | event loop | coroutine | coroutines | tokio	reference/concurrency/async notes/async book/22-async	
+goroutine | goroutines | go func | green thread | green threads | lightweight thread | fiber | concurrency | concurrent	reference/concurrency/workers reference/concurrency/async notes/concurrency	
+thread | threads | multithreading | std::thread | new Thread | web worker | multiprocessing | parallel | parallelism | multi-core | worker	reference/concurrency/workers notes/workers notes/concurrency	
+channel | channels | chan | message queue | mpsc | producer consumer | producer and consumer	reference/concurrency/sync#channel std/sync#channel notes/workers#moving-through-a-channel	
+mutex | lock | synchronized | critical section | semaphore | RwLock | monitor | race condition | data race | deadlock | atomic	reference/concurrency/sync reference/concurrency/workers#what-crosses-and-how	
+actor | actors | actor model | erlang | akka | genserver | supervisor | mailbox	reference/concurrency/actors notes/actors std/actors	
+thread pool | parallel for | rayon | parallel loop | openmp | pool	reference/concurrency/pools std/parallel book/23-workers-and-actors#a-pool-runs-a-loop-on-every-core notes/concurrency#split-a-computation-across-the-cores	
+Promise.all | WaitGroup | asyncio.gather | wait for several tasks | join handles	notes/concurrency#start-several-async-jobs-then-wait-for-all	
+timeout | cancel | cancellation | AbortController | cancellation token	notes/time#a-timeout notes/async#cancelling-a-timer	
+stream | streams | reactive | rxjs | observable | backpressure | async iterator | debounce | throttle	std/streams	
+# Memory
+garbage collector | garbage collection | gc | memory management | malloc | free | memory leak | memory leaks | heap memory	reference/memory/reference-counting reference/memory/model notes/memory	
+reference counting | arc | rc | shared_ptr | smart pointer | weak reference | retain cycle | reference cycle	reference/memory/reference-counting	
+borrow checker | ownership | borrow | borrowing | lifetime | lifetimes | move semantics | use after free | dangling reference	reference/memory/safety book/14-shared-or-copied reference/concurrency/workers#move	
+pass by value | value semantics | reference semantics | aliasing | copy on write | shared or copied	reference/memory/value-semantics book/14-shared-or-copied	
+memory limit | out of memory | memory quota	reference/runtime/budgets#memory	
+allocator | arena | mimalloc | memory pool | bump allocator	tools/frog/build#malloc perf/memory	
+simd | vectorization | sse | avx | neon	perf/automatic#vectors-and-simd	
+real-time | realtime | real time | audio callback	reference/runtime/realtime	
+jit | interpreter | bytecode | virtual machine | vm | aot | llvm	reference/tiers perf/automatic backends/index	
+fuel | instruction limit | budget | untrusted script	reference/runtime/budgets notes/mods	
+# Screens and the web
+react | jsx | tsx | component | components | vue | svelte | frontend | ui | html | user interface | fletx	reference/expressions/markup notes/fletx web/index	
+useState | state | hook | hooks | redux | useEffect	notes/fletx#state-derived-values-and-effects web/state	
+onclick | event handler | click event | addEventListener | button click	reference/expressions/markup#events std/dom#events	
+css | stylesheet | tailwind | styling | style | styles	web/moss web/include-css	
+dom | document | querySelector | getElementById | browser api | innerHTML	std/dom notes/dom	
+webassembly | wasm | javascript | js | compile to javascript | browser | web page | website | web	tools/frog/build-web web/build notes/web-page	
+shader | shaders | glsl | webgl | opengl | vulkan | canvas | 3d | graphics	shaders/index notes/shaders	
+cuda | compute shader | gpgpu | webgpu | opencl | gpu	reference/gpu notes/gpu	
+android | ios | mobile | phone app | iphone	platforms/mobile reference/platforms notes/platforms	
+conditional compilation | #ifdef | platform-specific code | expect actual | target_os | operating system	reference/platforms#when-platform notes/platforms	
+# Other languages
+ffi | call c | c library | ctypes | cgo | jni | p/invoke | pinvoke | extern "C" | native library | dllimport | c interop | interop	ffi/index reference/items/extern notes/call-c	
+bindings | bindgen | header file | swig | generate bindings	ffi/bind tools/frog/bind	
+shared library | dll | static library | call from python | call froglet from c | python extension | embed	ffi/c-library notes/expose-c ffi/embedding	
+rust interop | call rust | rust crate	ffi/rust ffi/bind#c-and-rust-libraries	
+java interop | call java | jvm	ffi/java backends/jvm	
+.net | dotnet | c# | csharp | unity	ffi/dotnet ffi/embedding	
+pointer | pointers | void* | raw pointer | unsafe | opaque pointer | handle	ffi/types#pointer-and-pointer ffi/handles	
+mod | mods | plugin | plugins | modding | lua | scripting	notes/mods ffi/embedding	
+# Rights
+permission | permissions | capability | capabilities | sandbox | security | deno permissions | allow-read	security/index book/26-capabilities tools/manifest/directives#capabilities	
+supply chain | sign a package | signature | vulnerability | typosquatting	tools/frogpkg/signing tools/frogpkg/rules	
+contract | contracts | precondition | design by contract | requires | ensures | invariant	std/contracts	
+trace | tracing | black box | telemetry | crash report	std/trace notes/trace	
+# Words that ask, and say nothing of the subject: they are left out when there are others
+a | an | the | of | to | in | on | for | from | with | by | and | or | is | are | be | do | does | did | i | you | we | it | my | your | this | that | these | those | how | what | why | when | where | which | who | can | could | should | would | will | use | using | used | make | get | want | need | way | some | me | us | as | at | into | about | there | froglet | have | has | not | work | works | something | anything | thing | things | program | code | example | tutorial | help	-	
+installer | télécharger | téléchargement | démarrer | commencer | par où commencer	install tools/installers book/01-hello	fr
+bonjour le monde | premier programme | débuter | apprendre à programmer	book/01-hello notes/hello	fr
+afficher | affichage | écrire à l'écran | afficher du texte | imprimer	std/prelude#print notes/hello	fr
+bac à sable en ligne | essayer en ligne	web/playground book/24-web-and-compute	fr
+mot-clé | mots-clés | mots réservés	book/appendix-a-keywords	fr
+comparaison | comparer les langages	compare/index book/introduction	fr
+prix | tarif | entreprise	enterprise	fr
+variable | variables | déclarer une variable	reference/items/variables book/03-values#var-can-change-const-cannot	fr
+constante | constantes	reference/items/variables#what-const-protects	fr
+portée	reference/names/scopes	fr
+commentaire | commentaires	reference/lexical/comments	fr
+entier | entiers | nombre | nombres	reference/types/numbers#the-types notes/primitives	fr
+flottant | nombre à virgule | nombre décimal | arrondi | arrondir	reference/types/numbers#floats std/core#tofixed	fr
+dépassement d'entier | débordement	notes/primitives#overflow	fr
+booléen | vrai ou faux	reference/types/bool	fr
+convertir | conversion de type | transtypage	reference/expressions/casts reference/types/conversions	fr
+texte en nombre | chaîne en entier | convertir une chaîne en nombre	notes/text#read-a-whole-number-from-text	fr
+type | types | système de types	reference/types/overview	fr
+générique | génériques | type paramétré	reference/types/generics notes/generics	fr
+valeur nulle | nul | valeur manquante | pointeur nul | vérifier null	reference/types/nullable notes/nullability book/10-null-and-optional#look-before-you-use-it	fr
+filtrage par motif | motif | motifs | selon	reference/statements/match reference/patterns	fr
+condition | conditions | si sinon | si | sinon	reference/statements/if notes/flow#if-and-else	fr
+boucle | boucles | répéter | parcourir | pour chaque | itérer | parcourir une liste | boucle for	reference/statements/loops notes/flow#for-over-a-collection	fr
+tant que | boucle infinie	reference/statements/loops#while	fr
+sortir d'une boucle	reference/statements/loops#break-and-continue	fr
+libérer une ressource | fermer un fichier	reference/statements/using notes/resources	fr
+fonction | fonctions | définir une fonction | procédure	reference/items/functions notes/functions	fr
+fonction anonyme | fermeture | fonction de rappel | fonction fléchée	reference/expressions/lambdas notes/closures	fr
+argument | arguments | paramètre | paramètres | valeur par défaut | argument nommé	reference/expressions/calls#binding-arguments notes/functions#defaults-and-named-arguments	fr
+opérateur | opérateurs | priorité des opérateurs | reste d'une division	reference/expressions/operators	fr
+récursion | récursivité | fonction récursive	notes/functions#recursion	fr
+passage par référence | par référence	reference/memory/safety#ref-parameters book/15-ref	fr
+classe | classes | objet | objets | programmation objet | orienté objet	reference/items/classes notes/classes	fr
+constructeur | constructeurs	reference/items/classes#constructors	fr
+héritage | hériter | classe abstraite | polymorphisme	reference/items/classes#inheritance	fr
+privé | visibilité | exporter	reference/items/visibility	fr
+structure | structures | type valeur	reference/items/structs notes/structs	fr
+enregistrement | enregistrements | objet immuable	reference/items/records notes/records	fr
+énumération | énumérations | type somme	reference/items/enums notes/enums	fr
+égalité | comparer | comparer deux objets	reference/expressions/operators#equality	fr
+événement | événements | écouteur | observateur	reference/items/events notes/events	fr
+erreur | erreurs | exception | exceptions | gérer les erreurs | attraper une erreur | lancer une exception | lever une exception	reference/statements/try notes/errors book/17-errors	fr
+message d'erreur | messages d'erreur | erreur de compilation | code d'erreur | codes d'erreur | comprendre une erreur	reference/diagnostics/reading reference/diagnostics/index tools/frog/explain	fr
+code de sortie | code de retour	tools/frog/exit-codes	fr
+tableau | tableaux | liste | listes | vecteur | ajouter à une liste	std/collections#list notes/collections book/11-collections	fr
+dictionnaire | dictionnaires | table de hachage | table associative | clé valeur	std/collections#map notes/collections#maps	fr
+ensemble | ensembles | enlever les doublons | valeurs uniques	std/collections#set	fr
+pile | file | file d'attente	std/collections#deque notes/collections#deques	fr
+file de priorité | tas	std/collections#priorityqueue	fr
+structure de données | structures de données	notes/data-structures std/collections	fr
+trier | tri | trier une liste	std/collections#sorting notes/collections#sorting	fr
+itérateur | itérateurs | transformer une liste	reference/expressions/iterators book/13-iterators	fr
+filtrer | filtrer une liste	reference/expressions/iterators book/13-iterators#filter	fr
+somme d'une liste | additionner	reference/expressions/iterators book/13-iterators#fold	fr
+dernier élément | indice hors limites	book/11-collections#in-the-order-they-come	fr
+copier | cloner | copie profonde | copier une liste	reference/memory/copies book/16-clone-and-readonly	fr
+chaîne | chaînes | chaîne de caractères | chaînes de caractères | texte	reference/types/text notes/strings std/core#string	fr
+découper une chaîne | couper une chaîne | joindre | concaténer	notes/text#split-a-line-into-fields notes/strings#joining-strings	fr
+majuscules | minuscules | remplacer du texte	std/core#string	fr
+expression régulière | expressions régulières	canon/regex	fr
+importer | module | modules	reference/names/modules notes/modules	fr
+paquet | paquets | dépendance | dépendances | bibliothèque | bibliothèques | gestionnaire de paquets | ajouter une dépendance	tools/packages/overview tools/frog/packages	fr
+publier un paquet | publier une bibliothèque	notes/publish tools/frogpkg/publishing	fr
+nouveau projet | créer un projet | structure d'un projet	tools/frog/new book/19-modules-and-projects#make-it-a-project	fr
+lancer | lancer un programme | exécuter | exécuter un programme	tools/frog/run	fr
+compiler | compilateur | compilation | exécutable | construire	tools/frog/build	fr
+corriger | corriger automatiquement | réparer	tools/frog/fix tools/frog/check	fr
+mettre en forme | formater le code	tools/frog/fmt	fr
+tester | test unitaire | tests unitaires	tools/frog/test book/18-testing notes/testing	fr
+déboguer | débogueur | point d'arrêt | points d'arrêt	tools/editors/debugger tools/frog/debug	fr
+lent | lenteur | mon programme est lent	notes/profile perf/fast-code	fr
+rapide | vitesse | performances | optimiser	perf/index perf/fast-code perf/automatic	fr
+mesurer le temps | chronométrer | chronomètre	notes/measuring-time#measure-how-long-code-takes	fr
+éditeur | éditeurs | coloration syntaxique	tools/editors/overview tools/editors/vscode	fr
+agent ia | agents ia | intelligence artificielle | ia	tools/for-ai-agents tools/frog/mcp	fr
+lire un fichier | écrire un fichier | ouvrir un fichier | fichier | fichiers | enregistrer dans un fichier | écrire dans un fichier	std/fs notes/files notes/working-with-files	fr
+dossier | dossiers | répertoire | lister les fichiers | chemin	notes/working-with-files#walk-a-folder-tree std/fs	fr
+variable d'environnement | variables d'environnement	std/fs#std-env notes/files#environment-variables	fr
+lancer une commande | processus | lancer un autre programme	std/process notes/process	fr
+ligne de commande | arguments de la ligne de commande | terminal | options de la ligne de commande	notes/cli-args std/cli notes/build-cli-tool	fr
+lire au clavier | saisie | demander à l'utilisateur	book/02-guessing-game	fr
+nombre aléatoire | aléatoire | hasard | au hasard | tirage au sort	canon/math book/02-guessing-game#a-secret-number-from-a-formula	fr
+date et heure | heure | date du jour	notes/measuring-time#read-the-date-and-the-time-of-day canon/time	fr
+attendre | pause | délai | minuterie | minuteur	std/clock#sleep notes/time	fr
+lire du json | analyser du json | sérialiser	std/json notes/json	fr
+requête http | appeler une api | requête	notes/http-client std/http	fr
+serveur web | serveur http | serveur | réseau	std/http#a-server notes/http-server notes/web-server	fr
+base de données | bases de données	canon/db	fr
+chiffrement | chiffrer | empreinte	canon/crypto	fr
+journal | journaux	canon/log notes/working-with-files#add-a-line-to-a-log	fr
+traduction | traduire | pluriel	canon/i18n	fr
+racine carrée | mathématiques | maths	std/math std/planned#std-math	fr
+asynchrone | promesse | promesses	reference/concurrency/async notes/async book/22-async	fr
+fil d'exécution | parallèle | en parallèle | plusieurs cœurs | concurrence | tâche | tâches	reference/concurrency/workers notes/workers notes/concurrency	fr
+canal | canaux	reference/concurrency/sync#channel std/sync#channel	fr
+verrou | verrous | exclusion mutuelle | interblocage	reference/concurrency/sync	fr
+acteur | acteurs	reference/concurrency/actors notes/actors	fr
+annuler | délai dépassé	notes/time#a-timeout notes/async#cancelling-a-timer	fr
+flux	std/streams	fr
+mémoire | ramasse-miettes | gestion de la mémoire | fuite de mémoire	reference/memory/reference-counting reference/memory/model notes/memory	fr
+référence | références | pointeur | pointeurs	reference/memory/safety ffi/types#pointer-and-pointer	fr
+partagé ou copié | passage par valeur	reference/memory/value-semantics book/14-shared-or-copied	fr
+temps réel	reference/runtime/realtime	fr
+page web | site web | navigateur	tools/frog/build-web web/build notes/web-page	fr
+composant | composants | interface graphique | écran	reference/expressions/markup notes/fletx web/index	fr
+bouton | clic	reference/expressions/markup#events	fr
+feuille de style	web/moss web/include-css	fr
+carte graphique	reference/gpu notes/gpu	fr
+plateforme | plateformes | système d'exploitation	reference/platforms notes/platforms	fr
+appeler du c | bibliothèque c | appeler python | appeler java	ffi/index reference/items/extern notes/call-c	fr
+droit | droits | autorisation | autorisations | sécurité	security/index book/26-capabilities tools/manifest/directives#capabilities	fr
+glossaire | vocabulaire | définition	glossary	fr
+le | la | les | l | un | une | des | de | du | d | et | ou | à | au | aux | en | dans | pour | par | sur | avec | sans | ce | cette | ces | c | mon | ma | mes | est | sont | comment | quoi | que | qu | qui | quand | pourquoi | où | je | tu | on | vous | il | elle | faire | faut | peut | peux | puis | utiliser | froglet | y | n | s | se | ne | pas | plus | quel | quelle	-	fr
+el | la | los | las | un | una | de | del | en | y | o | a | con | para | por | como | cómo | que | qué | es | son | mi | se | puedo | usar | hacer | froglet	-	es
+o | a | os | as | um | uma | de | do | da | em | no | na | e | ou | com | para | por | como | que | é | são | meu | se | posso | usar | fazer | froglet	-	pt-BR
+der | die | das | ein | eine | einen | und | oder | in | im | mit | für | von | zu | wie | was | ist | sind | ich | kann | man | mein | benutzen | machen | froglet	-	de
+и | в | на | с | из | для | по | к | о | как | что | это | мой | я | мне | можно | ли | сделать | использовать | froglet	-	ru
+的 | 了 | 在 | 是 | 我 | 怎么 | 如何 | 什么 | 一个 | 用 | 使用 | froglet	-	zh-Hans
+の | を | は | が | に | で | と | も | する | 方法 | どう | froglet	-	ja
+을 | 를 | 이 | 가 | 은 | 는 | 에 | 의 | 어떻게 | 방법 | froglet	-	ko
+في | من | على | إلى | عن | مع | و | أو | كيف | ما | ماذا | هل | هو | هي | هذا | هذه | froglet	-	ar

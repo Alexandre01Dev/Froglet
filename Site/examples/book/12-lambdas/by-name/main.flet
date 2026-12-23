@@ -1,0 +1,16 @@
+class Frog {
+    var jumps: Int = 0;
+    fun jump() {
+        this.jumps += 1;
+    }
+}
+
+fun threeTimes(action: fun(): Void) {
+    for (i in 0..3) {
+        action();
+    }
+}
+
+const kero = Frog();
+threeTimes(kero.jump);
+print(kero.jumps);

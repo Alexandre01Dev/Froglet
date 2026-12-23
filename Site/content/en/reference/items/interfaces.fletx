@@ -1,31 +1,6 @@
 // covers: types.interfaces
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/items/classes"]}>
@@ -39,12 +14,12 @@ export fun App(): Node {
         <h2>Declaration</h2>
         <ul>
             <li>The body holds method signatures only, one per line or separated by <code>;</code>. A field
-                is {diag("FLET1106")}; a method with a body is {diag("FLET1416")}; a static method
-                is {diag("FLET1437")}.</li>
+                is <Diag code="FLET1106"/>; a method with a body is <Diag code="FLET1416"/>; a static method
+                is <Diag code="FLET1437"/>.</li>
             <li>An interface has no type parameters: <code>{"interface Box<T>"}</code> is a syntax error.</li>
-            <li>An interface cannot be instantiated ({diag("FLET1427")}).</li>
+            <li>An interface cannot be instantiated (<Diag code="FLET1427"/>).</li>
             <li>An interface may declare <code>toString(): String</code>, so that every implementation has one. It
-                cannot declare <code>equals</code> or <code>hashCode</code> ({diag("FLET1440")}): those belong to
+                cannot declare <code>equals</code> or <code>hashCode</code> (<Diag code="FLET1440"/>): those belong to
                 concrete classes and structs, under the rules
                 in <Xref page="reference/items/classes">Classes</Xref>.</li>
         </ul>
@@ -62,9 +37,9 @@ export fun App(): Node {
             <li><code>class C : I, J</code>, <code>class C extends B : I</code> and <code>struct S : I</code> implement
                 interfaces. Any number may be listed.</li>
             <li>A concrete class or a struct must have every method of every interface it lists, its own or
-                inherited, or it is {diag("FLET1426")}. An abstract class may leave some to its subclasses.</li>
+                inherited, or it is <Diag code="FLET1426"/>. An abstract class may leave some to its subclasses.</li>
             <li>The method must have the interface's signature: the same parameter types and result type
-                ({diag("FLET1425")}). No <code>override</code> is written.</li>
+                (<Diag code="FLET1425"/>). No <code>override</code> is written.</li>
             <li>A struct stored in an interface-typed variable is a copy, like any struct assignment
                 (<Xref page="reference/items/structs">Structs</Xref>).</li>
         </ul>
@@ -90,13 +65,13 @@ export fun App(): Node {
                 as an <code>I</code> in the branch that follows
                 (<Xref page="reference/expressions/casts">Casts and type tests</Xref>).</li>
             <li>For overloads, an interface overlaps every class and every other interface, and a struct overlaps
-                only its own interfaces ({diag("FLET1442")}; <Xref page="reference/items/functions">Functions</Xref>).</li>
+                only its own interfaces (<Diag code="FLET1442"/>; <Xref page="reference/items/functions">Functions</Xref>).</li>
         </ul>
         <Example id="reference/items/interfaces/test"/>
         <Warning>
             Without a bound name, <code>is</code> narrows a local value of type <code>Any</code> but not a value
             typed by another interface: after <code>n is Sized</code>, a <code>Named n</code> still reaches only the
-            methods of <code>Named</code> ({diag("FLET1403")}). Bind a name. Top-level variables are never narrowed.
+            methods of <code>Named</code> (<Diag code="FLET1403"/>). Bind a name. Top-level variables are never narrowed.
         </Warning>
         <Example id="reference/items/interfaces/sideways"/>
 

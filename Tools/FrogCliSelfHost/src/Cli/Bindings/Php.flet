@@ -1,0 +1,491 @@
+// The PHP package of a library, for Composer or without it: a file for each type in `src/`, `src/functions.php`, over
+// `src/Native_/library.php`, which calls the shared library beside it through PHP's FFI. PHP 8.1 and later.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, wordsOf, camelCase, pascalCase, docLines, isWhole, isReal};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
+import Cli.Bindings.NativeCalls.{NativeCalls, NativeCall, nativeCallsOf};
+import Cli.Bindings.Scripting.{ScriptingShape, withoutEmptyEnd};
+import Cli.Json.{jsonQuote};
+import Cli.LibTypes.{LibType};
+
+/// Words that no function, no class and no namespace of PHP may be called, however they are written.
+fun phpWords(): List<String> {
+    return ["abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone", "const", "continue", "declare", "default",
+        "die", "do", "echo", "else", "elseif", "empty", "enddeclare", "endfor", "endforeach", "endif", "endswitch", "endwhile", "eval", "exit",
+        "extends", "final", "finally", "fn", "for", "foreach", "function", "global", "goto", "if", "implements", "include", "include_once",
+        "instanceof", "insteadof", "interface", "isset", "list", "match", "namespace", "new", "or", "print", "private", "protected", "public",
+        "readonly", "require", "require_once", "return", "static", "switch", "throw", "trait", "try", "unset", "use", "var", "while", "xor", "yield"];
+}
+
+fun phpFunction(name: String): String {
+    String camel = camelCase(name);
+    return if (phpWords().contains(camel.toLower())) camel + "_" else camel;
+}
+
+/// The name of a class, a case or a namespace.
+fun phpClass(name: String): String {
+    String lower = name.toLower();
+    Bool isKept = phpWords().contains(lower) || ["bool", "enum", "false", "float", "int", "iterable", "mixed", "native_", "never", "null", "object", "parent", "self", "string", "true", "void"].contains(lower);
+    return if (isKept) name + "_" else name;
+}
+
+/// The name of a parameter or of a property: `$this` is PHP's.
+fun phpName(name: String): String {
+    String camel = camelCase(name);
+    return if (camel == "this") "this_" else camel;
+}
+
+/// A text in PHP's quotes.
+fun phpText(text: String): String {
+    return "'${text.replace("\\", "\\\\").replace("'", "\\'")}'";
+}
+
+class PhpWriter extends ScriptingShape {
+    var target: BindingTarget;
+    var made: BindingPackage;
+    /// The files of the types, the interfaces and the classes that others extend first.
+    var typeFiles: List<String> = [];
+    /// What goes before a type of the library, or its Native_, in the file that is written: nothing in its own namespace.
+    var prefix: String = "";
+
+    init(library: BoundLibrary, target: BindingTarget, made: BindingPackage) {
+        super(library);
+        this.target = target;
+        this.made = made;
+    }
+
+    fun phpNamespace(): String {
+        return phpClass(pascalCase(this.library.name));
+    }
+
+    fun phpError(): String {
+        return this.freeName(pascalCase(this.library.name) + "Exception");
+    }
+
+    /// `name`, or one like it when the library has a type of that name.
+    fun freeName(name: String): String {
+        return if (this.library.typeNames().contains(name)) name + "_" else name;
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    fun fullName(name: String): String {
+        return this.prefix + phpClass(name);
+    }
+
+    fun isPhpArray(type: LibType): Bool {
+        return type.name == "Map" && !type.parts[0].isNullable && (isWhole(type.parts[0]) || type.parts[0].name == "String");
+    }
+
+    /// The type that PHP checks.
+    fun hint(type: LibType, given: Bool): String {
+        String core = if (type.name == "fun") "callable" else if (isWhole(type)) "int" else if (isReal(type)) "float" else if (type.name == "Bool") "bool" else
+            if (type.name == "String" || type.isBytes()) "string" else if (type.name == "List" || type.name == "Set" || type.name == "Map") (if (given) "iterable" else
+            if (type.name == "Map" && !this.isPhpArray(type)) "${this.prefix}Native_\\Map" else "array") else this.fullName(type.name);
+        return (if (type.isNullable) "?" else "") + core;
+    }
+
+    /// The type as the comments write it, for PHPStan, Psalm and the editors.
+    fun phpDoc(type: LibType, given: Bool): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            Int last = type.parts.length - 1;
+            for (k in 0..last) { takes.add(this.phpDoc(type.parts[k], false)); }
+            return "callable(${takes.join(", ")}): ${if (type.parts[last].name == "Void") "mixed" else this.phpDoc(type.parts[last], true)}";
+        }
+        String core = if (type.isBytes()) "string" else if (type.name == "List" || type.name == "Set") "${if (given) "iterable" else "list"}<${this.phpDoc(type.parts[0], given)}>" else
+            if (type.name == "Map") "${if (given || !this.isPhpArray(type)) "iterable" else "array"}<${this.phpDoc(type.parts[0], given)}, ${this.phpDoc(type.parts[1], given)}>" else this.hint(type.present(), given);
+        return core + (if (type.isNullable) "|null" else "");
+    }
+
+    // ───────────────────────────── files ─────────────────────────────
+
+    /// Starts a file of the namespace, `under` the library's.
+    fun beginFile(under: String) {
+        this.prefix = if (under == "") "" else "\\${this.phpNamespace()}\\";
+        this.out = ["<?php", "", "// Written by `frog build --lib --for php` from ${this.library.source}: change that file and build again.", "", "declare(strict_types=1);", "", "namespace ${this.phpNamespace()}${under};", ""];
+    }
+
+    fun endFile(path: String, isType: Bool) {
+        this.made.add("${this.library.name}/${path}", withoutEmptyEnd(this.out));
+        if (isType) { this.typeFiles.add(path); }
+    }
+
+    fun phpComment(doc: String, more: List<String>, indent: String) {
+        List<String> lines = [];
+        for (line in docLines(doc)) { lines.add(line.replace("*/", "* /")); }
+        if (lines.length > 0 && more.length > 0) { lines.add(""); }
+        for (line in more) { lines.add(line); }
+        if (lines.length == 0) { return; }
+        if (lines.length == 1) {
+            this.out.add("${indent}/** ${lines[0]} */");
+            return;
+        }
+        this.out.add("${indent}/**");
+        for (line in lines) { this.out.add(if (line == "") "${indent} *" else "${indent} * ${line}"); }
+        this.out.add("${indent} */");
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    /// The constructor by which a record, or a case, is its values. `with` makes one of the class.
+    fun writeValues(fields: List<BoundValue>) {
+        List<String> about = [];
+        for (field in fields) { about.add("@param ${this.phpDoc(field.type, false)} $${phpName(field.name)}${if (field.doc == "") "" else " ${docLines(field.doc).join(" ")}"}"); }
+        this.phpComment("", about, "    ");
+        if (fields.length == 0) {
+            this.out.add("    public function __construct()");
+            this.out.add("    {");
+            this.out.add("    }");
+            return;
+        }
+        this.out.add("    public function __construct(");
+        for (k in 0..fields.length) {
+            // What may be null may be left out, at the end.
+            var isLeftOut = true;
+            for (after in k..fields.length) { isLeftOut = isLeftOut && fields[after].type.isNullable; }
+            this.out.add("        public readonly ${this.hint(fields[k].type, false)} $${phpName(fields[k].name)}${if (isLeftOut) " = null" else ""},");
+        }
+        this.out.add("    ) {");
+        this.out.add("    }");
+        this.out.add("");
+        this.out.add("    /** The same with other values: `$one->with(${phpName(fields[0].name)}: ...)`. */");
+        this.out.add("    public function with(mixed ...$changes): self");
+        this.out.add("    {");
+        this.out.add("        return new self(...($changes + \\get_object_vars($this)));");
+        this.out.add("    }");
+    }
+
+    fun writePhpRecord(record: BoundRecord) {
+        List<String> none = [];
+        this.beginFile("");
+        this.phpComment(record.doc, none, "");
+        this.out.add("final class ${phpClass(record.name)}");
+        this.out.add("{");
+        this.writeValues(record.fields);
+        this.out.add("}");
+        this.endFile("src/${phpClass(record.name)}.php", true);
+    }
+
+    fun writePhpEnum(one: BoundEnum) {
+        List<String> none = [];
+        this.beginFile("");
+        if (one.isPlain) {
+            this.phpComment(one.doc, none, "");
+            this.out.add("enum ${phpClass(one.name)}: string");
+            this.out.add("{");
+            for (case in one.cases) {
+                this.phpComment(case.doc, none, "    ");
+                this.out.add("    case ${if (case.name.toLower() == "class") case.name + "_" else case.name} = ${phpText(case.name)};");
+            }
+            this.out.add("}");
+            this.endFile("src/${phpClass(one.name)}.php", true);
+            return;
+        }
+        List<String> names = [];
+        for (case in one.cases) { names.add("${phpClass(one.name)}\\${phpClass(case.name)}"); }
+        this.phpComment(one.doc, ["One of ${names.join(", ")}: `instanceof` tells which."], "");
+        this.out.add("abstract class ${phpClass(one.name)}");
+        this.out.add("{");
+        this.out.add("}");
+        this.endFile("src/${phpClass(one.name)}.php", true);
+        for (case in one.cases) {
+            this.beginFile("\\${phpClass(one.name)}");
+            this.phpComment(case.doc, none, "");
+            this.out.add("final class ${phpClass(case.name)} extends ${this.fullName(one.name)}");
+            this.out.add("{");
+            this.writeValues(case.fields);
+            this.out.add("}");
+            this.endFile("src/${phpClass(one.name)}/${phpClass(case.name)}.php", true);
+        }
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun phpDefault(value: BoundValue): String {
+        if (value.given == null) { return "null"; }
+        return if (value.type.name == "String") phpText(value.given ?? "") else value.given ?? "";
+    }
+
+    fun phpParameters(function: BoundFunction): String {
+        List<String> shown = [];
+        Int first = this.firstLeftOut(function);
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            shown.add("${this.hint(p.type, true)} $${phpName(p.name)}${if (k >= first) " = ${this.phpDefault(p)}" else ""}");
+        }
+        return shown.join(", ");
+    }
+
+    fun phpFunctionName(function: BoundFunction): String {
+        return function.name + (if (function.overload == "") "" else "_${function.overload}");
+    }
+
+    /// `Native_\Native::call('club_Game_play', $this, $count)`
+    fun phpCall(function: BoundFunction, hasSelf: Bool): String {
+        List<String> given = [phpText(function.link)];
+        if (hasSelf) { given.add("$this"); }
+        for (p in function.params) { given.add("$${phpName(p.name)}"); }
+        return "${this.prefix}Native_\\Native::call(${given.join(", ")})";
+    }
+
+    /// The lines of the comment that say more than the types PHP checks.
+    fun moreTypes(function: BoundFunction): List<String> {
+        List<String> more = [];
+        for (p in function.params) {
+            String shown = this.phpDoc(p.type, true);
+            if (["fun", "List", "Set", "Map"].contains(p.type.name) && !p.type.isBytes()) { more.add("@param ${shown} $${phpName(p.name)}"); }
+        }
+        if (function.returns != null && function.role != "new") {
+            LibType type = (function.returns as BoundValue).type;
+            if (["List", "Set", "Map"].contains(type.name) && !type.isBytes()) { more.add("@return ${this.phpDoc(type, false)}"); }
+        }
+        more.add("@throws ${this.prefix}${this.phpError()}");
+        return more;
+    }
+
+    fun writePhpFunction(function: BoundFunction, opening: String, hasSelf: Bool, indent: String) {
+        this.phpComment(function.doc, this.moreTypes(function), indent);
+        String gives = if (function.returns == null) "void" else this.hint((function.returns as BoundValue).type, false);
+        this.out.add("${indent}${opening}(${this.phpParameters(function)}): ${gives}");
+        this.out.add("${indent}{");
+        this.out.add("${indent}    ${if (function.returns == null) "" else "return "}${this.phpCall(function, hasSelf)};");
+        this.out.add("${indent}}");
+        this.out.add("");
+    }
+
+    fun isPhpText(member: BoundFunction): Bool {
+        return member.name == "toString" && member.role == "" && !member.isStatic && member.params.length == 0 && member.returns != null && (member.returns as BoundValue).type.name == "String";
+    }
+
+    /// What a class has under names like a variable's: PHP asks __get and __set for them.
+    fun writeProperties(members: List<BoundFunction>, role: String, header: String, end: String) {
+        List<String> ways = [];
+        for (member in members) {
+            if (member.role == role && !member.isStatic) { ways.add("            ${phpText(phpName(member.name))} => ${if (role == "get") this.phpCall(member, true) else this.phpCall(member, true).replace("$${phpName(member.params[0].name)})", "$value_)")},"); }
+        }
+        if (ways.length == 0) { return; }
+        this.out.add("    public function ${header}");
+        this.out.add("    {");
+        this.out.add("        ${if (role == "get") "return " else ""}match ($name_) {");
+        for (way in ways) { this.out.add(way); }
+        this.out.add("            default => parent::${end},");
+        this.out.add("        };");
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    fun propertyLines(klass: BoundClass): List<String> {
+        List<String> lines = [];
+        for (member in klass.members) {
+            if (member.role != "get" || member.isStatic) { continue; }
+            var isWritten = false;
+            for (other in klass.members) { isWritten = isWritten || (other.role == "set" && other.name == member.name && !other.isStatic); }
+            lines.add("@property${if (isWritten) "" else "-read"} ${this.phpDoc((member.returns as BoundValue).type, false)} $${phpName(member.name)}${if (member.doc == "") "" else " ${docLines(member.doc).join(" ")}"}");
+        }
+        return lines;
+    }
+
+    fun writeMembers(klass: BoundClass) {
+        BoundFunction? first = this.firstConstructor(klass);
+        for (member in this.membersInOrder(klass)) {
+            if (first != null && member.link == (first as BoundFunction).link) {
+                this.phpComment(member.doc, this.moreTypes(member), "    ");
+                this.out.add("    public function __construct(${this.phpParameters(member)})");
+                this.out.add("    {");
+                this.out.add("        ${this.phpCall(member, false).replace("::call(", "::fill($this, ")};");
+                this.out.add("    }");
+                this.out.add("");
+            } else if (member.role == "new") {
+                this.writePhpFunction(member, "public static function ${phpName(if (member.name == "new") "new_${member.overload}" else this.phpFunctionName(member))}", false, "    ");
+            } else if (member.isStatic) {
+                this.writePhpFunction(member, "public static function ${phpName((if (member.role == "") "" else member.role + "_") + this.phpFunctionName(member))}", false, "    ");
+            } else if (member.role == "") {
+                this.writePhpFunction(member, "public function ${if (this.isPhpText(member)) "__toString" else phpName(this.phpFunctionName(member))}", true, "    ");
+            }
+        }
+        this.writeProperties(klass.members, "get", "__get(string $name_): mixed", "__get($name_)");
+        this.writeProperties(klass.members, "set", "__set(string $name_, mixed $value_): void", "__set($name_, $value_)");
+    }
+
+    fun writePhpClass(klass: BoundClass) {
+        BoundClass? above = this.classExtended(klass);
+        List<String> under = [];
+        for (name in this.interfacesOf(klass)) { under.add(this.fullName(name)); }
+        this.beginFile("");
+        this.phpComment(klass.doc, this.propertyLines(klass), "");
+        if (klass.isInterface) {
+            this.out.add("interface ${phpClass(klass.name)}${if (under.length == 0) "" else " extends ${under.join(", ")}"}");
+            this.out.add("{");
+            for (member in klass.members) {
+                if (member.role != "" || member.isStatic) { continue; }
+                this.phpComment(member.doc, this.moreTypes(member), "    ");
+                this.out.add("    public function ${if (this.isPhpText(member)) "__toString" else phpName(this.phpFunctionName(member))}(${this.phpParameters(member)}): ${if (member.returns == null) "void" else this.hint((member.returns as BoundValue).type, false)};");
+                this.out.add("");
+            }
+            this.out = withoutEmptyEnd(this.out);
+            this.out.add("}");
+            this.endFile("src/${phpClass(klass.name)}.php", true);
+            // What the library gives as one, of a class that it does not export.
+            this.beginFile("\\Native_\\Of");
+            this.out.add("final class ${phpClass(klass.name)} extends ${this.prefix}Native_\\Handle implements ${this.fullName(klass.name)}");
+            this.out.add("{");
+            List<String> seen = [];
+            this.writeInherited(klass, seen);
+            this.out = withoutEmptyEnd(this.out);
+            this.out.add("}");
+            this.endFile("src/Native_/Of/${phpClass(klass.name)}.php", true);
+            return;
+        }
+        this.out.add("class ${phpClass(klass.name)} extends ${if (above == null) "Native_\\Handle" else this.fullName((above as BoundClass).name)}${if (under.length == 0) "" else " implements ${under.join(", ")}"}");
+        this.out.add("{");
+        if (this.firstConstructor(klass) == null) {
+            this.out.add("    /** The library gives it: it is not made this way. */");
+            this.out.add("    private function __construct()");
+            this.out.add("    {");
+            this.out.add("    }");
+            this.out.add("");
+        }
+        this.writeMembers(klass);
+        this.out = withoutEmptyEnd(this.out);
+        this.out.add("}");
+        this.endFile("src/${phpClass(klass.name)}.php", true);
+    }
+
+    /// The members of an interface, and of those it extends.
+    fun writeInherited(klass: BoundClass, seen: List<String>) {
+        if (seen.contains(klass.name)) { return; }
+        seen.add(klass.name);
+        this.writeMembers(klass);
+        for (name in klass.bases) {
+            BoundClass? base = this.library.boundClass(name);
+            if (base != null) { this.writeInherited(base as BoundClass, seen); }
+        }
+    }
+
+    fun writeFunctionsFile() {
+        this.beginFile("");
+        for (function in this.library.functions) { this.writePhpFunction(function, "function ${phpFunction(this.phpFunctionName(function))}", false, ""); }
+        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("// - ${reason}"); }
+        this.endFile("src/functions.php", false);
+    }
+
+    // ───────────────────────────── the rest ─────────────────────────────
+
+    fun writeErrorFile() {
+        this.beginFile("");
+        this.phpComment("A failure of the library. `getCode()` says which: the code of its own Error, 'FOUL', or one of Froglet's, 'FLET2002'.", ["@method string getCode()"], "");
+        this.out.add("final class ${this.phpError()} extends \\RuntimeException");
+        this.out.add("{");
+        this.out.add("    public function __construct(string $code = '', string $message = '')");
+        this.out.add("    {");
+        this.out.add("        parent::__construct($message);");
+        this.out.add("        $this->code = $code;");
+        this.out.add("    }");
+        this.out.add("}");
+        this.endFile("src/${this.phpError()}.php", true);
+    }
+
+    fun typeList(fields: List<BoundValue>, isNamed: Bool): String {
+        List<String> shown = [];
+        for (field in fields) { shown.add((if (isNamed) "${phpText(phpName(field.name))} => " else "") + phpText(field.type.text())); }
+        return "[${shown.join(", ")}]";
+    }
+
+    /// The end of library.php: which functions there are, and what goes and comes.
+    fun writeTables() {
+        this.prefix = "\\${this.phpNamespace()}\\";
+        this.out.add("");
+        this.out.add("/** The functions and the types of the library, in Froglet's words. */");
+        this.out.add("final class Tables");
+        this.out.add("{");
+        this.out.add("    /** Its place in the library, what it gives, what it takes. */");
+        this.out.add("    public const CALLS = [");
+        List<NativeCall> calls = nativeCallsOf(this.library);
+        for (k in 0..calls.length) {
+            BoundFunction function = calls[k].function;
+            List<String> takes = [];
+            if (calls[k].hasSelf) { takes.add("'$this' => '${(calls[k].owner as BoundClass).name}'"); }
+            for (p in function.params) { takes.add("'$${phpName(p.name)}' => ${phpText(p.type.text())}"); }
+            BoundFunction? first = if (calls[k].owner == null) null else this.firstConstructor(calls[k].owner as BoundClass);
+            Bool fills = first != null && (first as BoundFunction).link == function.link;
+            this.out.add("        ${phpText(function.link)} => [${k}, ${if (function.returns == null) "null" else if (fills) "'#'" else phpText((function.returns as BoundValue).type.text())}, [${takes.join(", ")}]],");
+        }
+        this.out.add("    ];");
+        this.out.add("    /** Its class, its fields, and whether it crosses as numbers alone. */");
+        this.out.add("    public const RECORDS = [");
+        for (record in this.library.records) { this.out.add("        ${phpText(record.name)} => [${this.fullName(record.name)}::class, ${this.typeList(record.fields, true)}, ${record.isStruct}],"); }
+        this.out.add("    ];");
+        this.out.add("    public const CHOICES = [");
+        for (one in this.library.enums) {
+            if (one.isPlain) { this.out.add("        ${phpText(one.name)} => ${this.fullName(one.name)}::class,"); }
+        }
+        this.out.add("    ];");
+        this.out.add("    public const CASES = [");
+        for (one in this.library.enums) {
+            if (one.isPlain) { continue; }
+            List<String> cases = [];
+            for (case in one.cases) { cases.add("[${this.fullName(one.name)}\\${phpClass(case.name)}::class, ${this.typeList(case.fields, false)}]"); }
+            this.out.add("        ${phpText(one.name)} => [${this.fullName(one.name)}::class, [${cases.join(", ")}]],");
+        }
+        this.out.add("    ];");
+        this.out.add("    public const THINGS = [");
+        for (klass in this.library.classes) { this.out.add("        ${phpText(klass.name)} => ${this.fullName(klass.name)}::class,"); }
+        this.out.add("    ];");
+        this.out.add("    /** The class of an object, by the number that the library gives of it. */");
+        this.out.add("    public const KINDS = [");
+        for (klass in this.library.classes) { this.out.add("        ${klass.number} => ${if (klass.isInterface) "Of\\${phpClass(klass.name)}" else this.fullName(klass.name)}::class,"); }
+        this.out.add("    ];");
+        this.out.add("}");
+    }
+
+    fun writePhpFiles() {
+        String name = this.library.name;
+        String namespace = this.phpNamespace();
+        this.writeErrorFile();
+        for (one in this.library.enums) { this.writePhpEnum(one); }
+        for (record in this.library.records) { this.writePhpRecord(record); }
+        for (klass in this.typesInOrder()) { this.writePhpClass(klass); }
+        this.writeFunctionsFile();
+        this.out = [this.target.template("php", this.library, { "NAMESPACE": namespace, "ERROR": this.phpError(), "ROOM": "${NativeCalls(this.library).largestRecord()}" })];
+        this.writeTables();
+        this.made.add("${name}/src/Native_/library.php", this.out);
+        this.made.add("${name}/src/load.php", ["<?php", "", "// What Composer, or autoload.php, reads first: functions are not found by their names, as classes are.", "",
+            "if (!\\class_exists(\\${namespace}\\Native_\\Native::class, false)) {", "    require __DIR__ . '/Native_/library.php';", "    require __DIR__ . '/functions.php';", "}"]);
+        this.made.add("${name}/autoload.php", ["<?php", "", "// For a program without Composer: `require 'path/to/${name}/autoload.php';`", "",
+            "\\spl_autoload_register(static function (string $class): void {",
+            "    if (\\str_starts_with($class, '${namespace}\\\\')) {",
+            "        $file = __DIR__ . '/src/' . \\strtr(\\substr($class, ${namespace.length + 1}), '\\\\', '/') . '.php';",
+            "        if (\\is_file($file)) {",
+            "            require $file;",
+            "        }",
+            "    }",
+            "});",
+            "require_once __DIR__ . '/src/load.php';"]);
+        List<String> preload = ["<?php", "", "// For a web server, whose php.ini keeps FFI from its pages: `opcache.preload = ${"/path/to"}/${name}/preload.php`.", "",
+            "require_once __DIR__ . '/autoload.php';", "foreach (["];
+        for (file in this.typeFiles) { preload.add("    '${file}',"); }
+        for (line in ["] as $file) {", "    require_once __DIR__ . '/' . $file;", "}"]) { preload.add(line); }
+        this.made.add("${name}/preload.php", preload);
+        String about = if (this.library.doc == "") "The Froglet library ${name}." else docLines(this.library.doc)[0];
+        String own = wordsOf(name).join("-");
+        this.made.add("${name}/composer.json", ["{", "    \"name\": ${jsonQuote("${own}/${own}")},", "    \"description\": ${jsonQuote(about)},", "    \"version\": ${jsonQuote(this.target.version)},", "    \"type\": \"library\",",
+            "    \"require\": { \"php\": \">=8.1\", \"ext-ffi\": \"*\" },",
+            "    \"autoload\": { \"psr-4\": { ${jsonQuote(namespace + "\\")}: \"src/\" }, \"files\": [\"src/load.php\"] }", "}"]);
+    }
+}
+
+/// The PHP package of `library`.
+export fun phpPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    String name = library.name;
+    PhpWriter(library, target, made).writePhpFiles();
+    NativeCalls calls = NativeCalls(library);
+    String functions = calls.functionsCode(fun(call: NativeCall, at: Int, takes: String, gives: String): String => "{ \"${takes}\", run_${at} }");
+    List<String> shown = [];
+    for (word in ["version", "begin", "call", "free", "answer", "type", "identity", "release"]) { shown.add("${name}_php_${word}"); }
+    String code = target.template("php-bridge", library, { "CALLS": calls.sharedCode(target), "LINE": target.template("native-line", library, {}), "FUNCTIONS": functions, "PARTS": "${calls.mostParts()}" });
+    made.bridge = BindingBridge(code, shown, fun(bytes: List<UInt8>) { made.data("${name}/src/Native_/${target.sharedFile}", bytes); });
+    made.tryIt = ["composer config repositories.${name} path {full}/${name} && composer require ${wordsOf(name).join("-")}/${wordsOf(name).join("-")}", "or, without Composer, in a program: require '{full}/${name}/autoload.php';"];
+    return made;
+}

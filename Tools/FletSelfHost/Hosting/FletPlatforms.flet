@@ -1,0 +1,167 @@
+// Port of Froglet/Hosting/FletPlatforms.cs: the names of FROGLET_SPEC.md §15.4 and the sets of pairs (a target and the
+// platform it runs on) they stand for. Froglet has no bitwise operator (GAPS.md): a set is an Int whose bit i is
+// slotNames()[i], read and written by the functions below.
+import Moss.MossText.{sortOrdinal};
+
+/// FletPlatforms.Slots: the platforms, then the jvm on each desktop one.
+export fun slotNames(): List<String> {
+    return ["windows", "macos", "linux", "android", "ios", "web", "jvm:windows", "jvm:macos", "jvm:linux"];
+}
+
+export fun allSlots(): Int {
+    return 511;
+}
+
+/// The names of `platforms`, `@platform`, `when platform` and per-platform files.
+export fun platformNames(): List<String> {
+    return ["windows", "macos", "linux", "android", "ios", "web", "desktop", "mobile", "apple", "unix", "native"];
+}
+
+export fun targetNames(): List<String> {
+    return ["native", "web", "jvm"];
+}
+
+export fun slotsOf(name: String, target: Bool): Int {
+    if (target) {
+        return if (name == "native") 31 else if (name == "web") 32 else if (name == "jvm") 448 else 0;
+    }
+    Int index = platformNames().indexOf(name);
+    return if (index < 0) 0 else [65, 130, 260, 8, 16, 32, 455, 24, 146, 414, 479][index];
+}
+
+fun slotBit(index: Int): Int {
+    return [1, 2, 4, 8, 16, 32, 64, 128, 256][index];
+}
+
+export fun hasSlot(set: Int, index: Int): Bool {
+    return (set / slotBit(index)) % 2 == 1;
+}
+
+export fun slotSet(name: String): Int {
+    Int index = slotNames().indexOf(name);
+    return if (index < 0) 0 else slotBit(index);
+}
+
+export fun commonSlots(a: Int, b: Int): Int {
+    var result = 0;
+    for (i in 0..9) {
+        if (hasSlot(a, i) && hasSlot(b, i)) { result += slotBit(i); }
+    }
+    return result;
+}
+
+export fun joinedSlots(a: Int, b: Int): Int {
+    return a + b - commonSlots(a, b);
+}
+
+export fun slotsWithout(a: Int, b: Int): Int {
+    return a - commonSlots(a, b);
+}
+
+export fun slotCount(set: Int): Int {
+    var count = 0;
+    for (i in 0..9) {
+        if (hasSlot(set, i)) { count += 1; }
+    }
+    return count;
+}
+
+export fun slotsIn(set: Int): List<String> {
+    List<String> names = [];
+    for (i in 0..9) {
+        if (hasSlot(set, i)) { names.add(slotNames()[i]); }
+    }
+    return names;
+}
+
+/// FletPlatformSet.ToString: a jvm pair is left out where its platform is named already.
+export fun slotsText(set: Int): String {
+    List<String> names = [];
+    for (name in slotsIn(set)) {
+        if (!name.startsWith("jvm:") || commonSlots(set, slotSet(platformOfSlot(name))) == 0) { names.add(name); }
+    }
+    return names.join(", ");
+}
+
+export fun platformOfSlot(slot: String): String {
+    return if (slot.startsWith("jvm:")) slot.substring(4) else slot;
+}
+
+export fun targetOfSlot(slot: String): String {
+    return if (slot.startsWith("jvm:")) "jvm" else if (slot == "web") "web" else "native";
+}
+
+/// CoverSet and TargetCoverSet: the most precise of `names` that covers the pair `slot`, 0 when none does.
+export fun coverOf(names: List<String>, slot: Int, target: Bool): Int {
+    var best = 0;
+    for (name in names) {
+        Int set = slotsOf(name, target);
+        if (commonSlots(set, slot) == 0) { continue; }
+        if (best == 0 || slotCount(set) < slotCount(best) || (slotCount(set) == slotCount(best) && set < best)) { best = set; }
+    }
+    return best;
+}
+
+/// IsMorePrecise: `a` is a part of `b`, not all of it.
+export fun isMorePrecise(a: Int, b: Int): Bool {
+    return a != b && commonSlots(a, b) == a;
+}
+
+/// Nearest: the candidate with the fewest edits from `word`, or null past `limit` of them.
+export fun nearestName(word: String, candidates: List<String>, limit: Int): String? {
+    List<String> ordered = [];
+    for (candidate in candidates) { ordered.add(candidate); }
+    sortOrdinal(ordered);
+    String? best = null;
+    var bestDistance = 1000000;
+    for (candidate in ordered) {
+        Int distance = editDistance(word.toLower(), candidate.toLower());
+        if (distance < bestDistance) {
+            best = candidate;
+            bestDistance = distance;
+        }
+    }
+    return if (bestDistance <= limit) best else null;
+}
+
+fun editDistance(a: String, b: String): Int {
+    List<Int> previous = [];
+    for (j in 0..b.length + 1) { previous.add(j); }
+    for (i in 1..a.length + 1) {
+        List<Int> current = [i];
+        for (j in 1..b.length + 1) {
+            Int substitution = previous[j - 1] + (if (a.substring(i - 1, 1) == b.substring(j - 1, 1)) 0 else 1);
+            current.add(min(substitution, min(previous[j] + 1, current[j - 1] + 1)));
+        }
+        previous = current;
+    }
+    return previous[b.length];
+}
+
+/// FLET4101's message for a name that is not a platform's, or not a target's.
+export fun unknownNameMessage(name: String, target: Bool): String {
+    String lower = name.toLower();
+    if (target) {
+        var suggestion = nearestName(name, targetNames(), max(1, name.length / 3));
+        if (lower == "c" || lower == "llvm") { suggestion = "native"; }
+        if (lower == "java") { suggestion = "jvm"; }
+        if (lower == "js" || lower == "browser") { suggestion = "web"; }
+        return if (suggestion == null) "'${name}' is not a target name: use native, web or jvm." else
+            "'${name}' is not a target name; did you mean '${suggestion as String}'?";
+    }
+    if (name == "tablet") {
+        return "'tablet' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or " +
+            "ios, whose family is 'mobile'.";
+    }
+    // The spellings people reach for first; the edit distance finds the rest.
+    Map<String, String> aliases = {
+        "macos": "macos", "mac": "macos", "osx": "macos", "darwin": "apple", "posix": "unix", "win": "windows", "win32": "windows",
+        "win64": "windows", "iphone": "ios", "ipad": "ios", "iphoneos": "ios", "droid": "android", "phone": "mobile",
+        "tablet": "mobile", "pc": "desktop", "browser": "web", "wasm": "web", "js": "web"
+    };
+    var suggestion = aliases.get(lower);
+    if (suggestion == null && platformNames().contains(lower)) { suggestion = lower; }
+    if (suggestion == null) { suggestion = nearestName(name, platformNames(), max(1, name.length / 3)); }
+    return if (suggestion == null) "'${name}' is not a platform name: use windows, macos, linux, android, ios, web, desktop, mobile, apple, unix or native." else
+        "'${name}' is not a platform name; did you mean '${suggestion as String}'?";
+}

@@ -1,0 +1,9 @@
+import std.contracts.* with syntax;
+
+fun empty(list: List<Int>): Void
+    ensures list.length == 0
+{
+    list.clear();
+}
+empty([1, 2]);
+print("empty");

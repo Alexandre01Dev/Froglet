@@ -1,0 +1,6 @@
+import pond.{jumpIn};
+
+jumpIn();
+jumpIn();
+jumpIn();
+print("three frogs jumped");

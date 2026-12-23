@@ -85,7 +85,7 @@ export class FletSyntaxContexts {
 }
 
 /// The safe, versioned pattern element kinds a manifest may combine.
-export enum FletPatternElementKind { Keyword, Punctuation, Identifier, QualifiedName, TypeReference, ParameterList, Expression, Statement, Block, ClassBody, MemberDeclaration, Optional, Repeat, Choice, Tokens }
+export enum FletPatternElementKind { Keyword, Punctuation, Identifier, QualifiedName, TypeReference, ParameterList, Expression, Statement, Block, ClassBody, MemberDeclaration, Optional, Repeat, Choice, Tokens, Parentheses }
 
 /// One element of a compiled-from-JSON syntax pattern.
 export class FletPatternElement {
@@ -371,6 +371,55 @@ export class FletPackage {
         this.contentHash = contentHash;
         this.documentation = documentation;
         this.semanticVersion = version.toString();
+    }
+}
+
+/// One feature of a project's packages that brings syntax or annotations (FletResolvedFeature with what it needs of its
+/// FletPackage), and what the project's `features` line grants it.
+export class FletResolvedFeature {
+    var packageId: String;
+    /// The package's `syntaxLevel`: "optional", "recommended" or "required".
+    var syntaxLevel: String;
+    /// The modules whose import `with syntax` turns the syntax on: the library's name for a package of frog.lock, none for
+    /// a descriptor of `extensions`.
+    var libraries: List<String> = [];
+    /// The folder of the descriptor, against which its grammars are named.
+    var folder: String;
+    var feature: FletPackageFeature;
+    /// The permissions of the project's `features` line for it, -1 when no line names it.
+    var granted: Int = 0;
+
+    init(packageId: String, syntaxLevel: String, folder: String, feature: FletPackageFeature) {
+        this.packageId = packageId;
+        this.syntaxLevel = syntaxLevel;
+        this.folder = folder;
+        this.feature = feature;
+        this.granted = -1;
+    }
+
+    /// FletPackage.BringsSyntax.
+    fun bringsSyntax(): Bool {
+        return this.feature.syntaxes.length > 0 || this.feature.annotations.length > 0;
+    }
+
+    /// FletSyntaxPolicy.Matches: whether a name of the project's `syntax` lists means this feature.
+    fun matches(name: String): Bool {
+        if (name == this.packageId || name == this.feature.name || this.libraries.contains(name)) { return true; }
+        for (syntax in this.feature.syntaxes) {
+            if (syntax.pattern[0].text == name) { return true; }
+        }
+        for (annotation in this.feature.annotations) {
+            if (annotation.name == name) { return true; }
+        }
+        return false;
+    }
+
+    /// FletModuleDirective.Touches: whether an import's or an include's path reaches one of the package's libraries.
+    fun touchedBy(path: String): Bool {
+        for (library in this.libraries) {
+            if (path == library || path.startsWith(library + ".")) { return true; }
+        }
+        return false;
     }
 }
 

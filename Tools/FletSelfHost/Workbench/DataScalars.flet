@@ -1,0 +1,61 @@
+// Port of DataFormats.Scalar (Froglet/StandardLibrary/Data/DataFormats.cs): what a text without quotes is worth.
+import Workbench.JsonText.{JsonItem, JsonKind};
+import Workbench.TextTools.{trimmed, splitAt};
+import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseInt, tryParseFloat, isFinite};
+
+/// DataFormats.Scalar: true, false, an Int written as Froglet writes it, a finite Float with a point or an exponent,
+/// else the text itself.
+export fun scalarOf(text: String): JsonItem {
+    if (text == "true" || text == "false") {
+        return JsonItem.ofText(if (text == "true") JsonKind.True else JsonKind.False, text);
+    }
+    Bool negative = text.startsWith("-");
+    String digits = if (negative) text.substring(1, text.length - 1) else text;
+    Int? whole = tryParseInt(digits);
+    if ((whole != null && "${whole}" == digits && !(negative && digits == "0")) || (negative && digits == "9223372036854775808")) {
+        return JsonItem.ofText(JsonKind.Number, text);
+    }
+    String number = trimmed(text);
+    if ((text.contains(".") || text.contains("e") || text.contains("E")) && isDecimal(number)) {
+        Bool signed = number.startsWith("-") || number.startsWith("+");
+        Float? value = tryParseFloat(if (signed) number.substring(1, number.length - 1) else number);
+        if (value != null && isFinite(value)) {
+            return numberItem(if (number.startsWith("-")) 0.0 - value else value);
+        }
+    }
+    return JsonItem.ofText(JsonKind.String, text);
+}
+
+/// A double as Utf8JsonWriter writes it: the shortest digits that read back, 1 for 1.0.
+export fun numberItem(value: Float): JsonItem {
+    return JsonItem.ofText(JsonKind.Number, str(value));
+}
+
+/// NumberStyles.Float without white space: a sign, digits with a point maybe, an exponent maybe.
+fun isDecimal(text: String): Bool {
+    List<Int> codes = codeUnitsOf(text);
+    var at = if (codes.length > 0 && (codes[0] == 43 || codes[0] == 45)) 1 else 0;
+    var digits = 0;
+    while (at < codes.length && ((codes[at] >= 48 && codes[at] <= 57) || codes[at] == 46)) {
+        digits += if (codes[at] == 46) 0 else 1;
+        at += 1;
+    }
+    if (digits == 0 || splitAt(text, 46).length > 2) {
+        return false;
+    }
+    if (at < codes.length && (codes[at] == 101 || codes[at] == 69)) {
+        at += 1;
+        if (at < codes.length && (codes[at] == 43 || codes[at] == 45)) {
+            at += 1;
+        }
+        Int start = at;
+        while (at < codes.length && codes[at] >= 48 && codes[at] <= 57) {
+            at += 1;
+        }
+        if (at == start) {
+            return false;
+        }
+    }
+    return at == codes.length;
+}

@@ -1,0 +1,123 @@
+// Port of the settings of Froglet/ProjectSystem/FletModularity.cs: the spellings, module defaults and languages a project
+// owns, read from project.pad by ProjectSystem/FletSyntaxSettings.flet.
+//
+//     languages { monc = "minic.fgram" }     the files with that extension are read by that grammar
+//     datasets { stock = "items.csv" }       `include stock;` reads that file with its extension's data language
+//     rename { fonction = fun }              another spelling of a core keyword, in the project's own files
+//     replace { allocator = arena }          a module that stands for another
+//     profile = shader                       no allocation and no recursion in what the program compiles to
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// The languages the compiler reads without a grammar (Froglet/StandardLibrary/Data/DataFormats.cs).
+export fun dataLanguages(): List<String> {
+    return ["interop.csv", "interop.dataset", "interop.env", "interop.ini", "interop.json", "interop.kdl", "interop.toml", "interop.xml",
+        "interop.yaml"];
+}
+
+export class FletModularity {
+    /// ".monc" (lower case) to "minic.fgram" or a data language.
+    var languages: Map<String, String> = {};
+    var datasets: Map<String, String> = {};
+    var keywords: Map<String, String> = {};
+    var replacements: Map<String, String> = {};
+    var shader: Bool = false;
+
+    init() {
+    }
+
+    fun isEmpty(): Bool {
+        return this.languages.length == 0 && this.datasets.length == 0 && this.keywords.length == 0 && this.replacements.length == 0 && !this.shader;
+    }
+
+    /// Whether a name of `syntax.deny` means a keyword spelling or a language of the project.
+    fun declaresSyntax(name: String): Bool {
+        if (this.keywords.containsKey(name) || this.languages.containsKey("." + name) || dataLanguages().contains(name)) { return true; }
+        for (extension in this.languages) {
+            if (this.languages[extension] == name) { return true; }
+        }
+        return false;
+    }
+
+    /// The grammar or data language of files named as `path` is, or null.
+    fun languageOf(path: String): String? {
+        return this.languages.get(extensionOf(path).toLower());
+    }
+
+    /// One `key = value` of the block `kind`; FLET1763 when it is wrong or given twice.
+    fun readSetting(kind: String, key: String, value: String, source: SourceText, span: TextSpan, diagnostics: DiagnosticBag) {
+        var valid = false;
+        if (kind == "datasets") {
+            valid = isSourceIdentifier(key) && !FletCoreKeywords.isKeyword(key) && isProjectFile(value) && !this.datasets.containsKey(key);
+            if (valid) { this.datasets[key] = value; }
+        } else if (kind == "languages") {
+            String extension = "." + key.toLower();
+            valid = isSourceIdentifier(key) && !["flet", "fletx", "fletproj", "fleti", "pad"].contains(key.toLower()) &&
+                (dataLanguages().contains(value) || value.endsWith(".fgram")) && isProjectFile(value) && !this.languages.containsKey(extension);
+            if (valid) { this.languages[extension] = value; }
+        } else if (kind == "rename") {
+            valid = isSourceIdentifier(key) && !FletCoreKeywords.isKeyword(key) && FletCoreKeywords.isKeyword(value) && !this.keywords.containsKey(key);
+            if (valid) { this.keywords[key] = value; }
+        } else if (kind == "replace") {
+            valid = isModulePath(key) && isModulePath(value) && key != value && !this.replacements.containsKey(key);
+            if (valid) { this.replacements[key] = value; }
+        } else if (kind == "profile") {
+            valid = value == "shader" && !this.shader;
+            if (valid) { this.shader = true; }
+        }
+        if (valid) { return; }
+        diagnostics.report("FLET1763", "Invalid or duplicate '${kind}' setting. Use languages { calc = \"calc.fgram\" }, " +
+            "datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader.", source, span);
+    }
+}
+
+export fun extensionOf(path: String): String {
+    var at = path.length - 1;
+    while (at >= 0) {
+        String c = path.substring(at, 1);
+        if (c == ".") { return path.substring(at); }
+        if (c == "/" || c == "\\") { return ""; }
+        at -= 1;
+    }
+    return "";
+}
+
+/// FletPackageNames.IsIdentifier.
+export fun isSourceIdentifier(value: String): Bool {
+    String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    if (value.length == 0 || value.length > 64 || !letters.contains(value.substring(0, 1))) { return false; }
+    for (i in 1..value.length) {
+        if (!(letters + "0123456789").contains(value.substring(i, 1))) { return false; }
+    }
+    return true;
+}
+
+/// FletPackageNames.IsModuleName: dotted lower-case identifiers.
+export fun isModulePath(value: String): Bool {
+    String letters = "abcdefghijklmnopqrstuvwxyz_";
+    if (value.length == 0 || value.length > 128) { return false; }
+    var starts = true;
+    for (i in 0..value.length) {
+        String c = value.substring(i, 1);
+        if (c == ".") {
+            if (starts) { return false; }
+            starts = true;
+        } else {
+            if (!letters.contains(c) && (starts || !"0123456789".contains(c))) { return false; }
+            starts = false;
+        }
+    }
+    return !starts;
+}
+
+/// A relative path without a drive or an empty, `.` or `..` segment.
+fun isProjectFile(path: String): Bool {
+    if (path.length == 0 || path.contains(":")) { return false; }
+    for (whole in ["/", "\\"]) {
+        if (path.startsWith(whole) || path.endsWith(whole)) { return false; }
+    }
+    String text = "/" + path.replace("\\", "/") + "/";
+    return !text.contains("//") && !text.contains("/./") && !text.contains("/../");
+}

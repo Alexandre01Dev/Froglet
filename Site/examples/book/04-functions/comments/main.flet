@@ -1,8 +1,10 @@
-// A line comment runs to the end of the line.
-print("one")   // it can follow code
+/// Says how many flies the frogs eat.
+///
+/// Moss counts for one frog, even when he sleeps.
+fun flies(frogs: Int, days: Int): Int {
+    return frogs * days * 3;    // three a day
+}
 
-/* A block comment
-   can span several lines. */
-print(1 + /* or sit inside an expression */ 2)
-
-print("// inside a string, this is text, not a comment")
+/* A longer note
+   can take several lines. */
+print(flies(2, 1));

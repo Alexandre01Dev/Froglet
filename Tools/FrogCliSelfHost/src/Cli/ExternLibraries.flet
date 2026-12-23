@@ -1,0 +1,167 @@
+// Which file a native library of the program is, when the project says so (FROGLET_SPEC.md §14.6): `native x {
+// osx-arm64 = "native/libx.dylib" }` in its project.pad, for its own externs and for those of its packages. The file stays
+// inside the project's folder once its links are followed, and the program loads that file and no other
+// (fletllvm_library_of): never one of the current folder, of a variable, or that the system finds by the name.
+//
+// A library of a package that the project gives no file for is refused here. The project's own extern of a library its
+// manifest only names (`native sqlite3`) is looked for by its name when the program runs, as the C# frog does.
+import Host.FileSystem.{combine, fileExists, getFullPath};
+import Llvm.Bytecode.Module.{ExternDef, ExternPlace};
+import Cli.Tools.{toolOutput};
+
+/// A library whose file the project gives, and the symbols the program calls in it.
+export class GivenLibrary {
+    var name: String;
+    var place: ExternPlace;
+    var symbols: List<String> = [];
+
+    init(name: String, place: ExternPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+/// The libraries of `externs` that the project places, each once.
+export fun givenLibraries(externs: List<ExternDef>): List<GivenLibrary> {
+    List<GivenLibrary> found = [];
+    Map<String, GivenLibrary> byName = {};
+    for (function in externs) {
+        ExternPlace? place = function.place;
+        if (place == null) {
+            continue;
+        }
+        GivenLibrary? known = byName.get(function.library);
+        if (known == null) {
+            known = GivenLibrary(function.library, place as ExternPlace);
+            byName[function.library] = known as GivenLibrary;
+            found.add(known as GivenLibrary);
+        }
+        GivenLibrary library = known as GivenLibrary;
+        if (!library.symbols.contains(function.symbol)) {
+            library.symbols.add(function.symbol);
+        }
+        String? release = function.release;
+        if (release != null && !library.symbols.contains(release as String)) {
+            library.symbols.add(release as String);
+        }
+    }
+    return found;
+}
+
+/// The file of `library` for `platform`, its links followed. Fails with FLET3102 when the manifest gives none, or gives one
+/// that is not in the project's folder.
+export fun givenFile(library: GivenLibrary, platform: String, onWindows: Bool): String {
+    ExternPlace place = library.place;
+    String? written = place.files.get(platform);
+    if (written == null) {
+        throw Error("FLET3102", "native library '${library.name}' has no file for ${platform}: ${place.manifest} says where it is, native ${library.name} { ${platform} = \"native/<file>\" }.");
+    }
+    String file = written as String;
+    String line = "native ${library.name} { ${platform} = \"${file}\" } in ${place.manifest}";
+    if (!staysInside(file)) {
+        throw Error("FLET3102", "${line} is not a file of the project: write a path inside its folder, with no '..', no drive and no address.");
+    }
+    String path = combine(place.folder, file);
+    if (onWindows) {
+        // Links are not followed there.
+        if (!fileExists(path)) {
+            throw Error("FLET3102", "${line} is not there: '${path}' is missing.");
+        }
+        return getFullPath(path);
+    }
+    List<String> found = [];
+    try {
+        found = pieces(toolOutput("sh", ["-c", followScript(), "sh", place.folder, path]), "\n");
+    } catch (e: Error) {
+        throw Error("FLET3102", "${line} is not there: '${path}' is missing, or its links lead nowhere.");
+    }
+    if (found.length < 2 || !found[1].startsWith((if (found[0] == "/") "" else found[0]) + "/")) {
+        throw Error("FLET3102", "${line} is a link that leaves the project's folder ('${place.folder}').");
+    }
+    return found[1];
+}
+
+/// Whether a path of a manifest is written as one inside the manifest's folder.
+export fun staysInside(path: String): Bool {
+    if (path.length == 0 || path.startsWith("/") || path.contains("\\") || path.contains(":") || path.contains("\n")) {
+        return false;
+    }
+    for (part in pieces(path, "/")) {
+        if (part == ".." || part == "") {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `text` cut at each `mark`.
+fun pieces(text: String, mark: String): List<String> {
+    List<String> out = [];
+    var rest = text;
+    while (true) {
+        Int at = rest.indexOf(mark);
+        if (at < 0) {
+            out.add(rest);
+            return out;
+        }
+        out.add(rest.substring(0, at));
+        rest = rest.substring(at + 1);
+    }
+    return out;
+}
+
+/// Prints the folder $1 and the file $2 with their links followed, a line each; fails when the file is not there.
+fun followScript(): String {
+    return "f=\$2; n=0; while [ -L \"\$f\" ]; do n=\$((n+1)); [ \$n -gt 32 ] && exit 4; t=\$(readlink \"\$f\") || exit 4; " +
+        "case \"\$t\" in /*) f=\$t;; *) f=\$(dirname \"\$f\")/\$t;; esac; done; " +
+        "r=\$(cd -P \"\$1\" && pwd -P) || exit 3; d=\$(cd -P \"\$(dirname \"\$f\")\" && pwd -P) || exit 3; " +
+        "b=\$(basename \"\$f\"); [ -f \"\$d/\$b\" ] || exit 3; printf '%s\\n%s\\n' \"\$r\" \"\$d/\$b\"";
+}
+
+/// What stands before a C symbol's name in an object of the machine.
+fun symbolPrefix(): String {
+    return "#ifdef __APPLE__\n#define EXTERN_SYMBOL \"_\"\n#else\n#define EXTERN_SYMBOL \"\"\n#endif";
+}
+
+/// A program that names every symbol of `library`, to be linked with its file and never run.
+export fun externCheckSource(library: GivenLibrary): String {
+    List<String> out = [symbolPrefix()];
+    List<String> names = [];
+    for (i in 0..library.symbols.length) {
+        out.add("extern char extern_${i}[] __asm__(EXTERN_SYMBOL ${cText(library.symbols[i])});");
+        names.add("extern_${i}");
+    }
+    out.add("char *const extern_used[] = { ${names.join(", ")} };");
+    out.add("int main(int count, char **words) { (void)words; return extern_used[count] == 0; }");
+    return out.join("\n") + "\n";
+}
+
+/// The symbols of `library` the linker's words `said` name as undefined.
+export fun missingSymbols(library: GivenLibrary, said: String): List<String> {
+    List<String> missing = [];
+    for (symbol in library.symbols) {
+        for (written in ["\"_${symbol}\"", "`${symbol}'", "symbol: ${symbol}\n"]) {
+            if (said.contains(written) && !missing.contains(symbol)) {
+                missing.add(symbol);
+            }
+        }
+    }
+    return missing;
+}
+
+/// `text` as a C string, its quotes included: every byte that is not a plain character as three octal digits.
+fun cText(text: String): String {
+    List<UInt8> out = [34];
+    for (byte in toUtf8(text)) {
+        if (byte >= 32 && byte < 127 && byte != 34 && byte != 92 && byte != 63) {
+            out.add(byte);
+        } else {
+            out.add(92);
+            out.add(48 + byte / 64);
+            out.add(48 + byte / 8 % 8);
+            out.add(48 + byte % 8);
+        }
+    }
+    out.add(34);
+    return fromUtf8(out);
+}

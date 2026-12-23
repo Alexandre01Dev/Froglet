@@ -1,0 +1,346 @@
+// Every setting of a project, as data: FrogProjectSchema (Froglet.Packages/Projects/FrogProjectSchema.cs) and
+// FletAppSettingsSchema, in the order frog config shows them.
+
+/// `kind`: text, choice, choices, list or map. `storage`: header, property, statement, block, ownedproperty or files.
+export class ProjectSetting {
+    var id: String = "";
+    var section: String = "";
+    var label: String = "";
+    var help: String = "";
+    var kind: String = "text";
+    var storage: String = "property";
+    /// Three texts a choice: the word, what it is called, what it means.
+    var choices: List<String> = [];
+    /// The form of a free word, a regular expression.
+    var form: String? = null;
+    var fallback: String? = null;
+    var advanced: Bool = false;
+    /// It takes a word outside its choices too.
+    var openChoices: Bool = false;
+    /// Written as a name or a number, not a string.
+    var bare: Bool = false;
+    /// The manifest's reader knows it.
+    var available: Bool = true;
+}
+
+fun setting(id: String, section: String, label: String, help: String, kind: String, storage: String, choices: List<String>, form: String?, fallback: String?, marks: String): ProjectSetting {
+    ProjectSetting made = ProjectSetting();
+    made.id = id;
+    made.section = section;
+    made.label = label;
+    made.help = help;
+    made.kind = kind;
+    made.storage = storage;
+    made.choices = choices;
+    made.form = form;
+    made.fallback = fallback;
+    made.advanced = marks.contains("advanced");
+    made.openChoices = marks.contains("open");
+    made.bare = marks.contains("bare");
+    made.available = !marks.contains("unread");
+    return made;
+}
+
+export fun licenseChoices(): List<String> {
+    return [
+        "MIT", "MIT", "permissive, short: keep the notice",
+        "Apache-2.0", "Apache 2.0", "permissive, with a patent grant",
+        "BSD-3-Clause", "BSD 3-Clause", "permissive, no use of your name",
+        "MPL-2.0", "MPL 2.0", "changes to your files stay open, the rest may be closed",
+        "LGPL-3.0-only", "LGPL 3.0", "the library stays open, programs using it may be closed",
+        "GPL-3.0-only", "GPL 3.0", "everything built on it stays open",
+        "LicenseRef-Proprietary", "Proprietary", "all rights reserved: not for the public registry"
+    ];
+}
+
+export fun targetChoices(): List<String> {
+    return [
+        "vm", "VM", "the bytecode virtual machine: starts at once, the debugger's target",
+        "il", "IL", "typed .NET IL: fast, for long-running programs",
+        "native", "Native", "C compiled by the system's compiler: a program or a library with no runtime to install",
+        "web", "Web", "JavaScript for browsers (frog build --target web)",
+        "jvm", "JVM", "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md §15.4.16)"
+    ];
+}
+
+export fun platformChoices(): List<String> {
+    return [
+        "desktop", "Desktop", "windows, macos and linux",
+        "mobile", "Mobile", "android and ios",
+        "windows", "Windows", "",
+        "macos", "macOS", "",
+        "linux", "Linux", "",
+        "android", "Android", "",
+        "ios", "iOS", "",
+        "web", "Web", "browsers"
+    ];
+}
+
+export fun capabilityChoices(): List<String> {
+    return [
+        "net", "net", "network access: servers, sockets, HTTP",
+        "fs", "fs", "reading and writing files",
+        "process", "process", "starting programs",
+        "env", "env", "reading environment variables",
+        "ffi", "ffi", "native code through extern, which can do anything the program can",
+        "system", "system", "reading the processes running on the machine and what memory each holds",
+        "camera", "camera", "the cameras",
+        "microphone", "microphone", "audio input",
+        "location", "location", "the device's position while the app is in use",
+        "location-background", "location-background", "the position while the app is in the background",
+        "photos", "photos", "the user's photo library, to read",
+        "photos-add", "photos-add", "the photo library, to add pictures only",
+        "notifications", "notifications", "notifications the app posts",
+        "push", "push", "notifications a server sends",
+        "bluetooth", "bluetooth", "Bluetooth devices",
+        "contacts", "contacts", "the user's contacts, to read",
+        "background-audio", "background-audio", "playing audio in the background",
+        "background-tasks", "background-tasks", "work the system schedules in the background",
+        "local-network", "local-network", "devices on the local network, discovery included"
+    ];
+}
+
+export fun kindChoices(): List<String> {
+    return [
+        "app", "Application", "a program, a reusable module and its test",
+        "lib", "Library", "a library to publish, with a try-out and a test",
+        "game", "Game", "a game loop in the terminal, rules kept apart and tested",
+        "site", "Web site", "a web site served by the http module",
+        "pack", "Pack", "a pack: no code, packages brought together under one name",
+        "language", "Language package", "a language for editors (.froglet/languages/<id>), served by froglet-lsp"
+    ];
+}
+
+export fun projectSettings(): List<ProjectSetting> {
+    List<String> none = [];
+    return [
+        setting("name", "general", "Name",
+            "The package name, owner.name (ada.weather): each part lower-case letters, digits and _, starting with a letter. A single part (weather) is a name from before owners: still read, but a registry gives no new package one.",
+            "text", "header", none, null, null, ""),
+        setting("version", "general", "Version",
+            "The project's version, SemVer (1.2.0).",
+            "text", "property", none, "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z.-]{1,64})?(\\+[0-9A-Za-z.-]{1,64})?\$", "0.1.0", ""),
+        setting("description", "general", "Description",
+            "One sentence on what it is.",
+            "text", "property", none, "^[^\\u0000-\\u001F\\u007F]+\$", null, ""),
+        setting("license", "general", "License",
+            "An SPDX id; a published package must have one.",
+            "choice", "property", licenseChoices(), "^[A-Za-z0-9][A-Za-z0-9.+-]*( (AND|OR|WITH) [A-Za-z0-9][A-Za-z0-9.+-]*)*\$", null, "open"),
+        setting("authors", "general", "Authors",
+            "Who wrote it, one per entry.",
+            "list", "property", none, "^[^\\u0000-\\u001F\\u007F]+\$", null, ""),
+        setting("repository", "general", "Repository",
+            "Where its source lives (an http(s) address).",
+            "text", "property", none, "^https?://[^\\s\"]+\$", null, ""),
+        setting("homepage", "general", "Homepage",
+            "Its web page, if not the repository (an http(s) address).",
+            "text", "property", none, "^https?://[^\\s\"]+\$", null, ""),
+        setting("keywords", "general", "Keywords",
+            "Words frog search finds it by.",
+            "list", "property", none, "^[a-z0-9-]{1,32}\$", null, ""),
+        setting("targets", "build", "Targets",
+            "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+            "choices", "statement", targetChoices(), null, "vm", ""),
+        setting("platforms", "build", "Platforms",
+            "The systems it ships on (FROGLET_SPEC.md §15.4.2); without it, the machine it is compiled on.",
+            "choices", "statement", platformChoices(), null, null, ""),
+        setting("startup", "build", "Entry file",
+            "The file frog run starts.",
+            "text", "property", none, "^[^/:\"\\s\\\\.][^/:\"\\s\\\\]*(/[^/:\"\\s\\\\.][^/:\"\\s\\\\]*)*\$", null, ""),
+        setting("include", "build", "Auto-includes",
+            "Native modules available in every file without an include.",
+            "list", "statement", none, "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*\$", "std", ""),
+        setting("edition", "build", "Edition",
+            "The language's rule set.",
+            "choice", "property", ["gradual", "Gradual", "gradual typing, the default", "strict", "Strict", "reserved for the strict rule set"], null, "gradual", "advanced"),
+        setting("froglet", "build", "Language version",
+            "The Froglet version the code is written for.",
+            "text", "property", none, "^[0-9]{1,3}\\.[0-9]{1,3}\$", "0.1", "advanced"),
+        setting("forbid", "safety", "Forbidden capabilities",
+            "What neither the project nor any dependency may use. Checked at frog add, before downloading, and by the compiler.",
+            "choices", "statement", capabilityChoices(), null, null, ""),
+        setting("forbid.module", "safety", "Forbidden modules",
+            "Host modules no code may reach (forbid module std.process), and the modules under them.",
+            "list", "statement", none, "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*\$", null, "advanced"),
+        setting("forbid.package", "safety", "Forbidden packages",
+            "Packages refused as a direct or a transitive dependency.",
+            "list", "statement", none, "^[a-z][a-z0-9_]{0,63}\$", null, "advanced"),
+        setting("capabilities", "safety", "Used capabilities",
+            "What a library says it uses, so that a project forbidding it refuses it at frog add.",
+            "choices", "statement", capabilityChoices(), null, null, "advanced"),
+        setting("grant", "safety", "Fine grants (experimental)",
+            "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md §15.4.8), checked when the program runs: net \"api.example.org:443\", fs \"saves\", env HOME, \"FROG_*\"; a name alone grants all (every endpoint, the manifest's folder, every variable).",
+            "list", "statement", none, "^[^\\u0000-\\u001F\\u007F]+\$", null, "advanced"),
+        setting("dependencies", "dependencies", "Dependencies",
+            "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git+https://…@v1.0.0).",
+            "map", "block", none, "^[^\\u0000-\\u001F\\u007F]+\$", null, ""),
+        setting("native", "advanced", "Native libraries (FFI)",
+            "The C libraries extern declarations may call (native m, kernel32). Native code can do anything the program can.",
+            "list", "statement", none, "^[A-Za-z_][A-Za-z0-9_.+-]{0,63}\$", null, "advanced"),
+        setting("extensions", "advanced", "Language extensions",
+            "JSON language-extension packages the compiler loads (ext/units).",
+            "list", "property", none, "^[^/:\"\\s\\\\.][^/:\"\\s\\\\]*(/[^/:\"\\s\\\\.][^/:\"\\s\\\\]*)*\$", null, "advanced"),
+        setting("languages", "advanced", "Language packages",
+            "Languages this project defines for editors (.froglet/languages/<id>), served by froglet-lsp: adding one runs frog new language.",
+            "list", "files", none, "^[a-z][a-z0-9-]{0,31}\$", null, "advanced"),
+        setting("mods.game", "advanced", "Mods: game",
+            "The game the mods players load (.fletmod) are written for.",
+            "text", "ownedproperty", none, "^[a-z][a-z0-9_]{0,63}\$", null, "advanced bare unread"),
+        setting("mods.api", "advanced", "Mods: API version",
+            "The version of the game's mod API (1.4.0): a mod written for another major version is refused.",
+            "text", "ownedproperty", none, "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z.-]{1,64})?(\\+[0-9A-Za-z.-]{1,64})?\$", null, "advanced unread"),
+        setting("mods.allow", "advanced", "Mods: modules allowed",
+            "The game's modules a mod may include (game.world, game.ui); std alone without it.",
+            "list", "ownedproperty", none, "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*\$", null, "advanced bare unread"),
+        setting("mods.signatures", "advanced", "Mods: signatures",
+            "How much a mod's signature counts.",
+            "choice", "ownedproperty", ["off", "Off", "signatures are not checked", "optional", "Optional", "a signature is checked when there is one", "required", "Required", "a mod without a valid signature from a trusted key is refused"], null, "optional", "advanced unread"),
+        setting("mods.trust", "advanced", "Mods: trusted keys",
+            "The signers whose mods are trusted (ed25519:<40 hex digits>).",
+            "list", "ownedproperty", none, "^ed25519:[0-9a-f]{40}\$", null, "advanced unread"),
+        setting("mods.server", "advanced", "Mods: server runner",
+            "How the server runs mods.",
+            "choice", "ownedproperty", ["vm", "VM", "the verified bytecode on Froglet's VM: everywhere", "wasm", "WASM", "compiled to WebAssembly: fast on the player's side", "native", "Native C", "compiled locally by the C compiler: for servers the players host"], null, "vm", "advanced unread"),
+        setting("mods.client", "advanced", "Mods: client runner",
+            "How the player's game runs mods.",
+            "choice", "ownedproperty", ["vm", "VM", "the verified bytecode on Froglet's VM: everywhere", "wasm", "WASM", "compiled to WebAssembly: fast on the player's side", "native", "Native C", "compiled locally by the C compiler: for servers the players host"], null, "vm", "advanced unread"),
+        setting("mods.fallback", "advanced", "Mods: fallback",
+            "What a side does when its runner is not there.",
+            "choice", "ownedproperty", ["vm", "VM", "run the mod on the VM instead", "none", "None", "refuse to load it"], null, "vm", "advanced unread"),
+        setting("mods.archive", "advanced", "Mods: archive size",
+            "The largest .fletmod archive (64MiB).",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,5}(KiB|MiB|GiB)\$", null, "advanced unread"),
+        setting("mods.unpacked", "advanced", "Mods: unpacked size",
+            "The most a mod may take once unpacked (256MiB).",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,5}(KiB|MiB|GiB)\$", null, "advanced unread"),
+        setting("mods.files", "advanced", "Mods: files",
+            "The most files a mod may hold.",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,9}\$", null, "advanced bare unread"),
+        setting("mods.code", "advanced", "Mods: code size",
+            "The most code a mod may carry (16MiB).",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,5}(KiB|MiB|GiB)\$", null, "advanced unread"),
+        setting("mods.instructions", "advanced", "Mods: instructions",
+            "The most VM instructions a mod may run in one call.",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,9}\$", null, "advanced bare unread"),
+        setting("mods.time", "advanced", "Mods: time",
+            "The longest a mod may run in one call (30s).",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,5}(ms|s|min)\$", null, "advanced unread"),
+        setting("mods.memory", "advanced", "Mods: memory",
+            "The most memory a mod may hold (1GiB).",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,5}(KiB|MiB|GiB)\$", null, "advanced unread"),
+        setting("mods.batch", "advanced", "Mods: batch",
+            "The most events handed to a mod at once.",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,9}\$", null, "advanced bare unread"),
+        setting("registry", "advanced", "Registry",
+            "The frogpkg registry this project installs from (http(s) address); else FROG_REGISTRY or the default.",
+            "text", "property", none, "^https?://[^\\s\"]+\$", null, "advanced"),
+        setting("app.id", "application", "app id",
+            "FROGLET_SPEC.md §15.4.9, app id.",
+            "text", "ownedproperty", none, "^[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)+\$", null, ""),
+        setting("app.title", "application", "app title",
+            "FROGLET_SPEC.md §15.4.9, app title.",
+            "text", "ownedproperty", none, "^.+\$", "name", ""),
+        setting("app.build", "application", "app build",
+            "FROGLET_SPEC.md §15.4.9, app build.",
+            "text", "ownedproperty", none, "^[1-9][0-9]{0,9}\$", null, ""),
+        setting("app.icon", "application", "app icon",
+            "FROGLET_SPEC.md §15.4.9, app icon.",
+            "text", "ownedproperty", none, "^[^:\\s]+\\.(png|svg)\$", null, ""),
+        setting("app.orientation", "application", "app orientation",
+            "FROGLET_SPEC.md §15.4.9, app orientation.",
+            "choices", "ownedproperty", ["portrait", "portrait", "", "landscape", "landscape", ""], null, "portrait landscape", ""),
+        setting("app.scheme", "application", "app scheme",
+            "FROGLET_SPEC.md §15.4.9, app scheme.",
+            "list", "ownedproperty", none, "^[a-z][a-z0-9+.-]*\$", null, ""),
+        setting("app.link", "application", "app link",
+            "FROGLET_SPEC.md §15.4.9, app link.",
+            "list", "ownedproperty", none, "^https://[^\\s/?#]+(/[^\\s]*)?\$", null, ""),
+        setting("app.theme-color", "application", "app theme-color",
+            "FROGLET_SPEC.md §15.4.9, app theme-color.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("app.theme-color-dark", "application", "app theme-color-dark",
+            "FROGLET_SPEC.md §15.4.9, app theme-color-dark.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("app.window-radius", "application", "app window-radius",
+            "FROGLET_SPEC.md §15.4.9, app window-radius.",
+            "text", "ownedproperty", none, "^(0|[0-9]{1,3}(\\.[0-9]{1,2})?px)\$", null, ""),
+        setting("app.window-border", "application", "app window-border",
+            "FROGLET_SPEC.md §15.4.9, app window-border.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("app.window-border-dark", "application", "app window-border-dark",
+            "FROGLET_SPEC.md §15.4.9, app window-border-dark.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("app.window-border-inactive", "application", "app window-border-inactive",
+            "FROGLET_SPEC.md §15.4.9, app window-border-inactive.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("app.window-border-inactive-dark", "application", "app window-border-inactive-dark",
+            "FROGLET_SPEC.md §15.4.9, app window-border-inactive-dark.",
+            "text", "ownedproperty", none, "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\$", null, ""),
+        setting("ios.min-os", "application", "ios min-os",
+            "FROGLET_SPEC.md §15.4.9, ios min-os.",
+            "text", "ownedproperty", none, "^[0-9]{1,3}(\\.[0-9]{1,5}){0,3}\$", "26.0", "advanced"),
+        setting("ios.team", "application", "ios team",
+            "FROGLET_SPEC.md §15.4.9, ios team.",
+            "text", "ownedproperty", none, "^[A-Z0-9]{10}\$", null, "advanced"),
+        setting("ios.devices", "application", "ios devices",
+            "FROGLET_SPEC.md §15.4.9, ios devices.",
+            "choices", "ownedproperty", ["phone", "phone", "", "tablet", "tablet", ""], null, "phone tablet", "advanced"),
+        setting("ios.status-bar", "application", "ios status-bar",
+            "FROGLET_SPEC.md §15.4.9, ios status-bar.",
+            "choice", "ownedproperty", ["default", "default", "", "light", "light", "", "dark", "dark", "", "hidden", "hidden", ""], null, "default", "advanced"),
+        setting("ios.encryption", "application", "ios encryption",
+            "FROGLET_SPEC.md §15.4.9, ios encryption.",
+            "choice", "ownedproperty", ["exempt", "exempt", "", "non-exempt", "non-exempt", ""], null, null, "advanced"),
+        setting("android.min-os", "application", "android min-os",
+            "FROGLET_SPEC.md §15.4.9, android min-os.",
+            "text", "ownedproperty", none, "^[1-9][0-9]?\$", "30", "advanced"),
+        setting("android.target-sdk", "application", "android target-sdk",
+            "FROGLET_SPEC.md §15.4.9, android target-sdk.",
+            "text", "ownedproperty", none, "^[1-9][0-9]?\$", "36", "advanced"),
+        setting("android.abis", "application", "android abis",
+            "FROGLET_SPEC.md §15.4.9, android abis.",
+            "choices", "ownedproperty", ["arm64-v8a", "arm64-v8a", "", "x86_64", "x86_64", "", "armeabi-v7a", "armeabi-v7a", "", "x86", "x86", ""], null, "arm64-v8a x86_64", "advanced"),
+        setting("android.backup", "application", "android backup",
+            "FROGLET_SPEC.md §15.4.9, android backup.",
+            "choice", "ownedproperty", ["on", "on", "", "off", "off", ""], null, "off", "advanced"),
+        setting("macos.min-os", "application", "macos min-os",
+            "FROGLET_SPEC.md §15.4.9, macos min-os.",
+            "text", "ownedproperty", none, "^[0-9]{1,3}(\\.[0-9]{1,5}){0,3}\$", "26.0", "advanced"),
+        setting("macos.team", "application", "macos team",
+            "FROGLET_SPEC.md §15.4.9, macos team.",
+            "text", "ownedproperty", none, "^[A-Z0-9]{10}\$", null, "advanced"),
+        setting("macos.category", "application", "macos category",
+            "FROGLET_SPEC.md §15.4.9, macos category.",
+            "text", "ownedproperty", none, "^public\\.app-category\\.[a-z-]+\$", null, "advanced"),
+        setting("macos.sandbox", "application", "macos sandbox",
+            "FROGLET_SPEC.md §15.4.9, macos sandbox.",
+            "choice", "ownedproperty", ["on", "on", "", "off", "off", ""], null, "off", "advanced"),
+        setting("windows.package", "application", "windows package",
+            "FROGLET_SPEC.md §15.4.9, windows package.",
+            "choice", "ownedproperty", ["exe", "exe", "", "msix", "msix", ""], null, "exe", "advanced"),
+        setting("windows.min-os", "application", "windows min-os",
+            "FROGLET_SPEC.md §15.4.9, windows min-os.",
+            "text", "ownedproperty", none, "^[0-9]{1,3}(\\.[0-9]{1,5}){0,3}\$", "10.0.17763", "advanced"),
+        setting("windows.publisher", "application", "windows publisher",
+            "FROGLET_SPEC.md §15.4.9, windows publisher.",
+            "text", "ownedproperty", none, "^CN=.+\$", null, "advanced"),
+        setting("windows.dpi", "application", "windows dpi",
+            "FROGLET_SPEC.md §15.4.9, windows dpi.",
+            "choice", "ownedproperty", ["per-monitor-v2", "per-monitor-v2", "", "system", "system", "", "unaware", "unaware", ""], null, "per-monitor-v2", "advanced"),
+        setting("windows.long-paths", "application", "windows long-paths",
+            "FROGLET_SPEC.md §15.4.9, windows long-paths.",
+            "choice", "ownedproperty", ["on", "on", "", "off", "off", ""], null, "on", "advanced"),
+        setting("windows.utf8", "application", "windows utf8",
+            "FROGLET_SPEC.md §15.4.9, windows utf8.",
+            "choice", "ownedproperty", ["on", "on", "", "off", "off", ""], null, "on", "advanced"),
+        setting("linux.package", "application", "linux package",
+            "FROGLET_SPEC.md §15.4.9, linux package.",
+            "choice", "ownedproperty", ["flatpak", "flatpak", "", "deb", "deb", "", "appimage", "appimage", "", "tar", "tar", ""], null, "tar", "advanced"),
+        setting("linux.categories", "application", "linux categories",
+            "FROGLET_SPEC.md §15.4.9, linux categories.",
+            "list", "ownedproperty", none, "^[A-Za-z][A-Za-z0-9-]*\$", null, "advanced"),
+        setting("linux.runtime", "application", "linux runtime",
+            "FROGLET_SPEC.md §15.4.9, linux runtime.",
+            "list", "ownedproperty", none, "^[A-Za-z0-9][A-Za-z0-9._-]*\$", "org.freedesktop.Platform 25.08", "advanced")
+    ];
+}

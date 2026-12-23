@@ -1,0 +1,62 @@
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.flint
+include std.dom;
+import site.{Diag, Example, Page};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Flint is a set of rules that a project can turn on. They forbid things that Froglet allows, and a line that breaks one is an error: the program does not compile. A project that does not turn them on never sees these codes."}</p>
+        <p>{"To turn them on, copy "}<code>{"froglet-package.json"}</code>{" from the package "}<code>{"flint"}</code>{" into a folder "}<code>{"flint"}</code>{" beside "}<code>{"project.pad"}</code>{", and add two lines to it: "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" and "}<code>{"features { flint.strict = [declarative] }"}</code>{". The profile "}<code>{"flint.safe"}</code>{" has three of the rules only: "}<code>{"no-any"}</code>{", "}<code>{"unused-imports"}</code>{" and "}<code>{"must-use-result"}</code>{". A seventh rule, "}<code>{"no-implicit-numeric-conversions"}</code>{", has no code of its own: it says "}<Diag code="FLET1215"/>{" or "}<Diag code="FLET1216"/>{"."}</p>
+        <h2>{"The rules"}</h2>
+        <section id="FLINT1001">
+            <h3><code>{"FLINT1001"}</code></h3>
+            <ul><li><code>{"An explicit variable type is required."}</code></li><li><code>{"An explicit parameter type is required."}</code></li><li><code>{"An explicit function return type is required (Void included)."}</code></li></ul>
+            <p>{"Rule "}<code>{"explicit-types"}</code>{": a variable, a parameter or the result of a function has no written type."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write it: "}<code>{"var count: Int = 0;"}</code>{", "}<code>{"fun show(name: String): Void"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1001/wrong"/>
+        </section>
+        <section id="FLINT1002">
+            <h3><code>{"FLINT1002"}</code></h3>
+            <ul><li><code>{"Expression type '…' contains Any; this profile requires a statically known type."}</code></li><li><code>{"Any and untyped collections are forbidden by this profile."}</code></li></ul>
+            <p>{"Rule "}<code>{"no-any"}</code>{": a value has the type "}<code>{"Any"}</code>{", written or found by the compiler, or a list or a map does not say what it holds."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Give the value its type: "}<code>{"List<String>"}</code>{" in place of "}<code>{"List"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1002/wrong"/>
+        </section>
+        <section id="FLINT1003">
+            <h3><code>{"FLINT1003"}</code></h3>
+            <p><code>{"Declare mutability explicitly with var, const or readonly."}</code></p>
+            <p>{"Rule "}<code>{"explicit-mutability"}</code>{": a variable is declared by its type alone, "}<code>{"Int count = 0"}</code>{", which does not say whether it changes."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"var"}</code>{" if it changes, "}<code>{"const"}</code>{" or "}<code>{"readonly"}</code>{" if it does not: "}<code>{"var count: Int = 0;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1003/wrong"/>
+        </section>
+        <section id="FLINT1004">
+            <h3><code>{"FLINT1004"}</code></h3>
+            <p><code>{"References are forbidden by this profile."}</code></p>
+            <p>{"Rule "}<code>{"no-ref"}</code>{": a parameter, a variable or an argument is marked "}<code>{"ref"}</code>{"."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Return the new value: "}<code>{"count = raised(count);"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1004/wrong"/>
+        </section>
+        <section id="FLINT1005">
+            <h3><code>{"FLINT1005"}</code></h3>
+            <ul><li><code>{"Syntax 'nullable-loop' is forbidden by this profile."}</code></li><li><code>{"Syntax '…' is forbidden by this profile."}</code></li><li><code>{"Write the lambda arrow as '->': the '=>' alias is forbidden by this profile."}</code></li><li><code>{"Inheritance is forbidden by this profile."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Async syntax is forbidden by this profile."}</code></li></ul></details>
+            <p>{"The project forbids this form. The message gives its name, such as "}<code>{"class"}</code>{", "}<code>{"try"}</code>{", "}<code>{"lambda"}</code>{" or "}<code>{"nullable-loop"}</code>{"."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write the code in another way, or take the name out of the list "}<code>{"forbiddenSyntax"}</code>{" of the rules."}</p>
+            <Example id="reference/diagnostics/flint1005/wrong"/>
+        </section>
+        <section id="FLINT1006">
+            <h3><code>{"FLINT1006"}</code></h3>
+            <p><code>{"A Result must be handled or propagated, not discarded."}</code></p>
+            <p>{"Rule "}<code>{"must-use-result"}</code>{": a function returns a "}<code>{"Result"}</code>{", and the call ignores it. A failure would go unseen."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Read it with "}<code>{"match"}</code>{", or pass it on with "}<code>{"?"}</code>{": "}<code>{"const n = half(6)?;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1006/wrong"/>
+        </section>
+        <section id="FROG2201">
+            <h3><code>{"FROG2201"}</code></h3>
+            <p><code>{"Import '….…' is not used in this file."}</code></p>
+            <p>{"Rule "}<code>{"unused-imports"}</code>{": the file imports a name that it never uses."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Remove the name from the import."}</p>
+            <Example id="reference/diagnostics/frog2201/wrong"/>
+        </section>
+    </Page>;
+}

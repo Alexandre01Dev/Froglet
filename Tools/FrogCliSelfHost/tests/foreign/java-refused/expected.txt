@@ -1,34 +1,34 @@
 error FLET1391: `secret` (Things.java:5) cannot be used from Froglet: it is not public.
-  --> <dir>/hidden.flet:1:1
+  --> <dir>/hidden.flet:1:16
   |
 1 | import Things.{secret, inPackage, explain, take};
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                ^^^^^^
 
 error FLET1391: `inPackage` (Things.java:6) cannot be used from Froglet: it is not public.
-  --> <dir>/hidden.flet:1:1
+  --> <dir>/hidden.flet:1:24
   |
 1 | import Things.{secret, inPackage, explain, take};
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                        ^^^^^^^^^
 
 error FLET1391: `explain` (Things.java:8) cannot be used from Froglet: its parameter `error` is a `IllegalStateException`: `IllegalStateException` is an exception, and crosses only when it is thrown.
-  --> <dir>/hidden.flet:1:1
+  --> <dir>/hidden.flet:1:35
   |
 1 | import Things.{secret, inPackage, explain, take};
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                   ^^^^^^^
 
 error FLET1391: `take` (Things.java:9) cannot be used from Froglet: its parameter `what` is a `Missing`: `Missing` is not in the project, in a jar it depends on, nor in the JDK.
-  --> <dir>/hidden.flet:1:1
+  --> <dir>/hidden.flet:1:44
   |
 1 | import Things.{secret, inPackage, explain, take};
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                            ^^^^
 
 error: Compilation failed: 4 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1306: Module 'Things' does not export 'thrice'.
-  --> <dir>/absent.flet:1:1
+  --> <dir>/absent.flet:1:16
   |
 1 | import Things.{thrice};
-  | ^^^^^^^^^^^^^^^^^^^^^^
+  |                ^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
@@ -65,10 +65,10 @@ error FLET1215: Cannot assign a value of type 'Int' to variable 'text' of type '
 error: Compilation failed: 5 error(s)
 help: Froglet's rules in one page: frog brief
 error FLET1306: Module 'Empty' does not export 'nothing'.
-  --> <dir>/names.flet:3:1
+  --> <dir>/names.flet:3:15
   |
 3 | import Empty.{nothing};
-  | ^^^^^^^^^^^^^^^^^^^^^^
+  |               ^^^^^^^
 
 error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
   --> <dir>/names.flet:1:13

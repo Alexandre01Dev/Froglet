@@ -24,12 +24,13 @@ import Cli.PackageInstall.{ForeignInstall, isPackageHere};
 import ProjectSystem.FletVersions.{FletSemanticVersion};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
-import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import Host.Files.{readAllText, writeAllText, createFolder, FileText, setOpenText};
+import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{combine, getFullPath, getFileName, fileExists, isDirectory, separator};
 import Host.Ordinal.{orderByOrdinal};
 import Cli.CliArgs.{CliArguments};
+import Cli.Tools.{runTool};
 include std.cli as cli;
-include std.process as process;
 
 /// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
 export class InstallOutcome {
@@ -134,6 +135,8 @@ export class Installer {
     var order: List<String> = [];
     /// Whether the refusal is that a dependency or a tool comes from elsewhere than a folder.
     var remote: Bool = false;
+    /// Nothing is written: the lock is for the check that asks it.
+    var isInMemory: Bool = false;
     /// How the packages of other languages are installed; null: they stay as frog.lock has them.
     var foreign: ForeignInstall? = null;
     var outcome: InstallOutcome;
@@ -201,7 +204,9 @@ export class Installer {
         if (own.ownLibraries.length > 0) {
             this.outcome.warnings.add("this project ships or builds native code (${own.ownLibraries.join(", ")}), which this frog does not put in place.");
         }
-        this.write(text, changes);
+        if (!this.isInMemory) {
+            this.write(text, changes);
+        }
         return this.outcome;
     }
 
@@ -531,7 +536,7 @@ export class Installer {
         String path = FletDependencyLock.lockPath(this.projectDirectory);
         if (separator() == "/" && writeAllText(path + ".tmp", text)) {
             try {
-                if (process.run("mv", ["-f", path + ".tmp", path]) == 0) {
+                if (runTool("mv", ["-f", path + ".tmp", path]) == 0) {
                     return;
                 }
             } catch (error: Error) {
@@ -627,11 +632,19 @@ export fun runInstall(args: CliArguments, root: String): Int {
     return 0;
 }
 
+var isSaidStale = false;
+
 /// Installs the project of `root` before its files are compiled, when it needs it and only folders are involved: no lock
 /// or one that no longer says what the manifests do. The same rules as `frog install`: a capability nobody granted is
 /// refused. True when the compile may go on; what this frog cannot install is left for the compiler to say (FLET1730 to
-/// FLET1733).
+/// FLET1733). `frog check` writes nothing: it reads the project with the lock that an install would write.
 export fun installIfNeeded(args: CliArguments, root: String): Bool {
+    Bool isCheck = args.command == "check";
+    String lockPath = FletDependencyLock.lockPath(getFullPath(root));
+    if (isCheck) {
+        // `frog check --watch` comes again, and the lock may be there now.
+        setOpenText(lockPath, null);
+    }
     FletProjectManifest? manifest = InstallProject(root).manifest;
     // A manifest that is not right is the compiler's to report, at its place.
     if (manifest == null || (manifest.package.dependencies.length == 0 && !fileExists(FletDependencyLock.lockPath(root)))) {
@@ -646,10 +659,21 @@ export fun installIfNeeded(args: CliArguments, root: String): Bool {
     if (probe.isCurrent() || probe.remote) {
         return true;
     }
-    InstallOutcome outcome = Installer(manifest, getFullPath(root), allowed.names, false).run();
+    Installer installer = Installer(manifest, getFullPath(root), allowed.names, false);
+    installer.isInMemory = isCheck;
+    InstallOutcome outcome = installer.run();
     if (outcome.error != null) {
         printRefusal(outcome.title, outcome.error as String, outcome.hint);
         return false;
+    }
+    if (isCheck) {
+        String text = outcome.lock.toText();
+        setOpenText(lockPath, FileText(text, codeUnitsOf(text)));
+        if (!isSaidStale) {
+            isSaidStale = true;
+            cli.eprint("  ${FletDependencyLock.fileName} is ${if (fileExists(lockPath)) "out of date" else "missing"}: checked with the one that frog install, build, run and test write.");
+        }
+        return true;
     }
     cli.eprint("  ${plural(outcome.lock.packages.length, "dependency", "dependencies")} installed");
     for (grant in outcome.granted) {
@@ -779,7 +803,7 @@ export fun runList(root: String): Int {
     print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
     FletDependencyLock? lock = FletDependencyLock.of(project.directory);
     if (own.dependencies.length == 0 && own.foreign.length == 0 && (lock == null || lock.foreign.length == 0)) {
-        print("  (no dependencies)");
+        print("  (no dependencies — add one with frog add <package>)");
         return 0;
     }
     var isCurrent = lock != null && lock.matchesManifest(own);
@@ -804,7 +828,7 @@ export fun runList(root: String): Int {
         for (dependency in own.foreign) {
             print("  ${dependency.key()} ${dependency.requirement()}");
         }
-        print("  warning: ${FletDependencyLock.fileName} is missing or out of date: run frog install.");
+        print("  warning: ${FletDependencyLock.fileName} is out of date: run frog install.");
         return 0;
     }
     PackageTree tree = PackageTree(lock, project.directory);

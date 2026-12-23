@@ -1,0 +1,1563 @@
+// The YAML, TOML, KDL and XML a data file holds, read into the JSON value C#'s DataFormats.cs makes of them. C# reads
+// them with libraries (YamlDotNet, Tomlyn, KdlSharp, System.Xml): these readers take what such a data file is written
+// with, and refuse the rest. Not a port: what is refused is said in other words than the libraries' own.
+// Left out: YAML's explicit keys (`? key`), tags, anchors and aliases (C# refuses the last three too), TOML's dates
+// and times, a KDL node's type annotations.
+import Workbench.JsonText.{JsonItem, JsonKind, JsonReader};
+import Workbench.TextTools.{trimmed, splitAt, isWhiteSpace, isNameCode};
+import Workbench.DataScalars.{scalarOf, numberItem};
+import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseInt, tryParseFloat, isFinite};
+
+/// Why a text is refused, kept here because an Error carries no more than two texts.
+export class DataProblem {
+    var message: String? = null;
+
+    fun refuse(message: String): Error {
+        this.message = message;
+        return Error("Format", message);
+    }
+
+    /// Table.Add.
+    fun addField(table: JsonItem, key: String, value: JsonItem) {
+        if (table.propertyOf(key) != null) {
+            throw this.refuse("An item with the same key has already been added. Key: " + key);
+        }
+        table.keys.add(key);
+        table.items.add(value);
+    }
+}
+
+/// A text read character by character.
+class TextCursor {
+    var text: String = "";
+    var codes: List<Int> = [];
+    var at: Int = 0;
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    fun codeHere(): Int {
+        return if (this.at < this.codes.length) this.codes[this.at] else -1;
+    }
+
+    fun startsHere(text: String): Bool {
+        return this.at + text.length <= this.codes.length && this.text.substring(this.at, text.length) == text;
+    }
+
+    fun skipText(text: String): Bool {
+        if (!this.startsHere(text)) {
+            return false;
+        }
+        this.at += text.length;
+        return true;
+    }
+
+    /// Spaces and tabs.
+    fun skipSpaces() {
+        while (this.codeHere() == 32 || this.codeHere() == 9) {
+            this.at += 1;
+        }
+    }
+
+    fun skipToLineEnd() {
+        while (this.at < this.codes.length && this.codes[this.at] != 10) {
+            this.at += 1;
+        }
+    }
+
+    fun since(start: Int): String {
+        return this.text.substring(start, this.at - start);
+    }
+
+    /// The text up to `end`, which is passed; null when it never comes.
+    fun textUntil(end: String): String? {
+        Int start = this.at;
+        while (this.at < this.codes.length && !this.startsHere(end)) {
+            this.at += 1;
+        }
+        if (this.at >= this.codes.length) {
+            return null;
+        }
+        String text = this.since(start);
+        this.at += end.length;
+        return text;
+    }
+
+    fun columnNumber(): Int {
+        var start = if (this.at < this.codes.length) this.at else this.codes.length;
+        while (start > 0 && this.codes[start - 1] != 10) {
+            start -= 1;
+        }
+        return this.at - start + 1;
+    }
+
+    fun lineNumber(): Int {
+        var line = 1;
+        for (i in 0..(if (this.at < this.codes.length) this.at else this.codes.length)) {
+            if (this.codes[i] == 10) {
+                line += 1;
+            }
+        }
+        return line;
+    }
+}
+
+/// The digits of a hexadecimal character code, or -1.
+fun hexCode(text: String): Int {
+    var value = 0;
+    for (i in 0..text.length) {
+        Int digit = "0123456789abcdef".indexOf(text.substring(i, 1).toLower());
+        if (digit < 0) {
+            return -1;
+        }
+        value = value * 16 + digit;
+    }
+    return if (text.length == 0) -1 else value;
+}
+
+// ---------------------------------------------------------------- XML
+
+class XmlElement {
+    var name: String = "";
+    var attributes: JsonItem;
+    var children: List<XmlElement> = [];
+    var texts: List<String> = [];
+
+    init(name: String) {
+        this.name = name;
+        this.attributes = JsonItem(JsonKind.Object);
+    }
+}
+
+/// An XML document: attributes are `@name`, the text beside them `#text`, elements of one name a list.
+export class XmlReader {
+    var cursor: TextCursor;
+    var said: DataProblem;
+
+    init(text: String, said: DataProblem) {
+        this.cursor = TextCursor(text.replace("\r\n", "\n").replace("\r", "\n"));
+        this.said = said;
+    }
+
+    fun refuse(message: String): Error {
+        return this.said.refuse(message + " Line ${this.cursor.lineNumber()}.");
+    }
+
+    fun readDocument(): JsonItem {
+        this.skipMisc();
+        if (this.cursor.codeHere() != 60) {
+            throw this.refuse(if (this.cursor.codeHere() < 0) "Root element is missing." else "Data at the root level is invalid.");
+        }
+        Map<String, String> spaces = {};
+        spaces["xml"] = "http://www.w3.org/XML/1998/namespace";
+        XmlElement root = this.readElement(spaces, 0);
+        this.skipMisc();
+        if (this.cursor.codeHere() >= 0) {
+            throw this.refuse("There is something after the root element.");
+        }
+        JsonItem document = JsonItem(JsonKind.Object);
+        this.said.addField(document, root.name, this.valueOf(root, 0));
+        return document;
+    }
+
+    /// White space, comments and processing instructions between elements.
+    fun skipMisc() {
+        TextCursor cursor = this.cursor;
+        while (true) {
+            while (cursor.codeHere() >= 0 && isWhiteSpace(cursor.codeHere())) {
+                cursor.at += 1;
+            }
+            if (cursor.startsHere("<!DOCTYPE")) {
+                throw this.refuse("For security reasons DTD is prohibited in this XML document.");
+            }
+            if (!this.skipRemark()) {
+                return;
+            }
+        }
+    }
+
+    /// Passes a comment or a processing instruction, and answers whether there was one.
+    fun skipRemark(): Bool {
+        Bool comment = this.cursor.skipText("<!--");
+        if (!comment && !this.cursor.skipText("<?")) {
+            return false;
+        }
+        if (this.cursor.textUntil(if (comment) "-->" else "?>") == null) {
+            throw this.refuse("Unexpected end of file.");
+        }
+        return true;
+    }
+
+    fun readName(): String {
+        Int start = this.cursor.at;
+        while (isNameCode(this.cursor.codeHere()) || this.cursor.codeHere() >= 128 || this.cursor.codeHere() == 45 || this.cursor.codeHere() == 46 || this.cursor.codeHere() == 58) {
+            this.cursor.at += 1;
+        }
+        String name = this.cursor.since(start);
+        if (name == "" || "0123456789-.".contains(name.substring(0, 1))) {
+            throw this.refuse("A name is expected here.");
+        }
+        return name;
+    }
+
+    /// XName.ToString: `{namespace}name`, or the name alone.
+    fun expandedName(name: String, spaces: Map<String, String>, isAttribute: Bool): String {
+        Int colon = name.indexOf(":");
+        String prefix = if (colon < 0) "" else name.substring(0, colon);
+        if (isAttribute && (prefix == "xmlns" || prefix == "")) {
+            return if (prefix == "") name else "{http://www.w3.org/2000/xmlns/}" + name.substring(6, name.length - 6);
+        }
+        String? space = spaces.get(prefix);
+        if (space == null && prefix != "") {
+            throw this.refuse("'" + prefix + "' is an undeclared prefix.");
+        }
+        String local = name.substring(colon + 1, name.length - colon - 1);
+        return if (space == null || space == "") local else "{" + space + "}" + local;
+    }
+
+    fun readElement(outer: Map<String, String>, depth: Int): XmlElement {
+        if (depth > 512) {
+            throw this.refuse("XML nesting exceeds 60 levels.");
+        }
+        TextCursor cursor = this.cursor;
+        cursor.at += 1;
+        String written = this.readName();
+        List<String> names = [];
+        List<String> values = [];
+        Map<String, String> spaces = {};
+        for (prefix in outer) {
+            spaces[prefix] = outer[prefix];
+        }
+        while (true) {
+            this.skipWhite();
+            if (cursor.codeHere() == 62 || cursor.codeHere() == 47) {
+                break;
+            }
+            String name = this.readName();
+            this.skipWhite();
+            Bool equals = cursor.skipText("=");
+            this.skipWhite();
+            String quote = if (cursor.startsHere("'")) "'" else "\"";
+            if (!equals || !cursor.skipText(quote)) {
+                throw this.refuse("An attribute is written name=\"value\".");
+            }
+            String? value = cursor.textUntil(quote);
+            if (value == null || value.contains("<")) {
+                throw this.refuse("An attribute's value is not closed.");
+            }
+            names.add(name);
+            values.add(this.decoded(value.replace("\n", " ").replace("\t", " ")));
+            if (name == "xmlns") {
+                spaces[""] = values[values.length - 1];
+            } else if (name.startsWith("xmlns:")) {
+                spaces[name.substring(6, name.length - 6)] = values[values.length - 1];
+            }
+        }
+        XmlElement element = XmlElement(this.expandedName(written, spaces, false));
+        for (i in 0..names.length) {
+            String name = this.expandedName(names[i], spaces, true);
+            if (element.attributes.propertyOf(name) != null) {
+                throw this.refuse("'" + name + "' is a duplicate attribute name.");
+            }
+            element.attributes.keys.add(name);
+            element.attributes.items.add(JsonItem.ofText(JsonKind.String, values[i]));
+        }
+        if (cursor.skipText("/>")) {
+            return element;
+        }
+        if (!cursor.skipText(">")) {
+            throw this.refuse("'>' is expected here.");
+        }
+        this.readContent(element, spaces, depth);
+        if (this.readName() != written) {
+            throw this.refuse("The start tag '" + written + "' does not match the end tag.");
+        }
+        this.skipWhite();
+        if (!cursor.skipText(">")) {
+            throw this.refuse("'>' is expected here.");
+        }
+        return element;
+    }
+
+    fun skipWhite() {
+        while (this.cursor.codeHere() >= 0 && isWhiteSpace(this.cursor.codeHere())) {
+            this.cursor.at += 1;
+        }
+    }
+
+    /// Up to and with the `</` that closes the element.
+    fun readContent(element: XmlElement, spaces: Map<String, String>, depth: Int) {
+        TextCursor cursor = this.cursor;
+        while (!cursor.skipText("</")) {
+            if (cursor.codeHere() < 0) {
+                throw this.refuse("Unexpected end of file.");
+            }
+            if (cursor.skipText("<![CDATA[")) {
+                String? text = cursor.textUntil("]]>");
+                if (text == null) {
+                    throw this.refuse("Unexpected end of file.");
+                }
+                element.texts.add(text);
+            } else if (this.skipRemark()) {
+                continue;
+            } else if (cursor.codeHere() == 60) {
+                element.children.add(this.readElement(spaces, depth + 1));
+            } else {
+                Int start = cursor.at;
+                while (cursor.codeHere() >= 0 && cursor.codeHere() != 60) {
+                    cursor.at += 1;
+                }
+                element.texts.add(this.decoded(cursor.since(start)));
+            }
+        }
+    }
+
+    /// The text with its entities and character references read.
+    fun decoded(raw: String): String {
+        if (!raw.contains("&")) {
+            return raw;
+        }
+        TextCursor cursor = TextCursor(raw);
+        List<String> parts = [];
+        while (cursor.codeHere() >= 0) {
+            Int start = cursor.at;
+            while (cursor.codeHere() >= 0 && cursor.codeHere() != 38) {
+                cursor.at += 1;
+            }
+            parts.add(cursor.since(start));
+            if (cursor.codeHere() < 0) {
+                break;
+            }
+            cursor.at += 1;
+            String name = cursor.textUntil(";") ?? "";
+            Int known = ["lt", "gt", "amp", "quot", "apos"].indexOf(name);
+            var code = -1;
+            if (known >= 0) {
+                code = [60, 62, 38, 34, 39][known];
+            } else if (name.startsWith("#x")) {
+                code = hexCode(name.substring(2, name.length - 2));
+            } else if (name.startsWith("#")) {
+                code = tryParseInt(name.substring(1, name.length - 1)) ?? -1;
+            }
+            if (code < 0 || code > 1114111) {
+                throw this.refuse("Reference to undeclared entity '" + name + "'.");
+            }
+            parts.add(JsonReader.textOf(code));
+        }
+        return parts.join();
+    }
+
+    fun valueOf(element: XmlElement, depth: Int): JsonItem {
+        if (depth > 60) {
+            throw this.said.refuse("XML nesting exceeds 60 levels.");
+        }
+        if (element.attributes.keys.length == 0 && element.children.length == 0) {
+            return scalarOf(element.texts.join());
+        }
+        JsonItem table = JsonItem(JsonKind.Object);
+        for (i in 0..element.attributes.keys.length) {
+            this.said.addField(table, "@" + element.attributes.keys[i], scalarOf(element.attributes.items[i].text));
+        }
+        if (element.children.length == 0) {
+            this.said.addField(table, "#text", scalarOf(element.texts.join()));
+        }
+        for (text in element.texts) {
+            if (element.children.length > 0 && trimmed(text).length > 0) {
+                throw this.said.refuse("Mixed XML content is unsupported.");
+            }
+        }
+        List<String> done = [];
+        for (first in element.children) {
+            if (done.contains(first.name)) {
+                continue;
+            }
+            done.add(first.name);
+            JsonItem group = JsonItem(JsonKind.Array);
+            for (child in element.children) {
+                if (child.name == first.name) {
+                    group.items.add(this.valueOf(child, depth + 1));
+                }
+            }
+            this.said.addField(table, first.name, if (group.items.length == 1) group.items[0] else group);
+        }
+        return table;
+    }
+}
+
+// ---------------------------------------------------------------- YAML
+
+/// One YAML document of maps, lists and scalars, in block or flow form.
+export class YamlReader {
+    var lines: List<String> = [];
+    var at: Int = 0;
+    var said: DataProblem;
+
+    init(text: String, said: DataProblem) {
+        this.said = said;
+        String clean = if (text.length > 0 && codeUnitsOf(text.substring(0, 1))[0] == 65279) text.substring(1, text.length - 1) else text;
+        this.lines = splitAt(clean.replace("\r\n", "\n").replace("\r", "\n"), 10);
+    }
+
+    fun refuse(message: String): Error {
+        return this.said.refuse("(Line: ${this.at + 1}): " + message);
+    }
+
+    fun notPlain(): Error {
+        return this.said.refuse("Expected plain YAML data, at most 60 levels deep, without tags, anchors or aliases.");
+    }
+
+    static fun indentOf(line: String): Int {
+        var indent = 0;
+        while (indent < line.length && line.substring(indent, 1) == " ") {
+            indent += 1;
+        }
+        return indent;
+    }
+
+    static fun isMarker(line: String, marker: String): Bool {
+        return line == marker || line.startsWith(marker + " ");
+    }
+
+    /// Passes blank lines and comments, and answers whether a line of the document is left.
+    fun toContent(): Bool {
+        while (this.at < this.lines.length) {
+            String line = trimmed(this.lines[this.at]);
+            if (YamlReader.isMarker(this.lines[this.at], "---") || YamlReader.isMarker(this.lines[this.at], "...")) {
+                return false;
+            }
+            if (line.length > 0 && !line.startsWith("#")) {
+                return true;
+            }
+            this.at += 1;
+        }
+        return false;
+    }
+
+    fun readDocument(): JsonItem {
+        Bool content = this.toContent();
+        if (!content && this.at < this.lines.length && YamlReader.isMarker(this.lines[this.at], "---")) {
+            String line = this.lines[this.at];
+            this.lines[this.at] = "   " + line.substring(3, line.length - 3);
+            content = this.toContent();
+        } else if (!content) {
+            throw this.said.refuse("Expected 'DocumentStart', got 'StreamEnd' (at Line: 1, Col: 1, Idx: 0).");
+        }
+        JsonItem document = if (content) this.readBlock(0, 0) else JsonItem(JsonKind.Null);
+        if (this.toContent()) {
+            throw this.refuse("Did not find expected <document start>.");
+        }
+        while (this.at < this.lines.length) {
+            String line = this.lines[this.at];
+            if (YamlReader.isMarker(line, "---")) {
+                throw this.refuse("Expected 'StreamEnd', got 'DocumentStart'.");
+            }
+            this.at += 1;
+            if (this.toContent()) {
+                throw this.refuse("Expected 'StreamEnd', got 'DocumentStart'.");
+            }
+        }
+        return document;
+    }
+
+    /// The node on the current line, which holds something.
+    fun readBlock(minimum: Int, depth: Int): JsonItem {
+        if (depth > 60) {
+            throw this.notPlain();
+        }
+        String line = this.lines[this.at];
+        Int indent = YamlReader.indentOf(line);
+        String content = line.substring(indent, line.length - indent);
+        if (content.startsWith("\t")) {
+            throw this.refuse("Found character that cannot start any token.");
+        }
+        if (content == "-" || content.startsWith("- ")) {
+            return this.readSequence(indent, depth);
+        }
+        if (this.keyEnd(content) >= 0) {
+            return this.readMapping(indent, depth);
+        }
+        return this.readInline(content, minimum - 1, depth);
+    }
+
+    fun readSequence(indent: Int, depth: Int): JsonItem {
+        JsonItem sequence = JsonItem(JsonKind.Array);
+        while (this.toContent()) {
+            String line = this.lines[this.at];
+            Int here = YamlReader.indentOf(line);
+            String content = line.substring(here, line.length - here);
+            if (here != indent || !(content == "-" || content.startsWith("- "))) {
+                if (here > indent) {
+                    throw this.refuse("Did not find expected '-' indicator.");
+                }
+                break;
+            }
+            // The rest of the line is a node of its own, indented as it is written.
+            String rest = " " + content.substring(1, content.length - 1);
+            if (YamlReader.withoutComment(rest).length > 0) {
+                this.lines[this.at] = line.substring(0, here) + rest;
+                sequence.items.add(this.readBlock(indent + 1, depth + 1));
+            } else {
+                this.at += 1;
+                sequence.items.add(this.readBelow(indent, false, depth));
+            }
+        }
+        return sequence;
+    }
+
+    /// The node on the lines under a key or a dash at `indent`; null when nothing is there.
+    fun readBelow(indent: Int, underKey: Bool, depth: Int): JsonItem {
+        if (!this.toContent()) {
+            return JsonItem(JsonKind.Null);
+        }
+        String line = this.lines[this.at];
+        Int here = YamlReader.indentOf(line);
+        String content = trimmed(line);
+        if (here > indent || (underKey && here == indent && (content == "-" || content.startsWith("- ")))) {
+            return this.readBlock(indent + 1, depth + 1);
+        }
+        return JsonItem(JsonKind.Null);
+    }
+
+    fun readMapping(indent: Int, depth: Int): JsonItem {
+        JsonItem table = JsonItem(JsonKind.Object);
+        while (this.toContent()) {
+            String line = this.lines[this.at];
+            Int here = YamlReader.indentOf(line);
+            if (here < indent) {
+                break;
+            }
+            String content = line.substring(here, line.length - here);
+            Int end = this.keyEnd(content);
+            if (here > indent || end < 0) {
+                throw this.refuse("While parsing a block mapping, did not find expected key.");
+            }
+            String key = this.keyText(trimmed(content.substring(0, end)));
+            String rest = content.substring(end + 1, content.length - end - 1);
+            String value = YamlReader.withoutComment(rest);
+            JsonItem item = JsonItem(JsonKind.Null);
+            if (value.length == 0) {
+                this.at += 1;
+                item = this.readBelow(indent, true, depth);
+            } else {
+                item = this.readInline(trimmed(rest, true, false), indent, depth + 1);
+            }
+            this.said.addField(table, key, item);
+        }
+        return table;
+    }
+
+    /// Where the `:` that ends a key is in a line, or -1 when the line starts with no key.
+    fun keyEnd(content: String): Int {
+        List<Int> codes = codeUnitsOf(content);
+        var at = 0;
+        if (codes.length > 0 && (codes[0] == 34 || codes[0] == 39)) {
+            at = YamlReader.quoteEnd(codes, 0);
+            if (at < 0) {
+                return -1;
+            }
+            while (at < codes.length && codes[at] == 32) {
+                at += 1;
+            }
+            return if (at < codes.length && codes[at] == 58 && (at + 1 == codes.length || codes[at + 1] == 32)) at else -1;
+        }
+        if (codes.length > 0 && (codes[0] == 91 || codes[0] == 123 || codes[0] == 124 || codes[0] == 62)) {
+            return -1;
+        }
+        while (at < codes.length) {
+            if (codes[at] == 58 && (at + 1 == codes.length || codes[at + 1] == 32 || codes[at + 1] == 9)) {
+                return at;
+            }
+            if (codes[at] == 35 && at > 0 && codes[at - 1] == 32) {
+                return -1;
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    fun keyText(key: String): String {
+        if (key.startsWith("&") || key.startsWith("*") || key.startsWith("!")) {
+            throw this.said.refuse("Tagged or anchored YAML keys are unsupported.");
+        }
+        return if (key.startsWith("\"") || key.startsWith("'")) this.unquoted(key) else key;
+    }
+
+    /// After the quote that closes the one at `start`, or -1.
+    static fun quoteEnd(codes: List<Int>, start: Int): Int {
+        Int quote = codes[start];
+        var at = start + 1;
+        while (at < codes.length) {
+            if (quote == 34 && codes[at] == 92) {
+                at += 1;
+            } else if (codes[at] == quote) {
+                if (quote == 39 && at + 1 < codes.length && codes[at + 1] == 39) {
+                    at += 1;
+                } else {
+                    return at + 1;
+                }
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    /// A plain text up to its comment, trimmed.
+    static fun withoutComment(text: String): String {
+        if (trimmed(text).startsWith("#") && (text.startsWith(" ") || text.startsWith("#"))) {
+            return "";
+        }
+        Int comment = text.indexOf(" #");
+        return trimmed(if (comment < 0) text else text.substring(0, comment));
+    }
+
+    /// The value written from `first` on, the rest of the current line, and on the lines indented past `indent`.
+    fun readInline(first: String, indent: Int, depth: Int): JsonItem {
+        if (depth > 61 || first.startsWith("&") || first.startsWith("*") || first.startsWith("!")) {
+            throw this.notPlain();
+        }
+        if (first.startsWith("|") || first.startsWith(">")) {
+            return JsonItem.ofText(JsonKind.String, this.readBlockText(first, indent));
+        }
+        if (first.startsWith("@") || first.startsWith("`") || first.startsWith("%")) {
+            throw this.refuse("While scanning for the next token, found character that cannot start any token.");
+        }
+        Bool quoted = first.startsWith("\"") || first.startsWith("'");
+        if (!quoted && !first.startsWith("[") && !first.startsWith("{")) {
+            return YamlReader.plainItem(this.readPlain(first, indent));
+        }
+        // A quoted text or a flow collection may go on over the next lines: a line break is a space, an empty line one
+        // line feed.
+        var text = trimmed(first, false, true);
+        this.at += 1;
+        while (!this.isClosed(text, quoted)) {
+            var breaks = 0;
+            while (this.at < this.lines.length && trimmed(this.lines[this.at]).length == 0) {
+                breaks += 1;
+                this.at += 1;
+            }
+            if (this.at >= this.lines.length) {
+                throw this.refuse(if (quoted) "While scanning a quoted scalar, found unexpected end of stream." else "While parsing a flow collection, did not find expected ',' or the end of it.");
+            }
+            String line = trimmed(this.lines[this.at]);
+            if (quoted || !line.startsWith("#")) {
+                text = text + (if (breaks == 0 || !quoted) " " else YamlReader.lineFeeds(breaks)) + (if (quoted) line else YamlReader.withoutComment(" " + line));
+            }
+            this.at += 1;
+        }
+        if (quoted) {
+            List<Int> codes = codeUnitsOf(text);
+            Int end = YamlReader.quoteEnd(codes, 0);
+            this.expectNothing(text.substring(end, text.length - end));
+            return JsonItem.ofText(JsonKind.String, this.unquoted(text.substring(0, end)));
+        }
+        TextCursor cursor = TextCursor(text);
+        JsonItem flow = this.readFlow(cursor, depth);
+        this.expectNothing(text.substring(cursor.at, text.length - cursor.at));
+        return flow;
+    }
+
+    fun expectNothing(rest: String) {
+        if (YamlReader.withoutComment(rest).length > 0) {
+            throw this.refuse("While parsing a block mapping, did not find expected key.");
+        }
+    }
+
+    static fun lineFeeds(count: Int): String {
+        var text = "";
+        for (i in 0..count) {
+            text = text + "\n";
+        }
+        return text;
+    }
+
+    fun isClosed(text: String, quoted: Bool): Bool {
+        List<Int> codes = codeUnitsOf(text);
+        if (quoted) {
+            return YamlReader.quoteEnd(codes, 0) >= 0;
+        }
+        var depth = 0;
+        var at = 0;
+        while (at < codes.length) {
+            Bool opens = at == 0 || codes[at - 1] == 32 || codes[at - 1] == 44 || codes[at - 1] == 91 || codes[at - 1] == 123 || codes[at - 1] == 58;
+            if ((codes[at] == 34 || codes[at] == 39) && opens) {
+                Int end = YamlReader.quoteEnd(codes, at);
+                if (end < 0) {
+                    return false;
+                }
+                at = end;
+                continue;
+            }
+            if (codes[at] == 91 || codes[at] == 123) {
+                depth += 1;
+            } else if (codes[at] == 93 || codes[at] == 125) {
+                depth -= 1;
+                if (depth == 0) {
+                    return true;
+                }
+            }
+            at += 1;
+        }
+        return false;
+    }
+
+    /// A plain text, its next lines joined by a space.
+    fun readPlain(first: String, indent: Int): String {
+        var text = YamlReader.withoutComment(first);
+        Bool commented = text.length < trimmed(first).length;
+        if (this.keyEnd(text) >= 0) {
+            throw this.refuse("Mapping values are not allowed in this context.");
+        }
+        this.at += 1;
+        while (!commented) {
+            Int saved = this.at;
+            var breaks = 0;
+            while (this.at < this.lines.length && trimmed(this.lines[this.at]).length == 0) {
+                breaks += 1;
+                this.at += 1;
+            }
+            if (this.at >= this.lines.length || YamlReader.indentOf(this.lines[this.at]) <= indent || trimmed(this.lines[this.at]).startsWith("#") ||
+                YamlReader.isMarker(this.lines[this.at], "---") || YamlReader.isMarker(this.lines[this.at], "...")) {
+                this.at = saved;
+                break;
+            }
+            String line = trimmed(this.lines[this.at]);
+            String more = YamlReader.withoutComment(line);
+            if (this.keyEnd(more) >= 0) {
+                throw this.refuse("While scanning a multi-line plain scalar, found a mapping value.");
+            }
+            commented = more.length < line.length;
+            text = text + (if (breaks == 0) " " else YamlReader.lineFeeds(breaks)) + more;
+            this.at += 1;
+        }
+        return text;
+    }
+
+    static fun plainItem(text: String): JsonItem {
+        return if (text == "null" || text == "~" || text == "") JsonItem(JsonKind.Null) else scalarOf(text);
+    }
+
+    /// `|` keeps the line breaks, `>` joins the lines; `-` drops the last break, `+` keeps every one.
+    fun readBlockText(header: String, indent: Int): String {
+        String options = YamlReader.withoutComment(header);
+        Bool folded = options.startsWith(">");
+        var chomp = "";
+        var wanted = -1;
+        for (i in 1..options.length) {
+            String option = options.substring(i, 1);
+            if (option == "-" || option == "+") {
+                chomp = option;
+            } else if ("123456789".contains(option)) {
+                wanted = (if (indent < 0) 0 else indent) + (tryParseInt(option) ?? 0);
+            } else {
+                throw this.refuse("While scanning a block scalar, did not find expected comment or line break.");
+            }
+        }
+        this.at += 1;
+        List<String> kept = [];
+        while (this.at < this.lines.length) {
+            String line = this.lines[this.at];
+            Bool blank = trimmed(line).length == 0;
+            if (!blank && wanted < 0) {
+                wanted = YamlReader.indentOf(line);
+                if (wanted <= indent) {
+                    break;
+                }
+            }
+            if (!blank && YamlReader.indentOf(line) < wanted) {
+                break;
+            }
+            kept.add(if (wanted < 0 || line.length <= wanted) "" else line.substring(wanted, line.length - wanted));
+            this.at += 1;
+        }
+        // The text's own last line break is not a line.
+        if (this.at >= this.lines.length && kept.length > 0 && kept[kept.length - 1].length == 0) {
+            kept.pop();
+        }
+        var trailing = 0;
+        while (kept.length > 0 && kept[kept.length - 1].length == 0) {
+            kept.pop();
+            trailing += 1;
+        }
+        if (kept.length == 0) {
+            return if (chomp == "+") YamlReader.lineFeeds(trailing) else "";
+        }
+        var text = if (folded) YamlReader.foldedText(kept) else kept.join("\n");
+        if (chomp != "-") {
+            text = text + "\n";
+        }
+        return if (chomp == "+") text + YamlReader.lineFeeds(trailing) else text;
+    }
+
+    static fun foldedText(lines: List<String>): String {
+        var text = lines[0];
+        var breaks = 0;
+        var previousIndented = lines[0].startsWith(" ");
+        for (i in 1..lines.length) {
+            if (lines[i].length == 0) {
+                breaks += 1;
+                continue;
+            }
+            Bool indented = lines[i].startsWith(" ") || lines[i].startsWith("\t");
+            // Lines indented further keep their breaks.
+            if (previousIndented || indented) {
+                text = text + YamlReader.lineFeeds(breaks + 1);
+            } else {
+                text = text + (if (breaks == 0) " " else YamlReader.lineFeeds(breaks));
+            }
+            text = text + lines[i];
+            previousIndented = indented;
+            breaks = 0;
+        }
+        return text;
+    }
+
+    /// At a value of a flow collection, on one line by now.
+    fun readFlow(cursor: TextCursor, depth: Int): JsonItem {
+        cursor.skipSpaces();
+        Int code = cursor.codeHere();
+        if (depth > 60 || code == 38 || code == 42 || code == 33) {
+            throw this.notPlain();
+        }
+        if (code != 91 && code != 123) {
+            return this.readFlowScalar(cursor, false);
+        }
+        Int close = if (code == 91) 93 else 125;
+        JsonItem made = JsonItem(if (code == 91) JsonKind.Array else JsonKind.Object);
+        cursor.at += 1;
+        while (true) {
+            cursor.skipSpaces();
+            if (cursor.codeHere() == close) {
+                cursor.at += 1;
+                return made;
+            }
+            if (code == 91) {
+                made.items.add(this.readFlow(cursor, depth + 1));
+            } else {
+                JsonItem key = this.readFlowScalar(cursor, true);
+                cursor.skipSpaces();
+                JsonItem value = JsonItem(JsonKind.Null);
+                if (cursor.skipText(":")) {
+                    cursor.skipSpaces();
+                    if (cursor.codeHere() != 44 && cursor.codeHere() != 125) {
+                        value = this.readFlow(cursor, depth + 1);
+                    }
+                }
+                this.said.addField(made, key.text, value);
+            }
+            cursor.skipSpaces();
+            if (!cursor.skipText(",") && cursor.codeHere() != close) {
+                throw this.refuse("While parsing a flow collection, did not find expected ',' or the end of it.");
+            }
+        }
+        return made;
+    }
+
+    fun readFlowScalar(cursor: TextCursor, isKey: Bool): JsonItem {
+        Int start = cursor.at;
+        if (cursor.codeHere() == 34 || cursor.codeHere() == 39) {
+            cursor.at = YamlReader.quoteEnd(cursor.codes, cursor.at);
+            return JsonItem.ofText(JsonKind.String, this.unquoted(cursor.since(start)));
+        }
+        while (cursor.at < cursor.codes.length) {
+            Int code = cursor.codes[cursor.at];
+            Int after = if (cursor.at + 1 < cursor.codes.length) cursor.codes[cursor.at + 1] else 32;
+            if (code == 44 || code == 91 || code == 93 || code == 123 || code == 125 || (code == 58 && (after == 32 || after == 44 || after == 93 || after == 125))) {
+                break;
+            }
+            cursor.at += 1;
+        }
+        String text = trimmed(cursor.since(start));
+        if (text == "" && !isKey) {
+            throw this.refuse("While parsing a flow node, did not find expected node content.");
+        }
+        return if (isKey) JsonItem.ofText(JsonKind.String, text) else YamlReader.plainItem(text);
+    }
+
+    /// The text of a quoted scalar, its quotes included.
+    fun unquoted(quoted: String): String {
+        String inside = quoted.substring(1, quoted.length - 2);
+        if (quoted.startsWith("'")) {
+            return inside.replace("''", "'");
+        }
+        TextCursor cursor = TextCursor(inside);
+        List<String> parts = [];
+        while (cursor.codeHere() >= 0) {
+            Int start = cursor.at;
+            while (cursor.codeHere() >= 0 && cursor.codeHere() != 92) {
+                cursor.at += 1;
+            }
+            parts.add(cursor.since(start));
+            if (cursor.codeHere() < 0) {
+                break;
+            }
+            String escape = inside.substring(cursor.at + 1, 1);
+            cursor.at += 2;
+            Int known = "0abtnvfre \"/\\N_LP".indexOf(escape);
+            Int digits = if (escape == "x") 2 else if (escape == "u") 4 else if (escape == "U") 8 else 0;
+            var code = -1;
+            if (digits > 0 && cursor.at + digits <= cursor.codes.length) {
+                code = hexCode(inside.substring(cursor.at, digits));
+                cursor.at += digits;
+            } else if (known >= 0) {
+                code = [0, 7, 8, 9, 10, 11, 12, 13, 27, 32, 34, 47, 92, 133, 160, 8232, 8233][known];
+            }
+            if (code < 0) {
+                throw this.refuse("While parsing a quoted scalar, found unknown escape character.");
+            }
+            parts.add(JsonReader.textOf(code));
+        }
+        return parts.join();
+    }
+}
+
+// ---------------------------------------------------------------- TOML
+
+/// A TOML document of tables, lists and scalars.
+export class TomlReader {
+    var cursor: TextCursor;
+    var said: DataProblem;
+    /// The tables a header or an inline table has closed to other headers.
+    var defined: List<JsonItem> = [];
+
+    init(text: String, said: DataProblem) {
+        this.cursor = TextCursor(text.replace("\r\n", "\n"));
+        this.said = said;
+    }
+
+    fun refuse(message: String): Error {
+        return this.said.refuse("(${this.cursor.lineNumber()},${this.cursor.columnNumber()}) : error : " + message);
+    }
+
+    /// Spaces, line breaks and comments.
+    fun skipBlank() {
+        while (true) {
+            this.cursor.skipSpaces();
+            if (this.cursor.codeHere() == 35) {
+                this.cursor.skipToLineEnd();
+            }
+            if (this.cursor.codeHere() != 10) {
+                return;
+            }
+            this.cursor.at += 1;
+        }
+    }
+
+    fun readDocument(): JsonItem {
+        TextCursor cursor = this.cursor;
+        JsonItem root = JsonItem(JsonKind.Object);
+        var table = root;
+        while (true) {
+            this.skipBlank();
+            if (cursor.codeHere() < 0) {
+                return root;
+            }
+            if (cursor.skipText("[")) {
+                Bool ofList = cursor.skipText("[");
+                List<String> path = this.readKey();
+                if (!cursor.skipText(if (ofList) "]]" else "]")) {
+                    throw this.refuse("A table's name is not closed.");
+                }
+                table = this.openTable(root, path, ofList);
+            } else {
+                this.readEntry(table);
+            }
+            cursor.skipSpaces();
+            if (cursor.codeHere() >= 0 && cursor.codeHere() != 10 && cursor.codeHere() != 35) {
+                throw this.refuse("Expecting the end of the line.");
+            }
+        }
+        return root;
+    }
+
+    fun readEntry(table: JsonItem) {
+        List<String> path = this.readKey();
+        if (!this.cursor.skipText("=")) {
+            throw this.refuse("Expecting `=` after a key.");
+        }
+        var target = table;
+        for (i in 0..(path.length - 1)) {
+            JsonItem? inner = target.propertyOf(path[i]);
+            if (inner == null) {
+                JsonItem made = JsonItem(JsonKind.Object);
+                target.keys.add(path[i]);
+                target.items.add(made);
+                target = made;
+            } else if (inner.kind == JsonKind.Object && !this.defined.contains(inner)) {
+                target = inner;
+            } else {
+                throw this.refuse("The key `" + path[i] + "` is already defined.");
+            }
+        }
+        String key = path[path.length - 1];
+        this.cursor.skipSpaces();
+        if (this.cursor.codeHere() < 0 || this.cursor.codeHere() == 10 || this.cursor.codeHere() == 35) {
+            throw this.refuse("Missing value after `=`.");
+        }
+        JsonItem value = this.readValue(0);
+        // Tomlyn keeps the last value of a key written twice.
+        Int known = target.keys.indexOf(key);
+        if (known >= 0) {
+            target.items[known] = value;
+        } else {
+            target.keys.add(key);
+            target.items.add(value);
+        }
+    }
+
+    fun openTable(root: JsonItem, path: List<String>, ofList: Bool): JsonItem {
+        var table = root;
+        for (i in 0..path.length) {
+            Bool last = i == path.length - 1;
+            JsonItem? found = table.propertyOf(path[i]);
+            if (found == null) {
+                JsonItem made = JsonItem(JsonKind.Object);
+                table.keys.add(path[i]);
+                if (last && ofList) {
+                    JsonItem tables = JsonItem(JsonKind.Array);
+                    tables.items.add(made);
+                    table.items.add(tables);
+                } else {
+                    table.items.add(made);
+                }
+                table = made;
+            } else if (last && ofList) {
+                if (found.kind != JsonKind.Array || this.defined.contains(found)) {
+                    throw this.refuse("The key `" + path[i] + "` is already defined.");
+                }
+                JsonItem made = JsonItem(JsonKind.Object);
+                found.items.add(made);
+                table = made;
+            } else {
+                JsonItem inner = if (found.kind == JsonKind.Array && found.items.length > 0 && !this.defined.contains(found)) found.items[found.items.length - 1] else found;
+                if (inner.kind != JsonKind.Object || (last && (this.defined.contains(inner) || found.kind == JsonKind.Array))) {
+                    throw this.refuse("The key `" + path[i] + "` is already defined.");
+                }
+                table = inner;
+            }
+        }
+        this.defined.add(table);
+        return table;
+    }
+
+    /// `a.b."c d"`, the spaces around it passed.
+    fun readKey(): List<String> {
+        TextCursor cursor = this.cursor;
+        List<String> path = [];
+        while (true) {
+            cursor.skipSpaces();
+            Int start = cursor.at;
+            if (cursor.codeHere() == 34 || cursor.codeHere() == 39) {
+                path.add(this.readText());
+            } else {
+                while (isNameCode(cursor.codeHere()) || cursor.codeHere() == 45) {
+                    cursor.at += 1;
+                }
+                if (cursor.at == start) {
+                    throw this.refuse("A key is expected here.");
+                }
+                path.add(cursor.since(start));
+            }
+            cursor.skipSpaces();
+            if (!cursor.skipText(".")) {
+                return path;
+            }
+        }
+        return path;
+    }
+
+    fun readValue(depth: Int): JsonItem {
+        TextCursor cursor = this.cursor;
+        Int code = cursor.codeHere();
+        if (depth > 60) {
+            throw this.refuse("The values nest too deep.");
+        }
+        if (code == 34 || code == 39) {
+            return JsonItem.ofText(JsonKind.String, this.readText());
+        }
+        if (code == 91) {
+            return this.readList(depth);
+        }
+        if (code == 123) {
+            return this.readInlineTable(depth);
+        }
+        Int start = cursor.at;
+        while (isNameCode(cursor.codeHere()) || cursor.codeHere() == 43 || cursor.codeHere() == 45 || cursor.codeHere() == 46 || cursor.codeHere() == 58) {
+            cursor.at += 1;
+        }
+        return this.numberOrBool(cursor.since(start));
+    }
+
+    fun readList(depth: Int): JsonItem {
+        JsonItem list = JsonItem(JsonKind.Array);
+        this.cursor.at += 1;
+        while (true) {
+            this.skipBlank();
+            if (this.cursor.skipText("]")) {
+                this.defined.add(list);
+                return list;
+            }
+            list.items.add(this.readValue(depth + 1));
+            this.skipBlank();
+            if (!this.cursor.skipText(",") && this.cursor.codeHere() != 93) {
+                throw this.refuse("Expecting `,` or `]` in an array.");
+            }
+        }
+        return list;
+    }
+
+    fun readInlineTable(depth: Int): JsonItem {
+        JsonItem table = JsonItem(JsonKind.Object);
+        this.cursor.at += 1;
+        this.cursor.skipSpaces();
+        if (!this.cursor.skipText("}")) {
+            while (true) {
+                this.readEntry(table);
+                this.cursor.skipSpaces();
+                if (this.cursor.skipText("}")) {
+                    break;
+                }
+                if (!this.cursor.skipText(",")) {
+                    throw this.refuse("Expecting `,` or `}` in an inline table.");
+                }
+            }
+        }
+        this.defined.add(table);
+        return table;
+    }
+
+    fun numberOrBool(written: String): JsonItem {
+        if (written == "true" || written == "false") {
+            return scalarOf(written);
+        }
+        Bool signed = written.startsWith("+") || written.startsWith("-");
+        String digits = (if (signed) written.substring(1, written.length - 1) else written).replace("_", "");
+        Int radix = if (written.startsWith("0x")) 16 else if (written.startsWith("0o")) 8 else if (written.startsWith("0b")) 2 else 10;
+        if (radix != 10) {
+            var value = 0;
+            for (i in 2..digits.length) {
+                Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1).toLower());
+                if (digit < 0 || digit >= radix || digits.length > 18) {
+                    throw this.refuse("Unexpected token `" + written + "`.");
+                }
+                value = value * radix + digit;
+            }
+            return JsonItem.ofText(JsonKind.Number, "${value}");
+        }
+        if (digits == "inf" || digits == "nan") {
+            throw this.said.refuse(".NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).");
+        }
+        Bool wellFormed = digits.length > 0 && "0123456789".contains(digits.substring(0, 1)) && !written.endsWith("_") && !written.contains("__") &&
+            !(digits.length > 1 && digits.startsWith("0") && "0123456789".contains(digits.substring(1, 1)));
+        if (wellFormed) {
+            Int? whole = tryParseInt(digits);
+            if (whole != null) {
+                return JsonItem.ofText(JsonKind.Number, "${if (written.startsWith("-")) 0 - whole else whole}");
+            }
+            Float? number = if (digits.contains("-") && !digits.contains("e") && !digits.contains("E")) null else tryParseFloat(digits);
+            if (number != null && !digits.endsWith(".") && isFinite(number)) {
+                return numberItem(if (written.startsWith("-")) 0.0 - number else number);
+            }
+        }
+        throw this.refuse("Unexpected token `" + written + "`: a text, a number, true, false, a list or a table is expected.");
+    }
+
+    /// At a quote: "text", 'literal', """lines""" or '''lines'''.
+    fun readText(): String {
+        TextCursor cursor = this.cursor;
+        Bool literal = cursor.codeHere() == 39;
+        String one = if (literal) "'" else "\"";
+        String three = one + one + one;
+        Bool long = cursor.skipText(three);
+        if (long) {
+            cursor.skipText("\n");
+        } else {
+            cursor.at += 1;
+        }
+        List<String> parts = [];
+        var start = cursor.at;
+        while (!cursor.startsHere(if (long) three else one)) {
+            Int code = cursor.codeHere();
+            if (code < 0 || (code == 10 && !long)) {
+                throw this.refuse("The text is not closed.");
+            }
+            if (code != 92 || literal) {
+                cursor.at += 1;
+                continue;
+            }
+            parts.add(cursor.since(start));
+            cursor.at += 1;
+            parts.add(this.readTomlEscape(long));
+            start = cursor.at;
+        }
+        // Up to two quotes may come before the three that close.
+        while (long && cursor.at + 3 < cursor.codes.length && cursor.codes[cursor.at + 3] == cursor.codeHere()) {
+            cursor.at += 1;
+        }
+        parts.add(cursor.since(start));
+        cursor.at += if (long) 3 else 1;
+        return parts.join();
+    }
+
+    fun readTomlEscape(long: Bool): String {
+        TextCursor cursor = this.cursor;
+        Int code = cursor.codeHere();
+        String escape = if (code < 0) "" else cursor.text.substring(cursor.at, 1);
+        if (long && (code == 32 || code == 9 || code == 10)) {
+            // A backslash at the end of a line passes the white space after it.
+            while (cursor.codeHere() == 32 || cursor.codeHere() == 9 || cursor.codeHere() == 10) {
+                cursor.at += 1;
+            }
+            return "";
+        }
+        cursor.at += 1;
+        Int known = "btnfr\"\\e".indexOf(escape);
+        if (known >= 0 && escape != "") {
+            return JsonReader.textOf([8, 9, 10, 12, 13, 34, 92, 27][known]);
+        }
+        Int digits = if (escape == "u") 4 else if (escape == "U") 8 else 0;
+        if (digits > 0 && cursor.at + digits <= cursor.codes.length) {
+            Int unicode = hexCode(cursor.text.substring(cursor.at, digits));
+            if (unicode >= 0 && unicode <= 1114111) {
+                cursor.at += digits;
+                return JsonReader.textOf(unicode);
+            }
+        }
+        throw this.refuse("Unexpected escape character `" + escape + "` in a text.");
+    }
+}
+
+// ---------------------------------------------------------------- KDL
+
+/// A KDL document (version 2): a node's arguments, properties and children are one value.
+export class KdlReader {
+    var cursor: TextCursor;
+    var said: DataProblem;
+
+    init(text: String, said: DataProblem) {
+        this.cursor = TextCursor(text.replace("\r\n", "\n").replace("\r", "\n"));
+        this.said = said;
+    }
+
+    fun refuse(message: String): Error {
+        return this.said.refuse(message + " Line ${this.cursor.lineNumber()}.");
+    }
+
+    fun readDocument(): JsonItem {
+        // Bound recursive descent, even for malformed input.
+        List<Int> codes = this.cursor.codes;
+        var blocks = 0;
+        var comments = 0;
+        for (i in 0..codes.length) {
+            if (codes[i] == 123) {
+                blocks += 1;
+            } else if (codes[i] == 47 && i + 1 < codes.length && codes[i + 1] == 42) {
+                comments += 1;
+            }
+        }
+        if (blocks > 128 || comments > 128) {
+            throw this.said.refuse("Too many KDL blocks or comments.");
+        }
+        return this.readNodes(false);
+    }
+
+    /// White space inside a node: spaces, comments and a line break after a backslash. Answers whether there was some.
+    fun skipInside(): Bool {
+        TextCursor cursor = this.cursor;
+        Int start = cursor.at;
+        while (true) {
+            cursor.skipSpaces();
+            if (cursor.startsHere("/*")) {
+                this.skipLongComment();
+            } else if (cursor.codeHere() == 92) {
+                cursor.at += 1;
+                cursor.skipSpaces();
+                if (cursor.startsHere("//")) {
+                    cursor.skipToLineEnd();
+                }
+                if (!cursor.skipText("\n")) {
+                    throw this.refuse("A line break is expected after a backslash.");
+                }
+            } else {
+                return cursor.at > start;
+            }
+        }
+        return false;
+    }
+
+    fun skipLongComment() {
+        var depth = 0;
+        while (true) {
+            if (this.cursor.skipText("/*")) {
+                depth += 1;
+            } else if (this.cursor.skipText("*/")) {
+                depth -= 1;
+                if (depth == 0) {
+                    return;
+                }
+            } else if (this.cursor.codeHere() < 0) {
+                throw this.refuse("A comment is not closed.");
+            } else {
+                this.cursor.at += 1;
+            }
+        }
+    }
+
+    /// Between nodes: line breaks, `;` and every comment.
+    fun skipBetween() {
+        while (true) {
+            this.skipInside();
+            if (this.cursor.startsHere("//")) {
+                this.cursor.skipToLineEnd();
+            } else if (!this.cursor.skipText("\n") && !this.cursor.skipText(";")) {
+                return;
+            }
+        }
+    }
+
+    fun readNodes(inBlock: Bool): JsonItem {
+        JsonItem result = JsonItem(JsonKind.Object);
+        while (true) {
+            this.skipBetween();
+            if (this.cursor.codeHere() < 0) {
+                if (inBlock) {
+                    throw this.refuse("A block is not closed.");
+                }
+                return result;
+            }
+            if (this.cursor.codeHere() == 125) {
+                if (!inBlock) {
+                    throw this.refuse("Unexpected '}'.");
+                }
+                this.cursor.at += 1;
+                return result;
+            }
+            Bool dropped = this.cursor.skipText("/-");
+            if (dropped) {
+                this.skipBetween();
+            }
+            String name = this.readName();
+            JsonItem value = this.readNode();
+            if (!dropped) {
+                this.said.addField(result, name, value);
+            }
+        }
+        return result;
+    }
+
+    /// A node's or a property's name: a quoted text or a bare word.
+    fun readName(): String {
+        if (this.cursor.codeHere() == 34 || this.cursor.codeHere() == 35) {
+            return this.readText();
+        }
+        String word = this.readWord();
+        if (word == "" || "0123456789".contains(word.substring(0, 1))) {
+            throw this.refuse("A name is expected here.");
+        }
+        return word;
+    }
+
+    fun readWord(): String {
+        Int start = this.cursor.at;
+        while (this.cursor.codeHere() >= 0 && !isWhiteSpace(this.cursor.codeHere()) && !"\\/(){}[];\"#=".contains(this.cursor.text.substring(this.cursor.at, 1))) {
+            this.cursor.at += 1;
+        }
+        return this.cursor.since(start);
+    }
+
+    /// After a node's name: its value, up to the end of the node.
+    fun readNode(): JsonItem {
+        List<JsonItem> arguments = [];
+        List<String> names = [];
+        List<JsonItem> values = [];
+        JsonItem fields = JsonItem(JsonKind.Object);
+        while (true) {
+            Bool spaced = this.skipInside();
+            Int code = this.cursor.codeHere();
+            if (code < 0 || code == 10 || code == 59 || code == 125 || this.cursor.startsHere("//")) {
+                break;
+            }
+            Bool dropped = this.cursor.skipText("/-");
+            if (dropped) {
+                this.skipInside();
+            }
+            if (this.cursor.skipText("{")) {
+                JsonItem children = this.readNodes(true);
+                if (!dropped) {
+                    fields = children;
+                }
+                continue;
+            }
+            if (!spaced) {
+                throw this.refuse("White space is expected between the parts of a node.");
+            }
+            Bool quoted = this.cursor.codeHere() == 34;
+            Bool named = quoted || !"0123456789+-.#".contains(this.cursor.text.substring(this.cursor.at, 1));
+            String word = if (named) this.readName() else "";
+            if (named && this.cursor.skipText("=")) {
+                JsonItem value = this.readValue();
+                Int known = names.indexOf(word);
+                if (dropped) {
+                    continue;
+                }
+                // The last value of a property is the one that counts.
+                if (known >= 0) {
+                    values[known] = value;
+                } else {
+                    names.add(word);
+                    values.add(value);
+                }
+                continue;
+            }
+            JsonItem argument = if (quoted) JsonItem.ofText(JsonKind.String, word) else if (named) this.wordItem(word) else this.readValue();
+            if (!dropped) {
+                arguments.add(argument);
+            }
+        }
+        for (i in 0..names.length) {
+            this.said.addField(fields, names[i], values[i]);
+        }
+        JsonItem list = JsonItem(JsonKind.Array);
+        list.items = arguments;
+        if (arguments.length > 0 && fields.keys.length > 0) {
+            this.said.addField(fields, "\$args", list);
+        }
+        return if (fields.keys.length > 0) fields else if (arguments.length == 1) arguments[0] else list;
+    }
+
+    fun wordItem(word: String): JsonItem {
+        if (word == "true" || word == "false" || word == "null") {
+            throw this.refuse("Bare keyword '" + word + "' is not valid in KDL v2.");
+        }
+        return JsonItem.ofText(JsonKind.String, word);
+    }
+
+    fun readValue(): JsonItem {
+        TextCursor cursor = this.cursor;
+        Int code = cursor.codeHere();
+        if (code == 34) {
+            return JsonItem.ofText(JsonKind.String, this.readText());
+        }
+        if (code == 35) {
+            if (cursor.skipText("#true")) {
+                return JsonItem.ofText(JsonKind.True, "true");
+            }
+            if (cursor.skipText("#false")) {
+                return JsonItem.ofText(JsonKind.False, "false");
+            }
+            if (cursor.skipText("#null")) {
+                return JsonItem(JsonKind.Null);
+            }
+            return JsonItem.ofText(JsonKind.String, this.readText());
+        }
+        String word = this.readWord();
+        String digits = if (word.startsWith("-") || word.startsWith("+")) word.substring(1, word.length - 1) else word;
+        if (digits == "" || !"0123456789".contains(digits.substring(0, 1))) {
+            if (word == "") {
+                throw this.refuse("A value is expected here.");
+            }
+            return this.wordItem(word);
+        }
+        return this.readNumber(digits.replace("_", ""), word.startsWith("-"));
+    }
+
+    fun readNumber(digits: String, negative: Bool): JsonItem {
+        Int radix = if (digits.startsWith("0x")) 16 else if (digits.startsWith("0o")) 8 else if (digits.startsWith("0b")) 2 else 10;
+        var whole = tryParseInt(digits);
+        if (radix != 10) {
+            var value = 0;
+            for (i in 2..digits.length) {
+                Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1).toLower());
+                if (digit < 0 || digit >= radix || digits.length > 18) {
+                    throw this.refuse("'" + digits + "' is not a number.");
+                }
+                value = value * radix + digit;
+            }
+            whole = value;
+        }
+        if (whole != null) {
+            return JsonItem.ofText(JsonKind.Number, "${if (negative) 0 - whole else whole}");
+        }
+        Float? number = tryParseFloat(digits);
+        if (number == null || !isFinite(number)) {
+            throw this.refuse("'" + digits + "' is not a number.");
+        }
+        // A .NET decimal, which keeps its zeros: 1.0 stays 1.0.
+        if (!digits.contains("e") && !digits.contains("E")) {
+            return JsonItem.ofText(JsonKind.Number, (if (negative) "-" else "") + digits);
+        }
+        return numberItem(if (negative) 0.0 - number else number);
+    }
+
+    /// "text", """lines""" or a raw #"text"#.
+    fun readText(): String {
+        TextCursor cursor = this.cursor;
+        var marks = "";
+        while (cursor.skipText("#")) {
+            marks = marks + "#";
+        }
+        if (!cursor.skipText("\"")) {
+            throw this.refuse("A text is expected here.");
+        }
+        Bool long = cursor.skipText("\"\"");
+        String close = (if (long) "\"\"\"" else "\"") + marks;
+        List<String> parts = [];
+        var start = cursor.at;
+        while (!cursor.startsHere(close)) {
+            Int code = cursor.codeHere();
+            if (code < 0 || (code == 10 && !long)) {
+                throw this.refuse("A text is not closed.");
+            }
+            cursor.at += 1;
+            if (code == 92 && marks == "") {
+                parts.add(cursor.text.substring(start, cursor.at - start - 1));
+                parts.add(this.readKdlEscape());
+                start = cursor.at;
+            }
+        }
+        parts.add(cursor.since(start));
+        cursor.at += close.length;
+        String text = parts.join();
+        return if (long) KdlReader.withoutIndent(text) else text;
+    }
+
+    fun readKdlEscape(): String {
+        TextCursor cursor = this.cursor;
+        if (cursor.codeHere() >= 0 && isWhiteSpace(cursor.codeHere())) {
+            while (cursor.codeHere() >= 0 && isWhiteSpace(cursor.codeHere())) {
+                cursor.at += 1;
+            }
+            return "";
+        }
+        String escape = if (cursor.codeHere() < 0) "?" else cursor.text.substring(cursor.at, 1);
+        cursor.at += 1;
+        if (cursor.startsHere("{") && escape == "u") {
+            cursor.at += 1;
+            Int unicode = hexCode(cursor.textUntil("}") ?? "");
+            if (unicode >= 0 && unicode <= 1114111) {
+                return JsonReader.textOf(unicode);
+            }
+        }
+        Int known = "nrt\\\"bfs/".indexOf(escape);
+        if (known < 0) {
+            throw this.refuse("'\\" + escape + "' is not an escape.");
+        }
+        return JsonReader.textOf([10, 13, 9, 92, 34, 8, 12, 32, 47][known]);
+    }
+
+    /// A text of several lines, without its first line break, its last line and that line's indentation.
+    static fun withoutIndent(text: String): String {
+        List<String> lines = splitAt(text, 10);
+        if (lines.length < 3) {
+            return "";
+        }
+        String indent = lines[lines.length - 1];
+        List<String> kept = [];
+        for (line in lines[1:(lines.length - 1)]) {
+            kept.add(if (line.startsWith(indent)) line.substring(indent.length, line.length - indent.length) else trimmed(line, true, false));
+        }
+        return kept.join("\n");
+    }
+}

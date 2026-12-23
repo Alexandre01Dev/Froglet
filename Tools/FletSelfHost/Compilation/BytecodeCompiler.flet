@@ -2,10 +2,12 @@
 // Froglet has no partial classes and no import cycles (GAPS.md §13). Each C# file is a section marked
 // `// ==== Froglet/<path> ====`; the types C# nests in BytecodeCompiler follow the class.
 // Written one part per C# file and assembled once; this file is now the one to edit (COMPARISON.md, Porting rule).
+import Compilation.FletReflectionSynthesis.{typeInfoEntry};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
+import Foreign.ForeignModel.{foreignJava};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped};
@@ -797,6 +799,10 @@ export class BytecodeCompiler {
             if (span.start >= quiet.start && span.start <= quiet.end()) {
                 return;
             }
+        }
+        if ((code == "FLET1215" || code == "FLET1216" || code == "FLET1217" || code == "FLET1226" || code == "FLET1275") && this.isLenientSpan(span)) {
+            this.reportLenient(code, message, span);
+            return;
         }
         this.diagnostics.report(code, message, this.currentModule.source.syntaxTree.text, this.mapGlueSpan(span));
     }
@@ -2518,14 +2524,17 @@ export class BytecodeCompiler {
         if (typeName == FletTypeFacts.list && FletTypeFacts.isListType(inferredExpressionType)) {
             typeName = inferredExpressionType;
         }
+        // A record that may be absent keeps its type in a `var`, as in the C# frog; in a `const`, isLenient below says how.
         // The third line: a native handle that may be absent (std.dom's Element?, from getElementById) is kept, so that
         // a variable declared from it reaches its members.
-        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(inferredExpressionType) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
+        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(if (isReadOnly) inferredExpressionType else FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
             (this.host.isKnownType(inferredExpressionType) && !FletTypeFacts.isBuiltIn(inferredExpressionType)) ||
             (FletTypeFacts.isNullableType(inferredExpressionType) && this.host.isKnownType(FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) && !FletTypeFacts.isBuiltIn(FletTypeFacts.getNonNullableTypeName(inferredExpressionType))) ||
             inferredExpressionType == FletTypeFacts.string || FletTypeFacts.isFunctionType(inferredExpressionType) || FletTypeFacts.isListType(inferredExpressionType) || FletTypeFacts.isMapType(inferredExpressionType) || FletTypeFacts.isElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.tryGetKeyedCollectionType(inferredExpressionType) != null || FletTypeFacts.tryGetOptionalValueType(inferredExpressionType) != null || FletTypeFacts.isFutureTypeName(inferredExpressionType) || FletTypeFacts.isSharedWorkerTypeName(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.workerStep;
+        Bool isLenient = isReadOnly && typeName == null && !isKnownReferenceType && this.isOwnTypeOrNull(inferredExpressionType);
+        isKnownReferenceType = isKnownReferenceType || isLenient;
         String? inferredTypeName = null;
         Bool isState = keyword != null && (keyword.value == "state" || keyword.value == "derived") && inferredExpressionType != FletTypeFacts.any;
         if (isKnownReferenceType || isState || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
@@ -2553,6 +2562,8 @@ export class BytecodeCompiler {
             }
             this.declareIn(currentScope, name, VariableSymbol(localSlot, isReadOnly, VariableStorage.Local, typeName, inferredTypeName, false, knownLengthUnit));
             (currentScope[name] as VariableSymbol).markupType = markupType;
+            (currentScope[name] as VariableSymbol).isLenient = isLenient;
+            this.hasLenient = this.hasLenient || isLenient;
             this.reserveFreshLoopCell(currentScope[name] as VariableSymbol, variable.span());
             this.emitOp(OpCode.StoreLocal, localSlot, variable.span());
             return;
@@ -2562,6 +2573,8 @@ export class BytecodeCompiler {
         Bool isTopLevel = this.scopes.length == 1;
         VariableSymbol symbol = VariableSymbol(slot, isReadOnly, VariableStorage.Global, typeName, inferredTypeName, false, knownLengthUnit);
         symbol.markupType = markupType;
+        symbol.isLenient = isLenient;
+        this.hasLenient = this.hasLenient || isLenient;
         this.declareIn(currentScope, name, symbol);
         this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
         this.globalOwners.add(this.currentModule.source.sourceIndex);
@@ -2569,6 +2582,18 @@ export class BytecodeCompiler {
             this.reserveFreshLoopCell(symbol, variable.span(), true);
         }
         this.emitOp(OpCode.StoreGlobal, slot, variable.span());
+    }
+
+    /// `Thing?` for a class, a record, an enum or a newtype the module sees: `const up = this.parent;` keeps it, as
+    /// `const up: Thing? = this.parent;` does. Without it a member of `up` was looked for among the host's own. Not
+    /// for a `var`: nothing holds what is assigned to it later to the type of its first value.
+    fun isOwnTypeOrNull(typeName: String): Bool {
+        if (!FletTypeFacts.isNullableType(typeName)) {
+            return false;
+        }
+        String present = FletTypeFacts.getNonNullableTypeName(typeName);
+        return this.currentModule.classes.containsKey(present) || this.tryResolveRecord(present) != null ||
+            this.tryResolveEnum(present) != null || this.tryResolveNewtype(present) != null;
     }
 
     /// IsConstantInitializer: a literal, a negated literal, or a list or map of those.
@@ -3450,7 +3475,10 @@ export class BytecodeCompiler {
         TypeReferenceSyntax? rightReturnType = right.returnType;
         String leftReturnName = if (leftReturnType != null) leftReturnType.name() else FletTypeFacts.any;
         String rightReturnName = if (rightReturnType != null) rightReturnType.name() else FletTypeFacts.any;
-        if (left.parameters.length != right.parameters.length || !BytecodeCompiler.haveMatchingTypeNames(left.declaringType.module, leftReturnName, right.declaringType.module, rightReturnName)) {
+        // Java lets a method answer with a more precise type than the one it overrides: the classes that frog writes for it are as
+        // they are there (Foreign/JavaPlan.flet).
+        Bool isJava = BytecodeCompiler.isWrittenFor(left, foreignJava) && BytecodeCompiler.isWrittenFor(right, foreignJava);
+        if (left.parameters.length != right.parameters.length || (!isJava && !BytecodeCompiler.haveMatchingTypeNames(left.declaringType.module, leftReturnName, right.declaringType.module, rightReturnName))) {
             return false;
         }
 
@@ -3467,6 +3495,12 @@ export class BytecodeCompiler {
         }
 
         return true;
+    }
+
+    /// Whether frog wrote the class of `method` for a file or a class of `language`.
+    static fun isWrittenFor(method: MethodBuilder, language: String): Bool {
+        ForeignUnit? unit = method.declaringType.module.source.foreign;
+        return unit != null && unit.language() == language;
     }
 
     static fun haveMatchingTypeNames(leftModule: ModuleState, leftTypeName: String, rightModule: ModuleState, rightTypeName: String): Bool {
@@ -5067,6 +5101,9 @@ export class BytecodeCompiler {
             }
             this.report("FLET9002", "Unsupported expression node '${expression.kind()}'.", expression.span());
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), expression.span());
+        }
+        if (this.hasLenient && expectedType != null) {
+            this.checkLenientValue(expression, expectedType);
         }
     }
     // ==== Froglet/Compilation/BytecodeCompiler.cs (lines 3106-4501) ====
@@ -9586,7 +9623,7 @@ export class BytecodeCompiler {
             String? elementType = FletTypeFacts.tryGetListElementType(target);
             if (elementType == null) { return false; }
             for (element in list.elements) {
-                if (!this.isTypeAssignableTo(this.inferExpressionType(element), elementType)) {
+                if (!this.isTypeAssignableTo(this.looseType(element), elementType)) {
                     return false;
                 }
             }
@@ -9597,7 +9634,7 @@ export class BytecodeCompiler {
             if (types == null) { return false; }
             for (entry in map.entries) {
                 if (!this.isTypeAssignableTo(this.inferExpressionType(entry.key), types[0]) ||
-                    !this.isTypeAssignableTo(this.inferExpressionType(entry.value), types[1])) {
+                    !this.isTypeAssignableTo(this.looseType(entry.value), types[1])) {
                     return false;
                 }
             }
@@ -9859,6 +9896,11 @@ export class BytecodeCompiler {
     /// of its parts, many times over between two such changes.
     var settledTypes: Map<ExpressionSyntax, String> = {};
     var typesEpoch: Int = 0;
+    /// Where noteLenient's values are written: the length of each by its file and its start (lenientKey). `hasLenient`:
+    /// the program has such a const. `lenientTold`: what reportLenient said, and where.
+    var lenientSpans: Map<Int, Int> = {};
+    var hasLenient: Bool = false;
+    var lenientTold: Map<String, Bool> = {};
 
     fun typesChanged() {
         this.typesEpoch += 1;
@@ -10001,7 +10043,7 @@ export class BytecodeCompiler {
             return this.inferExpressionType(move.target);
         }
         if (expression is NamedArgumentSyntax named) {
-            return this.inferExpressionType(named.expression);
+            return this.sameValueType(expression, named.expression);
         }
         if (expression is ChildBlockSyntax) {
             return FletTypeFacts.list;
@@ -10040,13 +10082,13 @@ export class BytecodeCompiler {
             return this.inferIndexAssignmentType(indexAssignment);
         }
         if (expression is ParenthesizedExpressionSyntax parenthesized) {
-            return this.inferExpressionType(parenthesized.expression);
+            return this.sameValueType(expression, parenthesized.expression);
         }
         if (expression is IfExpressionSyntax conditional) {
             return this.inferIfExpressionType(conditional);
         }
         if (expression is MatchExpressionSyntax matchExpression) {
-            return this.inferMatchExpressionType(matchExpression.subject, matchExpression.arms);
+            return this.inferMatchExpressionType(matchExpression, matchExpression.subject, matchExpression.arms);
         }
         if (expression is RecordWithExpressionSyntax withExpression) {
             return this.inferExpressionType(withExpression.receiver);
@@ -10485,10 +10527,11 @@ export class BytecodeCompiler {
             return;
         }
 
-        if (allowSafeMemberAccess) {
-            this.report("FLET1245", "Optional receiver '${receiverType}' requires '?.' or a non-null check.", span);
+        String message = "Optional receiver '${receiverType}' requires '${if (allowSafeMemberAccess) "?." else "?["}' or a non-null check.";
+        if (this.isLenientValue(receiver)) {
+            this.reportLenient("FLET1245", message, span);
         } else {
-            this.report("FLET1245", "Optional receiver '${receiverType}' requires '?[' or a non-null check.", span);
+            this.report("FLET1245", message, span);
         }
     }
 
@@ -10535,9 +10578,9 @@ export class BytecodeCompiler {
             return FletTypeFacts.makeListType(FletTypeFacts.any);
         }
 
-        String elementType = this.inferExpressionType(list.elements[0]);
+        String elementType = this.looseType(list.elements[0]);
         for (index in 1..list.elements.length) {
-            elementType = BytecodeCompiler.findCommonListElementType(elementType, this.inferExpressionType(list.elements[index]));
+            elementType = BytecodeCompiler.findCommonListElementType(elementType, this.looseType(list.elements[index]));
         }
         return FletTypeFacts.makeListType(elementType);
     }
@@ -10548,10 +10591,10 @@ export class BytecodeCompiler {
         }
 
         String keyType = this.inferExpressionType(map.entries[0].key);
-        String valueType = this.inferExpressionType(map.entries[0].value);
+        String valueType = this.looseType(map.entries[0].value);
         for (index in 1..map.entries.length) {
             keyType = BytecodeCompiler.findCommonListElementType(keyType, this.inferExpressionType(map.entries[index].key));
-            valueType = BytecodeCompiler.findCommonListElementType(valueType, this.inferExpressionType(map.entries[index].value));
+            valueType = BytecodeCompiler.findCommonListElementType(valueType, this.looseType(map.entries[index].value));
         }
         return FletTypeFacts.makeMapType(keyType, valueType);
     }
@@ -11359,7 +11402,7 @@ export class BytecodeCompiler {
 
             String defaultType = this.inferExpressionType(defaultValue);
             String parameterType = this.resolveVisibleTypeName(this.currentModule, parameterTypeSyntax.name());
-            if (!this.isTypeAssignableTo(defaultType, parameterType)) {
+            if (!this.isTypeAssignableTo(defaultType, parameterType) && !this.isCollectionLiteralAssignableTo(defaultValue, parameterType)) {
                 this.report("FLET1216", "Default value for parameter '${parameter.identifier.text}' expects '${parameterTypeSyntax.name()}', " +
                     "but received '${defaultType}'.", defaultValue.span());
             }
@@ -15662,7 +15705,7 @@ export class BytecodeCompiler {
         if (governing == null) {
             governing = this.sourceGraph.projectSettings.manifest;
         }
-        if (library != null && governing != null && !foreign && !governing.nativeLibraries.contains(library)) {
+        if (this.host.takesExtern && library != null && governing != null && !foreign && !governing.nativeLibraries.contains(library)) {
             String fileName = BytecodeCompiler.pathGetFileName(governing.filePath);
             String authorizationMessage = if (package != null) "Package '${package.name}' binds native library '${library}' without declaring it; its " +
                 "${fileName} needs the line 'native ${library}'." else "Native library '${library}' is not authorized by ${fileName}; " +
@@ -15841,6 +15884,15 @@ export class BytecodeCompiler {
             parameterNames.add(parameter.identifier.text);
         }
         declaration.parameterNames = parameterNames;
+        FletSyntaxSettings? own = this.sourceGraph.projectSettings.ownManifest;
+        if (own != null && own.source != null && library != null) {
+            // The file is the project's to give, for its own externs and for a package's.
+            Map<String, String> noFiles = {};
+            declaration.libraryFolder = own.projectDirectory ?? "";
+            declaration.libraryManifest = own.manifestFileName();
+            declaration.libraryFiles = own.nativeFiles.get(library) ?? noFiles;
+        }
+        declaration.fromPackage = package != null;
         return declaration;
     }
 
@@ -16908,7 +16960,7 @@ export class BytecodeCompiler {
             if (parameterType == null) {
                 continue;
             }
-            GenericTypeNames.unify(this.resolveVisibleTypeName(function.module, (parameterType as TypeReferenceSyntax).name()), this.inferExpressionType(argument), parameters, observations);
+            GenericTypeNames.unify(this.resolveVisibleTypeName(function.module, (parameterType as TypeReferenceSyntax).name()), this.looseType(argument), parameters, observations);
         }
 
         String? declaredReturn = null;
@@ -16997,7 +17049,7 @@ export class BytecodeCompiler {
             if (index == null) {
                 continue;
             }
-            GenericTypeNames.unify(this.resolveVisibleTypeName(builder.module, builder.fields[index as Int].typeName), this.inferExpressionType(named.expression), builder.typeParameters, observations);
+            GenericTypeNames.unify(this.resolveVisibleTypeName(builder.module, builder.fields[index as Int].typeName), this.looseType(named.expression), builder.typeParameters, observations);
         }
         String declared = "${this.getVisibleRecordTypeName(builder)}<${join(", ", builder.typeParameters)}>";
         return this.completeInstantiation(call, expected, builder.typeParameters, this.resolveObservations(builder.typeParameters, observations), declared, builder.module, FletTypeFacts.never);
@@ -17067,7 +17119,7 @@ export class BytecodeCompiler {
         Map<String, List<String>> observations = {};
         Int count = if (payload.length < variant.payloadTypes.length) payload.length else variant.payloadTypes.length;
         for (index in 0..count) {
-            GenericTypeNames.unify(this.getEnumPayloadDeclaredType(builder, variant, index), this.inferExpressionType(payload[index]), builder.typeParameters, observations);
+            GenericTypeNames.unify(this.getEnumPayloadDeclaredType(builder, variant, index), this.looseType(payload[index]), builder.typeParameters, observations);
         }
         String declared = "${this.getVisibleEnumName(builder)}<${join(", ", builder.typeParameters)}>";
         return this.completeInstantiation(node, expected, builder.typeParameters, this.resolveObservations(builder.typeParameters, observations), declared, builder.module, FletTypeFacts.never);
@@ -17117,6 +17169,9 @@ export class BytecodeCompiler {
             this.compileFletFunctionCall(call, foundFunction, type.baseName(), BytecodeCompiler.createExplicitTypeArguments(parameters, type.typeArguments));
             return true;
         }
+        if (type.baseName() == "typeOf") {
+            return this.compileTypeDescriptor(construction, call);
+        }
         if (this.tryCompileJsonDecode(construction)) {
             return true;
         }
@@ -17124,6 +17179,36 @@ export class BytecodeCompiler {
             return true;
         }
         return this.tryCompileReifiedNativeConstruction(construction);
+    }
+
+    /// `typeOf<T>()`: a call of the descriptor the compiler wrote for T (Compilation/FletReflectionSynthesis.flet).
+    fun compileTypeDescriptor(construction: GenericConstructionExpressionSyntax, call: CallExpressionSyntax): Bool {
+        TypeReferenceSyntax type = construction.type;
+        if (type.typeArguments.length != 1 || construction.arguments.length != 0) {
+            this.report("FLET3310", "Use typeOf<T>() for a descriptor or typeOf(value) for a runtime name.", construction.span());
+        } else {
+            TypeReferenceSyntax target = type.typeArguments[0];
+            this.validateTypeReference(target);
+            var erased = false;
+            for (node in target.descendantsAndSelf()) {
+                if (node is TypeReferenceSyntax part) {
+                    if (this.isTypeParameterInScope(part.baseName())) { erased = true; }
+                }
+            }
+            String entry = typeInfoEntry(target.name());
+            FunctionBuilder? factory = if (erased) null else this.tryResolveFunction(entry);
+            if (erased) {
+                this.report("FLET3310", "An erased type parameter has no runtime descriptor. Pass typeOf<Concrete>() from the caller.", target.span());
+            } else if (factory != null) {
+                Map<String, String> noTypes = {};
+                this.compileFletFunctionCall(call, factory as FunctionBuilder, entry, noTypes);
+                return true;
+            } else {
+                this.report("FLET3310", "Cannot generate the descriptor for '${target.name()}'.", target.span());
+            }
+        }
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
+        return true;
     }
 
     fun validateExplicitFunctionTypeArguments(type: TypeReferenceSyntax, parameters: List<String>) {
@@ -17154,6 +17239,9 @@ export class BytecodeCompiler {
                 return FletTypeFacts.any;
             }
             return GenericTypeNames.substitute(this.resolveVisibleTypeName(foundFunction.module, (returnType as TypeReferenceSyntax).name()), BytecodeCompiler.createExplicitTypeArguments(this.functionTypeParameters[foundFunction.id] as List<String>, type.typeArguments));
+        }
+        if (type.baseName() == "typeOf") {
+            return "TypeInfo";
         }
         return this.tryInferReifiedNativeConstructionType(construction);
     }
@@ -17218,7 +17306,9 @@ export class BytecodeCompiler {
         }
         String thenType = this.inferIfThenType(conditional, binding);
         String elseType = this.inferExpressionType(conditional.elseExpression);
-        return BytecodeCompiler.findIfExpressionType(thenType, elseType) ?? FletTypeFacts.any;
+        String type = BytecodeCompiler.findIfExpressionType(thenType, elseType) ?? FletTypeFacts.any;
+        this.noteLenientBranches(conditional, type, [conditional.thenExpression, conditional.elseExpression], [thenType, elseType]);
+        return type;
     }
 
     fun inferIfThenType(conditional: IfExpressionSyntax, binding: ConditionBinding?): String {
@@ -17383,19 +17473,24 @@ export class BytecodeCompiler {
         }
     }
 
-    fun inferMatchExpressionType(subject: ExpressionSyntax, arms: List<MatchArmSyntax>): String {
+    fun inferMatchExpressionType(whole: ExpressionSyntax, subject: ExpressionSyntax, arms: List<MatchArmSyntax>): String {
         this.rewriteBareBindingArms(subject, arms);
         String subjectType = this.inferExpressionType(subject);
         String? result = FletTypeFacts.never;
+        List<ExpressionSyntax> values = [];
+        List<String> types = [];
         for (index in 0..arms.length) {
             MatchArmSyntax arm = arms[index];
             if (arm.value != null) {
-                result = BytecodeCompiler.findIfExpressionType(result as String, this.inferMatchArmValueType(subject, arms, index, subjectType));
+                values.add(arm.value as ExpressionSyntax);
+                types.add(this.inferMatchArmValueType(subject, arms, index, subjectType));
+                result = BytecodeCompiler.findIfExpressionType(result as String, types[types.length - 1]);
             }
             if (result == null) {
                 return FletTypeFacts.any;
             }
         }
+        this.noteLenientBranches(whole, result as String, values, types);
         return result as String;
     }
 
@@ -18496,10 +18591,82 @@ export class BytecodeCompiler {
             return declared;
         }
         VariableSymbol found = symbol as VariableSymbol;
-        if (found.storage == VariableStorage.Global || found.isReference || this.narrowingSuspended > 0) {
-            return declared;
+        String type = if (found.storage == VariableStorage.Global || found.isReference || this.narrowingSuspended > 0) declared
+            else this.narrow(declared, this.currentNarrowing().findFacts(name.identifierToken.text, name.identifierToken.span().start));
+        if (found.isLenient && FletTypeFacts.isNullableType(type)) {
+            this.noteLenient(name);
         }
-        return this.narrow(declared, this.currentNarrowing().findFacts(name.identifierToken.text, name.identifierToken.span().start));
+        return type;
+    }
+
+    /// `const v = find();` was not held to its type, `Thing?`, before 2026-12-22, and programs that test it with an
+    /// `assert` or a `panic`, which narrow nothing, were accepted. So a `v` that may be null where a Thing is needed is
+    /// told as a warning in this version, not as an error as for `const v: Thing? = find();`, and the program checks the
+    /// value there when it runs (checkLenientValue), as it did.
+    fun noteLenient(expression: ExpressionSyntax) {
+        this.lenientSpans[this.lenientKey(expression.span())] = expression.span().length;
+    }
+
+    fun reportLenient(code: String, message: String, span: TextSpan) {
+        String told = "${code} ${this.lenientKey(span)} ${span.length}";
+        if (!this.lenientTold.containsKey(told)) {
+            this.lenientTold[told] = true;
+            this.reportWarning(code, "${message} Only a warning in this version, because the type of this const is not written; it will be an error. Test it with 'if', or say the type with 'as'.", span);
+        }
+    }
+
+    /// After a value of noteLenient's is given where it may not be null.
+    fun checkLenientValue(expression: ExpressionSyntax, expectedType: String) {
+        if (!(expression is NameExpressionSyntax || expression is IfExpressionSyntax || expression is MatchExpressionSyntax) ||
+            !this.isOwnTypeOrNull("${expectedType}?")) {
+            return;
+        }
+        String type = this.inferExpressionType(expression);
+        if (this.isLenientValue(expression) && !this.isTypeAssignableTo(type, expectedType)) {
+            this.emitTypeCheck(expectedType, expression.span());
+        }
+    }
+
+    /// The type of `expression` where another type is worked out from it (the T of a generic call, the elements of a
+    /// literal, the overload that is called): for noteLenient's values it is not known, as before.
+    fun looseType(expression: ExpressionSyntax): String {
+        String type = this.inferExpressionType(expression);
+        return if (this.hasLenient && FletTypeFacts.isNullableType(type) && this.isLenientValue(expression)) FletTypeFacts.any else type;
+    }
+
+    /// Notes `whole`, an if or a match, when each of its values that may be null is one of noteLenient's.
+    fun noteLenientBranches(whole: ExpressionSyntax, type: String, values: List<ExpressionSyntax>, types: List<String>) {
+        if (!this.hasLenient || !FletTypeFacts.isNullableType(type)) {
+            return;
+        }
+        for (index in 0..values.length) {
+            if (types[index] == FletTypeFacts.nullType || (FletTypeFacts.isNullableType(types[index]) && !this.isLenientValue(values[index]))) {
+                return;
+            }
+        }
+        this.noteLenient(whole);
+    }
+
+    fun lenientKey(span: TextSpan): Int {
+        return this.currentModule.source.sourceIndex * 4294967296 + span.start;
+    }
+
+    fun isLenientSpan(span: TextSpan): Bool {
+        return this.lenientSpans.get(this.lenientKey(span)) == span.length;
+    }
+
+    /// The type of `inner`, whose value `outer` gives as it is.
+    fun sameValueType(outer: ExpressionSyntax, inner: ExpressionSyntax): String {
+        String type = this.inferExpressionType(inner);
+        if (this.isLenientValue(inner) && FletTypeFacts.isNullableType(type)) {
+            this.noteLenient(outer);
+        }
+        return type;
+    }
+
+    /// Whether `expression` gives a value noteLenient kept.
+    fun isLenientValue(expression: ExpressionSyntax): Bool {
+        return this.isLenientSpan(expression.span());
     }
 
     /// The declared type with every fact that holds applied in turn, outermost first.
@@ -18845,6 +19012,10 @@ export class BytecodeCompiler {
             return true;
         }
         this.compileExpression(memberAccess.receiver);
+        if (this.hasLenient && !memberAccess.isSafe()) {
+            // The value is the receiver itself: no instruction stops at a null.
+            this.checkLenientValue(memberAccess.receiver, FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(memberAccess.receiver)));
+        }
         return true;
     }
 
@@ -19595,7 +19766,7 @@ export class BytecodeCompiler {
         if (argument is ReferenceExpressionSyntax reference) {
             value = reference.target;
         }
-        String argumentType = this.inferExpressionType(value);
+        String argumentType = this.looseType(value);
         String parameterType = this.resolveVisibleTypeName(module, (declaredType as TypeReferenceSyntax).name());
         if (parameter.isReference()) {
             return argumentType == FletTypeFacts.any || parameterType == FletTypeFacts.any || argumentType == parameterType;
@@ -19690,6 +19861,7 @@ export class BytecodeCompiler {
         List<ExpressionSyntax> rewritten = [];
         ExpressionSyntax? receiverName = null;
         List<PendingEntry> pending = [];
+        List<VariableSymbol> lenient = [];
 
         // Types are read before the temporaries' scope exists, so they see the original expressions.
         String? receiverType = null;
@@ -19699,9 +19871,9 @@ export class BytecodeCompiler {
         List<String> argumentTypes = [];
         for (argument in call.arguments) {
             if (argument is NamedArgumentSyntax named) {
-                argumentTypes.add(this.inferExpressionType(named.expression));
+                argumentTypes.add(this.looseType(named.expression));
             } else {
-                argumentTypes.add(this.inferExpressionType(argument));
+                argumentTypes.add(this.looseType(argument));
             }
         }
 
@@ -19729,6 +19901,9 @@ export class BytecodeCompiler {
             VariableSymbol symbol = this.allocateTemporary("overload-argument", type).copy();
             symbol.typeName = if (type == FletTypeFacts.any) null else type;
             symbol.inferredTypeName = type;
+            if (this.hasLenient && this.isLenientValue(value)) {
+                lenient.add(symbol);
+            }
             this.compileExpression(value);
             this.emitStore(symbol, value.span());
             NameExpressionSyntax temporary = this.nameTemporary(scope, symbol, value.span());
@@ -19773,6 +19948,15 @@ export class BytecodeCompiler {
                     this.emitLoad(test.symbol, call.span());
                     this.emitOp(OpCode.TypeIs, this.addConstant(FletValue.fromString(test.testType)), call.span());
                     nextJumps.add(this.emitJump(OpCode.JumpIfFalse, call.span()));
+                }
+            } else {
+                // A null of noteLenient's is refused here: a native program does not check what a call is given.
+                for (test in entry.tests) {
+                    if (lenient.contains(test.symbol)) {
+                        this.emitLoad(test.symbol, call.span());
+                        this.emitOp(OpCode.CheckType, this.addConstant(FletValue.fromString(test.testType)), call.span());
+                        this.emitOp(OpCode.Pop, call.span());
+                    }
                 }
             }
             compileCall(rewrittenCall, receiverName, entry.candidate);
@@ -20309,8 +20493,11 @@ export class BytecodeCompiler {
             assigned[fieldIndex] = true;
             String fieldType = this.substituteParameterType(this.resolveVisibleTypeName(builder.module, builder.fields[fieldIndex].typeName), typeArguments);
             this.compileExpression(named.expression, fieldType);
-            this.validateRecordFieldType(this.inferExpressionType(named.expression), fieldType, named.name(), named.expression.span());
-            this.emitTypeCheck(fieldType, named.expression.span());
+            const valueType = this.inferExpressionType(named.expression);
+            this.validateRecordFieldType(valueType, fieldType, named.name(), named.expression.span());
+            // (The T of a generic record that such a value gave is Any: looseType.)
+            const isLoose = fieldType == FletTypeFacts.any && FletTypeFacts.isNullableType(valueType) && this.isLenientValue(named.expression);
+            this.emitTypeCheck(if (isLoose) FletTypeFacts.getNonNullableTypeName(valueType) else fieldType, named.expression.span());
             this.emitCopyIfStruct(fieldType, named.expression.span());
             this.emitStore(fieldValues[fieldIndex], named.expression.span());
         }
@@ -21287,7 +21474,7 @@ export class BytecodeCompiler {
             if (call.arguments[index] is NamedArgumentSyntax named) {
                 argument = named.expression;
             }
-            GenericTypeNames.unify(functionInterface.parameters[index].typeName, this.inferExpressionType(argument), parameters, observations);
+            GenericTypeNames.unify(functionInterface.parameters[index].typeName, this.looseType(argument), parameters, observations);
         }
         return this.completeInstantiation(call, expected, parameters, this.resolveObservations(parameters, observations), functionInterface.returnTypeName, this.currentModule, FletTypeFacts.any);
     }
@@ -25580,6 +25767,8 @@ enum VariableStorage { Global, Local, Upvalue }
 
 class VariableSymbol {
     var markupType: String? = null;
+    /// A const without a written type whose first value is a `Thing?` of the program: BytecodeCompiler.noteLenient.
+    var isLenient: Bool = false;
     var worker: WorkerFunctionShape;
     var slot: Int = 0;
     var isReadOnly: Bool = false;
@@ -25606,6 +25795,7 @@ class VariableSymbol {
     fun copy(): VariableSymbol {
         VariableSymbol result = VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
         result.markupType = this.markupType;
+        result.isLenient = this.isLenient;
         result.worker = this.worker;
         return result;
     }

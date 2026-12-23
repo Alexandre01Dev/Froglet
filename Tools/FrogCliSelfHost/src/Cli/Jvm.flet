@@ -27,9 +27,9 @@ import Jvm.JavaApi.{JavaApi, JavaMember, JavaRole};
 import Jvm.JavaTypes.{libraryClassName};
 import Host.Files.{writeAllBytes, readAllText, FileText, createFolder, environmentVariable, listDir};
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
+import Cli.Tools.{runTool};
 include std.cli as cli;
 include std.platform as platform;
-include std.process as process;
 
 /// The files of the module and where each instruction is in them.
 fun placesOf(module: BytecodeModule, target: JvmTarget) {
@@ -51,9 +51,9 @@ export fun ownFolder(name: String): String {
 /// Removes a folder that `ownFolder` named.
 export fun removeOwnFolder(folder: String) {
     if (isWindowsHost()) {
-        process.run("cmd", ["/c", "rd", "/s", "/q", folder]);
+        runTool("cmd", ["/c", "rd", "/s", "/q", folder]);
     } else {
-        process.run("rm", ["-rf", folder]);
+        runTool("rm", ["-rf", folder]);
     }
 }
 

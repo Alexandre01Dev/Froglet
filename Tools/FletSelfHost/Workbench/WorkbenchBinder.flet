@@ -1,0 +1,274 @@
+// Port of Froglet.Workbench/WorkbenchBinder.cs. The lists C#'s Bind answers are a WorkbenchBinding; the scope of each
+// node, read by an editor only, is left out. A scope finds a definition by its kind and name in a map, where the C#
+// looks through a list: the first definition of a name is the one found, as there.
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Text.SourceText.{SourceText};
+import Host.Chars.{codeUnitsOf};
+
+/// A name a `@define` introduces.
+export class WorkbenchDefinition {
+    var kind: String = "";
+    var name: String = "";
+    var span: TextSpan;
+    var node: CstNode;
+    var exported: Bool = false;
+
+    init(kind: String, name: String, span: TextSpan, node: CstNode, exported: Bool) {
+        this.kind = kind;
+        this.name = name;
+        this.span = span;
+        this.node = node;
+        this.exported = exported;
+    }
+}
+
+/// A name a `@ref` uses, and what it resolved to (null when nothing).
+export class WorkbenchReference {
+    var kind: String = "";
+    var name: String = "";
+    var span: TextSpan;
+    var node: CstNode;
+    var target: WorkbenchDefinition? = null;
+
+    init(kind: String, name: String, span: TextSpan, node: CstNode, target: WorkbenchDefinition?) {
+        this.kind = kind;
+        this.name = name;
+        this.span = span;
+        this.node = node;
+        this.target = target;
+    }
+}
+
+/// A scope a `@scope` node opens; the file's root scope has no parent.
+export class WorkbenchScope {
+    var name: String = "";
+    var parent: WorkbenchScope? = null;
+    var definitions: List<WorkbenchDefinition> = [];
+    var firstByName: Map<String, WorkbenchDefinition> = {};
+
+    init(name: String, parent: WorkbenchScope?) {
+        this.name = name;
+        this.parent = parent;
+    }
+
+    fun ownDefinition(kind: String, name: String): WorkbenchDefinition? {
+        return this.firstByName.get(kind + "\n" + name);
+    }
+
+    fun addDefinition(definition: WorkbenchDefinition) {
+        this.definitions.add(definition);
+        String key = definition.kind + "\n" + definition.name;
+        if (!this.firstByName.containsKey(key)) {
+            this.firstByName[key] = definition;
+        }
+    }
+
+    /// This scope, then its parent, up to the file's.
+    fun withParents(): List<WorkbenchScope> {
+        List<WorkbenchScope> scopes = [this];
+        while (scopes[scopes.length - 1].parent != null) {
+            scopes.add(scopes[scopes.length - 1].parent as WorkbenchScope);
+        }
+        return scopes;
+    }
+
+    /// The names of `kind` visible here: this scope's, then its parents', each once.
+    fun visibleNames(kind: String): List<String> {
+        Set<String> seen = Set<String>();
+        List<String> names = [];
+        for (scope in this.withParents()) {
+            for (definition in scope.definitions) {
+                if (definition.kind == kind && !seen.contains(definition.name)) {
+                    seen.add(definition.name);
+                    names.add(definition.name);
+                }
+            }
+        }
+        return names;
+    }
+
+    fun visibleDefinition(kind: String, name: String): WorkbenchDefinition? {
+        for (scope in this.withParents()) {
+            WorkbenchDefinition? found = scope.ownDefinition(kind, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+}
+
+export class WorkbenchBinding {
+    var definitions: List<WorkbenchDefinition> = [];
+    var references: List<WorkbenchReference> = [];
+}
+
+class PendingReference {
+    var annotation: RefAnnotation;
+    var node: CstNode;
+    var scope: WorkbenchScope;
+
+    init(annotation: RefAnnotation, node: CstNode, scope: WorkbenchScope) {
+        this.annotation = annotation;
+        this.node = node;
+        this.scope = scope;
+    }
+}
+
+/// Name binding from the declaration's annotations: scopes along the tree, every definition first, then every
+/// reference, so a reference may come before what it names; a `unique` name defined twice and a reference to nothing
+/// are reported, the latter with the closest name in scope.
+export class WorkbenchBinder {
+    var language: LanguageDeclaration;
+    var source: SourceText;
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic>;
+    var binding: WorkbenchBinding;
+    var pending: List<PendingReference> = [];
+
+    init(language: LanguageDeclaration, source: SourceText, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
+        this.language = language;
+        this.source = source;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+        this.binding = WorkbenchBinding();
+    }
+
+    static fun bindDocument(language: LanguageDeclaration, source: SourceText, root: CstNode, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>): WorkbenchBinding {
+        WorkbenchBinder binder = WorkbenchBinder(language, source, tokens, diagnostics);
+        binder.bindNode(root, WorkbenchScope("file", null));
+        binder.bindReferences();
+        return binder.binding;
+    }
+
+    fun bindNode(node: CstNode, scope: WorkbenchScope) {
+        var inner = scope;
+        RuleDeclaration? rule = if (node.isError) null else this.language.rules.get(node.rule);
+        if (rule != null) {
+            for (annotation in rule.annotations) {
+                if (annotation is ScopeAnnotation opened) {
+                    // The root's scope is the file's own, renamed.
+                    inner = if (node.parent != null) WorkbenchScope(opened.name, scope) else if (scope.name == opened.name) scope else WorkbenchScope(opened.name, null);
+                }
+            }
+            for (annotation in rule.annotations) {
+                if (annotation is DefineAnnotation define) {
+                    this.bindDefinition(define, node, scope);
+                } else if (annotation is RefAnnotation reference) {
+                    this.pending.add(PendingReference(reference, node, inner));
+                }
+            }
+        }
+        for (child in node.children) {
+            CstNode? below = child.node;
+            if (below != null) {
+                this.bindNode(below, inner);
+            }
+        }
+    }
+
+    fun bindDefinition(define: DefineAnnotation, node: CstNode, scope: WorkbenchScope) {
+        WorkbenchToken? name = this.firstToken(node, define.label);
+        if (name == null) {
+            return;
+        }
+        var target = scope;
+        String? named = define.inScope;
+        if (named != null) {
+            for (candidate in scope.withParents()) {
+                if (candidate.name == named) {
+                    target = candidate;
+                    break;
+                }
+            }
+        }
+        WorkbenchDefinition? earlier = target.ownDefinition(define.kind, name.text);
+        if (earlier != null && define.unique) {
+            Int line = this.source.getPosition(earlier.span.start).line;
+            this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.duplicate, define.kind + " '" + name.text + "' is already defined (line ${line})", name.span));
+            return;
+        }
+        WorkbenchDefinition definition = WorkbenchDefinition(define.kind, name.text, name.span, node, define.exported);
+        target.addDefinition(definition);
+        this.binding.definitions.add(definition);
+    }
+
+    fun bindReferences() {
+        for (reference in this.pending) {
+            String kind = reference.annotation.kind;
+            for (element in reference.node.labeledElements(reference.annotation.label)) {
+                if (!element.isToken()) {
+                    continue;
+                }
+                WorkbenchToken token = this.tokens[element.tokenIndex];
+                WorkbenchDefinition? target = reference.scope.visibleDefinition(kind, token.text);
+                this.binding.references.add(WorkbenchReference(kind, token.text, token.span, reference.node, target));
+                if (target == null) {
+                    String? closest = WorkbenchBinder.closestName(token.text, reference.scope.visibleNames(kind));
+                    String hint = if (closest == null) "" else "; did you mean '" + closest + "'?";
+                    this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.unresolved, "no " + kind + " is named '" + token.text + "'" + hint, token.span));
+                }
+            }
+        }
+    }
+
+    /// The first token matched under `label`, looking into a labelled node's first token.
+    fun firstToken(node: CstNode, label: String): WorkbenchToken? {
+        for (element in node.labeledElements(label)) {
+            CstElement first = element;
+            while (true) {
+                CstNode? inner = first.node;
+                if (inner == null) {
+                    return this.tokens[first.tokenIndex];
+                }
+                if (inner.children.length == 0) {
+                    break;
+                }
+                first = inner.children[0];
+            }
+        }
+        return null;
+    }
+
+    /// The candidate closest to `name` by edit distance, when it is close enough.
+    static fun closestName(name: String, candidates: List<String>): String? {
+        String? best = null;
+        var bestDistance = 0;
+        List<Int> codes = codeUnitsOf(name);
+        for (candidate in candidates) {
+            Int distance = WorkbenchBinder.editDistance(codes, codeUnitsOf(candidate));
+            if (best == null || distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        Int allowed = if (codes.length / 3 > 1) codes.length / 3 else 1;
+        return if (best != null && bestDistance <= allowed) best else null;
+    }
+
+    static fun editDistance(a: List<Int>, b: List<Int>): Int {
+        List<Int> previous = [];
+        for (j in 0..(b.length + 1)) {
+            previous.add(j);
+        }
+        for (i in 1..(a.length + 1)) {
+            List<Int> current = [i];
+            for (j in 1..(b.length + 1)) {
+                var smallest = previous[j - 1] + (if (a[i - 1] == b[j - 1]) 0 else 1);
+                if (current[j - 1] + 1 < smallest) {
+                    smallest = current[j - 1] + 1;
+                }
+                if (previous[j] + 1 < smallest) {
+                    smallest = previous[j] + 1;
+                }
+                current.add(smallest);
+            }
+            previous = current;
+        }
+        return previous[b.length];
+    }
+}

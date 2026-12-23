@@ -1,9 +1,6 @@
+// Run it with: FROG_LEVEL=3 frog run main.flet   (PowerShell: $env:FROG_LEVEL = "3"; frog run main.flet)
 include std.env as env;
 
-var level = env.get("FROG_LEVEL") ?? "1"
-print("level", level)
-try {
-    print("${env.get("PATH")}")
-} catch (e: Error) {
-    print(e.code)
-}
+const level = env.get("FROG_LEVEL") ?? "1"
+const player = env.get("FROG_PLAYER") ?? "guest"
+print("level", level, "for", player)

@@ -1,0 +1,4 @@
+import shop.{price, hours};
+
+print("ten flies cost", price(10));
+print(hours());

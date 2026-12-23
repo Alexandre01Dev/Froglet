@@ -235,6 +235,25 @@ Tests:
   a big or a small screen;
 - LilyFrame's `froglet_web.rs` checks the host's two attributes.
 
+## Two builds of a page
+
+This page describes the C# frog's web build, which turns each function into JavaScript. The frog written in Froglet keeps
+the program's bytecode and runs it in the page (`Tools/FrogCliSelfHost/web/froglet-vm.js`), so it takes more:
+
+| | C# frog | Frog written in Froglet |
+| --- | --- | --- |
+| `async`, `await`, `sleep`, Futures | refused (FLETJS002) | run; a failure nobody awaits is FLET2032 |
+| `Set`, `Deque`, `PriorityQueue`, `SlotMap`, sorted and persistent collections | refused (FLETJS002) | run; a `PersistentMap` is read in the virtual machine's order |
+| `try` and `catch`, structs, `equals`, `hashCode`, `toString` | refused (FLETJS002) | run, as on the virtual machine |
+| `Int8` to `UInt64`, `Float32` | refused (FLETJS003) | run, each kept in its range (FLET2005) |
+| a Float, a record, an enum value or a struct as a Map's key | stops when it runs (FLETJS005) | keys by their value |
+| workers, files, processes, `std.http`, `extern` | refused | a warning when it is built, FLET3301 if the page gets there; `extern` is refused |
+
+A page's calls, and the values within values that `==` compares, go some thousands deep, where a native program has the
+room for more: past that the program stops with FLET2027.
+
+What follows, but for the refusals of the first table, holds for both.
+
 ## What the web build takes
 
 The web build compiles the bytecode the VM runs: the compiler checks and lowers the source as for every other
@@ -303,7 +322,9 @@ include std.webgl;
 include std.webgl.names as GL;
 
 export fun start() {
-    const gl = webgl2(document.getElementById("screen"));
+    const screen = document.getElementById("screen");
+    if (screen == null) { return; }             // no such element in the page
+    const gl = webgl2(screen);
     if (gl == null) { return; }                 // no WebGL2 here
     gl.clearColor(0.1, 0.2, 0.3, 1.0);
     gl.clear(GL.COLOR_BUFFER_BIT);
@@ -312,7 +333,8 @@ export fun start() {
 
 - `webgl2(canvas, options)` gives the context, or null. Its objects are the browser's own.
 - `Float32Array`, `Int32Array`, `Uint32Array`, `Uint16Array` and `Uint8Array` are made from a length, a list or another
-  array. `get` and `set` check the index (FLET2501). `part` is a view of the same numbers, `asInts` too.
+  array. `get` and `set` check the index (FLET2501). `part(from, to)` is a view of the same numbers, from one index up to
+  another that is left out; `asInts` is a view too.
 - `matrixProduct`, `matrixInverse` and `matrixPlace` compute 4 by 4 matrices in place, in a `Float32Array` of 16.
   `matrixReach` says how far a ball is from the eye, squared, once a matrix has moved it, or -1 when it is out of sight.
 - `requestAnimationFrame`, `onScreen` (is the element seen?), `onPixels` (its size in pixels of the screen),

@@ -1,0 +1,11 @@
+import std.contracts.* with syntax;
+
+class Shelf { fun take(n: Int): Int { return n; } }
+class SmallShelf extends Shelf {
+    override fun take(n: Int): Int
+        requires n < 10
+    {
+        return n;
+    }
+}
+print(SmallShelf().take(3));

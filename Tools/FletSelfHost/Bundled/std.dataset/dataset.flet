@@ -1,0 +1,51 @@
+// std.dataset (Docs/DATA.md): the rows of a Json array by their id. An ordinary module on std.json. Its text is also
+// in the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid dataset. " + message);
+}
+
+/// Each row under its unique String or Int id, as a Json object: `index(rows).get("42")`.
+export fun index(rows: Json): Json {
+    if (!rows.isArray) {
+        throw invalid("Expected an array of rows.");
+    }
+    Map<String, Bool> seen = {};
+    List<String> fields = [];
+    var ofStrings = false;
+    for (row in rows.items()) {
+        Json? id = if (row.isObject) row.get("id") else null;
+        if (id == null) {
+            throw invalid("Missing id in row ${fields.length + 1}.");
+        }
+        if (!id.isString && !isInt(id)) {
+            throw invalid("Expected String or Int ids.");
+        }
+        String key = if (id.isNumber && id.text == "-0") "0" else id.text;
+        if (fields.length == 0) {
+            ofStrings = id.isString;
+        }
+        if (id.isString != ofStrings || seen.containsKey(key)) {
+            throw invalid("Duplicate or inconsistent id in row ${fields.length + 1}.");
+        }
+        seen[key] = true;
+        fields.add(json.quote(key) + ":" + json.encode(row));
+    }
+    return json.parse("{" + fields.join(",") + "}");
+}
+
+fun isInt(id: Json): Bool {
+    return id.isNumber && !id.text.contains(".") && !id.text.contains("e") && !id.text.contains("E") && fitsInt(id.text);
+}
+
+/// Whether an Int holds the digits of `text`.
+fun fitsInt(text: String): Bool {
+    String digits = if (text.startsWith("-")) text.substring(1) else text;
+    if (digits.length != 19) {
+        return digits.length < 19;
+    }
+    List<String> ordered = [digits, if (text.startsWith("-")) "9223372036854775808" else "9223372036854775807"];
+    ordered.sort();
+    return ordered[0] == digits;
+}

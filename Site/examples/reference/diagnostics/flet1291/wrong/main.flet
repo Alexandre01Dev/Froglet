@@ -1,0 +1,2 @@
+fun greet(name: String, times: Int = 1) { print(name, times); }
+greet("Ada", name: "Alan");

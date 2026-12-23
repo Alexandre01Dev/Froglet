@@ -1,0 +1,108 @@
+// What a Froglet program gives to the functions of a .dew file and takes from them (tests/dew.sh, numbers.flet): small
+// numbers, defaults of every type, arrays, structs that are not made of Floats alone.
+export struct Row {
+    w: Float[2]
+    k: Float
+    n: Int
+    on1: Bool
+}
+
+export struct One { x: Float }
+
+export struct Point {
+    at: Vec2
+    id: Int
+}
+
+export struct Deep {
+    rows: Row[2]
+    turn: Mat3
+    one: One
+}
+
+// Numbers with an exponent, those of DEW's own guards included.
+export fun unit(v: Vec3): Vec3 { return normalize(v) }
+export fun logOf(x: Float): Float { return log(x) }
+export fun small(x: Float = 2e-6): Float { return (x + 0.00001 + 3e-5 + 1.5e-3) * 1E+6 - 2.5e2 }
+
+// Defaults.
+export shader Turned(turn: Mat3 = mat3(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)),
+    row: Row = Row(w: [0.25, 0.75], k: 1e-7, n: 3, on1: true), places: Vec2[2] = [vec2(1.0, 2.0), vec2(-3.0, 4.0)],
+    corner: Mat3 = mat3(mat4(vec4(1.0, 2.0, 3.0, 4.0), vec4(5.0), vec4(6.0), vec4(7.0)))) {
+    vertex { position = corner * (turn * position) * row.k + vec3(places[1], 0.0) }
+}
+export fun usual(turn: Mat3 = mat3(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)),
+    row: Row = Row([0.25, 0.75], 2.0, 3, true), places: Vec2[2] = [vec2(1.0, 2.0), vec2(-3.0, 4.0)], x: Float): Float {
+    return turn[0].y + row.w[1] + Float(row.n) + places[1].x + x
+}
+
+// Arrays and structs, taken and given.
+export fun first(p: Vec2[2]): Float { return p[0].x * 10.0 + p[1].y }
+export fun both(p: Vec2): Vec2[2] { return [p, p.yx] }
+export fun row(x: Float): Row { return Row([x, x * 2.0], x, Int(x) + 1, x > 1.0) }
+export fun one(x: Float): One { return One(x + 1.0) }
+export fun colors(c: Color[2], m: Mat3[2]): Color[2] { return [c[1] * m[1][2].z, c[0]] }
+export fun matrices(x: Float): Mat3[2] {
+    return [mat3(vec3(x), vec3(2.0), vec3(3.0)), mat3(vec3(4.0), vec3(5.0), vec3(x))]
+}
+export fun turned(m: Mat3[2], i: Int): Vec3 { return m[min(max(i, 0), 1)] * vec3(1.0, 10.0, 100.0) }
+export fun corner(m: Mat4): Mat3 { return mat3(m) }
+export fun asFloat(b: Bool): Float { return Float(b) }
+
+/// The point the most to the right, but the one of number `but`.
+export fun right(points: Point[3], but: Int): Point {
+    var best = points[0]
+    for k in 0..3 {
+        if points[k].at.x > best.at.x && k != but { best = points[k] }
+    }
+    return best
+}
+
+export fun moved(points: Point[3]): Point[3] {
+    var all = points
+    for k in 0..3 {
+        all[k].at.x += 1.0
+        all[k].id = k
+    }
+    all[1].at = vec2(7.0, 8.0)
+    return all
+}
+
+// A copy is a copy: what is given another value leaves the first as it was.
+export fun deep(d: Deep, n: Int): Deep {
+    var out = d
+    out.rows[1].w[0] = 5.0
+    out.rows[0] = Row([9.0, 8.0], 7.0, n, false)
+    var rows = d.rows
+    rows[1].w[1] = 100.0
+    out.one.x = d.rows[1].w[1] + rows[1].w[1] + d.rows[1].w[0]
+    return out
+}
+export fun flags(a: Bool[3]): Bool[3] {
+    var b = a
+    b[2] = !a[1]
+    return b
+}
+export fun kept(x: Float): Float {
+    const a: Float[2] = [x, x]
+    var b = a
+    b[0] = 9.0
+    return a[0]
+}
+
+fun helper(x: Float): Row { return Row([x, x], x, 2, true) }
+export fun through(x: Float): Float {
+    const r = helper(x)
+    return r.w[0] + r.k + Float(r.n) + (if (r.on1) 100.0 else 0.0)
+}
+export fun chosen(c: Bool, a: Vec2[2], b: Vec2[2]): Vec2[2] { return if (c) a else b }
+
+// The place that is written is known when it runs only.
+export fun cell(i: Int, j: Int): Mat3 {
+    var m = mat3(vec3(0.0), vec3(0.0), vec3(0.0))
+    m[min(max(i, 0), 2)][min(max(j, 0), 2)] = 1.0
+    return m
+}
+
+/// A word that GLSL keeps for itself.
+export fun half(x: Float): Float { return x * 0.5 }

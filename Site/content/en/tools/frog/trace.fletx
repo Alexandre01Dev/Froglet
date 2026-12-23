@@ -51,8 +51,8 @@ export fun App(): Node {
             moves the reports. Reports made on an Android device are pulled to the computer with the
             engine's <code>frog-trace-pull</code> scripts. A project turns the black box off, or changes the length of
             a slow frame, with its manifest's <code>blackbox</code> setting
-            (<Xref page="tools/manifest/directives">manifest directives</Xref>); <Xref page="perf/black-box">The black
-            box</Xref> describes what a report holds.
+            (<Xref page="tools/manifest/directives">manifest directives</Xref>). What a report holds belongs
+            to LilyFrame, whose host writes it: see <a href="https://lilyframe.dev/">lilyframe.dev</a>.
         </p>
 
         <h2>frog diagnose</h2>

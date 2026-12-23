@@ -10,8 +10,13 @@ export fun App(): Node {
             project uses, with the SHA-256 of its archive. frog writes it next to <code>project.pad</code>, and it is
             committed with the project, so every machine installs the same bytes. This page gives its format, what
             an install does, where packages are unpacked and cached, and what the compiler checks before it
-            compiles.
+            compiles. Only the frog written in C# reads and writes it.
         </p>
+        <Warning>
+            <code>frog install</code> of the frog written in Froglet replaces this file with an empty one, without
+            asking: every version, every checksum and every granted capability is lost, with exit code 0. Do not run it
+            on a project that has a lock. The file is committed, so <code>git checkout frog.lock</code> brings it back.
+        </Warning>
         <Example id="tools/packages/lock/installed"/>
 
         <h2>The format</h2>

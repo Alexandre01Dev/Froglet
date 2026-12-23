@@ -1,0 +1,36 @@
+// An equals of the program that fails, fails the ==, the search or the lookup that ran it. The C# virtual
+// machine loses its place after one: what they print here is what the language says.
+class Id {
+    var n: Int = 0;
+    init(n: Int) { this.n = n; }
+    fun equals(other: Id): Bool {
+        if (other.n > 5) { throw Error("BIG", "too big to compare: ${other.n}"); }
+        return this.n == other.n;
+    }
+    fun hashCode(): Int { return 1; }
+}
+record Held { id: Id }
+
+fun trying(what: fun(): Any) {
+    try { print(what()); } catch (error: Error) { print(error.code, error.message); }
+}
+print(Id(1) == Id(1), Id(1) != Id(2), Held(id: Id(1)) == Held(id: Id(1)));
+trying(fun(): Any => Id(1) == Id(6));
+trying(fun(): Any => Id(1) != Id(7));
+trying(fun(): Any => if (Id(1) == Id(8)) "equal" else "not equal");
+trying(fun(): Any => Held(id: Id(1)) == Held(id: Id(9)));
+Any left = Id(1);
+Any right = Id(20);
+trying(fun(): Any => left == right);
+List<Id> list = [Id(1), Id(2)];
+Map<Id, Int> map = {};
+map[Id(1)] = 1;
+Set<Id> set = Set<Id>();
+set.add(Id(1));
+print(list.contains(Id(2)), list.indexOf(Id(2)), map.containsKey(Id(1)), set.contains(Id(1)));
+trying(fun(): Any => list.contains(Id(10)));
+trying(fun(): Any => list.indexOf(Id(11)));
+trying(fun(): Any => map.containsKey(Id(12)));
+trying(fun(): Any => set.contains(Id(13)));
+trying(fun(): Any => set.add(Id(14)));
+print(list.length, map.length, set.length);

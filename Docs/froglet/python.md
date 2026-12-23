@@ -4,8 +4,8 @@ Two directions:
 
 - **Python from Froglet**: a `.py` file beside a program is a module, and so is any module of the Python installed on the
   machine. Nothing to declare, no line in `project.pad`. The first part of this page.
-- **Froglet from Python** (`frog build --python`): a Froglet library becomes a typed Python package, installed with
-  pip from a wheel. The second part.
+- **Froglet from Python** (`frog build --lib --for python`): a Froglet file becomes a typed Python package, which pip
+  installs. The second part.
 
 ## Python from Froglet
 
@@ -39,6 +39,9 @@ file to know what is in it. `frog check` refuses `greet(3)` before anything runs
 A folder with an `__init__.py` is a package, as in Python: `import app.models.{User}` reads `app/models.py`, and
 `import app.{x}` its `__init__.py`. A file may import the project's other files, with the types they declare: when `app` says
 `from .models import User`, the `User` of `app` and that of `app.models` are one type.
+
+`include "scripts/words.py" as words;` names a file by its path. The file finds beside it what it imports, as when
+`python scripts/words.py` runs it.
 
 ### A module of Python, or a package you installed
 
@@ -119,10 +122,10 @@ print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
 An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
 attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
 constant of the class are called on the class. The fields of a dataclass, or of a pydantic model, are the parameters that make
-one: `User(name: "Ada", age: 36)`. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`,
-`dispose_`. As everywhere in Froglet, a file imports the classes whose methods it uses:
-`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
-`Shape` is asked for.
+one: `User(name: "Ada", age: 36)`. A dataclass without methods is a record, and a record of Froglet has no defaults: give all its
+fields. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`, `dispose_`. As everywhere in Froglet, a
+file imports the classes whose methods it uses: `import tools.{make, Stack}`. A class has the members of all its bases, and extends
+the first one, so a `Square` goes where a `Shape` is asked for.
 `print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
 base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
 
@@ -147,8 +150,9 @@ Any date = day(2026, 12, 22);
 print("${date.year} ${date.isoformat()} ${date.replace(year: 2027)}");   // 2026 2026-12-22 2027-12-22
 ```
 
-Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as one side is such an object. Nothing of it is
-checked before the program runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
+Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as one side is such an object. A comparison gives a
+`Bool`: numpy's, which compare element by element, are functions, `np.greater(a, 2)`. Nothing of it is checked before the program
+runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
 with a String's methods.
 
 That is how the objects of most packages are used, those of numpy for one. `frog add python numpy` puts it in the project's
@@ -226,8 +230,8 @@ What Python prints and what Froglet prints come out in the order of the calls, o
   others in, and a program that waits in Froglet does not hold it.
 - Ctrl-C and the other signals are the program's: Python does not take them, and Ctrl-C ends the program at once, without a
   `KeyboardInterrupt`. Python code that writes to a connection the other side has closed gets its `BrokenPipeError`, as it expects.
-- A call that does nothing takes about 0.13 µs, one that adds two numbers 0.23 µs, one that takes and gives a short text 0.4 µs
-  (processor time, Apple M2).
+- A call that does nothing takes about 0.15 µs, one that adds two numbers 0.25 µs, one that takes and gives a short text 0.45 µs
+  (processor time, Apple M2). A method of an `Any`, found by its name when the program runs, takes about 0.25 µs more.
 
 ### What a built program holds
 
@@ -278,6 +282,27 @@ The lines `interop python`, in `project.pad` and at the top of a file, are still
 - Opening a folder in an editor, or `frog check`, starts no Python and loads no library: only a program that runs does.
 
 ## Froglet from Python
+
+```bash
+frog build --lib --for python scoring.flet
+pip install ./build/python
+```
+
+```python
+from scoring import Card, Jump
+
+kim = Card("Kim")
+print(kim.add(Jump(120, 30, clean=True)))
+```
+
+The exports are Python functions, classes and dataclasses with their annotations and their docstrings, in a package that holds the compiled code:
+the program that installs it needs neither frog nor a compiler. `frog build --python` is the same command. A whole program becomes a command that
+pip installs with `frog build --for python main.flet`. [libraries.md](libraries.md#python) says how each type crosses, the errors, the threads and
+how to publish; `Examples/Interop/library` runs it.
+
+## The first frog
+
+What follows is `frog build --python` of the frog written in C#, which is frozen: its package holds bytecode and needs a runtime wheel.
 
 ```bash
 frog build --python scoring.flet -o build/python

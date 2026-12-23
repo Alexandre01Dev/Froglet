@@ -6,6 +6,12 @@
 #   dom-names    types of the program called Node, Document, Element, Text, Event and DocumentFragment, as the DOM's
 #   type-tests   is, as and declared types, every kind of value against every kind of type
 #   members      the members of String, List, Map, Int, Float, Error and Json, and the functions of std and std.math
+#   type-names   types of the program called Function and Style, as the language's
+#   sets         Set, its members, its order, what it refuses
+#   deque        Deque, PriorityQueue, the sorted and persistent collections, SlotMap
+#   futures      async functions, await, then, sleep, cancel, Future.failed
+#   numbers      the integers of a fixed width and lengths
+#   values       how each kind of value shows, what is equal, what is the same key; slot maps; a missing return
 #   page         the DOM's types, and the modules that ask a machine: std.platform, std.memory, std.system, std.trace
 # Then: Cli/PageRuntime.flet is what web/generate.sh writes, and a program that uses little loads a runtime cut to it.
 #
@@ -22,7 +28,7 @@ usage="usage: PageValues.sh <native frog> <work folder> | PageValues.sh expected
 
 if [ "${1:-}" = expected ]; then
     csfrog=${2:?$usage}
-    for name in dom-names type-tests members; do
+    for name in dom-names type-tests members sets deque futures numbers values type-names; do
         (cd "$programs" && "$csfrog" run --vm "$name.flet" 2>&1; echo "[exit $?]") > "$programs/$name.expected"
     done
     exit 0

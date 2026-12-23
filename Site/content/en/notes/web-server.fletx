@@ -1,19 +1,22 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/23-workers-and-actors", "book/26-capabilities"]}>
         <p>
-            The last chapter builds a small web server that puts the book together. It answers one question
-            over HTTP, how many primes there are below a number, and splits each count across four workers, so a
-            request uses four cores. On the way it uses modules, <code>Result</code> errors, tests, async functions,
-            workers and the <code>http</code> module.
+            This page builds a small web server. It answers one question over HTTP, how many primes there are below a
+            number, and splits each count across four workers, so a request uses four cores. On the way it uses
+            modules, <code>Result</code> errors, tests, async functions, workers and the <code>http</code> module.
+        </p>
+        <p>
+            Only the frog written in C# has that module. With the one written in Froglet, the server stops
+            at <code>HttpServer()</code> with <code>FLET3001</code>.
         </p>
         <Code text={"curl \"http://127.0.0.1:8080/primes?limit=1000000\"\n78498 primes below 1000000, counted by 4 workers"}/>
         <p>
             A server runs until it is stopped, which a page cannot show running. So the program is built the way the
-            command-line tool of <Xref page="book/27-final-project">chapter 13</Xref> was: everything that decides
+            command-line tool of <Xref page="book/27-final-project">chapter 27</Xref> was: everything that decides
             something lives in plain modules, run and tested here, and the server is a thin layer that only passes
             requests to them.
         </p>
@@ -22,9 +25,9 @@ export fun App(): Node {
         <p>Three modules and a tryout:</p>
         <ul>
             <li><code>primes.flet</code> counts the primes of a band of numbers, and <code>parallelCount</code> gives one
-                band to each worker and adds up what they return (<Xref page="book/23-workers-and-actors">chapter 15</Xref>).</li>
+                band to each worker and adds up what they return (<Xref page="book/23-workers-and-actors">chapter 23</Xref>).</li>
             <li><code>limits.flet</code> reads the limit a request gives, as text, into a number, or says why it cannot
-                with an <code>Err</code> (<Xref page="book/17-errors">chapter 9</Xref>). Nothing from a
+                with an <code>Err</code> (<Xref page="book/17-errors">chapter 17</Xref>). Nothing from a
                 request is trusted: only digits, and a bound, so that one request cannot keep the machine busy for an hour.</li>
             <li><code>answer.flet</code> writes the reply.</li>
             <li><code>main.flet</code> does for four limits what the server will do for each request.</li>
@@ -34,7 +37,7 @@ export fun App(): Node {
             <code>parseLimit</code> reads the digits one by one with <code>indexOf</code>, since a string gives up
             its characters by <code>substring</code>. <code>parallelCount</code> is an <code>async</code> function: it
             awaits each worker's <code>join()</code> in turn, while the four count at the same time. The tests in <code>limits_test.flet</code> run
-            with <code>frog test</code> in the project's folder (<Xref page="book/18-testing">chapter 12</Xref>):
+            with <code>frog test</code> in the project's folder (<Xref page="book/18-testing">chapter 18</Xref>):
         </p>
         <Code text={"frog test\nok    limits_test.flet › testReadsDigits (46 ms)\nok    limits_test.flet › testRefusesWhatIsNotALimit (3 ms)\nok    limits_test.flet › testCountsSmallRanges (1 ms)\n3 tests passed\n  1 file · 650 ms"}/>
 
@@ -43,7 +46,7 @@ export fun App(): Node {
         <Example id="notes/web-server/server"/>
         <ul>
             <li><code>include http;</code> brings in <code>HttpServer</code>, <code>HttpRequest</code> and <code>HttpResponse</code>.
-                It has no <code>std.</code> prefix (<Xref page="std/http">http</Xref>).</li>
+                It is short for <code>include std.http;</code> (<Xref page="std/http">std.http</Xref>).</li>
             <li><code>server.get("/primes", primes)</code> routes a path to a handler. <code>request.query</code> is
                 the query string as a map, and <code>get("limit", "")</code> reads it with a default.</li>
             <li>A handler is a plain function, not an async one: <code>server.get</code> takes
@@ -74,24 +77,21 @@ export fun App(): Node {
                 the counts they return cross by copy, so nothing is shared.</li>
         </ul>
         <Warning>
-            In this release the host finishes one handler, its futures included, before it runs the next one: a
+            The host finishes one handler, its futures included, before it runs the next one: a
             request sent while a count of two million was running was answered only when that count ended, nine
             seconds later instead of a few milliseconds. Each request uses four cores, but requests are served one
             after the other. Keep limits bounded, as <code>parseLimit</code> does.
         </Warning>
 
         <h2>What it may reach</h2>
-        <p> <code>http</code> stands
-            for the
-            capability <code>net</code> (<Xref page="book/26-capabilities">chapter 20</Xref>). An application needs no line for it today; a
-            package that serves HTTP declares <code>capabilities net</code>, and the project that uses it grants it.
-        </p>
-        <Upcoming branch="feat/caps-grants">
-            The application states the endpoints it may use, and <code>listen</code> checks them: with
-            the line <code>capability net "localhost:8080"</code> in the project block, listening anywhere else fails
+        <p>
+            A server needs the capability <code>net</code> (<Xref page="book/26-capabilities">chapter 26</Xref>). The
+            application states the addresses it may use, and <code>listen</code> checks them: with the
+            line <code>capability net "localhost:8080"</code> in the project block, listening anywhere else fails
             with <code>FLET3006</code>, whose message names the line to add. A port given
-            by <code>frog run --port</code> is the host's choice, so only the address is checked then.
-        </Upcoming>
+            by <code>frog run --port</code> is the host's choice, so only the address is checked then. A package that
+            serves HTTP declares <code>capabilities net</code>, and the project that uses it grants it.
+        </p>
 
         <h2>Going further</h2>
         <ul>
@@ -102,8 +102,8 @@ export fun App(): Node {
             <li>Add a route whose path has a parameter (<code>{"/primes/{limit}"}</code>, read with <code>request.params</code>).</li>
         </ul>
         <p>
-            The <Xref page="notes/http-server">HTTP server recipe</Xref> and <Xref page="notes/http">HTTP by
-            example</Xref> show more of the module; <Xref page="std/http">its reference</Xref> lists every member.
+            <Xref page="notes/http-server">Serve HTTP</Xref> and <Xref page="notes/http">HTTP client and
+            server</Xref> show more of the module; <Xref page="std/http">its reference</Xref> lists every member.
         </p>
 
         <h2>The end of the book</h2>
@@ -111,10 +111,10 @@ export fun App(): Node {
             You have seen the whole language and its tools: values and types, records and classes, enums and match,
             modules and projects, errors and tests, generics and closures, async code and workers, user interfaces,
             the web, platforms, C, and capabilities. The appendices that follow are for looking things up: the
-            keywords, the operators, the tiers, the tools and the versions. From here, the <Xref page="notes/index">By
-            Example</Xref> part shows short programs for each feature, and the <Xref page="notes/index">Learn by
-            building</Xref> part makes a game, a desktop application, a command-line tool and a library from start
-            to end.
+            keywords, the operators, the tiers, the tools and the versions. From here, <Xref page="notes/index">Field
+            Notes</Xref> shows short programs for each feature, and three longer projects: this server,
+            a <Xref page="notes/build-cli-tool">command-line tool</Xref> and
+            a <Xref page="notes/build-library">library</Xref>.
         </p>
     </Page>;
 }

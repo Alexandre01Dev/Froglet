@@ -6,10 +6,15 @@ import site.{Page, Code, Note, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
-            Three commands look after what goes around frog: <code>frog doctor</code> says what is installed and what
-            is missing, <code>frog setup</code> installs the parts, and <code>frog update --self</code> updates frog
-            and the parts it installed. <Xref page="tools/installers">Installing Froglet</Xref> covers the installers
-            that put frog itself on a machine.
+            Froglet cannot be installed yet. The release will come on GitHub.
+        </p>
+        <p>
+            Three commands look after what goes around frog, in the frog written in C#: <code>frog doctor</code> says
+            what is installed and what is missing, <code>frog setup</code> installs the parts,
+            and <code>frog update --self</code> updates frog and the parts it installed. The last two take their files
+            from a release, and none is public. The frog written in Froglet has <code>frog doctor</code> only, which
+            looks for what it needs to make a program. <Xref page="tools/installers">Installing and updating</Xref> covers
+            the installers that put frog itself on a machine.
         </p>
 
         <h2>Synopsis</h2>
@@ -61,9 +66,9 @@ export fun App(): Node {
         <p>
             A part already there is left alone, unless the release has a newer version of one
             that <code>frog setup</code> itself installed. The files come from the first of: the copy the Windows
-            setup left
-            in <code>~/.frog/share</code>, when it is of this frog's version; <code>--from</code>;
-            <code>FROG_DOWNLOAD_BASE</code>; the newest frog release of the forge. Each file is checked against the
+            setup left in <code>~/.frog/share</code>, when it is of this frog's version; the source
+            that <code>--from</code> gives; the one that <code>FROG_DOWNLOAD_BASE</code> gives; the newest release. Each
+            file is checked against the
             SHA-256 listed in the release's <code>release.json</code>. On macOS, downloaded programs are signed ad
             hoc. Then the C compiler is checked, never installed, and frog warns when <code>~/.frog/bin</code> is not
             on the <code>PATH</code>. Exit code 1 when a part failed.
@@ -82,17 +87,17 @@ export fun App(): Node {
             does the same.
         </p>
         <ul>
-            <li>The release comes from <code>--from</code>, else <code>FROG_DOWNLOAD_BASE</code>, else the
-                newest <code>frog-v…</code> release of the forge. Only <code>https</code> addresses are accepted.</li>
+            <li>The release comes from <code>--from</code>, else <code>FROG_DOWNLOAD_BASE</code>, else it is the
+                newest <code>frog-v…</code> release. Only <code>https</code> addresses are accepted.</li>
             <li>Every file is checked against <code>release.json</code>. The new frog is run (<code>frog --version
                 --plain</code>) before it replaces the current one. On Windows the running program is renamed aside
                 and removed at the next start.</li>
             <li><code>--yes</code> does not ask; <code>--force</code> installs again even when nothing is newer.</li>
             <li>A frog run from a build is refused (<code>Pull and build the checkout instead</code>), and so is one
-                installed by Homebrew (<code>brew upgrade frog</code>).</li>
+                installed by Homebrew, which updates it itself.</li>
         </ul>
         <Warning>
-            <code>FROG_DOWNLOAD_TOKEN</code> is sent only to the forge's host, never to an address given
+            <code>FROG_DOWNLOAD_TOKEN</code> is sent only to the host of the release, never to an address given
             by <code>--from</code> or <code>FROG_DOWNLOAD_BASE</code>. A 401 or 403 answer suggests setting it, or
             using <code>--from</code>.
         </Warning>

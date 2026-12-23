@@ -1,0 +1,10 @@
+const visits = ["Kero", "Lily", "Kero", "Moss", "Kero"];
+
+Map<String, Int> count = {};
+for (name in visits) {
+    count[name] = count.get(name, 0) + 1;
+}
+
+for (name, times in count) {
+    print(name, times);
+}

@@ -1,0 +1,7 @@
+{
+    "id": "book/19-modules-and-projects/private",
+    "expectCodes": [
+        "FLET1306"
+    ],
+    "expectExit": 1
+}

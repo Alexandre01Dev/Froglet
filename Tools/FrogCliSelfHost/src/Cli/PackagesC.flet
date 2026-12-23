@@ -9,8 +9,8 @@ import Foreign.ForeignUnit.{ForeignLibrary};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{listDir};
 import Host.FileSystem.{combine, fileExists, getFileName, isDirectory, lastIndexOf};
+import Cli.Tools.{toolOutput};
 include std.platform as platform;
-include std.process as process;
 
 /// What a library of C is on this machine.
 export class SystemLibrary {
@@ -142,7 +142,7 @@ fun installCommand(name: String, homebrew: String): String {
     if (programIn("apt-get", nowhere) != null) {
         // The package that brings the headers of libzstd is libzstd-dev.
         try {
-            for (line in splitOn(process.output("apt-cache", ["search", "--names-only", "^(lib)?${bareLibrary(name).replace("+", "\\+").replace(".", "\\.")}[0-9.-]*-dev\$"]), "\n")) {
+            for (line in splitOn(toolOutput("apt-cache", ["search", "--names-only", "^(lib)?${bareLibrary(name).replace("+", "\\+").replace(".", "\\.")}[0-9.-]*-dev\$"]), "\n")) {
                 Int dash = line.indexOf(" - ");
                 if (dash > 0) {
                     return "sudo apt install ${line.substring(0, dash)}";

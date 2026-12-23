@@ -1,0 +1,36 @@
+// What broke a program without a word, or on a text nobody reads (tests/dew.sh): each is said at its place.
+// What stands at the top of a body only.
+shader Wet() {
+    if front {
+        vary h: Float
+        vertex { h = position.y }
+        pixel { color.r = h }
+    } else {
+        texture grain = "grain.png"
+    }
+    for i in 0..2 { attribute tint: Vec3 }
+}
+
+// Two attributes at one place, and one with two.
+engine crowded {
+    attribute normal at 3
+    attribute uv at 3
+    attribute normal at 4
+}
+
+// Words of Froglet, and names it has already, where it sees them.
+export shader Program(class: Float) { pixel { color.r = class } }
+export shader Named(write: Float, fine: Tag) { pixel { color.r = write * fine.init } }
+export fun use(init: Float): Float { return init }
+struct Tag { init: Float }
+
+// And where it does not: they are DEW's names, as good as others.
+shader Target(class: Float) { pixel { color.r = class } }
+export shader Within(program: Float, inside: shader) { pixel { color = inside.color * program } }
+export fun kept(write: Float): Float { return write }
+export shader Shown(match: Float, from: Float) { Target(class: match * from) }
+
+// Two structs of one name, one of them from another file.
+import lantern.{Lantern as Lamp}
+export struct Lantern { size: Float }
+export fun lit(lamp: Lamp, lantern: Lantern): Float { return lamp.reach * lantern.size }

@@ -1,0 +1,104 @@
+// The program of a debugging session: found as `frog run` finds one (a .flet file, a project.pad, or the folder of
+// either), then compiled in memory to the bytecode the debugged machine runs.
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getFileName, getDirectoryName, combine, isPathRooted, endsWithIgnoreCase, currentDirectory};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import CompileDriver.{compileSource, CompiledSource, setBytecodeBackend};
+import Hosting.FletHost.{FletHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Cli.AnalysisSession.{defaultHost};
+import Cli.SlangTools.{SlangTools};
+import Cli.Diagnostics.{hintedDiagnostics};
+import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest, findProjectRoot};
+
+/// What a launch runs. `problem` says why there is nothing to run.
+export class DebugTarget {
+    var entryPath: String = "";
+    /// The function called after the top level (project.pad's `startup`), or null.
+    var startup: String? = null;
+    /// How the console names the program.
+    var name: String = "";
+    var problem: String? = null;
+}
+
+export fun findDebugTarget(program: String, folder: String?): DebugTarget {
+    DebugTarget target = DebugTarget();
+    String path = getFullPath(if (isPathRooted(program)) program else combine(folder ?? currentDirectory(), program));
+    Bool isManifest = getFileName(path) == "project.pad";
+    if (isDirectory(path) || isManifest) {
+        String root = if (isManifest) getDirectoryName(path) ?? path else path;
+        ProjectManifest? project = loadProjectManifest(root);
+        var entry = "main.flet";
+        if (project != null) {
+            entry = project.startupFile ?? entry;
+            target.startup = project.startupFunction;
+        }
+        target.entryPath = combine(root, entry);
+        target.name = "project " + getFileName(root) + " (" + entry + ")";
+        if (project == null && !fileExists(target.entryPath)) {
+            target.problem = "'" + root + "' contains neither project.pad nor main.flet.";
+        } else if (!fileExists(target.entryPath)) {
+            target.problem = "Nothing to run: '" + target.entryPath + "' does not exist. Add a 'startup' line to project.pad, or a main.flet.";
+        }
+        return target;
+    }
+    target.entryPath = path;
+    target.name = getFileName(path);
+    if (!fileExists(path)) {
+        target.problem = "The file '" + path + "' does not exist.";
+    } else if (!endsWithIgnoreCase(path, ".flet")) {
+        target.problem = "The program must be a .flet file, a project.pad, or a project folder.";
+    } else {
+        String? root = findProjectRoot(getDirectoryName(path) ?? path);
+        ProjectManifest? project = if (root == null) null else loadProjectManifest(root);
+        if (project != null) {
+            target.startup = project.startupFunction;
+        }
+    }
+    return target;
+}
+
+/// The compiled program, or its errors.
+export class DebugBuild {
+    var bytes: List<UInt8>? = null;
+    var errorCount: Int = 0;
+    var errors: String = "";
+}
+
+export fun buildForDebugging(entryPath: String): DebugBuild {
+    DebugBuild build = DebugBuild();
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        build.errorCount = 1;
+        build.errors = "error: cannot read '" + entryPath + "'.\n";
+        return build;
+    }
+    // The program is compiled as `frog run` compiles it: the debugged machine runs what the bytecode backend refuses
+    // (FletVirtualMachine.asNative).
+    setBytecodeBackend(false);
+    FletHost host = defaultHost();
+    host.isForPage = false;
+    host.slang = SlangTools();
+    CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
+    List<String> lines = [];
+    for (diagnostic in hintedDiagnostics(compiled.diagnostics)) {
+        if (!str(diagnostic.severity).endsWith("Error")) {
+            continue;
+        }
+        build.errorCount += 1;
+        TextPosition position = diagnostic.position;
+        lines.add(diagnostic.filePath + ":" + str(position.line) + ":" + str(position.column) + ": error " + diagnostic.code + ": " + diagnostic.message + "\n");
+        String? help = diagnostic.help;
+        if (help != null) {
+            lines.add("  = help: " + help + "\n");
+        }
+    }
+    build.errors = lines.join("");
+    var module = compiled.module;
+    if (module != null && build.errorCount == 0) {
+        build.bytes = writeBytecode(module, host);
+    }
+    return build;
+}

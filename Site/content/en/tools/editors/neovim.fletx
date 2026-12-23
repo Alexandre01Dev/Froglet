@@ -10,7 +10,8 @@ export fun App(): Node {
         <p>The Neovim plugin (<code>Editors/Neovim</code>, requiring Neovim 0.11 or newer) contains no language logic of its own: it provides filetype detection, shallow fallback syntax files, read-only contract protection, workspace language-package adoption and an LSP configuration for <code>froglet-lsp</code>.</p>
 
         <h2>Installing and starting</h2>
-        <p>Install <code>froglet-lsp</code> with <code>frog setup --only lsp</code> (or build it from source with <code>dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj -c Release</code> and check <code>froglet-lsp --version</code>, which prints <code>froglet-lsp 0.2.0</code>). Then load <code>Editors/Neovim</code> with your plugin manager or link it into <code>~/.config/nvim/pack/froglet/start/froglet</code>:</p>
+        <p>Froglet cannot be installed yet. The release will come on GitHub.</p>
+        <p>The plugin needs the language server, <code>froglet-lsp</code> (<code>froglet-lsp --version</code> prints <code>froglet-lsp 0.2.0</code>), and its own folder, <code>Editors/Neovim</code> of Froglet's repository. Load that folder with your plugin manager, or link it into <code>~/.config/nvim/pack/froglet/start/froglet</code>:</p>
         <Code text={"-- lazy.nvim (use lazy = false if you edit .moss files)\n{\n  dir = \"/path/to/froglet/Editors/Neovim\",\n  name = \"froglet\",\n  lazy = false,\n  config = function()\n    require(\"froglet\").setup()\n  end,\n}"}/>
         <p>With <code>Editors/Neovim</code> on <code>runtimepath</code>, you can also enable the shipped Neovim 0.11 LSP config directly without calling <code>setup()</code>:</p>
         <Code text={"vim.lsp.enable(\"froglet_lsp\")"}/>

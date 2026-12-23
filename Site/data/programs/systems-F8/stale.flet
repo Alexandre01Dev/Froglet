@@ -1,0 +1,7 @@
+fun reset(scores: List<Int>) {
+    ref var best = scores[0];
+    scores.clear();
+    best = 10;
+}
+
+reset([3, 8, 1]);

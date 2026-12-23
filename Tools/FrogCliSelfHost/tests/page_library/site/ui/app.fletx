@@ -1,0 +1,8 @@
+include std.dom;
+include "app.moss" as s;
+
+/// A greeting and a button that counts.
+export fun App(): Node {
+    state count = 0;
+    return <main class={s.hello}><p>Hello</p><button onClick={fun(e: Event) { count += 1; }}>{count}</button></main>;
+}

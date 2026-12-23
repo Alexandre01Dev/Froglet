@@ -1,0 +1,2 @@
+List<String> names = ["Ada", "Alan"];
+for (i, name in names) { print(i, name); }

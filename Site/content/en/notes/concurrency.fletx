@@ -43,14 +43,14 @@ export fun App(): Node {
             chunks, hands them to a pool of <code>cpuCount()</code> workers it keeps for the whole program, and
             gives the results in the order of the list. The function runs on another worker, so it is a function
             declared at module scope or a lambda written in the call that captures only consts. Below a few hundred
-            elements a call runs in sequence unless <code>sequential: false</code> says otherwise, and
-            <code>FROGLET_THREADS=1</code> runs every call in sequence.
+            elements a call runs in sequence unless <code>sequential: false</code> says otherwise,
+            and <code>FROGLET_THREADS=1</code> runs every call in sequence.
         </p>
         <p>
-            std.parallel also brings a syntax, on unless <code>syntax.deny = [std.parallel]</code>:
-            <code>pool for (text in texts) {"{"} countWords(text) {"}"}</code> runs the body on the pool and waits,
-            <code>await pool for (...) {"{"} ... {"}"}</code> gives the values in order, and
-            <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> runs each statement as a task and
+            std.parallel also brings a syntax, on unless <code>syntax.deny = [std.parallel]</code>: <code>pool for
+            (text in texts) {"{"} countWords(text) {"}"}</code> runs the body on the pool and
+            waits, <code>await pool for (...) {"{"} ... {"}"}</code> gives the values in order,
+            and <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> runs each statement as a task and
             binds the variables once the block ends.
         </p>
         <Warning>
@@ -91,8 +91,8 @@ export fun App(): Node {
 
         <Note>
             What crosses between workers, <code>move</code>, and the failures of workers nobody joins are
-            in <Xref page="notes/workers">Workers by example</Xref>; supervisors that restart failed actors
-            in <Xref page="notes/actors">Actors by example</Xref>. The native C backend refuses a program that
+            in <Xref page="notes/workers">Workers</Xref>; supervisors that restart failed actors
+            in <Xref page="notes/actors">Actors</Xref>. The native C backend refuses a program that
             spawns a worker (<Diag code="FLETC1530"/>).
         </Note>
     </Page>;

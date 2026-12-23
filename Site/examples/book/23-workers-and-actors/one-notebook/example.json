@@ -1,0 +1,7 @@
+{
+    "id": "book/23-workers-and-actors/one-notebook",
+    "expectCodes": [
+        "FLET1983"
+    ],
+    "expectExit": 1
+}

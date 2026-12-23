@@ -1,0 +1,7 @@
+Int jumps = 3;
+jumps = jumps + 1;
+print(jumps);
+
+var anything = 3;
+anything = "three";
+print(anything);

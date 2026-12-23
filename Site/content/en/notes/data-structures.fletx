@@ -89,6 +89,5 @@ export fun App(): Node {
             machine and on typed IL, checked by the test corpus; the native C backend runs the first, and names the
             construct it does not compile yet for the others.
         </Note>
-        <Code text={"frog run Examples/Froglet/data_structures/02_deque_maze_bfs.flet           # the virtual machine\nfrog run --il Examples/Froglet/data_structures/02_deque_maze_bfs.flet      # typed IL\nfrog run --native Examples/Froglet/data_structures/01_list_undo_redo.flet  # native C, with a C compiler"}/>
     </Page>;
 }

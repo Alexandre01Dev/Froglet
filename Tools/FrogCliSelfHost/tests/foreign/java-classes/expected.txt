@@ -1,4 +1,5 @@
 Frog(pond, 2.0) 4 at 2.0 pond jumps 4 Frog(new, 0.0)
+pond jumps 10
 Frog(pond, 5.0) 5 true false
 pond jumps
 pond says 3 times pond says [1, 2]
@@ -7,6 +8,7 @@ pond: 4 legs, 2 oak: 4 legs, 10 tree: 4 legs, 10 pond: 4 legs, 1
 true false
 13 pond/pond says 2 times/pond says hi oak/oak says 2 times/oak says hi
 still 0 at 0.0 still false true
+still at -1.0
 Frog(a, 1.0) true true
 Frog(b, 10.0) true true
 still false false

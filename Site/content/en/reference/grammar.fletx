@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -46,7 +46,7 @@ export fun App(): Node {
 
         <h2>Variables</h2>
         <p>
-            The three forms, the type written first or after a colon, and the reference alias are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/memory/safety">Memory safety</Xref>.
+            The three forms, the type written first or after a colon, and the reference alias are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/memory/safety">Reference safety</Xref>.
         </p>
         <Code text={"variableDecl  = nameFirstDecl | typeFirstDecl | refDecl ;\nnameFirstDecl = ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] [ \"=\" expression ] ;\ntypeFirstDecl = [ \"var\" | \"const\" ] typeRef IDENT [ \"=\" expression ] ;\nrefDecl       = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
 
@@ -128,9 +128,10 @@ export fun App(): Node {
         <Code text={"extensionForm = (* a statement, member or expression declared by an activated package *) ;"}/>
 
         <h2>Markup</h2>
-        <Upcoming branch="feat/fletx-moss">
-            Markup and the four declarations of a component are read in <code>.fletx</code> files only, on the branch <code>feat/fletx-moss</code>. The rules are in <Xref page="reference/expressions/markup">Markup</Xref>.
-        </Upcoming>
+        <p>
+            Markup and the four declarations of a component are read in <code>.fletx</code> files only. The rules are
+            in <Xref page="reference/expressions/markup">Markup</Xref>.
+        </p>
         <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { componentArg } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\ncomponentArg = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\nuiDecl    = 'state' IDENT [ \":\" typeRef ] \"=\" expression\n          | 'derived' IDENT [ \":\" typeRef ] \"=\" expression\n          | 'effect' block\n          | 'store' block ;                             (* at the start of a statement *)"}/>
     </Page>;
 }

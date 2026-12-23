@@ -1,6 +1,6 @@
 // covers: toolchain-cli.build-web toolchain-cli.frog-build-target-web toolchain-cli.fletx.frog-build
 include std.dom;
-import site.{Page, Example, Code, Note, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/build"]}>
@@ -64,22 +64,13 @@ export fun App(): Node {
             folder, <code>--lib</code>, an output inside the site).
         </p>
 
-        <Upcoming branch="feat/fletx-moss">
-            <p>
-                A folder of <code>.fletx</code> applications needs no HTML or CSS of its own: the build writes the
-                page, the templates its components clone, the style sheet its MOSS modules make, and the JavaScript.
-                Built from the branch, the counter example
-                becomes <code>app.html</code>, <code>app.js</code> and <code>froglet-page.js</code>; built from main,
-                the same folder only has its files copied. A single <code>.fletx</code> file is accepted where
-                a <code>.flet</code> file is.
-            </p>
-            <Code text={"frog build --target web counter -o counter-web\nBuilt the site for the web\n  …/counter-web/app.js  20.5 KiB (6.9 KiB gzipped)\n  …/counter-web/froglet-page.js  879 B (534 B gzipped)\n  5 files written to …/counter-web\n  page runtime parts: none (text, attributes and logs only)"}/>
-            <p>
-                MOSS styles need a frog built with the MOSS compiler; without it a <code>.moss</code> include is <code>FLET1280</code>. The native side of
-                the same application is built with <Xref page="tools/frog/build-lib">frog build
-                --lib</Xref>, and fletx describes the language.
-            </p>
-        </Upcoming>
+        <h2>Screens</h2>
+        <p>
+            A folder of <code>.fletx</code> screens needs no HTML or CSS of its own: the build writes the page, the
+            script, and a style sheet when a screen includes a <code>.moss</code> file. A single <code>.fletx</code> file
+            is accepted too. <Xref page="notes/fletx">fletx components</Xref> shows how to write one.
+        </p>
+        <Code text={"frog build --target web counter -o counter-web\nBuilt the screens for the web: …/counter-web\n  app.html, app.js, froglet-vm.js, and app.css when it includes a .moss file"}/>
         <Note>
             This documentation site is built with this command, page by page.
         </Note>

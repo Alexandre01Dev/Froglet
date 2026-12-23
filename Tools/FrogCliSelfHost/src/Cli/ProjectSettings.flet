@@ -1,0 +1,459 @@
+// The settings of a project, read from and written to its manifest: FrogProjectSettings
+// (Froglet.Packages/Projects/FrogProjectSettings.cs), over ManifestTree. A function that refuses keeps its refusal
+// (Said.refused) and gives null; a written manifest is read again by the compiler's reader before it is kept.
+import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty, padBlock, padTexts, padQuoted, padList, setPadName, setPadProperty, removePadProperty, replacePadStatements};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.ProjectSchema.{ProjectSetting, projectSettings};
+import Cli.Said.{refused};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.FileSystem.{combine, combineAll, fileExists, isDirectory};
+import Host.Files.{listDir};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+
+/// The value of a setting: a text, a list's items, or a map's entries (`names` beside `items`). None of them: not set.
+export class SettingValue {
+    var text: String? = null;
+    var items: List<String> = [];
+    var names: List<String>? = null;
+}
+
+export fun textValue(text: String): SettingValue {
+    SettingValue value = SettingValue();
+    value.text = text;
+    return value;
+}
+
+export fun itemsValue(items: List<String>): SettingValue {
+    SettingValue value = SettingValue();
+    value.items = items;
+    return value;
+}
+
+export fun entriesValue(names: List<String>, texts: List<String>): SettingValue {
+    SettingValue value = SettingValue();
+    if (names.length > 0) { value.names = names; }
+    value.items = texts;
+    return value;
+}
+
+export fun isUnset(value: SettingValue): Bool { return value.text == null && value.items.length == 0; }
+
+/// The value on one line: `net, process`, `json ^1.2.0, text ^0.3.0`.
+export fun shownValue(value: SettingValue): String {
+    if (value.text != null) { return value.text as String; }
+    List<String>? names = value.names;
+    if (names == null) { return value.items.join(", "); }
+    List<String> shown = [];
+    for (i in 0..value.items.length) { shown.add("${(names as List<String>)[i]} ${value.items[i]}"); }
+    return shown.join(", ");
+}
+
+export fun sameValue(a: SettingValue, b: SettingValue): Bool {
+    return a.text == b.text && a.items.length == b.items.length && (a.names == null) == (b.names == null) && shownValue(a) == shownValue(b) &&
+        a.items.join("\n") == b.items.join("\n");
+}
+
+export fun settingNamed(id: String): ProjectSetting? {
+    for (setting in projectSettings()) {
+        if (setting.id == id) { return setting; }
+    }
+    return null;
+}
+
+/// The setting `id`; null, with the refusal kept, when there is none.
+export fun requiredSetting(id: String): ProjectSetting? {
+    ProjectSetting? found = settingNamed(id);
+    if (found != null) { return found; }
+    var close = "";
+    for (setting in projectSettings()) {
+        if (setting.id.startsWith(id) || id.startsWith(setting.id)) { close = setting.id; break; }
+    }
+    refused("unknown setting '${id}'.", if (close == "") "frog config list shows every setting." else "Did you mean '${close}'? frog config list shows every setting.");
+    return null;
+}
+
+/// `app` for app.id; null for a setting at the top of the manifest.
+fun ownerOf(setting: ProjectSetting): String? {
+    return if (setting.storage == "ownedproperty") setting.id.substring(0, setting.id.indexOf(".")) else null;
+}
+
+fun keyOf(setting: ProjectSetting): String {
+    return if (setting.storage == "ownedproperty") setting.id.substring(setting.id.indexOf(".") + 1) else setting.id;
+}
+
+/// The keyword of a statement setting, then the first word that selects its statements (`forbid module …`).
+fun statementWords(setting: ProjectSetting): List<String> {
+    if (setting.id == "forbid.module") { return ["forbid", "module"]; }
+    if (setting.id == "forbid.package") { return ["forbid", "package"]; }
+    if (setting.id == "grant") { return ["capability", ""]; }
+    return [setting.id, ""];
+}
+
+export fun grantNames(): List<String> { return ["net", "fs", "fs-read", "env"]; }
+
+fun statementsOf(document: PadDocument, setting: ProjectSetting): List<PadEntry> {
+    List<String> words = statementWords(setting);
+    List<PadEntry> found = [];
+    for (entry in document.entries) {
+        PadEntry one = entry;
+        if (one.shape != "statement" || one.key.text != words[0]) { continue; }
+        String first = if (one.words.length > 0) one.words[0].text else "";
+        if (words[1] != "") {
+            if (first == words[1]) { found.add(one); }
+        } else if (words[0] == "capability") {
+            // capability camera "Why.": a device's, not a grant.
+            if (grantNames().contains(first)) { found.add(one); }
+        } else if (words[0] != "forbid" || (first != "module" && first != "package")) {
+            found.add(one);
+        }
+    }
+    return found;
+}
+
+/// The folders of .froglet/languages that hold a language.json.
+fun languagesOf(folder: String): List<String> {
+    String root = combineAll([folder, ".froglet", "languages"]);
+    List<String> found = [];
+    if (!isDirectory(root)) { return found; }
+    List<String> none = [];
+    for (name in listDir(root) ?? none) {
+        if (fileExists(combineAll([root, name, "language.json"]))) { found.add(name); }
+    }
+    found.sort();
+    return found;
+}
+
+fun isOneText(setting: ProjectSetting): Bool { return setting.kind == "text" || setting.kind == "choice"; }
+
+export fun valueIn(document: PadDocument, setting: ProjectSetting, folder: String): SettingValue {
+    if (setting.storage == "header") {
+        PadValue? name = document.name;
+        return if (name == null) SettingValue() else textValue((name as PadValue).text);
+    }
+    if (setting.storage == "files") { return itemsValue(languagesOf(folder)); }
+    if (setting.storage == "block") {
+        PadEntry? block = padBlock(document.entries, setting.id);
+        List<String> names = [];
+        List<String> texts = [];
+        if (block != null) {
+            for (entry in (block as PadEntry).inside) {
+                PadEntry one = entry;
+                PadValue? value = one.value;
+                if (one.shape == "property" && value != null) {
+                    names.add(one.key.text);
+                    texts.add((value as PadValue).text);
+                }
+            }
+        }
+        return entriesValue(names, texts);
+    }
+    if (setting.storage == "statement") {
+        List<String> items = [];
+        Int skipped = if (statementWords(setting)[1] == "") 0 else 1;
+        for (statement in statementsOf(document, setting)) {
+            if (setting.id == "grant") {
+                List<String> words = [];
+                for (word in statement.words) { words.add(if (word.kind == "string") padQuoted(word.text) else word.text); }
+                if (words.length > 0) { items.add(if (words.length == 1) words[0] else words[0] + " " + words[1:].join(", ")); }
+                continue;
+            }
+            for (i in skipped..statement.words.length) {
+                if (!items.contains(statement.words[i].text)) { items.add(statement.words[i].text); }
+            }
+        }
+        return itemsValue(items);
+    }
+    List<PadEntry> entries = document.entries;
+    String? owner = ownerOf(setting);
+    if (owner != null) {
+        PadEntry? block = padBlock(entries, owner as String);
+        if (block == null) { return SettingValue(); }
+        entries = (block as PadEntry).inside;
+    }
+    PadEntry? property = padProperty(entries, keyOf(setting));
+    if (property == null) { return SettingValue(); }
+    List<String> texts = padTexts((property as PadEntry).value as PadValue);
+    if (isOneText(setting)) { return textValue(if (texts.length > 0) texts[0] else ""); }
+    return itemsValue(texts);
+}
+
+fun choiceWords(setting: ProjectSetting): List<String> {
+    List<String> words = [];
+    for (i in 0..setting.choices.length) {
+        if (i % 3 == 0) { words.add(setting.choices[i]); }
+    }
+    return words;
+}
+
+fun wordProblem(setting: ProjectSetting, word: String): String? {
+    if (word.length > 2000) { return "${setting.label} is longer than 2000 characters."; }
+    Bool isChoice = choiceWords(setting).contains(word);
+    if (setting.choices.length > 0 && !setting.openChoices && !isChoice) {
+        return "'${word}' is not a choice of ${setting.label}: ${choiceWords(setting).join(", ")}.";
+    }
+    if (setting.id == "name") { return FletPackageNaming.refusal(word); }
+    if (setting.id == "grant") {
+        return if (grantStatement(word) != null) null else
+            "'${word}' is not a grant: ${grantNames().join(", ")}, then what it is limited to (net \"api.example.org:443\", env HOME, \"FROG_*\").";
+    }
+    if (setting.form != null && !isChoice && !matchesPattern(setting.form as String, word)) { return "'${word}' is not a valid ${setting.label.toLower()}."; }
+    return null;
+}
+
+fun hasRepeat(words: List<String>): Bool {
+    List<String> seen = [];
+    for (word in words) {
+        if (seen.contains(word)) { return true; }
+        seen.add(word);
+    }
+    return false;
+}
+
+/// Why `value` cannot be the setting's, or null when it can.
+export fun valueProblem(setting: ProjectSetting, value: SettingValue): String? {
+    if (isUnset(value)) { return if (setting.storage == "header") "a project needs a name." else null; }
+    List<String>? names = value.names;
+    if (isOneText(setting)) {
+        return if (value.text == null || value.items.length > 0) "${setting.label} takes one value." else wordProblem(setting, value.text as String);
+    }
+    if (setting.kind == "map") {
+        if (value.text != null || names == null) { return "${setting.label} takes names and values."; }
+        for (i in 0..value.items.length) {
+            String? problem = FletPackageNaming.refusal((names as List<String>)[i]) ?? wordProblem(setting, value.items[i]);
+            if (problem != null) { return problem; }
+        }
+        return if (hasRepeat(names as List<String>)) "${setting.label} names a package twice." else null;
+    }
+    if (value.text != null || names != null) { return "${setting.label} takes a list."; }
+    for (item in value.items) {
+        String? problem = wordProblem(setting, item);
+        if (problem != null) { return problem; }
+    }
+    if (hasRepeat(value.items)) { return "${setting.label} lists a value twice."; }
+    if (setting.id == "grant") {
+        List<String> seen = [];
+        for (item in value.items) {
+            String trimmed = item.trim();
+            Int space = trimmed.indexOf(" ");
+            String capability = if (space < 0) trimmed else trimmed.substring(0, space);
+            if (seen.contains(capability)) { return "one capability statement for each name: '${capability}' is given twice (list its values in one: env HOME, \"FROG_*\")."; }
+            seen.add(capability);
+        }
+    }
+    return null;
+}
+
+/// A grant as the arguments of its `capability` statement; null when it is not one.
+fun grantStatement(item: String): String? {
+    String trimmed = item.trim();
+    Int space = trimmed.indexOf(" ");
+    String capability = if (space < 0) trimmed else trimmed.substring(0, space);
+    if (!grantNames().contains(capability)) { return null; }
+    if (space < 0) { return capability; }
+    List<String> parts = [];
+    var part = "";
+    var quoted = false;
+    String values = trimmed.substring(space + 1);
+    var i = 0;
+    while (i < values.length) {
+        String c = values.substring(i, 1);
+        if (quoted && c == "\\" && i + 1 < values.length) {
+            part += c;
+            i += 1;
+            part += values.substring(i, 1);
+        } else if (c == "," && !quoted) {
+            parts.add(part);
+            part = "";
+        } else {
+            if (c == "\"") { quoted = !quoted; }
+            part += c;
+        }
+        i += 1;
+    }
+    parts.add(part);
+    List<String> written = [];
+    for (each in parts) {
+        var target = each.trim();
+        if (target.length >= 2 && target.startsWith("\"") && target.endsWith("\"")) {
+            target = target.substring(1, target.length - 2).replace("\\\"", "\"").replace("\\\\", "\\");
+        }
+        if (target.length == 0 || target.contains("\"") || !matchesPattern("^[^\\u0000-\\u001F\\u007F]+\$", target)) { return null; }
+        written.add(if (capability == "env") bareOrQuoted(target) else padQuoted(target));
+    }
+    return capability + " " + written.join(", ");
+}
+
+/// Whether `word` reads as a name of the manifest: words joined by - or .
+export fun isPadName(word: String): Bool { return matchesPattern("[A-Za-z0-9_]+([-.][A-Za-z0-9_]+)*", word); }
+
+fun bareOrQuoted(item: String): String { return if (isPadName(item)) item else padQuoted(item); }
+
+/// How a value is written after `=`.
+fun literalOf(setting: ProjectSetting, value: SettingValue): String {
+    if (isOneText(setting)) {
+        String text = value.text ?? "";
+        return if (setting.bare || (setting.kind == "choice" && !setting.openChoices)) text else padQuoted(text);
+    }
+    return padList(value.items, setting.bare || setting.kind == "choices");
+}
+
+/// The manifest with the setting at `value`; null when a text on the way does not read.
+fun withValue(text: String, document: PadDocument, setting: ProjectSetting, value: SettingValue): String? {
+    if (setting.storage == "header") { return setPadName(text, document, value.text ?? ""); }
+    if (setting.storage == "property" || setting.storage == "ownedproperty") {
+        return if (isUnset(value)) removePadProperty(text, document, ownerOf(setting), keyOf(setting))
+            else setPadProperty(text, document, ownerOf(setting), keyOf(setting), literalOf(setting, value));
+    }
+    if (setting.storage == "statement") {
+        List<String> words = statementWords(setting);
+        List<String> wanted = [];
+        if (setting.id == "grant") {
+            for (item in value.items) { wanted.add(grantStatement(item) ?? item); }
+        } else if (!isUnset(value)) {
+            List<String> shown = [];
+            for (item in value.items) { shown.add(bareOrQuoted(item)); }
+            wanted.add((if (words[1] == "") "" else words[1] + " ") + shown.join(", "));
+        }
+        return replacePadStatements(text, document, words[0], statementsOf(document, setting), wanted);
+    }
+    // A block, entry by entry, so that the ones kept keep their comments and their place.
+    SettingValue current = valueIn(document, setting, "");
+    List<String> none = [];
+    List<String> had = current.names ?? none;
+    List<String> names = value.names ?? none;
+    var result = text;
+    for (name in had) {
+        if (names.contains(name)) { continue; }
+        PadDocument? reread = parsePad(result);
+        if (reread == null) { return null; }
+        result = removePadProperty(result, reread as PadDocument, setting.id, name);
+    }
+    for (i in 0..names.length) {
+        Int at = had.indexOf(names[i]);
+        if (at >= 0 && current.items[at] == value.items[i]) { continue; }
+        PadDocument? reread = parsePad(result);
+        if (reread == null) { return null; }
+        result = setPadProperty(result, reread as PadDocument, setting.id, names[i], padQuoted(value.items[i]));
+    }
+    return result;
+}
+
+/// One change: `operation` is set, unset, add or remove.
+export class SettingChange {
+    var id: String;
+    var operation: String;
+    var value: SettingValue? = null;
+    var item: String = "";
+
+    init(id: String, operation: String) {
+        this.id = id;
+        this.operation = operation;
+    }
+}
+
+export fun settingTo(id: String, value: SettingValue): SettingChange {
+    SettingChange change = SettingChange(id, "set");
+    change.value = value;
+    return change;
+}
+
+/// `json=^1.2.0` or `json@^1.2.0` as [json, ^1.2.0]; null with the refusal kept.
+export fun entryParts(item: String): List<String>? {
+    Int equals = item.indexOf("=");
+    Int mark = item.indexOf("@");
+    Int at = if (equals < 0) mark else (if (mark < 0 || equals < mark) equals else mark);
+    if (at <= 0 || at == item.length - 1) {
+        refused("'${item}' needs a name and a value: json=^1.2.0.");
+        return null;
+    }
+    return [item.substring(0, at).trim(), item.substring(at + 1).trim()];
+}
+
+/// The value a change leaves; null with the refusal kept.
+export fun changedValue(setting: ProjectSetting, current: SettingValue, change: SettingChange): SettingValue? {
+    if (change.operation == "set") { return change.value; }
+    if (change.operation == "unset") {
+        if (setting.storage != "header") { return SettingValue(); }
+        refused("a project keeps its name: give it another one instead.");
+        return null;
+    }
+    Bool adds = change.operation == "add";
+    if (isOneText(setting)) {
+        refused("${setting.label} takes one value: frog config ${if (adds) "set ${setting.id} <value>" else "unset ${setting.id}"}.");
+        return null;
+    }
+    List<String> none = [];
+    List<String> names = [];
+    List<String> texts = [];
+    if (setting.kind == "map") {
+        List<String> parts = [change.item, ""];
+        if (adds) {
+            List<String>? split = entryParts(change.item);
+            if (split == null) { return null; }
+            parts = split as List<String>;
+        }
+        List<String> had = current.names ?? none;
+        for (i in 0..had.length) {
+            if (had[i] != parts[0]) {
+                names.add(had[i]);
+                texts.add(current.items[i]);
+            } else if (adds) {
+                names.add(parts[0]);
+                texts.add(parts[1]);
+            }
+        }
+        if (adds && !had.contains(parts[0])) {
+            names.add(parts[0]);
+            texts.add(parts[1]);
+        }
+        return entriesValue(names, texts);
+    }
+    for (item in current.items) {
+        if (adds || item != change.item) { texts.add(item); }
+    }
+    if (adds && !texts.contains(change.item)) { texts.add(change.item); }
+    return itemsValue(texts);
+}
+
+/// The text with the changes made, in order; null with the refusal kept, and nothing half made.
+export fun changedManifest(original: String, changes: List<SettingChange>, folder: String): String? {
+    var text = original;
+    for (change in changes) {
+        ProjectSetting? named = requiredSetting(change.id);
+        if (named == null) { return null; }
+        ProjectSetting setting = named as ProjectSetting;
+        if (setting.storage == "files") { continue; }
+        PadDocument? document = parsePad(text);
+        if (document == null) { return null; }
+        SettingValue current = valueIn(document as PadDocument, setting, folder);
+        SettingValue? next = changedValue(setting, current, change);
+        if (next == null) { return null; }
+        String? problem = valueProblem(setting, next as SettingValue);
+        if (problem != null) {
+            refused(problem as String, setting.help);
+            return null;
+        }
+        if (sameValue(next as SettingValue, current)) { continue; }
+        if (!setting.available) {
+            refused("this frog's compiler does not read '${ownerOf(setting) ?? setting.id}' yet: writing ${setting.id} would break the build.", "It comes with a newer frog; frog config list shows the settings this one reads.");
+            return null;
+        }
+        String? written = withValue(text, document as PadDocument, setting, next as SettingValue);
+        if (written == null) { return null; }
+        text = written as String;
+    }
+    if (parsePad(text) == null) { return null; }
+    FletProjectManifestResult read = FletProjectManifestLoader.parse(SourceText.from(text, "project.pad"), false);
+    for (each in read.diagnostics) {
+        Diagnostic problem = each;
+        if (str(problem.severity).endsWith("Error")) {
+            TextPosition place = problem.position;
+            refused("the manifest would not read: line ${place.line}, ${problem.code}: ${problem.message}", problem.help);
+            return null;
+        }
+    }
+    return text;
+}

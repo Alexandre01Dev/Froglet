@@ -35,6 +35,10 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #endif
+#ifdef __APPLE__
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 /* ── What a shim writes ── */
 
@@ -612,6 +616,25 @@ static void flet_java_leave_later(void) {
 }
 #endif
 
+#ifdef __APPLE__
+/* Java 8 takes the stack of a Mac's first thread for 2048 pages, whatever it is, and guards their end: what lies below a smaller
+ * stack is made a part of it, or a method that calls itself for ever ends the program instead of throwing. */
+static void flet_java_lengthen_stack(void) {
+    if (pthread_main_np() != 1)
+        return;
+    size_t page = (size_t)getpagesize(), size = pthread_get_stacksize_np(pthread_self());
+    if (size + page >= 2048 * page)
+        return;
+    /* The system keeps the page before the end closed. */
+    char *top = (char *)pthread_get_stackaddr_np(pthread_self()), *closed = top - size - page, *wanted = top - 2048 * page;
+    char *more = (char *)mmap(wanted, (size_t)(closed - wanted), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (more == wanted)
+        mprotect(closed, page, PROT_READ | PROT_WRITE);
+    else if (more != MAP_FAILED)
+        munmap(more, (size_t)(closed - wanted));
+}
+#endif
+
 /* Java, for the thread that runs: started by the first call of the program, attached by the first one of the thread. */
 static FletJavaEnv flet_java_attach(void) {
     FletJavaEnv env = flet_java_env;
@@ -621,6 +644,9 @@ static FletJavaEnv flet_java_attach(void) {
         flet_java_prepare();
     if (flet_java_state != 1)
         return NULL;
+#ifdef __APPLE__
+    flet_java_lengthen_stack();
+#endif
     /* AttachCurrentThreadAsDaemon: a program that ends does not wait for it. */
     if (((int32_t (*)(FletJavaMachine, void **, void *))(*flet_java.machine)[7])(flet_java.machine, (void **)&env, NULL) != 0)
         return NULL;

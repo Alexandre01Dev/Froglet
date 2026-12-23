@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>DEW against GLSL by hand</title>
+<canvas id="c" width="1280" height="1280" style="width: 640px; height: 640px"></canvas>
+<pre id="out">running</pre>
+<script type="module">
+// Measures every pair <name>.vert, <name>.frag of the folder against `hand`, on one WebGL2 context. `again` is `hand`
+// a second time: what differs between the two is the noise of the measure.
+const ask = new URLSearchParams(location.search);
+const run = Number(ask.get('run')), runs = Number(ask.get('runs')), salt = Number(ask.get('salt'));
+const get = async name => (await fetch(name)).text();
+const say = { run };
+try {
+  const names = await (await fetch('/programs')).json(), texts = {};
+  for (const name of names) texts[name] = [await get(name + '.vert'), await get(name + '.frag')];
+  names.push('again');
+  texts.again = texts.hand;
+  // Each turn starts with another program, and each run too, so none is always the first.
+  const turn = i => names.map((_, k) => names[(k + i + run) % names.length]);
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const named = gl.getExtension('WEBGL_debug_renderer_info'), timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  say.card = gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  say.browser = navigator.userAgent;
+
+  // A ground of 200 x 200 squares, seen from above and in front.
+  const N = 200, places = [], directions = [], corners = [], order = [];
+  for (let y = 0; y <= N; y++) {
+    for (let x = 0; x <= N; x++) {
+      places.push(x / N * 4 - 2, 0, y / N * 4 - 2);
+      directions.push(0, 1, 0);
+      corners.push(x / N, y / N);
+    }
+  }
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const a = y * (N + 1) + x;
+      order.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2);
+    }
+  }
+  gl.bindVertexArray(gl.createVertexArray());
+  const attribute = (at, size, data) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
+  };
+  attribute(0, 3, places);
+  attribute(1, 3, directions);
+  attribute(2, 2, corners);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(order), gl.STATIC_DRAW);
+  say.triangles = order.length / 3;
+  say.pixels = canvas.width * canvas.height;
+
+  const times = (a, b) => {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+  };
+  const near = 0.1, far = 20, c = Math.cos(0.85), s = Math.sin(0.85);
+  const lens = [1.5, 0, 0, 0, 0, 1.5, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+  const camera = times(lens, times([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -3, 1], [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]));
+
+  const make = ([vertex, pixel], mark = '') => {
+    const program = gl.createProgram();
+    for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, pixel]]) {
+      const shader = gl.createShader(kind);
+      gl.shaderSource(shader, mark ? text.replaceAll('0.1031', '0.10' + mark) : text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw Error(gl.getProgramInfoLog(program) + gl.getAttachedShaders(program).map(shader => gl.getShaderInfoLog(shader)).join('\n'));
+    }
+    return program;
+  };
+  // The values of the shader, in the one block it has, by name.
+  const ready = program => {
+    const data = new Float32Array(gl.getActiveUniformBlockParameter(program, 0, gl.UNIFORM_BLOCK_DATA_SIZE) / 4);
+    const set = (names, value) => {
+      for (const name of names) {
+        const at = gl.getUniformIndices(program, [name])[0];
+        if (at !== gl.INVALID_INDEX) data.set(value, gl.getActiveUniforms(program, [at], gl.UNIFORM_OFFSET)[0] / 4);
+      }
+    };
+    set(['dewCamera', 'camera'], camera);
+    set(['dewModel', 'model'], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    set(['level'], [0.45]);
+    set(['haze'], [200 / 255, 212 / 255, 224 / 255, 1]);
+    gl.uniformBlockBinding(program, 0, 0);
+    const buffer = gl.createBuffer();
+    return time => {
+      set(['time'], [time]);
+      gl.useProgram(program);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
+      gl.bufferData(gl.UNIFORM_BUFFER, data, gl.DYNAMIC_DRAW);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buffer);
+    };
+  };
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0.06, 0.08, 0.1, 1);
+  const draw = () => {
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawElements(gl.TRIANGLES, order.length, gl.UNSIGNED_INT, 0);
+  };
+  const one = new Uint8Array(4), finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+  const middle = values => values.sort((x, y) => x - y)[values.length >> 1];
+  const lists = () => Object.fromEntries(names.map(name => [name, []]));
+
+  // Up to the first picture. A constant differs each time (by steps of 1e-8, wider than a float's there), so no cache has seen the text.
+  const link = lists(), first = lists();
+  for (let i = 0; i < 22; i++) {
+    for (const name of turn(i)) {
+      const mark = String(salt * 1000 + (run * 22 + i) * names.length + names.indexOf(name)).padStart(6, '0');
+      const start = performance.now(), program = make(texts[name], mark), linked = performance.now();
+      ready(program)(1);
+      draw();
+      finish();
+      // The first two warm the compiler.
+      if (i > 1) {
+        link[name].push(linked - start);
+        first[name].push(performance.now() - start);
+      }
+      gl.deleteProgram(program);
+    }
+  }
+  const programs = Object.fromEntries(names.map(name => [name, ready(make(texts[name]))]));
+
+  say.difference = {};
+  const size = say.pixels * 4, seen = new Uint8Array(size), wanted = new Uint8Array(size);
+  const picture = (name, time, into) => {
+    programs[name](time);
+    draw();
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, into);
+  };
+  for (const name of names) {
+    let most = 0;
+    for (const time of [0, 1.7, 42.5]) {
+      picture(name, time, seen);
+      picture('hand', time, wanted);
+      for (let i = 0; i < size; i++) most = Math.max(most, Math.abs(seen[i] - wanted[i]));
+    }
+    say.difference[name] = most;
+  }
+
+  // The card's own clock, 200 draws at a time: with fewer the card has not reached its speed.
+  const card = lists();
+  for (let i = 0; timer && i < 40; i++) {
+    for (const name of turn(i)) {
+      programs[name](i);
+      const query = gl.createQuery();
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+      for (let n = 0; n < 200; n++) draw();
+      gl.endQuery(timer.TIME_ELAPSED_EXT);
+      gl.flush();
+      for (let w = 0; w < 400 && !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE); w++) await new Promise(done => setTimeout(done, 5));
+      if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) card[name].push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 200e6);
+      gl.deleteQuery(query);
+    }
+  }
+  say.link = {}, say.first = {}, say.card_ms = {};
+  for (const name of names) {
+    say.link[name] = middle(link[name]);
+    say.first[name] = middle(first[name]);
+    say.card_ms[name] = card[name].length ? middle(card[name]) : null;
+  }
+  if (run === 0) {
+    for (const name of names) {
+      programs[name](1.7);
+      draw();
+      await fetch('/save/' + name + '.png', { method: 'POST', body: await new Promise(done => canvas.toBlob(done)) });
+    }
+  }
+} catch (error) {
+  say.error = String(error);
+}
+document.getElementById('out').textContent = JSON.stringify(say, null, 1);
+await fetch('/save/run' + run + '.json', { method: 'POST', body: JSON.stringify(say, null, 1) });
+if (run + 1 < runs && !say.error) location.replace(`speed.html?run=${run + 1}&runs=${runs}&salt=${salt}`);
+else await fetch('/done');
+</script>

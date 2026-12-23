@@ -2,8 +2,8 @@
 //
 // - The records FletActiveSyntax and FletActiveAnnotation become classes (GAPS.md).
 // - TryGet* return the value or null in place of a Bool and an out parameter (GAPS.md).
-// - Create, which needs the package resolution (FletResolvedFeature, FletPackageSet, FletCoreKeywords), is ported with
-//   the bytecode compiler's pipeline; the parser only ever reads a set.
+// - Create and FletUseScanner.ScanDirectives are in Extensions/FletSyntaxActivation.flet: the parser only ever reads a
+//   set, and what decides it needs the syntax policy, which imports the parser's nodes.
 import Extensions.FletPackageModel.{FletSyntaxExtension, FletAnnotationExtension, FletPatternElement};
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -33,6 +33,24 @@ export class FletActiveAnnotation {
     }
 }
 
+/// An installed syntax keyword that is off in one module, and what the parser reports when the module writes it:
+/// FLET1709 with the ways to turn it on, or FLET1759 when the project's `syntax.deny` refuses it.
+export class FletInactiveKeyword {
+    var keyword: String;
+    var featureName: String;
+    var code: String;
+    var message: String;
+    var definitions: List<FletSyntaxExtension>;
+
+    init(keyword: String, featureName: String, code: String, message: String, definitions: List<FletSyntaxExtension>) {
+        this.keyword = keyword;
+        this.featureName = featureName;
+        this.code = code;
+        this.message = message;
+        this.definitions = definitions;
+    }
+}
+
 /// The immutable, deterministic registry of syntax extensions and annotations active for one source module.
 /// Patterns are indexed by leading keyword before parsing starts.
 export class FletActiveSyntaxSet {
@@ -40,11 +58,11 @@ export class FletActiveSyntaxSet {
 
     var byKeyword: Map<String, List<FletActiveSyntax>> = {};
     var annotationsByName: Map<String, FletActiveAnnotation> = {};
-    var inactiveKeywords: Map<String, String> = {};
+    var inactiveKeywords: Map<String, FletInactiveKeyword> = {};
     var syntaxes: List<FletActiveSyntax> = [];
     var annotations: List<FletActiveAnnotation> = [];
 
-    init(syntaxes: List<FletActiveSyntax>, annotations: List<FletActiveAnnotation>, inactiveKeywords: Map<String, String>) {
+    init(syntaxes: List<FletActiveSyntax>, annotations: List<FletActiveAnnotation>, inactiveKeywords: Map<String, FletInactiveKeyword>) {
         this.syntaxes = syntaxes;
         this.annotations = annotations;
         this.inactiveKeywords = inactiveKeywords;
@@ -73,7 +91,7 @@ export class FletActiveSyntaxSet {
         }
         List<FletActiveSyntax> syntaxes = [];
         List<FletActiveAnnotation> annotations = [];
-        Map<String, String> inactiveKeywords = {};
+        Map<String, FletInactiveKeyword> inactiveKeywords = {};
         FletActiveSyntaxSet created = FletActiveSyntaxSet(syntaxes, annotations, inactiveKeywords);
         FletActiveSyntaxSet.emptySet = created;
         return created;
@@ -99,10 +117,13 @@ export class FletActiveSyntaxSet {
 
     /// Maps an installed-but-inactive extension keyword to its owning feature name.
     fun tryGetInactiveKeywordFeature(keyword: String): String? {
-        if (this.inactiveKeywords.containsKey(keyword)) {
-            return this.inactiveKeywords[keyword];
-        }
-        return null;
+        FletInactiveKeyword? inactive = this.inactiveKeywords.get(keyword);
+        return if (inactive == null) null else (inactive as FletInactiveKeyword).featureName;
+    }
+
+    /// An installed-but-inactive keyword with the diagnostic its use gets.
+    fun tryGetInactiveKeyword(keyword: String): FletInactiveKeyword? {
+        return this.inactiveKeywords.get(keyword);
     }
 }
 

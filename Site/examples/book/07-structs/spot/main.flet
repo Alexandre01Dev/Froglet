@@ -1,0 +1,10 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+}
+
+var lily = Spot();
+lily.x = 3;
+lily.y += 2;
+print(lily);
+print(lily.x);

@@ -1,0 +1,2 @@
+import rings.{Rings};
+print("ready");

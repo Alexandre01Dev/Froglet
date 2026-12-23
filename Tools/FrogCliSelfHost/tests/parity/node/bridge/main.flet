@@ -1,0 +1,9 @@
+import Cli.Commands.{runCli};
+import Bridge.host.{call};
+include "Bridge/cli.flet" as cli;
+fun serve() {
+    while (call("next") == "1") {
+        try { call("exit\n" + str(runCli(cli.args()))); } catch (e: Error) { call("crash\n" + e.code + ": " + e.message); }
+    }
+}
+serve();

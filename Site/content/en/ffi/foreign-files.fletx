@@ -1,0 +1,60 @@
+// covers: ffi.foreign-files ffi.foreign-files-c ffi.foreign-files-rust ffi.foreign-files-python ffi.foreign-files-java ffi.foreign-files-csharp
+// covers: ffi.foreign-built-library ffi.foreign-doc ffi.foreign-consent
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Put a C, C++, Rust, Python, Java or C# file beside a Froglet program and call what is in it. Nothing is declared, no line is added to <code>project.pad</code>, and no binding is generated: frog reads the file, checks your calls against it, has it compiled with your program, and keeps the result until something changes.
+        </p>
+        <Code text={"// physics.h, beside main.flet, with physics.c\n\n/// Where a falling thing is.\nVec2 step(Vec2 at, Vec2 *speed, double dt);"}/>
+        <Code text={"import physics.{step, Vec2}\n\nvar speed = Vec2(x: 3.0, y: 0.0);\nprint(step(Vec2(x: 0.0, y: 100.0), ref speed, 1.0));"}/>
+        <p>The command is <code>frog run main.flet</code>, as for any program. The editor knows the file too: completion, types, the comments of the other language, go to definition, and errors at their place.</p>
+
+        <h2>Naming the file</h2>
+        <ul>
+            <li><code>{"import physics.{step, Vec2}"}</code> brings the names you list.</li>
+            <li><code>include physics;</code> brings every name; <code>include physics as p;</code> puts them behind yours: <code>p.step(...)</code>.</li>
+            <li><code>{"include \"csrc/physics.h\" as p;"}</code> names the file by its path, as an HTML or a CSS file is.</li>
+            <li><code>{"import c \"sqlite3.h\" as sqlite"}</code> names a library that is installed on the machine, by its header. The same form with <code>python</code>, <code>java</code>, <code>csharp</code> or <code>rust</code> names what that language finds by itself: a module, a class, a type, a crate, such as those that <Xref page="ffi/foreign-packages">frog add</Xref> brings.</li>
+        </ul>
+        <p>When <code>physics.h</code> and <code>physics.rs</code> both exist, frog asks which one is meant: <code>{"import rust \"physics.rs\" as physics"}</code>.</p>
+
+        <h2>What crosses</h2>
+        <ul>
+            <li><strong>Numbers, Bool and String</strong> as you expect. A number that does not fit the other side's type is an error, never a wrong number.</li>
+            <li><strong>List, Set and Map</strong> are copied: an array and its length in C, a <code>Vec</code> in Rust, a <code>list</code> in Python, a <code>List</code> in Java and C#.</li>
+            <li><strong>A record</strong> is a C struct, a Rust struct, a Python dataclass, a Java or a C# record.</li>
+            <li><strong>An object</strong> of the other side is an instance of a class, with its methods. <code>dispose()</code>, or <code>using</code>, lets it go at once.</li>
+            <li><strong>A function</strong> of your program can be given to the other side, which may call it back.</li>
+            <li><strong>An exception, a panic, an <code>Err</code></strong> is an Error you can catch, or a <code>Result</code>.</li>
+        </ul>
+        <p>What cannot cross is left out of the module, and the line that uses it says why. To see all that a file offers, and what it does not, type <code>frog doc physics.h</code> in a terminal.</p>
+
+        <h2>Each language</h2>
+        <ul>
+            <li><strong>C:</strong> the <code>.c</code> file of a header is found and compiled. C does not say who frees what, so frog never frees an object on its own: call the library's own function, or <code>dispose()</code>.</li>
+            <li><strong>C++:</strong> give it a header in C; an exception that leaves one of its functions is an Error.</li>
+            <li><strong>Rust:</strong> a <code>.rs</code> file alone, or a Cargo package in a folder. Rust's rule of borrowing is checked while the program runs.</li>
+            <li><strong>Python:</strong> frog reads the annotations and the docstrings. An object without a type is an <code>Any</code> whose methods, items and operators are found by name when the program runs, which is how numpy is used.</li>
+            <li><strong>Java:</strong> through the Java of the machine in a native program, or in the program's own jar with <code>--target jvm</code>.</li>
+            <li><strong>C#:</strong> compiled with the .NET SDK, and hosted in the program.</li>
+            <li><strong>Go, Zig, Nim, Swift</strong> and any language that makes a C library: put the library and its header beside the program.</li>
+        </ul>
+        <p>Each needs its language's own tools when the program is built. Reading the file needs none: <code>frog check</code> and the editor start no compiler and run nothing of the project.</p>
+
+        <h2>What a project allows</h2>
+        <p>A file of your own project needs no permission. <code>forbid ffi</code> in <code>project.pad</code> refuses them all, a project with a <code>capabilities</code> line has to list <code>ffi</code>, and an installed package that brings one must have been granted it. <code>frog audit</code> lists every foreign file a program uses.</p>
+
+        <h2>Limits</h2>
+        <Warning>
+            <ul>
+                <li>A page for the web runs none of this, and a bytecode file cannot carry it.</li>
+                <li>An object of the other side stays in the thread that made it: a worker cannot be given one.</li>
+                <li>A Froglet function is called back on the thread that gave it, and on no other.</li>
+            </ul>
+        </Warning>
+        <p>To declare a library's functions by hand instead, with your own names and rules, see <Xref page="ffi/extern-blocks">extern blocks</Xref>. For the other direction, see <Xref page="ffi/packages-for">a library for other languages</Xref>.</p>
+    </Page>;
+}

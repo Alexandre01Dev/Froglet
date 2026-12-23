@@ -1,0 +1,162 @@
+// The languages of the workbench a program sees (Tools/FrogCli/Cli.Lower.cs), and `frog lower <file> [--map]`: the Froglet a
+// file of one of them becomes.
+import Cli.CliArgs.{CliArguments};
+import Cli.Diagnostics.{printDiagnostics};
+import Cli.Json.{jsonQuote};
+import Cli.NativeToolchain.{frogFolder, findRepoRootFrom, isWindowsHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Hosting.FletHost.{LanguageFinder};
+import Host.Files.{readAllText, listDir, environmentVariable, FileText};
+import Host.FileSystem.{combine, combineAll, fileExists, isDirectory, getFullPath, getDirectoryName, getExtension, isPathRooted};
+import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, findLanguages, loadGrammar, localGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FgramReader.{FgramProblem};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
+include std.cli as cli;
+
+/// WorkbenchCatalog.FoldersFor, most specific first: the project's .froglet/languages, its packages' languages, the folders
+/// of FROGLET_LANGUAGES, then frog's own: beside its runtime where it is installed, Editors/Languages in a checkout.
+fun languageFolders(projectRoot: String?): List<String> {
+    List<String> folders = [];
+    if (projectRoot != null) {
+        folders.add(combineAll([projectRoot as String, ".froglet", "languages"]));
+        for (package in foldersIn(combineAll([projectRoot as String, ".frog", "packages"]))[0:256]) { folders.add(combine(package, "languages")); }
+    }
+    var rest = environmentVariable("FROGLET_LANGUAGES") ?? "";
+    String between = if (isWindowsHost()) ";" else ":";
+    while (rest.length > 0) {
+        Int at = rest.indexOf(between);
+        String folder = (if (at < 0) rest else rest.substring(0, at)).trim();
+        rest = if (at < 0) "" else rest.substring(at + 1);
+        if (folder.length > 0 && isPathRooted(folder)) { folders.add(folder); }
+    }
+    String? own = frogFolder();
+    for (start in [environmentVariable("FROG_REPO_ROOT"), own]) {
+        if (start == null) { continue; }
+        String? prefix = getDirectoryName(start as String);
+        if (prefix != null && start == own) { folders.add(combine(prefix as String, "languages")); }
+        String? checkout = findRepoRootFrom(start);
+        if (checkout != null) { folders.add(combineAll([checkout as String, "Editors", "Languages"])); }
+    }
+    return folders;
+}
+
+fun foldersIn(folder: String): List<String> {
+    List<String> found = [];
+    if (!isDirectory(folder)) { return found; }
+    List<String> none = [];
+    for (name in listDir(folder) ?? none) {
+        if (isDirectory(combine(folder, name))) { found.add(combine(folder, name)); }
+    }
+    found.sort();
+    return found;
+}
+
+export class InstalledLanguages extends LanguageFinder {
+    fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> { return workbenchLanguages(projectRoot); }
+}
+
+fun workbenchLanguages(projectRoot: String?): List<WorkbenchLanguageEntry> {
+    return findLanguages(languageFolders(projectRoot), fun(folder: String): List<String> => foldersIn(folder));
+}
+
+/// `frog lower tavern.dlg [--map]`, for a file that is not Froglet.
+export fun runLower(args: CliArguments, file: String): Int {
+    String path = getFullPath(file);
+    if (!fileExists(path)) {
+        cli.eprint("error: The file '${file}' does not exist.");
+        return 1;
+    }
+    String extension = getExtension(path);
+    DiagnosticBag problems = DiagnosticBag();
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, problems);
+    String? own = settings.modularity.languageOf(path);
+    GrammarFile? grammar = null;
+    var id = own ?? "";
+    if (own != null) {
+        grammar = localGrammar(settings.projectDirectory ?? "", own as String, [extension.toLower()]);
+    } else {
+        List<String> claimed = [];
+        for (entry in workbenchLanguages(settings.projectDirectory)) {
+            for (each in entry.extensions) {
+                if (!claimed.contains(each)) { claimed.add(each); }
+                if (grammar == null && each.toLower() == extension.toLower()) {
+                    grammar = loadGrammar(entry);
+                    id = entry.id;
+                }
+            }
+        }
+        if (grammar == null) {
+            claimed.sort();
+            cli.eprint("error: No workbench language claims '${extension}' files (${if (claimed.length == 0) "no workbench language is installed" else "claimed: " + claimed.join(", ")})");
+            cli.eprint("help: A language lives in .froglet/languages/<id>/ (language.json with \"analyzer\": \"workbench\" and its .fgram file),");
+            cli.eprint("in a package's languages/ folder, or in a folder of FROGLET_LANGUAGES.");
+            return 1;
+        }
+    }
+    GrammarFile read = grammar as GrammarFile;
+    LanguageDeclaration? language = read.language;
+    if (language == null) {
+        for (problem in read.problems) { cli.eprint("error ${WorkbenchCodes.declaration}: ${problem.message}\n  --> ${id}:${problem.line}:${problem.column}"); }
+        if (read.problems.length == 0) { cli.eprint("error ${WorkbenchCodes.declaration}: ${read.problem}"); }
+        cli.eprint("error: The declaration of the '${id}' language is refused");
+        return 1;
+    }
+    LanguageDeclaration declared = language as LanguageDeclaration;
+    for (entry in settings.entries) {
+        if (own != null && entry.deny && (entry.name == declared.id || "." + entry.name == extension.toLower())) {
+            cli.eprint("error: FLET1759: language '${declared.id}' is disabled by the project.");
+            return 1;
+        }
+    }
+    FileText? text = readAllText(path);
+    if (text == null) {
+        cli.eprint("error: cannot read '${file}'.");
+        return 1;
+    }
+    SourceText source = SourceText.fromCodes((text as FileText).text, (text as FileText).codes, path);
+    LoweredDocument lowered = lowerDocument(declared, source);
+    if (!lowered.isClean()) {
+        List<Diagnostic> shown = [];
+        for (problem in lowered.diagnostics) { shown.add(Diagnostic(problem.code, problem.message, path, problem.span, source.getPosition(problem.span.start))); }
+        Int errors = printDiagnostics(shown, true, args.getValue("format") ?? "human");
+        cli.eprint("error: '${file}' does not lower: ${errors} error${if (errors == 1) "" else "s"}");
+        return 1;
+    }
+    if (args.hasFlag("map")) {
+        print(mapJson(path, lowered));
+        return 0;
+    }
+    // As written: print would add a line break, and cut it at 16,384 characters.
+    cli.writeText(lowered.froglet ?? "");
+    return 0;
+}
+
+fun mapJson(path: String, lowered: LoweredDocument): String {
+    List<String> lines = ["{", "  \"source\": ${jsonQuote(path)},", "  \"generated\": ${jsonQuote(lowered.generatedPath)},", "  \"segments\": ["];
+    FletSourceMap? map = lowered.map;
+    List<FletSourceMapSegment> none = [];
+    List<FletSourceMapSegment> segments = if (map == null) none else (map as FletSourceMap).segments;
+    for (i in 0..segments.length) {
+        FletSourceMapSegment segment = segments[i];
+        lines.add("    {");
+        lines.add("      \"generatedStart\": ${segment.generated.start},");
+        lines.add("      \"generatedLength\": ${segment.generated.length},");
+        lines.add("      \"sourceStart\": ${segment.source.start},");
+        lines.add("      \"sourceLength\": ${segment.source.length},");
+        lines.add("      \"verbatim\": ${segment.verbatim}");
+        lines.add("    }" + (if (i + 1 < segments.length) "," else ""));
+    }
+    lines.add("  ]");
+    lines.add("}");
+    return lines.join("\n");
+}

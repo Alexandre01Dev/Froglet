@@ -39,6 +39,8 @@ typedef struct FletLlvmExtern {
     /* The C function and the one that releases its String, looked up at the first call: `function` is written last. */
     void *function;
     void *releaser;
+    /* `file` is the one the project gives: what is loaded must be it. */
+    bool given;
 } FletLlvmExtern;
 
 #endif /* FLETLLVM_EXTERN_H */

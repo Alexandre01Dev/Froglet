@@ -1,6 +1,6 @@
 // covers: packages.ai-skills packages.archive-format packages.manager packages.platforms-line registry.kinds
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Planned, Term, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/project-pad"]}>
@@ -10,6 +10,11 @@ export fun App(): Node {
             to a <Term id="registry">registry</Term> as an archive, and installed into each project that uses it. This
             page describes the whole cycle; the pages after it take each part in turn.
         </p>
+        <Warning>
+            Only the frog written in C# publishes and installs packages. Do not run <code>frog install</code> with the
+            one written in Froglet on a project that has a <code>frog.lock</code>: it installs nothing, and writes an
+            empty lock over yours.
+        </Warning>
 
         <h2>The cycle</h2>
         <Code text={"project.pad  ──frog install──▶  frog.lock         committed: exact versions and SHA-256\n  dependencies { json = \"^1.2.0\" }  .frog/packages/   not committed: the unpacked packages\n                                         │\n                    import json.{…}       ▼  the compiler resolves imports through them"}/>
@@ -118,14 +123,17 @@ export fun App(): Node {
             in <Xref page="perf/paged-collections">paged collections</Xref>.
         </p>
 
-        <Planned>
-            <p>
-                A package may carry an optional AI section, skills for coding assistants: text only, checked at
-                publish time for hidden characters, encoded blocks and injection patterns, shown in full on the
-                registry, off by default and turned on per project after reading, with its hash in the lock, and
-                loaded as untrusted third-party content. <code>frog ai skills</code> already writes Froglet's own skill
-                into a project (<Xref page="tools/frog/mcp">frog mcp and the AI mode</Xref>).
-            </p>
-        </Planned>
+        <h2>Skills for a coding assistant</h2>
+        <p>
+            A package may bring skills: text that a coding assistant reads to use the package well. They are one Markdown
+            file each, in <code>ai-skills/</code>. They are checked when the package is published, and none is on until you
+            have read it and turned it on:
+        </p>
+        <Code text={"frog ai list                              # the skills of the installed packages, and which are enabled\nfrog ai show acme.json                    # each skill's text, its review and where it comes from\nfrog ai enable acme.json/streaming        # accept that skill as you just read it\nfrog ai export                            # write the enabled skills where your agents read them\nfrog ai disable acme.json                 # take them back; their exported files are removed"}/>
+        <p>
+            <code>frog.lock</code> keeps the SHA-256 of what you accepted: when an update brings another text, frog asks
+            again. <code>frog ai skills</code> writes Froglet's own skill into a
+            project (<Xref page="tools/frog/mcp">frog mcp and the AI mode</Xref>).
+        </p>
     </Page>;
 }

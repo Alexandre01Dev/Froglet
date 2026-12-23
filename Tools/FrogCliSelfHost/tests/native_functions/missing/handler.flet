@@ -1,0 +1,8 @@
+// expects: handler.flet:6:5 std.dom.send
+include std.dom;
+
+print("starts");
+const tell = fun(name: String) {
+    send("pond", name);
+};
+tell("a frog");

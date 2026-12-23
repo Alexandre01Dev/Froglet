@@ -1,0 +1,30 @@
+// A child's whole replaces its parent's parts; a part it adds is restated with a themed whole; two properties that write
+// one declaration share its class. Not in LilyFrame's examples: the expected CSS was read, line by line.
+tokens { line: #e4e7ec }
+tokens @dark { line: #2d323c }
+
+style box {
+    margin-top: 4px
+    border: 1px solid line
+    :hover { opacity: 0.5 }
+}
+
+style panel extends box {
+    margin: 0
+    border-bottom-width: 2px
+    outline: 2px solid line offset 3px
+    :hover { opacity: 1 }
+}
+
+style cut { overflow: hidden }
+style short extends cut { ellipsis: true }
+
+style row {
+    display: flex
+    when in box:focus { gap: 2px }
+}
+
+page {
+    ::scrollbar { width: 8px }
+    a { when in box { color: line } }
+}

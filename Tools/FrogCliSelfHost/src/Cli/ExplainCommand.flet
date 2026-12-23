@@ -1,0 +1,191 @@
+// `frog explain [<code>] [--json]`, as Tools/FrogCli/Cli.Explain.cs prints it, for the codes the C# frog knows; the codes this
+// compiler alone reports are explained by Cli/Diagnostics.flet.
+import Cli.CliArgs.{CliArguments};
+import Cli.Diagnostics.{explainDiagnostic};
+import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonText, jsonTextOrNull, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.Said.{sayFailure, sayUsage, cutShort, spaces};
+import ProjectSystem.FletVersions.{splitText};
+include std.cli as cli;
+
+/// flet1202, FLET1202 and 1202 are FLET1202; il1401 is FLETIL1401. Null for what cannot be a code.
+fun normalCode(text: String): String? {
+    var code = text.trim().toUpper();
+    if (matchesPattern("[0-9]+", code) || code.startsWith("IL") || code.startsWith("C")) { code = "FLET" + code; }
+    return if (code.length >= 8 && matchesPattern("FLET[A-Z0-9]*", code)) code else null;
+}
+
+export fun wrapped(text: String, width: Int): String {
+    List<String> lines = [];
+    for (line in splitText(text, "\n")) {
+        var current = "";
+        for (word in splitText(line, " ")) {
+            if (current.length > 0 && current.length + 1 + word.length > width) {
+                lines.add(current);
+                current = word;
+            } else {
+                current = if (current.length > 0) current + " " + word else word;
+            }
+        }
+        lines.add(current);
+    }
+    return lines.join("\n");
+}
+
+fun printIndented(text: String, indent: String) {
+    for (line in splitText(text, "\n")) { print(indent + line); }
+}
+
+fun printExample(title: String, example: String) {
+    print("");
+    print("  " + title);
+    var rest = example;
+    while (true) {
+        // `// file: name` before each file of an example of several.
+        if (rest.startsWith("// file: ")) {
+            Int end = rest.indexOf("\n");
+            print("    " + rest.substring(9, end - 9).trim());
+            rest = rest.substring(end + 1);
+        }
+        Int next = rest.indexOf("// file: ");
+        var source = if (next < 0) rest else rest.substring(0, next);
+        while (source.endsWith("\n")) { source = source.substring(0, source.length - 1); }
+        List<String> lines = splitText(source, "\n");
+        Int width = str(lines.length).length;
+        for (i in 0..lines.length) {
+            String number = str(i + 1);
+            print("    ${spaces(width - number.length)}${number} | ${lines[i]}");
+        }
+        if (next < 0) { return; }
+        rest = rest.substring(next);
+    }
+}
+
+fun explanationJson(entry: CodeExplanation): JsonValue {
+    JsonValue object = jsonObject();
+    putJson(object, "code", jsonText(entry.code));
+    putJson(object, "family", jsonText(entry.family));
+    putJson(object, "stage", jsonText(if (entry.isRuntime) "runtime" else "compile"));
+    putJson(object, "reason", jsonText(entry.reason));
+    putJson(object, "help", jsonText(entry.help));
+    putJson(object, "failing", jsonTextOrNull(entry.failing));
+    putJson(object, "fixed", jsonTextOrNull(entry.fixed));
+    return object;
+}
+
+fun printJson(value: JsonValue) { cli.writeText(jsonIndented(value, false) + "\n"); }
+
+fun listCodes() {
+    print("");
+    print("Codes explained by hand · frog explain <code> for one of them");
+    List<String> families = [];
+    var byHand = 0;
+    var withExamples = 0;
+    var known = 0;
+    for (entry in codeExplanations()) {
+        if (!entry.ofMods) { known += 1; }
+        if (!entry.byHand) { continue; }
+        byHand += 1;
+        if (entry.failing != null) { withExamples += 1; }
+        if (!families.contains(entry.family)) { families.add(entry.family); }
+    }
+    for (family in families) {
+        print("");
+        print("  " + family);
+        for (entry in codeExplanations()) {
+            if (entry.byHand && entry.family == family) { print("    ${entry.code}  ${cutShort(entry.reason, 64)}"); }
+        }
+    }
+    print("");
+    print("  ${byHand} codes explained by hand, ${withExamples} with examples; every one of the ${known} codes Froglet emits has an explanation.");
+    print("");
+}
+
+export fun runExplain(args: CliArguments): Int {
+    Bool json = args.hasFlag("json");
+    if (args.positionals.length == 0) {
+        if (!json) {
+            listCodes();
+            return 0;
+        }
+        JsonValue all = jsonList();
+        for (entry in codeExplanations()) {
+            if (!entry.ofMods) { all.items.add(explanationJson(entry)); }
+        }
+        printJson(all);
+        return 0;
+    }
+    if (args.positionals.length > 1) { return sayUsage("explain", "one code at a time: frog explain ${args.positionals[0]}"); }
+    String? normal = normalCode(args.positionals[0]);
+    if (normal == null) { return sayUsage("explain", "'${args.positionals[0]}' is not a diagnostic code. Codes look like FLET1202 (or just 1202)."); }
+    String code = normal as String;
+    List<String> near = [];
+    CodeExplanation? found = null;
+    for (entry in codeExplanations()) {
+        if (entry.code == code) { found = entry; break; }
+        if (entry.ofMods || entry.code.length != code.length || near.length == 4) { continue; }
+        var differ = 0;
+        for (i in 4..code.length) {
+            if (code.substring(i, 1) != entry.code.substring(i, 1)) { differ += 1; }
+        }
+        if (differ == 1) { near.add(entry.code); }
+    }
+    // This compiler's own words before a text about a whole family of codes; one written by hand comes first.
+    String? own = explainDiagnostic(code);
+    if (found == null || (own != null && !found.byHand)) {
+        if (own != null) {
+            Int at = (own as String).indexOf("\n");
+            if (json && found != null) {
+                found.reason = (own as String).substring(code.length + 2, at - code.length - 2);
+                found.help = (own as String).substring(at + 1);
+                printJson(explanationJson(found));
+            } else if (json) {
+                JsonValue object = jsonObject();
+                putJson(object, "code", jsonText(code));
+                putJson(object, "reason", jsonText((own as String).substring(code.length + 2, at - code.length - 2)));
+                putJson(object, "help", jsonText((own as String).substring(at + 1)));
+                printJson(object);
+            } else {
+                cli.writeText((own as String) + "\n");
+            }
+            return 0;
+        }
+        if (json) {
+            JsonValue object = jsonObject();
+            putJson(object, "code", jsonText(code));
+            putJson(object, "error", jsonText("unknown code"));
+            putJson(object, "near", jsonTexts(near));
+            printJson(object);
+            return 1;
+        }
+        return sayFailure("${code} is not a code Froglet emits", if (near.length == 0) null else "Did you mean ${near.join(", ")}?", "frog explain lists the codes that come with examples.");
+    }
+    CodeExplanation entry = found as CodeExplanation;
+    if (json) {
+        printJson(explanationJson(entry));
+        return 0;
+    }
+    print("");
+    print("${entry.code}  ${entry.family} · ${if (entry.isRuntime) "reported while the program runs" else "reported while compiling"}");
+    print("");
+    printIndented(wrapped(entry.reason, 74), "  ");
+    print("");
+    print("  How to fix");
+    printIndented(wrapped(entry.help, 72), "    ");
+    if (entry.failing != null) {
+        printExample("Fails", entry.failing as String);
+        printExample("Works", entry.fixed as String);
+    } else {
+        print("");
+        print("  No worked example for this code yet: the compiler's message describes the case.");
+    }
+    if (own != null && code == "FLET1302") {
+        print("");
+        print("  With files and packages of other languages");
+        printIndented((own as String).substring((own as String).indexOf("\n") + 1), "    ");
+    }
+    print("");
+    return 0;
+}

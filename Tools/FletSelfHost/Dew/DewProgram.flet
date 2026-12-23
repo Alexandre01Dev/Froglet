@@ -1,7 +1,8 @@
 // The merged program: one typed tree for a shader and all its pieces, that the GLSL writer (DewGlsl.flet) and the
 // SPIR-V writer both start from. DewMerge.flet makes it.
+import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
-import Dew.DewSyntax.{DewFile};
+import Dew.DewSyntax.{DewDef, DewFile};
 import Dew.DewLanguage.{DewEngine, DewType, DewTypeKind, DewStage, dewFloat, dewInt, dewBool, dewColor, dewNone, dewVectorOf};
 
 /// `wanted` when it is taken already: `amount_2`. GLSL refuses two underscores side by side, and a word it keeps for
@@ -127,9 +128,12 @@ export class IrStatement {
     var body: List<IrStatement> = [];
     var other: List<IrStatement> = [];
     var words: List<IrWord> = [];
-    /// For a GLSL block: the file and the line its text starts at.
+    /// For a GLSL block: the file and the line its text starts at, the piece that holds it, and its place there.
     var file: String = "";
     var line: Int = 0;
+    var piece: String = "";
+    var source: SourceText? = null;
+    var span: TextSpan? = null;
     /// For a GLSL block: what it changes.
     var changes: List<IrExpr> = [];
 
@@ -244,6 +248,8 @@ export class IrProgram {
     /// What the target sets for every shader: dewCamera, dewModel, dewEye, dewSize.
     var system: List<IrVariable> = [];
     var hasGlsl: Bool = false;
+    /// The functions of Slang files it calls: with one, the whole program is made by way of Slang (DewSlangFile.flet).
+    var foreign: List<DewDef> = [];
     var hasExceptions: Bool = false;
     var engine: DewEngine? = null;
 

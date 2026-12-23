@@ -1,0 +1,30 @@
+// Variables written through a reference to them: a text then an Int, an object then a Bool.
+class Thing {
+    var name: String = "";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun number(ref place: Any) {
+    place = 3;
+}
+
+fun truth(ref place: Any) {
+    place = true;
+}
+
+fun main() {
+    var text: Any = named(1);
+    number(ref text);
+    print(text);
+    text = named(2);
+    number(ref text);
+    print(text);
+    var object: Any = Thing();
+    truth(ref object);
+    print(object);
+}
+
+main();

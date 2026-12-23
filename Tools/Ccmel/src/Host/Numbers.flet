@@ -43,8 +43,17 @@ export fun tryParseInt(text: String): Int? {
     return value;
 }
 
-/// The Float `text` spells (ASCII digits with at most one '.'), or null when it holds any other character.
+/// The Float `text` spells (a sign maybe, then ASCII digits with at most one '.', then an exponent maybe), or null when
+/// it holds any other character.
 export fun tryParseFloat(text: String): Float? {
+    if (text.startsWith("-") || text.startsWith("+")) {
+        Float? value = unsignedFloat(text.substring(1, text.length - 1));
+        return if (value == null) null else if (text.startsWith("-")) -(value as Float) else value;
+    }
+    return unsignedFloat(text);
+}
+
+fun unsignedFloat(text: String): Float? {
     List<Int> codes = codeUnitsOf(text);
     if (codes.length == 0) {
         return null;

@@ -239,13 +239,25 @@ refusal() {
 refusal "an export taking an Any is refused with FLETC1515, in the reference's words" refused FLETC1515
 refusal "a wrong @symbol is refused with FLETC1516, in the reference's words" badsymbol FLETC1516
 
-# When no glue can call an export (a parameter named like it) and an imported module declares a function of its name,
-# the bytecode cannot tell the two apart: the build is refused, naming the export, rather than one of them picked.
+# An export whose parameter has its name, beside an imported module's own function of that name: the module made in memory says which
+# one is exported, where its bytecode could not.
 cp "$here/clib/clash3.flet" "$here/clib/clashhelp.flet" "$work/"
 build new "$work/clash3.flet" "$work/new/clash3" --static
-check "an export the bytecode cannot tell from an imported function of its name is refused, not guessed" \
-    "$(grep -q "FLETC1516.*'score'.*cannot tell which one it exports" "$work/new/clash3.log" && [ ! -e "$work/new/clash3/libclash3.a" ] && echo 1)" \
-    "$work/new/clash3.log"
+cat > "$work/clash3-main.c" <<'END'
+#include "clash3.h"
+#include <stdio.h>
+int main(void) {
+    clash3_runtime *runtime;
+    int64_t own = 0, helper = 0;
+    if (clash3_runtime_create(&runtime) != CLASH3_OK || clash3_score(runtime, 3, &own) != CLASH3_OK) return 1;
+    if (clash3_viaHelper(runtime, 3, &helper) != CLASH3_OK) return 1;
+    printf("%d %d\n", (int)own, (int)helper);
+    return 0;
+}
+END
+clang -std=c11 -I"$work/new/clash3" "$work/clash3-main.c" "$work/new/clash3/libclash3.a" -lm -lpthread -o "$work/clash3-main" >> "$work/new/clash3.log" 2>&1
+check "an export with a parameter of its name, beside an imported function of that name: its own is exported" \
+    "$([ "$("$work/clash3-main" 2>&1)" = "12 1003" ] && echo 1)" "$work/new/clash3.log"
 
 # A class member that cannot cross is left out with FLETC1518 and listed in the header; the rest is built.
 cp "$here/clib/leftout.flet" "$work/leftout.flet"

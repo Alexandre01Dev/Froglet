@@ -1,0 +1,49 @@
+// Functions that give a text or an Int, an object or a Bool, and what their callers keep of it.
+class Thing {
+    var name: String = "";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun textOrInt(n: Int): Any {
+    var held: Any = named(n);
+    if (n % 2 == 1) {
+        held = n;
+    }
+    return held;
+}
+
+fun objectOrBool(n: Int): Any {
+    if (n % 2 == 1) {
+        return true;
+    }
+    return Thing();
+}
+
+fun intLast(): Any {
+    var held: Any = textOrInt(0);
+    held = 5;
+    return held;
+}
+
+fun textLast(): Any {
+    var held: Any = 5;
+    held = named(5);
+    return held;
+}
+
+print(textOrInt(1), textOrInt(2), intLast(), textLast());
+var total = 0;
+for (n in 0..1000) {
+    var held: Any = textOrInt(n);
+    if (held is Int) {
+        total += 1;
+    }
+    held = objectOrBool(n);
+    if (held is Bool) {
+        total += 1;
+    }
+}
+print(total);

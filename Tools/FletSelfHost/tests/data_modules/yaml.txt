@@ -1,0 +1,661 @@
+{"a":1,"b":["x",{"y":1,"z":2}],"c":{"d":[1,"q","w"]}}
+{"a":"x\n y","b":"p q\nr","c":"k\n\n"}
+FLET3309: Invalid yaml input.
+FLET3309: Invalid yaml input.
+FLET3309: Invalid yaml input.
+{"a":1}
+FLET3309: Invalid yaml input.
+5
+"plain text"
+[]
+{}
+{"a":null}
+{"a":""}
+[[1,2],{"a":1}]
+{"1":"x","true":"y"}
+FLET3309: Invalid yaml input.
+FLET3309: Invalid yaml input.
+{"a":"A\n\u001b"}
+{"a":-1,"b":"-0","c":"+1","d":0.5,"e":1,"f":1000,"g":".inf","h":1.5}
+{"a":"x y","b":"x#y"}
+{"a":1}
+{"a":{"b":1}}
+FLET3309: Invalid yaml input.
+{"<<":1}
+FLET3309: Invalid yaml input.
+{"a":"x y"}
+{"a b":1,"c":2}
+{"a":"http://x.y/z"}
+FLET3309: Invalid yaml input.
+null
+FLET3309: Invalid yaml input.
+FLET3309: Invalid yaml input.
+{"a":null,"b":null,"c":"Null"}
+a: 1
+|
+b: x
+t:
+  k: 1.5
+  u:
+    z: true
+a:
+- 1
+- 2
+e: []
+o: {}
+|
+- 1
+|
+1
+|
+a: 
+|
+a:
+  b:
+  - c: 1
+  - c: 2
+    d:
+      e: 1
+|
+a b: 1
+"": 2
+é: 3
+a.b: 4
+'"q': 5
+|
+s: ""
+s1: " x"
+s2: >-
+  a
+
+  b
+s3: a"b\c
+s4: 'tab	'
+s5: "é\U0001F600"
+s6: "true"
+s7: "1"
+s8: "null"
+s9: 'a: b'
+s10: '# c'
+s11: '-'
+s12: "1.5"
+s13: "~"
+s14: "'x'"
+s15: "\x01"
+|
+n: 1
+n2: 1000
+n3: 1.2345678901234567E+19
+n4: -0.5
+n5: 1E+300
+n6: 1E-05
+n7: 1E+20
+|
+m:
+- - 1
+  - 2
+- - 3
+x:
+- 1
+- a
+- true
+- 1.5
+|
+a:
+- x: 1
+  y:
+    z: 2
+- x: 2
+b: 1
+|
+v: a	b
+|
+v: 'a	'
+|
+v: "	a"
+|
+v: " a"
+|
+v: 'a '
+|
+v: a  b
+|
+v: >
+  a
+
+  b
+|
+v: "\na"
+|
+v: >-
+  a
+
+
+  b
+|
+v: >-
+  a
+   b
+|
+v: >-
+  a 
+
+  b
+|
+v: >
+  a
+|
+v: "\n"
+|
+v: >-
+  a
+
+  b
+|
+v: >-
+  a
+
+  b
+|
+v: '-'
+|
+v: --
+|
+v: '- a'
+|
+v: -a
+|
+v: '---'
+|
+v: '--- a'
+|
+v: '...x'
+|
+v: '?'
+|
+v: '? a'
+|
+v: ?a
+|
+v: ':'
+|
+v: ': a'
+|
+v: :a
+|
+v: 'a:'
+|
+v: a:b
+|
+v: a :b
+|
+v: '#'
+|
+v: '#a'
+|
+v: a#b
+|
+v: 'a #b'
+|
+v: ',a'
+|
+v: a,b
+|
+v: '[a'
+|
+v: a]
+|
+v: '{a'
+|
+v: a}
+|
+v: '&a'
+|
+v: '*a'
+|
+v: '!a'
+|
+v: '|'
+|
+v: '|a'
+|
+v: '>a'
+|
+v: '%a'
+|
+v: '@a'
+|
+v: '`a'
+|
+v: "'a"
+|
+v: a'b
+|
+v: "'a\"b"
+|
+v: '"a'
+|
+v: a"b
+|
+v: "it's: x"
+|
+v: \
+|
+v: a\b
+|
+v: =
+|
+v: <<
+|
+v: "null"
+|
+v: "Null"
+|
+v: "NULL"
+|
+v: "~"
+|
+v: ~a
+|
+v: "true"
+|
+v: "True"
+|
+v: "TRUE"
+|
+v: yes
+|
+v: no
+|
+v: on
+|
+v: y
+|
+v: n
+|
+v: "False"
+|
+v: "0"
+|
+v: "007"
+|
+v: "+1"
+|
+v: "-1"
+|
+v: 1_000
+|
+v: "0x1F"
+|
+v: "0o7"
+|
+v: 0b1
+|
+v: "1."
+|
+v: "1.5"
+|
+v: ".5"
+|
+v: "1e3"
+|
+v: "1E+3"
+|
+v: 1e
+|
+v: e1
+|
+v: ".inf"
+|
+v: "-.INF"
+|
+v: ".nan"
+|
+v: ".NaN"
+|
+v: 2020-01-01
+|
+v: 12:30
+|
+v: 1.2.3
+|
+v: ""
+|
+v: é
+|
+v: " "
+|
+v: "\N"
+|
+v: ﻿a
+|
+v: "\a"
+|
+v: "\e\x7F"
+|
+v: "\U0001F600"
+|
+v: 日本
+|
+v: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+|
+v: 'a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b '
+|
+v: "key: 'v' #"
+|
+v: >-
+  a
+
+  #b
+|
+v: >-
+  a
+
+  - b
+|
+v: >-
+  - a
+
+  - b
+|
+v: >2-
+    a
+   b
+|
+v: >-
+  a
+  	b
+|
+v: >-
+  a: b
+
+  c
+|
+v: >-
+  trailing 
+
+  x
+|
+v: 'null '
+|
+v: 1 2
+|
+v: >+
+  a
+
+
+
+  b
+
+|
+a	b: 1
+|
+'a	': 1
+|
+"	a": 1
+|
+" a": 1
+|
+'a ': 1
+|
+a  b: 1
+|
+'-': 1
+|
+--: 1
+|
+'- a': 1
+|
+-a: 1
+|
+'---': 1
+|
+'--- a': 1
+|
+'...x': 1
+|
+'?': 1
+|
+'? a': 1
+|
+?a: 1
+|
+':': 1
+|
+': a': 1
+|
+:a: 1
+|
+'a:': 1
+|
+a:b: 1
+|
+a :b: 1
+|
+'#': 1
+|
+'#a': 1
+|
+a#b: 1
+|
+'a #b': 1
+|
+',a': 1
+|
+a,b: 1
+|
+'[a': 1
+|
+a]: 1
+|
+'{a': 1
+|
+a}: 1
+|
+'&a': 1
+|
+'*a': 1
+|
+'!a': 1
+|
+'|': 1
+|
+'|a': 1
+|
+'>a': 1
+|
+'%a': 1
+|
+'@a': 1
+|
+'`a': 1
+|
+"'a": 1
+|
+a'b: 1
+|
+"'a\"b": 1
+|
+'"a': 1
+|
+a"b: 1
+|
+"it's: x": 1
+|
+\: 1
+|
+a\b: 1
+|
+=: 1
+|
+<<: 1
+|
+"null": 1
+|
+"Null": 1
+|
+"NULL": 1
+|
+"~": 1
+|
+~a: 1
+|
+"true": 1
+|
+"True": 1
+|
+"TRUE": 1
+|
+yes: 1
+|
+no: 1
+|
+on: 1
+|
+y: 1
+|
+n: 1
+|
+"False": 1
+|
+"0": 1
+|
+"007": 1
+|
+"+1": 1
+|
+"-1": 1
+|
+1_000: 1
+|
+"0x1F": 1
+|
+"0o7": 1
+|
+0b1: 1
+|
+"1.": 1
+|
+"1.5": 1
+|
+".5": 1
+|
+"1e3": 1
+|
+"1E+3": 1
+|
+1e: 1
+|
+e1: 1
+|
+".inf": 1
+|
+"-.INF": 1
+|
+".nan": 1
+|
+".NaN": 1
+|
+2020-01-01: 1
+|
+12:30: 1
+|
+1.2.3: 1
+|
+é: 1
+|
+" ": 1
+|
+﻿a: 1
+|
+"\a": 1
+|
+"\e\x7F": 1
+|
+"\U0001F600": 1
+|
+日本: 1
+|
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1
+|
+'a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b ': 1
+|
+"key: 'v' #": 1
+|
+'null ': 1
+|
+1 2: 1
+|
+- >-
+  a
+
+  b
+- ""
+- k: >-
+    a
+
+    b
+- - >-
+    x
+
+    y
+|
+>-
+  a
+
+  b
+|
+--- ""
+|
+x
+|
+--- 
+|
+true
+|
+1.5
+|
+[]
+|
+{}
+|
+- []
+- {}
+|
+- - - 1
+- - a: 1
+|
+a:
+- - 1
+  - 2
+- b: []
+c:
+  d: 
+|
+- 
+- 
+|
+a:
+  b: >-
+    x
+
+    y
+|
+a: 0
+|
+a: -0
+|
+a: .inf
+|
+- a:
+    b: 1
+|
+a: 9223372036854775807
+b: 9.223372036854776E+18
+c: 0.1
+d: 123456789012.5
+e: 1000000000000000
+f: 10000000000000000
+g: 1E+17
+h: 0.0001
+|

@@ -1,0 +1,2 @@
+import std.math.* with syntax;
+print(sqrt(9.0));

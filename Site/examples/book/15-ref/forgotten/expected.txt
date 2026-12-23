@@ -1,0 +1,7 @@
+error FLET1233: Parameter 'points' requires a ref argument.
+  --> main.flet:6:10
+  |
+6 | addBonus(score);
+  |          ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -10,8 +10,8 @@ export fun App(): Node {
             nothing else touches: the only way in is a message, handled one at a time, in the order sent. Its messages
             are a type of the program, usually an enum its handler matches exhaustively, so a message the actor does
             not understand is a compile error. A <code>Supervisor</code> restarts an actor that fails. The model is
-            explained in <Xref page="reference/concurrency/actors">the reference</Xref>, with more programs
-            in <Xref page="notes/actors">by example</Xref>.
+            explained in <Xref page="reference/concurrency/actors">the reference</Xref>, with more programs in Field
+            Notes, on <Xref page="notes/actors">actors</Xref>.
         </p>
         <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer }"}/>
         <p>

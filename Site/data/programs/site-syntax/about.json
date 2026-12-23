@@ -1,0 +1,142 @@
+{
+ "id": "site-syntax",
+ "about": "A table of rewards in its own words, read by the program. Then the same table with a misspelt word.",
+ "files": [
+  {
+   "file": "froglet/main.flet",
+   "language": "froglet",
+   "command": "frog run main.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "true\nfalse\nfalse",
+   "exit": 0
+  },
+  {
+   "file": "froglet/main.flet",
+   "language": "froglet",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "frog check main.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLETSH04: The mapped module cannot be lowered by the standalone grammar interpreter.\n  --> main.flet:1:1\n  |\n1 | include \"rewards.loot\" as rewards;\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "rust/main.rs",
+   "language": "rust",
+   "command": "rustc -O main.rs && ./main",
+   "version": "1.100.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "true\nfalse\nfalse",
+   "exit": 0
+  },
+  {
+   "file": "rust/main.rs",
+   "language": "rust",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "rustc -O main.rs && ./main",
+   "version": "1.100.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error: no rules expected `levle`\n  --> main.rs:10:18\n   |\n 1 | macro_rules! rewards {\n   | -------------------- when calling this macro\n...\n10 |     drop ruby at levle 5 chance 20%\n   |                  ^^^^^ no rules expected this token in macro call\n   |\nnote: while trying to match `level`\n  --> main.rs:2:28\n   |\n 2 |     ($(drop $name:ident at level $level:literal chance $chance:literal %)*) => {\n   |                            ^^^^^\n\nerror: aborting due to 1 previous error",
+   "exit": 1
+  },
+  {
+   "file": "nim/main.nim",
+   "language": "nim",
+   "command": "nim c main.nim && ./main",
+   "version": "2.4.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "true\nfalse\nfalse",
+   "exit": 0
+  },
+  {
+   "file": "nim/main.nim",
+   "language": "nim",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "nim c main.nim && ./main",
+   "version": "2.4.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "stack trace: (most recent call last)\nrewards.nim(9, 12) table\nrewards.nim(15, 1) template/generic instantiation of `table` from here\nrewards.nim(9, 12) Error: not a reward: drop ruby at levle 5 chance 20%",
+   "exit": 1
+  },
+  {
+   "file": "zig/main.zig",
+   "language": "zig",
+   "command": "zig build-exe main.zig && ./main",
+   "version": "0.17.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "true\nfalse\nfalse",
+   "exit": 0
+  },
+  {
+   "file": "zig/main.zig",
+   "language": "zig",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "zig build-exe main.zig && ./main",
+   "version": "0.17.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "main.zig:30:48: error: expected 'level', found 'levle'\n            if (!std.mem.eql(u8, found, word)) @compileError(\"expected '\" ++ word ++ \"', found '\" ++ found ++ \"'\");\n                                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nmain.zig:14:32: note: called at comptime here\n                comptime expect(&words, \"level\");\n                         ~~~~~~^~~~~~~~~~~~~~~~~\nreferenced by:\n    main: main.zig:38:113\n    callMain [inlined]: start.zig:788:64\n    callMainWithArgs [inlined]: start.zig:729:20\n    main: start.zig:754:28\n    1 reference(s) hidden; use '-freference-trace=5' to see all references\nmain.zig:30:48: error: expected 'level', found 'levle'\n            if (!std.mem.eql(u8, found, word)) @compileError(\"expected '\" ++ word ++ \"', found '\" ++ found ++ \"'\");\n                                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nmain.zig:14:32: note: called at comptime here\n                comptime expect(&words, \"level\");\n                         ~~~~~~^~~~~~~~~~~~~~~~~",
+   "exit": 1
+  },
+  {
+   "file": "python/main.py",
+   "language": "python",
+   "command": "python3 main.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "True\nFalse\nFalse",
+   "exit": 0
+  },
+  {
+   "file": "python/main.py",
+   "language": "python",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "python3 main.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "Traceback (most recent call last):\n  File \"main.py\", line 2, in <module>\n    import rewards\n  File \"<frozen importlib._bootstrap>\", line 1358, in _find_and_load\n  File \"<frozen importlib._bootstrap>\", line 1254, in _find_and_load_unlocked\n  File \"<frozen importlib._bootstrap>\", line 862, in _load_unlocked\n  File \"<frozen importlib._bootstrap_external>\", line 747, in exec_module\n  File \"loot.py\", line 17, in get_code\n    raise SyntaxError(\"not a reward\", (path, number, 1, line))\n  File \"rewards.loot\", line 1\n    drop ruby at levle 5 chance 20%\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nSyntaxError: not a reward",
+   "exit": 1
+  },
+  {
+   "file": "javascript/main.mjs",
+   "language": "javascript",
+   "command": "node --import ./loot.mjs main.mjs",
+   "version": "Node.js 22.24.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "true\nfalse\nfalse",
+   "exit": 0
+  },
+  {
+   "file": "javascript/main.mjs",
+   "language": "javascript",
+   "with": "`level` misspelt `levle` in the table",
+   "command": "node --import ./loot.mjs main.mjs",
+   "version": "Node.js 22.24.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "file://loot.mjs:11\n            if (!rule) throw new SyntaxError(`${url}:${i + 1}: not a reward: ${line}`);\n                             ^\n\nSyntaxError: file://rewards.loot:1: not a reward: drop ruby at levle 5 chance 20%\n    at file://loot.mjs:11:30\n    at Array.map (<anonymous>)\n    at load (file://loot.mjs:9:84)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at loadWithHooks (node:internal/modules/customization_hooks:374:18)\n    at #loadSync (node:internal/modules/esm/loader:865:14)\n    at ModuleLoader.load (node:internal/modules/esm/loader:824:28)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:609:31)\n    at #createModuleJob (node:internal/modules/esm/loader:640:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)\n\nNode.js v22.24.0",
+   "exit": 1
+  },
+  {
+   "file": "c/main.c",
+   "language": "c",
+   "command": "zig cc -std=c23 -Wall -Wextra -O0 -fno-sanitize=all main.c -o program && ./program",
+   "version": "clang 22.1.8",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "1\n0\n0",
+   "exit": 0
+  }
+ ]
+}

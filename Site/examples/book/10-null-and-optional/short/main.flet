@@ -1,0 +1,9 @@
+String? nickname = null;
+print(nickname?.length ?? 0);
+
+nickname ??= "Sleepy";
+nickname ??= "Champion";
+print(nickname ?? "(no nickname)");
+
+Int? flies = 0;
+print(flies ?? 99);

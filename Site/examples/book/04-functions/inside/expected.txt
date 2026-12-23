@@ -1,0 +1,2 @@
+eaten: 2 full: false
+eaten: 7 full: true

@@ -1,0 +1,4 @@
+// What the frog on Node asks of the machine: each request is one text that frog.mjs answers ($bridge). It goes through
+// std.project, the one module a page has whose function takes a text and answers one.
+include std.project as proj;
+export fun call(text: String): String { return proj.pickFolder(text); }

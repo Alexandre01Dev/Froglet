@@ -1,0 +1,4 @@
+include std.dom;
+state count = 0;
+fun label(count: Int): String { return "${count} clicks"; }
+export fun Counter(): Node { return <p>{label(count)}</p>; }

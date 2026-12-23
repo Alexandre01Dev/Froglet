@@ -1,0 +1,7 @@
+{
+    "id": "book/07-structs/no-init",
+    "expectCodes": [
+        "FLET1290"
+    ],
+    "expectExit": 1
+}

@@ -1,0 +1,14 @@
+// This frog started again, in another folder, as a process of its own.
+import Cli.NativeToolchain.{frogFolder, isWindowsHost};
+import Cli.Said.{sayRefused, displayPath};
+import Host.FileSystem.{combine};
+import Cli.Tools.{runTool};
+
+/// Runs `frog <words>` in `folder`; `toError`: what it prints goes to standard error. Its exit code.
+export fun runInFolder(folder: String, words: List<String>, toError: Bool): Int {
+    String? own = frogFolder();
+    if (own == null || isWindowsHost()) { return sayRefused("frog cannot start itself in ${displayPath(folder)}.", "Run it there: frog ${words.join(" ")}"); }
+    List<String> line = ["-c", (if (toError) "cd \"\$0\" && exec \"\$@\" >&2" else "cd \"\$0\" && exec \"\$@\""), folder, combine(own as String, "frog")];
+    for (word in words) { line.add(word); }
+    return runTool("sh", line);
+}

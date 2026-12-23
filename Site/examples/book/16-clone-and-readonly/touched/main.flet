@@ -1,0 +1,7 @@
+fun longest(readonly jumps: List<Int>): Int {
+    jumps.sort();
+    return jumps[-1];
+}
+
+const jumps = [12, 31, 4];
+print("longest:", longest(jumps));

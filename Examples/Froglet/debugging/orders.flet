@@ -1,0 +1,59 @@
+// A small program to walk through in a debugger: press F5 in an editor whose adapter is `frog debug`, with a breakpoint
+// on a line marked `here`. It has what a debugger shows: a loop, calls, objects, a closure, a `ref`, an error caught.
+
+class Order {
+    var name: String;
+    var price: Float;
+    var count: Int;
+
+    init(name: String, price: Float, count: Int) {
+        this.name = name;
+        this.price = price;
+        this.count = count;
+    }
+
+    fun total(): Float {
+        return this.price * Float(this.count); // here: total
+    }
+}
+
+var currency = "EUR";
+var printed = 0;
+
+fun sum(orders: List<Order>): Float {
+    var result = 0.0;
+    for (order in orders) {
+        Float line = order.total(); // here: call
+        result += line; // here: add
+    }
+    return result; // here: return
+}
+
+fun countUp(ref counter: Int, step: Int) {
+
+    // A breakpoint on this line or the empty one above stops on the next statement.
+    counter += step; // here: counter
+}
+
+fun describe(order: Order): String {
+    if (order.count == 0) {
+        throw Error("EMPTY", "Nothing ordered: ${order.name}."); // here: throw
+    }
+    return "${order.count} x ${order.name}";
+}
+
+List<Order> orders = [Order("frog", 12.5, 2), Order("lily", 3.0, 10), Order("pond", 250.0, 0)];
+Map<String, Int> stock = { "frog": 4, "lily": 0 };
+var show = fun(text: String) {
+    countUp(ref printed, 1);
+    print("${printed}. ${text} ${currency}"); // here: closure
+};
+
+for (order in orders) {
+    try {
+        show(describe(order)); // here: loop
+    } catch (error: Error) {
+        show("(${error.message})"); // here: catch
+    }
+}
+print("Total: ${sum(orders)}, ${stock["frog"]} in stock"); // here: end

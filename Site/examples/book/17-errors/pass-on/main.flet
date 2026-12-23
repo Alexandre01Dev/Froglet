@@ -1,0 +1,15 @@
+fun half(flies: Int): Result<Int, String> {
+    if (flies % 2 != 0) {
+        return Err("${flies} is odd");
+    }
+    return Ok(flies / 2);
+}
+
+fun quarter(flies: Int): Result<Int, String> {
+    const two = half(flies)?;
+    return half(two);
+}
+
+print(quarter(12));
+print(quarter(6));
+print(quarter(7));

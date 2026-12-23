@@ -1,0 +1,847 @@
+// Port of the part of Froglet/Extensions/FletPackageJsonReader.cs that reads a feature's `syntaxes` and `annotations`
+// (ReadSyntaxes, ReadAnnotations and what they call), with FletPackageNames of FletPackageLimits.cs: same limits,
+// codes and messages. The document itself is read by Extensions/FletValidationPolicy.flet.
+//
+// - A syntax of a library-syntax slot (FletSlotCategory: `function-clause`, ...) is not read here: the C# reader does
+//   not know them, and Extensions/LibrarySlotsPass.flet has its own.
+// - A metadata map keeps its keys in the order written; the C# sorts them, which only the metadata records show.
+import Host.Numbers.{tryParseInt, tryParseFloat};
+import Extensions.FletPackageJson.{PackageIssue, PackageJsonValue};
+import Extensions.FletPackageLimits.{FletPackageLimits, FletPackageCodes, FletCoreKeywords};
+import Extensions.FletPackageModel.{Version, FletSyntaxCategory, FletSyntaxContexts, FletPatternElementKind, FletPatternElement, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletFieldTemplate, FletDeclarationTemplate, FletLoweringTemplate, FletSyntaxExtension, FletAnnotationParameter, FletAnnotationTargets, FletAnnotationExtension, FletSlotCategory};
+
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const DIGITS = "0123456789";
+
+/// The strict ASCII alphabets of names in a package document (FletPackageNames).
+export class FletPackageNames {
+    static fun allIn(value: String, alphabet: String): Bool {
+        for (i in 0..value.length) {
+            if (!alphabet.contains(value.substring(i, 1))) { return false; }
+        }
+        return true;
+    }
+
+    static fun isStrictName(value: String): Bool {
+        if (value.length == 0 || value.length > FletPackageLimits.maxNameLength || value.contains("..")) { return false; }
+        String ends = LOWER + DIGITS;
+        return ends.contains(value.substring(0, 1)) && ends.contains(value.substring(value.length - 1, 1)) &&
+            FletPackageNames.allIn(value, LOWER + DIGITS + "._-");
+    }
+
+    static fun isHandlerId(value: String): Bool {
+        if (value.length == 0 || value.length > FletPackageLimits.maxNameLength || value.contains("..")) { return false; }
+        String ends = LOWER + UPPER + DIGITS;
+        return ends.contains(value.substring(0, 1)) && ends.contains(value.substring(value.length - 1, 1)) &&
+            FletPackageNames.allIn(value, ends + "._-");
+    }
+
+    static fun isIdentifier(value: String): Bool {
+        if (value.length == 0 || value.length > FletPackageLimits.maxIdentifierLength) { return false; }
+        return (LOWER + UPPER + "_").contains(value.substring(0, 1)) && FletPackageNames.allIn(value, LOWER + UPPER + DIGITS + "_");
+    }
+
+    static fun isMetadataKey(value: String): Bool {
+        return value.length > 0 && value.length <= FletPackageLimits.maxIdentifierLength &&
+            FletPackageNames.allIn(value, LOWER + UPPER + DIGITS + "._-");
+    }
+
+    static fun isPunctuation(value: String): Bool {
+        return value.length > 0 && value.length <= 3 && FletPackageNames.allIn(value, "!#$%&()*+,-./:;<=>?@[\\]^`{|}~");
+    }
+
+    static fun isNameTemplate(value: String): Bool {
+        return value.length > 0 && value.length <= FletPackageLimits.maxTemplateLength &&
+            FletPackageNames.allIn(value, LOWER + UPPER + DIGITS + "_?.<>, {}");
+    }
+}
+
+export class FletPackageSyntaxReader {
+    var issues: List<PackageIssue>;
+
+    init(issues: List<PackageIssue>) {
+        this.issues = issues;
+    }
+
+    fun wrong(message: String) {
+        this.issues.add(PackageIssue("FLET1701", message));
+    }
+
+    fun refuse(code: String, message: String) {
+        this.issues.add(PackageIssue(code, message));
+    }
+
+    /// The syntaxes of the feature `element` (its slot syntaxes left out), each checked as the C# reader checks it.
+    fun readSyntaxes(element: PackageJsonValue, path: String): List<FletSyntaxExtension> {
+        List<FletSyntaxExtension> syntaxes = [];
+        PackageJsonValue? found = element.get("syntaxes");
+        if (found == null) { return syntaxes; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.syntaxes must be an array");
+            return syntaxes;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxSyntaxes, "${path}.syntaxes")) { return syntaxes; }
+        for (entry in array.items) {
+            if (entry.kind == 5) {
+                PackageJsonValue? category = entry.get("category");
+                if (category != null && (category as PackageJsonValue).kind == 3 && FletSlotCategory.isSlot((category as PackageJsonValue).text)) {
+                    continue;
+                }
+            }
+            FletSyntaxExtension? read = this.readSyntax(entry, path);
+            if (read == null) { continue; }
+            FletSyntaxExtension syntax = read as FletSyntaxExtension;
+            var twice = false;
+            for (existing in syntaxes) {
+                if (existing.id == syntax.id) { twice = true; }
+            }
+            if (twice) {
+                this.wrong("${path} declares syntax id '${syntax.id}' more than once");
+                continue;
+            }
+            syntaxes.add(syntax);
+        }
+        return syntaxes;
+    }
+
+    fun readSyntax(element: PackageJsonValue, featurePath: String): FletSyntaxExtension? {
+        if (element.kind != 5) {
+            this.wrong("${featurePath}.syntaxes entries must be objects");
+            return null;
+        }
+        String? id = this.readText(element, "id", true, featurePath, FletPackageLimits.maxNameLength);
+        String? categoryText = this.readText(element, "category", true, featurePath, FletPackageLimits.maxIdentifierLength);
+        if (id == null || categoryText == null) { return null; }
+        if (!FletPackageNames.isStrictName(id as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${featurePath} syntax id '${id as String}' is not valid; syntax ids use [a-z0-9._-]");
+            return null;
+        }
+        String path = "${featurePath}.syntaxes['${id as String}']";
+        FletSyntaxCategory? category = categoryOf(categoryText as String);
+        if (category == null) {
+            this.wrong("${path} has unknown category '${categoryText as String}'");
+            return null;
+        }
+        var contexts = this.readContexts(element, "contexts", path);
+        if (contexts == 0) { contexts = defaultContexts(category as FletSyntaxCategory); }
+
+        Int before = this.issues.length;
+        List<FletPatternElement> pattern = this.readPatternElements(element, "pattern", path, 0);
+        if (this.issues.length > before) { return null; }
+        if (pattern.length == 0) {
+            this.wrong("${path} must declare a non-empty pattern");
+            return null;
+        }
+        Int count = countPatternElements(pattern);
+        if (count > FletPackageLimits.maxPatternElements) {
+            this.refuse(FletPackageCodes.tooMany, "${path} has ${count} pattern elements; at most ${FletPackageLimits.maxPatternElements} are allowed");
+            return null;
+        }
+        String keyword = pattern[0].text ?? "";
+        if (pattern[0].kind != FletPatternElementKind.Keyword || keyword.trim().length == 0) {
+            this.wrong("${path} must start with a literal keyword element");
+            return null;
+        }
+        if (FletCoreKeywords.isKeyword(keyword)) {
+            this.refuse(FletPackageCodes.coreKeyword, "${path} starts with '${keyword}', a core Froglet keyword; a package may not redefine or shadow it");
+            return null;
+        }
+        FletLoweringTemplate? lowering = this.readLowering(element, path);
+        if (lowering == null) { return null; }
+        return FletSyntaxExtension(id as String, category as FletSyntaxCategory, contexts, pattern, lowering as FletLoweringTemplate,
+            this.readText(element, "documentation", false, path, FletPackageLimits.maxTextLength),
+            this.readText(element, "snippet", false, path, FletPackageLimits.maxTextLength));
+    }
+
+    fun readPatternElements(parent: PackageJsonValue, property: String, path: String, nesting: Int): List<FletPatternElement> {
+        List<FletPatternElement> elements = [];
+        PackageJsonValue? found = parent.get(property);
+        if (found == null) { return elements; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.${property} must be an array");
+            return elements;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxPatternElements, "${path}.${property}")) { return elements; }
+        for (entry in array.items) {
+            FletPatternElement? element = this.readPatternElement(entry, path, nesting);
+            if (element != null) { elements.add(element as FletPatternElement); }
+        }
+        return elements;
+    }
+
+    fun readPatternElement(element: PackageJsonValue, path: String, nesting: Int): FletPatternElement? {
+        if (element.kind != 5) {
+            this.wrong("${path} pattern elements must be objects");
+            return null;
+        }
+        Int limit = FletPackageLimits.maxIdentifierLength;
+        String? kindText = this.readText(element, "kind", true, path, limit);
+        if (kindText == null) { return null; }
+        FletPatternElementKind? parsed = patternKindOf(kindText as String);
+        if (parsed == null) {
+            this.wrong("${path} has unknown pattern element kind '${kindText as String}'");
+            return null;
+        }
+        FletPatternElementKind kind = parsed as FletPatternElementKind;
+        var text = this.readText(element, "text", false, path, limit);
+        String? capture = this.readText(element, "capture", false, path, limit);
+        String? separator = this.readText(element, "separator", false, path, limit);
+        Int maxCount = this.readInt(element, "maxCount");
+        if (kind == FletPatternElementKind.Parentheses) {
+            // The words that must follow ')', kept in the text: "for together".
+            List<String> followedBy = this.readNames(element, "followedBy", path, "ASCII identifiers");
+            text = if (followedBy.length > 0) followedBy.join(" ") else null;
+        }
+        Bool composite = kind == FletPatternElementKind.Optional || kind == FletPatternElementKind.Repeat || kind == FletPatternElementKind.Choice;
+        if (composite && nesting + 1 > FletPackageLimits.maxPatternNesting) {
+            this.refuse(FletPackageCodes.tooDeep, "${path} nests optional, repeat and choice elements deeper than ${FletPackageLimits.maxPatternNesting} levels");
+            return null;
+        }
+        List<FletPatternElement> children = this.readPatternElements(element, "elements", path, nesting + 1);
+        if (capture != null && !FletPackageNames.isIdentifier(capture as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} capture '${capture as String}' must be an ASCII identifier");
+            return null;
+        }
+        if (separator != null && !FletPackageNames.isPunctuation(separator as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} separator '${separator as String}' must be one to three ASCII punctuation characters");
+            return null;
+        }
+        String literal = text ?? "";
+        if (kind == FletPatternElementKind.Keyword || kind == FletPatternElementKind.Punctuation) {
+            if (literal.trim().length == 0) {
+                this.wrong("${path} '${kindText as String}' elements require a literal 'text'");
+                return null;
+            }
+            if (kind == FletPatternElementKind.Keyword && !FletPackageNames.isIdentifier(literal)) {
+                this.refuse(FletPackageCodes.invalidIdentifier, "${path} keyword '${literal}' must be an ASCII identifier");
+                return null;
+            }
+            if (kind == FletPatternElementKind.Punctuation && !FletPackageNames.isPunctuation(literal)) {
+                this.refuse(FletPackageCodes.invalidIdentifier, "${path} punctuation '${literal}' must be one to three ASCII punctuation characters");
+                return null;
+            }
+        } else if (kind == FletPatternElementKind.Optional || kind == FletPatternElementKind.Choice) {
+            if (children.length == 0) {
+                this.wrong("${path} '${kindText as String}' elements require child 'elements'");
+                return null;
+            }
+        } else if (kind == FletPatternElementKind.Repeat) {
+            if (children.length == 0) {
+                this.wrong("${path} 'repeat' elements require child 'elements'");
+                return null;
+            }
+            if (maxCount <= 0) {
+                this.wrong("${path} 'repeat' elements require a bounded 'maxCount' between 1 and ${FletPackageLimits.maxRepeatCount}");
+                return null;
+            }
+            if (maxCount > FletPackageLimits.maxRepeatCount) {
+                this.refuse(FletPackageCodes.tooMany, "${path} 'repeat' maxCount ${maxCount} is over the limit of ${FletPackageLimits.maxRepeatCount}");
+                return null;
+            }
+        } else if (capture == null) {
+            this.wrong("${path} '${kindText as String}' elements require a 'capture' name");
+            return null;
+        }
+        List<FletPatternElement>? kept = if (children.length > 0) children else null;
+        return FletPatternElement(kind, text, capture, kept, separator, maxCount);
+    }
+
+    fun readLowering(element: PackageJsonValue, path: String): FletLoweringTemplate? {
+        PackageJsonValue? lowering = element.get("lowering");
+        PackageJsonValue? declarations = if (lowering != null && (lowering as PackageJsonValue).kind == 5) (lowering as PackageJsonValue).get("declarations") else null;
+        if (declarations == null || (declarations as PackageJsonValue).kind != 4) {
+            this.wrong("${path} must declare 'lowering.declarations'");
+            return null;
+        }
+        PackageJsonValue array = declarations as PackageJsonValue;
+        if (!this.withinCount(array, FletPackageLimits.maxLoweringDeclarations, "${path}.lowering.declarations")) { return null; }
+        List<FletDeclarationTemplate> templates = [];
+        for (entry in array.items) {
+            FletDeclarationTemplate? template = this.readDeclarationTemplate(entry, path);
+            if (template != null) { templates.add(template as FletDeclarationTemplate); }
+        }
+        if (templates.length == 0) {
+            this.wrong("${path} lowering must produce at least one declaration");
+            return null;
+        }
+        return FletLoweringTemplate(templates);
+    }
+
+    fun readDeclarationTemplate(element: PackageJsonValue, path: String): FletDeclarationTemplate? {
+        if (element.kind != 5) {
+            this.wrong("${path} lowering declarations must be objects");
+            return null;
+        }
+        Int limit = FletPackageLimits.maxIdentifierLength;
+        String? read = this.readText(element, "kind", true, path, limit);
+        if (read == null) { return null; }
+        String kind = read as String;
+        if (!["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough", "froglet", "grammar"].contains(kind)) {
+            this.wrong("${path} has unknown lowering declaration kind '${kind}'");
+            return null;
+        }
+        // A froglet lowering: a .flet file of the package (a relative path without '.' or '..') and an exported function.
+        var module = this.readText(element, "module", kind == "froglet" || kind == "grammar", path, limit * 4);
+        var function = this.readText(element, "function", kind == "froglet", path, limit);
+        String suffix = if (kind == "grammar") ".fgram" else ".flet";
+        if (module != null && !isPackageFile(module as String, suffix)) {
+            this.wrong("${path} module '${module as String}' must be a ${suffix} file of the package: a relative path without '.' or '..'");
+            module = null;
+        }
+        if (function != null && !FletPackageNames.isIdentifier(function as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} function '${function as String}' must be an ASCII identifier");
+            function = null;
+        }
+        if ((kind == "froglet" && (module == null || function == null)) || (kind == "grammar" && module == null)) { return null; }
+        List<FletHandlerReference>? handlers = this.readHandlers(element, path);
+        var passthrough = this.readText(element, "passthroughCapture", false, path, limit);
+        if (passthrough != null && !FletPackageNames.isIdentifier(passthrough as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} passthroughCapture '${passthrough as String}' must be an ASCII identifier");
+            passthrough = null;
+        }
+        FletDeclarationTemplate template = FletDeclarationTemplate(kind);
+        template.name = this.readTemplateValue(element, "name", path);
+        template.type = this.readTemplateValue(element, "type", path);
+        template.body = this.readTemplateValue(element, "body", path);
+        template.initializer = this.readTemplateValue(element, "initializer", path);
+        template.parameters = this.readTemplateValue(element, "parameters", path);
+        template.interfaces = this.readNames(element, "interfaces", path, "an ASCII type name");
+        template.fields = this.readFields(element, path);
+        template.handlers = handlers;
+        template.expression = this.readExpressionTemplate(element, "expression", path);
+        template.passthroughCapture = passthrough;
+        template.metadata = this.readMetadata(element, path);
+        template.forEach = this.readCaptureName(element, "forEach", path);
+        template.cases = this.readTemplateValue(element, "cases", path);
+        template.value = this.readExpressionTemplate(element, "value", path);
+        template.module = module;
+        template.function = function;
+        return template;
+    }
+
+    /// A property naming a capture (`"forEach": "member"`), or null when absent or invalid.
+    fun readCaptureName(element: PackageJsonValue, property: String, path: String): String? {
+        String? name = this.readText(element, property, false, path, FletPackageLimits.maxIdentifierLength);
+        if (name != null && !FletPackageNames.isIdentifier(name as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} ${property} '${name as String}' must be an ASCII identifier");
+            return null;
+        }
+        return name;
+    }
+
+    fun readHandlers(element: PackageJsonValue, path: String): List<FletHandlerReference>? {
+        PackageJsonValue? found = element.get("handlers");
+        if (found == null) { return null; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.handlers must be an array");
+            return null;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxHandlers, "${path}.handlers")) { return null; }
+        List<FletHandlerReference> references = [];
+        for (entry in array.items) {
+            FletHandlerReference? reference = this.readHandler(entry, path);
+            if (reference != null) { references.add(reference as FletHandlerReference); }
+        }
+        return references;
+    }
+
+    fun readHandler(element: PackageJsonValue, path: String): FletHandlerReference? {
+        if (element.kind != 5) {
+            this.wrong("${path} handler references must be objects with 'id' and 'version'");
+            return null;
+        }
+        String? id = this.readText(element, "id", true, path, FletPackageLimits.maxNameLength);
+        String? versionText = this.readText(element, "version", true, path, FletPackageLimits.maxNameLength);
+        Version? version = null;
+        if (versionText != null) {
+            version = versionOf(versionText as String);
+            if (version == null) { this.wrong("'${path}' has invalid version '${versionText as String}'"); }
+        }
+        if (id == null || version == null) { return null; }
+        if (!FletPackageNames.isHandlerId(id as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} handler id '${id as String}' is not valid; handler ids use ASCII letters, digits, '.', '_' and '-'");
+            return null;
+        }
+        return FletHandlerReference(id as String, version as Version);
+    }
+
+    fun readFields(element: PackageJsonValue, path: String): List<FletFieldTemplate>? {
+        PackageJsonValue? found = element.get("fields");
+        if (found == null) { return null; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.fields must be an array");
+            return null;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxFields, "${path}.fields")) { return null; }
+        List<FletFieldTemplate> templates = [];
+        for (entry in array.items) {
+            if (entry.kind != 5) {
+                this.wrong("${path}.fields entries must be objects");
+                continue;
+            }
+            FletTemplateValue? type = this.readTemplateValue(entry, "type", path);
+            FletTemplateValue? name = this.readTemplateValue(entry, "name", path);
+            if (type == null || name == null) {
+                this.wrong("${path}.fields entries require 'type' and 'name'");
+                continue;
+            }
+            templates.add(FletFieldTemplate(type as FletTemplateValue, name as FletTemplateValue, readFlag(entry, "static"), readFlag(entry, "private"),
+                this.readExpressionTemplate(entry, "default", path), this.readCaptureName(entry, "forEach", path)));
+        }
+        return templates;
+    }
+
+    fun readTemplateValue(parent: PackageJsonValue, property: String, path: String): FletTemplateValue? {
+        PackageJsonValue? found = parent.get(property);
+        if (found == null) { return null; }
+        PackageJsonValue element = found as PackageJsonValue;
+        if (element.kind != 5) {
+            this.wrong("${path}.${property} must be an object with 'capture' or 'template'");
+            return null;
+        }
+        String? capture = this.readText(element, "capture", false, path, FletPackageLimits.maxIdentifierLength);
+        String? template = this.readText(element, "template", false, path, FletPackageLimits.maxTemplateLength);
+        if (capture == null && template == null) {
+            this.wrong("${path}.${property} requires either 'capture' or 'template'");
+            return null;
+        }
+        if (capture != null && !FletPackageNames.isIdentifier(capture as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path}.${property} capture '${capture as String}' must be an ASCII identifier");
+            return null;
+        }
+        if (template != null && !FletPackageNames.isNameTemplate(template as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path}.${property} template '${template as String}' may only contain identifier characters, " +
+                "'?', '.', '<', '>', ',' and {capture} placeholders");
+            return null;
+        }
+        return FletTemplateValue(capture, template, readFlag(element, "optional"));
+    }
+
+    fun readExpressionTemplate(parent: PackageJsonValue, property: String, path: String): FletExpressionTemplate? {
+        PackageJsonValue? element = parent.get(property);
+        return if (element == null) null else this.readExpressionElement(element as PackageJsonValue, path, 0);
+    }
+
+    fun readExpressionElement(element: PackageJsonValue, path: String, nesting: Int): FletExpressionTemplate? {
+        if (element.kind != 5) {
+            this.wrong("${path} expression templates must be objects");
+            return null;
+        }
+        if (nesting >= FletPackageLimits.maxExpressionNesting) {
+            this.refuse(FletPackageCodes.tooDeep, "${path} nests expression templates deeper than ${FletPackageLimits.maxExpressionNesting} levels");
+            return null;
+        }
+        Int limit = FletPackageLimits.maxIdentifierLength;
+        String? read = this.readText(element, "kind", true, path, limit);
+        if (read == null) { return null; }
+        String kind = read as String;
+        if (kind == "capture" || kind == "name" || kind == "call") {
+            String property = if (kind == "capture") "capture" else "name";
+            String? named = this.readText(element, property, true, path, limit);
+            if (named == null) { return null; }
+            String name = named as String;
+            if (!FletPackageNames.isIdentifier(name)) {
+                String what = if (kind == "call") "call name" else property;
+                this.refuse(FletPackageCodes.invalidIdentifier, "${path} ${what} '${name}' must be an ASCII identifier");
+                return null;
+            }
+            if (kind == "capture") { return FletExpressionTemplate(kind, name); }
+            if (kind == "name") { return FletExpressionTemplate(kind, null, name); }
+            List<FletExpressionTemplate> arguments = [];
+            PackageJsonValue? list = element.get("arguments");
+            if (list != null && (list as PackageJsonValue).kind == 4) {
+                if (!this.withinCount(list as PackageJsonValue, FletPackageLimits.maxParameters, "${path}.arguments")) { return null; }
+                for (argument in (list as PackageJsonValue).items) {
+                    FletExpressionTemplate? built = this.readExpressionElement(argument, path, nesting + 1);
+                    if (built != null) { arguments.add(built as FletExpressionTemplate); }
+                }
+            }
+            return FletExpressionTemplate(kind, null, name, null, 0, null, arguments);
+        }
+        if (kind == "intLiteral") {
+            PackageJsonValue? value = element.get("value");
+            Int? number = if (value != null && (value as PackageJsonValue).kind == 2) wholeNumber((value as PackageJsonValue).text) else null;
+            if (number == null) { this.wrong("${path}.value must be an integer"); }
+            return FletExpressionTemplate(kind, null, null, null, number ?? 0);
+        }
+        if (kind == "stringTemplate") {
+            String? template = this.readText(element, "template", true, path, FletPackageLimits.maxTemplateLength);
+            return if (template == null) null else FletExpressionTemplate(kind, null, null, null, 0, template);
+        }
+        if (kind == "binary") {
+            String? operatorText = this.readText(element, "operator", true, path, limit);
+            PackageJsonValue? leftElement = element.get("left");
+            PackageJsonValue? rightElement = element.get("right");
+            if (leftElement == null || rightElement == null || operatorText == null) {
+                this.wrong("${path} binary expression templates require 'operator', 'left', and 'right'");
+                return null;
+            }
+            FletExpressionTemplate? left = this.readExpressionElement(leftElement as PackageJsonValue, path, nesting + 1);
+            FletExpressionTemplate? right = this.readExpressionElement(rightElement as PackageJsonValue, path, nesting + 1);
+            if (left == null || right == null) { return null; }
+            return FletExpressionTemplate(kind, null, null, operatorText, 0, null, null, left, right);
+        }
+        this.wrong("${path} has unknown expression template kind '${kind}'");
+        return null;
+    }
+
+    fun readAnnotations(element: PackageJsonValue, path: String): List<FletAnnotationExtension> {
+        List<FletAnnotationExtension> annotations = [];
+        PackageJsonValue? found = element.get("annotations");
+        if (found == null) { return annotations; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.annotations must be an array");
+            return annotations;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxAnnotations, "${path}.annotations")) { return annotations; }
+        for (entry in array.items) {
+            FletAnnotationExtension? read = this.readAnnotation(entry, path);
+            if (read == null) { continue; }
+            FletAnnotationExtension annotation = read as FletAnnotationExtension;
+            var twice = false;
+            for (existing in annotations) {
+                if (existing.name == annotation.name) { twice = true; }
+            }
+            if (twice) {
+                this.wrong("${path} declares annotation '${annotation.name}' more than once");
+                continue;
+            }
+            annotations.add(annotation);
+        }
+        return annotations;
+    }
+
+    fun readAnnotation(element: PackageJsonValue, path: String): FletAnnotationExtension? {
+        if (element.kind != 5) {
+            this.wrong("${path}.annotations entries must be objects");
+            return null;
+        }
+        String? read = this.readText(element, "name", true, path, FletPackageLimits.maxIdentifierLength);
+        if (read == null) { return null; }
+        String name = read as String;
+        if (!FletPackageNames.isIdentifier(name)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} annotation name '${name}' must be an ASCII identifier");
+            return null;
+        }
+        if (FletCoreKeywords.isReservedAnnotation(name)) {
+            this.refuse(FletPackageCodes.coreKeyword, "${path} annotation '@${name}' would shadow a core Froglet keyword or built-in annotation");
+            return null;
+        }
+        String own = "${path}.annotations['${name}']";
+        Int targets = this.readTargets(element, own);
+        if (targets == 0) {
+            this.wrong("${own} must declare at least one valid target");
+            return null;
+        }
+        List<FletAnnotationParameter> parameters = [];
+        PackageJsonValue? declared = element.get("parameters");
+        if (declared != null) {
+            PackageJsonValue list = declared as PackageJsonValue;
+            if (list.kind != 4) {
+                this.wrong("${own}.parameters must be an array");
+            } else if (this.withinCount(list, FletPackageLimits.maxParameters, "${own}.parameters")) {
+                for (entry in list.items) {
+                    FletAnnotationParameter? parameter = this.readAnnotationParameter(entry, own);
+                    if (parameter == null) { continue; }
+                    var twice = false;
+                    for (existing in parameters) {
+                        if (existing.name == (parameter as FletAnnotationParameter).name) { twice = true; }
+                    }
+                    if (twice) {
+                        this.wrong("${own} declares parameter '${(parameter as FletAnnotationParameter).name}' more than once");
+                        continue;
+                    }
+                    parameters.add(parameter as FletAnnotationParameter);
+                }
+            }
+        }
+        PackageJsonValue? handler = element.get("handler");
+        FletHandlerReference? reference = if (handler == null) null else this.readHandler(handler as PackageJsonValue, own);
+        return FletAnnotationExtension(name, targets, parameters, readFlag(element, "repeatable"), reference, this.readMetadata(element, own),
+            this.readText(element, "documentation", false, own, FletPackageLimits.maxTextLength));
+    }
+
+    fun readAnnotationParameter(element: PackageJsonValue, path: String): FletAnnotationParameter? {
+        if (element.kind != 5) {
+            this.wrong("${path}.parameters entries must be objects");
+            return null;
+        }
+        String? name = this.readText(element, "name", true, path, FletPackageLimits.maxIdentifierLength);
+        String? typeName = this.readText(element, "type", true, path, FletPackageLimits.maxIdentifierLength);
+        if (name == null || typeName == null) { return null; }
+        if (!FletPackageNames.isIdentifier(name as String)) {
+            this.refuse(FletPackageCodes.invalidIdentifier, "${path} parameter name '${name as String}' must be an ASCII identifier");
+            return null;
+        }
+        if (!["String", "Int", "Bool", "Float"].contains(typeName as String)) {
+            this.wrong("${path} parameter '${name as String}' has unsupported type '${typeName as String}'");
+            return null;
+        }
+        Any? standard = null;
+        PackageJsonValue? given = element.get("default");
+        if (given != null) {
+            PackageJsonValue value = given as PackageJsonValue;
+            if (value.kind == 3) {
+                if (value.text.length > FletPackageLimits.maxTextLength) {
+                    this.refuse(FletPackageCodes.tooMany, "${path} parameter '${name as String}' has a default longer than ${FletPackageLimits.maxTextLength} characters");
+                    return null;
+                }
+                standard = value.text;
+            } else if (value.kind == 2) {
+                Int? whole = wholeNumber(value.text);
+                if (whole != null) { standard = whole as Int; } else { standard = tryParseFloat(value.text); }
+            } else if (value.kind == 1) {
+                standard = value.text == "true";
+            }
+        }
+        return FletAnnotationParameter(name as String, typeName as String, readFlag(element, "required"), standard);
+    }
+
+    fun readTargets(element: PackageJsonValue, path: String): Int {
+        var targets = 0;
+        PackageJsonValue? found = element.get("targets");
+        if (found == null) { return targets; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.targets must be an array");
+            return targets;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxNameListEntries, "${path}.targets")) { return targets; }
+        for (entry in array.items) {
+            String word = if (entry.kind == 3) entry.text else "";
+            Int flag = if (word == "class") FletAnnotationTargets.Class else if (word == "struct") FletAnnotationTargets.Struct else
+                if (word == "global") FletAnnotationTargets.Global else if (word == "function") FletAnnotationTargets.Function else 0;
+            if (flag == 0) {
+                this.wrong("${path}.targets contains an unknown target '${shorten(entry.display())}'");
+                continue;
+            }
+            if (!FletAnnotationTargets.has(targets, flag)) { targets += flag; }
+        }
+        return targets;
+    }
+
+    fun readContexts(element: PackageJsonValue, property: String, path: String): Int {
+        var contexts = 0;
+        PackageJsonValue? found = element.get(property);
+        if (found == null) { return contexts; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.${property} must be an array");
+            return contexts;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxNameListEntries, "${path}.${property}")) { return contexts; }
+        for (entry in array.items) {
+            String word = if (entry.kind == 3) entry.text else "";
+            Int flag = if (word == "topLevel" || word == "global") FletSyntaxContexts.TopLevel else
+                if (word == "class" || word == "struct" || word == "classBody") FletSyntaxContexts.ClassBody else
+                if (word == "block") FletSyntaxContexts.Block else if (word == "expression") FletSyntaxContexts.Expression else 0;
+            if (flag == 0) {
+                this.wrong("${path}.${property} contains an unknown context '${shorten(entry.display())}'");
+                continue;
+            }
+            if (!FletSyntaxContexts.has(contexts, flag)) { contexts += flag; }
+        }
+        return contexts;
+    }
+
+    fun readMetadata(element: PackageJsonValue, path: String): Map<String, String>? {
+        PackageJsonValue? found = element.get("metadata");
+        if (found == null) { return null; }
+        PackageJsonValue metadata = found as PackageJsonValue;
+        if (metadata.kind != 5) {
+            this.wrong("${path}.metadata must be an object of string values");
+            return null;
+        }
+        Map<String, String> values = {};
+        for (i in 0..metadata.keys.length) {
+            String key = metadata.keys[i];
+            PackageJsonValue value = metadata.items[i];
+            if (values.length >= FletPackageLimits.maxMetadataEntries) {
+                this.refuse(FletPackageCodes.tooMany, "${path}.metadata has more than ${FletPackageLimits.maxMetadataEntries} entries");
+                return null;
+            }
+            if (!FletPackageNames.isMetadataKey(key)) {
+                this.refuse(FletPackageCodes.invalidIdentifier, "${path}.metadata key '${shorten(key)}' must use ASCII letters, digits, '.', '_' and '-'");
+                continue;
+            }
+            if (value.kind != 3) {
+                this.wrong("${path}.metadata['${key}'] must be a string");
+                continue;
+            }
+            if (value.text.length > FletPackageLimits.maxTextLength) {
+                this.refuse(FletPackageCodes.tooMany, "${path}.metadata['${key}'] is longer than ${FletPackageLimits.maxTextLength} characters");
+                continue;
+            }
+            values[key] = value.text;
+        }
+        return values;
+    }
+
+    fun withinCount(array: PackageJsonValue, limit: Int, path: String): Bool {
+        if (array.items.length <= limit) { return true; }
+        this.refuse(FletPackageCodes.tooMany, "${path} has ${array.items.length} entries; at most ${limit} are allowed");
+        return false;
+    }
+
+    fun readText(element: PackageJsonValue, property: String, required: Bool, path: String, maxLength: Int): String? {
+        String prefix = "${path}.${property}";
+        PackageJsonValue? found = element.get(property);
+        if (found == null) {
+            if (required) { this.wrong("'${prefix}' is required"); }
+            return null;
+        }
+        PackageJsonValue value = found as PackageJsonValue;
+        if (value.kind != 3 || value.text.trim().length == 0) {
+            this.wrong("'${prefix}' must be a non-empty string");
+            return null;
+        }
+        if (value.text.length > maxLength) {
+            this.refuse(FletPackageCodes.tooMany, "'${prefix}' is longer than ${maxLength} characters");
+            return null;
+        }
+        return value.text;
+    }
+
+    fun readInt(element: PackageJsonValue, property: String): Int {
+        PackageJsonValue? value = element.get(property);
+        if (value == null) { return 0; }
+        Int? whole = if ((value as PackageJsonValue).kind == 2) wholeNumber((value as PackageJsonValue).text) else null;
+        if (whole == null || (whole as Int) > 2147483647 || (whole as Int) < -2147483648) {
+            this.wrong("'${property}' must be an integer");
+            return 0;
+        }
+        return whole as Int;
+    }
+
+    /// ReadNameArray with FletPackageNames.IsIdentifier.
+    fun readNames(element: PackageJsonValue, property: String, path: String, expected: String): List<String> {
+        List<String> values = [];
+        PackageJsonValue? found = element.get(property);
+        if (found == null) { return values; }
+        PackageJsonValue array = found as PackageJsonValue;
+        if (array.kind != 4) {
+            this.wrong("${path}.${property} must be an array of strings");
+            return values;
+        }
+        if (!this.withinCount(array, FletPackageLimits.maxNameListEntries, "${path}.${property}")) { return values; }
+        for (entry in array.items) {
+            if (entry.kind != 3 || entry.text.trim().length == 0) {
+                this.wrong("${path}.${property} must contain only non-empty strings");
+                continue;
+            }
+            if (!FletPackageNames.isIdentifier(entry.text)) {
+                this.refuse(FletPackageCodes.invalidIdentifier, "${path}.${property} entry '${shorten(entry.text)}' is not ${expected}");
+                continue;
+            }
+            values.add(entry.text);
+        }
+        return values;
+    }
+}
+
+fun countPatternElements(elements: List<FletPatternElement>): Int {
+    var count = 0;
+    for (element in elements) {
+        count += 1;
+        List<FletPatternElement>? children = element.elements;
+        if (children != null) { count += countPatternElements(children as List<FletPatternElement>); }
+    }
+    return count;
+}
+
+fun categoryOf(text: String): FletSyntaxCategory? {
+    if (text == "topLevelDeclaration") { return FletSyntaxCategory.TopLevelDeclaration; }
+    if (text == "typeDeclaration") { return FletSyntaxCategory.TypeDeclaration; }
+    if (text == "memberDeclaration") { return FletSyntaxCategory.MemberDeclaration; }
+    if (text == "modifier") { return FletSyntaxCategory.Modifier; }
+    if (text == "statement") { return FletSyntaxCategory.Statement; }
+    if (text == "expressionHead") { return FletSyntaxCategory.ExpressionHead; }
+    if (text == "annotation") { return FletSyntaxCategory.Annotation; }
+    return null;
+}
+
+fun defaultContexts(category: FletSyntaxCategory): Int {
+    if (category == FletSyntaxCategory.MemberDeclaration) { return FletSyntaxContexts.ClassBody; }
+    if (category == FletSyntaxCategory.Modifier) { return FletSyntaxContexts.TopLevel + FletSyntaxContexts.ClassBody; }
+    if (category == FletSyntaxCategory.Statement) { return FletSyntaxContexts.Block + FletSyntaxContexts.TopLevel; }
+    if (category == FletSyntaxCategory.ExpressionHead) { return FletSyntaxContexts.Expression; }
+    return FletSyntaxContexts.TopLevel;
+}
+
+fun patternKindOf(text: String): FletPatternElementKind? {
+    if (text == "keyword") { return FletPatternElementKind.Keyword; }
+    if (text == "punctuation") { return FletPatternElementKind.Punctuation; }
+    if (text == "identifier") { return FletPatternElementKind.Identifier; }
+    if (text == "qualifiedName") { return FletPatternElementKind.QualifiedName; }
+    if (text == "typeReference") { return FletPatternElementKind.TypeReference; }
+    if (text == "parameterList") { return FletPatternElementKind.ParameterList; }
+    if (text == "expression") { return FletPatternElementKind.Expression; }
+    if (text == "statement") { return FletPatternElementKind.Statement; }
+    if (text == "block") { return FletPatternElementKind.Block; }
+    if (text == "classBody") { return FletPatternElementKind.ClassBody; }
+    if (text == "memberDeclaration") { return FletPatternElementKind.MemberDeclaration; }
+    if (text == "optional") { return FletPatternElementKind.Optional; }
+    if (text == "repeat") { return FletPatternElementKind.Repeat; }
+    if (text == "choice") { return FletPatternElementKind.Choice; }
+    if (text == "tokens") { return FletPatternElementKind.Tokens; }
+    if (text == "parentheses") { return FletPatternElementKind.Parentheses; }
+    return null;
+}
+
+/// A file of the package with the suffix a lowering needs: a relative path without empty, '.' or '..' segments.
+fun isPackageFile(path: String, suffix: String): Bool {
+    if (path.startsWith("/") || path.startsWith("\\") || path.contains(":") || !path.endsWith(suffix)) { return false; }
+    for (segment in partsOf(path.replace("\\", "/"), "/")) {
+        if (segment.length == 0 || segment == "." || segment == "..") { return false; }
+    }
+    return true;
+}
+
+fun readFlag(element: PackageJsonValue, property: String): Bool {
+    PackageJsonValue? value = element.get(property);
+    return value != null && (value as PackageJsonValue).kind == 1 && (value as PackageJsonValue).text == "true";
+}
+
+/// JsonElement.TryGetInt64 on a number's text, or null.
+fun wholeNumber(text: String): Int? {
+    String digits = if (text.startsWith("-")) text.substring(1) else text;
+    if (digits.length == 0 || digits.length > 18 || !FletPackageNames.allIn(digits, DIGITS)) { return null; }
+    return tryParseInt(text);
+}
+
+/// System.Version.TryParse, a lone number read as "n.0" (ReadVersion).
+fun versionOf(text: String): Version? {
+    List<String> parts = partsOf(if (text.contains(".")) text else text + ".0", ".");
+    if (parts.length < 2 || parts.length > 4) { return null; }
+    List<Int> numbers = [];
+    for (part in parts) {
+        Int? number = wholeNumber(part);
+        if (number == null || (number as Int) < 0) { return null; }
+        numbers.add(number as Int);
+    }
+    return Version(numbers[0], numbers[1], if (numbers.length > 2) numbers[2] else -1, if (numbers.length > 3) numbers[3] else -1);
+}
+
+/// `text` cut at each `separator` (one character), empty parts kept.
+fun partsOf(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    var start = 0;
+    for (i in 0..text.length + 1) {
+        if (i == text.length || text.substring(i, 1) == separator) {
+            parts.add(text.substring(start, i - start));
+            start = i + 1;
+        }
+    }
+    return parts;
+}
+
+/// At most 64 characters of a value in a message.
+fun shorten(value: String): String {
+    return if (value.length <= 64) value else value.substring(0, 64) + "…";
+}

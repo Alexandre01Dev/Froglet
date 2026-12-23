@@ -1,12 +1,80 @@
 // Writes a merged program as SPIR-V 1.0, the words Vulkan reads and that an engine turns into Metal's and Direct3D's
 // languages. No other compiler is needed for that. The numbers are those of the SPIR-V specification.
 import Host.Chars.{utf8Bytes};
-import Dew.DewLanguage.{DewField, DewType, DewTypeKind, DewTarget, DewStage, dewFloat, dewInt, dewBool, dewVec2, dewVec4, dewNone, dewVectorOf, dewConditionHolds};
+import Dew.DewLanguage.{DewField, DewProblems, DewType, DewTypeKind, DewTarget, DewStage, dewFloat, dewInt, dewBool, dewVec2, dewVec4, dewNone, dewVectorOf, dewConditionHolds};
 import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrStage, IrProgram, IrVarying, IrTexture, IrUniform};
 import Dew.DewLayout.{DewPlace, DewLayout, dewBytes, dewFieldPlaces};
 import Dew.DewFold.{dewFold, partAt};
 
-/// The words of a stage for `target`. The program holds no GLSL block.
+/// The GLSL block `target` would meet first, or null. SPIR-V has no word for one: frog holds no compiler of GLSL, and
+/// starts none.
+export fun dewGlslFor(program: IrProgram, target: DewTarget): IrStatement? {
+    if (!program.hasGlsl) {
+        return null;
+    }
+    for (stage in [program.vertex, program.pixel]) {
+        for (function in stage.functions) {
+            const found = glslIn(function.body, target);
+            if (found != null) {
+                return found;
+            }
+        }
+        const found = glslIn(stage.main.body, target);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+fun glslIn(statements: List<IrStatement>, target: DewTarget): IrStatement? {
+    for (statement in statements) {
+        if (statement.kind == IrDo.Glsl) {
+            return statement;
+        }
+        Bool other = statement.kind == IrDo.On && !dewConditionHolds(statement.text, target);
+        IrStatement? found = if (other) null else glslIn(statement.body, target);
+        if (found == null && (other || statement.kind != IrDo.On)) {
+            found = glslIn(statement.other, target);
+        }
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+/// Says which GLSL block keeps the program from the targets that read SPIR-V. `named` are the targets the project asks
+/// for: an error for each of them. With none named it is a warning, because OpenGL may be all that is wanted; but an
+/// error when only some of those targets meet the block, since they would be given another one's program.
+export fun dewGlslStays(program: IrProgram, named: List<DewTarget>, problems: DewProblems) {
+    List<DewTarget> all = [DewTarget.Vulkan, DewTarget.Metal, DewTarget.D3d11, DewTarget.D3d12];
+    List<String> without = [];
+    IrStatement? block = null;
+    for (target in all) {
+        const found = dewGlslFor(program, target);
+        if (found != null && (named.length == 0 || named.contains(target))) {
+            block = found;
+            without.add(match (target) { DewTarget.Vulkan => "Vulkan", DewTarget.Metal => "Metal", DewTarget.D3d11 => "Direct3D 11", _ => "Direct3D 12" });
+        }
+    }
+    if (block == null) {
+        return;
+    }
+    const source = block.source;
+    const span = block.span;
+    if (source == null || span == null) {
+        return;
+    }
+    String message = "${block.piece} holds a glsl block, which exists for WebGL2 and OpenGL only: ${program.name} cannot be made for ${without.join(", ")}. Write the block in DEW, or keep it in `on opengl { }` with an else.";
+    if (named.length > 0 || without.length < all.length) {
+        problems.error("FLET1388", message, source, span);
+    } else {
+        problems.warn("${message} A project that needs those two only says so: `dew { targets = [web, opengl] }`.", source, span);
+    }
+}
+
+/// The words of a stage for `target`, which meets no GLSL block (dewGlslFor).
 export fun dewSpirv(program: IrProgram, stage: IrStage, target: DewTarget, layout: DewLayout): List<Int> {
     SpirvWriter writer = SpirvWriter(program, stage, target, layout);
     return writer.write();

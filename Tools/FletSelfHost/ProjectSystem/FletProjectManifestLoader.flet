@@ -17,6 +17,8 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletProjectPlatforms.{FletPlatformLines};
+import Hosting.FletPlatforms.{slotsIn};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
@@ -48,8 +50,7 @@ export class FletProjectManifestLoader {
     var folders: Set<String>;
     var apiModules: List<FletManifestWord>? = null;
     var interop: List<String> = [];
-    var platforms: List<String>? = null;
-    var platformsWord: TextSpan;
+    var lines: FletPlatformLines;
     /// The metadata keywords seen once (FLET1517), the libraries authorized by name, and the dependencies on a named
     /// registry with where each is written.
     var seen: Set<String>;
@@ -57,8 +58,6 @@ export class FletProjectManifestLoader {
     var registryUses: List<FletProjectDependency> = [];
     var registrySpans: List<TextSpan> = [];
     var packMembers: Int = 0;
-    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here).
-    var requests: List<FletCapabilityRequest> = [];
 
     init(source: SourceText, tolerant: Bool) {
         this.source = source;
@@ -68,7 +67,7 @@ export class FletProjectManifestLoader {
         this.folders = Set<String>();
         this.seen = Set<String>();
         this.authorized = Set<String>();
-        this.platformsWord = TextSpan(0, 0);
+        this.lines = FletPlatformLines(source);
     }
 
     /// The manifest of the project `sourceFilePath` belongs to: the first one found in its folder or a folder above. A
@@ -117,6 +116,7 @@ export class FletProjectManifestLoader {
                 this.readLines();
             }
         }
+        this.lines.finish(this.diagnostics);
         this.finishRegistries();
         FletProjectManifestResult result = FletProjectManifestResult();
         List<String> api = this.finishApiModules();
@@ -128,16 +128,26 @@ export class FletProjectManifestLoader {
         this.package.capabilities = FletCapabilities.normalize(this.package.capabilities);
         List<FletProjectFeatureAuthorization> noFeatures = [];
         List<String> noReferences = [];
+        List<String>? platforms = null;
+        Int? targeted = this.lines.targeted;
+        if (targeted != null) {
+            List<String> named = [];
+            for (slot in slotsIn(targeted as Int)) {
+                if (!slot.startsWith("jvm:")) { named.add(slot); }
+            }
+            platforms = named;
+        }
         FletProjectManifest manifest = FletProjectManifest(this.source.filePath, this.includes, noFeatures, noReferences,
-            this.edition ?? FletEdition.Gradual, this.package, this.platforms);
+            this.edition ?? FletEdition.Gradual, this.package, platforms);
         manifest.source = this.source;
-        manifest.platformsWord = this.platformsWord;
+        if (this.lines.platforms.length > 0) { manifest.platformsWord = this.lines.platforms[0][0].span; }
+        manifest.platformWarnings = this.lines.warnings;
         manifest.sourcesFolder = this.sourcesFolder;
         manifest.startup = this.startup;
         manifest.interop = this.interop;
         manifest.apiModules = api;
         manifest.forbids = FletProjectForbids(this.forbids);
-        manifest.capabilityRequests = this.requests;
+        manifest.capabilityRequests = this.lines.requests;
         result.manifest = manifest;
         return result;
     }
@@ -225,11 +235,8 @@ export class FletProjectManifestLoader {
         if (this.package.isPack && !this.checkPackEntry(entry)) {
             return;
         }
-        if (keyword == "platforms") {
-            this.readPlatforms(entry);
-        } else if (keyword == "capability") {
-            this.readGrant(entry);
-        } else if (keyword == "startup") {
+        if (this.lines.add(entry.words)) { return; }
+        if (keyword == "startup") {
             this.readStartup(entry);
         } else if (keyword == "edition") {
             this.readEdition(entry);
@@ -259,8 +266,8 @@ export class FletProjectManifestLoader {
     /// The words of a manifest this reader leaves to others or to nobody (see the header).
     static fun isSkipped(keyword: String): Bool {
         return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
-            "parallel", "app", "windows", "macos", "linux", "android", "ios", "upstream", "command", "sandbox", "json-errors", "languages",
-            "datasets", "rename", "replace", "profile", "contracts", "fix"].contains(keyword);
+            "parallel", "upstream", "command", "sandbox", "json-errors", "languages",
+            "datasets", "rename", "replace", "profile", "contracts", "dew", "fix"].contains(keyword);
     }
 
     /// Whether a pack may hold `entry` (Docs/DESIGN-PACKS.md §1): it has no code and no native library, and it names
@@ -305,39 +312,6 @@ export class FletProjectManifestLoader {
         return true;
     }
 
-    /// A `capability <name> …` line (FletProjectPlatformsReader.ReadCapabilities). What a device capability's reason and
-    /// options may be is not checked.
-    fun readGrant(entry: FletManifestEntry) {
-        List<FletManifestWord> words = entry.words;
-        if (words.length < 2) {
-            this.report("FLET4206", "Expected 'capability <name> [\"<why the application uses it>\"] [options]'.", words[0].span);
-            return;
-        }
-        String name = words[1].text;
-        if (words.length == 3 && words[2].text == "off" && !words[2].quoted) {
-            List<FletCapabilityRequest> kept = [];
-            for (request in this.requests) {
-                if (request.name != name) {
-                    kept.add(request);
-                }
-            }
-            this.requests = kept;
-            return;
-        }
-        List<String> rest = [];
-        for (i in 2..words.length) {
-            rest.add(words[i].text);
-        }
-        for (request in this.requests) {
-            if (request.name == name) {
-                this.report("FLET4206", "'capability ${name}' is already requested by an earlier line; withdraw it with " +
-                    "'capability ${name} off' or keep one line.", words[1].span);
-                return;
-            }
-        }
-        this.requests.add(FletCapabilityRequest(name, rest, entry.line));
-    }
-
     fun readInclude(entry: FletManifestEntry) {
         if (entry.words.length != 2) {
             this.report("FLET1501", "Expected 'include <module>' in the Froglet project manifest.", entry.span);
@@ -355,80 +329,6 @@ export class FletProjectManifestLoader {
             }
         }
         this.includes.add(FletAutoInclude(module.text, this.source, module.span));
-    }
-
-    /// The platforms the line targets, in FletPlatforms.Platforms order.
-    fun readPlatforms(entry: FletManifestEntry) {
-        if (this.platforms != null) {
-            this.report("FLET4102", "A project has one 'platforms' line: list every platform on the first one.", entry.words[0].span);
-            return;
-        }
-        List<String> targeted = [];
-        this.platforms = targeted;
-        this.platformsWord = entry.words[0].span;
-        if (entry.words.length < 2) {
-            this.report("FLET4102", "'platforms' lists the platforms the project ships on: platforms windows macos linux android ios web, " +
-                "or families (pc, phone) and native.", entry.words[0].span);
-            return;
-        }
-        List<String> all = ["windows", "macos", "linux", "android", "ios", "web"];
-        Set<String> wanted = Set<String>();
-        for (i in 1..entry.words.length) {
-            FletManifestWord name = entry.words[i];
-            List<String> covered = FletProjectManifestLoader.platformsNamed(name.text);
-            if (covered.length == 0) {
-                this.report("FLET4101", FletProjectManifestLoader.unknownPlatform(name.text), name.span);
-            }
-            for (platform in covered) {
-                wanted.add(platform);
-            }
-        }
-        for (platform in all) {
-            if (wanted.contains(platform)) {
-                targeted.add(platform);
-            }
-        }
-    }
-
-    /// FletPlatforms.UnknownNameMessage, with the spellings people reach for first (its edit distance is not ported).
-    static fun unknownPlatform(name: String): String {
-        if (name == "tablet") {
-            return "'tablet' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or ios, whose family is 'mobile'.";
-        }
-        String? suggestion = match (name.toLower()) {
-            "macos" => "macos",
-            "mac" => "macos",
-            "osx" => "macos",
-            "darwin" => "apple",
-            "posix" => "unix",
-            "win" => "windows",
-            "win32" => "windows",
-            "win64" => "windows",
-            "iphone" => "ios",
-            "ipad" => "ios",
-            "droid" => "android",
-            "phone" => "mobile",
-            "pc" => "desktop",
-            "browser" => "web",
-            "wasm" => "web",
-            "js" => "web",
-            _ => null
-        };
-        return if (suggestion != null) "'${name}' is not a platform name; did you mean '${suggestion}'?"
-            else "'${name}' is not a platform name: use windows, macos, linux, android, ios, web, desktop, mobile, apple, unix or native.";
-    }
-
-    /// FletPlatforms.Expand on platform names; empty for a name that is not one.
-    static fun platformsNamed(name: String): List<String> {
-        List<String> none = [];
-        return match (name) {
-            "native" => ["windows", "macos", "linux", "android", "ios"],
-            "desktop" => ["windows", "macos", "linux"],
-            "mobile" => ["android", "ios"],
-            "apple" => ["macos", "ios"],
-            "unix" => ["macos", "linux", "android", "ios"],
-            _ => if (["windows", "macos", "linux", "android", "ios", "web"].contains(name)) [name] else none
-        };
     }
 
     fun readEdition(entry: FletManifestEntry) {
@@ -985,7 +885,7 @@ export class FletProjectManifestLoader {
             return;
         }
         // A 'capability' line grants at run time what a 'forbid' line refuses everywhere: one of them is a mistake.
-        for (request in this.requests) {
+        for (request in this.lines.requests) {
             String name = request.name;
             String capability = if (name == "fs-read") FletCapabilities.fs else name;
             FletForbid? forbid = set.capability(capability);

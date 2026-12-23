@@ -1,0 +1,13 @@
+{
+  "formatVersion": 2,
+  "requires": {
+    "moss.bag": "path:bag"
+  },
+  "packages": {
+    "moss.bag": {
+      "version": "0.2.0",
+      "dependencies": {},
+      "path": "bag"
+    }
+  }
+}

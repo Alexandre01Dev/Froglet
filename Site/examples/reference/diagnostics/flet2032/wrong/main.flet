@@ -1,0 +1,9 @@
+async fun save() {
+    await sleep(1ms);
+    throw Error("DISK", "the disk is full");
+}
+fun main() {
+    save().detach();
+    print("saving");
+}
+main();

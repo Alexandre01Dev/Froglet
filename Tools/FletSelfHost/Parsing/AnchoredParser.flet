@@ -1,0 +1,180 @@
+// Port of Froglet/Parsing/Parser.Anchored.cs: the Froglet a grammar (Workbench/Engine.flet) or a package's lowering
+// writes for a construct, parsed as statements of the module that has the construct. Text copied from the construct
+// keeps its place in the module, so that what the compiler says of the author's own code points at it; any other text
+// stands where the construct does. ParseProjectBuffer, which only the C# language server calls, is not ported.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
+import Extensions.FletFreshNames.{FletFreshNames};
+import Extensions.FletPackageLimits.{FletPackageCodes};
+import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
+import Lexing.Lexer.{Lexer};
+import Parsing.Parser.{Parser};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{StatementSyntax, CompilationUnitSyntax};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// A part of the generated text copied from the construct: its bounds there and its offset in the construct.
+class CopiedText {
+    var start: Int;
+    var end: Int;
+    var offset: Int;
+
+    init(start: Int, end: Int, offset: Int) {
+        this.start = start;
+        this.end = end;
+        this.offset = offset;
+    }
+}
+
+/// Where each generated token goes in the module. Positions never go back, so that every node's end is after its start:
+/// a generated token after copied code stands where that code ended.
+class TokenPlacer {
+    var anchor: Int;
+    var last: Int;
+    var copied: List<CopiedText>;
+    var constructLength: Int;
+    var moduleLength: Int;
+    /// The first token that is longer than the module, which no place can hold.
+    var tooLong: SyntaxToken? = null;
+
+    init(anchor: Int, copied: List<CopiedText>, constructLength: Int, moduleLength: Int) {
+        this.anchor = anchor;
+        this.last = anchor;
+        this.copied = copied;
+        this.constructLength = constructLength;
+        this.moduleLength = moduleLength;
+    }
+
+    fun isCopied(position: Int): Bool {
+        for (part in this.copied) {
+            if (position >= part.start && position < part.end) { return true; }
+        }
+        return false;
+    }
+
+    fun positionOf(position: Int): Int {
+        var placed = this.anchor;
+        for (part in this.copied) {
+            if (position >= part.start && position < part.end && part.offset + position - part.start < this.constructLength) {
+                placed = this.anchor + part.offset + position - part.start;
+                break;
+            }
+        }
+        if (placed > this.last) { this.last = placed; }
+        return this.last;
+    }
+
+    fun place(token: SyntaxToken): SyntaxToken {
+        if (token.text.length > this.moduleLength) {
+            if (this.tooLong == null) { this.tooLong = token; }
+            return token;
+        }
+        Int position = max(0, min(this.positionOf(token.position), this.moduleLength - token.text.length));
+        Any? value = token.value;
+        if (value is InterpolatedStringTokenValue text) {
+            List<InterpolatedStringTokenPart> parts = [];
+            TextSpan at = TextSpan(position, 0);
+            for (part in text.parts) {
+                if (part is InterpolatedStringTextTokenPart written) {
+                    parts.add(InterpolatedStringTextTokenPart(written.value, at));
+                } else if (part is InterpolatedStringExpressionTokenPart hole) {
+                    List<SyntaxToken> inner = [];
+                    for (own in hole.tokens) { inner.add(this.place(own)); }
+                    parts.add(InterpolatedStringExpressionTokenPart(inner, at, at));
+                }
+            }
+            return SyntaxToken(token.kind, position, token.text, InterpolatedStringTokenValue(parts));
+        }
+        return SyntaxToken(token.kind, position, token.text, value);
+    }
+}
+
+/// The statements of `generated`, or null once something was reported at `anchor`. `map` says what a grammar copied from
+/// the construct, whose length is `constructLength`; without one, markers `/*@N*/` in the text do (`/*@*/` ends one).
+/// `names` gives a name of its own to each `__local_x` the text writes itself. `syntax` is what the module has on, so that
+/// a construct nested in copied code is parsed too.
+export fun parseAnchored(module: SourceText, generated: String, anchor: Int, diagnostics: DiagnosticBag, origin: String, names: FletFreshNames?, syntax: FletActiveSyntaxSet, constructLength: Int, map: FletSourceMap?): List<StatementSyntax>? {
+    List<CopiedText> copied = [];
+    if (map == null) {
+        copied = markedParts(generated, constructLength);
+    } else {
+        for (segment in (map as FletSourceMap).segments) {
+            if (segment.verbatim) { copied.add(CopiedText(segment.generated.start, segment.generated.end(), segment.source.start)); }
+        }
+    }
+    SourceText text = SourceText.from(generated, module.filePath);
+    Lexer lexer = Lexer(text);
+    List<SyntaxToken> lexed = lexer.lexAll();
+    TextSpan at = TextSpan(min(anchor, max(0, module.length() - 1)), min(1, module.length()));
+    for (problem in lexer.diagnostics.items) { diagnostics.report(problem.code, located(text, problem, origin), module, at); }
+    if (lexer.diagnostics.count() > 0) { return null; }
+
+    TokenPlacer placer = TokenPlacer(anchor, copied, constructLength, module.length());
+    List<SyntaxToken> tokens = [];
+    for (token in lexed) {
+        var own = token;
+        if (names != null && token.kind == SyntaxKind.IdentifierToken && token.text.startsWith("__local_") && !placer.isCopied(token.position)) {
+            own = SyntaxToken(token.kind, token.position, (names as FletFreshNames).localName(placer, token.text));
+        }
+        tokens.add(placer.place(own));
+    }
+    SyntaxToken? tooLong = placer.tooLong;
+    if (tooLong != null) {
+        diagnostics.report(FletPackageCodes.expansionBudget, "${origin} writes a token of ${(tooLong as SyntaxToken).text.length} characters, longer than this file: write it shorter.", module, at);
+        return null;
+    }
+    Parser parser = Parser.withTokens(module, tokens, syntax);
+    CompilationUnitSyntax unit = parser.parseCompilationUnit();
+    if (parser.diagnostics.count() == 0) { return unit.statements; }
+    // The parser's errors point at the anchor: the generated text's own position goes in the message.
+    Parser alone = Parser(text);
+    alone.parseCompilationUnit();
+    for (i in 0..parser.diagnostics.items.length) {
+        Diagnostic problem = parser.diagnostics.items[i];
+        Bool same = i < alone.diagnostics.items.length && alone.diagnostics.items[i].code == problem.code;
+        diagnostics.report(problem.code, if (same) located(text, alone.diagnostics.items[i], origin) else "${origin}: ${problem.message}", module, at);
+    }
+    return null;
+}
+
+fun located(text: SourceText, diagnostic: Diagnostic, origin: String): String {
+    TextPosition position = text.getPosition(min(diagnostic.span.start, text.length()));
+    return "${origin}, line ${position.line} column ${position.column}: ${diagnostic.message}";
+}
+
+/// The parts source markers say were copied: `/*@12*/` before text from offset 12 of the construct.
+fun markedParts(generated: String, constructLength: Int): List<CopiedText> {
+    List<CopiedText> parts = [];
+    if (constructLength == 0) { return parts; }
+    var searched = 0;
+    CopiedText? open = null;
+    while (true) {
+        Int found = generated.substring(searched).indexOf("/*@");
+        if (found < 0) { break; }
+        Int start = searched + found;
+        var end = start + 3;
+        var offset = 0;
+        while (end < generated.length && end < start + 12 && "0123456789".contains(generated.substring(end, 1))) {
+            offset = offset * 10 + "0123456789".indexOf(generated.substring(end, 1));
+            end += 1;
+        }
+        if (end + 2 > generated.length || generated.substring(end, 2) != "*/") {
+            searched = start + 3;
+            continue;
+        }
+        if (open != null) { (open as CopiedText).end = start; }
+        open = null;
+        if (end > start + 3) {
+            CopiedText part = CopiedText(end + 2, generated.length, offset);
+            parts.add(part);
+            open = part;
+        }
+        searched = end + 2;
+    }
+    return parts;
+}

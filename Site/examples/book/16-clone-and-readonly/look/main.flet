@@ -1,0 +1,13 @@
+class Frog {
+    var name: String = "Moss";
+    var naps: Int = 2;
+
+    fun sleep() { this.naps += 1; }
+    fun mood(): String { return if (this.naps > 1) "rested" else "tired"; }
+}
+
+fun show(readonly frog: Frog) {
+    print(frog.name, "is", frog.mood());
+}
+
+show(Frog());

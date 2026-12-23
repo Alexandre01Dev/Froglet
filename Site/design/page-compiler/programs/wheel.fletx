@@ -1,0 +1,21 @@
+include std.dom;
+import std.math.{PI, cos, sin};
+
+state sides = 4;
+
+fun corners(n: Int): String {
+    var points = "";
+    for (i in 0..n) {
+        const angle = 2.0 * PI * Float(i) / Float(n);
+        points = points + "${50.0 * cos(angle)},${50.0 * sin(angle)} ";
+    }
+    return points;
+}
+
+export fun App(): Node {
+    return <main>
+        <svg viewBox="-60 -60 120 120" role="img" aria-label={"${sides} sides"}><polygon points={corners(sides)}/></svg>
+        <button id="more" onClick={fun(e: Event) { sides += 1; }}>One more side</button>
+        <p>{sides} sides</p>
+    </main>;
+}

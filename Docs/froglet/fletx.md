@@ -102,9 +102,12 @@ in Froglet over `std.dom` that the compiler carries (`Froglet/StandardLibrary/Ui
   backend takes no generic function.
 
 **The page.** A page that names a `.fletx` script holds its templates: `frog build --target web <site>` puts them
-in each page, and `frog build --lib logic.fletx --page page.html` puts them in a page for the native host, between
-`<!--fletx-templates-->` marks the next build finds. `frog build --bytecode` writes them beside the program
-(`<name>.templates.html`), for whoever puts it in a page. A template missing at run time fails with FLET3307.
+in each page, `frog build --target web app.flet` puts those of the screens the program imports in the program's page
+(with the style sheets of their `.moss` files beside it), and `frog build --lib logic.fletx --page page.html` puts them
+in a page for the native host, between `<!--fletx-templates-->` marks the next build finds. `frog build --bytecode`
+writes them, and the style sheets of the `.moss` files, beside the program (`<name>.templates.html`), for whoever puts it
+in a page. A template missing at run time
+fails with FLET3307.
 
 **An application without a page.** A `.fletx` file that exports `fun App(): Node` is an application: unless it
 declares `start` itself, it gets `export fun start() { document.body.append(App()); }`, and the build writes its
@@ -172,6 +175,33 @@ compiler; without it the include reports FLET1280).
 - `s.tokens.colorText` reads a token's CSS text.
 - The build writes the CSS (`app.css` for `app.moss`) beside the page, in three cascade layers (base, variants,
   combinations): a variant always wins over the base and a combination over a variant.
+
+### The class names
+
+A class is named by what it declares, not by its style: `card` gives `lf-` and twelve digits for each of its declarations, and
+nothing in the page is called `card`. So two `.moss` files may each have a `card`, and a declaration written twice is one
+class. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
+
+**The names change when the style changes: never write one in a script, a style sheet or a test.** A frog built from this
+repository before 23 December 2026 wrote `.moss-card`; what looked for it finds nothing now, and nothing at build time says so.
+Give the part a name of its own instead:
+
+```fletx
+export fun App(): Node {
+    return <section class={s.card} data-part="card"><h1>Tea</h1></section>;
+}
+```
+
+| Before | Now |
+| --- | --- |
+| `document.querySelector(".moss-card")` | `document.querySelector("[data-part=card]")` |
+| `.moss-card { … }` in a style sheet of yours | `[data-part=card] { … }` |
+| `page.locator(".moss-card")` in a test | `page.locator("[data-part=card]")` |
+| `element.classList.add("moss-card-active")` | `element.className = className(s.card(active: true))` |
+| `event.animationName == "rise"` | the element the event is on (`event.target`): the name has a hash |
+
+`Examples/Froglet/moss-names` is this example, whole. A sheet of your own that has no layer wins over the classes of a `.moss`
+file, whatever its selector: they are in layers.
 
 MOSS itself is LilyFrame's `docs/moss.md`.
 

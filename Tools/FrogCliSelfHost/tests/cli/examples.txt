@@ -1,0 +1,94 @@
+$ frog examples
+error: Invalid command
+  frog examples needs a verb: frog examples check [path…]
+  → Help: frog help examples
+= exit 64
+$ frog examples zap
+error: Invalid command
+  unknown verb 'zap' for frog examples: frog examples check [path…]
+  → Help: frog help examples
+= exit 64
+$ frog examples check good --tiers zap
+error: Invalid command
+  --tiers takes vm, il and native; 'zap' is not a tier.
+  → Help: frog help examples
+= exit 64
+$ frog examples check good --tiers ,
+error: Invalid command
+  --tiers needs at least one tier: vm, il or native.
+  → Help: frog help examples
+= exit 64
+$ frog examples check good
+  ✓ fails vm
+  ✓ hello vm
+  ✓ native vm
+  - native native skipped: the native tier is not checked by frog examples check yet (frog run --native runs it)
+  ✓ refused vm
+  ✓ two-files vm
+  ✓ unrun vm compiled, not run: Only shown.
+7 example checks passed
+  (time)
+= exit 0
+$ frog examples check good/hello
+  ✓ hello vm
+1 example check passed
+  (time)
+= exit 0
+$ frog examples check bad
+  ✗ @work/p/bad/cap: 'zap' is not a capability.
+  ✗ code vm: it should report FLET1202, and reported none
+      @work/p/bad/code
+  ✗ exit vm: it exits with 0, not 2
+      @work/p/bad/exit
+  ✗ @work/p/bad/field: Unknown field "zap".
+  ✓ loop vm
+  ✗ output vm: it prints something else.
+      expected: one⏎three⏎
+      printed:  one⏎two⏎
+      @work/p/bad/output
+  ✗ @work/p/bad/tier: The tiers are vm, il and native.
+error: 6 example checks failed of 7
+  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).
+= exit 1
+$ frog examples check pages
+  ✓ guide.md:3 vm
+  ✓ guide.md:15 vm
+  ✓ guide.md:19 vm compiled, not run: not run
+  ✗ guide.md:23: Unknown word 'zap' on the fence.
+error: 1 example check failed of 4
+  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).
+= exit 1
+$ frog examples check many
+  ✓ m1 vm
+  ✗ m2 vm: it prints something else.
+      expected: 9
+      printed:  8⏎
+      coderun-examples.json#1
+  ✗ coderun-examples.json#2: An example needs a "files" object.
+error: 2 example checks failed of 3
+  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).
+= exit 1
+$ frog examples check many/coderun-examples.json
+  ✓ m1 vm
+  ✗ m2 vm: it prints something else.
+      expected: 9
+      printed:  8⏎
+      coderun-examples.json#1
+  ✗ coderun-examples.json#2: An example needs a "files" object.
+error: 2 example checks failed of 3
+  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).
+= exit 1
+$ frog examples check good --tiers native
+  - native native skipped: the native tier is not checked by frog examples check yet (frog run --native runs it)
+  ✓ unrun vm compiled, not run: Only shown.
+2 example checks passed
+  (time)
+= exit 0
+$ frog examples check nowhere
+  ✗ nowhere: No such file or folder.
+error: 1 example check failed of 1
+  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).
+= exit 1
+$ frog examples check empty
+  warning: No example found under empty.
+= exit 0

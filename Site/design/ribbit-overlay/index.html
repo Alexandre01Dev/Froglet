@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ribbit par-dessus la page : un essai</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: "JB Mono"; src: url(dist/jetbrains-mono-400.woff2); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #33473c; font: 500 17px/1.6 system-ui, sans-serif; }
+  header { position: sticky; top: 0; background: #fffffff2; border-bottom: 1px solid #e1e8db; }
+  header div, main { width: min(1120px, 100% - 48px); margin-inline: auto; }
+  header div { height: 56px; display: flex; align-items: center; gap: 24px; }
+  header b { color: #15261d; margin-right: auto; }
+  h1, h2 { color: #15261d; line-height: 1.1; letter-spacing: -.02em; }
+  h1 { font-size: clamp(34px, 4.6vw, 58px); margin: 72px 0 14px; }
+  p { max-width: 36em; }
+  a { color: #0f7669; }
+  button { font: inherit; }
+  .roue { height: 190px; margin: 26px 0 -1px; }
+  .roue svg { height: 190px; fill: #ffd25a; display: block; }
+  .roue p { font-size: 15px; }
+  .ribbit { background: #0b0b0c; color: #e8e8e6; border-radius: 16px; padding: 8px; font-size: 13.5px; }
+  .onglets { display: flex; align-items: center; gap: 4px; padding: 0 3px 7px; }
+  .onglets button { font-size: 12.5px; line-height: 1; color: #9d9da3; background: none; border: 0; padding: 8px 11px; border-radius: 7px; cursor: pointer; }
+  .onglets button[aria-selected=true] { background: #26262a; color: #e8e8e6; }
+  .onglets #ribbit { margin-left: auto; }
+  .onglets button:hover { color: #6fcf97; }
+  .ribbit :focus-visible { outline: 2px solid #6fcf97; outline-offset: 1px; }
+  textarea { display: block; width: 100%; height: 292px; resize: none; border: 0; border-radius: 10px; background: #17171a; color: #e8e8e6; padding: 14px 16px; font: 400 13.5px/1.7 "JB Mono", ui-monospace, monospace; tab-size: 4; white-space: pre; }
+  .etat { padding: 8px 9px 2px; font-size: 12.5px; color: #9d9da3; min-height: 1.9em; }
+  section { padding-top: 90px; min-height: 340px; }
+</style>
+</head>
+<body>
+<header><div><b>Froglet</b><a href="#suite">Apprendre</a><a href="#fin">Référence</a></div></header>
+<main>
+  <h1>Il est temps de réinventer la roue.</h1>
+  <p>Une page d’essai pour le bouton « Ouvrir dans Ribbit » : fond blanc, longue page derrière, petit éditeur sombre.</p>
+  <div class="roue" id="roue"></div>
+  <div class="ribbit" id="petit">
+    <div class="onglets" role="tablist" id="onglets"><button type="button" id="ribbit">Ouvrir dans Ribbit</button></div>
+    <textarea id="texte" spellcheck="false" autocapitalize="off" aria-label="Le programme"></textarea>
+    <div class="etat" id="etat" role="status"></div>
+  </div>
+  <section id="suite"><h2>La suite de la page</h2><p>Elle ne doit pas défiler quand Ribbit est ouvert, et le clavier ne doit pas l’atteindre. <a href="#fin">Un lien</a>, <button type="button">un bouton</button>.</p></section>
+  <section><h2>Encore un peu de page</h2><p>De quoi remplir plusieurs écrans.</p></section>
+  <section id="fin"><h2>La fin</h2><p><a href="#">Remonter</a></p></section>
+</main>
+<script type="module">
+import { ouvre, precharge } from "./ribbit-ide.js";
+const $ = (id) => document.getElementById(id);
+
+// ---- The small editor of the page: two files, one shown
+let files = {
+  "main.fletx": `include std.dom;
+import roue.{corners}
+
+state sides = 4;
+
+export fun App(): Node {
+    return <svg viewBox="-60 -60 120 120">
+        <polygon points={corners(sides)}/>
+    </svg>;
+}
+`,
+  "roue.flet": `import std.math.{PI, cos, sin}
+
+/// Les coins d'une roue à n côtés.
+export fun corners(n: Int): String {
+    var points = "";
+    for (i in 0..n) {
+        const a = 2.0 * PI * Float(i) / Float(n);
+        points += "\${50.0 * cos(a)},\${50.0 * sin(a)} ";
+    }
+    return points;
+}
+`,
+};
+let actif = "main.fletx";
+function dessine() {
+  for (const old of $("onglets").querySelectorAll("[role=tab]")) old.remove();
+  $("ribbit").before(...Object.keys(files).map((name) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = name; b.role = "tab"; b.ariaSelected = name === actif;
+    b.onclick = () => { actif = name; dessine(); };
+    return b;
+  }));
+  $("texte").value = files[actif];
+}
+$("texte").oninput = () => { files[actif] = $("texte").value; tourne(); };
+
+// ---- The compiler, if it is where the other agent builds it: it loads at the first need
+const compilateur = () => import(new URL("../page-compiler/dist/froglet-page.js", import.meta.url));
+const compile = async (files) => (await compilateur()).compile(files);
+let clock = 0;
+function tourne(wait = 300) {
+  clearTimeout(clock);
+  clock = setTimeout(async () => {
+    const { ok, module, problems, cancelled } = await compile(files);
+    if (cancelled) return;
+    if (ok) (await compilateur()).run(module, $("roue"));
+    $("etat").textContent = problems.length ? `${problems[0].file}, ligne ${problems[0].line} : ${problems[0].message}` : "Aucun problème";
+  }, wait);
+}
+
+// ---- The button
+$("ribbit").onpointerenter = precharge;
+$("ribbit").onclick = () => ouvre({
+  files, actif, depuis: $("petit"), projet: "roue", compile, frog: window.frog,
+  onFerme(now) { files = now; if (!(actif in files)) actif = Object.keys(files)[0]; dessine(); tourne(0); },
+});
+dessine();
+</script>
+</body>
+</html>

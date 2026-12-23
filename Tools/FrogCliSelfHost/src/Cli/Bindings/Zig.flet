@@ -3,7 +3,8 @@
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, snakeCase, camelCase, pascalCase, docLines, isWhole, isReal};
 import Cli.Bindings.Files.{BindingPackage, BindingTarget};
 import Cli.LibTypes.{LibType};
-import Cli.Sha256.{crc32, sha256OfText};
+import Cli.Sha256.{sha256OfText};
+import Host.Sha256.{crc32};
 import Host.Chars.{utf8Bytes};
 
 fun zigWords(): List<String> {

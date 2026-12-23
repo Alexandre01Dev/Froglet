@@ -1,0 +1,46 @@
+{
+ "id": "scripting-F1",
+ "about": "A null, then a forgotten case.",
+ "files": [
+  {
+   "file": "name.flet",
+   "language": "froglet",
+   "command": "frog check name.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1245: Optional receiver 'String?' requires '?.' or a non-null check.\n  --> name.flet:7:14\n  |\n7 | print(nick(2).length);\n  |              ^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "name.py",
+   "language": "python",
+   "command": "python3 name.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "looking for number 2\nTraceback (most recent call last):\n  File \"name.py\", line 7, in <module>\n    print(len(nick(2)))\n          ~~~^^^^^^^^^\nTypeError: object of type 'NoneType' has no len()",
+   "exit": 1
+  },
+  {
+   "file": "area.flet",
+   "language": "froglet",
+   "command": "frog check area.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1254: Match on 'Shape' is not exhaustive; missing: Square.\n  --> area.flet:4:12\n  |\n4 |     return match (shape) {\n  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "area.py",
+   "language": "python",
+   "command": "python3 area.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "None",
+   "exit": 0
+  }
+ ]
+}

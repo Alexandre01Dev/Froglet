@@ -1,0 +1,259 @@
+// Port of Froglet.Workbench/WorkbenchLexer.cs. The two lists C#'s Lex answers are a LexedDocument; the Bad run it
+// flushes from a local function is this class's state (GAPS.md §44).
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration};
+import Workbench.Pattern.{Pattern};
+import Workbench.TextTools.{isWhiteSpace, replaceLineEndings};
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxKind.{SyntaxKind};
+
+/// What a token of a source file is: one a mode declares, Froglet handed to Froglet's own lexer (`froglet.expression`
+/// and the like, copied verbatim when lowered), or the end of the file.
+export enum WorkbenchTokenKind { Declared, Froglet, EndOfFile }
+
+/// A token of a source file. Its name is the declared one, `froglet.expression` and the like, or `EOF`.
+export class WorkbenchToken {
+    var name: String = "";
+    var kind: WorkbenchTokenKind;
+    var span: TextSpan;
+    var text: String = "";
+    var semanticType: String? = null;
+
+    init(name: String, kind: WorkbenchTokenKind, span: TextSpan, text: String, semanticType: String?) {
+        this.name = name;
+        this.kind = kind;
+        this.span = span;
+        this.text = text;
+        this.semanticType = semanticType;
+    }
+}
+
+/// A diagnostic of the workbench, in the source file.
+export class WorkbenchDiagnostic {
+    var code: String = "";
+    var message: String = "";
+    var span: TextSpan;
+
+    init(code: String, message: String, span: TextSpan) {
+        this.code = code;
+        this.message = message;
+        this.span = span;
+    }
+}
+
+/// The diagnostic codes of the workbench.
+export class WorkbenchCodes {
+    /// The language declaration could not be read.
+    static var declaration: String = "FLW1000";
+    /// A character no token of the current mode reads, or Froglet that is not closed.
+    static var lexical: String = "FLW1001";
+    /// The text does not match the grammar.
+    static var syntax: String = "FLW1002";
+    /// A reference names nothing of its kind in scope.
+    static var unresolved: String = "FLW1101";
+    /// A second definition of a unique name.
+    static var duplicate: String = "FLW1102";
+    /// A name the lowering would put where Froglet expects an identifier, and Froglet cannot take it.
+    static var badName: String = "FLW1103";
+    /// The lowering produced more than its cap.
+    static var output: String = "FLW1201";
+}
+
+export class LexedDocument {
+    var tokens: List<WorkbenchToken> = [];
+    /// Skipped tokens that have a semantic type (comments).
+    var trivia: List<WorkbenchToken> = [];
+}
+
+/// Turns a source file into tokens with the modes of its declaration: longest match, a literal before a pattern of the
+/// same length, then declaration order; a mode stack; Froglet handed to Froglet's lexer up to its closing text.
+export class WorkbenchLexer {
+    static var maximumModeDepth: Int = 64;
+
+    var language: LanguageDeclaration;
+    var source: SourceText;
+    var text: String = "";
+    var codes: List<Int> = [];
+    var diagnostics: List<WorkbenchDiagnostic>;
+    var modes: List<String> = [];
+    var bestLength: Int = 0;
+
+    init(language: LanguageDeclaration, source: SourceText, diagnostics: List<WorkbenchDiagnostic>) {
+        this.language = language;
+        this.source = source;
+        this.text = source.toString();
+        this.codes = source.codeUnits();
+        this.diagnostics = diagnostics;
+    }
+
+    static fun lexDocument(language: LanguageDeclaration, source: SourceText, diagnostics: List<WorkbenchDiagnostic>): LexedDocument {
+        return WorkbenchLexer(language, source, diagnostics).lexAll();
+    }
+
+    fun currentMode(): String {
+        return this.modes[this.modes.length - 1];
+    }
+
+    fun lexAll(): LexedDocument {
+        LexedDocument lexed = LexedDocument();
+        this.modes.add(LanguageDeclaration.defaultMode);
+        Int length = this.codes.length;
+        var position = 0;
+        var badStart = -1;
+        var ignoredPushes = 0;
+        while (position < length) {
+            TokenDeclaration? best = this.longestToken(this.language.modes[this.currentMode()], position);
+            if (best == null) {
+                if (badStart < 0) {
+                    badStart = position;
+                }
+                position += 1;
+                continue;
+            }
+            this.reportBad(badStart, position);
+            badStart = -1;
+
+            TextSpan span = TextSpan(position, this.bestLength);
+            WorkbenchToken token = WorkbenchToken(best.name, WorkbenchTokenKind.Declared, span, this.text.substring(position, this.bestLength), best.semanticType);
+            position += this.bestLength;
+            if (best.skip) {
+                if (best.semanticType != null) {
+                    lexed.trivia.add(token);
+                }
+                continue;
+            }
+            lexed.tokens.add(token);
+
+            if (best.action == ModeAction.Push) {
+                // Past the cap the mode stays as it is, and the pop that answers the push is ignored: the rest is
+                // still lexed, and the tokens still end with EOF.
+                if (this.modes.length >= WorkbenchLexer.maximumModeDepth) {
+                    if (ignoredPushes == 0) {
+                        this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "modes nest deeper than ${WorkbenchLexer.maximumModeDepth}", span));
+                    }
+                    ignoredPushes += 1;
+                } else {
+                    this.modes.add(best.target ?? "");
+                }
+            } else if (best.action == ModeAction.Pop) {
+                if (ignoredPushes > 0) {
+                    ignoredPushes -= 1;
+                } else if (this.modes.length > 1) {
+                    this.modes.pop();
+                }
+            } else if (best.action == ModeAction.PushFroglet) {
+                position = this.readFroglet(best, position, lexed.tokens);
+            }
+        }
+        this.reportBad(badStart, position);
+        lexed.tokens.add(WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, TextSpan(length, 0), "", null));
+        return lexed;
+    }
+
+    fun reportBad(start: Int, end: Int) {
+        if (start < 0) {
+            return;
+        }
+        String bad = this.text.substring(start, end - start);
+        this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "'" + WorkbenchLexer.shortened(bad) + "' is not a token of this language here (mode " + this.currentMode() + ")", TextSpan.fromBounds(start, end)));
+    }
+
+    /// The token a mode reads at `position`: the longest match (its length is `bestLength`); at equal length a quoted
+    /// text wins over a pattern, else the first declared. Null when none matches.
+    fun longestToken(mode: ModeDeclaration, position: Int): TokenDeclaration? {
+        TokenDeclaration? best = null;
+        var bestLength = 0;
+        var bestIsLiteral = false;
+        List<Int> codes = this.codes;
+        for (token in mode.tokens) {
+            var length = 0;
+            Pattern? pattern = token.pattern;
+            if (pattern != null) {
+                length = pattern.matchLength(codes, position);
+            } else {
+                length = WorkbenchLexer.literalLength(token.literalCodes, codes, position);
+            }
+            if (length <= 0) {
+                continue;
+            }
+            Bool isLiteral = pattern == null;
+            if (length > bestLength || (length == bestLength && isLiteral && !bestIsLiteral)) {
+                best = token;
+                bestLength = length;
+                bestIsLiteral = isLiteral;
+            }
+        }
+        this.bestLength = bestLength;
+        return best;
+    }
+
+    static fun literalLength(literal: List<Int>, codes: List<Int>, position: Int): Int {
+        if (position + literal.length > codes.length) {
+            return 0;
+        }
+        for (i in 0..literal.length) {
+            if (codes[position + i] != literal[i]) {
+                return 0;
+            }
+        }
+        return literal.length;
+    }
+
+    /// Froglet from `start` up to the declared closing text at nesting depth zero, read with Froglet's own lexer so
+    /// that strings, interpolation and comments inside it are Froglet's. Answers where the Froglet ends.
+    fun readFroglet(opener: TokenDeclaration, start: Int, tokens: List<WorkbenchToken>): Int {
+        String until = opener.until ?? "";
+        // Lexed in place: a copy of the rest of the file for each hole would make a file of many holes quadratic.
+        Lexer lexer = Lexer.range(this.source, start, this.source.length());
+        var depth = 0;
+        var end = this.codes.length;
+        var closed = false;
+        while (true) {
+            SyntaxToken token = lexer.lex();
+            SyntaxKind kind = token.kind;
+            if (kind == SyntaxKind.EndOfFileToken) {
+                break;
+            }
+            if (depth == 0 && token.text == until) {
+                end = token.position;
+                closed = true;
+                break;
+            }
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.OpenBracketToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.CloseBracketToken) {
+                depth -= 1;
+            }
+            if (depth < 0) {
+                end = token.position;
+                break;
+            }
+        }
+
+        // The Froglet is the text between the opener and the closing text, without the spaces around it.
+        var contentStart = start;
+        var contentEnd = end;
+        while (contentStart < contentEnd && isWhiteSpace(this.codes[contentStart])) {
+            contentStart += 1;
+        }
+        while (contentEnd > contentStart && isWhiteSpace(this.codes[contentEnd - 1])) {
+            contentEnd -= 1;
+        }
+        TextSpan span = TextSpan.fromBounds(contentStart, contentEnd);
+        String target = opener.target ?? "";
+        tokens.add(WorkbenchToken(target, WorkbenchTokenKind.Froglet, span, this.text.substring(contentStart, contentEnd - contentStart), null));
+        TextSpan before = TextSpan(if (start > 0) start - 1 else 0, 1);
+        if (!closed) {
+            this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "the Froglet opened by '" + (opener.literal ?? opener.name) + "' is not closed by '" + until + "'", before));
+        } else if (span.length == 0 && target == "froglet.expression") {
+            this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "a Froglet expression is expected here", before));
+        }
+        return end;
+    }
+
+    static fun shortened(text: String): String {
+        return replaceLineEndings(if (text.length > 24) text.substring(0, 24) + "…" else text, " ");
+    }
+}
