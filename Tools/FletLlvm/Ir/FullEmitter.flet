@@ -3502,7 +3502,8 @@ class FullWriter {
         this.back(hot);
         this.label(join);
         if (converts) {
-            VEntry merged = this.merge(meet(e.kind, kind), e.state, [e, changed], [before, slowEnd]);
+            // A Float type lets a Float through and nothing else but null: an Int, one that might be null too, has become one.
+            VEntry merged = this.merge(if (nullable && e.kind >= 32) 35 else 3, e.state, [e, changed], [before, slowEnd]);
             merged.local = if (merged.state == 2) e.local else -1;
             this.forget(1);
             this.push(merged);
