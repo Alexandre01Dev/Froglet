@@ -1,8 +1,9 @@
 // What the std.dom runner (PageDom.flet) and its module (PageDomModule.flet) share to call the page's code: the call
 // itself, the failure told with its place in the author's file, and where the page's `print` goes.
 include std.dom;
+include std.json as json;
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletPlace};
-import Runtime.Values.{FletClosure, FletRuntimeError};
+import Runtime.Values.{FletClosure, FletRuntimeError, FletThrownError};
 import StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
 
 /// The place of the last failure of the page's code, for a host that wants it apart from the message.
@@ -22,7 +23,10 @@ export fun describeFailure(vm: FletVirtualMachine, error: FletRuntimeError): Str
 /// A call of the page by its host: fails with the page's error, so that the host sees the call fail (a listener's
 /// error on its console, start's as the page's failure).
 export fun callPage(vm: FletVirtualMachine, closure: FletClosure, arguments: List<Any?>) {
-    FletExecutionResult result = vm.callFromHost(closure, arguments);
+    failWith(vm, vm.callFromHost(closure, arguments));
+}
+
+fun failWith(vm: FletVirtualMachine, result: FletExecutionResult) {
     if (!result.isSuccess) {
         FletRuntimeError? error = result.error;
         if (error != null) {
@@ -35,6 +39,65 @@ export fun callPage(vm: FletVirtualMachine, closure: FletClosure, arguments: Lis
         }
         throw Error("FLETVM05", "the page's function failed");
     }
+}
+
+/// Where the error the page's code is catching happened, "12 hud.fletx"; null when none is being caught, or when it is
+/// one of a library of the language. The bridge of `frog embed` tells it to the application (Cli/EmbedRuntime.flet).
+export fun caughtPlace(vm: FletVirtualMachine): String? {
+    if (vm.caughtErrors.length == 0) {
+        return null;
+    }
+    FletPlace place = vm.placeOf(vm.caughtErrors[vm.caughtErrors.length - 1].runtimeError);
+    return if (isAuthors(place)) "${place.line} ${place.file}" else null;
+}
+
+fun isAuthors(place: FletPlace): Bool {
+    return place.line > 0 && !place.file.startsWith("<");
+}
+
+/// How many calls of the application the page answered.
+var answered = 0;
+
+export fun sendFromPage(channel: String, payload: String) {
+    if (channel == "lf:return" || channel == "lf:throw") {
+        answered += 1;
+    }
+    send(channel, payload);
+}
+
+/// Gives the page a message. The call of an application (`lf:call`, Docs/froglet/embed.md) always has its answer: a
+/// program that recurses without end, say, passes the bridge's own catch, and the failure is told here in its place.
+export fun hearMessage(vm: FletVirtualMachine, closure: FletClosure, channel: String, payload: String) {
+    Int before = answered;
+    List<Any?> arguments = [channel, payload];
+    FletExecutionResult result = vm.callFromHost(closure, arguments);
+    FletRuntimeError? error = result.error;
+    if (!result.isSuccess && error != null && channel == "lf:call" && answered == before) {
+        String id = callNumber(payload);
+        if (id != "") {
+            FletPlace place = vm.placeOf(error);
+            String at = if (isAuthors(place)) "${json.quote(place.file)},${place.line}" else "\"\",0";
+            send("lf:throw", "[${id},${json.quote(error.code)},${json.quote(error.message)},${at}]");
+            return;
+        }
+    }
+    failWith(vm, result);
+}
+
+/// The number that starts the list `payload`, "" when none does.
+fun callNumber(payload: String): String {
+    String list = payload.trim();
+    Int comma = list.indexOf(",");
+    if (!list.startsWith("[") || comma < 2 || comma > 24) {
+        return "";
+    }
+    String number = list.substring(1, comma - 1).trim();
+    for (code in toUtf8(number)) {
+        if (code < 48 || code > 57) {
+            return "";
+        }
+    }
+    return number;
 }
 
 /// `print` of a page: a line of its console, as console.log. Before the page is attached (the top level) there is none:

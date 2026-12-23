@@ -65,6 +65,10 @@ stack, about 1 KB a level: 300 levels hold on a thread of 512 KB, the least a Ma
 
 ## Where it failed
 
+The bridge of [`frog embed`](embed.md) reads the place of an error it caught: `getAttribute("lf:place")` on any element is
+answered by the machine, `12 hud.fletx`, or null outside a `catch` and for an error of a library of the language. An
+`lf:call` that ends past every `catch` (FLET5003) is answered by the machine itself, `lf:throw` with the same place.
+
 The message ends with the place, `(hud.fletx:12:5)`: file, line, column of the author's source, from the bytecode's debug
 table. `libfletvm_dom` and `libfletvm_embed` also export `errorFile`, `errorLine` and `errorColumn` for the last failure:
 `""` and 0 when it is not known. `frog build --bytecode` writes the table.

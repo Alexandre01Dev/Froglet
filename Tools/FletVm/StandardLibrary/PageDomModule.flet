@@ -12,7 +12,7 @@ include std.dom;
 import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
 import Runtime.Values.{FletList, FletClosure};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
-import StandardLibrary.PageCalls.{callPage};
+import StandardLibrary.PageCalls.{callPage, caughtPlace, hearMessage, sendFromPage};
 
 /// The id of a std.dom native: 1000 plus its DomApi member's index; -2 for one the runner cannot call.
 fun domFunctionId(qualifiedName: String): Int {
@@ -200,8 +200,7 @@ fun timerCallback(vm: FletVirtualMachine, value: Any?): Any {
 fun messageListener(vm: FletVirtualMachine, value: Any?): Any {
     FletClosure closure = value as FletClosure;
     Any listener = fun(channel: String, payload: String) {
-        List<Any?> arguments = [channel, payload];
-        callPage(vm, closure, arguments);
+        hearMessage(vm, closure, channel, payload);
     };
     return listener;
 }
@@ -317,7 +316,7 @@ export class PageDomModule : IFletHostModule {
             1006 => { return setInterval(timerCallback(vm, arguments[0]), arguments[1] as Int); }
             1007 => { clearTimeout(arguments[0] as Int); return null; }
             1008 => { clearInterval(arguments[0] as Int); return null; }
-            1009 => { send(arguments[0] as String, arguments[1] as String); return null; }
+            1009 => { sendFromPage(arguments[0] as String, arguments[1] as String); return null; }
             1010 => { onMessage(messageListener(vm, arguments[0])); return null; }
             1013 => { __bindJson(arguments[0] as Element, arguments[1] as String); return null; }
             1014 => { return __nodeKey(arguments[0] as Element); }
@@ -379,7 +378,10 @@ export class PageDomModule : IFletHostModule {
                 return null;
             }
             1034 => { return (arguments[0] as Element).tagName; }
-            1035 => { return (arguments[0] as Element).getAttribute(arguments[1] as String); }
+            1035 => {
+                String name = arguments[1] as String;
+                return if (name == "lf:place") caughtPlace(vm) else (arguments[0] as Element).getAttribute(name);
+            }
             1036 => { (arguments[0] as Element).setAttribute(arguments[1] as String, arguments[2] as String); return null; }
             1037 => { (arguments[0] as Element).removeAttribute(arguments[1] as String); return null; }
             1038 => { return (arguments[0] as Element).hasAttribute(arguments[1] as String); }
