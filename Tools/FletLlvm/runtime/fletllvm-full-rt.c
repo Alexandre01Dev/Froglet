@@ -2356,6 +2356,24 @@ void fletllvm_check_type(FletLlvmModule *mod, FrogletValue *val, int32_t type_co
     }
 }
 
+/* What a function gives, against what it declares, where the compiler could not tell. `said`: the type as the runtime
+ * names it, as the program does, and the function's name, between U+001D (FullEmitter's nameResults). */
+void fletllvm_check_result(FletLlvmModule *mod, const FrogletValue *val, int32_t said_const_idx, FrogletStatus *status) {
+    char *said = fletllvm_const_cstr(mod, said_const_idx);
+    char *shown = said != NULL ? strchr(said, '\x1D') : NULL;
+    char *name = shown != NULL ? strchr(shown + 1, '\x1D') : NULL;
+    char type[1024];
+    if (name == NULL || (size_t)(shown - said) >= sizeof type)
+        return;
+    memcpy(type, said, (size_t)(shown - said));
+    type[shown - said] = '\0';
+    if (fletllvm_matches_type_name(mod, val, type))
+        return;
+    /* The virtual machine's message (FletVirtualMachine.ExecuteReturn). */
+    fletllvm_fail_saying(status, "FLET2006", "Function '%s' expects return type '%.*s', but returned '%s'.", name + 1,
+        (int)(name - shown - 1), shown + 1, fletllvm_runtime_type_name(mod, val));
+}
+
 /* An Int the code found out of the range of the exact-width type `type_const_idx`. */
 void fletllvm_check_width(FletLlvmModule *mod, int64_t number, int32_t type_const_idx, FrogletStatus *status) {
     FrogletValue value = froglet_from_i64(number);
@@ -2872,23 +2890,32 @@ FrogletCell *fletllvm_global_cell(FletLlvmModule *mod, int32_t slot, FrogletStat
     return cell;
 }
 
+/* A value called that is no function, and one called with another number of arguments: the virtual machine's words. */
+static void fletllvm_fail_not_a_function(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_NOT_A_FUNCTION, "The called value is not a function belonging to this runtime.");
+}
+
+static void fletllvm_fail_argument_count(FrogletStatus *status, int32_t wanted, int32_t given) {
+    fletllvm_fail_saying(status, FROGLET_ARGUMENT_COUNT, "Function expects %d argument(s), but received %d.", (int)wanted, (int)given);
+}
+
 /* The code of a value called with `argc` arguments, when it is a function that takes as many: its direct entry, which
  * takes and gives any values. */
 FletLlvmDirect fletllvm_callee(uint64_t payload, uint64_t tag, int32_t argc, FrogletStatus *status) {
     const FrogletClosure *closure = (const FrogletClosure *)(uintptr_t)payload;
     if ((uint8_t)tag != FROGLET_FUNCTION || closure->typed == NULL) {
-        froglet_fail(status, "FLET2005", "Value is not callable.");
+        fletllvm_fail_not_a_function(status);
         return NULL;
     }
     if (closure->definition->parameter_count != argc) {
-        froglet_fail(status, "FLET2005", "Wrong number of arguments in function call.");
+        fletllvm_fail_argument_count(status, closure->definition->parameter_count, argc);
         return NULL;
     }
     return (FletLlvmDirect)closure->typed;
 }
 
 void fletllvm_fail_call(FrogletStatus *status) {
-    froglet_fail(status, "FLET2005", "Value is not callable.");
+    fletllvm_fail_not_a_function(status);
 }
 
 /* A captured variable stored, by its cell. */
@@ -2899,13 +2926,13 @@ void fletllvm_store_upvalue(FrogletCell *cell, const FrogletValue *val) {
 void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status) {
     if (callee->kind != FROGLET_FUNCTION) {
-        froglet_fail(status, "FLET2005", "Value is not callable.");
+        fletllvm_fail_not_a_function(status);
         return;
     }
     FrogletClosure *cl = (FrogletClosure *)callee->payload.reference;
     FletLlvmFuncDesc *desc = (FletLlvmFuncDesc *)(void *)((char *)cl->definition - offsetof(FletLlvmFuncDesc, rt_def));
     if (argc != desc->param_count) {
-        froglet_fail(status, "FLET2005", "Wrong number of arguments in function call.");
+        fletllvm_fail_argument_count(status, desc->param_count, argc);
         return;
     }
     desc->fn(mod, (FletLlvmClosure *)cl, args, argc, ret, status);
