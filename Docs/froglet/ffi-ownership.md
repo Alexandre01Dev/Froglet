@@ -168,12 +168,11 @@ these steps.
 
 Not started; each is its own piece of work.
 
-- **`frog bind` for Rust.** C and header-only C++ libraries are bound from their headers; a Rust crate still needs
-  its `extern "C"` wrapper crate written by hand. Reading the crate's public API (rustdoc JSON) and generating that
-  wrapper — `catch_unwind` around every body, `Box` handles, `CString` results — is the follow-up. A compile-time
-  `import c "x.h"` stays deliberately off the list: it would make every build depend on a header and a clang on the
-  building machine, change a program when a system header changes, and run a C preprocessor on untrusted package
-  input. `frog bind` runs once, on the author's machine, and its output is reviewed like any source.
+- **A crate of Rust or a header of C without a declaration**: done another way. `import regex_tools.{find}` reads a `.rs` file of the
+  project, and `import c "sqlite3.h" as sqlite` a header of the machine, and frog writes the calls itself (`interop.md`). What was held
+  against that here is answered by it: frog reads the header itself, without a clang and without starting anything; a project that must not
+  depend on the headers of a machine keeps the header beside its files; and a package needs `capabilities ffi`. `frog bind` stays for
+  bindings that an author reviews and publishes.
 - **Callbacks**, **structs by pointer** and **variadic functions**, as described above, in that order: callbacks
   unlock `sqlite3_exec`, `qsort` and curl's write function; structs by pointer unlock `z_stream`; variadics are last
   because the VM's `calli` cannot express them.
