@@ -507,7 +507,8 @@ go, text that is not UTF-8 or has no address, an event given to a listener that 
 back into the library: that is `<LIB>_MISUSE` too, and `runtime_destroy` then does nothing.
 
 Only files are built this way. A page of the network (`flet://`) is bytecode, run by FletVm's page runner
-([tiered-loading.md](tiered-loading.md)); it never becomes native code.
+([tiered-loading.md](tiered-loading.md)); it never becomes native code. What a host may ask of that runner for a
+stranger's bytecode (limits, a sandbox, two at once): [embed-machine.md](embed-machine.md).
 
 Not yet: `std.webgl` in such a page (the build warns), and Linux and Windows, where it was not tried.
 `Tools/FrogCliSelfHost/tests/PageLibrary.sh` tests all of this.
