@@ -1,0 +1,20 @@
+// 200,000 documents read, each let go: what a program holds does not grow with the number it has read.
+include std.json as json;
+include std.memory as memory;
+
+fun read(times: Int): Int {
+    Int total = 0;
+    for (i in 0..times) {
+        const value = json.parse("{\"id\": ${i}, \"tags\": [\"one\", \"two\", {\"x\": 1.5}]}");
+        const tags = value.get("tags") as Json;
+        total += tags.items().length + (value.get("id") as Json).int % 2;
+        if (json.tryParse("[${i}") != null) { total = -1; }
+    }
+    return total;
+}
+
+read(10);
+const before = memory.bytes();
+print(read(200000));
+const grown = memory.bytes() - before;
+print(if (grown < 4096) "nothing kept" else "kept ${grown} bytes");

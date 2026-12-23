@@ -1469,7 +1469,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         }
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers.
-    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-lib.h", "fletllvm-full-rt.c", "fletllvm-full-rt.h", "fletllvm-case-tables.h", "fletllvm-process.h"]) {
+    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-lib.h", "fletllvm-full-rt.c", "fletllvm-full-rt.h", "fletllvm-case-tables.h", "fletllvm-process.h", "fletllvm-json.h"]) {
         cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)} >nul" else "cp ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)}");
     }
     cmds.add(if (windows) "copy /Y ${quoted(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.nativeRtDir)}/froglet-rt*.h ${quoted(tc.nativeRtDir)}/froglet-rt.c ${quoted(srcDir)}");
