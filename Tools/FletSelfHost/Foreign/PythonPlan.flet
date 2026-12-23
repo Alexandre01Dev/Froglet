@@ -13,6 +13,8 @@ import Foreign.PythonReader.{readPythonType, insideQuotes, isName, PythonFile, P
 import Foreign.PythonFiles.{pythonSources, installedSources, sourcesOfText, PythonSources, PythonSource};
 import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
 import Foreign.PythonModules.{findPythonModule, PythonFound};
+import Foreign.PythonPackages.{modulesOfPackage};
+import Foreign.ForeignNeeds.{missingModules};
 import Foreign.PythonContract.{readContract, PythonContract};
 import Foreign.PythonBridge.{pythonBridgeName, pythonBridgeText};
 import Foreign.ForeignModel.{nullableAny, ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
@@ -1836,7 +1838,11 @@ export fun loadPythonUnit(path: String, name: String): ForeignUnit? {
     PythonHome? home = findPython(getDirectoryName(path) ?? "");
     PythonSources sources = pythonSources(path, name, if (home == null) 14 else home.minor, pythonSystem());
     PythonContract? contract = readContract(combine(sources.folders[0], "python/${name}.fleti"), name);
-    return unitOf(PythonPlanner(sources, prefixOf(name), contract), home);
+    ForeignUnit unit = unitOf(PythonPlanner(sources, prefixOf(name), contract), home);
+    for (problem in if (home == null) List<ForeignProblem>() else missingModules(sources, home)) {
+        unit.module.problems.add(problem);
+    }
+    return unit;
 }
 
 /// The unit of what `import python "name"` names, a module of the Python of a program whose sources are in `folder`. Its text says
@@ -1860,7 +1866,8 @@ export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
                 packages.add(place);
             }
         }
-        unit.module.problems.add(ForeignProblem("FLET1302", "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
+        List<String> modules = modulesOfPackage(home, name);
+        unit.module.problems.add(ForeignProblem("FLET1302", if (modules.length > 0) "'${name}' is a package, which is installed; its module is ${modules[0]}: import python \"${modules[0]}\"." else "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
             "${if (packages.length == 0) "its packages" else packages.join(" or ")}. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."));
     }
     return unit;

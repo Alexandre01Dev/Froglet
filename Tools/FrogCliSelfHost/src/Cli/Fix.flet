@@ -120,6 +120,9 @@ fun isScreenSlip(r: LineRepair): Bool {
 /// and the rule that gave it.
 export class LineRepair {
     var line: Int;
+    /// The line of the error, when the repair is on another: the import that lacks a name (Diagnostic.writeLine). `after` may then be two
+    /// lines, the second one new.
+    var errorLine: Int;
     var code: String;
     var before: String;
     var after: String;
@@ -147,8 +150,14 @@ export class LineRepair {
     /// Proposed candidates: every Froglet form that checks.
     var alternatives: List<String> = [];
 
+    /// The repair as it is shown, a line after the other.
+    fun shownAfter(): String {
+        return this.after.replace("\n", "\n  + ");
+    }
+
     init(line: Int, code: String, before: String, after: String, rule: String) {
         this.line = line;
+        this.errorLine = line;
         this.code = code;
         this.before = before;
         this.after = after;
@@ -522,6 +531,19 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
     }
     String before = lines.contents[line - 1];
     String? write = d.write;
+    if (write != null && d.writeLine > 0) {
+        String category = hintCategory(d);
+        if (!d.writeIsCertain || d.writeLine > lines.contents.length || !settings.enabled(category)) {
+            return null;
+        }
+        LineRepair r = LineRepair(d.writeLine, d.code, lines.contents[d.writeLine - 1].trim(), write, ruleKey(d.code, d.help));
+        r.errorLine = line;
+        r.category = category;
+        r.name = hintRuleName(d, fix.text);
+        r.certain = true;
+        r.message = d.message;
+        return r;
+    }
     if (write != null) {
         if (!d.writeIsCertain) {
             return null;
@@ -649,7 +671,7 @@ fun applyRepairs(text: String, repairs: List<LineRepair>, lineOf: List<Int>): St
     Lines lines = Lines(text);
     for (r in repairs) {
         String before = lines.contents[r.line - 1];
-        lines.contents[r.line - 1] = indentOf(before) + r.after;
+        lines.contents[r.line - 1] = indentOf(before) + r.after.replace("\n", if (lines.ends[r.line - 1] == "\r\n") "\r\n" else "\n");
         if (r.joinsNext && r.line < lines.contents.length) {
             // The next line is part of the write: the two lines become one.
             lines.contents[r.line] = "";
@@ -660,6 +682,10 @@ fun applyRepairs(text: String, repairs: List<LineRepair>, lineOf: List<Int>): St
     var startsLine = true;
     for (i in 0..lines.contents.length) {
         if (startsLine) {
+            lineOf.add(i + 1);
+        }
+        if (lines.contents[i].contains("\n")) {
+            // A repair that adds a line.
             lineOf.add(i + 1);
         }
         startsLine = lines.ends[i] != "";
@@ -738,7 +764,7 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
         excuses.add(if (phaseOf(d.code) > firstPhase) "later-stage" else (if (hidden) "after-first-repair" else "revealed"));
     }
     for (r in repairs) {
-        String key = errorKey(r.code, r.message, r.line);
+        String key = errorKey(r.code, r.message, r.errorLine);
         Int had = if (was.containsKey(key)) was[key] else 0;
         // The same error after the repaired text is the next one of the line (`f: (Int) -> Int, g: (Int) -> Int`:
         // each round repairs one), not the one repaired.
@@ -746,10 +772,10 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
         for (d in after) {
             Int newLine = d.position.line;
             Int oldLine = if (newLine >= 1 && newLine <= lineOf.length) lineOf[newLine - 1] else newLine;
-            if (oldLine != r.line || errorKey(d.code, d.message, oldLine) != key) {
+            if (oldLine != r.errorLine || errorKey(d.code, d.message, oldLine) != key) {
                 continue;
             }
-            Bool next = newLine >= 1 && newLine <= newLines.contents.length &&
+            Bool next = r.errorLine == r.line && newLine >= 1 && newLine <= newLines.contents.length &&
                 pastChangedText(r.before, newLines.contents[newLine - 1], d.position.column, true);
             if (!next) {
                 still += 1;
@@ -830,7 +856,7 @@ export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
         Map<Int, Bool> lineTaken = {};
         List<LineRepair> round = [];
         for (d in fix.left) {
-            Int line = d.position.line;
+            Int line = if (d.writeLine > 0) d.writeLine else d.position.line;
             if (lineTaken.containsKey(line)) {
                 continue;
             }
@@ -893,12 +919,12 @@ export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
                     currentLeft = oneChecked.left;
                     checked = oneChecked;
                     next = tried;
-                    if (r.joinsNext) {
-                        // The lines below moved up: the round's other repairs come back in the next round.
+                    if (r.joinsNext || r.after.contains("\n")) {
+                        // The lines below moved: the round's other repairs come back in the next round.
                         break;
                     }
                 } else {
-                    LineRepair? chained = if (r.joinsNext) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
+                    LineRepair? chained = if (r.joinsNext || r.errorLine != r.line) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
                     if (chained != null) {
                         LineRepair second = chained as LineRepair;
                         r.excused = second.excused;
@@ -939,7 +965,7 @@ export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
     var candidatesTried = 0;
     for (d in fix.left) {
         String? write = d.write;
-        Int line = d.position.line;
+        Int line = if (d.write != null && d.writeLine > 0) d.writeLine else d.position.line;
         if (line < 1 || line > lines.contents.length) {
             continue;
         }
@@ -1066,12 +1092,12 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
     for (r in fix.applied) {
         print("fixed ${fix.shown}:${r.line} ${r.code} ${r.category} ${r.name}" + (if (r.overrides.length > 0) " (instead of ${r.overrides})" else ""));
         print("  - ${r.before}");
-        print("  + ${r.after}");
+        print("  + ${r.shownAfter()}");
     }
     for (r in fix.undone) {
         print("undone ${fix.shown}:${r.line} ${r.code} ${r.category} ${r.name}: ${r.reason}");
         print("  - ${r.before}");
-        print("  + ${r.after}");
+        print("  + ${r.shownAfter()}");
     }
     Map<Int, Bool> listed = {};
     for (r in fix.toCheck) {
@@ -1079,7 +1105,7 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         print("to check ${fix.shown}:${r.line} ${r.code}, not applied:");
         print("  rule: ${r.category} ${r.name}");
         print("  - ${r.before}");
-        print("  + ${r.after}");
+        print("  + ${r.shownAfter()}");
     }
     for (r in fix.proposed) {
         listed[r.line] = true;
@@ -1097,8 +1123,8 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         String text = if (help != null) "${message} ${help}" else message;
         print("${fix.shown}:${d.position.line}:${d.position.column} ${d.code} ${text}");
         String? write = d.write;
-        if (write != null && !listed.containsKey(d.position.line)) {
-            print("  write: ${write}");
+        if (write != null && !listed.containsKey(if (d.writeLine > 0) d.writeLine else d.position.line)) {
+            print(d.shownWrite("  write"));
         }
         if (fix.explanations.containsKey(d.position.line)) {
             print("  table: ${fix.explanations[d.position.line]}");
@@ -1178,8 +1204,8 @@ export fun laterRounds(path: String, original: String, first: List<Diagnostic>, 
         List<LineRepair> round = [];
         for (d in current) {
             String? write = d.write;
-            Int line = d.position.line;
-            if (write == null || !d.writeIsCertain || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
+            Int line = if (d.writeLine > 0) d.writeLine else d.position.line;
+            if (write == null || !d.writeIsCertain || write.contains("\n") || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
                 continue;
             }
             if (d.writeJoinsNext && (line >= lines.contents.length || touched.containsKey(line + 1))) {
@@ -1243,6 +1269,8 @@ export class CheckRepairs {
     var applied: Int = 0;
     var files: Int = 0;
     var compiled: CompiledSource? = null;
+    /// The repairs that were undone, "<file>\n<line it writes>": what is left to print does not propose them again.
+    var undone: List<String> = [];
 }
 
 /// Whether a file says it is generated: one of its first five lines is a comment saying so ("generated by",
@@ -1318,12 +1346,12 @@ fun printCheckRepairs(fix: FileFix, written: Bool) {
             print("not applied ${place}: the file cannot be written");
         }
         print("  - ${r.before}");
-        print("  + ${r.after}");
+        print("  + ${r.shownAfter()}");
     }
     for (r in fix.undone) {
         print("undone ${fix.shown}:${r.line} ${r.code} ${r.category} ${r.name}: ${r.reason}");
         print("  - ${r.before}");
-        print("  + ${r.after}");
+        print("  + ${r.shownAfter()}");
     }
 }
 
@@ -1394,6 +1422,9 @@ export fun repairBeforeCheck(entryPath: String, first: List<Diagnostic>, args: C
             repairFile(fix, host, settings);
             if (fix.unreadable || fix.compiledAtFirst) {
                 continue;
+            }
+            for (r in fix.undone) {
+                out.undone.add("${files[i]}\n${r.after}");
             }
             if (fix.refused) {
                 print("not repaired: ${fix.shown} needs more than ${maxRepairs()} kinds of repair (or ${maxTotalRepairs()} repairs), so it is not Froglet yet; rewrite it in Froglet (`frog brief` gives the rules).");

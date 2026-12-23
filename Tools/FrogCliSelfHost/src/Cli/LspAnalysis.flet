@@ -186,6 +186,9 @@ export fun diagnosticJson(d: Diagnostic, source: SourceText, related: List<Strin
         if (d.writeJoinsNext) {
             data.add(jsonField("joinsNext", "true"));
         }
+        if (d.writeLine > 0) {
+            data.add(intField("line", d.writeLine - 1));
+        }
         fields.add(jsonField("data", jsonObject(data)));
     }
     return jsonObject(fields);

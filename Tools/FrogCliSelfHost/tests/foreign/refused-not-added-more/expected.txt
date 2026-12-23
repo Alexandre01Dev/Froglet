@@ -1,0 +1,8 @@
+error FLET1302: Cut.java imports com.google.common.base.Splitter, which is in no file and no library of this project: `frog add java <group>:<artifact>` adds a library of Maven Central, `frog search java <words>` finds its name.
+  --> <dir>/Cut.java:2:1
+  |
+2 | import com.google.common.base.Splitter;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

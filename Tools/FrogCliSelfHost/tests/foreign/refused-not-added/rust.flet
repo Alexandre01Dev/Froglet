@@ -1,0 +1,3 @@
+import words.{has_word}
+
+print(has_word("a"));

@@ -7,6 +7,9 @@ import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
 import Diagnostics.ScreenChecks.{withoutScreenRepeats};
+import Diagnostics.FixTable.{isParseCode};
+import Host.FileSystem.{getFullPath};
+import Syntax.SyntaxTree.{SyntaxTree};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -102,7 +105,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         }
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  = write: ${write}");
+            cli.eprint(d.shownWrite("  = write"));
         }
         cli.eprint("");
     }
@@ -124,9 +127,37 @@ export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
     return kept;
 }
 
+/// The repairs that `frog check` tried and undid, "<file>\n<line>": their lines are not proposed again.
+var undoneWrites: List<String> = [];
+
+export fun noteUndone(undone: List<String>) {
+    undoneWrites = undone;
+}
+
 /// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
 export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    List<Diagnostic> hinted = withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    for (d in hinted) {
+        String? write = d.write;
+        if (write != null && (undoneWrites.contains("${getFullPath(d.filePath)}\n${write}") || breaksFile(d, write))) {
+            d.write = null;
+        }
+    }
+    return hinted;
+}
+
+/// Whether the file of `d`, once it has the line that its hint writes, holds more that cannot be read than now: such a line is not proposed.
+fun breaksFile(d: Diagnostic, write: String): Bool {
+    SourceText? source = if (isParseCode(d.code) || d.writeJoinsNext || !d.filePath.endsWith(".flet")) null else readSource(d.filePath);
+    Int line = if (d.writeLine > 0) d.writeLine else d.position.line;
+    if (source == null || line < 1 || line > source.lineCount()) {
+        return false;
+    }
+    String text = source.toString();
+    Int start = source.getLineStart(line - 1);
+    Int end = source.getLineEnd(line - 1);
+    SourceText changed = SourceText.from("${text.substring(0, start)}${write}${text.substring(end)}", d.filePath);
+    return SyntaxTree.parse(changed).diagnostics.length > SyntaxTree.parse(source).diagnostics.length;
 }
 
 /// The diagnostics as the agent formats print them: hinted, and one line per MOSS mistake (oneLinePerMossMistake).
@@ -166,7 +197,7 @@ export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, la
         cli.eprint("${d.filePath}:${d.position.line}:${d.position.column} ${d.code} ${text}");
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  write: ${write}");
+            cli.eprint(d.shownWrite("  write"));
         }
         if (withLines && help == null) {
             var source = "";
@@ -288,7 +319,7 @@ fun explainForeignDiagnostic(c: String): String? {
         return "FLET3103: A library was found, and has no function of the name that the program calls.\nThe header is of another version than the library, or the name is another one there: C++ changes the names of its functions unless they are `extern \"C\"`, Go and Swift export only what `//export` or `@c` marks. `nm -gU libgreet.dylib` (macOS) or `nm -D libgreet.so` (Linux) lists what a library has.";
     }
     if (c == "FLET1391") {
-        return "FLET1391: A name of a file of another language that Froglet cannot use.\nThe message says where it is declared and why. Most often it takes something that no Froglet value is: a variable number of arguments (`...`), a union, a pointer to a pointer. Write a small function in that language that takes what you have and calls it, and call that one.\n\n    /* logging.h: log_all(const char *format, ...) cannot be called; this can */\n    void log_line(const char *line);\n\nThe editor lists these names last, struck out, with the reason.";
+        return "FLET1391: A name of a file of another language that Froglet cannot use.\nThe message says where it is declared and why. Most often it takes something that no Froglet value is: a variable number of arguments (`...`), a union, a pointer to a pointer. Write a small function in that language that takes what you have and calls it, and call that one.\n\n    /* logging.h: log_all(const char *format, ...) cannot be called; this can */\n    void log_line(const char *line);\n\nOr a C header declares it and nothing defines it. For `physics.h`, frog compiles `physics.c` beside it, in `src/` or in the folder above, else the C files of its folder that define what it declares, else it takes a library of that name. The message says where it looked: write the function, put its file there, or correct the name on one side. A library that is installed under another name is one line of project.pad: `native pcre2-8`.\n\nThe editor lists these names last, struck out, with the reason.";
     }
     if (c == "FLET1392") {
         return "FLET1392: A program needed to build a file of another language is missing.\n`frog check` and the editor only read the file; `frog build`, `frog run` and `frog test` compile it with its own language's compiler, rustc for a Rust file. The message names what is missing and how to install it.";
@@ -378,9 +409,6 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLET3002") {
         return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
-    }
-    if (c == "FLET1398") {
-        return "FLET1398: A C header declares a function that nothing defines.\nFor `physics.h`, frog compiles `physics.c` beside it, in `src/` or in the folder above, else the C files of its folder that define what it declares, else it takes a library of that name. The message says which function has none, and where it was looked for: write it, put its file there, or correct the name on one side. A library that is installed under another name is one line of project.pad: `native pcre2-8`.";
     }
     if (c == "FLET1396") {
         return "FLET1396: A package of another language is not what frog.lock pins.\\nfrog.lock holds the hash of each package that `frog add` added, and what this machine has now is something else: a jar of ~/.frog/maven with another content, or a file that was changed since cargo, NuGet or pip unpacked it. It is not put in the program. Run `frog install`, which puts a crate and a Python package back, and says which folder to delete for the others. A published version never changes: if the hash still differs, do not use the package before you know why. Docs/froglet/foreign-packages.md.";
