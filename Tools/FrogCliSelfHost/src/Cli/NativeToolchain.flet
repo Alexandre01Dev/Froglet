@@ -12,6 +12,7 @@ import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignBuild.{foreignSteps};
+import Cli.ForeignC.{undefinedFunctions};
 include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
@@ -2405,6 +2406,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         if (linked != 0) {
             cli.eprint("error: the link failed with exit code ${linked}");
+            for (sentence in undefinedFunctions(mod.shims)) {
+                cli.eprint("error FLET1398: ${sentence}");
+            }
             return false;
         }
     }

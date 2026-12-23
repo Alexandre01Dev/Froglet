@@ -1,0 +1,2 @@
+$ "$frog" run none/main.flet 2>&1 | grep FLET
+$ "$frog" run typo/main.flet 2>&1 | grep FLET
