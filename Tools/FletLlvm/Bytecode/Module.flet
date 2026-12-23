@@ -1,6 +1,6 @@
 // Full reader of a .fletbc file (FROGLET_SPEC.md §15.9) for FletLlvm: strings, sources, natives, constants, code,
 // globals, functions (with captures and cell types), classes, enums, records, events and declared local types.
-import Bytecode.ByteSource.{ByteSource, formatError};
+import Bytecode.ByteSource.{ByteSource, formatError, hexDigit};
 
 // Constant kinds, the file's tags: 0 null, 1 false, 2 true, 3 Int, 4 Float, 5 String, 6 Length, 7 LengthUnit.
 export class Constant {
@@ -108,8 +108,54 @@ export class ClassField {
         this.isMutable = isMutable;
         this.isPrivate = isPrivate;
         this.defaultKind = defaultKind;
-        this.defaultConstant = defaultConstant;
+        // `var depth: Float = 3;` starts as that Float (FletField.StoredDefaultValue).
+        this.defaultConstant = if (defaultConstant.kind == 3 && isFloatName(runtimeTypeName ?? typeName)) Constant(4, 0, floatOfInt(defaultConstant.intValue)) else defaultConstant;
     }
+}
+
+/// Whether what is declared of this type and given an Int holds that Float: Float and Float32, `?` or not.
+export fun isFloatName(name: String?): Bool {
+    return name != null && ["Float", "Float64", "Float32", "Float?", "Float64?", "Float32?"].contains(name as String);
+}
+
+/// `value` as a Float, as LLVM writes it (0x and its 16 hex digits).
+fun floatOfInt(value: Int): String {
+    if (value == 0) {
+        return "0x0000000000000000";
+    }
+    Bool least = value == -9223372036854775807 - 1;
+    Int size = if (least) 4611686018427387904 else if (value < 0) -value else value;
+    var power = 0;
+    var top = 1;
+    while (size / 2 >= top) {
+        top *= 2;
+        power += 1;
+    }
+    Int rest = size - top;
+    var part = 0;
+    if (power <= 52) {
+        part = rest * (4503599627370496 / top);
+    } else {
+        // Past 2^53, to the nearest, a tie to the even one.
+        Int step = top / 4503599627370496;
+        part = rest / step;
+        Int left = rest % step;
+        if (left * 2 > step || (left * 2 == step && part % 2 == 1)) {
+            part += 1;
+        }
+        if (part == 4503599627370496) {
+            part = 0;
+            power += 1;
+        }
+    }
+    Int head = (if (value < 0) 2048 else 0) + 1023 + power + (if (least) 1 else 0);
+    List<String> digits = [hexDigit(head / 256), hexDigit(head / 16 % 16), hexDigit(head % 16)];
+    var unit = 281474976710656;
+    for (k in 0..13) {
+        digits.add(hexDigit(part / unit % 16));
+        unit = max(unit / 16, 1);
+    }
+    return "0x" + digits.join("");
 }
 
 export class ClassStaticField {

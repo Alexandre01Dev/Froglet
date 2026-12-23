@@ -19,7 +19,7 @@
 // depends on the base: a class (Object: an instance of it or of a class that extends it), a record, an enum, the place
 // of a List's elements or of a Map's keys, a constant (Int), 1 false or 2 true (Bool), a reference's instruction; 0:
 // not known. The bases 1 to 9 are the runtime's kinds.
-import Bytecode.Module.{Module, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Bytecode.Module.{Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
@@ -53,8 +53,19 @@ fun told(fact: Int): Int {
     return if (fact % 32 == 12) fact % 64 + 3 else fact % 64;
 }
 
+/// `fact` of a value once a Float has taken it: an Int has become one.
+export fun takenAsFloat(fact: Int): Int {
+    Int base = fact % 32;
+    return if (base == 2 || base == 3 || base == 10) (if (fact % 64 >= 32) 35 else 3) else fact;
+}
+
 fun withoutNull(fact: Int): Int {
     return if (fact % 64 >= 32) fact - 32 else fact;
+}
+
+/// Whether function `id` declares a Float as its result.
+export fun givesFloat(module: Module, id: Int): Bool {
+    return id >= 0 && id < module.functions.length && isFloatName(module.functions[id].runtimeReturnTypeName ?? module.functions[id].returnTypeName);
 }
 
 /// The text of `name` after its last dot, all of it when it has none.
@@ -1570,6 +1581,9 @@ export class Kinds {
             var fact = NULL();
             if (k < region.parameters) {
                 fact = this.readCell(this.parameterCells[id] + k);
+                if (isFloatName(this.module.functions[id].parameters[k].runtimeTypeName ?? this.module.functions[id].parameters[k].typeName)) {
+                    fact = takenAsFloat(fact);
+                }
                 if (region.many[k] && fact % 32 <= 2) {
                     fact = fact % 64;
                 }
@@ -1889,8 +1903,9 @@ export class Kinds {
             if (this.making >= 0) {
                 this.noteThis(ip, depth - 1);
             }
-            Int fact = this.drop();
-            this.set(ip, fact);
+            Int given = this.drop();
+            this.set(ip, given);
+            Int fact = if (givesFloat(this.module, this.current)) takenAsFloat(given) else given;
             if (fact % 32 == 13) {
                 this.escape(fact);
                 this.joinCell(this.resultCells[this.current], ANY());

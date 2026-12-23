@@ -5,6 +5,7 @@
 #             and the fields of a class that start as an empty Deque, PersistentList, PersistentMap or SlotMap
 #   keys      a PersistentMap whose keys have a hashCode or an equals of their own, one that fails among them, and one
 #             that crosses to a worker and back (the machine itself then ends with FLET3001: what comes before counts)
+#   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
 # The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
@@ -31,6 +32,19 @@ check() { # <program> <what it holds> <expected text>
         failed=1
     fi
 }
+
+cat > "$work/names.flet" <<'END'
+Int count = 3;
+Float whole = count;
+Float? some = count;
+print(whole, whole / 2.0, some);
+enum Niveau { Débutant, Avancé, Expert(Int) }
+record Élève { prénom: String, niveau: Niveau }
+Élève élève = Élève(prénom: "Zoé", niveau: Niveau.Avancé);
+print(élève, "${élève.niveau}", Niveau.Expert(2), [Niveau.Débutant]);
+END
+check names "an Int that a Float takes, names that are not ASCII" "3 1.5 3
+Élève(Zoé, Avancé) Avancé Expert(2) [Débutant]"
 
 cat > "$work/values.flet" <<'END'
 record Delivery { source: String, number: Int }

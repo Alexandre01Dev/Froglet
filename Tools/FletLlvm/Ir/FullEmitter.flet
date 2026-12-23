@@ -17,9 +17,9 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
+import Bytecode.Module.{Module, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
-import Ir.Kinds.{Facts, factsOf, afterDot};
+import Ir.Kinds.{Facts, factsOf, afterDot, takenAsFloat, givesFloat};
 
 class StringPool {
     var literals: List<String> = [];
@@ -709,6 +709,10 @@ class FullWriter {
     // since every caller holds its arguments for the call; no alloca, no count taken or given back.
     var borrowedParam: List<Bool> = [];
     var paramKind: List<Int> = [];
+    // The parameters declared Float that a caller may give an Int: each is made a Float in its local (takeParameter).
+    var paramFloat: List<Bool> = [];
+    // Whether the function declares a Float as its result: what it returns is made one.
+    var resultFloat: Bool = false;
     // What each plain local needs: its bits, its tag, its number; and what it can hold, 0 when nothing counted.
     var localBits: List<Bool> = [];
     var localTag: List<Bool> = [];
@@ -1398,7 +1402,7 @@ class FullWriter {
             if (this.cellIndex[k] >= 0 || this.borrowedParam[k]) {
                 continue;
             }
-            Int kind = if (parameter) this.paramKind[k] else this.kindAt(ip);
+            Int kind = if (!parameter) this.kindAt(ip) else if (this.paramFloat[k]) takenAsFloat(this.paramKind[k]) else this.paramKind[k];
             if (op == 3) {
                 if (kind == 3) {
                     real[k] = true;
@@ -1552,6 +1556,14 @@ class FullWriter {
         List<Bool> borrowed = [];
         List<Int> shape = if (funcId >= 0) this.shapeOf(funcId) else noNumbers();
         Bool typed = shape.length > 0;
+        List<Bool> floats = [];
+        for (p in 0..paramCount) {
+            Int given = if (typed && shape[p] != 0) shape[p] else 47;
+            this.paramKind.add(given);
+            floats.add(funcId >= 0 && isFloatName(typeOfParameter(this.module, funcId, p)) && canBeInt(given));
+        }
+        this.paramFloat = floats;
+        this.resultFloat = givesFloat(this.module, funcId);
         for (k in 0..cells.length) {
             if (cells[k]) {
                 this.cellIndex.add(this.cellCount);
@@ -1559,10 +1571,7 @@ class FullWriter {
             } else {
                 this.cellIndex.add(-1);
             }
-            borrowed.add(!cells[k] && k < paramCount && !stored[k]);
-        }
-        for (p in 0..paramCount) {
-            this.paramKind.add(if (typed && shape[p] != 0) shape[p] else 47);
+            borrowed.add(!cells[k] && k < paramCount && !stored[k] && !floats[k]);
         }
         this.borrowedParam = borrowed;
         this.prepareLocals(start, end, cells.length, paramCount);
@@ -1739,14 +1748,29 @@ class FullWriter {
         if (!inCell && this.borrowedParam[p]) {
             return;
         }
-        VEntry e = this.parameter(p, kind);
-        this.retain(kind, e.bits, e.tag);
+        var e = this.parameter(p, kind);
+        if (this.paramFloat[p]) {
+            e = this.madeFloat(e);
+        }
+        this.retain(e.kind, e.bits, e.tag);
         if (inCell) {
             String place = this.localPtr(p);
             this.toMemory(e, place, this.at(place, 8));
         } else {
             this.setLocal(p, e);
         }
+    }
+
+    /// `e` as what is declared a Float holds it: an Int has become one.
+    fun madeFloat(e: VEntry): VEntry {
+        String real = this.op("sitofp i64 ${e.bits} to double");
+        if (e.kind == 2) {
+            return this.floatEntry(real);
+        }
+        String whole = this.isKind(e, 2);
+        String bits = this.op("select i1 ${whole}, i64 ${this.op("bitcast double ${real} to i64")}, i64 ${e.bits}");
+        String tag = this.op("select i1 ${whole}, i64 3, i64 ${e.tag}");
+        return this.entry(e.state, takenAsFloat(e.kind), bits, tag);
     }
 
     /// Parameter `p`, never assigned, known where it is read to be of fact `kind`.
@@ -2035,6 +2059,11 @@ class FullWriter {
             return this.jumpIfFalse(ip, op1);
         }
         if (op == 56) {
+            if (this.resultFloat && canBeInt(this.top(0).kind)) {
+                VEntry made = this.madeFloat(this.top(0));
+                this.forget(1);
+                this.push(made);
+            }
             this.emitReturn();
             return true;
         }
@@ -3509,7 +3538,8 @@ class FullWriter {
         this.back(hot);
         this.label(join);
         if (converts) {
-            VEntry merged = this.merge(meet(e.kind, kind), e.state, [e, changed], [before, slowEnd]);
+            // A Float type lets a Float through and nothing else but null: an Int, one that might be null too, has become one.
+            VEntry merged = this.merge(if (nullable && e.kind >= 32) 35 else 3, e.state, [e, changed], [before, slowEnd]);
             merged.local = if (merged.state == 2) e.local else -1;
             this.forget(1);
             this.push(merged);
@@ -4207,6 +4237,17 @@ fun resultType(fact: Int): String {
     }
     Int passed = passedAs(fact);
     return if (passed == 1) "i64" else if (passed == 2) "double" else "{ i64, i64 }";
+}
+
+/// Whether a value of `fact` may be an Int.
+fun canBeInt(fact: Int): Bool {
+    Int base = fact % 32;
+    return base == 2 || base == 10 || base == 11 || base == 15;
+}
+
+fun typeOfParameter(module: Module, id: Int, index: Int): String? {
+    Parameter parameter = module.functions[id].parameters[index];
+    return parameter.runtimeTypeName ?? parameter.typeName;
 }
 
 /// What a value is that both facts `a` and `b` are true of.
@@ -5388,7 +5429,11 @@ export class FullUnits {
             for (slot in f.capturedLocals) {
                 locals.add("${slot}");
             }
-            parts.add("f ${this.symbols[fi]} ${end - start} ${f.localCount} ${f.parameters.length} [${locals.join(" ")}] ${this.shapeText(fi)}");
+            var floats = "";
+            for (p in 0..f.parameters.length) {
+                floats += if (isFloatName(typeOfParameter(this.module, fi, p))) "f" else "-";
+            }
+            parts.add("f ${this.symbols[fi]} ${end - start} ${f.localCount} ${f.parameters.length} [${locals.join(" ")}] ${this.shapeText(fi)} ${floats}${if (givesFloat(this.module, fi)) "f" else "-"}");
             List<String> code = [];
             for (ip in start..end) {
                 Int known = packedFacts(this.facts, ip);
