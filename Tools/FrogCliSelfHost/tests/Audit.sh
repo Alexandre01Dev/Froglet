@@ -110,7 +110,7 @@ run plainnew "$c/lock" audit
 check "a new extern, plain: marked" has plainnew "[new since audit.lock]"
 check "a new extern, plain (no --strict): exit 0" exits plainnew 0
 # An item gone: reported, not a failure.
-sed -i '/native m/d' "$c/lock/project.pad"
+grep -v 'native m' "$c/lock/project.pad" > "$c/lock.pad" && mv "$c/lock.pad" "$c/lock/project.pad"
 run gone "$c/lock" audit --strict --format agent
 check "an item gone: listed" has gone "audit.lock gone native project.pad native m"
 check "an item gone: counted" has gone "1 gone"

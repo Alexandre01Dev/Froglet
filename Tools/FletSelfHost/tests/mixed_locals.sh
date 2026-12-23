@@ -58,7 +58,7 @@ done
 
 timeout 300 "$frog" run wrong.flet > "$work/wrong.out" 2>&1; echo "exit $?" >> "$work/wrong.out"
 grep -E '^(before$|FLET|exit)' "$work/wrong.out" > "$work/wrong.got"
-printf 'before\nFLET2005: Cannot read field from non-object value.\nexit 2\n' > "$work/wrong.want"
+printf 'before\nFLET2401: Field access requires a Froglet object.\nexit 2\n' > "$work/wrong.want"
 check wrong-type "$work/wrong.got" "$work/wrong.want"
 
 echo "$passed of $total checks passed"

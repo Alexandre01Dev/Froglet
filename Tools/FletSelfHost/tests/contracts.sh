@@ -353,7 +353,8 @@ exit 0
 WANT
     check compare-failure "$work/compare2.got" "$work/compare2.want"
 fi
-(cd "$work/p" && PATH=/usr/bin:/bin timeout 300 "$frog" run --compare ensures.flet > "$work/nofletvm.out" 2>&1; echo "exit $?" >> "$work/nofletvm.out")
+limit=$(command -v timeout)
+(cd "$work/p" && PATH=/usr/bin:/bin "$limit" 300 "$frog" run --compare ensures.flet > "$work/nofletvm.out" 2>&1; echo "exit $?" >> "$work/nofletvm.out")
 { grep -c 'no FletVm to compare with' "$work/nofletvm.out"; grep '^exit' "$work/nofletvm.out"; } > "$work/nofletvm.got"
 printf '1\nexit 2\n' > "$work/nofletvm.want"
 check compare-no-fletvm "$work/nofletvm.got" "$work/nofletvm.want"

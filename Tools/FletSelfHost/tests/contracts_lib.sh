@@ -315,7 +315,7 @@ printf '[true, false, true, false, true]\n[true, false, true, true, false]\nexit
 check standard-set "$work/set.got" "$work/set.want"
 
 # 11. The library's text and the host surface's copy agree.
-grep -P '^generatedSource\tstd\.contracts\t' "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.flet"
+awk -F '\t' '$1 == "generatedSource" && $2 == "std.contracts"' "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.flet"
 sed 's/\r$//' "$root/Tools/FletSelfHost/Bundled/std.contracts/contracts.flet" > "$work/library.flet"
 check library-in-surface "$work/surface.flet" "$work/library.flet"
 
