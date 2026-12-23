@@ -1,0 +1,48 @@
+function FLET2005 Parameter 'value' expects 'Int', but received 'Bool'.
+float real 3
+float wrong FLET2005 Parameter 'value' expects 'Float', but received 'String'.
+nullable maybe -1
+nullable wrong FLET2005 Parameter 'value' expects 'Int?', but received 'String'.
+list list 1
+list right list 1
+class FLET2005 Parameter 'value' expects 'Square', but received 'String'.
+class right sq
+small FLET2005 Parameter 'value' expects 'UInt8', but received 'Int'.
+small right small 3
+second FLET2005 Parameter 'second' expects 'String', but received 'Int'.
+both FLET2005 Parameter 'first' expects 'Int', but received 'String'.
+enum FLET2005 Parameter 'value' expects 'Shown', but received 'Int'.
+generic x
+method FLET2005 Parameter 'by' expects 'Int', but received 'String'.
+interface FLET2005 Parameter 'by' expects 'Int', but received 'String'.
+default FLET2005 Parameter 'name' expects 'String', but received 'Int'.
+named FLET2005 Parameter 'times' expects 'Int', but received 'String'.
+static FLET2005 Parameter 'side' expects 'Int', but received 'Bool'.
+method float 3
+super FLET2005 Parameter 'n' expects 'Int', but received 'String'.
+value FLET2005 Parameter 'value' expects 'Int', but received 'String'.
+value right one 3
+any value FLET2005 Parameter 'value' expects 'Int', but received 'String'.
+field FLET2403 Field 'side' expects 'Int', but received 'String'.
+field float 3
+field class FLET2403 Field 'next' expects 'Square?', but received 'String'.
+field right sq
+static field x
+record FLET2005 Expected a value of type 'Int', found 'String'.
+record with FLET2005 Expected a value of type 'Int', found 'String'.
+payload FLET2005 Expected a value of type 'Int', found 'String'.
+payload float 3
+add 3
+element x
+map x
+half of a field 1.5
+half of a parameter 1.5
+compound FLET2001 Operator '+' requires numeric operands, found Integer and String.
+chosen FLET2403 Field 'side' expects 'Int', but received 'String'.
+chosen argument FLET2005 Parameter 'value' expects 'Int', but received 'String'.
+a function wanted FLET2005 Parameter 'f' expects 'fun(Int): String', but received 'String'.
+wrong number FLET2029 Function expects 1 argument(s), but received 2.
+local FLET2005 Expected a value of type 'Int', found 'String'.
+local float 3
+text FLET3002 substring start must be within the String bounds.
+condition yes

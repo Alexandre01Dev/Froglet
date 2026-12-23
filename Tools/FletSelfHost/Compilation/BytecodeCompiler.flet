@@ -720,6 +720,8 @@ export class BytecodeCompiler {
     var constantIndex: Map<String, Int> = {};
     var floatConstants: List<Int> = [];
     var instructions: List<Instruction> = [];
+    // What markGiven marks the next call with.
+    var givenArguments: Int = 0;
     var globalNames: List<String> = [];
     var scopes: List<Map<String, VariableSymbol>> = [];
     var deferredScopes: List<List<ExpressionSyntax>> = [];
@@ -5506,6 +5508,17 @@ export class BytecodeCompiler {
         this.emitOp(
             if (valueRequired) OpCode.StoreReference else OpCode.StoreReferenceDiscard,
             TextSpan.fromBounds(target.span().start, expression.span().end()));
+        if (targetKind == "field") {
+            this.markStored(assignedType, targetType);
+        }
+    }
+
+    /// Marks the store just emitted, into a field of type `declared`, when only the run can test its value (Instruction.given).
+    fun markStored(type: String, declared: String?) {
+        if (BytecodeCompiler.onlyTheRunTells(type, declared)) {
+            Bool real = ["Float", "Float64", "Float32"].contains(FletTypeFacts.getNonNullableTypeName(declared as String));
+            this.instructions[this.instructions.length - 1].given = if (real) 3 else 1;
+        }
     }
 
     fun compileIndexExpression(index: IndexExpressionSyntax) {
@@ -7706,6 +7719,7 @@ export class BytecodeCompiler {
             call.arguments.length + 1,
             call.span(),
             this.currentModule.source.sourceIndex));
+        this.markGiven(1);
     }
 
     fun compileImplicitErrorConstructor(callSyntax: CallExpressionSyntax, classBuilder: ClassBuilder) {
@@ -7736,6 +7750,7 @@ export class BytecodeCompiler {
                 field.name,
                 argument.span());
             this.emitOp(OpCode.InitializeObjectField, field.slot, argument.span());
+            this.markStored(this.inferExpressionType(argument), field.typeName);
             this.emitOp(OpCode.Pop, argument.span());
         }
         for (index in count..call.arguments.length) {
@@ -8132,6 +8147,7 @@ export class BytecodeCompiler {
         this.compileFunctionArguments(boundCall, method.parameters, method.declaringType.module);
         this.validateFunctionArguments(boundCall, method.parameters, method.declaringType.module);
         this.instructions.add(Instruction(OpCode.CallObjectMethod, this.addConstant(FletValue.fromString(method.runtimeName)), boundCall.arguments.length, boundCall.span(), this.currentModule.source.sourceIndex));
+        this.markGiven();
     }
 
     fun compileStaticMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
@@ -8170,6 +8186,7 @@ export class BytecodeCompiler {
         this.compileFunctionArguments(boundCall, method.parameters, method.declaringType.module);
         this.validateFunctionArguments(boundCall, method.parameters, method.declaringType.module);
         this.instructions.add(Instruction(OpCode.CallFlet, implementation.id, boundCall.arguments.length, boundCall.span(), this.currentModule.source.sourceIndex));
+        this.markGiven();
     }
 
     fun compileSuperMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
@@ -8221,6 +8238,7 @@ export class BytecodeCompiler {
         this.compileFunctionArguments(boundCall, implementation);
         this.validateFunctionArguments(boundCall, implementation);
         this.instructions.add(Instruction(OpCode.CallFlet, implementation.id, boundCall.arguments.length + 1, boundCall.span(), this.currentModule.source.sourceIndex));
+        this.markGiven(1);
     }
 
     /// `server.listen(...)` of std.http in a file of a project whose project.pad has no `capability net` line: the listen
@@ -9288,7 +9306,11 @@ export class BytecodeCompiler {
 
     fun validateFunctionArguments(call: CallExpressionSyntax, parameters: List<ParameterSyntax>, declaringModule: ModuleState? = null, typeArguments: Map<String, String>? = null) {
         Int count = if (call.arguments.length < parameters.length) call.arguments.length else parameters.length;
+        var given = 0;
+        var place = 1;
         for (index in 0..count) {
+            Int bit = place;
+            place = if (index < 60) place * 2 else 0;
             ParameterSyntax parameter = parameters[index];
             ExpressionSyntax argument = call.arguments[index];
             ExpressionSyntax valueExpression = argument;
@@ -9302,6 +9324,9 @@ export class BytecodeCompiler {
 
             String argumentType = this.inferExpressionType(valueExpression);
             String parameterType = this.substituteParameterType(this.resolveVisibleTypeName(declaringModule ?? this.currentModule, parameterTypeSyntax.name()), typeArguments);
+            if (!parameter.isReference() && BytecodeCompiler.onlyTheRunTells(argumentType, parameterType)) {
+                given += bit;
+            }
             // The parameter as written, unless another module wrote it: its spelling may mean nothing here.
             Bool writtenInThisModule = declaringModule == null || declaringModule == this.currentModule;
             String declaredParameterType = if (writtenInThisModule && (typeArguments == null || typeArguments.length == 0)) parameterTypeSyntax.name() else parameterType;
@@ -9315,6 +9340,20 @@ export class BytecodeCompiler {
                 this.tryHintArgument(parameter.identifier.text, declaredParameterType, argumentType, argument);
             }
         }
+        this.givenArguments = given;
+    }
+
+    /// Whether a value of static type `type` may be anything where `declared` is wanted.
+    static fun onlyTheRunTells(type: String, declared: String?): Bool {
+        return declared != null && FletTypeFacts.getNonNullableTypeName(type) == FletTypeFacts.any &&
+            FletTypeFacts.getNonNullableTypeName(declared as String) != FletTypeFacts.any;
+    }
+
+    /// Marks the call just emitted with the arguments validateFunctionArguments found that only the run can test, `first`
+    /// values below them (Instruction.given).
+    fun markGiven(first: Int = 0) {
+        this.instructions[this.instructions.length - 1].given = this.givenArguments * (if (first == 1) 2 else 1);
+        this.givenArguments = 0;
     }
 
     fun compileFunctionArguments(call: CallExpressionSyntax, function: FunctionBuilder) {
@@ -9371,7 +9410,9 @@ export class BytecodeCompiler {
         TextSpan span = call.closeParenthesisToken.span();
         for (at in start..this.instructions.length) {
             Instruction old = this.instructions[at];
-            this.instructions[at] = Instruction(old.opCode, old.operand, old.operand2, span, old.sourceIndex);
+            Instruction respanned = Instruction(old.opCode, old.operand, old.operand2, span, old.sourceIndex);
+            respanned.given = old.given;
+            this.instructions[at] = respanned;
         }
     }
 
@@ -12450,10 +12491,13 @@ export class BytecodeCompiler {
                 "${positionalCall.arguments.length}.", positionalCall.span());
         }
         this.compileExpression(positionalCall.target);
+        var onlyRun = !typed;
         for (index in 0..positionalCall.arguments.length) {
             ExpressionSyntax argument = positionalCall.arguments[index];
             if (typed && index < types.length) {
-                this.validateTypeCompatibility(this.inferExpressionType(argument), types[index], "parameter", "${index + 1}", argument.span());
+                String argumentType = this.inferExpressionType(argument);
+                onlyRun = onlyRun || BytecodeCompiler.onlyTheRunTells(argumentType, types[index]);
+                this.validateTypeCompatibility(argumentType, types[index], "parameter", "${index + 1}", argument.span());
             }
             var handled = false;
             if (argument is ReferenceExpressionSyntax reference) {
@@ -12468,6 +12512,9 @@ export class BytecodeCompiler {
             }
         }
         this.instructions.add(Instruction(OpCode.CallValue, 0, positionalCall.arguments.length, positionalCall.span(), this.currentModule.source.sourceIndex));
+        if (onlyRun) {
+            this.instructions[this.instructions.length - 1].given = 1;
+        }
     }
 
     fun inferFunctionType(parameters: List<ParameterSyntax>, result: TypeReferenceSyntax?, declaringModule: ModuleState? = null): String {
@@ -14498,6 +14545,7 @@ export class BytecodeCompiler {
         this.compileFunctionArguments(call, callee);
         this.validateFunctionArguments(call, callee);
         this.instructions.add(Instruction(OpCode.CallFlet, callee.id, call.arguments.length + 1, call.span(), this.currentModule.source.sourceIndex));
+        this.markGiven(1);
     }
 
     fun compileDiscardedArguments(call: CallExpressionSyntax) {
@@ -16804,6 +16852,7 @@ export class BytecodeCompiler {
         this.validateFunctionArguments(boundCall, function.parameters, function.module, typeArguments);
         this.noteLambdaArguments(boundCall, function);
         this.instructions.add(Instruction(OpCode.CallFlet, function.id, argumentCount, boundCall.span(), this.currentModule.source.sourceIndex));
+        this.markGiven();
     }
 
     // ---------------------------------------------------------------- records

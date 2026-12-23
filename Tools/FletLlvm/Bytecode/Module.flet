@@ -390,6 +390,9 @@ export class Module {
     var operands2: List<Int> = [];
     // Whether the operand of each Return is the constant of what it tests (Ir.FullEmitter.nameResults).
     var resultsNamed: Bool = false;
+    /// By instruction, what the compiler says of a value it could not type (Bytecode.Instruction.given); empty for a module
+    /// read from a file.
+    var given: Map<Int, Int> = {};
     var globalNames: List<String> = [];
     var exportedGlobals: List<ExportedGlobal> = [];
     var functions: List<Function> = [];

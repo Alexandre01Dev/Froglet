@@ -83,6 +83,8 @@ catch it and read `e.code` [handover: p3-backend-gaps]); none gives a wrong valu
 | an Int that overflows; a Float outside the Int range given to `Int(...)` | FLET2003, FLET2009 | [test: overflow, float-to-int] |
 | `substring(start, length)` past the end (the second argument is a length, not an end) | FLET3002 | [test: substring-bounds] |
 | a file that cannot be read, and the rest of I/O | FLET3005 for a read | [test: read-missing] |
+| a value typed `Any` given to a parameter, a field or the result of a function of another type | FLET2005, FLET2403, FLET2006 | [test: any-argument, any-field] |
+| a function that declares a result and ends without `return` | FLET2006 | [test: end-without-return] |
 
 The same codes and messages on FletVm and native for the run-time failures probed by step P3.3 (a missing Map key, a
 List index, a collection changed while iterated, a cast, `Int(x)` of a huge Float) [handover:
@@ -92,8 +94,6 @@ HANDOVER-p3-backend-gaps.md].
 
 | Gap | Where | |
 |---|---|---|
-| A function with a return type that ends without `return` gives `null` natively and goes on (an `Int` holding null); the VMs stop with FLET2006 | native, web; VMs fail | [test: end-without-return], VMs [handover: late-failures] |
-| An argument, or a value for a class's field, that comes from an `Any` and is not of the declared type is taken as it is natively; the VMs stop with FLET2005 or FLET2403. An `extern` checks its arguments natively too | native; VMs fail | extern: `Tools/FrogCliSelfHost/tests/Extern.sh`; the rest [not checked by a test] |
 | A Future nobody awaits compiles (warning FLET1961); its failure, if any, is lost | all | [test: future-not-awaited] |
 | `s[i]` on a String: a one-letter String natively and on the web, FLET2503 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
 | An untyped lambda where a typed function is expected: runs natively and on the web, FLET2006/FLET2005 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |

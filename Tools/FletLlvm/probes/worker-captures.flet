@@ -1,0 +1,19 @@
+// What the function given to a worker captures goes to it with its argument.
+record P { x: Int, name: String }
+fun main() {
+    const k = 3;
+    const text = "x";
+    const at = P(x: 4, name: "at");
+    const few: PersistentList<Int> = PersistentList<Int>([1, 2]);
+    const w = Worker.spawn(fun(n: Int): Int { return n * k; }, 4);
+    print(w.joinBlocking());
+    print(Worker.spawn(fun(n: String): String { return n + text + at.name + "${at.x + k}"; }, "y").joinBlocking());
+    print(Worker.spawn(fun(n: Int): Int { return n + few.length; }, 4).joinBlocking());
+    for (i in 0..2) {
+        const j = i;
+        print(Worker.spawn(fun(n: Int): Int { return n + j; }, 4).joinBlocking());
+    }
+}
+main();
+const top = 5;
+print(Worker.spawn(fun(n: Int): Int { return n + top; }, 4).joinBlocking());

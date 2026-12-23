@@ -1,0 +1,26 @@
+add FLET2001 Operator '+' requires numeric operands, found String and Integer.
+join xx
+subtract FLET2001 Operator '-' requires numeric operands, found Integer and String.
+multiply FLET2001 Operator '*' requires numeric operands, found Float and Bool.
+divide FLET2001 Operator '/' requires numeric operands, found List and Integer.
+remainder FLET2001 Operator '%' requires numeric operands, found Map and Float.
+less FLET2001 Operator '<' requires numeric operands, found String and Integer.
+texts FLET2001 Operator '<' requires numeric operands, found String and String.
+less or equal FLET2001 Operator '<=' requires numeric operands, found Integer and Record.
+greater FLET2001 Operator '>' requires numeric operands, found Object and Integer.
+greater or equal FLET2001 Operator '>=' requires numeric operands, found Enum and Float.
+negate FLET2001 Unary '-' requires a number, found String.
+negate a truth FLET2001 Unary '-' requires a number, found Bool.
+function FLET2001 Operator '+' requires numeric operands, found Function and Integer.
+set FLET2001 Operator '-' requires numeric operands, found Set and Set.
+lists FLET2001 Operator '+' requires numeric operands, found List and List.
+lengths FLET2001 Length arithmetic requires matching units, found 'px' and 'em'.
+length times 6px
+times a length 6px
+length by zero FLET2002 Division by zero.
+length and a number FLET2001 Operator '+' is not defined for 'Length' and 'Int'.
+length and a text FLET2001 Operator '*' is not defined for 'Length' and 'String'.
+number by a length FLET2001 Operator '/' is not defined for 'Int' and 'Length'.
+lengths times FLET2001 Operator '*' is not defined for 'Length' and 'Length'.
+length compared FLET2001 Operator '<' requires numeric operands, found Length and Integer.
+lengths compared FLET2001 Length comparison requires matching units.

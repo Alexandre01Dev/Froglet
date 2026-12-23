@@ -1,0 +1,104 @@
+// A value typed Any, given where a type is declared, is tested when the program runs.
+interface Shape {
+    fun scale(by: Int): String;
+}
+class Square : Shape {
+    var side: Int = 1;
+    var name: String = "sq";
+    var half: Float = 0.5;
+    var next: Square? = null;
+    static var made: Int = 0;
+    fun scale(by: Int): String { return "by ${by}"; }
+    fun rename(name: String, times: Int = 1): String { return name + "${times}"; }
+    static fun of(side: Int): String { return "of ${side}"; }
+    fun wide(to: Float): String { return "${to}"; }
+}
+class Base {
+    init(n: Int) { print("base", n); }
+}
+class Child extends Base {
+    init(n: Any) {
+        super(n);
+        print("child");
+    }
+}
+record P { x: Int, name: String }
+enum Shown { one(Int), two(String, Float) }
+fun one(value: Int): String { return "one ${value}"; }
+fun real(value: Float): String { return "real ${value}"; }
+fun maybe(value: Int?): String { return "maybe ${value ?? -1}"; }
+fun list(values: List<Int>): String { return "list ${values.length}"; }
+fun shape(value: Square): String { return value.name; }
+fun small(value: UInt8): String { return "small ${value}"; }
+fun both(first: Int, second: String): String { return "${first}" + second; }
+fun variant(value: Shown): String { return "shown"; }
+fun call(f: fun(Int): String, value: Any): String { return f(value); }
+fun halved(value: Float): Float { return value / 2; }
+fun id<T>(value: T): T { return value; }
+fun t(name: String, f: fun(): Any?) {
+    try { print(name, "${f() ?? "null"}"); } catch (e: Error) { print(name, e.code, e.message); }
+}
+Any yes = true;
+Any three = 3;
+Any text = "x";
+Any? none = null;
+Any big = 300;
+Any words = ["a"];
+Any ones = [1];
+Any square = Square();
+Any held = one;
+const s = Square();
+const Shape shaped = s;
+List<Int> numbers = [1, 2];
+Map<String, Int> counts = {"a": 1};
+t("function", fun(): Any? => one(yes));
+t("float", fun(): Any? => real(three));
+t("float wrong", fun(): Any? => real(text));
+t("nullable", fun(): Any? => maybe(none));
+t("nullable wrong", fun(): Any? => maybe(text));
+t("list", fun(): Any? => list(words));
+t("list right", fun(): Any? => list(ones));
+t("class", fun(): Any? => shape(text));
+t("class right", fun(): Any? => shape(square));
+t("small", fun(): Any? => small(big));
+t("small right", fun(): Any? => small(three));
+t("second", fun(): Any? => both(1, three));
+t("both", fun(): Any? => both(text, three));
+t("enum", fun(): Any? => variant(three));
+t("generic", fun(): Any? => id<Int>(text));
+t("method", fun(): Any? => s.scale(text));
+t("interface", fun(): Any? => shaped.scale(text));
+t("default", fun(): Any? => s.rename(three));
+t("named", fun(): Any? => s.rename(times: text, name: "n"));
+t("static", fun(): Any? => Square.of(yes));
+t("method float", fun(): Any? => s.wide(three));
+t("super", fun(): Any? { Child(text); return "made"; });
+t("value", fun(): Any? => call(one, text));
+t("value right", fun(): Any? => call(one, three));
+t("any value", fun(): Any? => held(text));
+t("field", fun(): Any? { s.side = text; return s.side; });
+t("field float", fun(): Any? { s.half = three; return s.half; });
+t("field class", fun(): Any? { s.next = text; return "set"; });
+t("field right", fun(): Any? { s.next = square; return s.next?.name; });
+t("static field", fun(): Any? { Square.made = text; return Square.made; });
+t("record", fun(): Any? => P(x: text, name: "n").x);
+t("record with", fun(): Any? => (P(x: 1, name: "n") with { x: text }).x);
+t("payload", fun(): Any? { const v = Shown.one(text); return "made"; });
+t("payload float", fun(): Any? { const v = Shown.two("a", three); return match (v) { one(n) => 0.0, two(a, b) => b }; });
+t("add", fun(): Any? { numbers.add(text); return numbers.length; });
+t("element", fun(): Any? { numbers[0] = text; return numbers[0]; });
+t("map", fun(): Any? { counts["b"] = text; return counts["b"]; });
+t("half of a field", fun(): Any? { s.half = three; return s.half / 2; });
+t("half of a parameter", fun(): Any? => halved(three));
+t("compound", fun(): Any? { s.side += text; return s.side; });
+t("chosen", fun(): Any? { s.side = if (numbers.length > 0) text else 1; return s.side; });
+t("chosen argument", fun(): Any? => one(if (numbers.length > 0) text else 1));
+t("a function wanted", fun(): Any? => call(text, 1));
+t("wrong number", fun(): Any? => held(1, 2));
+t("local", fun(): Any? { Int n = text; return n; });
+t("local float", fun(): Any? { Float n = three; return n; });
+t("text", fun(): Any? => "abc".substring(text, 1));
+t("condition", fun(): Any? {
+    if (three) { return "yes"; }
+    return "no";
+});

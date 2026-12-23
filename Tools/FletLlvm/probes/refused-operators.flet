@@ -1,0 +1,49 @@
+// An operator given what it cannot take names itself and what it was given.
+fun t(name: String, f: fun(): Any?) {
+    try { print(name, "${f() ?? "null"}"); } catch (e: Error) { print(name, e.code, e.message); }
+}
+record P { x: Int }
+class Box {
+    var n: Int = 1;
+}
+enum Side { left, right }
+Any text = "x";
+Any three = 3;
+Any half = 0.5;
+Any yes = true;
+Any words = ["a"];
+Any map = {"a": 1};
+Any point = P(x: 1);
+Any box = Box();
+Any side = Side.left;
+Any length = 2px;
+Any other = 2em;
+Any function = fun(): Int { return 1; };
+Any set = Set<Int>();
+Any zero = 0;
+t("add", fun(): Any? => text + three);
+t("join", fun(): Any? => text + text);
+t("subtract", fun(): Any? => three - text);
+t("multiply", fun(): Any? => half * yes);
+t("divide", fun(): Any? => words / three);
+t("remainder", fun(): Any? => map % half);
+t("less", fun(): Any? => text < three);
+t("texts", fun(): Any? => text < text);
+t("less or equal", fun(): Any? => three <= point);
+t("greater", fun(): Any? => box > three);
+t("greater or equal", fun(): Any? => side >= half);
+t("negate", fun(): Any? => -text);
+t("negate a truth", fun(): Any? => -yes);
+t("function", fun(): Any? => function + three);
+t("set", fun(): Any? => set - set);
+t("lists", fun(): Any? => words + words);
+t("lengths", fun(): Any? => length + other);
+t("length times", fun(): Any? => length * three);
+t("times a length", fun(): Any? => three * length);
+t("length by zero", fun(): Any? => length / zero);
+t("length and a number", fun(): Any? => length + three);
+t("length and a text", fun(): Any? => length * text);
+t("number by a length", fun(): Any? => three / length);
+t("lengths times", fun(): Any? => length * length);
+t("length compared", fun(): Any? => length < three);
+t("lengths compared", fun(): Any? => length < other);

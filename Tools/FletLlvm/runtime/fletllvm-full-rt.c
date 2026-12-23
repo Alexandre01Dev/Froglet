@@ -24,6 +24,8 @@
 typedef struct FletLlvmParamDesc {
     const char *name;
     const char *type_name;
+    /* The name the type goes by when the program runs, where it is another (fletllvm_check_given). */
+    const char *runtime_type;
     bool is_ref;
 } FletLlvmParamDesc;
 
@@ -120,6 +122,7 @@ typedef struct FletLlvmFuncDesc {
 typedef struct FletLlvmFieldDesc {
     const char *name;
     const char *type_name;
+    const char *runtime_type;
     bool is_readonly;
     int32_t default_kind;
     FrogletValue default_value;
@@ -817,6 +820,17 @@ void fletllvm_mod_set_func_param(FletLlvmModule *mod, int32_t func_index, int32_
     }
 }
 
+void fletllvm_mod_set_func_param_type(FletLlvmModule *mod, int32_t func_index, int32_t param_index, const char *type) {
+    if (!mod->shared && func_index >= 0 && func_index < mod->func_count && param_index >= 0 && param_index < mod->funcs[func_index].param_count)
+        mod->funcs[func_index].params[param_index].runtime_type = type;
+}
+
+void fletllvm_mod_set_class_field_type(FletLlvmModule *mod, int32_t class_index, int32_t field_index, const char *type) {
+    if (!mod->shared && class_index >= 0 && class_index < mod->class_count && field_index >= 0 &&
+            field_index < mod->classes[class_index].field_count)
+        mod->classes[class_index].fields[field_index].runtime_type = type;
+}
+
 void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, const char *name,
     int32_t base_id, bool is_struct, bool is_error,
     int32_t field_count, int32_t method_count, int32_t assignable_count) {
@@ -1262,6 +1276,63 @@ void fletllvm_store_global(FletLlvmModule *mod, int32_t slot, const FrogletValue
 
 /* ── Arithmetic, comparison, boolean ─────────────────────────────────────────────────────────────────────── */
 
+/* A value's kind as the virtual machine names it in what an operator refuses (FletValueKind). */
+static const char *fletllvm_kind_text(const FrogletValue *value) {
+    switch (value->kind) {
+    case FROGLET_NULL: return "Null";
+    case FROGLET_BOOL: return "Bool";
+    case FROGLET_INTEGER: return "Integer";
+    case FROGLET_FLOAT: return "Float";
+    case FROGLET_RECORD: return "Record";
+    case FROGLET_LIST: return "List";
+    case FROGLET_STRING: return "String";
+    case FROGLET_MAP: return "Map";
+    case FROGLET_ENUM: return "Enum";
+    case FROGLET_FUNCTION: return "Function";
+    case FROGLET_ERROR: return "Error";
+    case FROGLET_HANDLE: return "NativeObject";
+    case FROGLET_LENGTH: return "Length";
+    case FROGLET_LENGTH_UNIT: return "LengthUnit";
+    case FROGLET_SET: return "Set";
+    case FROGLET_DEQUE: return "Deque";
+    case FROGLET_PRIORITY_QUEUE: return "PriorityQueue";
+    case FROGLET_PERSISTENT_LIST: return "PersistentList";
+    case FROGLET_PERSISTENT_MAP: return "PersistentMap";
+    case FROGLET_SORTED_SET: return "SortedSet";
+    case FROGLET_SORTED_MAP: return "SortedMap";
+    case FROGLET_SLOT_MAP: return "SlotMap";
+    default: return "Object";
+    }
+}
+
+static inline bool fletllvm_is_number(const FrogletValue *value) {
+    return value->kind == FROGLET_INTEGER || value->kind == FROGLET_FLOAT;
+}
+
+static void fletllvm_fail_operands(FrogletStatus *status, const char *operator_text, const FrogletValue *a, const FrogletValue *b) {
+    fletllvm_fail_saying(status, FROGLET_NOT_NUMERIC, "Operator '%s' requires numeric operands, found %s and %s.", operator_text,
+        fletllvm_kind_text(a), fletllvm_kind_text(b));
+}
+
+/* Whether an operator of numbers cannot take these two; the failure is the virtual machine's
+ * (FletVirtualMachine.ExecuteBinary, ExecuteLengthBinary). */
+static bool fletllvm_refuses(char op, const FrogletValue *a, const FrogletValue *b, FrogletStatus *status) {
+    bool x = fletllvm_is_number(a), y = fletllvm_is_number(b);
+    if (x && y)
+        return false;
+    char text[2] = { op, '\0' };
+    if (a->kind != FROGLET_LENGTH && b->kind != FROGLET_LENGTH) {
+        fletllvm_fail_operands(status, text, a, b);
+        return true;
+    }
+    if (a->kind == FROGLET_LENGTH && b->kind == FROGLET_LENGTH ? op == '+' || op == '-'
+            : a->kind == FROGLET_LENGTH ? y && (op == '*' || op == '/') : x && op == '*')
+        return false;
+    fletllvm_fail_saying(status, FROGLET_NOT_NUMERIC, "Operator '%s' is not defined for '%s' and '%s'.", text,
+        a->kind == FROGLET_INTEGER ? "Int" : fletllvm_kind_text(a), b->kind == FROGLET_INTEGER ? "Int" : fletllvm_kind_text(b));
+    return true;
+}
+
 /* Two Lengths of two units are neither added nor subtracted, and the failure names the units, as the virtual machine's. */
 static bool fletllvm_units_differ(const FrogletValue *a, const FrogletValue *b, FrogletStatus *status) {
     if (a->kind != FROGLET_LENGTH || b->kind != FROGLET_LENGTH || froglet_length_unit(*a) == froglet_length_unit(*b))
@@ -1274,7 +1345,10 @@ static bool fletllvm_units_differ(const FrogletValue *a, const FrogletValue *b, 
 }
 
 void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_add_text(*a, *b, status));
+    if (fletllvm_units_differ(a, b, status) || (!(a->kind == FROGLET_STRING && b->kind == FROGLET_STRING) && fletllvm_refuses('+', a, b, status)))
+        froglet_move(out, froglet_null());
+    else
+        froglet_move(out, froglet_dyn_add_text(*a, *b, status));
 }
 
 /* a + b of two Strings, by their cells: a new one, or one of them with a count more. */
@@ -1349,22 +1423,27 @@ uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, 
 }
 
 void fletllvm_op_sub(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_sub(*a, *b, status));
+    froglet_move(out, fletllvm_units_differ(a, b, status) || fletllvm_refuses('-', a, b, status) ? froglet_null() : froglet_dyn_sub(*a, *b, status));
 }
 
 void fletllvm_op_mul(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_mul(*a, *b, status));
+    froglet_move(out, fletllvm_refuses('*', a, b, status) ? froglet_null() : froglet_dyn_mul(*a, *b, status));
 }
 
 void fletllvm_op_div(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_div(*a, *b, status));
+    froglet_move(out, fletllvm_refuses('/', a, b, status) ? froglet_null() : froglet_dyn_div(*a, *b, status));
 }
 
 void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_rem(*a, *b, status));
+    froglet_move(out, fletllvm_refuses('%', a, b, status) ? froglet_null() : froglet_dyn_rem(*a, *b, status));
 }
 
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status) {
+    if (!fletllvm_is_number(a) && a->kind != FROGLET_LENGTH) {
+        fletllvm_fail_saying(status, FROGLET_NOT_NUMERIC, "Unary '-' requires a number, found %s.", fletllvm_kind_text(a));
+        froglet_move(out, froglet_null());
+        return;
+    }
     froglet_move(out, froglet_dyn_neg(*a, status));
 }
 
@@ -1967,7 +2046,7 @@ void fletllvm_op_ne(FletLlvmModule *mod, const FrogletValue *a, const FrogletVal
     froglet_move(out, froglet_from_bool(!fletllvm_values_equal(mod, *a, *b)));
 }
 
-static int fletllvm_compare_values(const FrogletValue *a, const FrogletValue *b, FrogletStatus *status) {
+static int fletllvm_compare_values(const char *op, const FrogletValue *a, const FrogletValue *b, FrogletStatus *status) {
     if (a->kind == FROGLET_INTEGER && b->kind == FROGLET_INTEGER) {
         int64_t x = froglet_as_i64(*a), y = froglet_as_i64(*b);
         return (x > y) - (x < y);
@@ -1980,8 +2059,6 @@ static int fletllvm_compare_values(const FrogletValue *a, const FrogletValue *b,
             return 2; /* unordered */
         return (x > y) - (x < y);
     }
-    if (a->kind == FROGLET_STRING && b->kind == FROGLET_STRING)
-        return froglet_text_compare(froglet_as_text(*a), froglet_as_text(*b));
     if (a->kind == FROGLET_LENGTH && b->kind == FROGLET_LENGTH) {
         if (froglet_length_unit(*a) != froglet_length_unit(*b)) {
             froglet_fail(status, FROGLET_NOT_NUMERIC, "Length comparison requires matching units.");
@@ -1990,27 +2067,27 @@ static int fletllvm_compare_values(const FrogletValue *a, const FrogletValue *b,
         double x = froglet_length_value(*a), y = froglet_length_value(*b);
         return (x > y) - (x < y);
     }
-    froglet_fail(status, "FLET2001", "Cannot compare values of these types.");
+    fletllvm_fail_operands(status, op, a, b);
     return 0;
 }
 
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    int c = fletllvm_compare_values(a, b, status);
+    int c = fletllvm_compare_values("<", a, b, status);
     froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c < 0));
 }
 
 void fletllvm_op_le(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    int c = fletllvm_compare_values(a, b, status);
+    int c = fletllvm_compare_values("<=", a, b, status);
     froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c <= 0));
 }
 
 void fletllvm_op_gt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    int c = fletllvm_compare_values(a, b, status);
+    int c = fletllvm_compare_values(">", a, b, status);
     froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c > 0));
 }
 
 void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    int c = fletllvm_compare_values(a, b, status);
+    int c = fletllvm_compare_values(">=", a, b, status);
     froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c >= 0));
 }
 
@@ -3098,6 +3175,20 @@ typedef struct FletLlvmMethodCacheEntry {
 static FROGLET_RT_TLS FletLlvmMethodCacheEntry fletllvm_method_cache[FLETLLVM_METHOD_CACHE_SIZE];
 static int32_t fletllvm_find_method(FletLlvmModule *mod, FletLlvmClassDesc *cls, const char *name);
 
+/* The function `cls` answers the name constant with, -1 for none. Classes and their methods never change once registered:
+ * the search is remembered by class and name. */
+static int32_t fletllvm_method_of(FletLlvmModule *mod, FletLlvmClassDesc *cls, int32_t name_const_idx) {
+    size_t slot = (((uintptr_t)cls >> 4) * 31u + (uint32_t)name_const_idx) & (FLETLLVM_METHOD_CACHE_SIZE - 1);
+    FletLlvmMethodCacheEntry *cached = &fletllvm_method_cache[slot];
+    if (cached->mod != mod || cached->cls != cls || cached->name_idx != name_const_idx) {
+        cached->fn_id = fletllvm_find_method(mod, cls, fletllvm_const_cstr(mod, name_const_idx));
+        cached->mod = mod;
+        cached->cls = cls;
+        cached->name_idx = name_const_idx;
+    }
+    return cached->fn_id;
+}
+
 void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status) {
     FletLlvmClassDesc *cls = fletllvm_class_of_value(receiver);
@@ -3105,19 +3196,7 @@ void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int
         fletllvm_fail_object(status, 2);
         return;
     }
-    /* Classes and their methods never change once registered: the search below is remembered by class and name. */
-    size_t slot = (((uintptr_t)cls >> 4) * 31u + (uint32_t)name_const_idx) & (FLETLLVM_METHOD_CACHE_SIZE - 1);
-    FletLlvmMethodCacheEntry *cached = &fletllvm_method_cache[slot];
-    int32_t fn_id = -1;
-    if (cached->mod == mod && cached->cls == cls && cached->name_idx == name_const_idx) {
-        fn_id = cached->fn_id;
-    } else {
-        fn_id = fletllvm_find_method(mod, cls, fletllvm_const_cstr(mod, name_const_idx));
-        cached->mod = mod;
-        cached->cls = cls;
-        cached->name_idx = name_const_idx;
-        cached->fn_id = fn_id;
-    }
+    int32_t fn_id = fletllvm_method_of(mod, cls, name_const_idx);
     if (fn_id < 0 || fn_id >= mod->func_count) {
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return;
@@ -3135,6 +3214,68 @@ void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int
     mod->funcs[fn_id].fn(mod, NULL, full, argc + 1, ret, status);
     if (full != full_buf)
         free(full);
+}
+
+/* ── What the compiler could not type (FullWriter.testGiven), against the type declared there ── */
+
+static bool fletllvm_fits(FletLlvmModule *mod, const FrogletValue *value, const char *type, const char *runtime_type) {
+    return type == NULL || fletllvm_matches_type_name(mod, value, runtime_type != NULL ? runtime_type : type);
+}
+
+static bool fletllvm_check_argument(FletLlvmModule *mod, const FletLlvmParamDesc *wanted, const FrogletValue *value, FrogletStatus *status) {
+    if (wanted->is_ref || fletllvm_fits(mod, value, wanted->type_name, wanted->runtime_type))
+        return true;
+    fletllvm_fail_saying(status, "FLET2005", "Parameter '%s' expects '%s', but received '%s'.", wanted->name, wanted->type_name,
+        fletllvm_runtime_type_name(mod, value));
+    return false;
+}
+
+/* The arguments of a call that `which` names, the first by its bit 0. */
+void fletllvm_check_given(FletLlvmModule *mod, int32_t func, const FrogletValue *args, int32_t argc, int64_t which, FrogletStatus *status) {
+    if (func < 0 || func >= mod->func_count)
+        return;
+    const FletLlvmFuncDesc *called = &mod->funcs[func];
+    for (int32_t k = 0; k < argc && k < called->param_count && k < 63 && which >> k != 0; k++)
+        if ((which >> k & 1) != 0 && !fletllvm_check_argument(mod, &called->params[k], &args[k], status))
+            return;
+}
+
+/* `receiver` is followed by its `argc` arguments; what the call itself refuses is left to it. */
+void fletllvm_check_method_given(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, int32_t argc, int64_t which, FrogletStatus *status) {
+    FletLlvmClassDesc *cls = fletllvm_class_of_value(receiver);
+    if (cls != NULL)
+        fletllvm_check_given(mod, fletllvm_method_of(mod, cls, name_const_idx), receiver, argc + 1, which << 1, status);
+}
+
+/* `callee` is followed by its `argc` arguments, every one of which is tested. */
+void fletllvm_check_value_given(FletLlvmModule *mod, const FrogletValue *callee, int32_t argc, FrogletStatus *status) {
+    if (callee->kind != FROGLET_FUNCTION)
+        return;
+    const FrogletClosure *closure = (const FrogletClosure *)callee->payload.reference;
+    if (closure->typed == NULL || closure->definition->parameter_count != argc)
+        return;
+    const FletLlvmFuncDesc *called = (const FletLlvmFuncDesc *)(const void *)((const char *)closure->definition - offsetof(FletLlvmFuncDesc, rt_def));
+    for (int32_t k = 0; k < argc; k++)
+        if (!fletllvm_check_argument(mod, &called->params[k], &callee[k + 1], status))
+            return;
+}
+
+void fletllvm_check_stored(FletLlvmModule *mod, const FrogletValue *object, int32_t field, const FrogletValue *value, FrogletStatus *status) {
+    const FletLlvmClassDesc *cls = fletllvm_class_of_value(object);
+    if (cls == NULL || field < 0 || field >= cls->field_count)
+        return;
+    const FletLlvmFieldDesc *wanted = &cls->fields[field];
+    if (!fletllvm_fits(mod, value, wanted->type_name, wanted->runtime_type))
+        fletllvm_fail_saying(status, "FLET2403", "Field '%s' expects '%s', but received '%s'.", wanted->name, wanted->type_name,
+            fletllvm_runtime_type_name(mod, value));
+}
+
+void fletllvm_check_stored_through(FletLlvmModule *mod, const FrogletValue *reference, const FrogletValue *value, FrogletStatus *status) {
+    if (reference->kind != FROGLET_OBJECT || ((FrogletObject *)reference->payload.reference)->klass != &fletllvm_ref_class_def)
+        return;
+    const FletLlvmRefCell *place = (const FletLlvmRefCell *)reference->payload.reference;
+    if (place->ref_kind == FLETLLVM_REF_FIELD)
+        fletllvm_check_stored(mod, &place->target, place->field_idx, value, status);
 }
 
 /* A method no class of the program that the receiver can be of has, or one of null: what the call fails with. */
@@ -3478,10 +3619,6 @@ static void fletllvm_fail_kind(FrogletStatus *status, const FrogletValue *value,
 #include "fletllvm-collections-rt.h"
 
 /* ── min, max and clamp ────────────────────────────────────────────────────────────────────────────────────── */
-
-static inline bool fletllvm_is_number(const FrogletValue *value) {
-    return value->kind == FROGLET_INTEGER || value->kind == FROGLET_FLOAT;
-}
 
 static inline double fletllvm_real(const FrogletValue *number) {
     return number->kind == FROGLET_INTEGER ? (double)froglet_as_i64(*number) : froglet_as_f64(*number);

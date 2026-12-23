@@ -2028,6 +2028,12 @@ export class Kinds {
         }
     }
 
+    /// The value instruction `ip` stores, off the stack: an Int a Float field takes has become one (FullWriter.testGiven).
+    fun stored(ip: Int): Int {
+        Int value = this.drop();
+        return if ((this.module.given.get(ip) ?? 0) == 3) takenAsFloat(value) else value;
+    }
+
     /// What the locals hold when function `id` starts goes to its first block.
     fun enter(id: Int, region: CodeRegion) {
         Int base = region.block;
@@ -2341,7 +2347,7 @@ export class Kinds {
             }
             this.flags[ip] = this.isOf(object, b);
             this.usedAs(1, b);
-            Int value = this.drop();
+            Int value = this.stored(ip);
             this.drop();
             this.storeField(b, a, value);
             this.set(ip, value);
@@ -3162,7 +3168,7 @@ export class Kinds {
             return fact != 0;
         } else if (op >= 11) {
             // StoreReference, StoreReferenceDiscard
-            Int value = this.drop();
+            Int value = this.stored(ip);
             Int reference = this.drop();
             if (reference % 32 == 25) {
                 this.storeCell(reference / 64 - 1, value);

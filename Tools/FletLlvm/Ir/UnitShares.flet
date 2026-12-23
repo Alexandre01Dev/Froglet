@@ -137,8 +137,12 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                 Int? target = facts.targets.get(ip);
                 Int more = (if (stack != null) 1 else 0) + (if (target != null) 2 else 0) + (if (facts.types[ip] != 0) 4 else 0) + (if (facts.places[ip] != 0) 8 else 0);
                 List<Int>? choices = facts.choices.get(ip);
+                Int? given = module.given.get(ip);
                 // Facts.flags is below 32.
-                out.add(more + 16 * (facts.flags[ip] + (if (choices != null) 32 else 0) + 64 * facts.kinds[ip]));
+                out.add(more + 16 * (facts.flags[ip] + (if (choices != null) 32 else 0) + (if (given != null) 64 else 0) + 128 * facts.kinds[ip]));
+                if (given != null) {
+                    out.add(given as Int);
+                }
                 if (choices != null) {
                     putNumbers(out, choices as List<Int>);
                 }
@@ -439,10 +443,13 @@ export class ShareReader {
                 module.operands2.add(this.nextShared());
                 Int known = this.nextShared();
                 facts.flags.add(known / 16 % 32);
+                if (known / 1024 % 2 == 1) {
+                    module.given[module.ops.length - 1] = this.nextShared();
+                }
                 if (known / 512 % 2 == 1) {
                     facts.choices[module.ops.length - 1] = this.nextNumbers();
                 }
-                facts.kinds.add(known / 1024);
+                facts.kinds.add(known / 2048);
                 facts.types.add(if (known % 8 >= 4) this.nextShared() else 0);
                 facts.places.add(if (known % 16 >= 8) this.nextShared() else 0);
                 if (known % 2 == 1) {

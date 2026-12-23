@@ -122,12 +122,23 @@ Int n = 5;
 print(w.substring(1, n))'
 fails substring-bounds FLET3002
 
-# ── known gaps: compiles, and runs wrongly or fails although it could have been refused ──
+program any-argument 'fun one(n: Int): Int { return n; }
+Any a = "x";
+print(one(a))'
+fails any-argument FLET2005
+program any-field 'class Box { var n: Int = 1; }
+Any a = "x";
+const b = Box();
+b.n = a;
+print(b.n)'
+fails any-field FLET2403
 program end-without-return 'fun f(n: Int): Int {
     if (n > 0) { return 1; }
 }
 print(f(0))'
-runs end-without-return null
+fails end-without-return FLET2006
+
+# ── known gaps: compiles, and runs wrongly or fails although it could have been refused ──
 program future-not-awaited 'async fun f(): Int { return 1; }
 f()
 print("done")'
