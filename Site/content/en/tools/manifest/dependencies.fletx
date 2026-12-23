@@ -1,6 +1,6 @@
 // covers: manifest.dependencies manifest.dependency packages.resolver packages.version-ranges
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+import site.{Page, Example, Code, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/project-pad"]}>
@@ -10,15 +10,20 @@ export fun App(): Node {
             graph holds, and writes the result into <code>frog.lock</code>. This page gives the block's rules, the
             syntax of version <Term id="range">ranges</Term>, and how the choice is made.
         </p>
+        <p>
+            Only the frog written in C# installs packages. The one written in Froglet reads the block and does nothing
+            with it yet: it accepts a mistake there, and a program that imports a package does not compile.
+        </p>
 
         <h2>The block</h2>
-        <Code text={"project weather {\n    include std\n    dependencies {\n        json   = \"^1.2.0\"                                   // a version range\n        text   = \">=0.3.0 <0.5.0\"\n        colors = \"git+https://example.org/frogs/colors@v1.2.0\"   // a Git source\n    }\n}"}/>
+        <Code text={"project weather {\n    include std\n    dependencies {\n        ada.json   = \"^1.2.0\"                                   // a version range\n        ada.text   = \">=0.3.0 <0.5.0\"\n        colors     = \"git+https://example.org/frogs/colors@v1.2.0\"   // a Git source\n    }\n}"}/>
         <ul>
             <li>One entry per package: the package's name, then a string, which is either a version range or a Git
                 source at a tag or a full commit.</li>
-            <li>The name follows the rules of package names: lowercase letters, digits and <code>_</code>, starting
-                with a letter.</li>
-            <li>The value is always a string: <code>json = ^1.2.0</code>, without quotes, is refused.</li>
+            <li>The name follows the rules of <Xref page="tools/packages/names">package names</Xref>: the owner, a
+                point, the package. A single word, such as <code>json</code>, is a name from before owners, and is still
+                read.</li>
+            <li>A version range is always a string: <code>json = ^1.2.0</code>, without quotes, is refused.</li>
             <li><code>frog add</code> and <code>frog remove</code> edit this block in place and keep its comments
                 and layout (<Xref page="tools/frog/packages">frog add and remove</Xref>). An empty
                 block, <code>{"dependencies { }"}</code>, is what <code>frog new</code> writes.</li>
@@ -30,7 +35,10 @@ export fun App(): Node {
             range or Git source, or a package that depends on itself:
         </p>
         <Example id="tools/manifest/dependencies/self"/>
-        <Code text={"project.pad:3 Invalid version range for 'json': '^^1' is not a version.\nproject.pad:3 Invalid dependency name 'frogengine.gpu'."}/>
+        <Code text={"project.pad:3 Invalid version range for 'json': '^1' is not a version.\nproject.pad:3 Invalid dependency name 'Bad-Name': 'Bad-Name' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword."}/>
+        <p>
+            The first line answers <code>json = "^^1"</code>: it quotes what follows the first <code>^</code>.
+        </p>
         <p>
             A package published to a registry may depend only on registry packages, so that everything it needs
             comes from the registry and is checked by it. <code>frog publish</code> refuses a Git dependency:
@@ -114,22 +122,15 @@ export fun App(): Node {
             index is refused.
         </p>
 
-        <Upcoming branch="feat/owner-names">
-            <p>
-                A dependency's name is <code>owner.name</code> and is written as such in the
-                block: <code>{"dependencies { frogengine.gpu = \"^0.3\" }"}</code>. Today's frog refuses the dot
-                with <code>Invalid dependency name</code> (<Xref page="tools/packages/names">package names</Xref>).
-            </p>
-        </Upcoming>
-        <Upcoming branch="feat/private-deps">
-            <p>
-                An entry may be a block that names its registry or a folder:
-            </p>
-            <Code text={"registries { work = \"https://your-registry/\" }\ndependencies {\n    acme.tools { version = \"^1.2\", registry = work }\n    mylib { path = \"../mylib\" }\n}"}/>
-            <p>
-                One name has one source, never a fallback. A folder dependency is read in place, without a hash, and <code>frog add ../mylib</code> writes
-                one (<Xref page="tools/frogpkg/private">private registries</Xref>).
-            </p>
-        </Upcoming>
+        <h2>Another registry, or a folder</h2>
+        <p>
+            An entry may be a block. It names the registry of the package, or a folder on your machine:
+        </p>
+        <Code text={"registries { work = \"https://your-registry/\" }\ndependencies {\n    acme.tools { version = \"^1.2\", registry = work }\n    mylib { path = \"../mylib\" }\n}"}/>
+        <p>
+            One name has one source: when it fails, frog does not try another. A folder is read in place, without a
+            checksum, and <code>frog add ../mylib</code> writes its
+            line (<Xref page="tools/frogpkg/private">private registries</Xref>).
+        </p>
     </Page>;
 }

@@ -1,0 +1,38 @@
+{
+ "id": "systems-F6",
+ "about": "A reference into a list that is then emptied.",
+ "files": [
+  {
+   "file": "stale.flet",
+   "language": "froglet",
+   "command": "frog check stale.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1241: 'scores.clear()' resizes 'scores' while the ref alias 'best' still points into it, and 'best' is used again on line 4.\n  --> stale.flet:3:5\n  |\n3 |     scores.clear();\n  |     ^^^^^^^^^^^^^^\n  = help: A ref alias names storage inside its container: once the container is resized or replaced, the alias would point at a stale element. Use 'best' before the change, or declare the alias again after it.\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "hidden.flet",
+   "language": "froglet",
+   "command": "frog run hidden.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "FLET2501: List index must be an Int within bounds.",
+   "exit": 2,
+   "shows": "Another function empties the list: the program compiles, then stops."
+  },
+  {
+   "file": "stale.zig",
+   "language": "zig",
+   "command": "zig build-exe stale.zig && ./stale",
+   "version": "0.17.1",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "Segmentation fault at address 0x1049f8000\nstale.zig:9:5: 0x1048ecaec in main (stale)\n    best.* = 10;\n    ^\nstart.zig:788:64: 0x1048ecd9b in callMain (stale)\n    if (fn_info.param_types.len == 0) return wrapMain(root.main());\n                                                               ^\n???:?:?: 0x19aa71d53 in start (/usr/lib/dyld)\nAbort trap",
+   "exit": 134,
+   "shows": "It compiles, then crashes. The addresses change from run to run."
+  }
+ ]
+}

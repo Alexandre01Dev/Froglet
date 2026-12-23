@@ -1,0 +1,11 @@
+import std.contracts.* with syntax;
+
+class Account {
+    var balance: Int;
+    init(balance: Int)
+        requires balance >= 0
+    {
+        this.balance = balance;
+    }
+}
+print(Account(10).balance);

@@ -1,13 +1,9 @@
 // covers: std.ui.module
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/dom"]}>
-        <Upcoming branch="feat/fletx-moss">
-            <code>std.ui</code>, <code>.fletx</code> components and MOSS styles are on that branch only; the release
-            has none of them, and <code>include std.ui</code> does not compile there.
-        </Upcoming>
         <p>
             <code>std.ui</code> is the module a <code>.fletx</code> file's markup compiles to, and the home of the <code>Style</code> type that MOSS styles are. It is ordinary Froglet written over <Xref page="std/dom">std.dom</Xref>, carried by the compiler, so the web build and the native C backend run the
             same code. A program rarely calls more of it than the four functions below: components, state and styles

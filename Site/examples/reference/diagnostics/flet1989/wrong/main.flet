@@ -1,0 +1,6 @@
+fun total(list: List<Int>): Int { return list.sum(); }
+fun twice(again: Bool) {
+    List<Int> scores = [7, 4];
+    if (again) { Worker.spawn(total, move scores); }
+    Worker.spawn(total, move scores);
+}

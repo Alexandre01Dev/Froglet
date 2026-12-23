@@ -1,31 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -48,7 +23,7 @@ export fun App(): Node {
         <p>
             Extensions are compared without regard to case. A module is named by its path without the extension, with
             dots for folders: <code>models/player.flet</code> is the module <code>models.player</code> (see <Xref page="reference/names/modules">Modules, import and include</Xref>). Other extensions can be read only
-            through a host's source module provider; otherwise including one is {diag("FLET1280")}.
+            through a host's source module provider; otherwise including one is <Diag code="FLET1280"/>.
         </p>
 
         <h2>Encoding</h2>
@@ -56,7 +31,7 @@ export fun App(): Node {
             <li>A file is read as UTF-8. A byte order mark at its start is allowed and skipped; with one, UTF-16 and
                 UTF-32 files are read too.</li>
             <li>Bytes that are not valid UTF-8 are read as the replacement character U+FFFD. In a string or a comment
-                it stays as it is; anywhere else it is an unexpected character, {diag("FLET1001")}.</li>
+                it stays as it is; anywhere else it is an unexpected character, <Diag code="FLET1001"/>.</li>
             <li>Identifiers may use any Unicode letter (<Xref page="reference/lexical/tokens">Tokens</Xref>), and
                 strings and comments any character.</li>
         </ul>
@@ -67,7 +42,7 @@ export fun App(): Node {
             <li>A line break is <code>LF</code>, <code>CR LF</code> or a lone <code>CR</code>. All three count as one
                 line break, and a file may mix them.</li>
             <li>White space between tokens is the space, the tab and the form feed. Any other space character, such as
-                the no-break space U+00A0 or the vertical tab, is {diag("FLET1001")}.</li>
+                the no-break space U+00A0 or the vertical tab, is <Diag code="FLET1001"/>.</li>
             <li>A line break is a token: it can end a statement (<Xref page="reference/lexical/tokens">Tokens</Xref>).
                 White space and comments are not tokens.</li>
             <li>Positions in diagnostics count lines and columns from 1; a tab is one column.</li>
@@ -87,20 +62,20 @@ export fun App(): Node {
             <li>A variable declared at the top level is a global. Functions see it wherever they are declared, but it
                 holds its value only once its declaration has run: read earlier, it is <code>null</code>.</li>
             <li>Top-level statements run once, from the first line to the last, when the file is the entry file. A
-                top-level statement cannot read a variable declared below it ({diag("FLET1202")}).</li>
+                top-level statement cannot read a variable declared below it (<Diag code="FLET1202"/>).</li>
         </ul>
         <Example id="reference/lexical/source-files/order"/>
         <Example id="reference/lexical/source-files/use-before"/>
         <p>
             Only the entry file (the file given to <code>frog run</code>, or the project's entry) runs statements at
             its top level. A module that another file imports may only declare things; a statement there
-            is {diag("FLET1307")}. <Xref page="reference/runtime/startup">Program startup</Xref> says how the entry
+            is <Diag code="FLET1307"/>. <Xref page="reference/runtime/startup">Program startup</Xref> says how the entry
             is chosen.
         </p>
         <Example id="reference/lexical/source-files/module-statement"/>
         <p>
-            On the branch <code>feat/fletx-moss</code> an imported module may also declare variables of its own, which
-            are set before the entry runs; see <Xref page="reference/names/modules">Modules</Xref>.
+            An imported module may also declare variables of its own, which are set before the entry
+            runs (<Xref page="reference/names/modules">Modules</Xref>).
         </p>
 
         <h2>The strict header</h2>
@@ -109,7 +84,7 @@ export fun App(): Node {
             lines may come before it. It puts the file in the strict edition, as the manifest's <code>edition strict</code> line
             does for a whole project (<Xref page="book/appendix-e-versions">Versions and editions</Xref>). Today the
             only difference is that the condition of an <code>if</code> expression must be a Bool
-            ({diag("FLET1801")}).
+            (<Diag code="FLET1801"/>).
         </p>
         <Example id="reference/lexical/source-files/strict"/>
         <p>

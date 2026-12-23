@@ -1,0 +1,8 @@
+// The Froglet compiler built for a page. No file, no process, no environment: only what every page has.
+project page_compiler {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "The Froglet compiler written in Froglet, built for the web and called by a page"
+    license     = "MPL-2.0"
+    include std
+}

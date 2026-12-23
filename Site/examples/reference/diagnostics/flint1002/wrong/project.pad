@@ -1,0 +1,5 @@
+project demo {
+    include std
+    extensions = ["rules.json"]
+    features { demo.rules = [declarative] }
+}

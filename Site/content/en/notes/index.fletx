@@ -5,10 +5,9 @@ import site.{Page, Example, Code, Xref, Note};
 export fun App(): Node {
     return <Page>
         <p>
-            Froglet by Example shows the language and its standard library as short programs. Each page takes one
+            Field Notes shows the language and its standard library as short programs. Each page takes one
             topic and goes from the simplest use to the corner cases, one feature per program. Under each program
-            is what it prints; the site runs every one of them each time it is built, so the output is what
-            Froglet does today.
+            is what it prints. After them come recipes for everyday tasks, then a few projects built from start to end.
         </p>
         <p>
             Some programs are wrong on purpose. Their names end in <code>oops</code>, and under them is the
@@ -84,7 +83,7 @@ export fun App(): Node {
         </p>
         <ul>
             <li><code>data_structures</code>: one program per collection, from an undo stack on a List to a
-                history kept in persistent lists, used by the Cookbook's
+                history kept in persistent lists, used by the
                 page <Xref page="notes/data-structures">Pick a data structure</Xref>.</li>
             <li><code>actors</code> and <code>workers</code>: game rooms run as actors, and work moved to workers,
                 such as a noise generator.</li>
@@ -110,11 +109,10 @@ export fun App(): Node {
             TavernScene built from the dialogue's scenes.
         </p>
         <Example id="notes/index/dialogue"/>
-        <h2>Froglet Cookbook</h2>
+        <h2>Recipes</h2>
         <p>
-            Task-focused recipes for everyday programming in Froglet. Each page gathers short, complete programs
-            solving one kind of task, with their outputs and links to the standard library, reference and toolchain
-            pages that define the pieces.
+            Each of these pages takes one kind of task and solves it with short, complete programs. It shows what they
+            print, and links to the pages that define the pieces.
         </p>
 
         <h2>Files, text and structured data</h2>
@@ -300,33 +298,21 @@ export fun App(): Node {
             <li>Inspect black-box reports after a hitch or crash</li>
         </ul>
 
-        <Note>
-            Looking for guided explanations from first principles? Start with <Xref page="book/index">The Froglet
-            Book</Xref> or <Xref page="notes/index">Froglet by Example</Xref>. Looking for full end-to-end
-            projects? See <Xref page="notes/index">Learn by building</Xref>.
-        </Note>
-        <h2>Learn by building</h2>
+        <h2>Projects</h2>
         <p>
-            These four tutorials each build a complete, multi-module Froglet project from start to finish. Every step
-            is a working program that you can run and test before moving to the next. They pick up right where
-            the guide in <Xref page="book/index">the Book</Xref> leaves off: <Xref page="book/27-final-project">chapter 13</Xref>,
-            the UI tour in chapter 16 and <Xref page="notes/web-server">chapter 21</Xref> introduce
-            small single-feature projects, while the pages here build fuller applications with clean boundaries between
-            pure logic and the host environment.
+            Each of these pages builds a project of several files, from start to end. Every step is a program that you can
+            run before the next one. They go further than <Xref page="book/27-final-project">the last chapter</Xref> of
+            the Book, which builds a small one.
         </p>
-
-        <h2>Choose a project</h2>
         <ul>
             <li>
-                Build an app with fletx and MOSS: builds <em>Field Notes</em>,
-                a multi-pane note application with a shared reactive store, tag filtering, live search, pinned
-                notes, typed MOSS style variants and a live word count, built for the web target.
+                <Xref page="notes/web-server">A multi-threaded web server</Xref>: answers a question over HTTP, and splits
+                each count across four workers.
             </li>
             <li>
                 <Xref page="notes/build-cli-tool">Build a command-line tool</Xref>: builds <code>logstat</code>, a structured
                 log analyser with subcommands, typed options, <code>Result</code> error handling, latency aggregation,
-                text/CSV/JSON formatters, a <code>frog run --invoke</code> entry point and a replaceable file boundary
-                ready for <code>std.fs</code>.
+                and three output formats: text, CSV and JSON.
             </li>
             <li>
                 <Xref page="notes/build-library">Build and publish a library on frogpkg</Xref>: builds a three-package graph
@@ -338,16 +324,12 @@ export fun App(): Node {
 
         <Note>
             Every project keeps its core rules in plain <code>.flet</code> modules that run under <code>frog run</code> and
-            test under <code>frog test</code>. Parts that need a display, a browser, a local registry server or an
-            upcoming branch are clearly marked and isolated in a thin outer layer.
+            test under <code>frog test</code>. What needs a display, a browser or a registry is in a thin outer layer, and
+            the page says so.
         </Note>
-
-        <h2>Where to go alongside these projects</h2>
         <p>
-            Keep <Xref page="notes/index">By Example</Xref> open for short syntax reminders,
-            check <Xref page="notes/index">the Cookbook</Xref> for focused recipes, and open
-            the <Xref page="reference/diagnostics/index">diagnostics index</Xref> whenever the compiler reports a code
-            you have not seen before.
+            When the compiler reports a code that you have not seen before, look it up in
+            the <Xref page="reference/diagnostics/index">index of error codes</Xref>.
         </p>
     </Page>;
 }

@@ -1,9 +1,12 @@
 // covers: packages.registry-selection toolchain-cli.registry-selection toolchain-cli.registry-token
 include std.dom;
-import site.{Page, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/packages"]}>
+        <p>
+            Only the frog written in C# has this command: it alone publishes packages and downloads them.
+        </p>
         <p>
             A registry is where packages are published and found. It is either a folder, which works offline and needs
             no server, or an HTTP server such as frogpkg or the one <code>frog registry serve</code> runs. This page
@@ -12,7 +15,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]\nfrog registry token add <owner> [--root <folder>]\nfrog registry token list [--root <folder>]\nfrog registry token remove <owner> [--root <folder>]"}/>
+        <Code text={"frog registry serve [--root <folder>] [--port 4873] [--host localhost]\n                    [--token <token>] [--read-token <token>]\nfrog registry token add <owner> [--scope publish|read|read,publish] [--packages a,acme.*] [--root <folder>]\nfrog registry token list [--root <folder>]\nfrog registry token remove <owner> [--root <folder>]\nfrog registry move <old> <owner.name> [--root <folder>]"}/>
 
         <h2>Which registry a command uses</h2>
         <p>
@@ -52,7 +55,8 @@ export fun App(): Node {
         <p>
             A command that writes to an HTTP registry sends a
             token: <code>--token</code>, else <code>FROG_TOKEN</code>. The server reads its own shared token
-            from <code>--token</code> or <code>FROG_REGISTRY_TOKEN</code>. An unreachable registry is an error that
+            from <code>--token</code> or <code>FROG_REGISTRY_TOKEN</code>. A registry can ask for a token to read
+            too: <code>frog login</code>, below, stores yours. An unreachable registry is an error that
             names it; for an address on a local network, frog adds that you may need to connect to that network, or to
             use another registry for this command.
         </p>
@@ -61,7 +65,7 @@ export fun App(): Node {
         <p>
             Serves a folder registry over HTTP (protocol v1), on <code>localhost:4873</code> by default:
         </p>
-        <Code text={"frog registry serve --root served --port 48731\nFroglet registry running on http://localhost:48731/\n  Storage     …\\served · 0 packages\n  Publishing  open to anyone (no --token, no tokens.json)\n  To use it   frog add <package> --registry http://localhost:48731\n  Ctrl+C to stop.\n\n  07:21:07  200  GET  /v1/search?q=text"}/>
+        <Code text={"frog registry serve --root served --port 48731\nFroglet registry running on http://localhost:48731/\n  Storage     …\\served · 0 packages\n  Publishing  open to anyone (no --token, no tokens.json)\n  Reading     open to anyone who reaches it\n  To use it   frog add <package> --registry http://localhost:48731\n  Ctrl+C to stop.\n\n  07:21:07  200  GET  /v1/search?q=text"}/>
         <table>
             <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
             <tbody>
@@ -69,11 +73,14 @@ export fun App(): Node {
                 <tr><td><code>--port n</code></td><td>the port, 0 to 65535; a port in use is an error that suggests the next one</td><td>4873</td></tr>
                 <tr><td><code>--host name</code></td><td>the name to listen on</td><td><code>localhost</code></td></tr>
                 <tr><td><code>--token token</code></td><td>one shared token that publishing requires</td><td><code>FROG_REGISTRY_TOKEN</code>, else none</td></tr>
+                <tr><td><code>--read-token token</code></td><td>one shared token that every request requires, reading included</td><td><code>FROG_REGISTRY_READ_TOKEN</code>, else none</td></tr>
             </tbody>
         </table>
         <ul>
             <li>Publishing is open to anyone, unless a shared token is given or the root holds
                 a <code>tokens.json</code> of owners.</li>
+            <li>Reading is open to anyone who reaches the server, whatever publishing asks. <a href="#a-registry-that-needs-a-token-to-read">Close
+                it</a> when the packages are not for everyone.</li>
             <li>Each request is logged with its time, status, method and path.</li>
             <li>Each client may try to publish 10 times a minute; more attempts get HTTP 429.</li>
             <li>As with any HTTP registry, clients hold back its versions less than 24 hours old.</li>
@@ -89,7 +96,7 @@ export fun App(): Node {
             publishes first: nobody else can publish them, nor a name one letter away from them.
         </p>
         <Code text={"frog registry token add alice --root reg\nCreated a publish token for 'alice'\n  frog_…\n  Shown once: the registry keeps only its SHA-256, in …\\reg\\tokens.json.\n  Publish with: frog publish --registry <url> --token <token> (or FROG_TOKEN)."}/>
-        <Code text={"frog registry token list --root reg\n  alice"}/>
+        <Code text={"frog registry token list --root reg\n  alice                    publish        every package"}/>
         <Code text={"frog registry token remove alice --root reg\nRevoked 1 token of 'alice'"}/>
         <ul>
             <li>A token is <code>frog_</code> followed by 256 random bits. It is printed once; the file keeps only its
@@ -97,7 +104,39 @@ export fun App(): Node {
             <li><code>remove</code> revokes every token of the owner; an owner without one is an error.</li>
             <li>A running server sees the changes at once.</li>
         </ul>
-        <Code text={"frog registry\nerror: Invalid command\n  expected 'frog registry serve' or 'frog registry token add|list|remove'.\n  → Help: frog help registry"}/>
+
+        <h2>A registry that needs a token to read</h2>
+        <p>
+            Start the server with <code>--read-token</code>, or put a token that reads in its <code>tokens.json</code>.
+            Every request then needs a token:
+        </p>
+        <Code text={"frog registry token add ci --scope read --packages 'acme.*' --root reg\nCreated a read token for 'ci' (acme.*)\n  frog_…\n  Shown once: the registry keeps only its SHA-256, in …/reg/tokens.json.\n  Store it on each machine that reads: frog login <url> (reads now need a token)."}/>
+        <p>
+            The scope is <code>publish</code> when none is given, and a token that publishes also reads what it may
+            publish. <code>--packages</code> limits a token to some names, <code>acme.*</code> being every package of
+            the owner <code>acme</code>. When the server starts, its line <code>Reading</code> says <code>token
+            required</code>; if it says <code>open to anyone who reaches it</code>, anyone can read every package.
+        </p>
+        <Warning>
+            The help of this command names an option <code>--private</code>. The command refuses
+            it: <code>unknown option '--private'</code>, exit code 64.
+        </Warning>
+        <p>
+            On each machine that reads, <code>frog login address</code> takes the token from standard input, typed
+            without echo or piped, and stores it in <code>~/.frog/credentials.json</code>, which only you can read, for
+            that exact address. <code>frog logout address</code> removes it. Without an address, both mean the project's
+            registry. <code>--token</code> and <code>FROG_TOKEN</code> go only to the registry you name
+            with <code>--registry</code> or <code>FROG_REGISTRY</code>; any other registry, such as one
+            a <code>project.pad</code> names, gets only the token stored for its
+            address. <Xref page="tools/frogpkg/private">Private registries</Xref> has the rest, with frogpkg.
+        </p>
+
+        <h2>frog registry move</h2>
+        <p>
+            In a folder registry, <code>frog registry move old owner.name</code> marks an old name as moved to a package
+            that exists: its versions stay installable, and those who install the old name get the new one, with a note
+            (<Xref page="tools/packages/names">package names</Xref>).
+        </p>
 
         <h2>Exit codes</h2>
         <table>
@@ -109,23 +148,6 @@ export fun App(): Node {
             </tbody>
         </table>
 
-        <Upcoming branch="feat/private-deps">
-            <p>
-                Private registries. <code>frog login [address]</code> reads a token from standard input, without echo
-                or from a pipe, and stores it in <code>~/.frog/credentials.json</code> (readable by you only) under
-                that exact address; <code>frog logout [address]</code> removes it. Without an address, the project's
-                registry. <code>--token</code> and <code>FROG_TOKEN</code> then go only to the registry you name
-                with <code>--registry</code> or <code>FROG_REGISTRY</code>; any other registry, such as one
-                a <code>project.pad</code> names, gets only the token stored for its address.
-            </p>
-            <p>
-                <code>frog registry
-                serve</code> gains <code>--private</code> and <code>--read-token token</code> (or <code>FROG_REGISTRY_READ_TOKEN</code>): every
-                request then needs a token. <code>frog registry token add owner [--scope publish|read|read,publish]
-                [--packages a,acme.*]</code> makes tokens that only read, or are limited to some names. A dependency
-                may also be a folder path.
-            </p>
-        </Upcoming>
         <Note>
             Changing <code>~/.frog/config</code> is described with the other files
             in <Xref page="tools/frog/files">files and folders</Xref>.

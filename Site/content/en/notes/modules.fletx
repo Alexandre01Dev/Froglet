@@ -1,6 +1,6 @@
 // covers: examples.modules
 include std.dom;
-import site.{Page, Example, Code, Diag, Upcoming, Xref};
+import site.{Page, Example, Code, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/functions"]}>
@@ -45,14 +45,12 @@ export fun App(): Node {
         </p>
 
         <h2>Variables in a module</h2>
-        <Upcoming branch="feat/fletx-moss">
-            <Example id="notes/modules/module-variables"/>
-            <p>
-                An imported module may keep variables of its own. They are set before the entry file runs, and
-                they are never exported: other modules reach them through the module's functions. Released
-                Froglet 0.1.0 refuses them with <Diag code="FLET1307"/>, as it refuses any statement in an imported module.
-            </p>
-        </Upcoming>
+        <Example id="notes/modules/module-variables"/>
+        <p>
+            An imported module may keep variables of its own. They are set before the entry file runs, and
+            they are never exported: other modules reach them through the module's functions. A statement that runs is
+            still refused there, with <Diag code="FLET1307"/>.
+        </p>
 
         <h2>A project's startup function</h2>
         <Example id="notes/modules/startup"/>

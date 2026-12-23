@@ -1,0 +1,16 @@
+enum Command { Move(Int, Int), Say(String), Quit }
+
+var x = 0;
+var y = 0;
+
+for (command in [Command.Move(1, 0), Command.Say("hop"), Command.Move(0, 2), Command.Quit]) {
+    match (command) {
+        .Move(right, up) => {
+            x += right;
+            y += up;
+            print("at", x, y);
+        }
+        .Say(text) => print("frog says", text),
+        .Quit => print("bye"),
+    }
+}

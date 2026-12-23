@@ -1,0 +1,3 @@
+include std.math as math
+interop python
+print("ready")

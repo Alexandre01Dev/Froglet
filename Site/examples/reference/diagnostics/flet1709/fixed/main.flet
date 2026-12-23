@@ -1,0 +1,8 @@
+import std.contracts.* with syntax;
+
+fun first(list: List<Int>): Int
+    requires list.length > 0
+{
+    return list[0];
+}
+print(first([4]));

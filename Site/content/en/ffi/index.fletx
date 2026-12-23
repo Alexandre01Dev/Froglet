@@ -27,8 +27,8 @@ export fun App(): Node {
                 what exists today.</li>
             <li><Xref page="ffi/native-libraries">Linking native libraries</Xref> — host and manifest opt-in, library
                 search order, C++ shims and Windows MinGW runtimes.</li>
-            <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — the upcoming binding generator for C
-                and C++ headers.</li>
+            <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — declarations written from the headers
+                of a C or C++ library, with the frog written in C#.</li>
         </ul>
 
         <h2>Calling Froglet from another language</h2>

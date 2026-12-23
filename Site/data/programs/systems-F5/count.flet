@@ -1,0 +1,7 @@
+var count = 0;
+fun bump(n: Int): Int {
+    for (i in 0..n) { count += 1; }
+    return count;
+}
+Worker<Int> a = Worker.spawn(bump, 200000);
+Worker<Int> b = Worker.spawn(bump, 200000);

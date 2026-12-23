@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.rules",
+  "version": "0.1.0",
+  "features": [{ "name": "demo.rules", "validationRules": ["unused-imports"] }]
+}

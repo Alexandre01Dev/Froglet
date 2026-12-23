@@ -16,10 +16,9 @@ export fun App(): Node {
         <p>
             You already program, in any language. The book does not explain what a variable or a loop is; it explains
             what Froglet's variables and loops are, how they differ from the ones you know, and what the compiler
-            says when you get them wrong. If you have never programmed, start with the
-            beginners' Learn Froglet. If you know one language well, the pages
-            of Coming from another language map it to Froglet in an afternoon, and
-            this book fills in the rest.
+            says when you get them wrong. If you have never programmed, start at chapter 1 all the same: beside the text,
+            the notes headed <em>New to programming</em> explain the words that a programmer takes for granted. If you
+            come from Rust, Python, JavaScript, C#, C++ or Kotlin, look for the notes that name your language.
         </p>
         <p>
             Froglet is designed for two audiences, and both are this book's readers:

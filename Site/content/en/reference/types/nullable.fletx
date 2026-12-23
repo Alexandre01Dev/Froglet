@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["reference/types/overview"]}>
         <p>
-            A type <code>T</code> never holds <code>null</code>. <code>T?</code> is the <Term id="nullable">nullable</Term> form
+            <code>null</code> is refused where a <code>T</code> is needed, but for the <a href="#where-a-null-still-gets-through">four gaps</a> below. <code>T?</code> is the <Term id="nullable">nullable</Term> form
             of <code>T</code>: a <code>T</code> or <code>null</code>. <code>{"Optional<T>"}</code> is another name for the same
             values, with members to test and read them. The operators that work on nullable values are
             in <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>, the tests that narrow them
@@ -86,6 +86,18 @@ export fun App(): Node {
             across <code>try</code>, <code>catch</code> and <code>finally</code> (see
             the page <Xref page="reference/items/classes">Classes</Xref>).
         </p>
+
+        <h2>Where a null still gets through</h2>
+        <p>
+            The compiler accepts four programs today that bring a <code>null</code> to a type without <code>?</code>. A native
+            program then goes on with it.
+        </p>
+        <ul>
+            <li>A function that can reach its end without its <code>return</code>.</li>
+            <li>A variable of the program, tested against null, then emptied by a function before it is used.</li>
+            <li>A variable of the program that is read before its own line has run.</li>
+            <li>A field read by a method that <code>init</code> calls before setting that field.</li>
+        </ul>
 
         <h2>Tiers</h2>
         <ul>

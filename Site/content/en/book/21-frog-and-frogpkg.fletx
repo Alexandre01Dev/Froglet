@@ -11,6 +11,11 @@ export fun App(): Node {
             chapter follows a dependency from <code>frog add</code> to <code>frog update</code>, then a library to its
             first release.
         </Lead>
+        <Margin kind="careful">
+            Packages need the frog written in C#. The one written in Froglet has none of these commands
+            but <code>frog install</code>, which installs nothing there and writes an empty <code>frog.lock</code> over
+            yours. Do not run it on a project that has one.
+        </Margin>
 
         <h2>One program, several targets</h2>
         <p>
@@ -98,8 +103,8 @@ export fun App(): Node {
         </p>
         <Code text={"frog update text\nUpdated\n  2 packages, all up to date\n  text 0.1.1 is held back for 23 hours more (published 1 second ago); take it now with frog update text@0.1.1\n\nfrog update text@0.1.1\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 399 ms · 1 downloaded (1.9 KiB)"}/>
         <Margin kind="hood">
-            Installing never runs a package's code: packages have no install scripts. The one exception is the build
-            script of a Rust crate that you add by name (<Xref page="tools/packages/native">native packages</Xref>).
+            A package has no install script. The build script of a Rust crate does run, when you add the package that
+            holds it by name (<Xref page="tools/packages/native">native packages</Xref>).
         </Margin>
         <p>
             When a package's new version wants to reach more of the system than the lock grants it (the network, the

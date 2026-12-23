@@ -1,5 +1,5 @@
-project {
+project demo {
     include std
-    extensions = ["froglet-package.json"]
-    features { Acme.Twice = [] }
+    extensions = ["rules.json"]
+    features { demo.rules = [declarative] }
 }

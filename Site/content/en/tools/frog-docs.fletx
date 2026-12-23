@@ -25,13 +25,11 @@ export fun App(): Node {
 
         <h2>Installing it</h2>
         <p>
-            frog-docs is one Rust program, with no Node and no network at run time. It has no released binaries
-            yet: it is built from its repository with Cargo.
+            frog-docs is not published yet. It is one Rust program, with no Node and no network at run time.
         </p>
-        <Code text={"cargo build --release                                              # target/release/frog-docs\ndotnet build adapters/csharp -c Release -o target/csharp-adapter   # optional: for C# libraries"}/>
         <p>
-            The C# adapter, <code>frog-docs-csharp.dll</code>, is its only .NET part; frog-docs calls it only when it
-            finds a C# project. Its tests find it through <code>FROG_DOCS_CSHARP</code>. It was checked on Windows on
+            Its C# adapter, <code>frog-docs-csharp.dll</code>, is the only .NET part, for C# libraries: frog-docs calls it
+            only when it finds a C# project. Its tests find it through <code>FROG_DOCS_CSHARP</code>. It was checked on Windows on
             2026-12-03: checkouts with CRLF and with LF line endings give the same package.
         </p>
 

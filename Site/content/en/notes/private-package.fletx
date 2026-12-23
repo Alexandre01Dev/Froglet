@@ -1,15 +1,15 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frogpkg/server", "tools/packages/git"]}>
         <p>
-            Internal libraries do not need a public registry. Depending on how your team works, you can share
-            packages through a folder registry, a self-hosted <code>frog registry serve</code> instance, a private
-            Git repository, or (on the private-dependencies branch) named registries with read tokens and local
-            folder dependencies. Full details are in <Xref page="tools/frogpkg/server">running a registry</Xref>, <Xref page="tools/packages/git">Git sources</Xref> and <Xref page="tools/frogpkg/private">private
-            registries</Xref>.
+            A library for your team does not need a public registry. You can share it through a folder, a registry
+            that you serve yourself, a private Git repository, or, while you write it, from the folder beside your
+            project. The commands of this page are those of the frog written in C#. The one written in Froglet neither
+            publishes nor installs packages, and its <code>frog install</code> replaces your <code>frog.lock</code> by an
+            empty one.
         </p>
 
         <h2>Share packages through a folder registry</h2>
@@ -41,10 +41,27 @@ export fun App(): Node {
             HTTP registry.
         </p>
         <Warning>
-            On the main release, reading an HTTP registry requires no token and <code>frog registry serve</code> speaks
-            plain HTTP on <code>localhost</code>. Put it behind a TLS reverse proxy on a private network that only
-            your team can reach.
+            Tokens like these protect publishing only: whoever reaches the server can read every package. The next
+            section closes reading too. The server speaks plain HTTP, on <code>localhost</code>: put a reverse proxy
+            with TLS in front of it.
         </Warning>
+
+        <h2>Ask for a token to read as well</h2>
+        <p>
+            Give each reader a token whose scope is <code>read</code>. As soon as <code>tokens.json</code> holds one,
+            every request needs a token:
+        </p>
+        <Code text={"# On the server: ci may read acme's packages and nothing else\nfrog registry token add ci --root /srv/frog-registry --scope read --packages 'acme.*'\nfrog registry serve --root /srv/frog-registry --port 4873\n\n# On each machine that reads: paste the token, it is not shown\nfrog login <your registry's address>"}/>
+        <p>
+            The first lines that the server prints must hold <code>Reading</code> and <code>token required</code>. Then
+            ask for something without a token, and expect a 401:
+        </p>
+        <Code text={"curl -i \"<your registry's address>/v1/search?q=\"\nHTTP/1.1 401 Unauthorized"}/>
+        <p>
+            Do not count on an option named <code>--private</code>: <code>frog registry serve</code> refuses it, and
+            frogpkg takes it only as <code>--private true</code>. <Xref page="tools/frogpkg/private">Private
+            registries</Xref> says why, and how to check frogpkg.
+        </p>
 
         <h2>Depend on a private Git repository</h2>
         <p>
@@ -54,26 +71,21 @@ export fun App(): Node {
         </p>
         <Code text={"project app {\n    version = \"0.1.0\"\n    dependencies {\n        metrics = \"git+ssh://git@<your-git-host>/team/metrics.git@v1.2.0\"\n    }\n}"}/>
 
-        <Upcoming branch="feat/private-deps">
-            <h2>Mix public and private registries with read tokens</h2>
-            <p>
-                With named registries, read tokens and folder dependencies, one project can pull public packages from
-                the default registry, internal packages from a private registry requiring authentication, and
-                in-progress libraries from a sibling folder:
-            </p>
-            <Code text={"project app {\n    registry = \"<your default registry's address>\"\n    registries {\n        work = \"<your private registry's address>\"\n    }\n    dependencies {\n        json   = \"^1.2.0\"\n        secret { version = \"^1.0.0\", registry = work }\n        mylib  { path = \"../mylib\" }\n    }\n}"}/>
-            <p>
-                Each package name resolves from exactly one declared source—never falling back to another registry.
-                Authenticate once with <code>frog login &lt;registry-url&gt;</code> (reads the token from standard
-                input into <code>~/.frog/credentials.json</code>, mode 0600), and serve a read-protected registry
-                with <code>frog registry serve --private</code> or <code>frogpkg serve --private</code> plus scoped
-                tokens (<code>--scope read --packages acme.*</code>).
-            </p>
-        </Upcoming>
+        <h2>Take packages from several places</h2>
+        <p>
+            One project can take public packages from its usual registry, the team's from a private one, and a library
+            that you are still writing from the folder beside it:
+        </p>
+        <Code text={"project app {\n    registry = \"<your usual registry's address>\"\n    registries {\n        work = \"<your private registry's address>\"\n    }\n    dependencies {\n        json   = \"^1.2.0\"\n        secret { version = \"^1.0.0\", registry = work }\n        mylib  { path = \"../mylib\" }\n    }\n}"}/>
+        <p>
+            Each name comes from the one place that its line gives. When <code>work</code> has no <code>secret</code>, the
+            install fails, and a public package of the same name is never taken instead.
+        </p>
 
         <Note>
-            For public publishing, Ed25519 signing keys and yanking, see <Xref page="notes/publish">Publish a
-            package</Xref>.
+            More: <Xref page="notes/publish">publish a package</Xref>, sign it and withdraw a
+            version; <Xref page="tools/frogpkg/server">running a registry</Xref>; <Xref page="tools/packages/git">Git
+            sources</Xref>.
         </Note>
     </Page>;
 }

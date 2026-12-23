@@ -1,0 +1,2 @@
+include second;
+export fun one(): Int { return two(); }

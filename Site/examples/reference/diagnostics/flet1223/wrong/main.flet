@@ -1,0 +1,5 @@
+fun next(n: Int): Int {
+    if (n < 0) { continue; }
+    return n + 1;
+}
+print(next(3));

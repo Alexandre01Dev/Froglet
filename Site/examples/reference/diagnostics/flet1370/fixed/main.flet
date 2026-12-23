@@ -1,0 +1,8 @@
+import std.contracts.* with syntax;
+
+fun half(n: Int): Int
+    requires n >= 0
+{
+    return n / 2;
+}
+print(half(4));

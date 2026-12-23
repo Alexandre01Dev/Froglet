@@ -1,6 +1,6 @@
 // covers: std.collections-delivered std.list.sort std.list.sort~e
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
@@ -44,7 +44,7 @@ export fun App(): Node {
                 <tr><td><code>contains(value): Bool</code>, <code>indexOf(value): Int</code></td><td>a search from the start; -1 when absent</td></tr>
                 <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>the count; empties the list</td></tr>
                 <tr><td><code>resize(length, fill)</code>, <code>truncate(length)</code></td><td>sizes the list (<Xref page="std/utf8">byte buffers</Xref>)</td></tr>
-                <tr><td><code>sort(compare?)</code></td><td>sorts in place (below; on a branch)</td></tr>
+                <tr><td><code>sort(compare?)</code></td><td>sorts in place (below)</td></tr>
             </tbody>
         </table>
         <Example id="std/collections/list"/>
@@ -55,15 +55,17 @@ export fun App(): Node {
         </p>
 
         <h3>Sorting</h3>
-        <Upcoming branch="feat/fletx-moss">
-            <code>list.sort()</code> sorts in place, ascending, with a stable bottom-up merge sort that makes the same
-            comparisons on the virtual machine, typed IL, native C and the web build. Without a comparator it orders
-            numbers exactly and Strings by UTF-16 code unit (so upper case before lower case); a NaN, or numbers mixed
-            with Strings, is <code>FLET2508</code>. With a comparator, a <code>{"fun(a, b): Int"}</code> negative
-            when <em>a</em> goes first, positive when <em>b</em> does, zero for a tie: a comparator that changes the
-            list is <code>FLET2504</code>, an argument that is not a function <code>FLET2028</code>, a comparator that
-            returns something else than an Int <code>FLET3002</code>.
-        </Upcoming>
+        <p>
+            <code>list.sort()</code> sorts in place, ascending, and leaves equal elements in their order. Without a
+            comparator it orders numbers exactly and Strings by UTF-16 code unit (so upper case before lower case); a
+            NaN, or numbers mixed with Strings, is <code>FLET2508</code>.
+        </p>
+        <p>
+            A comparator is a <code>{"fun(a, b): Int"}</code>: negative when <em>a</em> goes first, positive
+            when <em>b</em> does, zero for a tie. One that changes the list is <code>FLET2504</code>, one that returns
+            something else than an Int <code>FLET3002</code>, and an argument that is not a
+            function <code>FLET2028</code>.
+        </p>
         <Example id="std/collections/sort"/>
         <Example id="std/collections/sort-comparator"/>
         <p>

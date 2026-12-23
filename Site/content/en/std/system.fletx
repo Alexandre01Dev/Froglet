@@ -1,16 +1,18 @@
 // covers: std.system std.system.module
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
-        <Upcoming branch="feat/fletx-moss">
-            <code>std.system</code> is on that branch only; the release has no such module.
-        </Upcoming>
         <p>
             <code>std.system</code> reads the machine a program runs on: its processes, what memory each holds, their
             counters, the machine itself. It never changes them: no function starts, stops or signals a process, and
             the only thing it writes is the program's own settings.
+        </p>
+        <p>
+            It answers one kind of program only: a library that LilyFrame's page host has loaded, with a grant of its
+            own. The frog written in Froglet cannot build such a library yet. In any other program every call fails
+            with <code>FLET3006</code>.
         </p>
         <Code text={"include std.system as system;"}/>
 

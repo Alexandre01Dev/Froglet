@@ -102,7 +102,7 @@ export fun App(): Node {
             repository's <code>Examples/Froglet/gpu</code> holds a blur of a 512 by 512 image and more kernels.
         </p>
         <p>
-            More: <Xref page="std/gpu">frog.gpu</Xref>; <Xref page="reference/gpu">@gpu functions</Xref> and <Xref page="reference/diagnostics/markup">FLET19xx</Xref> in the Reference; <Xref page="perf/gpu">GPU computing with @gpu</Xref> and <Xref page="perf/frog-gpu">frog-gpu: the fgpu compute library</Xref>.
+            More: <Xref page="std/gpu">frog.gpu</Xref>; <Xref page="reference/gpu">@gpu functions</Xref> and <Xref page="reference/diagnostics/markup">FLET19xx</Xref> in the Reference; <Xref page="perf/gpu">GPU computing with @gpu</Xref>, with frog-gpu, the compute library underneath.
         </p>
     </Page>;
 }

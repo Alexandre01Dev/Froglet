@@ -1,6 +1,6 @@
 // covers: std.json std.json-bounds std.json.decode std.json.encode std.json.encode~e std.json~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
@@ -8,9 +8,12 @@ export fun App(): Node {
             <code>std.json</code> reads JSON text in two ways: as a <code>Json</code> value a program walks member by
             member, or straight into Froglet records, lists and maps with <code>{"json.decode<T>"}</code>. It also
             writes a String as a JSON string literal. Every host that offers <code>std</code> offers it; it needs no
-            capability. The virtual machine, typed IL, native C and the web build read a text alike: the same order of
-            members, the same answer for a repeated name, the same escapes, surrogates and numbers.
+            capability.
         </p>
+        <Warning>
+            Today <code>std.json</code> works in a page, and with the frog written in C#. A native program compiles, then
+            stops at its first call with <code>FLET3001</code>.
+        </Warning>
         <Code text={"include std.json as json;      // json.parse, json.decode<T>…\ninclude std.json;              // parse, decode<T>… unqualified"}/>
         <Example id="std/json/alias-only"/>
 
@@ -21,7 +24,8 @@ export fun App(): Node {
                 <tr><td><code>{"parse(text: String): Json"}</code></td><td>the document</td><td><code>FLET3303</code> when the text is not JSON or is past a bound</td></tr>
                 <tr><td><code>{"quote(text: String): String"}</code></td><td>the text as a JSON string, quotes included, as JavaScript's <code>JSON.stringify</code> writes it</td><td>never</td></tr>
                 <tr><td><code>{"decode<T>(text: String | Json): T"}</code></td><td>a Froglet value of type T</td><td><code>FLET2010</code> naming the path of the first wrong member</td></tr>
-                <tr><td><code>{"encode<T>(value: T): String"}</code></td><td>JSON text (on a branch, below)</td><td>never</td></tr>
+                <tr><td><code>{"tryParse(text: String): Json?"}</code></td><td>the document, or null where <code>parse</code> would fail with <code>FLET3303</code></td><td>never on a text</td></tr>
+                <tr><td><code>{"encode<T>(value: T): String"}</code></td><td>the value as compact JSON text</td><td><code>FLET3306</code> when compiling, for a type it cannot write</td></tr>
             </tbody>
         </table>
 
@@ -102,18 +106,17 @@ export fun App(): Node {
         </Note>
 
         <h2>Typed encoding: encode</h2>
-        <Upcoming branch="feat/fletx-moss">
-            <code>{"json.encode<T>(value)"}</code> is the mirror of <code>decode</code>: records, lists, maps, optional
-            values and primitives written as compact JSON, the same text on the virtual machine, typed IL, native C
-            and the web build. A NaN or an infinity is written <code>null</code>. Before it, only <code>quote</code> wrote JSON.
-        </Upcoming>
+        <p>
+            <code>{"json.encode<T>(value)"}</code> is the mirror of <code>decode</code>: it writes records, lists, maps,
+            optional values and primitives as compact JSON. A NaN or an infinity is written <code>null</code>.
+        </p>
         <Example id="std/json/encode"/>
 
         <h2>tryParse</h2>
-        <Upcoming branch="feat/json-try-parse">
+        <p>
             <code>{"json.tryParse(text: String): Json?"}</code> answers null where <code>parse</code> would fail
             with <code>FLET3303</code>; any other failure stays one.
-        </Upcoming>
+        </p>
         <Code text={"include std.json as json;\n\nvar doc = json.tryParse(\"{oops}\")\nprint(doc == null)     // true"}/>
     </Page>;
 }

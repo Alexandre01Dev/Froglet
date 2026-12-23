@@ -1,0 +1,4 @@
+export shader Wave() {
+    vertex { position.y += sin(time) }
+    pixel { color = #3af }
+}

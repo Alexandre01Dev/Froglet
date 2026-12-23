@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             <code>if</code> runs one of two blocks, or gives one of two values. Froglet has no <code>?:</code>: the
             conditional value is the <code>if</code> expression. A tour is
-            in <Xref page="notes/flow">By Example: control flow</Xref>.
+            in <Xref page="notes/flow">Flow of control</Xref>.
         </p>
         <Code text={"ifStatement  = \"if\" \"(\" expression \")\" block [ \"else\" ( ifStatement | block ) ] ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
 

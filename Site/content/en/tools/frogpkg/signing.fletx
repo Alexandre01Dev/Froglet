@@ -108,7 +108,7 @@ export fun App(): Node {
         </Planned>
         <Note>
             The <Xref page="tools/frogpkg/api">API</Xref> registers keys with <code>POST /api/v2/me/keys</code> and
-            lists a publisher's keys; <Xref page="notes/publish">the cookbook</Xref> publishes a signed package
+            lists a publisher's keys; <Xref page="notes/publish">Publish a package</Xref> publishes a signed package
             from the start.
         </Note>
     </Page>;

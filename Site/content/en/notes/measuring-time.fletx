@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Note, Upcoming, Xref};
+import site.{Page, Example, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/time"]}>
@@ -54,7 +54,7 @@ export fun App(): Node {
         <h2>Read the date and the time of day</h2>
         <Example id="notes/measuring-time/date"/>
         <p>
-            The standard library of the release has no wall clock. The C library's <code>time</code> gives the
+            The standard library has no wall clock that a program can read on its own. The C library's <code>time</code> gives the
             seconds since 1970-01-01 UTC; Windows exports it as <code>_time64</code>, so the program declares both
             names and <code>when platform</code> calls the one the system has (an extern that is never called never
             loads). The <code>platforms desktop</code> line of <code>project.pad</code> says which systems the
@@ -62,15 +62,17 @@ export fun App(): Node {
             (<Diag code="FLET4110"/>). <code>dateOf</code> turns seconds into a calendar date in UTC with integer
             arithmetic only; the program prints fixed dates, then checks today's.
         </p>
-        <Upcoming branch="feat/fletx-moss">
-            <code>std.system</code>'s <code>clock()</code> gives the time in milliseconds since 1970 and the local
-            offset from UTC, where the host grants the module; <code>frog run</code> does not, and the call fails
+        <p>
+            This program needs the frog written in C#: the one written in Froglet cannot build a program that calls
+            an <code>extern</code> yet (<code>CCMEL04</code>). <code>std.system</code> has a <code>clock()</code> too,
+            with the milliseconds since 1970 and the local offset from UTC, but only a library that LilyFrame's host has
+            loaded gets an answer. In a program of <code>frog run</code> the call fails
             with <Diag code="FLET3006"/> (<Xref page="std/system">std.system</Xref>).
-        </Upcoming>
+        </p>
 
         <Note>
             A time-out around a job, and a timer that restarts at each key press, are
-            in <Xref page="notes/time">Time by example</Xref>. Running several jobs at once is
+            in <Xref page="notes/time">Clocks and timers</Xref>. Running several jobs at once is
             in <Xref page="notes/concurrency">Do work in parallel</Xref>.
         </Note>
     </Page>;

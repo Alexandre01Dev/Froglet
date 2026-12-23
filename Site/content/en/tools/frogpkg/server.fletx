@@ -30,7 +30,7 @@ export fun App(): Node {
         <Code text={"frog search WORDS --registry …/reg\n  words  0.1.0  A Froglet library"}/>
 
         <h2>frog registry serve</h2>
-        <Code text={"frog registry serve --root served --port 48791\nFroglet registry running on http://localhost:48791/\n  Storage     …/served · 1 package\n  Publishing  token required · 2 owners in tokens.json\n  To use it   frog add <package> --registry http://localhost:48791\n  Ctrl+C to stop."}/>
+        <Code text={"frog registry serve --root served --port 48791\nFroglet registry running on http://localhost:48791/\n  Storage     …/served · 1 package\n  Publishing  token required · 2 owners in tokens.json\n  Reading     open to anyone who reaches it\n  To use it   frog add <package> --registry http://localhost:48791\n  Ctrl+C to stop."}/>
         <p>
             It serves the folder over protocol v1: the index of a package, its archives, search, and publishing
             (<Xref page="tools/frogpkg/api">the API</Xref>). Its root page lists the packages and the routes as
@@ -44,6 +44,11 @@ export fun App(): Node {
                 <tr><td>a <code>tokens.json</code> in the root</td><td>with a token of an owner, who publishes as that owner: an owner owns the names it publishes first, and a name one letter away from another owner's is refused</td></tr>
             </tbody>
         </table>
+        <p>
+            None of the three closes reading: whoever reaches the server can read every
+            package. <Xref page="tools/frogpkg/private">Private registries</Xref> says how to ask for a token to read,
+            and how to check that it is asked.
+        </p>
         <p>
             Signatures in a <code>Frog-Signature</code> header are verified and kept in the index, and a malformed
             header is refused, but none is required. Clients hold back a version less than 24 hours old, as with any
@@ -95,7 +100,8 @@ export fun App(): Node {
         </p>
         <Note>
             A registry for private packages, reached with its own token, is
-            in <Xref page="tools/frogpkg/private">private registries</Xref> and <Xref page="notes/private-package">the cookbook</Xref>.
+            in <Xref page="tools/frogpkg/private">private registries</Xref>, and step by step
+            in <Xref page="notes/private-package">share a package privately</Xref>.
         </Note>
     </Page>;
 }
