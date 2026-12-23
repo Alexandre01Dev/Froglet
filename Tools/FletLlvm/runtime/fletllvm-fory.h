@@ -1458,7 +1458,7 @@ static bool fletllvm_fory_write_duration(FletLlvmForyEncoder *encoder, FrogletVa
         return false;
     if (!isfinite(seconds) || fabs(seconds) > 9.2e18) {
         char shown[32];
-        froglet_format_f64(seconds, shown);
+        shown[froglet_format_f64(seconds, shown)] = 0;
         return fletllvm_fory_wrong(encoder->fory, FLETLLVM_FORY_ENCODE, "the Duration %s s has no DURATION form", shown);
     }
     double whole = floor(seconds);
@@ -2866,9 +2866,9 @@ static bool fletllvm_fory_json_point(FletLlvmFory *fory, FletLlvmForyBytes *to, 
     char text[16];
     int size;
     const char *named = point != 0 && point < 0x80u ? strchr("\bb\ff\nn\rr\tt\\\\", (int)point) : NULL;
-    if (point >= 0xD800u && point <= 0xDFFFu)
-        point = 0xFFFDu;
-    if (fletllvm_fory_json_is_plain(point))
+    if (point >= 0xD800u && point <= 0xDFFFu) /* half a pair; U+FFFD itself is written as it is */
+        size = snprintf(text, sizeof text, "\\uFFFD");
+    else if (fletllvm_fory_json_is_plain(point))
         size = fletllvm_fory_point(point, text);
     else if (named != NULL && (point < 0x20u || point == '\\'))
         size = snprintf(text, sizeof text, "\\%c", named[1]);
