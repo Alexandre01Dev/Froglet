@@ -325,7 +325,7 @@ def main():
         check.true("disconnect: during a sleep, at once", time.monotonic() - began < 5, time.monotonic() - began)
 
     def system():
-        program("shop/project.pad", 'project shop {\n    version = "0.1.0"\n    include std\n    startup = "open"\n    capability fs "."\n    capability process "Starts echo and cat"\n}\n')
+        program("shop/project.pad", 'project shop {\n    version = "0.1.0"\n    include std\n    startup { file = "main.flet", function = open }\n    capability fs "."\n    capability process "Starts echo and cat"\n}\n')
         program("shop/prices.txt", "12")
         program("shop/lib/tax.flet", "export fun withTax(price: Int): Int {\n    return price * 2;\n}\n")
         shop = program("shop/main.flet", 'import lib.tax.{withTax};\ninclude std.fs as fs;\ninclude std.cli as cli;\ninclude std.process as process;\n\nprint("args ${cli.args().join("+")}");\ncli.eprint("to the errors");\n'
