@@ -10,8 +10,9 @@ package ../outside far; c ../outside/beyond beyond; printf 'using interop.c;\n\n
 c build/made made; printf 'using interop.c;\n\nimport build.made.{made}\n\nexport fun d(): Int { return made(1); }\n' > build/tools.flet
 c csrc/deep deep; printf '#include "deep.h"\nint top(int n);\n' > csrc/top.h; printf '#include "top.h"\nint top(int n) { return deep(n); }\n' > csrc/top.c
 printf 'from second import two\n\ndef one() -> int:\n    return two()\n' > first.py; printf 'def two() -> int:\n    return 2\n' > second.py
+printf 'int both(int n);\n' > both.h; echo 'pub fn both(n: i64) -> i64 { n }' > both.rs
 printf '[package]\nname = "shapes"\nversion = "0.1.0"\nedition = "2021"\n' > shapes/Cargo.toml; echo 'pub fn area(n: i64) -> i64 { n }' > shapes/src/lib.rs
-printf 'using interop.c;\nusing interop.python;\nusing interop.rust;\n\nimport phys.{a}\nimport far.{b}\nimport build.tools.{d}\ninclude "csrc/top.h" as t;\nimport first.{one}\nimport shapes.{area}\n\nprint(a() + b() + d() + t.top(1) + one() + area(1));\n' > main.flet
+printf 'using interop.c;\nusing interop.python;\nusing interop.rust;\n\nimport phys.{a}\nimport far.{b}\nimport build.tools.{d}\ninclude "csrc/top.h" as t;\nimport first.{one}\nimport shapes.{area}\nimport both.{both} using interop.rust;\n\nprint(a() + b() + d() + t.top(1) + one() + area(1) + both(1));\n' > main.flet
 "$frog" install --allow-capability ffi > /dev/null
 "$frog" check --no-fix main.flet | sed 's/ (.*//'
 "$frog" audit . --format agent
