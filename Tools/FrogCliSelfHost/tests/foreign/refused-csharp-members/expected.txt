@@ -1,49 +1,49 @@
 error FLET1391: `Shelf.All` (Shelf.cs:5) cannot be used from Froglet: it gives a `Memory<string>`.
-  --> <dir>/main.flet:7:7
+  --> <dir>/main.flet:9:7
   |
-7 | shelf.All();
+9 | shelf.All();
   |       ^^^
 
 error FLET1391: `Shelf.Sorted` (Shelf.cs:6) cannot be used from Froglet: it is generic: write a method of the types you need.
-  --> <dir>/main.flet:8:7
-  |
-8 | shelf.Sorted();
-  |       ^^^^^^
-
-error FLET1391: `Shelf.Listed` (Shelf.cs:7) cannot be used from Froglet: it gives a `StringWriter`: write import csharp "System.IO.StringWriter" beside this import to have it.
-  --> <dir>/main.flet:9:7
-  |
-9 | shelf.Listed();
-  |       ^^^^^^
-
-error FLET1391: `Shelf.Largest` (Shelf.cs:8) cannot be used from Froglet: it gives a `ref int`.
   --> <dir>/main.flet:10:7
    |
-10 | Shelf.Largest(shelf);
+10 | shelf.Sorted();
+   |       ^^^^^^
+
+error FLET1391: `Shelf.Listed` (Shelf.cs:7) cannot be used from Froglet: it gives a `StringWriter`: write import csharp "System.IO.StringWriter" beside this import to have it.
+  --> <dir>/main.flet:11:7
+   |
+11 | shelf.Listed();
+   |       ^^^^^^
+
+error FLET1391: `Shelf.Largest` (Shelf.cs:8) cannot be used from Froglet: it gives a `ref int`.
+  --> <dir>/main.flet:12:7
+   |
+12 | Shelf.Largest(shelf);
    |       ^^^^^^^
 
 error FLET1391: `Regex.Match` (System.Text.RegularExpressions.Regex) cannot be used from Froglet: it gives a `Match`: write import csharp "System.Text.RegularExpressions.Match" beside this import to have it.
-  --> <dir>/main.flet:11:12
+  --> <dir>/main.flet:13:12
    |
-11 | Regex("a").Match("a");
+13 | Regex("a").Match("a");
    |            ^^^^^
 
 error FLET1391: `Regex.IsMatch` (System.Text.RegularExpressions.Regex) cannot be used from Froglet: an object has a method of that name: the one of the class is `Regex.IsMatch_static`.
-  --> <dir>/main.flet:12:7
+  --> <dir>/main.flet:14:7
    |
-12 | Regex.IsMatch("abc", "^b");
+14 | Regex.IsMatch("abc", "^b");
    |       ^^^^^^^
 
 error FLET1403: Class 'Shelf' has no method 'Nowhere'.
-  --> <dir>/main.flet:13:7
+  --> <dir>/main.flet:15:7
    |
-13 | shelf.Nowhere();
+15 | shelf.Nowhere();
    |       ^^^^^^^
 
 error FLET1216: Argument for parameter 'room' expects 'Int32', but received 'String'.
-  --> <dir>/main.flet:14:7
+  --> <dir>/main.flet:16:7
    |
-14 | Shelf("three");
+16 | Shelf("three");
    |       ^^^^^^^
 
 error: Compilation failed: 8 error(s)

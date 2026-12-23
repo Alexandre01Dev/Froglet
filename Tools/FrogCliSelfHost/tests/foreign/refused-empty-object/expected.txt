@@ -13,7 +13,7 @@ error FLET1391: `Well` has no constructor that a program may call: well_dig(...)
 error: Compilation failed: 2 error(s)
 help: Froglet's rules in one page: frog brief
 // pond.rs, a Rust file: 3 names for Froglet.
-// In a program beside it: import pond.{Pond, River}
+// In a program beside it: import pond.{Pond, River} using interop.rust
 
 class Pond {
     // `Pond` has no constructor that a program may call: dig(...) gives one.
@@ -34,7 +34,7 @@ class River {
 /// Digs one.
 fun dig(name: String): Pond
 // lake.py, a Python file: 1 name for Froglet.
-// In a program beside it: import lake.{Lake}
+// In a program beside it: import lake.{Lake} using interop.python
 
 /// A lake.
 class Lake {
@@ -50,7 +50,7 @@ class Lake {
     fun dispose()
 }
 // well.h, a C file: 3 names for Froglet.
-// In a program beside it: import well.{Well, well_dig}
+// In a program beside it: import well.{Well, well_dig} using interop.c
 
 class Well {
     // `Well` has no constructor that a program may call: well_dig(...) gives one.

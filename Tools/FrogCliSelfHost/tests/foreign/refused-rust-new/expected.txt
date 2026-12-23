@@ -23,6 +23,8 @@ fixed <dir>/main.flet:6 FLET1438 syntax hint.FLET1438.an-object-is-made-with-the
   + Frog frog = Frog("bob");
 fixed 2 in 1 file
 OK main.flet
+using interop.rust;
+
 import pond.{Pond, Frog, Port}
 
 Pond pond = Pond();

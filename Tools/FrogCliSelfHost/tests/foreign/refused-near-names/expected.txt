@@ -1,7 +1,11 @@
 fixed <dir>/file.flet:1 FLET1302 names hint.FLET1302.no-file-is-named-there-nearest
   - import physcs.{mean}
   + import physics.{mean}
-fixed 1 in 1 file
+fixed <dir>/file.flet:1 FLET1399 syntax hint.FLET1399
+  - import physics.{mean}
+  + using interop.c;
+  + import physics.{mean}
+fixed 2 in 1 file
 OK file.flet
 error FLET1302: Unable to read imported module '<dir>/physcs.flet'.
   --> <dir>/unsure.flet:3:1
@@ -18,7 +22,8 @@ error FLET1306: Module 'physics' does not export 'maen'.
   |
 3 | import physics.{maen}
   |                 ^^^^
-  = help: All that it offers: frog doc physics.h.
+  = help: physics.h has mean. All that it offers: frog doc physics.h.
+  = write: import physics.{mean}
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
@@ -27,13 +32,16 @@ error FLET1204: Undefined function 'p.maen'.
   |
 5 | print(p.maen([1.0, 2.0]), p.GRAVTY, p.nothing(2));
   |       ^^^^^^
-  = help: All that it offers: frog doc physics.h.
+  = help: physics.h has mean. All that it offers: frog doc physics.h.
+  = write: print(p.mean([1.0, 2.0]), p.GRAVTY, p.nothing(2));
 
 error FLET1306: physics.h has no 'GRAVTY'.
   --> <dir>/alias.flet:5:29
   |
 5 | print(p.maen([1.0, 2.0]), p.GRAVTY, p.nothing(2));
   |                             ^^^^^^
+  = help: physics.h has GRAVITY. All that it offers: frog doc physics.h.
+  = write: print(p.maen([1.0, 2.0]), p.GRAVITY, p.nothing(2));
 
 error FLET1204: Undefined function 'p.nothing'.
   --> <dir>/alias.flet:5:37

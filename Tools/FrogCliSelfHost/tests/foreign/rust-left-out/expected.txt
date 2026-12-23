@@ -1,5 +1,5 @@
 // shelf.rs, a Rust file: 2 names for Froglet.
-// In a program beside it: import shelf.{Book, count_if}
+// In a program beside it: import shelf.{Book, count_if} using interop.rust
 //
 // Books: what an ordinary Rust file offers.
 

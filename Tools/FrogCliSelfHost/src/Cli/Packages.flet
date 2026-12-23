@@ -6,6 +6,7 @@ import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
 import Cli.PackageInstall.{ForeignInstall};
 import Cli.PackagesC.{SystemLibrary};
+import Cli.PackageSearch.{crateSpelling};
 import Cli.Install.{Installer, InstallOutcome, InstallProject, AllowedCapabilities, printRefusal, plural};
 import Cli.ManifestEdit.{ManifestEdit, newManifest};
 import Cli.ProjectManifest.{findProjectRoot};
@@ -323,6 +324,9 @@ export fun runAdd(args: CliArguments): Int {
     }
     List<String> keys = [];
     for (spec in words.specs) {
+        if (language == foreignRust && !foreign.isOffline && !before.package.foreign.any(fun(known: FletForeignDependency): Bool => known.language == language && isSameForeign(language, known.name, spec.name))) {
+            spec.name = crateSpelling(spec.name);
+        }
         String key = foreignKey(language, spec.name);
         var range = spec.range;
         var kept = features;

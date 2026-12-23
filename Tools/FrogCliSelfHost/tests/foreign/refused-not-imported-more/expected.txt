@@ -3,12 +3,12 @@ error FLET1213: `greet` is asked of a `Barn` of Barn.java, a type that this file
   |
 5 | print(make().greet());
   |              ^^^^^
-  = help: Import `Barn` from Barn.java too: a file that uses what an object has imports its type, as it does a function.
+  = help: A file that uses what an object has imports its type, as it does a function: add 'Barn' to what it takes of 'Barn.java'.
   = write line 3: import Barn.{make, Barn}
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
-fixed <dir>/java.flet:3 FLET1213 syntax hint.FLET1213.import-from-java-too-a-file
+fixed <dir>/java.flet:3 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
   - import Barn.{make}
   + import Barn.{make, Barn}
 fixed 1 in 1 file
@@ -18,17 +18,17 @@ error FLET1213: `plusDays` is asked of a `LocalDate` of Barn.java, a type that t
   |
 5 | print(built().plusDays(1));
   |               ^^^^^^^^
-  = help: Import `LocalDate` from Barn.java too: a file that uses what an object has imports its type, as it does a function.
+  = help: A file that uses what an object has imports its type, as it does a function: add 'LocalDate' to what it takes of 'Barn.java'.
   = write line 3: import Barn.{built, LocalDate}
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief
-fixed <dir>/jdk.flet:3 FLET1213 syntax hint.FLET1213.import-localdate-from-java-too-a
+fixed <dir>/jdk.flet:3 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
   - import Barn.{built}
   + import Barn.{built, LocalDate}
 fixed 1 in 1 file
 OK jdk.flet
-fixed <dir>/csharp.flet:3 FLET1213 syntax hint.FLET1213.import-pig-from-cs-too-a
+fixed <dir>/csharp.flet:3 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
   - import Sty.{Make}
   + import Sty.{Make, Pig}
 fixed 1 in 1 file

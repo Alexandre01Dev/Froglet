@@ -35,20 +35,20 @@ OK line.flet
   + import my_words.{count}
 OK line.flet
 == import python "math".{sqrt}
-  --> <dir>/line.flet:1:21
+  --> <dir>/line.flet:4:21
   = help: What is not a file of yours is used behind a name: write math.name where you wrote name.
   = write: import python "math" as math
 == from datetime import date
-  --> <dir>/line.flet:1:6
+  --> <dir>/line.flet:4:6
   = help: A module of Python is named by its language, and used behind a name: `import python "datetime" as datetime`, then `datetime.date`.
 == use regex::Regex;
-  --> <dir>/line.flet:1:10
+  --> <dir>/line.flet:4:10
   = help: A crate is named by its language, and used behind a name: `import rust "regex" as regex`, then `regex.Regex`. `frog add rust regex` adds it.
 == import numpy as np
-  --> <dir>/line.flet:1:14
+  --> <dir>/line.flet:4:14
   = help: No file named numpy is beside this one. A module of another language is named by it: `import python "numpy" as np`.
 == #include <sqlite3.h>
-  --> <dir>/line.flet:1:1
+  --> <dir>/line.flet:4:1
   = help: The header of an installed library is named by its language, and used behind a name: sqlite3.function(...).
   = write: import c "sqlite3.h" as sqlite3
 fixed <dir>/alone.flet:1 FLET1301 syntax hint.FLET1301.import-takes-the-names-you-list
@@ -57,8 +57,18 @@ fixed <dir>/alone.flet:1 FLET1301 syntax hint.FLET1301.import-takes-the-names-yo
 fixed <dir>/alone.flet:2 FLET1301 syntax hint.FLET1301.import-takes-the-names-you-list
   - import legs
   + import legs.{hop}
-fixed 2 in 1 file
+fixed <dir>/alone.flet:1 FLET1399 syntax hint.FLET1399
+  - include shop as shop
+  + using interop.c;
+  + include shop as shop
+fixed <dir>/alone.flet:1 FLET1399 syntax hint.FLET1399
+  - using interop.c;
+  + using interop.c;
+  + using interop.python;
+fixed 4 in 1 file
 OK alone.flet
+using interop.c;
+using interop.python;
 include shop as shop
 import legs.{hop}
 

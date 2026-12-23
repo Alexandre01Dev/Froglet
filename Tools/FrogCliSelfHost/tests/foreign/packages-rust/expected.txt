@@ -7,7 +7,7 @@ $ frog check main.flet
 error FLET1302: uses.rs uses the crate `tiny_words`, which this project does not ask for: `frog add rust tiny_words` adds it.
   --> <dir>/app/uses.rs:2:1
   |
-$ frog add rust tiny-words
+$ frog add rust tiny_words
 Added rust:tiny-words 1.2.0
   project.pad  "rust:tiny-words" = "1.2" (this file is new)
   frog.lock    its version and its hash; the same for 1 that it needs: small-numbers 0.3.1

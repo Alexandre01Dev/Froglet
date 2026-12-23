@@ -258,6 +258,9 @@ class Registry(http.server.BaseHTTPRequestHandler):
                         {"name": "fine", "max_stable_version": "1.0.0\n$(id)", "description": "x"}, {"name": "tiny-words", "max_stable_version": "1.2.0", "downloads": 1234567,
                          "description": f"{ESCAPE}Words\u202e that\u200b hide\r\n    lines" + " and are long" * 40}, {"max_stable_version": 3}, "no object"]
                 return self.answer({"crates": rows})
+            if rest[3:]:
+                found = [name for name in held if name.replace("-", "_") == rest[3].replace("-", "_")]
+                return self.answer({"crate": {"id": found[0], "name": found[0]}}) if found else self.answer({"errors": []}, status=404)
             word = query.split("q=")[-1]
             return self.answer({"crates": [{"name": name, "max_stable_version": versions[-1][0], "downloads": 1234567, "description": "Words, and what is in them."} for name, versions in held.items() if word in name]})
         if rest == ["index", "config.json"]:

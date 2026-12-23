@@ -4553,8 +4553,12 @@ export class SourceModuleGraphBuilder {
     }
 
     /// After a path that leads to no file, `written` between quotes at `place`: the files of other languages of its folder whose names are nearly that.
+    /// None for a package, which reads the files it brought and no other folder.
     fun hintNearPath(module: SourceModule, written: String, path: String, place: TextSpan) {
         List<String> none = [];
+        if (module.package != null) {
+            return;
+        }
         List<String> names = [];
         for (entry in listDir(getDirectoryName(path) ?? "") ?? none) {
             if (this.isForeignFile(entry)) {
@@ -4698,7 +4702,8 @@ export class SourceModuleGraphBuilder {
             }
             return true;
         }
-        if (language == null || module.foreign != null || this.generatedModules.contains(module.sourceIndex)) {
+        // Of two files that stand for a module, the error on them says to name the language already.
+        if (language == null || module.foreign != null || this.generatedModules.contains(module.sourceIndex) || this.ambiguousFiles.contains(path)) {
             return true;
         }
         if (this.projectSettings.explicitInterop && module.validationTree != null) {

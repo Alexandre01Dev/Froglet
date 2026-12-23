@@ -1,59 +1,13 @@
-undone <dir>/main.flet:5 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its: it adds FLET1213 at line 5: `fromisoformat` is asked of a `PyObject` of <froglet_python>, a type that this file does not import.
+fixed <dir>/main.flet:5 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
   - print(datetime.date.fromisoformat("2026-12-23").year);
-  + print(datetime.pyAttr("date").fromisoformat("2026-12-23").year);
-undone <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its: it adds FLET1213 at line 6: `basename` is asked of a `PyObject` of <froglet_python>, a type that this file does not import.
+  + print((datetime.pyAttr("date") as Any).fromisoformat("2026-12-23").year);
+fixed <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
   - print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  + print(os.pyAttr("path").basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-undone <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its: it adds FLET1213 at line 6: `cwd` is asked of a `PyObject` of <froglet_python>, a type that this file does not import.
-  - print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  + print(os.path.basename("/pond/frog.txt"), pathlib.pyAttr("Path").cwd().is_dir());
-error FLET1213: Undefined native method 'fromisoformat'.
-  --> <dir>/main.flet:5:21
-  |
-5 | print(datetime.date.fromisoformat("2026-12-23").year);
-  |                     ^^^^^^^^^^^^^
-  = help: What `date` has is read by its name: datetime.pyAttr("date").fromisoformat.
-
-error FLET1213: Undefined native method 'basename'.
-  --> <dir>/main.flet:6:15
-  |
-6 | print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  |               ^^^^^^^^
-  = help: What `path` has is read by its name: os.pyAttr("path").basename.
-
-error FLET1213: Undefined native method 'cwd'.
-  --> <dir>/main.flet:6:56
-  |
-6 | print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  |                                                        ^^^
-  = help: What `Path` has is read by its name: pathlib.pyAttr("Path").cwd.
-
-error: Compilation failed: 3 error(s)
-help: Froglet's rules in one page: frog brief
-error FLET1213: Undefined native method 'fromisoformat'.
-  --> <dir>/main.flet:5:21
-  |
-5 | print(datetime.date.fromisoformat("2026-12-23").year);
-  |                     ^^^^^^^^^^^^^
-  = help: What `date` has is read by its name: datetime.pyAttr("date").fromisoformat.
-  = write: print(datetime.pyAttr("date").fromisoformat("2026-12-23").year);
-
-error FLET1213: Undefined native method 'basename'.
-  --> <dir>/main.flet:6:15
-  |
-6 | print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  |               ^^^^^^^^
-  = help: What `path` has is read by its name: os.pyAttr("path").basename.
-  = write: print(os.pyAttr("path").basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-
-error FLET1213: Undefined native method 'cwd'.
-  --> <dir>/main.flet:6:56
-  |
-6 | print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  |                                                        ^^^
-  = help: What `Path` has is read by its name: pathlib.pyAttr("Path").cwd.
-  = write: print(os.path.basename("/pond/frog.txt"), pathlib.pyAttr("Path").cwd().is_dir());
-
-error: Compilation failed: 3 error(s)
-fix: `frog fix <dir>/main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
-help: Froglet's rules in one page: frog brief
+  + print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
+fixed <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
+  - print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
+  + print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), (pathlib.pyAttr("Path") as Any).cwd().is_dir());
+fixed 3 in 1 file
+OK main.flet
+2026
+frog.txt true
