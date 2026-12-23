@@ -1,0 +1,17 @@
+// The value has not the type of the first one: an error that says it, not a read of memory at address 3.
+class Thing {
+    var kids: List<Int> = [];
+}
+
+fun three(): Any {
+    return 3;
+}
+
+fun main() {
+    var up = Thing();
+    up = three();
+    print("before");
+    print(up.kids.length);
+}
+
+main();

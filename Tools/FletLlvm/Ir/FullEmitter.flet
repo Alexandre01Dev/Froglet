@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternUnit};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -1367,12 +1367,15 @@ class FullWriter {
         List<Bool> real = [];
         List<Bool> mixed = [];
         List<Int> counted = [];
+        // The locals that also hold a number or a Bool.
+        List<Bool> plain = [];
         for (k in 0..size) {
             bits.add(false);
             tag.add(false);
             real.add(false);
             mixed.add(false);
             counted.add(0);
+            plain.add(false);
         }
         List<Int> ops = this.module.ops;
         List<Int> operands = this.module.operands;
@@ -1405,6 +1408,8 @@ class FullWriter {
                     // One kind of cell, or null (what a local first holds), or anything.
                     Int one = kind % 32 + 32;
                     counted[k] = if (counted[k] == 0 || counted[k] == one) one else 47;
+                } else if (kind != 32) {
+                    plain[k] = true;
                 }
             }
         }
@@ -1416,6 +1421,10 @@ class FullWriter {
             if (counted[k] > 0) {
                 bits[k] = true;
                 tag[k] = true;
+                if (plain[k]) {
+                    // `var x: Any = "a"; x = 3;`: a release that only looks for null would take 3 for an address.
+                    counted[k] = 47;
+                }
             }
         }
         this.localBits = bits;
@@ -3837,6 +3846,10 @@ class FullWriter {
             this.nativeCall(op1, op2, kind);
             return false;
         }
+        if (op == 74) {
+            this.externCall(op1, op2, kind);
+            return false;
+        }
         Int count = opPops(this.module, op, op1, op2);
         // Whatever may write a place or run the program's code: all but what only makes a new value of its operands.
         if (!(op == 36 || op == 37 || op == 41 || op == 45 || op == 67 || op == 70 || op == 71 || op == 73 || op == 80)) {
@@ -3904,7 +3917,6 @@ class FullWriter {
             70 => "@fletllvm_make_record(ptr %mod, i32 ${a1}, ptr ${first}, i32 ${op2}, ptr %tmp, ptr %status)",
             71 => "@fletllvm_copy_record(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             73 => "@fletllvm_update_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${a2}, ptr %s1, ptr %tmp, ptr %status)",
-            74 => "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             75 => if (op2 == 1) "@fletllvm_create_collection_from(i32 ${op1}, ptr %s0, ptr %tmp, ptr %status)" else "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
             76 => "@fletllvm_future_create(ptr %tmp, ptr %status)",
             78 => "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
@@ -3912,7 +3924,7 @@ class FullWriter {
             81 => "@fletllvm_iter_value(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)",
             _ => ""
         };
-        if (text == "" || op == 74) {
+        if (text == "") {
             throw Error("FLET2005", "FletLlvm: ${this.fnName}: opcode ${op} is not one this emitter knows.");
         }
         this.finish(count, this.result("call void " + text, kind));
@@ -4098,6 +4110,17 @@ class FullWriter {
         this.lendTop(argc);
         String number = this.tableRef("n", native);
         this.finish(argc, this.result("call void @fletllvm_call_native(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+    }
+
+    /// CallExtern(externId, argc): a function of a native library, by its number in the program's C of them.
+    fun externCall(extern_: Int, argc: Int, kind: Int) {
+        ExternUnit? externs = this.module.externs;
+        if (externs == null || extern_ < 0 || extern_ >= (externs as ExternUnit).count) {
+            throw Error("FLET2005", "FletLlvm: ${this.fnName}: the module holds no extern function ${extern_}.");
+        }
+        this.pin();
+        this.lendTop(argc);
+        this.finish(argc, this.result("call void @fletllvm_extern_call(ptr %mod, i32 ${extern_}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
     }
 
     /// MakeClosure(funcId): the locals it captures by their places in %locals (cellLocalsOf counts them among the cells).
@@ -4327,6 +4350,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_iter_value(ptr, ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_check_range_step(ptr, ptr)");
     out.add("declare void @fletllvm_call_native(ptr, i32, ptr, i32, ptr, ptr)");
+    out.add("declare void @fletllvm_extern_call(ptr, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_get_native_prop(ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_call_native_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_append_children(ptr, ptr, ptr)");

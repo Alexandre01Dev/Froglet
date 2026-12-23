@@ -49,7 +49,7 @@ import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
-import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet, withoutOwner};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
@@ -1028,6 +1028,8 @@ export class SourceModuleGraphBuilder {
     var generatedModules: Set<Int>;
     /// _generatedModuleNames, by SourceModule.sourceIndex.
     var generatedModuleNames: Map<Int, String> = {};
+    /// Of the module of a .dew file, by SourceModule.sourceIndex: DewModuleResult.homes.
+    var dewHomes: Map<Int, Map<String, String>> = {};
     var extensions: EmptyExtensionPipeline? = null;
     var platforms: DefaultPlatformSelection? = null;
     /// What resolveModulePath answered for each module path it resolved: every import of a module asks for the same
@@ -2423,6 +2425,12 @@ export class SourceModuleGraphBuilder {
         }
         String fileName = manifest.manifestFileName();
         Set<String> reported = Set<String>();
+        if (manifest.declaresCapabilities && !manifest.declaredCapabilities.contains(FletCapabilities.ffi)) {
+            String who = if (manifest.projectName != null) "Package '${manifest.projectName}'" else "This project";
+            for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
+                this.report("FLET1736", "${who} reaches native code (extern \"${extern_.externLibraryName() ?? ""}\" fun ${extern_.identifier.text}), which needs the 'ffi' capability (${FletCapabilities.describe(FletCapabilities.ffi)}), but its ${fileName} does not declare it; add 'ffi' to its 'capabilities' line.", module, extern_.externHeaderSpan());
+            }
+        }
         for (importValue in module.imports) {
             if (importValue.isAutomatic) {
                 continue;
@@ -3093,7 +3101,8 @@ export class SourceModuleGraphBuilder {
         SourceModule? existing = this.modulesByPath.get(key);
         if (existing != null) {
             if (this.visitStates.get(key) == VisitState.Visiting) {
-                this.report("FLET1303", "Import cycle detected through '${modulePath}'.", importingModule, importValue.span());
+                String why = if (this.dewHomes.containsKey(importingModule.sourceIndex)) " Two .dew files take a struct from each other: put these structs in a file of their own." else "";
+                this.report("FLET1303", "Import cycle detected through '${modulePath}'.${why}", importingModule, importValue.span());
             }
             return existing;
         }
@@ -3318,7 +3327,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         String root = if (package == null) this.sourceRoot as String else package.rootDirectory;
-        DewFiles files = DewFiles(root, this.projectSettings.installedPackages);
+        DewFiles files = DewFiles(root, this.projectSettings.installedPackages, this.projectSettings.ownManifest, this.host.slang);
         SourceText? source = files.read(modulePath);
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importer, place);
@@ -3356,6 +3365,7 @@ export class SourceModuleGraphBuilder {
             this.dewFailed.add(key);
             return null;
         }
+        Bool isHome = this.dewHomes.get(importer.sourceIndex)?.containsKey(moduleName) ?? false;
         SyntaxTree tree = this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), "<" + getFileName(modulePath) + ">");
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
@@ -3364,7 +3374,8 @@ export class SourceModuleGraphBuilder {
         }
         SourceModule module = this.createModule(tree, false, package);
         this.generatedModules.add(module.sourceIndex);
-        this.generatedModuleNames[module.sourceIndex] = moduleName;
+        this.generatedModuleNames[module.sourceIndex] = if (isHome) getFileNameWithoutExtension(modulePath) else moduleName;
+        this.dewHomes[module.sourceIndex] = result.homes;
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
@@ -3376,6 +3387,11 @@ export class SourceModuleGraphBuilder {
     fun tryLocateModule(module: SourceModule, segments: List<String>, span: TextSpan, pathSpan: TextSpan? = null): LocateModuleResult? {
         TextSpan givenPathSpan = pathSpan ?? TextSpan(0, 0);
         TextSpan reportSpan = if (givenPathSpan.length > 0) givenPathSpan else span;
+        String? home = this.dewHomes.get(module.sourceIndex)?.get(segments[0]);
+        if (home != null) {
+            // The .dew file was read by the rules of DewFiles: this is the same one again.
+            return LocateModuleResult(home, DewFiles("", this.projectSettings.installedPackages).ownerOf(home));
+        }
         FletInstalledPackage? owner = module.package;
         String root = "";
         if (owner != null) {
@@ -3393,7 +3409,13 @@ export class SourceModuleGraphBuilder {
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
         }
-        FletInstalledPackage? target = installed.tryGet(segments[0]);
+        FletInstalledPackage? target = installed.ownerOf(segments);
+        if (target == null && owner == null) {
+            String? own = this.ownPackagePath(segments);
+            if (own != null) {
+                return LocateModuleResult(own, null);
+            }
+        }
         // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
         if (target == null) {
             String? notProvided = this.notProvidedHere(segments);
@@ -3402,15 +3424,19 @@ export class SourceModuleGraphBuilder {
                 return null;
             }
         }
-        if (target == null || target == owner) {
+        if (target == null) {
             return LocateModuleResult(path, owner);
+        }
+        if (target == owner) {
+            String? inside = this.resolveModulePath(target.pathOf(segments) + ".flet", module, segments, reportSpan);
+            return if (inside == null) null else LocateModuleResult(inside as String, owner);
         }
 
         List<String> visible = installed.directDependencies;
         if (owner != null) {
             visible = owner.dependencies;
         }
-        if (!visible.contains(segments[0])) {
+        if (!visible.contains(target.name)) {
             String moduleName = SourceModuleGraphBuilder.join(".", segments);
             var message = "Module '${moduleName}' comes from package '${target.name}', which this project does not " + "depend on directly; add it with 'frog add ${target.name}'.";
             if (owner != null) {
@@ -3425,8 +3451,9 @@ export class SourceModuleGraphBuilder {
         List<String> apiModules = target.manifest.apiModules;
         if (apiModules.length > 0) {
             List<String> rest = [];
-            for (index in 1..segments.length) {
-                rest.add(segments[index]);
+            List<String> named = withoutOwner(target.name, segments);
+            for (index in 1..named.length) {
+                rest.add(named[index]);
             }
             String inside = SourceModuleGraphBuilder.join(".", rest);
             if (!apiModules.contains(inside)) {
@@ -3453,11 +3480,24 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
-        String? packagePath = this.resolveModulePath(combine(target.rootDirectory, combineAll(segments)) + ".flet", module, segments, reportSpan);
+        String? packagePath = this.resolveModulePath(target.pathOf(segments) + ".flet", module, segments, reportSpan);
         if (packagePath == null) {
             return null;
         }
         return LocateModuleResult(packagePath, target);
+    }
+
+    /// The file of a module path that starts with the project's own `owner.name`, as the package's users write it: a test
+    /// beside `json.flet` in the project alice.json imports alice.json. Null when there is none.
+    fun ownPackagePath(segments: List<String>): String? {
+        FletSyntaxSettings? manifest = this.projectSettings.ownManifest;
+        String? name = manifest?.projectName;
+        String? home = manifest?.projectDirectory;
+        if (name == null || home == null || segments.length < 2 || "${segments[0]}.${segments[1]}" != name as String) {
+            return null;
+        }
+        String path = combine(home as String, combineAll(withoutOwner(name as String, segments))) + ".flet";
+        return if (fileExists(path)) getFullPath(path) else null;
     }
 
     /// tryResolvePlatformFile of the full path of `path`, kept per path once resolved (resolvedModulePaths). The answer

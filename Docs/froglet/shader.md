@@ -143,7 +143,58 @@ shader Grain(strength: Float) {
 }
 ```
 
-The web and OpenGL take that text as it is. The other targets need SPIR-V, which DEW cannot make from GLSL.
+The web and OpenGL take that text as it is. The other targets need SPIR-V, which DEW cannot make from GLSL: a project
+that names Vulkan, Metal or Direct3D in its `targets` gets an error that names the piece, and a native program that names
+no target a warning (`frog check --warnings` shows it). Write the block in DEW, or give each side its own words:
+
+```
+pixel {
+    on opengl { glsl(color) { color.rgb *= 0.5; } } else { color.rgb *= 0.5 }
+}
+```
+
+## Slang inside DEW
+
+A function of a Slang file, of your own or of another engine, is called like one of DEW. `fx/cloud.slang`:
+
+```
+public float density(float3 at, float time) {
+    return saturate(sin(at.x * 9.0 + time) * cos(at.y * 7.0));
+}
+```
+
+and the shader:
+
+```
+import fx.cloud.slang.{density}
+
+export shader Sky(time: Float) {
+    pixel { color = mix(#3af, white, density(vec3(uv, 0.0), time)) }
+}
+```
+
+DEW calls a `public` function that takes and gives `float`, `int`, `bool`, `float2` to `float4`, `float3x3` and
+`float4x4`. One that is generic, has an `out` parameter, takes a texture, or is there twice under one name, is not
+called: write a small function beside it that calls it. The file can import other Slang files of the same project or
+package. Its functions take all they need as parameters: a buffer or a texture of its own is an error.
+
+Your own Slang compiler does the work, when you build. frog looks for `slangc` and `spirv-cross` in `$VULKAN_SDK/bin`,
+then in the folders of `PATH`: the Vulkan SDK has both. The program you ship holds the result and needs neither. Because
+a compiler is started for it, the project says so in its own `project.pad`, by name, and so for each package:
+
+```
+dew { slang = [game, acme.water] }
+```
+
+A package that has Slang files names itself in the same way in its own `project.pad`. Without both, or without the
+compiler, the import is an error that says what is missing. A bytecode file never takes one, so a page of a server never
+starts a compiler. As in a `glsl` block, nobody checks that a loop of the Slang file ends.
+
+macOS and Linux only for now, and in no folder that has a quotation mark or a line break in its name: Slang has no way to
+write it in an import.
+
+In this repository it is `Tools/FletSelfHost/Dew/DewSlangFile.flet` and `Tools/FrogCliSelfHost/src/Cli/SlangTools.flet`,
+and its test is `Tools/FrogCliSelfHost/tests/SlangImport.sh`.
 
 ## `frog dew`
 
@@ -158,12 +209,14 @@ frog dew world.dew --targets                which targets it is right for, its e
 
 The text keeps your names, and says which file and line each part comes from. A piece used once is written where it is
 used, because a function for each piece takes longer to compile. A piece used twice is a function. When two names meet,
-one gets a number: `amount_2`. What nothing reads is left out.
+one gets a number: `amount_2`. What nothing reads is left out. `normal` is one long when the pixel stage starts, so
+`normalize(normal)` is written as `normal`, unless a piece gave it another value before.
 
 `--slang` is for an engine that reads that language. The module holds the merged program, with `vertexMain` and
 `fragmentMain`: the pieces are already merged, so it has no slot to fill. An exception (`on metal`) is chosen by Slang
 when it compiles. `on web` and `on opengl` have no target there: their `else` is taken. A `glsl` block, or a `break`
-that leaves an exception, is an error. Our tests read this text with a compiler of HLSL, not with Slang's own.
+that leaves an exception, is an error. Our tests have Slang's own compiler read this text
+for Vulkan, Metal and Direct3D, where it is installed.
 
 ## From Froglet
 
@@ -176,6 +229,10 @@ world.time = 1.5;                        // no new program
 
 Its class takes the parameters that have no value first, then the others, a texture and an array included: a texture
 starts as null, an array empty. Give them by name.
+
+An exported struct is a class: `import lamps.{Lamp}`, then `Lamp(...)`. It is that of the file that has the struct, for
+the shaders of every other file too, so one list of lamps goes to all of them. Two files may not take a struct from each
+other: put these structs in a file of their own. What a file exports never uses two structs of one name.
 
 `World` extends `Shader`, of the library `graphic.shader`. That library draws nothing itself: a binding does. It asks for
 `passes()`, the programs, which are the same objects each time, and calls `write` for each draw.
@@ -226,4 +283,5 @@ They are shown on the `.dew` text. `frog explain FLET1384` says more about one.
 | FLET1386 | a shader that uses itself |
 | FLET1387 | the finished picture, read or changed in the wrong kind of shader |
 | FLET1388 | more textures or values than a target gives |
-| FLET1389 | a warning: something is written and never seen |
+| FLET1389 | a warning: something is written and never seen, or a `glsl` block that some targets cannot read |
+| FLET1390 | a Slang file that is not allowed, not compiled, or has not what DEW can call |

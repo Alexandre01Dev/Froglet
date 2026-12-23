@@ -40,11 +40,15 @@ Event:()=>typeof Event!="undefined"?Event:null,Document:()=>typeof Document!="un
 
 // Whether a value is of a type named as the compiler names it; a name this runtime does not know answers true (the
 // compiler checked the program already: a check here only catches what a value of unknown type turns out to be).
+// A record's type is written with its key (U+001F, record:<file>:<number>, U+001E), then its name: two files can have a
+// record of the same name. $tt is the type as it is shown.
+const $tt=t=>t.replace(/\x1f[^\x1e]*\x1e/g,"");
 const $is=(v,t)=>{
 if(t.endsWith("?"))return v===null||$is(v,t.slice(0,-1));
 if(t=="Any")return true;
 if(t=="Null"||t=="Void")return v===null;
 if(v===null)return t.startsWith("fun(")?false:!(t=="Int"||t=="Float"||t=="Number"||t=="String"||t=="Bool"||t.startsWith("List")||t.startsWith("Map")||t=="Element"||t=="Node"||t=="Text"||t=="Error");
+if(t.charCodeAt(0)==31)return v instanceof $R&&t.startsWith(v.d.k+"\x1e");
 switch(t){case"Int":return $I(v);case"Float":case"Number":return $I(v)||v instanceof $F;case"String":case"Style":case"__ui.Style":return typeof v=="string";
 case"Bool":return typeof v=="boolean";case"Error":return v.e===1||v instanceof $O&&(v.c.n=="Error"||v.c.a.includes("Error"))}
 if(t.startsWith("List<")||t=="List")return Array.isArray(v);
@@ -269,7 +273,7 @@ const map=M.ops.map(n=>{const i=OPS.indexOf(n);if(i<0)throw new Error("froglet: 
 for(let i=0;i<C.length;i+=3)C[i]=map[C[i]];
 const K=M.consts.map($kv);
 const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});
-const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2]}));
+const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
 R_NAMES=new Set(RD.map(r=>r.n));E_NAMES=new Set(ED.map(e=>e.n));
 const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
@@ -303,8 +307,9 @@ case 9:{const i=S.pop(),c=S.pop();S.push($xr(c,i));break}
 case 10:S.push(S.pop().g());break;
 case 11:{const v=S.pop();S.pop().s(v);S.push(v);break}
 case 12:{const v=S.pop();S.pop().s(v);break}
-case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2005",`Expected a value of type '${t}', found '${$tn(v)}'.`);S[S.length-1]=$fa(v,t);break}
-case 14:S.push($is(S.pop(),K[a]));break;
+case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2005",`Expected a value of type '${$tt(t)}', found '${$tn(v)}'.`);S[S.length-1]=$fa(v,t);break}
+// Null is of no type the program declares: only a check of a field's or a parameter's type lets it through ($is).
+case 14:{const t=K[a],v=S.pop();S.push(v===null&&(t.charCodeAt(0)==31&&!t.endsWith("?")||E_NAMES.has(t)||C_NAMES.has(t))?false:$is(v,t));break}
 case 15:S.push($sv(S.pop()));break;
 case 16:S.push(S[S.length-1]);break;
 case 17:{const y=S.pop(),x=S.pop();S.push($X("+",x,y));break}
@@ -363,7 +368,7 @@ case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=$fa(v[i
 case 71:{const r=S.pop();S.push(new $R(r.d,r.v.slice()));break}
 case 72:S.push($sv(S.pop().v[a]));break;
 case 73:{const v=S.pop(),r=S.pop();S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
-case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2012",`Cannot cast a '${$tn(v)}' to '${t}'.`);break}
+case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2012",`Cannot cast a '${$tn(v)}' to '${$tt(t)}'.`);break}
 case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($iw(c,i,v));break}
 default:$E("FLET3301",`The operation ${OPS[o]} is not in the page written by this frog yet.`)}}}
 catch(x){if(!H||!H.length)throw x;const v=$te(x);let h=null;

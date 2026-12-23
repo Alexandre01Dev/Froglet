@@ -5,6 +5,7 @@ import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
@@ -12,6 +13,8 @@ import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost, replayCheck, bodyCacheFor, saveBodyCache};
 import Compilation.BodyRecords.{BodyCache};
+import Cli.SlangTools.{SlangTools};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
@@ -22,7 +25,7 @@ import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -39,6 +42,8 @@ import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepair
 import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
+import Cli.FolderLock.{folderProject, installFolders};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
@@ -90,7 +95,7 @@ fun printHelp() {
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  install | list               Inspect or update frog.lock for project.pad");
+    print("  install | list               Inspect or update frog.lock for project.pad (--allow-capability ffi grants a package it)");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");
     print("");
@@ -170,6 +175,12 @@ fun loadHost(args: CliArguments): FletHost {
     // And .css files (Tools/FletSelfHost/Css): `include "app.css" as css;` gives one style per class of the file.
     chosen.cssProvider = true;
     chosen.isForPage = args.getValue("target") == "web";
+    chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode") || args.hasFlag("lib"));
+    if (!args.hasFlag("bytecode")) {
+        DewSlangTools none = DewSlangTools();
+        DewSlangTools tools = SlangTools();
+        chosen.slang = if (["build", "run", "check", "test"].contains(args.command)) tools else none;
+    }
     return chosen;
 }
 
@@ -843,10 +854,18 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    Bool keepBytecode = wantBytecode || (wantNative && !wantWeb && !wantLib && keepBytecodeAsked());
+    var keepBytecode = wantBytecode || (wantNative && !wantWeb && !wantLib && keepBytecodeAsked());
     List<UInt8> bcBytes = [];
-    if (keepBytecode || mod.externs.length > 0) {
-        // A module with an extern is refused here as before (CCMEL04), whatever the target.
+    if (mod.externs.length > 0) {
+        // Native programs only: a page runs in a browser or from its bytecode, wherever it comes from.
+        String refused = if (wantBytecode) "a bytecode file" else if (wantWeb) "a page" else if (wantLib) "a C library" else "";
+        if (refused != "") {
+            cli.eprint("error CCMEL04: ${refused} holds no native code: '${mod.externs[0].name}' is a function of the native library '${mod.externs[0].library}' (extern), which only a native program calls (frog build, frog run).");
+            return 1;
+        }
+        keepBytecode = false;
+    }
+    if (keepBytecode) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -864,12 +883,13 @@ fun cmdBuild(args: CliArguments): Int {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
-        // The screens' templates, for whoever puts the program in a page. (Not kept: a build reused gives one file.)
-        const templates = templatesOfModule(mod);
-        if (templates.length > 0) {
+        // The screens' style sheets and templates, for whoever puts the program in a page. (Not kept: a build reused gives
+        // one file.)
+        String? parts = partsOfModule(mod);
+        if (parts != null) {
             const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
             const written = if (parent == null) beside else combine(parent as String, beside);
-            if (!writeAllText(written, templatesHtml(templates))) {
+            if (!writeAllText(written, parts)) {
                 cli.eprint("error: cannot write '${written}'.");
                 return 1;
             }
@@ -946,7 +966,10 @@ fun cmdBuild(args: CliArguments): Int {
         if (!ok) {
             return 1;
         }
-        cache.store(outPath);
+        if (mod.externs.length == 0) {
+            // A native library is no part of what a kept build observes: its symbols are looked at again each time.
+            cache.store(outPath);
+        }
         if (!args.hasFlag("quiet")) {
             print("Built native executable: ${outPath}${exeAdded}");
         }
@@ -975,7 +998,8 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     } catch (e: Error) {
         asked = "";
     }
-    if (asked == "" || asked == "0") {
+    if (asked == "" || asked == "0" || mod.externs.length > 0) {
+        // (A module with externs has no bytecode to compare with.)
         return true;
     }
     Module read = readModule(writeBytecode(mod, host));
@@ -1089,7 +1113,9 @@ fun cmdRun(args: CliArguments): Int {
     if (!buildNativeFromModule(tc, native, null, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
-    cache.store(binPath);
+    if ((res.module as BytecodeModule).externs.length == 0) {
+        cache.store(binPath);
+    }
     return process.run(binPath, args.passthrough);
 }
 
@@ -1344,6 +1370,10 @@ fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
         return 1;
     }
     if (isInstall) {
+        FletSyntaxSettings? folders = folderProject(root as String);
+        if (folders != null) {
+            return installFolders(folders as FletSyntaxSettings, args.getValues("allow-capability"));
+        }
         if (!writeLockfile(root, manifest)) {
             cli.eprint("error: failed to write frog.lock.");
             return 1;
