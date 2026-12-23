@@ -34,7 +34,8 @@ import Cli.Diagnostics.{printDiagnostics, hintedDiagnostics, withoutRepeats};
 import Cli.EmbedBridge.{Binding, readBinding, cutAt, probesOf, bridgedTexts, pathFrom, declaresFunctionIn};
 import Cli.EmbedDescription.{EmbedDescription, EmbedSource, EmbedStyle, describe, descriptionJson, stylesOf};
 import Cli.EmbedRuntime.{embedRuntime};
-import Cli.EmbedTypes.{TypedFile, typedFile, typedLanguages};
+import Cli.EmbedTypes.{isTypedFile, typedFile, typedLanguages};
+import Cli.EmbedTypesModel.{TypedFile};
 import Cli.LibEmitter.{buildLibraryOf, normalizeLibraryName};
 import Cli.LibExports.{LibExport, LibExports};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, isWindowsHost};
@@ -211,7 +212,7 @@ class Embedding {
             String one = language.trim().toLower();
             if (one == "") { continue; }
             if (!typedLanguages().contains(one)) {
-                return this.fail("frog embed --types has no bindings for '${one}'.", entry, if (typedLanguages().length == 0) null else "It has: ${typedLanguages().join(", ")}.");
+                return this.fail("frog embed --types has no bindings for '${one}'.", entry, "It has: ${typedLanguages().join(", ")}.");
             }
             if (!this.languages.contains(one)) { this.languages.add(one); }
         }
@@ -366,7 +367,16 @@ class Embedding {
                 files.discard();
                 return this.fail("The folder '${this.typesFolder()}' cannot be made.", this.target.entry, null);
             }
-            files.putText((typed as TypedFile).text, combine(this.typesFolder(), (typed as TypedFile).name));
+            TypedFile file = typed as TypedFile;
+            String place = combine(this.typesFolder(), file.name);
+            FileText? there = readAllText(place);
+            if (fs.exists(place) && (there == null || !isTypedFile((there as FileText).text, description, language))) {
+                files.discard();
+                return this.fail("'${place}' is there already, and is no binding frog wrote for ${getFileName(this.target.entry)}: it is left as it is.", this.target.entry,
+                    "Move it, or name another folder for the bindings: --types-out bindings.");
+            }
+            // The same text keeps its date: what is built with it is not built again.
+            if (there == null || (there as FileText).text != file.text) { files.putText(file.text, place); } else { record.add("written\t${place}"); }
         }
         String ignored = combine(combine(this.target.root, ".lily"), ".gitignore");
         if (!fs.exists(ignored)) { files.putText("*\n", ignored); }

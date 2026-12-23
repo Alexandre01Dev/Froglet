@@ -384,7 +384,7 @@ fun explainEmbedDiagnostic(c: String): String? {
         return "FLET1882: A value or a function of a program is not given to the application (a note).\n`frog embed` gives every `store` value and every `export fun` of the entry file whose types cross: Bool, Int, Float, String, T?, List<T>, Map<String, T>, and the records and enums of the project's files. The message says which type does not. The program runs as it is: only the application cannot reach that one.";
     }
     if (c == "FLET1883") {
-        return "FLET1883: `frog embed` cannot make this program.\nThe message says why: no file to embed in the folder, a page with no App to show, an App whose parameter has no default, two files that would be written under one name, a folder it cannot write in, or an .html file of the page's name that someone wrote, which it never overwrites.";
+        return "FLET1883: `frog embed` cannot make this program.\nThe message says why: no file to embed in the folder, a page with no App to show, an App whose parameter has no default, two files that would be written under one name, a folder it cannot write in, or a file someone wrote where one of its own goes: an .html file of the page's name, or a file of the name of a typed binding (--types), which it never overwrites.";
     }
     if (c == "FLET1884") {
         return "FLET1884: The application sent a program something it does not take.\nA name the program does not have, a value of another type (`[2].count: an Int was expected, not \"x\"`), or the wrong number of values for a function. Nothing was changed, and no function was called. The names and types are in the description `frog embed` writes (.lily/embed/hud.json).";
