@@ -1,0 +1,3 @@
+[Spot(9, 0), Spot(0, 0)]
+[Spot(9, 0), Spot(0, 0)]
+[Spot(9, 5), Spot(0, 5)]

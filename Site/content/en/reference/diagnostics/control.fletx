@@ -31,6 +31,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Call it on the list itself, "}<code>{"list.retain(x -> x > 2);"}</code>{", or keep the result of "}<code>{"filter"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1352/wrong"/>
             <Example id="reference/diagnostics/flet1352/fixed"/>
+            <p>{"See "}<Xref page="book/13-iterators">{"Chains: describing a loop instead of writing it"}</Xref>{"."}</p>
         </section>
         <section id="FLET1353">
             <h3><code>{"FLET1353"}</code></h3>
@@ -133,6 +134,7 @@ export fun App(): Node {
             <p>{"The function received an object that it may only read ("}<code>{"readonly"}</code>{", or "}<code>{"Read<Counter>"}</code>{"), and calls a method that may change it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Call a method that assigns no field. If the function has to change the object, take it without "}<code>{"readonly"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1621/wrong"/>
+            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <section id="FLET1622">
             <h3><code>{"FLET1622"}</code></h3>
@@ -140,6 +142,7 @@ export fun App(): Node {
             <p>{"A parameter has two of the words "}<code>{"ref"}</code>{", "}<code>{"clone"}</code>{" and "}<code>{"readonly"}</code>{", which say three different things: write to the caller's variable, work on a copy, only read."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one."}</p>
             <Example id="reference/diagnostics/flet1622/wrong"/>
+            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <section id="FLET1623">
             <h3><code>{"FLET1623"}</code></h3>
@@ -148,6 +151,7 @@ export fun App(): Node {
             <p>{"This value cannot be copied, or it holds something that cannot be, such as a function or a "}<code>{"Set"}</code>{". Classes, structs, records, lists and maps can, when the compiler knows the type of all that they hold."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type ("}<code>{"List<Int>"}</code>{" rather than "}<code>{"Any"}</code>{"), or copy the parts that you need one by one. For a set, build a new one from its values."}</p>
             <Example id="reference/diagnostics/flet1623/wrong"/>
+            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <section id="FLET1624">
             <h3><code>{"FLET1624"}</code></h3>
@@ -155,6 +159,7 @@ export fun App(): Node {
             <p><code>{"clone"}</code>{" changes nothing here: a number, a string or a struct is already the function's own. Or the parameter has no type, which "}<code>{"clone"}</code>{" and "}<code>{"readonly"}</code>{" need."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove "}<code>{"clone"}</code>{", or write the type: "}<code>{"readonly list: List<Int>"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1624/wrong"/>
+            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <section id="FLET1625">
             <h3><code>{"FLET1625"}</code> <small>{"warning"}</small></h3>

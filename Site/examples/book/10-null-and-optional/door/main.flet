@@ -1,0 +1,11 @@
+fun door(nickname: String?): String {
+    return match (nickname) {
+        null => "Who is there?",
+        "Sleepy" => "Shh, Moss is asleep.",
+        _ => "Come in, ${nickname}!",
+    };
+}
+
+print(door("Springs"));
+print(door("Sleepy"));
+print(door(null));

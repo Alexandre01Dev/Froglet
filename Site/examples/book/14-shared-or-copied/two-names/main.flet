@@ -1,0 +1,6 @@
+List<String> pond = ["Kero", "Lily"];
+const same = pond;
+
+same.add("Moss");
+print(pond);
+print(same);

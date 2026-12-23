@@ -1,0 +1,9 @@
+Map<String, Int> flies = {Kero: 12, Lily: 4};
+print(flies["Kero"]);
+
+flies["Moss"] = 1;
+flies["Lily"] += 3;
+print(flies);
+
+flies.remove("Moss");
+print(flies.length, "frogs have eaten");

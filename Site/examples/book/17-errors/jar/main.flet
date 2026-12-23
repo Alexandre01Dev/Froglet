@@ -1,0 +1,15 @@
+fun take(flies: Int, wanted: Int): Int {
+    if (wanted > flies) {
+        throw Error("EMPTY_JAR", "${wanted} wanted, ${flies} left");
+    }
+    return flies - wanted;
+}
+
+try {
+    print(take(5, 2));
+    print(take(5, 9));
+    print("Lily is full");
+} catch (error) {
+    print(error.code, error.message);
+}
+print("back to the pond");

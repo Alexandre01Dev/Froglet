@@ -1,0 +1,137 @@
+// from: 5ea4a045
+include std.dom;
+import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/17-errors", "book/18-testing", "book/19-modules-and-projects"]}>
+        <Lead>
+            Lily a tenu un journal toute l’année, et elle voudrait savoir quels jours une grenouille a chanté. Tout
+            relire prendrait la soirée. Dans ce chapitre, vous écrivez l’outil qui le fait pour elle. Il
+            s’appelle <code>seek</code>, « chercher » : vous lui donnez un mot, et il affiche les lignes qui le
+            contiennent.
+        </Lead>
+
+        <h2>Couper le texte en lignes</h2>
+        <p>
+            Un fichier est un seul long texte. À la fin de chaque ligne, il y a un caractère qu’on ne voit pas, et qui
+            s’écrit <code>{"\"\\n\""}</code> dans un programme. Le premier morceau de l’outil le cherche, prend ce qui
+            est avant, et recommence avec le reste.
+        </p>
+        <Example id="book/27-final-project/cut"/>
+        <p>
+            <code>substring(0, end)</code> prend <code>end</code> caractères depuis le début,
+            et <code>substring(end + 1)</code> prend tout ce qui suit le saut de ligne. Ce qui reste à la fin est la
+            dernière ligne. Affichez aussi <code>diary[2]</code>, et vérifiez que rien n’est perdu.
+        </p>
+        <Margin kind="new">
+            Écrivez un petit morceau, lancez-le, puis écrivez le suivant. Si quelque chose casse, c’est dans les
+            quelques lignes que vous venez d’ajouter.
+        </Margin>
+
+        <h2>Trouver les bonnes</h2>
+        <p>
+            Maintenant, <code>search</code> parcourt les lignes et garde celles qui contiennent le mot, chacune avec son
+            numéro. Elle a son propre fichier, <code>seek.flet</code>, avec <code>lines</code>.
+        </p>
+        <Example id="book/27-final-project/first-find"/>
+        <p>
+            La ligne 4 parle aussi de grenouilles, et elle n’y est pas : <code>"Frogs"</code> commence par une
+            majuscule, et <code>"frog"</code> non. Parfois c’est ce qu’on veut, parfois pas. La personne qui se sert de
+            l’outil doit donc pouvoir le dire.
+        </p>
+
+        <h2>Laisser le choix</h2>
+        <p>
+            Beaucoup d’outils ont des options courtes, après un tiret. Le nôtre en a deux : <code>-i</code> ne fait pas
+            la différence entre majuscules et minuscules, et <code>-n</code> montre les numéros des
+            lignes. <code>-in</code> demande les deux.
+        </p>
+        <Example id="book/27-final-project/flags"/>
+        <p>
+            N’importe qui peut taper <code>-x</code> par erreur. Ce n’est pas une raison pour arrêter le
+            programme : <code>read</code> rend donc un <Xref page="book/17-errors">Result</Xref>, avec les options ou
+            avec une phrase qui dit ce qui ne va pas. Ajoutez un appel avec <code>"-nope"</code>, et regardez de quelle
+            lettre elle se plaint.
+        </p>
+
+        <h2>Les mots après la commande</h2>
+        <p>
+            Dans un terminal, ce que vous écrivez après <code>--</code> est pour le
+            programme. <code>cli.args()</code> le donne sous forme de liste de textes. Ce programme prend le premier.
+        </p>
+        <Code text={"frog run main.flet -- frog\nlooking for frog"}/>
+        <p>
+            Cela marche pour celui qui l’a écrit, et qui n’oublie jamais le mot. Voici le même programme, lancé sans
+            rien.
+        </p>
+        <Example id="book/27-final-project/no-word"/>
+        <p>
+            La liste est vide : elle n’a pas de premier élément. Regardez sa longueur avant d’en prendre un. À la place
+            de la ligne <code>const word</code>, écrivez :
+        </p>
+        <Code text={"const word = if (cli.args().length > 0) cli.args()[0] else \"frog\";"}/>
+
+        <h2>L’outil entier</h2>
+        <p>
+            Tous les morceaux sont là. <code>seek.flet</code> contient les fonctions que vous connaissez, avec les
+            options en plus. <code>main.flet</code> prend les mots, lit le journal dans son fichier, et affiche.
+        </p>
+        <Example id="book/27-final-project/whole"/>
+        <p>
+            Sur cette page, personne ne tape de mot : il cherche donc <code>frog</code>. Dans un terminal, dans le
+            dossier du projet :
+        </p>
+        <Code text={"frog run main.flet -- frog -in\n2: A frog sang.\n4: Frogs everywhere!\n\nfrog run main.flet -- frog -x\nseek: I do not know x"}/>
+        <p>
+            <code>cli.eprint</code> affiche à part du reste, sur ce qu’on appelle l’erreur standard. Ainsi, on ne prend
+            pas un message pour une ligne du journal. Si un autre programme doit savoir que quelque chose s’est mal
+            passé, lancez plutôt une erreur : le programme se termine alors avec le code 2.
+        </p>
+        <Warning>
+            Sans la ligne <code>capability fs-read "texts"</code>, le programme ne compile pas
+            (<Diag code="FLET4202"/>). Avec elle, un programme construit par le frog d’aujourd’hui peut quand même lire
+            les autres fichiers de votre disque. Le <Xref page="book/26-capabilities">chapitre 26</Xref> dit ce que
+            cette ligne fait et ce qu’elle ne fait pas.
+        </Warning>
+
+        <h2>Le tester sans fichier</h2>
+        <p>
+            Regardez encore <code>seek.flet</code>. Rien n’y parle d’un fichier ni d’un terminal : il prend des textes
+            et rend des textes. Les tests, dans <code>seek_test.flet</code>, appellent donc ses fonctions avec deux
+            lignes courtes.
+        </p>
+        <Code text={"frog test\nok    seek_test.flet › testCase (6 ms)\nok    seek_test.flet › testNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (69 ms)\n3 tests passed\n  1 file · 558 ms"}/>
+        <p>
+            Faites de même dans vos programmes. Les fichiers, le réseau et les mots que quelqu’un tape vont dans un seul
+            petit endroit. Le reste va dans des fonctions qui ne prennent que des valeurs.
+        </p>
+
+        <h2>À vous d’en écrire un</h2>
+        <p>
+            Vous voilà au bout du cours. Le mieux, pour continuer, est d’écrire quelque chose qui vous servirait : un
+            quiz dont les questions sont une liste de records, les dépenses du mois additionnées dans un dictionnaire,
+            une page qui compte les jours jusqu’aux vacances. Prenez-en un petit, et finissez-le.
+        </p>
+        <p>
+            <Xref page="notes/build-cli-tool">Un outil en ligne de commande</Xref> pousse ce projet plus loin,
+            et <Xref page="notes/build-library">Construire et publier une bibliothèque</Xref> montre comment prêter
+            votre code. Un éditeur qui connaît Froglet souligne les erreurs pendant que vous tapez :
+            voyez <Xref page="tools/editors/overview">Éditeurs</Xref>. Pour une règle, cherchez
+            dans <Xref page="reference/index">la référence</Xref>, et pour un mot, dans
+            le <Xref page="glossary">glossaire</Xref>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li>Construisez un programme morceau par morceau, et lancez chacun avant d’écrire le suivant.</li>
+                <li><code>cli.args()</code> donne les mots tapés après <code>--</code>. La liste peut être vide.</li>
+                <li>Une erreur de la personne qui se sert de l’outil est un <code>Err</code>, avec une phrase qui l’aide.</li>
+                <li>Une fonction qui ne prend que des valeurs est facile à tester. N’y mettez ni fichiers, ni lecture de ce qu’on tape.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/27-final-project/try-count">
+            Lily veut maintenant savoir combien il y a de lignes, sans les lire. Quand <code>count</code> est vrai,
+            faites rendre à <code>report</code> une liste d’un seul texte : le nombre de lignes trouvées.
+        </Exercise>
+    </Page>;
+}

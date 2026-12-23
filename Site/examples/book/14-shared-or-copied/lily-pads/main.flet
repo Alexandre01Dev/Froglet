@@ -1,0 +1,14 @@
+struct Pad {
+    var x: Int = 0;
+}
+
+var home = Pad();
+var trip = home;
+trip.x = 5;
+print(home.x, trip.x);
+
+List<Pad> pads = [home, trip];
+for (pad in pads) {
+    pad.x = 9;
+}
+print(pads[0].x, pads[1].x);

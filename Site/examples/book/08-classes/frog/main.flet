@@ -1,0 +1,17 @@
+class Frog {
+    readonly name: String;
+    var jumps: Int = 0;
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    fun jump() {
+        this.jumps += 1;
+    }
+}
+
+const kero = Frog("Kero");
+kero.jump();
+kero.jump();
+print(kero.name, "jumped", kero.jumps, "times");

@@ -1,0 +1,6 @@
+project lily.diary {
+    version = "0.1.0"
+    include std
+    capability fs "diary"
+    dependencies { moss.clock { path = "clock" } }
+}

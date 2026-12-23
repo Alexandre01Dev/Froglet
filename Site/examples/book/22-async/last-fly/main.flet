@@ -1,0 +1,19 @@
+var flies = 1;
+
+fun eat(frog: String) {
+    if (flies > 0) {
+        print(frog, "sees a fly");
+        await sleep(500ms);
+        flies -= 1;
+        print(frog, "eats,", flies, "left");
+    }
+}
+
+fun lunch() {
+    const kero = eat("Kero");
+    const lily = eat("Lily");
+    await kero;
+    await lily;
+}
+
+lunch().detach();

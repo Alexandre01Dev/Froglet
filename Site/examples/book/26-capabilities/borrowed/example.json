@@ -1,0 +1,7 @@
+{
+    "id": "book/26-capabilities/borrowed",
+    "expectCodes": [
+        "FLET1736"
+    ],
+    "expectExit": 1
+}

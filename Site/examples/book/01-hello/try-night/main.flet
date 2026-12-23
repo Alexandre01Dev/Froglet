@@ -1,0 +1,2 @@
+print("Kero wakes up.");
+print("Kero jumps", 3, "times.");

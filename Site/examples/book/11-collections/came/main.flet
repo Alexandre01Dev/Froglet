@@ -1,0 +1,7 @@
+var came = Set<String>();
+print(came.add("Kero"));
+print(came.add("Lily"));
+print(came.add("Kero"));
+
+print(came, came.length);
+print(came.contains("Moss"));

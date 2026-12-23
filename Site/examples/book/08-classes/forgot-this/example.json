@@ -1,0 +1,7 @@
+{
+    "id": "book/08-classes/forgot-this",
+    "expectCodes": [
+        "FLET1202"
+    ],
+    "expectExit": 1
+}

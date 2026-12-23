@@ -204,14 +204,13 @@ export fun App(): Node {
             <p>{"The program uses files, other programs or variables of the system, and "}<code>{"project.pad"}</code>{" does not allow it. Each of these calls would fail while the program runs."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the line that the message gives, for example "}<code>{"capability fs \"data\""}</code>{" for the folder "}<code>{"data"}</code>{", or "}<code>{"capability fs-read \"data\""}</code>{" to read only."}</p>
             <Example id="notes/files/no-grant-oops"/>
-            <p>{"See "}<Xref page="std/process">{"std.process"}</Xref>{", "}<Xref page="book/26-capabilities">{"Capabilities: what a program may do"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="std/process">{"std.process"}</Xref>{", "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{"."}</p>
         </section>
         <section id="FLET4203">
             <h3><code>{"FLET4203"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"'capability …' is requested, but no module the programs use reaches …: remove the line, or it will be shown to users and stores for nothing."}</code></p>
             <p><code>{"project.pad"}</code>{" asks for a capability that the program never uses. It would be shown to users and to stores for nothing."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the line."}</p>
-            <p>{"See "}<Xref page="book/26-capabilities">{"Capabilities: what a program may do"}</Xref>{"."}</p>
         </section>
         <section id="FLET4204">
             <h3><code>{"FLET4204"}</code> <small>{"not reported yet"}</small></h3>

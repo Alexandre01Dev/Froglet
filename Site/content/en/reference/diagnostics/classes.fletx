@@ -40,7 +40,7 @@ export fun App(): Node {
             <ul><li><code>{"Module '…' comes from package '…', which this project does not depend on directly; add it with 'frog add …'."}</code></li><li><code>{"Package '…' imports '…' from package '…' without declaring it as a dependency."}</code></li></ul>
             <p>{"A file uses a module of a package that the project does not name: it is there because another package needs it, and could go with it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add it to the "}<code>{"dependencies"}</code>{" of "}<code>{"project.pad"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{", "}<Xref page="tools/packages/overview">{"Packages"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>{"."}</p>
         </section>
         <section id="FLET1735">
             <h3><code>{"FLET1735"}</code></h3>
@@ -75,7 +75,7 @@ export fun App(): Node {
             <p>{"The project or the package lists what its code may reach ("}<code>{"capabilities"}</code>{", in "}<code>{"project.pad"}</code>{"), and this file reaches something that is not in the list: files, programs, the network. The message shows the way that leads there."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the word that the message gives: "}<code>{"capabilities fs"}</code>{". If a package brings it and you did not expect that, look into it before you accept."}</p>
             <Example id="book/19-modules-and-projects/capability-oops"/>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{"."}</p>
         </section>
         <section id="FLET1737">
             <h3><code>{"FLET1737"}</code> <small>{"not reported yet"}</small></h3>
@@ -95,7 +95,7 @@ export fun App(): Node {
             <p><code>{"…, but the project forbids it (…): …. No command-line option overrides a 'forbid'."}</code></p>
             <p><code>{"project.pad"}</code>{" forbids this module, this package or this capability with a line "}<code>{"forbid"}</code>{", and a file reaches it. The message gives the whole way."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the use, or the line "}<code>{"forbid"}</code>{". No option of the command line goes over it."}</p>
-            <p>{"See "}<Xref page="std/fs">{"std.fs and std.env"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{"."}</p>
         </section>
         <section id="FLET1747">
             <h3><code>{"FLET1747"}</code> <small>{"not reported yet"}</small></h3>

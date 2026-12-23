@@ -1,0 +1,12 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+}
+
+fun hop(ref spot: Spot, far: Int) {
+    spot.x += far;
+}
+
+var kero = Spot();
+hop(ref kero, 5);
+print(kero.x);

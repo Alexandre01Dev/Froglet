@@ -1,0 +1,10 @@
+var eaten = 0;
+
+fun eat(flies: Int) {
+    const full = flies > 3;
+    eaten += flies;
+    print("eaten:", eaten, "full:", full);
+}
+
+eat(2);
+eat(5);
