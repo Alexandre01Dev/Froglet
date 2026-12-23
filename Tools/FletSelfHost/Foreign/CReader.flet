@@ -131,6 +131,22 @@ export fun cName(name: String): String {
     };
 }
 
+/// A call to which the body of a function gives one of its parameters, or a part of it.
+export class CGiven {
+    var name: String;
+    /// The place of the argument.
+    var place: Int;
+    /// The arguments that lead out of the body: what the function called leaves there stays after the call.
+    var outside: List<Int> = [];
+    /// What it lets go would be the caller's: more than an address that C gave.
+    var isItself: Bool = false;
+
+    init(name: String, place: Int) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
 export class CParameter {
     var name: String;
     var type: CType;
@@ -143,9 +159,20 @@ export class CParameter {
     var isNonNull: Bool = false;
     /// A `char *` that is only read, though its type does not say so.
     var isText: Bool = false;
-    /// Whether the function keeps it after it returns, as its body shows (Foreign/CKeeping.flet), and the functions its body gives it to.
+    /// What the body of the function shows (Foreign/CKeeping.flet): whether C keeps it after the function returns, and the calls that the
+    /// body gives it to.
     var kept: Int = 0;
-    var givenTo: List<String> = [];
+    var givenTo: List<CGiven> = [];
+    /// C frees it, or has it for good and frees it later.
+    var isFreed: Bool = false;
+    /// C takes more than the first value that it leads to; and a place in it is a product, `m[i * n + j]`, so `n` is not how many there are.
+    var isIndexed: Bool = false;
+    var isProduct: Bool = false;
+    /// `last` of `(const int *first, const int *last)`: the pointer that it is compared with.
+    var endsAt: String = "";
+    /// What the function gives may be it again; and the parameters by which it is left: `*slot = text`.
+    var isGivenBack: Bool = false;
+    var leavesIn: List<Int> = [];
 
     init(name: String, type: CType) {
         this.name = name;
@@ -240,6 +267,9 @@ export class CFunction {
     var isInline: Bool = false;
     /// Its body is in the text read.
     var isDefined: Bool = false;
+    /// Its body was read, here or in the project's source; and it only looks: it calls nothing, and gives something it worked out.
+    var isRead: Bool = false;
+    var isLook: Bool = false;
     /// The header says that it cannot be called here.
     var isUnavailable: Bool = false;
     /// Its body is in a C++ file: what it throws has to be caught.
@@ -575,8 +605,8 @@ export class CReader {
                     function.bodyStart = body;
                     function.bodyEnd = this.at - 1;
                     if (givesText(function.type)) {
-                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd);
-                        if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd)) {
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>());
+                        if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
                             function.releasedBy = "free";
                         }
                     }
@@ -1370,6 +1400,10 @@ export class CReader {
                 this.accepts(":");
                 CInteger? no = this.readExpression(2);
                 left = if (left == null) null else if (left.value != 0) yes else no;
+                if (left != null && left.value < 0 && (yes?.isUnsigned ?? true) != (no?.isUnsigned ?? true)) {
+                    // (1 ? -1 : 0u) is 4294967295: the two sides become one type.
+                    left = null;
+                }
                 continue;
             }
             CInteger? right = this.readExpression(here + 1);

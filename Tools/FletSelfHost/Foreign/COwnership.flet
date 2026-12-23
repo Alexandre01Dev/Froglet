@@ -2,8 +2,8 @@
 // the caller's, so a yes needs every use of the block to be one of a short list; any other use says no.
 import Foreign.CTokens.{CToken, CTokenKind};
 
-fun isAllocator(name: String): Bool {
-    return ["malloc", "calloc", "realloc", "strdup", "strndup"].contains(name);
+fun isAllocator(name: String, makers: Set<String>): Bool {
+    return ["malloc", "calloc", "realloc", "strdup", "strndup"].contains(name) || makers.contains(name);
 }
 
 /// The functions of the C library that write in their first argument and keep nothing. What they give, which is that argument, must be
@@ -92,8 +92,9 @@ fun isStatement(tokens: List<CToken>, start: Int, at: Int, end: Int): Bool {
     return startsStatement(tokens, start, at) && close + 1 < end && tokens[close + 1].text == ";";
 }
 
-/// Whether the body between `start` and `end` returns, on every way out, NULL or a block it made and gave to nobody else.
-export fun givesNewBlock(tokens: List<CToken>, start: Int, end: Int): Bool {
+/// Whether the body between `start` and `end` returns, on every way out, NULL or a block it made and gave to nobody else. `makers`: the functions of
+/// the program that are known to do so.
+export fun givesNewBlock(tokens: List<CToken>, start: Int, end: Int, makers: Set<String>): Bool {
     List<String> names = [];
     var made = false;
     for (k in start..end) {
@@ -109,14 +110,14 @@ export fun givesNewBlock(tokens: List<CToken>, start: Int, end: Int): Bool {
             if (!names.contains(tokens[first].text)) {
                 names.add(tokens[first].text);
             }
-        } else if (isAllocator(tokens[first].text) && isAllocation(tokens, first, end)) {
+        } else if (isAllocation(tokens, first, end, makers)) {
             made = true;
         } else {
             return false;
         }
     }
     for (name in names) {
-        if (!isOwnBlock(tokens, start, end, name)) {
+        if (!isOwnBlock(tokens, start, end, name, makers)) {
             return false;
         }
         made = true;
@@ -125,8 +126,8 @@ export fun givesNewBlock(tokens: List<CToken>, start: Int, end: Int): Bool {
 }
 
 /// Whether a call of an allocator starts at `at` and is all of the value: `;` or `,` follows it.
-fun isAllocation(tokens: List<CToken>, at: Int, end: Int): Bool {
-    if (!isAllocator(tokens[at].text) || at + 1 >= end || tokens[at + 1].text != "(") {
+fun isAllocation(tokens: List<CToken>, at: Int, end: Int, makers: Set<String>): Bool {
+    if (!isAllocator(tokens[at].text, makers) || at + 1 >= end || tokens[at + 1].text != "(") {
         return false;
     }
     Int close = closeOf(tokens, at + 1, end);
@@ -146,7 +147,7 @@ fun isDeclaredAt(tokens: List<CToken>, start: Int, k: Int): Bool {
 }
 
 /// Whether `name` is a variable of the body that only ever holds a block it made, and that nothing else is given.
-fun isOwnBlock(tokens: List<CToken>, start: Int, end: Int, name: String): Bool {
+fun isOwnBlock(tokens: List<CToken>, start: Int, end: Int, name: String, makers: Set<String>): Bool {
     var declared = 0;
     var isMade = false;
     for (k in start..end) {
@@ -171,8 +172,8 @@ fun isOwnBlock(tokens: List<CToken>, start: Int, end: Int, name: String): Bool {
             if (isNull(tokens[value]) && value + 1 < end && [";", ","].contains(tokens[value + 1].text)) {
                 continue;
             }
-            Int close = if (isAllocator(tokens[value].text)) closeOf(tokens, value + 1, end) else end;
-            Bool whole = isAllocation(tokens, value, end) || (tested && close + 2 < end && tokens[close + 1].text == ")" &&
+            Int close = if (isAllocator(tokens[value].text, makers)) closeOf(tokens, value + 1, end) else end;
+            Bool whole = isAllocation(tokens, value, end, makers) || (tested && close + 2 < end && tokens[close + 1].text == ")" &&
                 (["==", "!="].contains(tokens[close + 2].text) || tokens[close + 2].text == ")" || tokens[k - 2].text == "!"));
             if (!whole) {
                 return false;
@@ -245,32 +246,94 @@ fun isHarmless(tokens: List<CToken>, start: Int, end: Int, k: Int, name: String)
     return after == ";" && from > start && tokens[from - 1].text == "return" && pastCasts(tokens, from, end) == k;
 }
 
-/// Whether the body shows that what it gives stays its own: a literal, a part of something, a variable that is not of the body.
-export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int): Bool {
+/// Whether the body shows that what it gives stays its own: a literal, a part of something, a variable that is not of the body, or what one of
+/// `owners` gives, functions that give what is theirs.
+export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>): Bool {
     for (k in start..end) {
-        if (tokens[k].kind != CTokenKind.Name || tokens[k].text != "return") {
-            continue;
-        }
-        Int first = pastCasts(tokens, k + 1, end);
-        if (tokens[first].kind == CTokenKind.Text) {
+        if (tokens[k].kind == CTokenKind.Name && tokens[k].text == "return" && isOwnValue(tokens, start, end, k + 1, owners, 0)) {
             return true;
-        }
-        var at = first;
-        while (at < end && tokens[at].text != ";") {
-            if (tokens[at].text == "->" || tokens[at].text == ".") {
-                return true;
-            }
-            at += 1;
-        }
-        if (at == first + 1 && tokens[first].kind == CTokenKind.Name && !isNull(tokens[first])) {
-            var isOwn = false;
-            for (j in start..end) {
-                isOwn = isOwn || (tokens[j].text == tokens[first].text && isDeclaredAt(tokens, start, j));
-            }
-            if (!isOwn) {
-                return true;
-            }
         }
     }
     return false;
+}
+
+/// Where the brackets at `at` close when they are a cast, `(const char *)`, `(string)text`, else -1.
+fun endOfCast(tokens: List<CToken>, at: Int, end: Int): Int {
+    Int close = closeOf(tokens, at, end);
+    if (close + 1 >= end) {
+        return -1;
+    }
+    for (k in at + 1..close) {
+        if (tokens[k].kind != CTokenKind.Name && tokens[k].text != "*") {
+            return -1;
+        }
+    }
+    CToken after = tokens[close + 1];
+    return if (close > at + 1 && (after.kind == CTokenKind.Name || after.kind == CTokenKind.Text || ["(", "&", "*"].contains(after.text))) close else -1;
+}
+
+/// Whether the expression at `from`, up to its `;` or `,`, leads to memory that is not the caller's, as far as it shows.
+fun isOwnValue(tokens: List<CToken>, start: Int, end: Int, from: Int, owners: Set<String>, depth: Int): Bool {
+    var last = from;
+    var at = from;
+    while (last < end && ![";", ",", ")", "}"].contains(tokens[last].text)) {
+        if (tokens[last].text == "?") {
+            // What is tested says nothing of what is given.
+            at = last + 1;
+        }
+        last = if (["(", "[", "{"].contains(tokens[last].text)) closeOf(tokens, last, end) + 1 else last + 1;
+    }
+    while (at < last) {
+        CToken token = tokens[at];
+        String after = if (at + 1 < last) tokens[at + 1].text else "";
+        if (token.kind == CTokenKind.Text || token.text == "&" || token.text == "*") {
+            return true;
+        }
+        if (token.text == "(") {
+            Int close = endOfCast(tokens, at, last);
+            at = if (close < 0) at + 1 else close + 1;
+            continue;
+        }
+        if (token.kind != CTokenKind.Name || isNull(token)) {
+            at += 1;
+            continue;
+        }
+        // hooks->allocate(n) calls; item->name is a part of something.
+        var called = at;
+        while (called + 2 < last && [".", "->"].contains(tokens[called + 1].text)) {
+            called += 2;
+        }
+        if (called + 1 < last && tokens[called + 1].text == "(") {
+            if (called == at && owners.contains(token.text)) {
+                return true;
+            }
+            at = closeOf(tokens, called + 1, last) + 1;
+            if (at < last && ["[", ".", "->", "+", "-"].contains(tokens[at].text)) {
+                return true;
+            }
+            continue;
+        }
+        if (["[", ".", "->", "+", "-"].contains(after) || isGivenOwn(tokens, start, end, token.text, owners, depth)) {
+            return true;
+        }
+        at += 1;
+    }
+    return false;
+}
+
+/// Whether `name` is not a variable of the body, or is one that takes somewhere what is not the caller's: `char *name = names[k];`.
+fun isGivenOwn(tokens: List<CToken>, start: Int, end: Int, name: String, owners: Set<String>, depth: Int): Bool {
+    var isDeclared = false;
+    var isOwn = false;
+    for (k in start..end) {
+        if (tokens[k].kind != CTokenKind.Name || tokens[k].text != name || (k > start && [".", "->"].contains(tokens[k - 1].text))) {
+            continue;
+        }
+        Bool here = isDeclaredAt(tokens, start, k);
+        isDeclared = isDeclared || here;
+        // `*text = c` writes in it.
+        Bool taken = k + 2 < end && tokens[k + 1].text == "=" && (here || k == start || tokens[k - 1].text != "*");
+        isOwn = isOwn || (taken && depth < 4 && isOwnValue(tokens, start, end, k + 2, owners, depth + 1));
+    }
+    return isOwn || !isDeclared;
 }

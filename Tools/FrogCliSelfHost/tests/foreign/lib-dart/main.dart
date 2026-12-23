@@ -1,10 +1,13 @@
 // Every kind of value of club.flet, from Dart: what goes and comes, what is refused, what is let go of.
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:club/club.dart';
+import 'package:club/src/library.dart' show answer;
 
 void refused(String what, Object? Function() call) {
   try {
@@ -178,37 +181,78 @@ Future<void> isolates() async {
   }
 }
 
-/// How many bytes `turns` calls of `make` leave, once their isolate has ended.
-Future<int> left(void Function() make, int turns) async {
-  Future<int> round() async {
+final class _MacHeap extends Struct {
+  @Uint32()
+  external int blocks;
+  @Size()
+  external int used;
+  @Size()
+  external int most;
+  @Size()
+  external int taken;
+}
+
+/// Of glibc's ten numbers, the bytes of the large blocks are the fifth, those of the others the eighth.
+final class _LinuxHeap extends Struct {
+  @Array(10)
+  external Array<Size> numbers;
+}
+
+@Native<Void Function(Pointer<Void>, Pointer<_MacHeap>)>(symbol: 'malloc_zone_statistics')
+external void _macHeap(Pointer<Void> zone, Pointer<_MacHeap> into);
+@Native<_LinuxHeap Function()>(symbol: 'mallinfo2')
+external _LinuxHeap _linuxHeap();
+@Native<Pointer<Void> Function(Size, Size)>(symbol: 'calloc')
+external Pointer<Void> _calloc(int count, int size);
+final _heap = _calloc(1, 64).cast<_MacHeap>();
+
+/// The bytes of C that are in use: what a call lends the library, and what stands there for a function of Dart. Not the objects of
+/// the library, whose memory is its own.
+int lent() {
+  if (!Platform.isMacOS) return _linuxHeap().numbers[4] + _linuxHeap().numbers[7];
+  _macHeap(nullptr, _heap);
+  return _heap.ref.used;
+}
+
+/// The place that the library finds for one object more: it gives that of an object let go of again.
+int place() {
+  final game = Game('one more');
+  final number = answer.cast<Pointer<Void>>().value.address & 0xffffff;
+  game.dispose();
+  return number;
+}
+
+/// After eight isolates that call `make` `turns` times and end: the highest place that the library finds, and how many bytes the last
+/// six left.
+Future<(int, int)> left(void Function() make, int turns) async {
+  var highest = 0, before = 0;
+  for (var round = 0; round < 8; round++) {
     await Isolate.run(() {
       for (var turn = 0; turn < turns; turn++) {
         make();
       }
     });
-    return ProcessInfo.currentRss;
+    highest = max(highest, place());
+    if (round == 1) before = lent();
   }
-
-  await round();
-  final before = await round();
-  await round();
-  return await round() - before;
+  return (highest, lent() - before);
 }
 
 Future<void> memory() async {
-  // Each of these would leave 6 to 20 MB a round if it were not let go of.
-  const least = 6 * 1024 * 1024;
-  for (final (what, make, turns) in <(String, void Function(), int)>[
-    ('games', () => Game('dropped'), 100000),
-    ('games disposed of', () => Game('dropped').dispose(), 100000),
-    ('functions', () => each(['a'], (name, place) => 1), 100000),
-    ('bells', () => Bell((number) {}).press(), 50000),
-    ('lists of games', () => games(20), 10000),
-    ('texts', () => greeting(name: 'x' * 1000), 100000),
-    ('failures', () => attempt(() => parse('')), 50000),
+  for (final (what, make, turns, objects) in <(String, void Function(), int, int)>[
+    ('games', () => Game('dropped'), 50000, 1),
+    ('games disposed of', () => Game('dropped').dispose(), 50000, 1),
+    ('functions', () => each(['a'], (name, place) => 1), 50000, 0),
+    ('bells', () => Bell((number) {}).press(), 50000, 1),
+    ('lists of games', () => games(20), 5000, 20),
+    ('texts', () => greeting(name: 'x' * 1000), 50000, 0),
+    ('failures', () => attempt(() => parse('')), 50000, 0),
   ]) {
-    final bytes = await left(make, turns);
-    print('$turns $what: ${bytes < least ? 'none is left' : '$bytes bytes are left'}');
+    final (highest, bytes) = await left(make, turns);
+    // Objects that all stayed would fill the places of eight rounds; those that Dart has not collected yet fill two or three. The list
+    // of the places is in the memory of C too.
+    final kept = objects > 0 && highest > 5 * turns * objects ? '$highest places are taken' : bytes > 2 << 20 ? '$bytes bytes are left' : 'none is left';
+    print('$turns $what: $kept');
   }
 }
 

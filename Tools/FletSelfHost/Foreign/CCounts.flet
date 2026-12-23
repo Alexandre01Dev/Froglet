@@ -146,7 +146,46 @@ export fun isLengthBeside(count: String, isSize: Bool, pointer: String): Bool {
     if (isTextLength(count, pointer) || isCountOf(count, pointer, true) || (isSize && (count == "" || isVagueCount(count)))) {
         return true;
     }
-    return ["data", "buf", "buffer", "bytes", "chunk", "ptr", "block"].contains(lastWord(pointer)) && isPlainCount(count) && isCountName(count);
+    return isData(pointer) && isPlainCount(count) && isCountName(count);
+}
+
+fun isData(pointer: String): Bool {
+    return ["data", "buf", "buffer", "bytes", "chunk", "ptr", "block"].contains(lastWord(pointer));
+}
+
+/// What the number `count` says of the text `text` that C gives beside it: nothing, at most how long it is, or how long it is. A wrong yes
+/// would read past the text, in whatever the memory holds there: `{ const char *title; int length; }` of a song, `{ const char *name; size_t size; }` of
+/// a file. Where the names leave a doubt the text ends at its zero too.
+export const lengthOfNothing = 0;
+export const lengthAtMost = 1;
+export const lengthExactly = 2;
+
+export fun lengthBeside(count: String, isSize: Bool, text: String): Int {
+    // `titleLength` and `title`, `alen` and `abuf`
+    if (isCountOf(count, text, true) || (isContent(text) && isTextLength(count, text))) {
+        return lengthExactly;
+    }
+    if (isData(text) && isPlainCount(count) && isCountName(count)) {
+        // { const char *key; int count; } is how often a word was seen; `data` and `size` are the two of one thing.
+        return if (isSize || ["n", "size", "sz"].contains(lastWord(count))) lengthExactly else lengthAtMost;
+    }
+    if (count == "") {
+        return if (isSize) lengthAtMost else lengthOfNothing;
+    }
+    // `len` is a word of programs; a road and a film have a length too.
+    return if (isTextLength(count, text) && (isSize || !["length", "bytes"].contains(lastWord(count)))) lengthAtMost else lengthOfNothing;
+}
+
+/// Whether a pointer of this name leads to the characters or bytes of something, and is not the name of a thing.
+export fun isContent(pointer: String): Bool {
+    return ["data", "buf", "buffer", "bytes", "chunk", "ptr", "block", "text", "txt", "str", "string", "s", "p", "at", "body", "content", "contents", "payload", "message", "msg", "value",
+        "val", "input", "output", "in", "out", "source", "src", "line", "start", "begin", "raw", "token", "word", "part", "slice", "view", "characters", "chars", "utf8", "json", "xml",
+        "html", "csv", "sql", "query", "code", "packet", "frame", "record", "field", "key", "segment", "span", "piece", "literal", "lexeme", "first", "ch"].contains(lastWord(pointer));
+}
+
+/// Whether a text of this name is that of a thing that may have a length of its own, in seconds or in metres.
+fun isThing(text: String): Bool {
+    return ["title", "song", "track", "album", "movie", "film", "video", "clip", "road", "street", "river", "route", "cable", "rope", "boat", "color", "colour", "kind"].contains(lastWord(text));
 }
 
 /// Whether `count` says the length of the text `text`: `len`, `text_length`, `nbytes`; not `size`, `n`, `max_len` or `line_length`.
@@ -376,9 +415,16 @@ class CCounter {
             this.ofOne.add(owned[at]);
         }
         this.readSaid();
+        for (parameter in this.parameters) {
+            if (parameter.isProduct && parameter.countedBy == "" && parameter.count < 0) {
+                // m[i * n + j]: `n` is not how many there are, and the body says it as `double m[n * n]` does.
+                parameter.countedBy = "?";
+            }
+        }
         this.readNames();
         this.readRuns();
         this.readCountsBefore();
+        this.readEnds();
         for (at in 0..this.parameters.length) {
             if (this.isFree(at) && this.isWritten(at) && this.roles[at] == CRole.Values && this.isBytes(at)) {
                 this.found.roomOf[at] = this.roomFor(at);
@@ -388,6 +434,24 @@ class CCounter {
             }
         }
         return this.found;
+    }
+
+    /// `const int *first, const int *last`: the second is where the values of the first end, as the body shows, or their names.
+    fun readEnds() {
+        for (at in 0..this.parameters.length) {
+            for (k in 0..this.parameters.length) {
+                if (k == at || !this.isPointer(at) || !this.isPointer(k) || this.found.countOf[at] >= 0 || this.found.countOf[k] >= 0 || !this.isSameType(at, k)) {
+                    continue;
+                }
+                String start = lastWord(this.name(at));
+                String end = lastWord(this.name(k));
+                Bool named = k == at + 1 && ((start == "begin" && end == "end") || (start == "first" && end == "last" && this.roles[at] == CRole.Values));
+                if (this.found.trouble == "" && (this.parameters[at].endsAt == this.name(k) || named) && this.name(k) != "") {
+                    this.found.trouble = "${this.shown(k)} is where what ${this.shown(at)} leads to ends, in the same memory, and Froglet gives C a copy of each: " +
+                        "write a C function that takes one pointer and a length";
+                }
+            }
+        }
     }
 
     /// `__counted_by(n)`, `double x[n]`.
@@ -516,7 +580,9 @@ class CCounter {
     /// Whether the pointer `at` may be counted by `count`, which is not named after it. `beside`: they touch; `last`: the pointer that does.
     fun joins(at: Int, count: Int, beside: Bool, last: Int): Bool {
         if (this.roles[at] == CRole.Text) {
-            return beside && (this.name(count) == "" || isTextLength(this.name(count), this.name(at)));
+            // `const char *title, int length`: a song's, maybe.
+            Bool isOther = isThing(this.name(at)) && this.name(count).toLower() == "length" && !this.parameters[count].type.isSize;
+            return beside && !isOther && (this.name(count) == "" || isTextLength(this.name(count), this.name(at)));
         }
         if (this.roles[at] == CRole.Pointers) {
             // `Node **nodes, int count`, `char **out, int max`; not `Pool **pool, int size`, which makes one.
@@ -584,6 +650,10 @@ class CCounter {
             return if (!this.isMany(at) || (at + 1 < this.parameters.length && this.roles[at + 1] == CRole.Values && this.isCounter(at + 1))) "" else "C writes in ${name}, ${how}";
         }
         Bool bytes = this.isBytes(at);
+        if (!bytes && this.parameters[at].isIndexed) {
+            // The body takes several: bins[letter]++.
+            return "C writes in ${name}, ${how}";
+        }
         for (k in 0..this.parameters.length) {
             // `color` says no length of the text `s`; of `out` or `buf`, it does not say that there is none.
             Bool isOther = isOtherName(this.name(k)) && !isOutName(this.name(at)) && !this.isMany(at);

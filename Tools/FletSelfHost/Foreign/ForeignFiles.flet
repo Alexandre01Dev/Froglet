@@ -10,7 +10,7 @@ import Foreign.CTokens.{CTokens, CToken, CMacro};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
-import Foreign.CKeeping.{readKept, settleKept};
+import Foreign.CKeeping.{CBodies};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
@@ -370,53 +370,69 @@ fun noteCpp(declared: CDeclarations, platform: CPlatform): Bool {
     return found;
 }
 
-/// Says of each function of a header what the project's source shows: whether a `char *` that it gives is the caller's to free, and which
-/// parameters it keeps. Gives the sources it read.
+/// Says of each function of a header what the project's source shows: whether a `char *` that it gives is the caller's to free, and what it does
+/// with its parameters. What a source gives to another of the project is followed there. Gives the sources it read.
 fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): List<String> {
     List<String> sources = [];
-    Map<String, CFunction> bodies = {};
-    readKept(declared, tokens.tokens);
-    for (function in declared.functions) {
-        if (function.isDefined) {
-            bodies[function.name] = function;
-        }
-    }
-    for (k in 0..declared.files.length) {
-        var asked = false;
-        for (function in declared.functions) {
-            asked = asked || (function.file == k && !declared.system[k] && !function.isDefined);
-        }
-        if (!asked) {
-            continue;
-        }
-        for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
-            FileText? text = readAllText(source);
-            if (text == null || text.text.length > mostOfSource || sources.contains(source) || isCppFile(source)) {
+    Set<String> headers = Set<String>();
+    CBodies bodies = CBodies();
+    bodies.add(declared, tokens.tokens);
+    List<CDeclarations> pending = [declared];
+    // A source in `src/` includes its header without saying where it is.
+    List<String> folders = [];
+    var length = 0;
+    while (pending.length > 0) {
+        CDeclarations read = pending.pop();
+        for (k in 0..read.files.length) {
+            String file = read.files[k];
+            Bool isHeader = file.toLower().endsWith(".h") || read.files[0] == declared.files[0];
+            if (read.system[k] || !isHeader || headers.contains(file) || !read.functions.any(fun(function: CFunction): Bool => function.file == k && !function.isDefined)) {
                 continue;
             }
-            sources.add(source);
-            CTokens read = preprocessC(source, platform, [getDirectoryName(declared.files[k]) ?? ""]);
-            CDeclarations defined = readC(read, platform.shortLong());
-            readKept(defined, read.tokens);
-            for (function in defined.functions) {
-                if (function.isDefined) {
-                    bodies[function.name] = function;
+            headers.add(file);
+            String folder = getDirectoryName(file) ?? "";
+            if (!folders.contains(folder)) {
+                folders.add(folder);
+            }
+            for (source in cSourcesFor(file, k, read, platform)) {
+                FileText? text = readAllText(source);
+                if (text == null || text.text.length > mostOfSource || length > mostOfSources || sources.contains(source) || declared.files.contains(source) || isCppFile(source)) {
+                    continue;
                 }
+                sources.add(source);
+                length += text.text.length;
+                CTokens body = preprocessC(source, platform, folders);
+                CDeclarations defined = readC(body, platform.shortLong());
+                bodies.add(defined, body.tokens);
+                pending.add(defined);
             }
         }
     }
-    settleKept(bodies);
+    bodies.settle();
     for (function in declared.functions) {
-        CFunction? body = bodies.get(function.name);
+        CFunction? body = bodies.shared.get(function.name);
         if (body == null || function.isDefined || declared.system[function.file]) {
             continue;
         }
+        function.isRead = true;
+        function.isLook = body.isLook;
         function.givesItsOwn = body.givesItsOwn;
         if (function.releasedBy == "") {
             function.releasedBy = body.releasedBy;
         }
         for (k in 0..min(function.type.parameters.length, body.type.parameters.length)) {
-            function.type.parameters[k].kept = body.type.parameters[k].kept;
+            CParameter shown = body.type.parameters[k];
+            CParameter parameter = function.type.parameters[k];
+            parameter.kept = shown.kept;
+            parameter.isFreed = shown.isFreed;
+            parameter.isIndexed = shown.isIndexed;
+            parameter.isProduct = shown.isProduct;
+            for (other in 0..min(function.type.parameters.length, body.type.parameters.length)) {
+                // By its name in the header.
+                if (shown.endsAt != "" && body.type.parameters[other].name == shown.endsAt) {
+                    parameter.endsAt = function.type.parameters[other].name;
+                }
+            }
         }
     }
     return sources;
@@ -424,6 +440,8 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
 
 /// A longer C file is not read for what its functions give: an editor asks at every key.
 const mostOfSource = 400000;
+/// How much of the project's C is read for one header.
+const mostOfSources = 4000000;
 
 /// The unit of the Rust file at `path`, the module `name`: a file alone, or the root of a Cargo package's library. Its shim is a
 /// part of the crate that the program's Rust files are compiled in (rustCrate).

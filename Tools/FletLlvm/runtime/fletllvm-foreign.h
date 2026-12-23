@@ -69,6 +69,8 @@ void flet_check_items(FletCall *call, const void *items, size_t size, const char
 
 /* The letters are fletllvm-extern.h's: a s i l Int8 to Int64, h t j m UInt8 to UInt64, b Bool, f Float32, d Float64. */
 int64_t flet_to_int(FletCall *call, const FletValue *value, char letter);
+/* The field `field`, of a few bits, does not hold `value`. */
+void flet_fail_bits(FletCall *call, const FletValue *value, const char *field);
 double flet_to_real(FletCall *call, const FletValue *value);
 float flet_to_single(FletCall *call, const FletValue *value);
 bool flet_to_bool(FletCall *call, const FletValue *value);
@@ -150,6 +152,8 @@ void flet_give_text(FletCall *call, FletValue *to, const char *text);
 void flet_give_bytes(FletCall *call, FletValue *to, const char *text, size_t length);
 /* `length` bytes, or up to the zero when it is negative. */
 void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length);
+/* The same, up to a zero that comes before: `length` may be about something else. */
+void flet_give_text_within(FletCall *call, FletValue *to, const char *text, int64_t length);
 /* Fails when C gives NULL where its header says _Nonnull (FLET3111). */
 void flet_not_null(FletCall *call, const void *given);
 void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size);
