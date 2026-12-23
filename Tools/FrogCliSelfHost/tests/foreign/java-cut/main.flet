@@ -3,7 +3,7 @@ using interop.java;
 import Odd.*
 
 fun attempt(what: fun(): Any?): Void {
-    try { print(what()); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+    try { print(what() ?? "null"); } catch (e: Error) { print("${e.code}: ${e.message}"); }
 }
 
 attempt(fun(): Any? => half());

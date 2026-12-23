@@ -627,6 +627,9 @@ static void flet_java_lengthen_stack(void) {
         return;
     /* The system keeps the page before the end closed. */
     char *top = (char *)pthread_get_stackaddr_np(pthread_self()), *closed = top - size - page, *wanted = top - 2048 * page;
+    /* The system often keeps what lies below for this stack to grow (up to `ulimit -Hs`), and gives it to nobody: it is opened. */
+    if (mprotect(wanted, (size_t)(closed - wanted) + page, PROT_READ | PROT_WRITE) == 0)
+        return;
     char *more = (char *)mmap(wanted, (size_t)(closed - wanted), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (more == wanted)
         mprotect(closed, page, PROT_READ | PROT_WRITE);

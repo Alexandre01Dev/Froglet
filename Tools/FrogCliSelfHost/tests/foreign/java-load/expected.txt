@@ -1,6 +1,6 @@
 Built native executable: <dir>/load
 841013340 and no leak
 3000000 3200000 true 0
-a�b 3
+'Load.half' gave a text with half of a character (a surrogate alone), which a String does not hold: give its chars as an int[].
 300000 299999 44999850000 [0.5, 1.5]
 true

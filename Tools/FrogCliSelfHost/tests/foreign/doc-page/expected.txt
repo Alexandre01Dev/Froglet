@@ -1,5 +1,5 @@
 // physics.h, a C file: 6 names for Froglet.
-// In a program beside it: import physics.{Vec2, World}
+// In a program beside it: import physics.{Vec2, World} using interop.c
 
 /// The pull of the Earth.
 const GRAVITY: Float = 9.81
@@ -9,6 +9,7 @@ record Vec2(x: Float, y: Float)
 
 /// A world: only its functions know what it holds.
 class World {
+    // `World` has no constructor that a program may call: world_new(...) gives one.
     /// Lets it go, with `world_free`. Nothing else does: C does not say who keeps what a function gives.
     fun dispose()
 }
@@ -25,7 +26,7 @@ fun world_free(world: World)
 // 1 name that Froglet cannot use:
 //   log_all (physics.h:17): it takes `...`: write a C function with the parameters you need, and call that.
 // shapes.rs, a Rust file: 3 names for Froglet.
-// In a program beside it: import shapes.{Square, sides}
+// In a program beside it: import shapes.{Square, sides} using interop.rust
 //
 // Shapes.
 
