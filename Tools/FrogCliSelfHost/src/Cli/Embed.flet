@@ -25,7 +25,7 @@ import Host.InputLog.{startInputLog, stopInputLog, inputLogIndex};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Moss.MossLive.{useLiveTokens};
 import Moss.MossPage.{MossPageToken};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -463,7 +463,7 @@ class Embedding {
                 told.add(name);
                 Bool isNamed = function.libraryFiles.containsKey(platform);
                 Diagnostic problem = this.externProblem(error.code, if (isNamed) error.message else "The native library '${name}' is not beside ${getFileName(this.target.entry)}, and no project.pad says where it is.", authors, authors.externs[i]);
-                if (!isNamed) { problem.help = "Put lib${name}${if (platform.startsWith("osx")) ".dylib" else ".so"} in the page's folder, or write in project.pad: native ${name} { ${platform} = \"native/<file>\" }"; }
+                if (name.toLower() == "app") { problem.help = "A function of the application is declared with extern \"app\", in small letters."; } else if (!isNamed) { problem.help = "Put lib${name}${if (platform.startsWith("osx")) ".dylib" else ".so"} in the page's folder, or write in project.pad: native ${name} { ${platform} = \"native/<file>\" }"; }
                 this.problems.add(problem);
             }
         }
@@ -483,6 +483,15 @@ class Embedding {
                 if (parameter.defaultValue != null) { continue; }
                 Diagnostic problem = Diagnostic("FLET1883", "${name} is called with nothing when the page opens: its parameter '${parameter.identifier.text}' needs a default.", tree.text.filePath, parameter.span(), tree.text.getPosition(parameter.span().start));
                 problem.help = "What the application gives a page is a value of its store.";
+                this.problems.add(problem);
+                return false;
+            }
+            TypeReferenceSyntax? shown = function.returnType;
+            String type = if (shown == null) "Void" else (shown as TypeReferenceSyntax).name();
+            if (name == "App" && ["Void", "Int", "Float", "Bool", "String"].contains(type)) {
+                TextSpan at = if (shown == null) function.identifier.span() else (shown as TypeReferenceSyntax).span();
+                Diagnostic problem = Diagnostic("FLET1883", "App is what the page shows, a Node, and this one ${if (type == "Void") "returns nothing" else "returns a value of type " + type}.", tree.text.filePath, at, tree.text.getPosition(at.start));
+                problem.help = "Write: export fun App(): Node { return <main></main>; }";
                 this.problems.add(problem);
                 return false;
             }

@@ -352,11 +352,17 @@ export class AppExterns {
         }
         Map<String, AppFunction> byName = {};
         for (module in ordered) {
+            List<String> here = [];
             for (statement in module.syntaxTree.root.statements) {
                 StatementSyntax declaration = declarationOf(statement);
                 if (!(declaration is FunctionDeclarationSyntax)) { continue; }
                 FunctionDeclarationSyntax function = declaration as FunctionDeclarationSyntax;
                 if (!function.isAppExtern()) { continue; }
+                if (here.contains(function.identifier.text)) {
+                    this.report(module, "'${function.identifier.text}' is declared twice in this file for the application: it gives one function for a name.", function.identifier.span());
+                    continue;
+                }
+                here.add(function.identifier.text);
                 AppFunction? made = this.readOne(types, module, function);
                 if (made == null) { continue; }
                 AppFunction? first = byName.get(function.identifier.text);

@@ -59,6 +59,14 @@ check "nor do the bindings offer it" said.txt eval '[ -s round/round.py ] && ! g
 check "a page without App is told how to have one" said.txt eval 'grep -q "error FLET1883: noapp.fletx has nothing to show" said.txt && grep -q "export fun App(): Node" said.txt'
 "$frog" embed edges/ui/privateapp.fletx > said.txt 2>&1
 check "one whose App is not exported, too" said.txt eval 'grep -q "error FLET.*App" said.txt && [ ! -e edges/ui/privateapp.html ]'
+mkdir odd; for line in 'extern "app" fun price(item: String): Int; extern "app" fun price(item: Int): Int;|FLET1881|declared twice in this file' 'extern "App" fun price(item: String): Int;|FLET3102|in small letters' \
+    'store { n: Int = 1; __lfe: Int = 2 }|FLET1883|is the bridge'; do
+    { echo 'include std.dom;'; echo "${line%%|*}"; echo 'export fun App(): Node { return <p>x</p>; }'; } > odd/one.fletx
+    "$frog" embed odd/one.fletx > said.txt 2>&1; code=$?; rest=${line#*|}
+    check "refused with words: ${line%%|*}" said.txt eval '[ $code = 1 ] && grep -q "^error ${rest%%|*}" said.txt && grep -q "${rest#*|}" said.txt'
+done
+printf 'include std.dom;\nexport fun App(): Int { return 5; }\n' > odd/one.fletx; "$frog" embed odd/one.fletx > said.txt 2>&1
+check "an App that is no Node, at its type" said.txt eval 'grep -q "error FLET1883: App is what the page shows, a Node, and this one returns a value of type Int" said.txt && grep -q "one.fletx:2:19" said.txt'
 "$frog" embed edges/ui/screens/everything.fletx --moss-tokens fixed -o fixed > said.txt 2>&1
 d=fixed/.lily/embed/everything.json
 check "tokens may stay as they are written" $d eval 'json $d "all(not s[\"live\"] for s in d[\"styles\"])" && ! grep -q "var(--lf" fixed/everything.html'
