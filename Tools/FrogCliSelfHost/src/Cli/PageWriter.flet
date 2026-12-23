@@ -112,7 +112,8 @@ fun typeNumber(name: String?, numbers: Map<String, Int>, names: List<String>): I
     return numbers[known];
 }
 
-fun functionJson(f: FletFunction, entry: Int, numbers: Map<String, Int>, names: List<String>): String {
+/// `named`: with its parameters' names, for what a call says of an argument of another type.
+fun functionJson(f: FletFunction, entry: Int, numbers: Map<String, Int>, names: List<String>, named: Bool): String {
     List<String> captures = [];
     for (capture in f.captures) {
         String source = lastName(str(capture.source));
@@ -126,8 +127,14 @@ fun functionJson(f: FletFunction, entry: Int, numbers: Map<String, Int>, names: 
     }
     while (types.length > 0 && types[types.length - 1] < 0) { types.removeAt(types.length - 1); }
     Int result = typeNumber(f.runtimeReturnTypeName ?? f.returnTypeName, numbers, names);
+    String shown = "";
+    if (named && types.length > 0) {
+        List<String> parameters = [];
+        for (parameter in f.parameters) { parameters.add(jsonText(parameter.name)); }
+        shown = "," + jsonList(parameters);
+    }
     return "[${jsonText(f.name)},${entry},${f.parameters.length},${f.localCount},${jsonInts(f.capturedLocals)}," +
-        "${jsonList(captures)},${jsonInts(types)},${result}]";
+        "${jsonList(captures)},${jsonInts(types)},${result}${shown}]";
 }
 
 /// The class and its bases, the class first.
@@ -157,7 +164,8 @@ fun emptyDefaultOf(field: FletField): Int {
 
 /// A class as the runtime takes it; its methods by their function's new index (a method whose function was left out
 /// is left out too: nothing in the module calls it).
-fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): String {
+/// `typed`: with its fields' types, for what a store says of a value of another type.
+fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>, numbers: Map<String, Int>, typeNames: List<String>, typed: Bool): String {
     List<String> names = [];
     for (name in cls.assignableTypeNames) { names.add(jsonText(name)); }
     for (name in cls.interfaceNames) { names.add(jsonText(name)); }
@@ -171,7 +179,9 @@ fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): Stri
         if (lastName(str(initial.kind)) == "Integer" && isFloatType(field.runtimeTypeName ?? field.typeName)) {
             value = "{\"F\":\"" + str(initial.integerValue) + "\"}";
         }
-        fields.add("[${jsonText(field.name)},${value},${empty}]");
+        Int type = if (typed) typeNumber(field.runtimeTypeName ?? field.typeName, numbers, typeNames) else -1;
+        String held = if (type < 0) "" else "," + str(type);
+        fields.add("[${jsonText(field.name)},${value},${empty}${held}]");
     }
     // The methods of the class and of its bases, the class's own last (an override replaces the base's).
     List<FletClass> chain = classChain(mod, cls);
@@ -348,6 +358,8 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     List<String> code = [];
     Int topLocals = 1;
     var written = 0;
+    // Whether a value typed Any reaches a typed parameter or field somewhere (Instruction.given).
+    var tells = false;
     // The constants the kept code names, in the order it names them, renumbered. A class's field defaults are values
     // (classJson), not constant indexes, so a module with classes is renumbered too.
     Bool compact = !usage.all;
@@ -357,6 +369,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         if (!keptInstruction[i]) { continue; }
         Instruction instruction = mod.instructions[i];
         String name = ops[i];
+        if (instruction.given != 0) { tells = true; }
         Int? known = opIndex.get(name);
         Int op = 0;
         if (known == null) {
@@ -406,7 +419,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     Map<String, Int> typeNumbers = {};
     List<String> typeNames = [];
     for (i in 0..mod.functions.length) {
-        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames)); }
+        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames, tells)); }
     }
     List<String> records = [];
     for (record in mod.records) {
@@ -431,7 +444,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     }
     List<String> classes = [];
     for (cls in mod.classes) {
-        classes.add(classJson(mod, cls, newFunction));
+        classes.add(classJson(mod, cls, newFunction, typeNumbers, typeNames, tells));
         for (field in cls.fields) {
             if (emptyDefaultOf(field) > 1) { usage.natives["froglet.collection"] = true; }
         }

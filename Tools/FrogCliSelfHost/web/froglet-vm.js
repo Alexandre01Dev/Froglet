@@ -476,7 +476,7 @@ const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
 RESULT=ED.find(e=>e.n=="Result")||RESULT;
 const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
-return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],cell}});
+return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],pn:f[8],cell}});
 // The types of the arguments and the results, each as the test of a value and whether an Int becomes a Float there.
 const TY=M.types.map(t=>({t,ok:t=="Int"||t=="Int64"?$I:t=="String"?v=>typeof v=="string":t=="Bool"?v=>typeof v=="boolean":v=>$is(v,t),f:t.startsWith("Float")}));
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));
@@ -484,6 +484,9 @@ const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.
 // virtual machine does, not read at the wrong place.
 const $of=(r,b)=>{if(!(r instanceof $O))$E("FLET2401","Field access requires a Froglet object.");const c=r.c,w=CD[b];
 if(c!==w&&c.k!==b){if(w&&!c.a.includes(w.n))$E("FLET2401",`Invalid field access for class '${c.n}'.`);c.k=b}return r.f};
+// A value stored in a field: held to its type where the module says it (PageWriter.flet's classJson).
+const $fs=(r,a,b,v)=>{const f=$of(r,b),d=r.c.fd[a],t=TY[d[3]];
+if(t){if(!t.ok(v))$E("FLET2403",`Field '${d[0]}' expects '${$dn(t.t)}', but received '${$ty(v)}'.`);if(t.f)v=$fa(v,"Float")}return f[a]=v};
 const $rv=(r,b)=>r instanceof $R&&(r.d===RD[b]||!RD[b])?r:$E("FLET2005",`Expected record '${RD[b]?RD[b].n:"?"}'.`);
 TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);
 CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
@@ -495,7 +498,7 @@ Object.defineProperty(f,"length",{value:F.p});if(!cs.length)FV[fid]=f;return f};
 const exec=(fid,args,cs)=>frame(FN[fid],args,cs);
 const frame=(F,args,cs)=>{
 const L=new Array(F.l);for(let i=0;i<F.l;i++)L[i]=i<args.length?args[i]===undefined?null:args[i]:null;
-for(let i=0;i<F.pt.length;i++)if(F.pt[i]>=0){const t=TY[F.pt[i]];if(!t.ok(L[i]))$E("FLET2005",`Argument ${i+1} of '${F.n}' expects '${$dn(t.t)}', but received '${$ty(L[i])}'.`);if(t.f)L[i]=$fa(L[i],"Float")}
+for(let i=0;i<F.pt.length;i++)if(F.pt[i]>=0){const t=TY[F.pt[i]];if(!t.ok(L[i]))$E("FLET2005",`${F.pn?`Parameter '${F.pn[i]}'`:`Argument ${i+1} of '${F.n}'`} expects '${$dn(t.t)}', but received '${$ty(L[i])}'.`);if(t.f)L[i]=$fa(L[i],"Float")}
 const cell=F.cell;for(const s of F.cap)L[s]={v:L[s]};
 const S=[];let ip=F.e,H=null,CE=null;
 for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;
@@ -507,7 +510,7 @@ case 3:S.push(cell[a]?L[a].v:L[a]);break;
 case 4:if(cell[a])L[a].v=S.pop();else L[a]=S.pop();break;
 case 5:S.push(cell[a]?{g:()=>L[a].v,s:x=>L[a].v=x}:{g:()=>L[a],s:x=>L[a]=x});break;
 case 6:S.push({g:()=>G[a].v,s:x=>G[a].v=x});break;
-case 7:S.push($or(S.pop(),a));break;
+case 7:{const r=S.pop(),x=$or(r,a);x.s=v=>$fs(r,a,b,v);S.push(x);break}
 case 8:{const r=S.pop(),n=K[a];S.push({g:()=>r[n],s:x=>r[n]=x});break}
 case 9:{const i=S.pop(),c=S.pop();S.push(c instanceof $Q?{g:()=>QF.g(c,i),s:x=>QF.w(c,i,x)}:c instanceof Map&&$ko(i)?{g:()=>$my(c,i),s:x=>$mz(c,"set",i,x)}:$xr(c,i));break}
 case 10:S.push(S.pop().g());break;
@@ -539,7 +542,7 @@ case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:
 case 36:S.push(new $O(CD[a]));break;
 case 37:{const m=S.pop(),c=a==2?S.pop():"FLET4000";S.push($er(c,m));break}
 case 38:S.push($of(S.pop(),b)[a]);break;
-case 39:case 40:{const v=S.pop(),r=S.pop();$of(r,b)[a]=v;S.push(v);break}
+case 39:case 40:{const v=S.pop();S.push($fs(S.pop(),a,b,v));break}
 case 41:S.push(S.splice(S.length-a,a));break;
 case 42:{const v=S.splice(S.length-2*a,2*a),m=new Map;for(let i=0;i<v.length;i+=2)m.set($kc(v[i]),v[i+1]);S.push(m);break}
 case 43:{const i=S.pop(),c=S.pop();S.push(c instanceof $Q?QF.g(c,i):c instanceof Map?$my(c,i):typeof c=="string"?(()=>{const j=$ix(c.length,i);return j<0?$E("FLET2501","String index must be an Int within bounds."):c[j]})():$gi(c,i));break}
@@ -555,7 +558,7 @@ case 52:CE.pop();break;
 case 53:{if(a==1)throw new $Thr(CE.pop());const v=S.pop();throw new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))}
 case 54:S.push($mem(S.pop(),K[a],[],true));break;
 case 55:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
-case 56:{const v=S.pop();if(F.rt<0)return v;const t=TY[F.rt];if(!t.ok(v))$E("FLET2006",`Function '${F.n}' expects return type '${$dn(t.t)}', but returned '${$ty(v)}'.`);return t.f?$fa(v,"Float"):v}
+case 56:{H=null;const v=S.pop();if(F.rt<0)return v;const t=TY[F.rt];if(!t.ok(v))$E("FLET2006",`Function '${F.n}' expects return type '${$dn(t.t)}', but returned '${$ty(v)}'.`);return t.f?$fa(v,"Float"):v}
 case 57:S.pop();break;
 case 58:return null;
 case 59:{const v=S.pop(),l=S.pop();$kids(l,v);break}
