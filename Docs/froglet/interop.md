@@ -134,7 +134,10 @@ need, and call that.
   a struct with `const char *name; size_t name_length;`. Bytes without a length (`const uint8_t *`) are a `Pointer?`, never a text.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
-  kept (`on_`, `set_`, `register_`...).
+  kept (`on_`, `set_`, `register_`...) or its source shows it. Without a `void *user`, a C function can keep 64 of them: one more is an error (`FLET2005`).
+- **What C gives your function** may be NULL, so a struct or an object is `Event?`, unless the header says `_Nonnull`.
+- **A function that fails** inside C answers 0 from then on, and its Error comes out when the call ends. When C goes on calling it, 100,000 times more,
+  the program stops with that Error (`FLET3108`).
 - **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
   on its own: do as the library's documentation says.
 

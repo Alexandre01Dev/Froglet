@@ -1,0 +1,34 @@
+using interop.c;
+
+import ui.{Event, on_key, press, each, sort_numbers, each_event, each_node, each_sure, node_value, work_until}
+
+// A second function does not take the place of the first.
+on_key((key: Int) => print("save on ${key}"));
+on_key((key: Int) => print("quit on ${key}"));
+press(83);
+
+// A sort inside a sort, and a loop inside a loop: each has its own function.
+List<Int32> values = [3, 1, 2];
+sort_numbers(values, (left, right) => {
+    List<Int32> inside = [2, 1];
+    sort_numbers(inside, (a, b) => a - b);
+    return right - left + inside[0] - 1;
+});
+print(values);
+each(2, (k) => {
+    each(2, (j) => print("${k}.${j}"));
+    print("after ${k}");
+});
+
+// NULL is null.
+each_event(2, (event) => {
+    if (event == null) {
+        print("no more events");
+    } else {
+        print("event ${event.kind} at ${event.x}");
+    }
+});
+each_node(2, (node) => print(if (node == null) "no more nodes" else "node ${node_value(node)}"));
+each_sure(1, (event) => print("sure ${event.kind}"));
+
+print(work_until((turn) => if (turn == 5) 1 else 0));

@@ -11,6 +11,9 @@ _Static_assert(sizeof(FletValue) == sizeof(FrogletValue) && offsetof(FletValue, 
 
 /* The call the thread is in: a function of the program called back from it fails it. */
 static FROGLET_RT_TLS FletCall *flet_running = NULL;
+/* The call in which a function of the program failed, and how often C went on calling since. */
+static FROGLET_RT_TLS FletCall *flet_deaf = NULL;
+static FROGLET_RT_TLS uint32_t flet_unheard = 0;
 
 /* What a call lets go when it ends: a block, a callback that was kept for it, or an object it used. */
 typedef struct FletLent {
@@ -51,6 +54,8 @@ void flet_end(FletCall *call) {
         lent = next;
     }
     call->lent = NULL;
+    if (flet_deaf == call)
+        flet_deaf = NULL;
     flet_running = call->outer;
 }
 
@@ -1393,6 +1398,27 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
 
 /* FLET3108, a call from the other side that no Error can answer: nothing of the program is waiting for it, or its memory is not this
  * thread's. */
+int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept) {
+    if (kept == NULL || flet_failed(call))
+        return 0;
+    for (int k = 0; k < FLET_SLOTS; k++) {
+        FletCallback *none = NULL;
+        if (__atomic_compare_exchange_n(&slots[k], &none, kept, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) || none == kept)
+            return k;
+    }
+    flet_fail_saying(call, "FLET2005", " keeps every function it is given, and can be given %d: give it one that it has already, which may call another.", FLET_SLOTS);
+    return 0;
+}
+
+#define FLET_MOST_UNHEARD 100000
+
+static void flet_stop_failed(const FletCall *call, const char *what) {
+    const FrogletStatus *status = FLET_STATUS(call);
+    char reason[512];
+    snprintf(reason, sizeof reason, "called a function of the program that failed, and %s: %s: %s", what, status->code, status->message != NULL ? status->message : "");
+    flet_stop("FLET3108", call->name, reason);
+}
+
 FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
     static FROGLET_RT_TLS FrogletStatus idle;
     FletKept *kept = flet_find_callback(number);
@@ -1402,6 +1428,12 @@ FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
     FletCall *outer = flet_running;
     if (outer == NULL)
         idle = FROGLET_OK;
+    if (outer != NULL && flet_failed(outer)) {
+        flet_unheard = flet_deaf == outer ? flet_unheard + 1 : 1;
+        flet_deaf = outer;
+        if (flet_unheard > FLET_MOST_UNHEARD)
+            flet_stop_failed(outer, "goes on calling though it is answered 0");
+    }
     return flet_begin(call, kept->callback.module, outer == NULL ? (void *)&idle : outer->status, name);
 }
 
@@ -1436,13 +1468,8 @@ static bool flet_told(FletCall *call) {
 
 void flet_leave(FletCall *call, FletValue *back) {
     flet_drop(back);
-    if (call->outer == NULL && flet_failed(call) && !flet_told(call)) {
-        FrogletStatus *status = FLET_STATUS(call);
-        char reason[512];
-        snprintf(reason, sizeof reason, "called a function of the program that failed, and nothing is there to catch it: %s: %s", status->code,
-            status->message != NULL ? status->message : "");
-        flet_stop("FLET3108", call->name, reason);
-    }
+    if (call->outer == NULL && flet_failed(call) && !flet_told(call))
+        flet_stop_failed(call, "nothing is there to catch it");
     flet_end(call);
 }
 

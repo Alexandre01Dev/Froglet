@@ -1,0 +1,26 @@
+using interop.c;
+
+import ui.{on_key, press}
+
+var heard = 0;
+fun listen(by: Int) {
+    on_key((key: Int) => { heard += by; });
+}
+try {
+    for (k in 1..=70) {
+        listen(k);
+    }
+} catch (error) {
+    print("${error.code} ${error.message}");
+}
+press(1);
+print(heard);
+// One that C has already takes no place.
+fun twice(key: Int) {
+    heard = 0;
+}
+try {
+    on_key(twice);
+} catch (error) {
+    print(error.code);
+}

@@ -136,6 +136,24 @@ export class CPlan {
     }
 }
 
+/// The most bytes of a struct that the shim keeps in a local.
+const mostOnStack = 16384;
+
+/// How many bytes a struct has, about.
+fun sizeOfRecord(record: CRecord): Int {
+    var size = 0;
+    for (field in record.fields) {
+        var type = field.type;
+        var count = 1;
+        while (type.kind == CKind.Array) {
+            count = min(count, mostOnStack) * max(min(type.count, mostOnStack), 1);
+            type = type.target as CType;
+        }
+        size += count * (if (type.kind == CKind.Record) sizeOfRecord(type.tagged as CRecord) else 8);
+    }
+    return size;
+}
+
 /// The `void *` that a function given to C takes back, or -1.
 fun contextIn(called: CType): Int {
     var context = -1;
@@ -190,6 +208,9 @@ class CPlanner {
     var counts: CCounts;
     var frees: Map<Int, Int> = {};
     var lengthAt: Int;
+    /// What the calls of that function need before them, and what they put back after: its callbacks.
+    var beside: List<String> = [];
+    var putBack: List<String> = [];
     /// The functions that free a text of C.
     var freers: List<CFunction> = [];
 
@@ -537,13 +558,17 @@ class CPlanner {
                 out.add("${indent}flet_give_characters(call, ${to}, ${from}, sizeof ${from});");
                 return;
             }
+            if (element.isScalar()) {
+                out.add("${indent}flet_give_numbers(call, ${to}, ${lentLetter(element)}, ${from}, ${type.count});");
+                return;
+            }
             Int k = this.nextNumber();
             out.add("${indent}{");
-            out.add("${indent}    FletValue all${k}[${type.count}];");
-            out.add("${indent}    for (int i${k} = 0; i${k} < ${type.count}; i${k}++) {");
+            out.add("${indent}    FletValue *all${k} = (FletValue *)flet_room(call, ${type.count} * sizeof(FletValue));");
+            out.add("${indent}    for (int i${k} = 0; all${k} != NULL && i${k} < ${type.count}; i${k}++) {");
             this.giveFrom(element, "${from}[i${k}]", "&all${k}[i${k}]", out, indent + "        ");
             out.add("${indent}    }");
-            out.add("${indent}    flet_give_list(call, ${to}, all${k}, ${type.count});");
+            out.add("${indent}    flet_give_list(call, ${to}, all${k}, all${k} == NULL ? 0 : ${type.count});");
             out.add("${indent}}");
         } else if (type.kind == CKind.Bool) {
             out.add("${indent}flet_give_bool(${to}, ${from});");
@@ -633,6 +658,10 @@ class CPlanner {
         for (k in 0..parameters.length) {
             contexts[k] = this.contextOf(parameters, k, contexts);
         }
+        List<String> none = [];
+        List<String> nothing = [];
+        this.beside = none;
+        this.putBack = nothing;
         this.counts = this.findCounts(function, contexts);
         String keeps = this.troubleOfKept(parameters);
         if (this.counts.trouble != "" || keeps != "") {
@@ -697,6 +726,9 @@ class CPlanner {
             out.add("_Static_assert(__builtin_types_compatible_p(__typeof__(&${function.name}), ${functionTypeText(function.type, "*")}), " +
                 "\"frog read '${function.name}' as another function than this compiler: its types depend on an #if frog decides otherwise\");");
         }
+        for (line in this.beside) {
+            out.add(line);
+        }
         out.add("void ${made.glue}(void *module, const FletValue *args, FletValue *result, void *status) {");
         out.add("    FletCall state, *call = flet_begin(&state, module, status, \"${function.name}\");");
         out.add("    (void)args;");
@@ -729,6 +761,9 @@ class CPlanner {
             out.add(line);
         }
         out.add("    }");
+        for (line in this.putBack) {
+            out.add(line);
+        }
         out.add("    flet_end(call);");
         out.add("}");
         ForeignPart part = ForeignPart(made.glue, out.join("\n"));
@@ -944,6 +979,21 @@ class CPlanner {
             }
             String copied = this.recordNamed(record);
             made.parameters.add(ForeignParameter(name, ForeignType(ForeignKind.Record, copied, type.written()), !target.isConst));
+            if (sizeOfRecord(record) > mostOnStack) {
+                // A picture of some megabytes is not for the stack.
+                before.add("    ${record.spelling()} *${local} = (${record.spelling()} *)flet_items(call, 1, sizeof(${record.spelling()}));");
+                before.add("    FletValue v${at} = ${if (target.isConst) "flet_hold_value" else "flet_load_ref"}(${if (target.isConst) "" else "call, "}${from});");
+                this.stay(parameter, true, before);
+                before.add("    if (${local} != NULL) flet_in_${copied}(call, &v${at}, ${local});");
+                this.stay(parameter, false, before);
+                before.add("    flet_drop(&v${at});");
+                given[at] = if (parameter.kept == keptStored) "(void *)flet_stay(call, ${local}, sizeof *${local})" else local;
+                if (!target.isConst) {
+                    after.add("        flet_check_items(call, ${local}, sizeof *${local}, \"${name}\");");
+                    after.add("        { FletValue back; flet_out_${copied}(call, &back, ${local}); flet_store_ref(call, ${from}, &back); }");
+                }
+                return "";
+            }
             if (target.isConst) {
                 before.add("    ${record.spelling()} ${local};");
                 this.stay(parameter, true, before);
@@ -1197,7 +1247,8 @@ class CPlanner {
     }
 
     /// A function pointer takes a Froglet function. The pointer C is given is a function of the shim, which finds the
-    /// Froglet one through the `void *` C hands back to it, or, when C has none, where the last call left it.
+    /// Froglet one through the `void *` C hands back to it. When C has none, it is the one of the call that runs now; or, for a C function
+    /// that keeps it, the one of a slot: C is given another function of the shim for each that it keeps.
     fun planCallback(function: CFunction, at: Int, place: Int, made: ForeignFunction, name: String, handed: Int, before: List<String>, given: List<String>): String {
         CType pointer = function.type.parameters[at].type;
         CType called = pointer.target as CType;
@@ -1241,11 +1292,15 @@ class CPlanner {
             }
             shown.parts.add(crossing);
             CRecord? held = this.pointedRecord(type);
+            String className = if (crossing.kind == ForeignKind.Option) crossing.parts[0].name else crossing.name;
+            if (type.isNonNull) {
+                body.add("    flet_not_null(call, p${k});");
+            }
             if (held != null && this.isHeld(held)) {
-                String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, crossing.name)}]";
+                String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, className)}]";
                 body.add("    flet_give_held(call, &given[${passed}], ${table}, (void *)p${k}, NULL);");
             } else if (held != null) {
-                body.add("    flet_out_${crossing.name}(call, &given[${passed}], p${k});");
+                body.add("    if (p${k} == NULL) flet_give_null(&given[${passed}]); else flet_out_${className}(call, &given[${passed}], p${k});");
             } else {
                 this.giveFrom(type, "p${k}", "&given[${passed}]", body, "    ");
             }
@@ -1256,13 +1311,19 @@ class CPlanner {
             return "its parameter `${name}` is a function that gives ${described(result)}";
         }
         shown.parts.add(if (result.kind == CKind.Void) ForeignType(ForeignKind.Void) else scalarType(result));
-        List<String> out = this.helpers;
-        if (context < 0) {
-            out.add("static _Thread_local FletCallback *${helper}_last = NULL;");
-        }
+        List<String> out = this.beside;
+        Bool stays = staysAfter(function.name) || function.type.parameters[at].kept == keptStored;
         String returned = result.written().replace("const ", "");
-        out.add("static ${returned} ${helper}(${if (takes.length == 0) "void" else takes.join(", ")}) {");
-        out.add("    FletCallback *kept = ${if (context < 0) "${helper}_last" else "(FletCallback *)p${context}"};");
+        String gives = if (result.kind == CKind.Void) "" else "return ";
+        String all = if (takes.length == 0) "void" else takes.join(", ");
+        List<String> passes = [];
+        for (k in 0..called.parameters.length) {
+            passes.add(", p${k}");
+        }
+        out.add("static ${returned} ${helper}${if (context < 0) "_call(FletCallback *kept${if (takes.length == 0) "" else ", "}${takes.join(", ")}" else "(${all}"}) {");
+        if (context >= 0) {
+            out.add("    FletCallback *kept = (FletCallback *)p${context};");
+        }
         out.add("    FletCall state, *call = flet_enter(kept, &state, \"${function.name}\");");
         out.add("    FletValue given[${max(passed, 1)}], back;");
         for (line in body) {
@@ -1278,11 +1339,23 @@ class CPlanner {
         }
         out.add("}");
         made.parameters.add(ForeignParameter(name, if (pointer.isNullable) foreignOption(shown) else shown));
-        before.add("    FletCallback *k${at} = flet_keep_callback(call, &args[${place}], ${if (staysAfter(function.name) || function.type.parameters[at].kept == keptStored) "true" else "false"});");
-        if (context < 0) {
-            before.add("    ${helper}_last = k${at};");
-        }
+        before.add("    FletCallback *k${at} = flet_keep_callback(call, &args[${place}], ${if (stays) "true" else "false"});");
         given[at] = "k${at} == NULL ? NULL : ${helper}";
+        if (context < 0 && stays) {
+            out.add("static FletCallback *${helper}_kept[FLET_SLOTS];");
+            out.add("#define ${helper}_AT(N) static ${returned} ${helper}_at##N(${all}) { ${gives}${helper}_call(${helper}_kept[N]${passes.join("")}); }");
+            out.add("FLET_EACH_SLOT(${helper}_AT)");
+            out.add("#define ${helper}_NAME(N) ${helper}_at##N,");
+            out.add("static ${returned} (*const ${helper}_all[])(${all}) = { FLET_EACH_SLOT(${helper}_NAME) };");
+            before.add("    int s${at} = flet_take_slot(call, ${helper}_kept, k${at});");
+            given[at] = "k${at} == NULL ? NULL : ${helper}_all[s${at}]";
+        } else if (context < 0) {
+            out.add("static _Thread_local FletCallback *${helper}_now = NULL;");
+            out.add("static ${returned} ${helper}(${all}) { ${gives}${helper}_call(${helper}_now${passes.join("")}); }");
+            before.add("    FletCallback *was${at} = ${helper}_now;");
+            before.add("    ${helper}_now = k${at};");
+            this.putBack.add("    ${helper}_now = was${at};");
+        }
         return "";
     }
 
@@ -1304,8 +1377,9 @@ class CPlanner {
         }
         if (target.kind == CKind.Record) {
             CRecord record = target.tagged as CRecord;
-            return if (this.isHeld(record)) ForeignType(ForeignKind.Object, this.classNamed(record), type.written())
+            ForeignType crossing = if (this.isHeld(record)) ForeignType(ForeignKind.Object, this.classNamed(record), type.written())
                 else ForeignType(ForeignKind.Record, this.recordNamed(record), type.written());
+            return if (type.isNonNull) crossing else foreignOption(crossing);
         }
         return if (target.kind == CKind.Void) foreignOption(ForeignType(ForeignKind.Address, "", type.written())) else null;
     }

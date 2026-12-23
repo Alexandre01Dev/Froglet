@@ -106,7 +106,8 @@ come last in the list, with their reason.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
-  thread, stops the program with a message (`FLET3108`) instead of running freed memory.
+  thread, stops the program with a message (`FLET3108`) instead of running freed memory. A C function that has no `void *` to give it back, and that
+  keeps it, is given one of 64 functions of the glue, each for one Froglet function.
 
 ## 5. The other direction
 

@@ -228,6 +228,15 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
  * its own. */
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
 void flet_forget(FletCallback *kept);
+/* For a C function that keeps a function and has no `void *` to hand back: C is given another function of the shim for each, whose
+ * number is its slot. The slot of `kept`, taken once; none left fails (FLET2005). */
+#define FLET_SLOTS 64
+int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept);
+#define FLET_EIGHT(X, A, B, C, D, E, F, G, H) X(A) X(B) X(C) X(D) X(E) X(F) X(G) X(H)
+#define FLET_EACH_SLOT(X) FLET_EIGHT(X, 0, 1, 2, 3, 4, 5, 6, 7) FLET_EIGHT(X, 8, 9, 10, 11, 12, 13, 14, 15) \
+    FLET_EIGHT(X, 16, 17, 18, 19, 20, 21, 22, 23) FLET_EIGHT(X, 24, 25, 26, 27, 28, 29, 30, 31) \
+    FLET_EIGHT(X, 32, 33, 34, 35, 36, 37, 38, 39) FLET_EIGHT(X, 40, 41, 42, 43, 44, 45, 46, 47) \
+    FLET_EIGHT(X, 48, 49, 50, 51, 52, 53, 54, 55) FLET_EIGHT(X, 56, 57, 58, 59, 60, 61, 62, 63)
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
 /* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);

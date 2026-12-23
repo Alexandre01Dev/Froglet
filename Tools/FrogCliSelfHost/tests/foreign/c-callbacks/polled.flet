@@ -1,0 +1,11 @@
+using interop.c;
+
+import ui.{work_until}
+
+// C asks for ever, and is answered 0 since the function failed: the program ends with its Error.
+print(work_until((turn) => {
+    if (turn == 2) {
+        throw Error("tired", "FLET1");
+    }
+    return 0;
+}));
