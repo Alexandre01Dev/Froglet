@@ -6,7 +6,7 @@
 Froglet calls
 Python, and Python
 calls Froglet.
-ValueError: expected a nonnegative input, got -1.0
+ValueError: what this Python says
 Err ValueError
 [1, "two", null]
 45

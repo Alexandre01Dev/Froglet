@@ -781,7 +781,18 @@ class PythonParser {
                 functions[k].overloads.add(function);
                 return;
             }
-            function.overloads = functions[k].overloads;
+            PythonFunction before = functions[k];
+            function.overloads = before.overloads;
+            function.doc = if (function.doc == "") before.doc else function.doc;
+            if (before.isStub && function.isStub && before.parameters.length > function.parameters.length) {
+                // A library that says more parameters than the types frog knows for it (PythonModules.flet): a newer one.
+                for (parameter in before.parameters) {
+                    for (known in function.parameters) {
+                        parameter.type = if (known.name == parameter.name) known.type else parameter.type;
+                    }
+                }
+                function.parameters = before.parameters;
+            }
             functions[k] = function;
             return;
         }
