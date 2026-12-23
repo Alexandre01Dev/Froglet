@@ -106,6 +106,14 @@ check two-sheets-of-one-name "$work/looks.got" "$work/looks.want"
 grep -o 'href="look[^"]*"' "$work/looks/index.html" > "$work/looks-links.got"; printf 'href="look-2.css"\nhref="look.css"\n' > "$work/looks-links.want"
 check two-sheets-are-linked "$work/looks-links.got" "$work/looks-links.want"
 
+# The example of Docs/froglet/fletx.md: a part is found by a name of its own, and no class is called after its style.
+(cd "$root/Examples/Froglet/moss-names" && timeout 300 "$frog" build --target web main.flet -o "$work/names" > "$work/names.log" 2>&1) \
+    || echo "FAIL build names: $(head -3 "$work/names.log" | tr '\n' ' ')"
+{ grep -c '<section[^>]* data-part="card"' "$work/names/index.html"; cat "$work/names/index.html" "$work/names/shop.css" | grep -c 'moss-card'
+  grep -o 'lf-kf-rise-[0-9a-f]\{6\}' "$work/names/shop.css" | sort -u | wc -l | tr -d ' '; } > "$work/names.got"
+printf '1\n0\n1\n' > "$work/names.want"
+check a-part-has-a-name-of-its-own "$work/names.got" "$work/names.want"
+
 # A program that imports no screen gets the page it had: no block, no link.
 printf 'include std.dom;\ndocument.body.append(document.createElement("p"));\n' > "$p/plain.flet"
 build plain.flet plain
