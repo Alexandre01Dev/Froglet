@@ -1,4 +1,6 @@
 // What C calls when the process ends may be a function of the program, which has everything it had.
+using interop.c;
+
 import late.{on_end}
 
 List<String> lines = ["a", "b"];
