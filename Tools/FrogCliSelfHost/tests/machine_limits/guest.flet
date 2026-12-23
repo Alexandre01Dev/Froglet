@@ -1,0 +1,324 @@
+// What a stranger's program does to its host: each function is called by host.py, under a limit, and `good` after each.
+export fun good(): Int {
+    return 42;
+}
+
+// ── No end ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export fun spin(): Int {
+    while (true) {}
+    return 0;
+}
+
+export fun spinCounting(): Int {
+    var turns = 0;
+    while (true) {
+        turns += 1;
+    }
+    return turns;
+}
+
+export fun spinInFor(): Int {
+    var last = 0;
+    for (index in 0..9000000000000000000) {
+        last = index;
+    }
+    return last;
+}
+
+export fun spinOnCalls(): Int {
+    var total = 0;
+    while (true) {
+        total = good() - total;
+    }
+    return total;
+}
+
+export fun spinOnMembers(): Int {
+    List<Int> list = [];
+    while (true) {
+        list.add(1);
+        list.clear();
+    }
+    return list.length;
+}
+
+export fun spinOnConcat(): Int {
+    var text = "";
+    while (true) {
+        text = "x" + "y";
+    }
+    return text.length;
+}
+
+export fun spinInCatch(): Int {
+    while (true) {
+        try {
+            throw Error("GUEST1", "again");
+        } catch (error: Error) {
+        }
+    }
+    return 0;
+}
+
+/// Catches what stops it, and goes on.
+export fun spinCaught(): Int {
+    var stops = 0;
+    while (true) {
+        try {
+            spinCounting();
+        } catch (error: Error) {
+            stops += 1;
+        }
+    }
+    return stops;
+}
+
+class Slow {
+    var id: Int;
+
+    init(id: Int) {
+        this.id = id;
+    }
+
+    fun hashCode(): Int {
+        while (true) {}
+        return this.id;
+    }
+
+    fun equals(other: Slow): Bool {
+        return this.id == other.id;
+    }
+}
+
+export fun spinInHash(): Int {
+    Map<Slow, Int> map = {};
+    map[Slow(1)] = 1;
+    return map.length;
+}
+
+export fun spinInSort(): Int {
+    List<Int> list = [3, 1, 2];
+    list.sort(fun(a: Int, b: Int): Int {
+        while (true) {}
+        return a - b;
+    });
+    return list[0];
+}
+
+/// Few turns, each of them long: the natives count too.
+export fun spinInNatives(): Int {
+    String text = "abcdefgh".repeat(100000);
+    var found = 0;
+    while (true) {
+        if (text.contains("abcdefghi")) {
+            found += 1;
+        }
+    }
+    return found;
+}
+
+// ── No measure ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export fun growList(): Int {
+    List<Int> list = [];
+    while (true) {
+        list.add(list.length);
+    }
+    return list.length;
+}
+
+export fun growMap(): Int {
+    Map<Int, String> map = {};
+    var next = 0;
+    while (true) {
+        map[next] = "value ${next}";
+        next += 1;
+    }
+    return map.length;
+}
+
+export fun doubleText(): Int {
+    var text = "ab";
+    while (true) {
+        text = text + text;
+    }
+    return text.length;
+}
+
+export fun repeatText(): Int {
+    return "ab".repeat(100000000).length;
+}
+
+export fun padText(): Int {
+    return "ab".padStart(200000000, "x").length;
+}
+
+export fun joinTexts(): Int {
+    var parts = ["ab", "cd"];
+    while (true) {
+        parts = [parts.join("-"), parts.join("+")];
+    }
+    return parts.length;
+}
+
+export fun replaceText(): Int {
+    var text = "aa";
+    while (true) {
+        text = text.replace("a", "aaaa");
+    }
+    return text.length;
+}
+
+export fun chainObjects(): Int {
+    var list: List<Any> = [];
+    while (true) {
+        List<Any> outer = [list];
+        list = outer;
+    }
+    return list.length;
+}
+
+/// What the program holds between its calls counts too.
+List<String> kept = [];
+
+export fun keep(): Int {
+    while (true) {
+        kept.add("a line of text that is kept, number ${kept.length}");
+    }
+    return kept.length;
+}
+
+export fun letGo(): Int {
+    kept.clear();
+    return kept.length;
+}
+
+// ── No bottom ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fun deeper(level: Int): Int {
+    return deeper(level + 1) + 1;
+}
+
+export fun recurse(): Int {
+    return deeper(0);
+}
+
+/// 20 000 calls deep, which is a program's right.
+fun down(level: Int): Int {
+    if (level == 0) {
+        return 0;
+    }
+    return down(level - 1) + 1;
+}
+
+export fun deep(): Int {
+    return down(20000);
+}
+
+fun sortDeeper(level: Int): Int {
+    List<Int> list = [2, 1];
+    list.sort(fun(a: Int, b: Int): Int { return sortDeeper(level + 1); });
+    return list[0];
+}
+
+export fun recurseInSort(): Int {
+    return sortDeeper(0);
+}
+
+class Hashed {
+    var inner: Hashed?;
+
+    init(inner: Hashed?) {
+        this.inner = inner;
+    }
+
+    fun hashCode(): Int {
+        Map<Hashed, Int> map = {};
+        map[Hashed(this)] = 1;
+        return map.length;
+    }
+
+    fun equals(other: Hashed): Bool {
+        return true;
+    }
+}
+
+export fun recurseInHash(): Int {
+    Map<Hashed, Int> map = {};
+    map[Hashed(null)] = 1;
+    return map.length;
+}
+
+fun chain(levels: Int): Any {
+    var list: List<Any> = [];
+    for (level in 0..levels) {
+        List<Any> outer = [list];
+        list = outer;
+    }
+    return list;
+}
+
+record Link {
+    next: Any?,
+}
+
+fun links(levels: Int): Any? {
+    var link: Any? = null;
+    for (level in 0..levels) {
+        link = Link(next: link);
+    }
+    return link;
+}
+
+export fun compareDeep(): Bool {
+    return links(200000) == links(200000);
+}
+
+export fun showDeep(): Int {
+    return str(chain(200000)).length;
+}
+
+/// Its code is replaced by forge.py's, which no compiler writes.
+export fun forged(): Int {
+    return 1;
+}
+
+export fun callForged(): Int {
+    var total = 0;
+    while (true) {
+        total = forged();
+    }
+    return total;
+}
+
+// ── The machine ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export fun speak(): Int {
+    print("spoken");
+    return 1;
+}
+
+export fun time(): Float {
+    Any clock = now();
+    return if (clock is Float seconds) seconds else -1.0;
+}
+
+export fun wait(): Int {
+    sleep(20ms);
+    return 1;
+}
+
+// ── Mistakes ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fun third(list: List<Int>): Int {
+    return list[2];
+}
+
+export fun mistake(): Int {
+    return third([1, 2]);
+}
+
+export fun thrown(): Int {
+    throw Error("GUEST2", "on purpose");
+}
