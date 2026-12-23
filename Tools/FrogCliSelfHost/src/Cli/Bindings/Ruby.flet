@@ -1,0 +1,448 @@
+// The Ruby gem of a library: `lib/<name>.rb`, documented, over `lib/<name>/library.rb`, which calls the shared library beside it
+// through Fiddle, and `sig/<name>.rbs`, its types. Nothing to compile. Ruby 2.6 and later.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, snakeCase, upperSnakeCase, pascalCase, docLines, isWhole, isReal};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.Bindings.Scripting.{ScriptingShape, withoutEmptyEnd};
+import Cli.LibTypes.{LibType};
+
+/// The name of a parameter, which is no word of Ruby.
+fun rubyName(name: String): String {
+    String snake = snakeCase(name);
+    return if (["alias", "and", "begin", "break", "case", "class", "def", "defined", "do", "else", "elsif", "end", "ensure", "false", "for",
+        "if", "in", "module", "next", "nil", "not", "or", "redo", "rescue", "retry", "return", "self", "super", "then", "true",
+        "undef", "unless", "until", "when", "while", "yield"].contains(snake)) snake + "_" else snake;
+}
+
+/// The name of a method: any word, as `folder.next`, but not that of a method of every object that Ruby or this gem calls.
+fun rubyMethod(name: String): String {
+    String snake = snakeCase(name);
+    return if (["allocate", "class", "extend", "freeze", "hash", "initialize", "instance_eval", "instance_exec", "instance_of",
+        "instance_variable_get", "instance_variable_set", "method", "methods", "new", "object_id", "public_send", "send",
+        "singleton_class", "superclass"].contains(snake)) snake + "_" else snake;
+}
+
+/// A text in Ruby's quotes, where `#{` would be read.
+fun rubyText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("#", "\\#").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// A constant starts with a capital.
+fun rubyConstant(name: String): String {
+    return name.substring(0, 1).toUpper() + name.substring(1);
+}
+
+class RubyWriter extends ScriptingShape {
+    var target: BindingTarget;
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        super(library);
+        this.target = target;
+    }
+
+    fun rubyModule(): String {
+        return pascalCase(this.library.name);
+    }
+
+    fun rubyError(): String {
+        return if (this.library.typeNames().contains("Error")) "LibraryError" else "Error";
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    /// The type as YARD writes it, for the comments.
+    fun yardType(type: LibType): String {
+        String core = if (type.name == "fun") "Proc" else if (isWhole(type)) "Integer" else if (isReal(type)) "Float" else if (type.name == "Bool") "Boolean" else
+            if (type.name == "String" || type.isBytes()) "String" else if (type.name == "List") "Array<${this.yardType(type.parts[0])}>" else
+            if (type.name == "Set") "Set<${this.yardType(type.parts[0])}>" else if (type.name == "Map") "Hash{${this.yardType(type.parts[0])} => ${this.yardType(type.parts[1])}}" else
+            if (this.isSymbol(type)) "Symbol" else type.name;
+        return core + (if (type.isNullable) ", nil" else "");
+    }
+
+    /// The type as RBS writes it; `given`: of a parameter, which takes more than what a result is.
+    fun signatureType(type: LibType, given: Bool): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            Int last = type.parts.length - 1;
+            for (k in 0..last) { takes.add(this.signatureType(type.parts[k], false)); }
+            return "(${takes.join(", ")}) -> ${if (type.parts[last].name == "Void") "void" else this.signatureType(type.parts[last], true)}";
+        }
+        String core = if (isWhole(type)) "Integer" else if (isReal(type)) (if (given) "(Float | Integer)" else "Float") else if (type.name == "Bool") "bool" else
+            if (type.name == "String" || type.isBytes()) "String" else if (type.name == "List") "${if (given) "Enumerable" else "Array"}[${this.signatureType(type.parts[0], given)}]" else
+            if (type.name == "Set") "${if (given) "Enumerable" else "Set"}[${this.signatureType(type.parts[0], given)}]" else
+            if (type.name == "Map") "Hash[${this.signatureType(type.parts[0], given)}, ${this.signatureType(type.parts[1], given)}]" else
+            if (this.isSymbol(type)) snakeCase(type.name) else type.name;
+        return core + (if (type.isNullable) "?" else "");
+    }
+
+    fun isSymbol(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return one != null && one.isPlain;
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    fun rubyCaseName(case: BoundCase): String {
+        return ":${snakeCase(case.name)}";
+    }
+
+    fun writeSymbols(one: BoundEnum) {
+        this.writeComment(one.doc, "  # ");
+        this.out.add("  module ${one.name}");
+        List<String> names = [];
+        for (case in one.cases) {
+            this.writeComment(case.doc, "    # ");
+            this.out.add("    ${upperSnakeCase(case.name)} = ${this.rubyCaseName(case)}");
+            names.add(snakeCase(case.name));
+        }
+        if (!names.contains("all")) { this.out.add("    ALL = %i[${names.join(" ")}].freeze"); }
+        this.out.add("  end");
+        this.out.add("");
+    }
+
+    /// The body of a class of values with names.
+    fun writeFields(fields: List<BoundValue>, indent: String) {
+        List<String> names = [];
+        List<String> mayBeNil = [];
+        for (field in fields) {
+            names.add(":${rubyMethod(field.name)}");
+            if (field.type.isNullable) { mayBeNil.add(":${rubyMethod(field.name)}"); }
+        }
+        this.out.add("${indent}fields${if (names.length == 0) "" else " " + names.join(", ")}");
+        if (mayBeNil.length > 0) { this.out.add("${indent}may_be_nil ${mayBeNil.join(", ")}"); }
+        for (k in 0..fields.length) {
+            this.out.add("");
+            this.writeComment(fields[k].doc, "${indent}# ");
+            this.out.add("${indent}# @return [${this.yardType(fields[k].type)}]");
+            this.out.add("${indent}def ${rubyMethod(fields[k].name)}() @values[${k}] end");
+        }
+    }
+
+    fun writeRubyRecord(record: BoundRecord) {
+        this.writeComment(record.doc, "  # ");
+        this.out.add("  class ${record.name} < Native_::Record");
+        this.writeFields(record.fields, "    ");
+        this.out.add("  end");
+        this.out.add("");
+    }
+
+    fun writeCaseClasses(one: BoundEnum) {
+        this.writeComment(one.doc, "  # ");
+        this.out.add("  class ${one.name} < Native_::Record");
+        for (k in 0..one.cases.length) {
+            BoundCase case = one.cases[k];
+            if (k > 0) { this.out.add(""); }
+            this.writeComment(case.doc, "    # ");
+            if (case.fields.length == 0) {
+                this.out.add("    ${rubyConstant(case.name)} = Native_.only(self, ${rubyText(rubyConstant(case.name))})");
+            } else {
+                this.out.add("    class ${rubyConstant(case.name)} < ${one.name}");
+                this.writeFields(case.fields, "      ");
+                this.out.add("    end");
+            }
+        }
+        this.out.add("  end");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun rubyFunctionName(function: BoundFunction): String {
+        return rubyMethod(function.name + (if (function.overload == "") "" else "_${function.overload}"));
+    }
+
+    fun rubyDefault(value: BoundValue): String {
+        if (value.given == null) { return "nil"; }
+        String text = value.given ?? "";
+        if (this.isSymbol(value.type)) { return ":${snakeCase(text)}"; }
+        return if (value.type.name == "String") rubyText(text) else text;
+    }
+
+    /// Whether a block may be given for the last parameter.
+    fun takesBlock(function: BoundFunction): Bool {
+        return function.role != "set" && function.params.length > 0 && function.params[function.params.length - 1].cross == "function";
+    }
+
+    fun rubyParameters(function: BoundFunction): String {
+        List<String> shown = [];
+        Int first = this.firstLeftOut(function);
+        Bool block = this.takesBlock(function);
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            Bool isBlock = block && k == function.params.length - 1;
+            shown.add(rubyName(p.name) + (if (isBlock) " = nil" else if (k >= first) " = ${this.rubyDefault(p)}" else ""));
+        }
+        if (block) { shown.add("&block_"); }
+        return if (shown.length == 0) "" else "(${shown.join(", ")})";
+    }
+
+    /// `Native_.club_Game_play(self, count)`
+    fun rubyCall(function: BoundFunction, hasSelf: Bool): String {
+        List<String> given = [];
+        if (hasSelf) { given.add("self"); }
+        for (p in function.params) { given.add(rubyName(p.name)); }
+        if (this.takesBlock(function)) { given[given.length - 1] = "block_ || ${given[given.length - 1]}"; }
+        return "Native_.${function.link}${if (given.length == 0) "" else "(${given.join(", ")})"}";
+    }
+
+    fun writeRubyFunction(function: BoundFunction, name: String, body: String, indent: String) {
+        this.writeComment(function.doc, "${indent}# ");
+        for (p in function.params) {
+            if (function.role != "set") { this.out.add("${indent}# @param ${rubyName(p.name)} [${this.yardType(p.type)}]"); }
+        }
+        if (function.returns != null && function.role != "new") { this.out.add("${indent}# @return [${this.yardType((function.returns as BoundValue).type)}]"); }
+        this.out.add("${indent}def ${name}${this.rubyParameters(function)}");
+        this.out.add("${indent}  ${body}");
+        this.out.add("${indent}end");
+        this.out.add("");
+    }
+
+    /// Whether the member is how the object writes itself.
+    fun isTextOfIt(member: BoundFunction): Bool {
+        return member.name == "toString" && member.role == "" && !member.isStatic && member.params.length == 0 && member.returns != null && (member.returns as BoundValue).type.name == "String";
+    }
+
+    fun rubyMemberName(member: BoundFunction, first: BoundFunction?): String {
+        if (first != null && member.link == (first as BoundFunction).link) { return "initialize"; }
+        String name = if (this.isTextOfIt(member)) "to_s" else if (member.role == "new" && member.name == "new") "new_${member.overload}" else this.rubyFunctionName(member);
+        return (if (member.isStatic || member.role == "new") "self." else "") + name + (if (member.role == "set") "=" else "");
+    }
+
+    fun writeRubyClass(klass: BoundClass) {
+        BoundClass? above = this.classExtended(klass);
+        BoundFunction? first = this.firstConstructor(klass);
+        this.writeComment(klass.doc, "  # ");
+        this.out.add(if (klass.isInterface) "  module ${klass.name}" else "  class ${klass.name} < ${if (above == null) "Native_::Handle" else (above as BoundClass).name}");
+        for (name in this.interfacesOf(klass)) { this.out.add("    include ${name}"); }
+        if (this.interfacesOf(klass).length > 0) { this.out.add(""); }
+        for (member in this.membersInOrder(klass)) {
+            String name = this.rubyMemberName(member, first);
+            String call = this.rubyCall(member, member.role != "new" && !member.isStatic);
+            this.writeRubyFunction(member, name, if (name == "initialize") "Native_.fill(self, ${call})" else call, "    ");
+        }
+        if (first == null && !klass.isInterface) {
+            this.out.add("    def initialize(*)");
+            this.out.add("      raise NoMethodError, \"a #{self.class} is not made this way: the library gives it\"");
+            this.out.add("    end");
+            this.out.add("");
+        }
+        this.out = withoutEmptyEnd(this.out);
+        this.out.add("  end");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── what crosses ─────────────────────────────
+
+    fun fieldTypes(fields: List<BoundValue>): String {
+        List<String> types = [];
+        for (field in fields) { types.add(rubyText(field.type.text())); }
+        return "[${types.join(", ")}]";
+    }
+
+    fun declareLine(function: BoundFunction, self: String) {
+        List<String> takes = [];
+        if (self != "") { takes.add("self: \"${self}\""); }
+        for (p in function.params) {
+            String name = snakeCase(p.name);
+            takes.add("${if (name == "self" && self != "") "self_" else name}: \"${p.type.text()}\"");
+        }
+        String gives = if (function.returns == null) "nil" else "\"${(function.returns as BoundValue).type.text()}\"";
+        String given = if (takes.length == 0) "" else ", { ${takes.join(", ")} }";
+        this.out.add("  Native_.declare \"${function.link}\", ${gives}${given}");
+    }
+
+    fun writeCrossings() {
+        this.out.add("  # How all this crosses, in Froglet's words.");
+        for (one in this.library.enums) {
+            List<String> cases = [];
+            for (case in one.cases) { cases.add(if (one.isPlain) snakeCase(case.name) else "[${one.name}::${rubyConstant(case.name)}, ${this.fieldTypes(case.fields)}]"); }
+            this.out.add(if (one.isPlain) "  Native_.choice \"${one.name}\", %i[${cases.join(" ")}]" else "  Native_.cases \"${one.name}\", ${one.name}, ${cases.join(", ")}");
+        }
+        for (record in this.library.records) {
+            this.out.add(if (record.isStruct) "  Native_.struct \"${record.name}\", ${record.name}, ${this.fieldTypes(record.fields)}, ${record.size}, [${this.offsetsOf(record)}]"
+                else "  Native_.record \"${record.name}\", ${record.name}, ${this.fieldTypes(record.fields)}");
+        }
+        for (klass in this.library.classes) { this.out.add("  Native_.thing \"${klass.name}\", ${klass.name}, ${klass.number}, \"${klass.release}\""); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.declareLine(member, if (member.role == "new" || member.isStatic) "" else klass.name); }
+        }
+        for (function in this.library.functions) { this.declareLine(function, ""); }
+        this.out.add("");
+        this.out.add("  private_constant :Native_");
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun rubyFile(): List<String> {
+        this.out = ["# frozen_string_literal: true", ""];
+        this.writeComment(this.library.doc, "# ");
+        if (this.library.doc != "") { this.out.add("#"); }
+        this.out.add("# Written by `frog build --lib --for ruby` from ${this.library.source}: change that file and build again.");
+        this.out.add("");
+        this.out.add("require_relative \"${this.library.name}/library\"");
+        this.out.add("");
+        this.writeComment(this.library.doc, "# ");
+        this.out.add("module ${this.rubyModule()}");
+        this.out.add("  VERSION = ${rubyText(this.target.version)}");
+        this.out.add("");
+        for (one in this.library.enums) {
+            if (one.isPlain) { this.writeSymbols(one); } else { this.writeCaseClasses(one); }
+        }
+        for (record in this.library.records) { this.writeRubyRecord(record); }
+        for (klass in this.typesInOrder()) { this.writeRubyClass(klass); }
+        for (function in this.library.functions) { this.writeRubyFunction(function, "self." + this.rubyFunctionName(function), this.rubyCall(function, false), "  "); }
+        this.writeCrossings();
+        if (this.library.skipped.length > 0) {
+            this.out.add("");
+            this.out.add("  # Exported by ${this.library.source}, but not here:");
+        }
+        for (reason in this.library.skipped) { this.out.add("  # - ${reason}"); }
+        this.out.add("end");
+        return this.out;
+    }
+
+    fun rubyLibrary(): List<String> {
+        String takes = if (this.library.takesFunctions()) "true" else "false";
+        List<String> parts = [this.target.template("ruby", this.library, { "MODULE": this.rubyModule(), "ERROR": this.rubyError(), "ROOM": "${this.largestStruct()}", "TAKES": takes })];
+        if (this.library.classes.length > 0) {
+            parts.add("");
+            parts.add("module ${this.rubyModule()}::Native_");
+            parts.add("  TYPE = bind(\"${this.library.own["type"]}\", [WORD])");
+            parts.add("  IDENTITY = bind(\"${this.library.own["identity"]}\", [WORD], WORD)");
+            parts.add("end");
+        }
+        parts.add("");
+        // Without them, the name is still asked for.
+        parts.add(if (this.library.takesFunctions()) this.target.template("ruby-functions", this.library, { "MODULE": this.rubyModule() }) else "class ${this.rubyModule()}::Native_::Action\nend");
+        return parts;
+    }
+
+    // ── RBS ──
+
+    fun signatureOfCall(function: BoundFunction, gives: String): String {
+        List<String> shown = [];
+        Int first = this.firstLeftOut(function);
+        Bool block = this.takesBlock(function);
+        Int count = function.params.length - (if (block) 1 else 0);
+        for (k in 0..count) {
+            BoundValue p = function.params[k];
+            String type = this.signatureType(p.type, true);
+            shown.add("${if (k >= first) "?" else ""}${if (p.cross == "function") "^" else ""}${type} ${rubyName(p.name)}");
+        }
+        if (!block) { return "(${shown.join(", ")}) -> ${gives}"; }
+        String last = this.signatureType(function.params[count].type, true);
+        List<String> withIt = shown[:];
+        withIt.add("^${last} ${rubyName(function.params[count].name)}");
+        return "(${shown.join(", ")}) { ${last} } -> ${gives} | (${withIt.join(", ")}) -> ${gives}";
+    }
+
+    fun returnsType(function: BoundFunction): String {
+        return if (function.returns == null || function.role == "set") "void" else this.signatureType((function.returns as BoundValue).type, false);
+    }
+
+    fun signatureFields(fields: List<BoundValue>, name: String, indent: String) {
+        List<String> placed = [];
+        List<String> named = [];
+        List<String> changed = [];
+        for (field in fields) {
+            String type = this.signatureType(field.type, true);
+            placed.add("${type} ${rubyName(field.name)}");
+            named.add("${if (field.type.isNullable) "?" else ""}${rubyMethod(field.name)}: ${type}");
+            changed.add("?${rubyMethod(field.name)}: ${type}");
+            this.writeComment(field.doc, "${indent}# ");
+            this.out.add("${indent}def ${rubyMethod(field.name)}: () -> ${this.signatureType(field.type, false)}");
+        }
+        this.out.add("${indent}def initialize: (${placed.join(", ")}) -> void | (${named.join(", ")}) -> void");
+        this.out.add("${indent}def with: (${changed.join(", ")}) -> ${name}");
+        this.out.add("${indent}def to_h: () -> Hash[Symbol, untyped]");
+    }
+
+    fun signatureFile(): List<String> {
+        this.out = ["# The types of the gem ${this.library.name}, for Steep, RubyMine and other tools that read RBS.", "# Written by `frog build --lib --for ruby`.", "", "module ${this.rubyModule()}", "  VERSION: String", "",
+            "  class ${this.rubyError()} < StandardError", "    def code: () -> String", "    def initialize: (?String code, ?String message) -> void", "  end", ""];
+        for (one in this.library.enums) {
+            this.writeComment(one.doc, "  # ");
+            List<String> names = [];
+            for (case in one.cases) { names.add(this.rubyCaseName(case)); }
+            if (one.isPlain) {
+                this.out.add("  type ${snakeCase(one.name)} = ${names.join(" | ")}");
+                this.out.add("");
+                this.out.add("  module ${one.name}");
+                for (case in one.cases) { this.out.add("    ${upperSnakeCase(case.name)}: ${this.rubyCaseName(case)}"); }
+                this.out.add("    ALL: Array[${snakeCase(one.name)}]");
+            } else {
+                this.out.add("  class ${one.name}");
+                for (case in one.cases) {
+                    this.writeComment(case.doc, "    # ");
+                    if (case.fields.length == 0) {
+                        this.out.add("    ${rubyConstant(case.name)}: ${one.name}");
+                    } else {
+                        this.out.add("    class ${rubyConstant(case.name)} < ${one.name}");
+                        this.signatureFields(case.fields, rubyConstant(case.name), "      ");
+                        this.out.add("    end");
+                    }
+                }
+            }
+            this.out.add("  end");
+            this.out.add("");
+        }
+        for (record in this.library.records) {
+            this.writeComment(record.doc, "  # ");
+            this.out.add("  class ${record.name}");
+            this.signatureFields(record.fields, record.name, "    ");
+            this.out.add("  end");
+            this.out.add("");
+        }
+        for (klass in this.typesInOrder()) {
+            BoundClass? above = this.classExtended(klass);
+            BoundFunction? first = this.firstConstructor(klass);
+            this.writeComment(klass.doc, "  # ");
+            this.out.add(if (klass.isInterface) "  module ${klass.name}" else "  class ${klass.name}${if (above == null) "" else " < ${(above as BoundClass).name}"}");
+            for (name in this.interfacesOf(klass)) { this.out.add("    include ${name}"); }
+            for (member in this.membersInOrder(klass)) {
+                String name = this.rubyMemberName(member, first);
+                this.writeComment(member.doc, "    # ");
+                this.out.add("    def ${name}: ${this.signatureOfCall(member, if (name == "initialize") "void" else this.returnsType(member))}");
+            }
+            if (!klass.isInterface && above == null) { this.out.add("    def release!: () -> void"); }
+            this.out.add("  end");
+            this.out.add("");
+        }
+        for (function in this.library.functions) {
+            this.writeComment(function.doc, "  # ");
+            this.out.add("  def self.${this.rubyFunctionName(function)}: ${this.signatureOfCall(function, this.returnsType(function))}");
+        }
+        this.out = withoutEmptyEnd(this.out);
+        this.out.add("end");
+        return this.out;
+    }
+
+    fun gemFile(about: String): List<String> {
+        String system = if (this.target.system == "macos") "darwin" else if (this.target.system == "windows") "mingw-ucrt" else "linux";
+        String processor = if (this.target.processor == "arm64" && this.target.system == "linux") "aarch64" else if (this.target.processor == "x86_64" && this.target.system == "windows") "x64" else this.target.processor;
+        return ["# frozen_string_literal: true", "", "Gem::Specification.new do |spec|",
+            "  spec.name = ${rubyText(this.library.name)}",
+            "  spec.version = ${rubyText(this.target.version)}",
+            "  spec.summary = ${rubyText(about)}",
+            "  spec.authors = [${rubyText(this.library.name)}]",
+            "  # The native library in lib/${this.library.name} is for this system only.",
+            "  spec.platform = Gem::Platform.new(\"${processor}-${system}\")",
+            "  spec.required_ruby_version = \">= 2.6\"",
+            "  spec.files = [\"lib/${this.library.name}.rb\", \"lib/${this.library.name}/library.rb\", \"lib/${this.library.name}/${this.target.sharedFile}\", \"sig/${this.library.name}.rbs\"]",
+            "  # It comes with Ruby.",
+            "  spec.add_dependency \"fiddle\"",
+            "end"];
+    }
+}
+
+/// The Ruby gem of `library`.
+export fun rubyPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    String name = library.name;
+    made.add("${name}/lib/${name}.rb", RubyWriter(library, target).rubyFile());
+    made.add("${name}/lib/${name}/library.rb", RubyWriter(library, target).rubyLibrary());
+    made.add("${name}/sig/${name}.rbs", RubyWriter(library, target).signatureFile());
+    made.copy(target.sharedFile, "${name}/lib/${name}/${target.sharedFile}");
+    made.add("${name}/${name}.gemspec", RubyWriter(library, target).gemFile(if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0]));
+    made.tryIt = ["bundle add ${name} --path {full}/${name}", "or: ruby -I {}/${name}/lib -r ${name} -e 'puts ${pascalCase(name)}::VERSION'"];
+    return made;
+}

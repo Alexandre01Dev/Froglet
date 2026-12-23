@@ -1,0 +1,180 @@
+/*
+ * The library @NAME@ for PHP: it, and the few functions by which src/Native_/library.php, its only caller, reaches it through
+ * PHP's FFI. Written and compiled by `frog build --lib --for php`.
+ *
+ * What a function is given comes as bytes, one value after the other: eight for a number, one for a Bool, a count and its
+ * bytes for everything else, the number of a function of PHP. PHP's own functions are called only during the request that gave
+ * them: PHP forgets them when it ends, and the library does not.
+ */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#define SHOWN __declspec(dllexport)
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#define SHOWN __attribute__((visibility("default")))
+#endif
+
+@CALLS@
+
+@LINE@
+
+typedef struct Function {
+    /* A letter a parameter: w a whole number, an object's too, r a real one, b a Bool, t a text, y bytes, f a function. */
+    const char *takes;
+    int32_t (*run)(void *runtime, const Part *p, Made *made);
+} Function;
+
+@FUNCTIONS@
+
+typedef int32_t (*Caller)(int64_t number, const void *arguments, size_t length, void *result);
+typedef void (*Releaser)(int64_t number);
+
+/* This thread, whose requests come one after the other. */
+static _Thread_local struct {
+    /* Which request it is in: no other has this number. */
+    uint64_t request;
+    Caller call;
+    Releaser release;
+    /* The calls it is in, one inside the other. */
+    int32_t depth;
+} php;
+
+static _Atomic uint64_t requests;
+
+/* A function of PHP that the library holds. */
+typedef struct Given {
+    uint64_t request;
+    int64_t number;
+} Given;
+
+static int32_t call_given(void *context, const char *arguments, size_t length, Text *result) {
+    const Given *given = (const Given *)context;
+    if (given->request == php.request && php.call != NULL)
+        return php.call(given->number, arguments, length, result);
+    put_error(result, "FLET3108", "A function of PHP is only called during the request that gave it.");
+    return 1;
+}
+
+static void release_given(void *context) {
+    Given *given = (Given *)context;
+    if (given->request == php.request && php.release != NULL)
+        php.release(given->number);
+    free(given);
+}
+
+/* When the library was not called: else it does. */
+static void drop_functions(const char *takes, const Part *parts, int32_t count) {
+    for (int32_t k = 0; k < count && takes[k] != 0; k++)
+        if (takes[k] == 'f')
+            release_given(parts[k].function.context);
+}
+
+/* The bytes of PHP, as parts; false when they are not those of the function. */
+static bool take(const char *takes, const char *from, size_t left, Part *parts) {
+    for (int32_t k = 0; takes[k] != 0; k++) {
+        size_t size = takes[k] == 'b' ? 1 : 8;
+        Given *given;
+        if (left < size) {
+            drop_functions(takes, parts, k);
+            return false;
+        }
+        left -= size;
+        switch (takes[k]) {
+        case 'b': parts[k].truth = next_truth(&from); break;
+        case 'r': parts[k].real = next_real(&from); break;
+        case 'w': parts[k].whole = (int64_t)next_word(&from); break;
+        case 'f':
+            given = (Given *)malloc(sizeof *given);
+            if (given == NULL) {
+                drop_functions(takes, parts, k);
+                return false;
+            }
+            *given = (Given){ php.request, (int64_t)next_word(&from) };
+            parts[k].function = (LibFunction){ call_given, given, release_given };
+            break;
+        default:
+            parts[k].bytes.length = (size_t)next_word(&from);
+            parts[k].bytes.at = from;
+            if (parts[k].bytes.length > left) {
+                drop_functions(takes, parts, k);
+                return false;
+            }
+            left -= parts[k].bytes.length;
+            from += parts[k].bytes.length;
+        }
+    }
+    return left == 0;
+}
+
+/* ── What library.php calls ── */
+
+SHOWN int32_t @NAME@_php_version(void) {
+    return @VERSION@();
+}
+
+/* A request begins. Not 0 when an earlier one ended in the middle of a call: the library is then left as it was there. */
+SHOWN int32_t @NAME@_php_begin(Caller call, Releaser release) {
+    if (requests == 0)
+        stay_loaded();
+    php.request = atomic_fetch_add(&requests, 1) + 1;
+    php.call = call;
+    php.release = release;
+    return php.depth;
+}
+
+/* Calls function `at`. What it gives is in `made`; when it fails, that is two texts, a code and a message. */
+SHOWN int32_t @NAME@_php_call(int32_t at, const char *arguments, size_t length, Made *made) {
+    Part parts[@PARTS@];
+    const Function *function = &functions[at];
+    made->text = (Text){ NULL, 0 };
+    int32_t outcome = 0;
+    void *line = line_of_thread(&made->text, &outcome);
+    if (line == NULL)
+        return outcome;
+    if (!take(function->takes, arguments, length, parts)) {
+        put_error(&made->text, "FLETC1517", "What library.php gives is not what the function takes: they were not built together.");
+        return 3;
+    }
+    php.depth++;
+    outcome = function->run(line, parts, made);
+    php.depth--;
+    if (outcome == UNFIT) {
+        drop_functions(function->takes, parts, INT32_MAX);
+        put_error(&made->text, "FLETC1517", "The bytes of a record are not those of its fields.");
+    } else if (outcome != 0) {
+        made->text = (Text){ NULL, 0 };
+        put_error(&made->text, @CODE@(line), @MESSAGE@(line));
+    }
+    return outcome;
+}
+
+SHOWN void @NAME@_php_free(Made *made) {
+    @FREE@(&made->text);
+}
+
+/* What a function of PHP answers: not 0 when that is too large. */
+SHOWN int32_t @NAME@_php_answer(void *result, const char *bytes, size_t length) {
+    return put_text((Text *)result, bytes, length) ? 0 : 1;
+}
+
+SHOWN int32_t @NAME@_php_type(int64_t object) {
+    return type_of((void *)(uintptr_t)object);
+}
+
+SHOWN int64_t @NAME@_php_identity(int64_t object) {
+    return identity_of((void *)(uintptr_t)object);
+}
+
+SHOWN void @NAME@_php_release(int64_t object) {
+    let_go_of((void *)(uintptr_t)object);
+}

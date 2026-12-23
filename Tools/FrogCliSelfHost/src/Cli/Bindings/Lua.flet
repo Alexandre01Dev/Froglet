@@ -1,0 +1,396 @@
+// The Lua module of a library: one shared library that `require` finds, for Lua 5.1 to 5.5 and LuaJIT, in which the library is; and
+// `library/<name>.lua`, which says its types to the editors (LuaLS). The C of the module is lua-module.template with the tables
+// that are written here: the types, the functions, the classes.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, snakeCase, docLines, isWhole, isReal, rangeOf};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
+import Cli.Bindings.NativeCalls.{NativeCalls, NativeCall, nativeCallsOf};
+import Cli.Bindings.Scripting.{ScriptingShape, withoutEmptyEnd};
+import Cli.LibTypes.{LibType, readLibType};
+
+fun luaName(name: String): String {
+    String snake = snakeCase(name);
+    return if (["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global", "goto", "if", "in", "local", "nil", "not", "or", "repeat",
+        "return", "then", "true", "until", "while"].contains(snake)) snake + "_" else snake;
+}
+
+/// A text in the quotes of C and of Lua: what is not ASCII stays as it is.
+fun quotedText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("?", "\\?")}\"";
+}
+
+class LuaWriter extends ScriptingShape {
+    var target: BindingTarget;
+    /// The types that are written already, by what Froglet calls them, and their C.
+    var places: Map<String, Int> = {};
+    var bodies: List<String> = [];
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        super(library);
+        this.target = target;
+    }
+
+    fun luaError(): String {
+        return if (this.library.typeNames().contains("Error")) "LibraryError" else "Error";
+    }
+
+    fun luaFunctionName(function: BoundFunction): String {
+        return luaName(function.name + (if (function.overload == "") "" else "_${function.overload}"));
+    }
+
+    // ───────────────────────────── the types, in C ─────────────────────────────
+
+    fun placeOfClass(name: String): Int {
+        for (k in 0..this.library.classes.length) {
+            if (this.library.classes[k].name == name) { return k; }
+        }
+        return -1;
+    }
+
+    /// The Type of `type`, written the first time it is asked for: `&t3`.
+    fun typeInC(type: LibType): String {
+        String text = type.text();
+        Int? known = this.places.get(text);
+        if (known != null) { return "&t${known as Int}"; }
+        Int place = this.bodies.length;
+        this.places[text] = place;
+        this.bodies.add("");
+        this.bodies[place] = this.typeBody(type, place);
+        return "&t${place}";
+    }
+
+    /// A Type that nothing else names: the values of one case of an enum.
+    fun caseInC(name: String, fields: List<BoundValue>): String {
+        Int place = this.bodies.length;
+        this.bodies.add("");
+        this.bodies[place] = this.fieldsBody(name, fields, place);
+        return "&t${place}";
+    }
+
+    /// The arrays that a Type points to, then the Type.
+    fun bodyOf(place: Int, kind: String, name: String, least: String, most: String, parts: List<String>, names: List<String>, count: Int): String {
+        String own = if (parts.length == 0) "" else "static const Type *const p${place}[] = { ${parts.join(", ")} };\n";
+        String called = if (names.length == 0) "" else "static const char *const n${place}[] = { ${names.join(", ")} };\n";
+        return "${own}${called}static const Type t${place} = { '${kind}', ${quotedText(name)}, ${least}, ${most}, ${count}, ${if (parts.length == 0) "NULL" else "p${place}"}, ${if (names.length == 0) "NULL" else "n${place}"} };";
+    }
+
+    fun fieldsBody(name: String, fields: List<BoundValue>, place: Int): String {
+        List<String> parts = [];
+        List<String> names = [];
+        for (field in fields) {
+            parts.add(this.typeInC(field.type));
+            names.add(quotedText(luaName(field.name)));
+        }
+        return this.bodyOf(place, "r", name, "0", "0", parts, names, parts.length);
+    }
+
+    fun typeBody(type: LibType, place: Int): String {
+        List<String> none = [];
+        String own = "${this.library.name}.${type.name}";
+        Int klass = this.placeOfClass(type.name);
+        if (klass >= 0) { return this.bodyOf(place, "o", own, "${klass}", if (type.isNullable) "1" else "0", none, none, 0); }
+        if (type.isNullable) { return this.bodyOf(place, "n", "nil", "0", "0", [this.typeInC(type.present())], none, 1); }
+        if (type.name == "fun") {
+            List<String> parts = [];
+            Int last = type.parts.length - 1;
+            for (k in 0..last) { parts.add(this.typeInC(type.parts[k])); }
+            parts.add(if (type.parts[last].name == "Void") "NULL" else this.typeInC(type.parts[last]));
+            return this.bodyOf(place, "f", "function", "0", "0", parts, none, last);
+        }
+        BoundRecord? record = this.library.boundRecord(type.name);
+        if (record != null) { return this.fieldsBody(own, record.fields, place); }
+        BoundEnum? one = this.library.boundEnum(type.name);
+        if (one != null) {
+            List<String> parts = [];
+            List<String> names = [];
+            for (case in one.cases) {
+                names.add(quotedText(case.name));
+                if (!one.isPlain) { parts.add(this.caseInC("${own}.${case.name}", case.fields)); }
+            }
+            return this.bodyOf(place, if (one.isPlain) "e" else "c", own, "0", "0", parts, names, names.length);
+        }
+        if (isWhole(type)) {
+            List<String> range = rangeOf(type);
+            return this.bodyOf(place, "i", "integer", if (range[0] == "-9223372036854775808") "INT64_MIN" else "${range[0]}", if (range[1] == "9223372036854775807") "INT64_MAX" else range[1], none, none, 0);
+        }
+        if (type.isBytes()) { return this.bodyOf(place, "y", "string", "0", "0", none, none, 0); }
+        if (type.name == "List" || type.name == "Set" || type.name == "Map") {
+            List<String> parts = [];
+            for (part in type.parts) { parts.add(this.typeInC(part)); }
+            return this.bodyOf(place, if (type.name == "List") "l" else if (type.name == "Set") "s" else "m", "table", "0", "0", parts, none, parts.length);
+        }
+        return this.bodyOf(place, if (isReal(type)) "d" else if (type.name == "Bool") "b" else "t", if (isReal(type)) "number" else if (type.name == "Bool") "boolean" else "string", "0", "0", none, none, 0);
+    }
+
+    // ───────────────────────────── the functions and the classes, in C ─────────────────────────────
+
+    /// The rows of what a function is given: `Param`.
+    fun paramRow(name: String, type: LibType, value: BoundValue?): String {
+        String start = "{ ${quotedText(name)}, ${this.typeInC(type)}, ";
+        if (value == null || !value.isOptional || value.given == null) { return start + "0, 0, 0, NULL, 0 }"; }
+        String text = value.given ?? "";
+        if (type.name == "String") { return "${start}'t', 0, 0, ${quotedText(text)}, sizeof ${quotedText(text)} - 1 }"; }
+        if (type.name == "Bool") { return "${start}'b', ${if (text == "true") "1" else "0"}, 0, NULL, 0 }"; }
+        return if (isReal(type)) "${start}'r', 0, ${text}, NULL, 0 }" else "${start}'w', ${text}, 0, NULL, 0 }";
+    }
+
+    fun writeParams(call: NativeCall, at: Int) {
+        List<String> rows = [];
+        if (call.hasSelf) { rows.add(this.paramRow("self", LibType((call.owner as BoundClass).name), null)); }
+        for (p in call.function.params) { rows.add(this.paramRow(luaName(p.name), p.type, p)); }
+        if (rows.length > 0) { this.out.add("static const Param a${at}[] = { ${rows.join(", ")} };"); }
+    }
+
+    fun isLuaText(member: BoundFunction): Bool {
+        return member.name == "toString" && member.role == "" && !member.isStatic && member.params.length == 0 && member.returns != null && (member.returns as BoundValue).type.name == "String";
+    }
+
+    fun luaMemberName(member: BoundFunction, first: BoundFunction?): String {
+        if (member.role == "new" && member.name == "new") { return if (first != null && member.link == (first as BoundFunction).link) "new" else "new_${member.overload}"; }
+        return (if (member.isStatic && member.role != "" && member.role != "new") member.role + "_" else "") + this.luaFunctionName(member);
+    }
+
+    /// The places of a class and of what it extends and implements, the nearest first.
+    fun lineOf(klass: BoundClass, line: List<Int>) {
+        Int place = this.placeOfClass(klass.name);
+        if (place < 0 || line.contains(place)) { return; }
+        line.add(place);
+        for (name in klass.bases) {
+            BoundClass? base = this.library.boundClass(name);
+            if (base != null) { this.lineOf(base as BoundClass, line); }
+        }
+    }
+
+    fun writeClassTables(calls: List<NativeCall>) {
+        List<String> classes = [];
+        for (k in 0..this.library.classes.length) {
+            BoundClass klass = this.library.classes[k];
+            List<Int> line = [];
+            this.lineOf(klass, line);
+            List<String> shown = [];
+            var text = -1;
+            for (place in line) {
+                shown.add("${place}");
+                for (at in 0..calls.length) {
+                    if (text < 0 && calls[at].owner == this.library.classes[place] && this.isLuaText(calls[at].function)) { text = at; }
+                }
+            }
+            this.out.add("static const int32_t is_${k}[] = { ${shown.join(", ")}, -1 };");
+            classes.add("{ ${quotedText("${this.library.name}.${klass.name}")}, ${klass.number}, is_${k}, ${text} }");
+        }
+        if (classes.length == 0) { classes.add("{ NULL, -2, NULL, -1 }"); }
+        this.out.add("static const Class classes[] = { ${classes.join(", ")} };");
+        this.out.add("");
+        this.out.add("static const Member members[] = {");
+        for (at in 0..calls.length) {
+            BoundFunction function = calls[at].function;
+            BoundFunction? first = if (calls[at].owner == null) null else this.firstConstructor(calls[at].owner as BoundClass);
+            Int owner = if (calls[at].owner == null) -1 else this.placeOfClass((calls[at].owner as BoundClass).name);
+            String role = if (!calls[at].hasSelf) "f" else if (function.role == "") "m" else function.role.substring(0, 1);
+            this.out.add("    { ${owner}, '${role}', ${quotedText(this.luaMemberName(function, first))}, ${at} },");
+        }
+        this.out.add("    { 0, 0, NULL, 0 }");
+        this.out.add("};");
+        List<String> types = [];
+        for (one in this.library.enums) { types.add(this.typeInC(LibType(one.name))); }
+        for (record in this.library.records) { types.add(this.typeInC(LibType(record.name))); }
+        types.add("NULL");
+        this.out.add("");
+        this.out.add("static const Type *const types[] = { ${types.join(", ")} };");
+    }
+
+    fun moduleCode(): String {
+        NativeCalls native = NativeCalls(this.library);
+        List<NativeCall> calls = nativeCallsOf(this.library);
+        for (at in 0..calls.length) { this.writeParams(calls[at], at); }
+        this.out.add("");
+        LuaWriter own = this;
+        String functions = native.functionsCode(fun(call: NativeCall, at: Int, takes: String, gives: String): String {
+            BoundValue? returns = call.function.returns;
+            return "{ \"${takes}\", ${gives.replace("'n'", "'w'")}, ${call.function.isResult}, run_${at}, ${if (takes == "") "NULL" else "a${at}"}, ${if (returns == null) "NULL" else own.typeInC((returns as BoundValue).type)} }";
+        });
+        this.out.add(functions);
+        this.out.add("");
+        this.writeClassTables(calls);
+        // The types, which all these ask for, come first: declared, for one may hold itself.
+        List<String> text = [];
+        for (k in 0..this.bodies.length) { text.add("static const Type t${k};"); }
+        for (body in this.bodies) { text.add(body); }
+        text.add("");
+        text.add(this.out.join("\n"));
+        String classCount = "${if (this.library.classes.length == 0) 1 else this.library.classes.length}";
+        return this.target.template("lua-module", this.library, {
+            "CALLS": native.sharedCode(this.target),
+            "LINE": this.target.template("native-line", this.library, {}),
+            "FUNCTIONS": text.join("\n"),
+            "PARTS": "${native.mostParts()}",
+            "CLASSES": classCount,
+            "ERROR": this.luaError(),
+            "PACKAGE_VERSION": this.target.version
+        });
+    }
+
+    // ───────────────────────────── the types, for the editors ─────────────────────────────
+
+    /// The type as LuaLS writes it; `isInside`: in a table, where null is `null`.
+    fun annotationOf(type: LibType, isInside: Bool): String {
+        String core = if (isWhole(type)) "integer" else if (isReal(type)) "number" else if (type.name == "Bool") "boolean" else if (type.name == "String" || type.isBytes()) "string" else
+            if (type.name == "List") "${this.annotationOf(type.parts[0], true)}[]" else if (type.name == "Set") "table<${this.annotationOf(type.parts[0], true)}, true>" else
+            if (type.name == "Map") "table<${this.annotationOf(type.parts[0], true)}, ${this.annotationOf(type.parts[1], true)}>" else
+            if (type.name == "fun") this.functionAnnotation(type) else "${this.library.name}.${type.name}";
+        if (!type.isNullable) { return core; }
+        return if (isInside) "(${core}|lightuserdata)" else core + "?";
+    }
+
+    fun functionAnnotation(type: LibType): String {
+        List<String> takes = [];
+        Int last = type.parts.length - 1;
+        for (k in 0..last) { takes.add("${"abcdefghijklmnop".substring(k, 1)}: ${this.annotationOf(type.parts[k], false)}"); }
+        return "fun(${takes.join(", ")})${if (type.parts[last].name == "Void") "" else ": ${this.annotationOf(type.parts[last], false)}"}";
+    }
+
+    fun oneLine(doc: String): String {
+        return if (doc == "") "" else " " + docLines(doc).join(" ");
+    }
+
+    fun annotateFunction(function: BoundFunction, name: String) {
+        this.writeComment(function.doc, "---");
+        List<String> names = [];
+        Int first = this.firstLeftOut(function);
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            names.add(luaName(p.name));
+            String shown = this.annotationOf(p.type, false);
+            Bool isLeftOut = k >= first && !shown.endsWith("?");
+            String given = if (p.type.name == "String") quotedText(p.given ?? "") else p.given ?? "";
+            this.out.add("---@param ${luaName(p.name)}${if (isLeftOut) "?" else ""} ${shown}${if (p.isOptional && p.given != null) " ${given} when it is left out" else ""}");
+        }
+        if (function.returns != null) { this.out.add("---@return ${this.annotationOf((function.returns as BoundValue).type, false)}${if (function.isResult) "?" else ""}"); }
+        if (function.isResult) { this.out.add("---@return ${this.library.name}.${this.luaError()}? why there is none"); }
+        this.out.add("function ${name}(${names.join(", ")}) end");
+        this.out.add("");
+    }
+
+    fun annotateFields(fields: List<BoundValue>) {
+        for (field in fields) { this.out.add("---@field ${luaName(field.name)} ${this.annotationOf(field.type, false)}${this.oneLine(field.doc)}"); }
+    }
+
+    fun annotationFile(): List<String> {
+        String name = this.library.name;
+        this.out = ["---@meta ${name}", "", "-- The types of the module ${name}, for the editors (lua-language-server): it is not loaded.", "-- Written by `frog build --lib --for lua` from ${this.library.source}.", ""];
+        this.writeComment(this.library.doc, "---");
+        for (line in ["---@class ${name}", "local ${name} = {}", "", "---What null is in a table, which holds no nil: the `null` of cjson too.", "---@type lightuserdata", "${name}.null = nil", "",
+            "---What a call of the library raises.", "---@class ${name}.${this.luaError()}", "---@field code string the code of the library's own error, or one of Froglet's (\"FLET2002\")", "---@field message string", "---@field where string the line that called",
+            "${name}.${this.luaError()} = {}", "", "---An error for a function given to the library to raise.", "---@param code string", "---@param message string", "---@return ${name}.${this.luaError()}", "function ${name}.${this.luaError()}.new(code, message) end", ""]) { this.out.add(line); }
+        for (one in this.library.enums) {
+            String own = "${name}.${one.name}";
+            this.writeComment(one.doc, "---");
+            List<String> names = [];
+            for (case in one.cases) { names.add(quotedText(case.name)); }
+            if (one.isPlain) {
+                this.out.add("---@alias ${own} ${names.join("|")}");
+                this.out.add("${own} = {");
+                for (case in one.cases) { this.out.add("    ${case.name} = ${quotedText(case.name)},${if (case.doc == "") "" else " -- ${docLines(case.doc).join(" ")}"}"); }
+                this.out.add("}");
+                this.out.add("");
+                continue;
+            }
+            List<String> fields = [];
+            this.out.add("---@class ${own}");
+            this.out.add("---@field kind ${names.join("|")}");
+            for (case in one.cases) {
+                for (field in case.fields) {
+                    if (!fields.contains(field.name)) {
+                        fields.add(field.name);
+                        this.out.add("---@field ${luaName(field.name)} any what the case holds");
+                    }
+                }
+            }
+            this.out.add("${own} = {}");
+            this.out.add("");
+            for (case in one.cases) {
+                this.writeComment(case.doc, "---");
+                if (case.fields.length == 0) {
+                    this.out.add("---@type ${own}");
+                    this.out.add("${own}.${case.name} = {}");
+                } else {
+                    List<String> given = [];
+                    for (field in case.fields) {
+                        given.add(luaName(field.name));
+                        this.out.add("---@param ${luaName(field.name)} ${this.annotationOf(field.type, false)}");
+                    }
+                    this.out.add("---@return ${own}");
+                    this.out.add("function ${own}.${case.name}(${given.join(", ")}) end");
+                }
+                this.out.add("");
+            }
+        }
+        for (record in this.library.records) {
+            this.writeComment(record.doc, "---");
+            this.out.add("---@class ${name}.${record.name}");
+            this.annotateFields(record.fields);
+            this.out.add("");
+            this.out.add("---@param fields ${name}.${record.name}");
+            this.out.add("---@return ${name}.${record.name}");
+            this.out.add("function ${name}.${record.name}(fields) end");
+            this.out.add("");
+        }
+        for (klass in this.typesInOrder()) {
+            String own = "${name}.${klass.name}";
+            BoundFunction? first = this.firstConstructor(klass);
+            List<String> bases = [];
+            for (base in klass.bases) { bases.add("${name}.${base}"); }
+            this.writeComment(klass.doc, "---");
+            this.out.add("---@class ${own}${if (bases.length == 0) "" else " : ${bases.join(", ")}"}");
+            for (member in klass.members) {
+                if (member.role == "get" && !member.isStatic) {
+                    var isWritten = false;
+                    for (other in klass.members) { isWritten = isWritten || (other.role == "set" && other.name == member.name && !other.isStatic); }
+                    this.out.add("---@field ${luaName(member.name)} ${this.annotationOf((member.returns as BoundValue).type, false)}${if (isWritten) "" else " (it is only read)"}${this.oneLine(member.doc)}");
+                }
+            }
+            this.out.add("${own} = {}");
+            this.out.add("");
+            this.out.add("---Whether `value` is one.");
+            this.out.add("---@param value any");
+            this.out.add("---@return boolean");
+            this.out.add("function ${own}.is(value) end");
+            this.out.add("");
+            for (member in this.membersInOrder(klass)) {
+                if (member.role == "" || member.role == "new" || member.isStatic) {
+                    this.annotateFunction(member, "${own}${if (member.isStatic || member.role == "new") "." else ":"}${this.luaMemberName(member, first)}");
+                }
+            }
+        }
+        for (function in this.library.functions) { this.annotateFunction(function, "${name}.${this.luaFunctionName(function)}"); }
+        if (this.library.skipped.length > 0) { this.out.add("-- Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("-- - ${reason}"); }
+        if (this.library.skipped.length > 0) { this.out.add(""); }
+        this.out.add("return ${name}");
+        return this.out;
+    }
+
+    fun rockFile(file: String): List<String> {
+        String about = if (this.library.doc == "") "The Froglet library ${this.library.name}." else docLines(this.library.doc)[0];
+        return ["-- For LuaRocks, in this folder: `luarocks make`.",
+            "rockspec_format = \"3.0\"",
+            "package = ${quotedText(this.library.name)}",
+            "version = ${quotedText("${this.target.version}-1")}",
+            "source = { url = \"git+https://example.com/${this.library.name}.git\" }",
+            "description = { summary = ${quotedText(about)} }",
+            "dependencies = { \"lua >= 5.1, < 5.6\" }",
+            "build = { type = \"none\", install = { lib = { ${this.library.name} = ${quotedText(file)} } } }"];
+    }
+}
+
+/// The Lua module of `library`.
+export fun luaPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    String name = library.name;
+    // What Lua looks for, on macOS too.
+    String file = if (target.system == "windows") "${name}.dll" else "${name}.so";
+    made.bridge = BindingBridge(LuaWriter(library, target).moduleCode(), ["luaopen_${name}"], fun(bytes: List<UInt8>) { made.data(file, bytes); });
+    made.add("library/${name}.lua", LuaWriter(library, target).annotationFile());
+    made.add("${name}-${target.version}-1.rockspec", LuaWriter(library, target).rockFile(file));
+    made.tryIt = ["LUA_CPATH='{}/?.${if (target.system == "windows") "dll" else "so"};;' lua -e 'print(require(\"${name}\")._VERSION)'"];
+    return made;
+}
