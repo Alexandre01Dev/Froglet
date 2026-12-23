@@ -1,0 +1,650 @@
+// `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]`: what a project's files declare, include and use, read
+// from the parser and from the bytecode the compiler makes (the compiler resolves every call), for tools that show how a
+// project is linked (pond, Docs/POND.md). Ports of Tools/FrogCli/Cli.Facts.cs and Froglet.Packages/FrogFacts.cs. Nothing is
+// installed, written or run.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.FletFunction.{FletFunction};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Cli.AnalysisSession.{defaultHost, targetWeb};
+import Cli.ApiModel.{docAbove, docLine, withoutSlashes, foldedText};
+import Cli.CliArgs.{CliArguments};
+import Cli.JsonTree.{jsonStrict};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.ProjectState.{ProjectState, linksUnder};
+import Cli.Said.{sayRefused, sayUsage, displayPath, counted, frogRelease};
+import Cli.Sha256.{sha256Hex};
+import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
+import CompileDriver.{CompiledSource, compileSource, setBytecodeBackend};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Files.{readAllBytes, readAllText, listDir, FileText};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFullPath, isDirectory, separator};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Hosting.FletPlatforms.{nearestName};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{splitText};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Syntax.SyntaxNodes.{StatementSyntax, BlockStatementSyntax, ExportDeclarationSyntax, IncludeDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, NewtypeDeclarationSyntax, CompilationUnitSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+include std.cli as cli;
+
+/// One declaration of a file; a method's `container` is its type.
+class FactDeclaration {
+    var id: String = "";
+    var kind: String = "";
+    var name: String = "";
+    var container: String? = null;
+    var line: Int = 0;
+    var endLine: Int = 0;
+    var signature: String = "";
+    var doc: String? = null;
+    var exported: Bool = false;
+    var externLibrary: String? = null;
+    var externSymbol: String? = null;
+    var cPrototype: String? = null;
+}
+
+/// An include: `file` is where it was found, `package` the package when that is outside the project, `host` whether the
+/// host provides the module.
+class FactImport {
+    var module: String = "";
+    var alias: String? = null;
+    var line: Int = 0;
+    var file: String? = null;
+    var package: String? = null;
+    var host: Bool = false;
+}
+
+class FactUse {
+    var origin: String = "";
+    var target: String = "";
+    var kind: String = "";
+    var line: Int = 0;
+}
+
+/// The path of `full` under `root` with `/`, or null outside it.
+fun relativeTo(root: String, full: String): String? {
+    String prefix = if (root.endsWith(separator())) root else root + separator();
+    return if (full.length > prefix.length && full.startsWith(prefix)) full.substring(prefix.length).replace("\\", "/") else null;
+}
+
+/// A file's declarations with their lines, its includes and the comment that opens it, as the parser gives them.
+class FileSyntax {
+    var source: SourceText;
+    var relative: String;
+    var doc: String? = null;
+    var declarations: List<FactDeclaration> = [];
+    var known: Map<String, FactDeclaration> = {};
+    var imports: List<FactImport> = [];
+    var owners: Map<Int, String> = {};
+
+    init(source: SourceText, relative: String) {
+        this.source = source;
+        this.relative = relative;
+        this.doc = this.openingDoc();
+        CompilationUnitSyntax unit = SyntaxTree.parse(source).root;
+        for (statement in unit.statements) { this.read(statement, null, false); }
+    }
+
+    fun lineOf(position: Int): Int {
+        TextPosition place = this.source.getPosition(if (position < 0) 0 else (if (position > this.source.length()) this.source.length() else position));
+        return place.line;
+    }
+
+    /// The `///` block that starts the file, when a blank line or the end of the file follows it.
+    fun openingDoc(): String? {
+        List<String> lines = [];
+        var index = 0;
+        while (index < this.source.lineCount() && docLine(this.source, index).startsWith("///")) {
+            lines.add(withoutSlashes(docLine(this.source, index)));
+            index += 1;
+        }
+        if (lines.length == 0 || (index < this.source.lineCount() && docLine(this.source, index).length != 0)) { return null; }
+        return lines.join("\n");
+    }
+
+    /// The innermost declaration whose lines hold `line`, else the file's top level.
+    fun owner(line: Int): String {
+        String? said = this.owners.get(line);
+        if (said != null) { return said as String; }
+        var found = this.relative + "#";
+        var least = 0;
+        for (declaration in this.declarations) {
+            Int lines = declaration.endLine - declaration.line + 1;
+            // Of a type and its member on one line, the member, which comes later.
+            if (line >= declaration.line && line <= declaration.endLine && (least == 0 || lines <= least)) {
+                found = declaration.id;
+                least = lines;
+            }
+        }
+        this.owners[line] = found;
+        return found;
+    }
+
+    fun read(statement: StatementSyntax, container: String?, exported: Bool) {
+        Int start = statement.span().start;
+        Int end = statement.span().end();
+        if (statement is ExportDeclarationSyntax shared) {
+            this.read(shared.declaration, container, true);
+        } else if (statement is IncludeDeclarationSyntax included) {
+            FactImport found = FactImport();
+            found.module = included.moduleQualifiedName();
+            SyntaxToken? alias = included.alias;
+            if (alias != null) { found.alias = (alias as SyntaxToken).text; }
+            found.line = this.lineOf(start);
+            this.imports.add(found);
+        } else if (statement is FunctionDeclarationSyntax function) {
+            BlockStatementSyntax? body = function.body;
+            String kind = if (function.isExtern()) "extern" else (if (container == null) "function" else "method");
+            FactDeclaration declared = this.add(statement, kind, function.identifier.text, container, exported,
+                if (body == null) end else (body as BlockStatementSyntax).span().start);
+            if (function.isExtern()) {
+                declared.externLibrary = function.externLibraryName();
+                declared.externSymbol = function.externSymbolName();
+            }
+        } else if (statement is ClassDeclarationSyntax type) {
+            this.add(statement, "class", type.identifier.text, container, exported, type.openBraceToken.span().start);
+            for (member in type.members) { this.read(member, type.identifier.text, exported); }
+        } else if (statement is InterfaceDeclarationSyntax contract) {
+            this.add(statement, "interface", contract.identifier.text, container, exported, contract.openBraceToken.span().start);
+            for (member in contract.members) { this.read(member, contract.identifier.text, exported); }
+        } else if (statement is RecordDeclarationSyntax record) {
+            this.add(statement, "record", record.identifier.text, container, exported, record.openBrace.span().start);
+        } else if (statement is EnumDeclarationSyntax choices) {
+            this.add(statement, "enum", choices.identifier.text, container, exported, choices.openBrace.span().start);
+        } else if (statement is NewtypeDeclarationSyntax named) {
+            this.add(statement, "type", named.identifier.text, container, exported, end);
+        }
+    }
+
+    /// The declaration of that name: overloads share an id, and the first one stands for all.
+    fun add(statement: StatementSyntax, kind: String, name: String, container: String?, exported: Bool, headerEnd: Int): FactDeclaration {
+        String id = this.relative + "#" + (if (container == null) name else "${container as String}.${name}");
+        FactDeclaration? first = this.known.get(id);
+        if (first != null) { return first as FactDeclaration; }
+        Int start = statement.span().start;
+        Int last = statement.span().end() - 1;
+        FactDeclaration declared = FactDeclaration();
+        declared.id = id;
+        declared.kind = kind;
+        declared.name = name;
+        declared.container = container;
+        declared.line = this.lineOf(start);
+        declared.endLine = this.lineOf(if (last < start) start else last);
+        declared.signature = foldedText(this.source.getText(TextSpan.fromBounds(start, if (headerEnd < start) start else headerEnd)), 500);
+        if (exported && container == null && !declared.signature.startsWith("export ")) { declared.signature = "export " + declared.signature; }
+        declared.doc = docAbove(this.source, start);
+        declared.exported = exported;
+        this.known[id] = declared;
+        this.declarations.add(declared);
+        return declared;
+    }
+}
+
+/// Everything said of one file.
+class FactFile {
+    var full: String = "";
+    var path: String = "";
+    var sha: String = "";
+    var module: String = "";
+    var package: String? = null;
+    var compiled: Bool = false;
+    var diagnostic: String? = null;
+    var syntax: FileSyntax;
+    var uses: List<FactUse> = [];
+    var seen: Set<String>;
+
+    init(full: String, path: String, syntax: FileSyntax) {
+        this.full = full;
+        this.path = path;
+        this.syntax = syntax;
+        this.seen = Set<String>();
+    }
+}
+
+/// The folder a package's modules are in: its `sources` folder, else its own.
+fun sourcesOf(folder: String): String {
+    if (FletProjectManifest.findIn(folder) == null) { return folder; }
+    FletProjectManifest? manifest = FletProjectManifestLoader.read(FletProjectManifest.pathIn(folder), true).manifest;
+    String? sources = if (manifest == null) null else (manifest as FletProjectManifest).sourcesFolder;
+    return if (sources == null) folder else getFullPath(combine(folder, sources as String));
+}
+
+/// `stem.flet`, else the component file `stem.fletx`; null when neither exists.
+fun moduleFile(stem: String): String? {
+    for (extension in [".flet", ".fletx"]) {
+        String full = getFullPath(stem + extension);
+        if (fileExists(full)) { return full; }
+    }
+    return null;
+}
+
+fun packageOf(relative: String): String? {
+    if (!relative.startsWith(".frog/packages/")) { return null; }
+    String rest = relative.substring(15);
+    Int slash = rest.indexOf("/");
+    return if (slash < 0) null else rest.substring(0, slash);
+}
+
+/// The source name of a method's runtime name (`add` of `add(2)` or of `Cart.add`).
+fun methodName(runtimeName: String): String {
+    Int parenthesis = runtimeName.indexOf("(");
+    List<String> parts = splitText(if (parenthesis < 0) runtimeName else runtimeName.substring(0, parenthesis), ".");
+    return parts[parts.length - 1];
+}
+
+class FactReader {
+    var root: String;
+    var host: FletHost;
+    /// Each file parsed once, by its full path; null for one that does not read.
+    var parsed: Map<String, FileSyntax?> = {};
+    /// Where the project's dotted includes resolve from, its own name, and the packages it depends on.
+    var sourceRoot: String;
+    var packageName: String? = null;
+    var packages: FletInstalledPackageSet;
+
+    init(root: String, host: FletHost) {
+        this.root = root;
+        this.host = host;
+        this.sourceRoot = root;
+        this.packages = FletInstalledPackageSet.empty();
+        if (FletProjectManifest.findIn(root) == null) { return; }
+        FletProjectManifest? found = FletProjectManifestLoader.read(FletProjectManifest.pathIn(root), true).manifest;
+        if (found == null) { return; }
+        FletProjectManifest manifest = found as FletProjectManifest;
+        this.sourceRoot = sourcesOf(root);
+        this.packageName = manifest.package.name;
+        this.packages = FletInstalledPackageSet.load(manifest, DiagnosticBag()) ?? this.packages;
+    }
+
+    fun syntaxOf(full: String): FileSyntax? {
+        if (this.parsed.containsKey(full)) { return this.parsed[full]; }
+        FileText? text = readAllText(full);
+        FileSyntax? syntax = null;
+        if (text != null) {
+            syntax = FileSyntax(SourceText.fromCodes((text as FileText).text, (text as FileText).codes, full), relativeTo(this.root, full) ?? full.replace("\\", "/"));
+        }
+        this.parsed[full] = syntax;
+        return syntax;
+    }
+
+    /// The name the file is included by: from the sources folder; in an installed package, from its sources and its short name.
+    fun moduleName(relative: String): String {
+        var path = relative;
+        for (extension in [".fletx", ".flet"]) {
+            if (path.length == relative.length && path.endsWith(extension)) { path = path.substring(0, path.length - extension.length); }
+        }
+        String? inPackage = packageOf(relative);
+        if (inPackage == null) { return (relativeTo(this.sourceRoot, combine(this.root, path)) ?? path).replace("/", "."); }
+        String package = inPackage as String;
+        String folder = combineAll([this.root, ".frog", "packages", package]);
+        var inside = relativeTo(sourcesOf(folder), combine(this.root, path)) ?? path.substring(16 + package.length);
+        String shortName = FletPackageNaming.shortName(package);
+        if (inside.startsWith(shortName + "/")) { inside = inside.substring(shortName.length + 1); }
+        return if (inside == shortName || inside == package) package else package + "." + inside.replace("/", ".");
+    }
+
+    fun collect(files: List<String>, compile: Bool): List<FactFile> {
+        List<FactFile> facts = [];
+        Map<String, FactFile> wanted = {};
+        for (full in files) {
+            String? relative = relativeTo(this.root, full);
+            List<UInt8>? bytes = if (relative == null || wanted.containsKey(full)) null else readAllBytes(full);
+            FileSyntax? syntax = if (bytes == null) null else this.syntaxOf(full);
+            if (syntax == null) { continue; }
+            FactFile file = FactFile(full, relative as String, syntax as FileSyntax);
+            file.sha = sha256Hex(bytes as List<UInt8>);
+            file.module = this.moduleName(file.path);
+            file.package = packageOf(file.path);
+            wanted[full] = file;
+            facts.add(file);
+        }
+        if (compile) {
+            for (file in facts) {
+                // A program compiled before holds it already.
+                if (!file.compiled) { this.compileFrom(file, wanted); }
+            }
+        }
+        for (file in facts) {
+            for (found in file.syntax.imports) { this.resolve(found, file); }
+        }
+        return facts;
+    }
+
+    fun compileFrom(file: FactFile, wanted: Map<String, FactFile>) {
+        try {
+            CompiledSource compiled = compileSource(file.syntax.source, this.host);
+            if (compiled.module != null) {
+                this.readProgram(compiled.module as BytecodeModule, wanted);
+                return;
+            }
+            for (diagnostic in compiled.diagnostics) {
+                if (diagnostic.severity == FletDiagnosticSeverity.Error) {
+                    file.diagnostic = diagnostic.toString();
+                    return;
+                }
+            }
+        } catch (error: Error) {
+            file.diagnostic = "the compiler stopped: ${error.code}: ${error.message}";
+        }
+    }
+
+    /// Reads the uses of every wanted file this program holds, and marks them compiled.
+    fun readProgram(module: BytecodeModule, wanted: Map<String, FactFile>) {
+        List<FactFile?> factsOf = [];
+        List<FileSyntax?> syntaxOf = [];
+        for (source in module.sources) {
+            String path = source.filePath;
+            String full = if (path.toLower().endsWith(".flet") || path.toLower().endsWith(".fletx")) getFullPath(path) else "";
+            Bool onDisk = full != "" && fileExists(full);
+            FactFile? facts = if (onDisk) wanted.get(full) else null;
+            syntaxOf.add(if (onDisk) this.syntaxOf(full) else null);
+            factsOf.add(if (facts == null || (facts as FactFile).compiled) null else facts);
+        }
+        Int count = module.instructions.length;
+        // The declaration each function belongs to, by the line its code starts on.
+        List<String?> owners = [];
+        for (function in module.functions) {
+            FletFunction one = function;
+            Bool placed = one.entryPoint >= 0 && one.entryPoint < count;
+            Int line = if (placed) this.lineOf(module, syntaxOf, module.instructions[one.entryPoint]) else 0;
+            owners.add(if (line == 0) null else (syntaxOf[module.instructions[one.entryPoint].sourceIndex] as FileSyntax).owner(line));
+        }
+        for (instruction in module.instructions) {
+            Instruction one = instruction;
+            OpCode code = one.opCode;
+            if (code != OpCode.CallFlet && code != OpCode.MakeClosure && code != OpCode.CallNative && code != OpCode.CallObjectMethod && code != OpCode.CallExtern) { continue; }
+            if (one.sourceIndex < 0 || one.sourceIndex >= factsOf.length || factsOf[one.sourceIndex] == null) { continue; }
+            FactFile facts = factsOf[one.sourceIndex] as FactFile;
+            Int line = this.lineOf(module, syntaxOf, one);
+            if (line == 0 || one.operand < 0) { continue; }
+            String origin = facts.syntax.owner(line);
+            if (code == OpCode.CallExtern) {
+                // An extern's body is this one call: its C side, as the compiler will call it.
+                FactDeclaration? declared = facts.syntax.known.get(origin);
+                if (declared != null && one.operand < module.externs.length) {
+                    FletExternFunction external = module.externs[one.operand];
+                    FactDeclaration bound = declared as FactDeclaration;
+                    bound.externLibrary = bound.externLibrary ?? external.library;
+                    bound.externSymbol = bound.externSymbol ?? external.symbol;
+                    bound.cPrototype = external.cPrototype();
+                }
+                continue;
+            }
+            var target = "";
+            var kind = "";
+            if (code == OpCode.CallNative) {
+                if (one.operand < this.host.getFunctionCount()) {
+                    NativeFunctionDescriptor called = this.host.getFunction(one.operand);
+                    target = "host:" + called.qualifiedName;
+                    kind = "host";
+                }
+            } else if (code == OpCode.CallObjectMethod) {
+                if (one.operand < module.constants.length) {
+                    FletValue name = module.constants[one.operand];
+                    if (name.kind == FletValueKind.String) {
+                        target = "method:" + methodName(name.stringValue);
+                        kind = "method";
+                    }
+                }
+            } else if (one.operand < owners.length) {
+                target = owners[one.operand] ?? "";
+                kind = if (code == OpCode.CallFlet) "call" else "reference";
+            }
+            String key = "${origin}\n${target}\n${kind}\n${line}";
+            if (target == "" || target == origin || facts.seen.contains(key)) { continue; }
+            facts.seen.add(key);
+            FactUse made = FactUse();
+            made.origin = origin;
+            made.target = target;
+            made.kind = kind;
+            made.line = line;
+            facts.uses.add(made);
+        }
+        for (facts in factsOf) {
+            if (facts != null) {
+                (facts as FactFile).compiled = true;
+                (facts as FactFile).diagnostic = null;
+            }
+        }
+    }
+
+    /// The line of an instruction in its file; 0 for code of no file, and for the code the compiler appends past its last line.
+    fun lineOf(module: BytecodeModule, syntaxOf: List<FileSyntax?>, instruction: Instruction): Int {
+        Int index = instruction.sourceIndex;
+        if (index < 0 || index >= syntaxOf.length || syntaxOf[index] == null) { return 0; }
+        SourceText source = module.sources[index];
+        Int start = instruction.span.start;
+        TextPosition place = source.getPosition(if (start < 0) 0 else (if (start > source.length()) source.length() else start));
+        return if (place.line > (syntaxOf[index] as FileSyntax).source.lineCount()) 0 else place.line;
+    }
+
+    /// Where an include leads, looked up as the compiler looks it up.
+    fun resolve(found: FactImport, from: FactFile) {
+        String module = found.module;
+        if (module == "") { return; }
+        String folder = getDirectoryName(from.full) ?? this.root;
+        if (module.contains("/") || module.endsWith(".flet")) {
+            String named = getFullPath(combine(folder, module));
+            if (fileExists(named)) { found.file = relativeTo(this.root, named); }
+            return;
+        }
+        List<String> segments = splitText(module, ".");
+        for (start in [this.sourceRoot, this.root, folder]) {
+            if (this.found(found, moduleFile(combine(start, segments.join(separator()))))) { return; }
+        }
+        // The project's own name, owner first.
+        String? own = this.packageName;
+        if (own != null && FletPackageNaming.isQualified(own as String) && segments.length >= 2 && own == segments[0] + "." + segments[1] &&
+            this.found(found, moduleFile(FletInstalledPackageSet.moduleBasePath(this.sourceRoot, own as String, segments, 2)))) { return; }
+        if (this.found(found, this.packageFile(module))) { return; }
+        Int consumed = this.packages.importedSegments(segments);
+        if (consumed > 0) {
+            FletInstalledPackage package = this.packages.tryGet(segments[0:consumed].join(".")) as FletInstalledPackage;
+            String? file = moduleFile(FletInstalledPackageSet.moduleBasePath(package.sourceDirectory(), package.name, segments, consumed));
+            if (this.found(found, file)) { return; }
+            if (file != null) { found.package = package.name; return; }
+        }
+        found.host = this.host.tryGetModuleInfo(module) != null;
+    }
+
+    fun found(import_: FactImport, file: String?): Bool {
+        String? relative = if (file == null) null else relativeTo(this.root, file as String);
+        if (relative == null) { return false; }
+        import_.file = relative;
+        return true;
+    }
+
+    /// The file of a module of `.frog/packages`, whatever the lock says: the longest package name the module starts with.
+    fun packageFile(module: String): String? {
+        String all = combineAll([this.root, ".frog", "packages"]);
+        List<String> none = [];
+        List<String> names = [];
+        for (name in listDir(all) ?? none) {
+            if (isDirectory(combine(all, name)) && (module == name || module.startsWith(name + "."))) { names.add(name); }
+        }
+        while (names.length > 0) {
+            var package = names[0];
+            for (name in names) {
+                if (name.length > package.length) { package = name; }
+            }
+            List<String> shorter = [];
+            for (name in names) {
+                if (name != package) { shorter.add(name); }
+            }
+            names = shorter;
+            String folder = combine(all, package);
+            List<String> rest = [];
+            if (module != package) { rest = splitText(module.substring(package.length + 1), "."); }
+            // Its sources folder and short name, then as packages were laid out before they had owners.
+            List<String> stems = [FletInstalledPackageSet.moduleBasePath(sourcesOf(folder), package, rest, 0),
+                combine(folder, if (rest.length == 0) FletPackageNaming.shortName(package) else rest.join(separator())), combine(folder, package)];
+            for (stem in stems) {
+                String? file = moduleFile(stem);
+                if (file != null) { return file; }
+            }
+        }
+        return null;
+    }
+}
+
+/// The project's own files, a folder's before those of the folders in it, hidden folders and build outputs left out.
+fun projectFiles(root: String, links: Set<String>): List<String> {
+    List<String> files = [];
+    List<String> none = [];
+    List<String> folders = [root];
+    while (folders.length > 0) {
+        String folder = folders[folders.length - 1];
+        folders = folders[0:folders.length - 1];
+        List<String> names = listDir(folder) ?? none;
+        names.sort();
+        for (name in names) {
+            String full = combine(folder, name);
+            if (links.contains(full)) { continue; }
+            if (isDirectory(full)) {
+                if (!name.startsWith(".") && !["build", "node_modules", "bin", "obj", "target"].contains(name)) { folders.add(full); }
+            } else if (name.endsWith(".flet") || name.endsWith(".fletx")) {
+                files.add(full);
+            }
+        }
+    }
+    return files;
+}
+
+fun packageFiles(root: String): List<String> {
+    String all = combineAll([root, ".frog", "packages"]);
+    List<String> files = [];
+    List<String> none = [];
+    List<String> names = listDir(all) ?? none;
+    names.sort();
+    Set<String> links = if (names.length == 0) Set<String>() else linksUnder(all) ?? Set<String>();
+    for (name in names) {
+        String folder = combine(all, name);
+        if (!isDirectory(folder) || links.contains(folder)) { continue; }
+        for (file in projectFiles(folder, links)) { files.add(file); }
+    }
+    return files;
+}
+
+fun optional(key: String, value: String?): String {
+    return if (value == null) "" else ",\"${key}\":${jsonStrict(value as String)}";
+}
+
+/// The facts as frog-facts/1.
+fun factsJson(root: String, files: List<FactFile>): String {
+    List<String> out = ["{\"\$schema\":\"frog-facts/1\",\"frog\":${jsonStrict(frogRelease())},\"root\":${jsonStrict(root.replace("\\", "/"))},\"files\":["];
+    for (i in 0..files.length) {
+        FactFile file = files[i];
+        out.add("${if (i > 0) "," else ""}{\"path\":${jsonStrict(file.path)},\"sha256\":\"${file.sha}\",\"module\":${jsonStrict(file.module)}${optional("package", file.package)}");
+        out.add(",\"compiled\":${file.compiled}${optional("diagnostic", file.diagnostic)}${optional("doc", file.syntax.doc)},\"declarations\":[");
+        List<String> parts = [];
+        for (declared in file.syntax.declarations) {
+            FactDeclaration one = declared;
+            var external = "";
+            if (one.externLibrary != null || one.externSymbol != null) {
+                String fields = optional("library", one.externLibrary) + optional("symbol", one.externSymbol) + optional("cPrototype", one.cPrototype);
+                external = ",\"extern\":{${fields.substring(1)}}";
+            }
+            parts.add("{\"id\":${jsonStrict(one.id)},\"kind\":\"${one.kind}\",\"name\":${jsonStrict(one.name)}${optional("container", one.container)},\"line\":${one.line},\"endLine\":${one.endLine}" +
+                ",\"signature\":${jsonStrict(one.signature)}${optional("doc", one.doc)},\"exported\":${one.exported}${external}}");
+        }
+        out.add(parts.join(",") + "],\"imports\":[");
+        List<String> imports = [];
+        for (found in file.syntax.imports) {
+            FactImport one = found;
+            imports.add("{\"module\":${jsonStrict(one.module)}${optional("alias", one.alias)},\"line\":${one.line}${optional("file", one.file)}${optional("package", one.package)},\"host\":${one.host}}");
+        }
+        out.add(imports.join(",") + "],\"uses\":[");
+        List<String> uses = [];
+        for (used in file.uses) {
+            FactUse one = used;
+            uses.add("{\"from\":${jsonStrict(one.origin)},\"to\":${jsonStrict(one.target)},\"kind\":\"${one.kind}\",\"line\":${one.line}}");
+        }
+        out.add(uses.join(",") + "]}");
+    }
+    out.add("]}");
+    return out.join("");
+}
+
+export fun runFacts(args: CliArguments): Int {
+    List<String> files = [];
+    List<String> ofPackages = [];
+    var root = "";
+    if (args.positionals.length > 0) {
+        for (given in args.positionals) {
+            String full = getFullPath(given);
+            if (isDirectory(full)) { return sayUsage("facts", "'${given}' is a folder: give .flet files, or run the command inside the project."); }
+            if (!fileExists(full)) { return sayRefused("The file '${displayPath(full)}' does not exist."); }
+            if (!full.toLower().endsWith(".flet") && !full.toLower().endsWith(".fletx")) { return sayUsage("facts", "'${given}' is not a Froglet file (.flet)."); }
+            if (!files.contains(full)) { files.add(full); }
+        }
+        String folder = getDirectoryName(files[0]) ?? currentDirectory();
+        root = findProjectRoot(folder) ?? folder;
+        for (file in files) {
+            if (relativeTo(root, file) == null) {
+                return sayUsage("facts", "'${displayPath(file)}' is not inside the project of '${displayPath(files[0])}': give files of one project.");
+            }
+        }
+    } else {
+        String? project = findProjectRoot(currentDirectory());
+        if (project == null) {
+            return sayRefused("Nothing to describe here: no file given and no Froglet project in this folder.", "Run it inside a project, or give files: frog facts game.flet");
+        }
+        root = project as String;
+    }
+    if (FletProjectManifest.findIn(root) != null) {
+        ProjectState state = ProjectState(root);
+        if (state.refusal != null) { return sayRefused(state.refusal as String, state.hint); }
+        if (state.needed) { cli.eprint("The project's packages are not installed: files that use them do not compile. Run frog install."); }
+    }
+    FletHost host = defaultHost();
+    String target = args.getValue("target") ?? "native";
+    if (target == "web") {
+        targetWeb(host, false);
+    } else if (DefaultPlatformSelection.platformNames().contains(target)) {
+        host.platform = target;
+    } else if (target != "native") {
+        String? near = nearestName(target, DefaultPlatformSelection.platformNames(), if (target.length < 6) 1 else target.length / 3);
+        return sayUsage("facts", "--target '${target}' is not a target: native, web, jvm, windows, macos, linux, android or ios" + (if (near == null) "." else " (did you mean '${near as String}'?)."));
+    }
+    if (args.positionals.length == 0) {
+        files = projectFiles(root, linksUnder(root) ?? Set<String>());
+        if (!args.hasFlag("no-packages")) { ofPackages = packageFiles(root); }
+    }
+    setBytecodeBackend(false);
+    FactReader reader = FactReader(root, host);
+    List<FactFile> facts = reader.collect(files, !args.hasFlag("syntax-only"));
+    for (file in reader.collect(ofPackages, false)) { facts.add(file); }
+    if (args.hasFlag("json")) {
+        cli.writeText(factsJson(root, facts));
+        return 0;
+    }
+    var own = 0;
+    var declarations = 0;
+    var uses = 0;
+    var includes = 0;
+    List<String> failed = [];
+    for (file in facts) {
+        if (file.package == null) { own += 1; }
+        declarations += file.syntax.declarations.length;
+        uses += file.uses.length;
+        includes += file.syntax.imports.length;
+        if (file.package == null && !file.compiled) {
+            failed.add("  ${file.path}: not compiled" + (if (file.diagnostic == null) "" else " (${file.diagnostic as String})"));
+        }
+    }
+    print("${counted(own, "file", "files")}, ${counted(declarations, "declaration", "declarations")}, ${counted(uses, "use", "uses")}, ${counted(includes, "include", "includes")}" +
+        (if (ofPackages.length > 0) "; ${counted(facts.length - own, "package file", "package files")}" else ""));
+    for (line in failed) { print(line); }
+    if (failed.length > 0) { print("Their declarations and includes are listed; their uses are not."); }
+    return 0;
+}

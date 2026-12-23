@@ -5,9 +5,9 @@ import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented, jsonTextOrNull};
 import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty};
 import Cli.ProjectManifest.{findProjectRoot};
-import Cli.Said.{sayFailure, sayRefused, sayKept, sayUsage, sayDone, refused, displayPath, counted};
+import Cli.Said.{sayFailure, sayKept, sayUsage, sayDone, refused, displayPath, counted};
 import Host.Chars.{utf8Bytes};
-import Host.Files.{readAllText, writeAllText, listDir, FileText};
+import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{combine, currentDirectory, fileExists, getFullPath, isDirectory};
 import Host.Ordinal.{compareOrdinal};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -41,27 +41,27 @@ class ApiModule {
     var items: List<ApiItem> = [];
 }
 
-/// On one line, blanks folded, at most two thousand characters.
-fun foldedText(text: String): String {
+/// On one line, blanks folded, cut past `limit` characters.
+export fun foldedText(text: String, limit: Int = 2000): String {
     List<String> words = [];
     for (word in splitText(text.replace("\n", " ").replace("\t", " ").replace("\r", " "), " ")) {
         if (word.length > 0) { words.add(word); }
     }
     String result = words.join(" ");
-    return if (result.length > 2000) result.substring(0, 2000) + "…" else result;
+    return if (result.length > limit) result.substring(0, limit) + "…" else result;
 }
 
-fun docLine(source: SourceText, index: Int): String {
+export fun docLine(source: SourceText, index: Int): String {
     return source.getText(TextSpan.fromBounds(source.getLineStart(index), source.getLineEnd(index))).trim();
 }
 
-fun withoutSlashes(line: String): String {
+export fun withoutSlashes(line: String): String {
     String rest = line.substring(3);
     return if (rest.startsWith(" ")) rest.substring(1) else rest;
 }
 
 /// The `///` lines just above `position`.
-fun docAbove(source: SourceText, position: Int): String? {
+export fun docAbove(source: SourceText, position: Int): String? {
     TextPosition place = source.getPosition(position);
     var index = place.line - 2;
     List<String> found = [];
@@ -186,7 +186,7 @@ fun moduleOfFile(package: String, path: String): String? {
     return package.substring(0, package.length - shortName.length) + segments.join(".");
 }
 
-fun packageFiles(root: String, relative: String, found: List<String>) {
+export fun packageFiles(root: String, relative: String, found: List<String>) {
     List<String> none = [];
     for (name in listDir(if (relative == "") root else combine(root, relative)) ?? none) {
         if (name.startsWith(".") || ["bin", "obj", "node_modules", "frog.lock", "Thumbs.db"].contains(name)) { continue; }
@@ -301,7 +301,7 @@ fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids
 }
 
 /// api.json of the package in `root`; null with the refusal kept.
-fun apiJsonOf(root: String): JsonValue? {
+export fun apiJsonOf(root: String): JsonValue? {
     FletProjectManifestResult read = FletProjectManifestLoader.read(FletProjectManifest.pathIn(root), false);
     FletProjectManifest? found = read.manifest;
     FletPackageMetadata? metadata = if (found == null) null else (found as FletProjectManifest).package;
@@ -346,31 +346,6 @@ fun apiJsonOf(root: String): JsonValue? {
     putJson(api, "modules", list);
     putJson(api, "items", flat);
     return api;
-}
-
-/// `frog doc [folder] --json [--output file]`; null for what `frog doc` looks up in the documentation.
-export fun projectDoc(args: CliArguments): Int? {
-    String? given = args.firstPositional();
-    Bool json = args.hasFlag("json");
-    if (!json && args.getValue("output") == null && given != null && !isDirectory(getFullPath(given as String))) { return null; }
-    if (args.positionals.length > 1) { return null; }
-    String folder = given ?? currentDirectory();
-    String? root = findProjectRoot(getFullPath(folder));
-    if (root == null) { return sayRefused("No project.pad in ${displayPath(folder)} or above it.", "frog doc documents a library project."); }
-    if (!json) { return sayRefused("this frog does not write the documentation package (.frog/doc) yet.", "frog doc --json prints the package's api.json."); }
-    JsonValue? api = apiJsonOf(root as String);
-    if (api == null) { return sayKept(); }
-    String text = jsonIndented(api as JsonValue) + "\n";
-    String? output = args.getValue("output");
-    if (output == null) {
-        cli.writeText(text);
-        return 0;
-    }
-    if (!writeAllText(getFullPath(output as String), text)) { return sayRefused("could not write ${output as String}."); }
-    Int bytes = utf8Bytes(text).length;
-    Int tenths = (bytes * 10 + 512) / 1024;
-    print("Wrote ${displayPath(output as String)} (${if (bytes < 1024) "${bytes} B" else (if (tenths % 10 == 0) "${tenths / 10} KiB" else "${tenths / 10}.${tenths % 10} KiB")}).");
-    return 0;
 }
 
 /// A change between two APIs: `kind` is removed, changed, added-to-interface or added; the last alone breaks nothing.

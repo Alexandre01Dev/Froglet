@@ -57,15 +57,18 @@ export fun putJson(object: JsonValue, key: String, value: JsonValue) {
 export fun jsonStrict(text: String): String {
     List<String> parts = ["\""];
     List<Int> codes = codeUnitsOf(text);
+    var plain = 0;
     for (i in 0..codes.length) {
         Int code = codes[i];
+        if (code >= 32 && code < 127 && code != 34 && code != 38 && code != 39 && code != 43 && code != 60 && code != 62 && code != 92 && code != 96) { continue; }
+        if (i > plain) { parts.add(text.substring(plain, i - plain)); }
+        plain = i + 1;
         if (code == 92) { parts.add("\\\\"); }
         else if (code == 8) { parts.add("\\b"); }
         else if (code == 9) { parts.add("\\t"); }
         else if (code == 10) { parts.add("\\n"); }
         else if (code == 12) { parts.add("\\f"); }
         else if (code == 13) { parts.add("\\r"); }
-        else if (code >= 32 && code < 127 && ![34, 38, 39, 43, 60, 62, 96].contains(code)) { parts.add(text.substring(i, 1)); }
         else {
             var hex = "";
             var rest = code;
@@ -76,6 +79,7 @@ export fun jsonStrict(text: String): String {
             parts.add("\\u" + hex);
         }
     }
+    if (codes.length > plain) { parts.add(text.substring(plain)); }
     parts.add("\"");
     return parts.join("");
 }

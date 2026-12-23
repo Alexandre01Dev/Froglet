@@ -42,7 +42,7 @@ if [ "$mode" != "--write" ]; then
     }
     refuses "this frog has no 'frog build --hybrid' yet" build --hybrid
     refuses "this frog has no 'frog run --il' yet" run --il main.flet
-    refuses "this frog has no 'frog facts --json' yet" facts --json
+    refuses "this frog has no 'frog doctor --ides' yet" doctor --ides
     refuses "this frog has no wizard" new --wizard
 fi
 finish

@@ -1,11 +1,13 @@
 // The commands taken over from the C# frog, by name: what Cli/Commands.flet asks before its own.
 import Cli.AiCommand.{runAi};
-import Cli.ApiModel.{projectDoc, runApi};
+import Cli.ApiModel.{runApi};
 import Cli.BundledPackages.{runBundled, isBundledName, docOfBundled, infoOfBundled};
 import Cli.CliArgs.{CliArguments};
 import Cli.ConfigCommand.{runConfig};
+import Cli.DocPackage.{projectDoc};
 import Cli.ExamplesCheck.{runExamples};
 import Cli.ExplainCommand.{runExplain};
+import Cli.Facts.{runFacts};
 import Cli.Lookup.{LookupAnswer, lookupDoc};
 import Cli.ProjectCreate.{newProject, initProject};
 import Cli.TraceReports.{runTrace};
@@ -18,6 +20,7 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
     if (command == "bundled") { return runBundled(args); }
     if (command == "examples") { return runExamples(args); }
     if (command == "explain") { return runExplain(args); }
+    if (command == "facts") { return runFacts(args); }
     if (command == "new") { return newProject(args); }
     if (command == "init") { return initProject(args); }
     if (command == "trace") { return runTrace(args); }

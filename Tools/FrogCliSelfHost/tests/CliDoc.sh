@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# `frog doc --json` and `frog api diff` in the frog written in Froglet, against the C# frog's answers (tests/cli/doc.txt): every
-# kind of declaration, the comments, api blocks, sub-modules, and what each change to an API needs of the version number.
+# `frog doc --json`, `frog doc` (the documentation package, .frog/doc) and `frog api diff` in the frog written in Froglet, against
+# the C# frog's answers (tests/cli/doc.txt): every kind of declaration, the comments, api blocks, sub-modules, what each change
+# to an API needs of the version number; the pages, examples and images of a package, and the frogdoc.json it may write itself.
 #
 #   Tools/FrogCliSelfHost/tests/CliDoc.sh <frog> <work folder> [--write]           (tests/cli/transcript.sh)
 . "$(dirname "$0")/cli/transcript.sh" doc "$@"
@@ -85,4 +86,60 @@ f api diff ../one
 sed -e 's/include std/include std\n    api { ends }/' project.pad > p && cat p > project.pad && rm p
 f doc --json
 f api diff ../one
+
+cd ..
+mkdir empty
+f doc empty
+f doc one
+tree one/.frog/doc
+shows one/.frog/doc/frogdoc.json
+mkdir -p one/docs/guide one/docs/examples one/docs/.hidden
+printf '\xef\xbb\xbf\nSome words\n\n#  Knots for <ropes>  \n' > one/README.md
+printf 'No heading here.\n' > one/docs/guide/first-steps.md
+printf '# %s\n' "$(printf 'long %.0s' $(seq 1 60))" > one/docs/bends.md
+printf '# Hidden\n' > one/docs/.hidden/a.md
+printf 'print(1);\n' > one/docs/examples/one.flet
+printf '# An example\n' > one/docs/examples/two.md
+printf 'GIF89a\001\377' > one/docs/knot.gif
+printf 'words\n' > one/docs/words.txt
+f doc one
+tree one/.frog/doc
+shows one/.frog/doc/frogdoc.json one/.frog/doc/index.md
+rm one/docs/words.txt
+printf '# The front page\n' > one/docs/index.md
+f doc one/knots --output pages
+tree pages
+shows pages/index.md pages/frogdoc.json
+f doc one --output pages
+own() { # own <text>: the project's own frogdoc.json
+    printf '%s\n' "$1" > one/docs/frogdoc.json; f doc one --output pages
+}
+head='"format": "frogdoc/0", "package": { "name": "ada.knots", "version": "1.0.0" }'
+own "{ $head, \"pages\": [ { \"path\": \"bends.md\", \"title\": \"Bends\" } ], \"api\": \"api.json\" }"
+shows pages/frogdoc.json
+own '[]'
+own '{ "format": "frogdoc/9" }'
+own '{ "package": 1 }'
+own '{ "format": "frogdoc/0", "package": { "name": "Ada", "version": "1" }, "pages": [] }'
+own "{ $head }"
+own "{ $head, \"pages\": [ 1 ] }"
+own "{ $head, \"pages\": [ { \"path\": \"../up.md\", \"title\": \"Up\" } ] }"
+own "{ $head, \"pages\": [ { \"path\": \"none.md\", \"title\": \"None\" } ] }"
+own "{ $head, \"pages\": [ { \"path\": \"bends.md\", \"title\": \"\" } ] }"
+own "{ $head, \"pages\": [ { \"path\": \"bends.md\", \"title\": \"B\" }, { \"path\": \"bends.md\", \"title\": \"B\" } ] }"
+own "{ $head, \"pages\": [], \"examples\": [ { \"path\": \"examples/none.flet\" } ] }"
+own "{ $head, \"pages\": [], \"api\": \"none.json\" }"
+own '{ "format": "frogdoc/0", "package": { "name": "ada.ropes", "version": "1.0.0" }, "pages": [], "api": "api.json" }'
+printf '{ "$schema": "frog-docs-model/1", "items": [ { "id": "a", "name": "a", "kind": "function", "children": [ "b" ] } ] }' > one/docs/other.json
+own "{ $head, \"pages\": [], \"api\": \"other.json\" }"
+rm one/docs/frogdoc.json one/docs/other.json
+dd if=/dev/zero bs=1024 count=513 2> /dev/null | tr '\000' 'a' > one/docs/big.md
+f doc one
+rm one/docs/big.md
+if [ "$mode" != "--write" ]; then
+    # The C# frog deletes the folder, whatever it holds.
+    mkdir notes; printf 'mine\n' > notes/mine.txt
+    "$frog" doc one --output notes < /dev/null > "$work/out" 2>&1; code=$?
+    if [ $code -eq 1 ] && [ -f notes/mine.txt ] && grep -qF 'holds files that are not a documentation package' "$work/out"; then echo "ok   frog doc --output leaves a folder of other files alone"; else echo "FAIL frog doc --output leaves a folder of other files alone"; cat "$work/out"; fi
+fi
 finish

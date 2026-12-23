@@ -816,7 +816,7 @@ fun helpBesides(name: String): List<String> {
     if (name == "doc") {
         return ["doc <Type | package | Type.member | FLETnnnn>   its page of the documentation in the AI folder (--all: all of it);",
             "without that folder, a package that ships with Froglet still has its card and its README",
-            "The documentation package itself (.frog/doc) is not written by this frog yet: --json prints its api.json."];
+            "--output replaces a documentation package alone: a folder that holds anything else is left as it is."];
     }
     if (name == "api") {
         return ["api [file.flet]   the functions the file's module holds"];
@@ -824,7 +824,7 @@ fun helpBesides(name: String): List<String> {
     if (name == "ai") {
         return ["ai skills [folder] writes the skill with its sheets, AGENTS.md, CLAUDE.md, .mcp.json and the accepted skills of",
             "the packages and tools; --user: only the skill and its sheets, in ~/.claude/skills/froglet.",
-            "ai show and ai enable are refused: this frog does not review the text of a skill yet."];
+            "This frog reaches no registry over HTTP: ai enable then asks for --offline, which leaves out what one says."];
     }
     if (name == "config") {
         return ["Without a verb, frog config lists the settings: this frog has no menu, no window (--gui) and opens no editor."];
@@ -832,9 +832,6 @@ fun helpBesides(name: String): List<String> {
     if (name == "examples") {
         return ["The tier vm is the bytecode machine frog debug has, in this process. The tier il is skipped, and said: this frog has none.",
             "An example that needs packages or a standard input is skipped too."];
-    }
-    if (name == "facts") {
-        return ["This frog prints the counts of one file's module: --json, --no-packages and --syntax-only are refused."];
     }
     if (name == "bind") {
         return ["This frog does not have frog bind yet."];

@@ -1,0 +1,130 @@
+// Which registry a project's packages come from, and what that registry says of one version: Cli.OpenRegistry, FrogUserConfig and
+// the reading side of FrogFolderRegistry. Only a registry kept in a folder is read: this frog reaches none over HTTP.
+import Cli.Json.{JsonValue, parseJson};
+import Cli.Said.{frogHome, homeFolder, variableOrNull};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getFullPath, isPathRooted};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletVersions.{splitText};
+import Text.SourceText.{SourceText};
+
+fun isHttp(location: String): Bool { return location.toLower().startsWith("http://") || location.toLower().startsWith("https://"); }
+
+/// A folder registry's full path; an address as it is.
+fun placed(location: String, base: String): String {
+    if (isHttp(location)) { return location; }
+    var path = if (location.toLower().startsWith("file://")) location.substring(7) else location;
+    if (path.startsWith("~")) {
+        while (path.startsWith("~") || path.startsWith("/") || path.startsWith("\\")) { path = path.substring(1); }
+        path = combine(homeFolder(), path);
+    }
+    return getFullPath(if (isPathRooted(path)) path else combine(base, path));
+}
+
+/// What the project's manifest gives `registry`, or `registries` for the name `named`.
+fun declaredRegistry(root: String, named: String?): String? {
+    String path = FletProjectManifest.pathIn(root);
+    FileText? pad = readAllText(path);
+    if (pad == null) { return null; }
+    SourceText source = SourceText.fromCodes((pad as FileText).text, (pad as FileText).codes, path);
+    if (!FletManifestSyntax.isBlock(source)) {
+        for (line in splitText(source.toString(), "\n")) {
+            List<String> words = [];
+            for (word in splitText(line.trim(), " ")) {
+                if (word != "") { words.add(word); }
+            }
+            if (words.length == (if (named == null) 2 else 3) && words[0] == "registry" && (named == null || words[1] == named)) { return words[words.length - 1]; }
+        }
+        return null;
+    }
+    for (entry in FletManifestSyntax.lower(source, DiagnosticBag())) {
+        FletManifestEntry one = entry;
+        if (one.words.length != (if (named == null) 2 else 3) || one.words[0].text != "registry") { continue; }
+        if (named == null || one.words[1].text == named) { return one.words[one.words.length - 1].text; }
+    }
+    return null;
+}
+
+/// The registry line of ~/.frog/config.
+fun configuredRegistry(): String? {
+    FileText? read = readAllText(combine(frogHome(), "config"));
+    if (read == null) { return null; }
+    for (line in splitText((read as FileText).text, "\n")) {
+        String setting = line.trim();
+        Int equals = setting.indexOf("=");
+        if (setting.startsWith("#") || equals <= 0 || setting.substring(0, equals).trim() != "registry") { continue; }
+        String value = setting.substring(equals + 1).trim();
+        return if (value == "") null else value;
+    }
+    return null;
+}
+
+/// --registry (an address, or a name the project gives one), FROG_REGISTRY, the project's, the user's, else ~/.frog/registry.
+export fun registryLocation(root: String, flag: String?): String {
+    if (flag != null) {
+        String? named = declaredRegistry(root, flag);
+        return if (named != null) placed(named as String, root) else placed(flag as String, currentDirectory());
+    }
+    String? environment = variableOrNull("FROG_REGISTRY");
+    if (environment != null) { return placed(environment as String, currentDirectory()); }
+    String? pinned = declaredRegistry(root, null);
+    if (pinned != null) { return placed(pinned as String, root); }
+    String? configured = configuredRegistry();
+    return if (configured != null) placed(configured as String, currentDirectory()) else combine(frogHome(), "registry");
+}
+
+/// What a registry says of a version: `known` when it lists it, `problem` when it could not be read.
+export class PublishedVersion {
+    var known: Bool = false;
+    var problem: String = "";
+    var publishedAt: String = "";
+    var publisher: String = "";
+    var yanked: Bool = false;
+    /// The skills it reviewed: their hash, and whether they are in quarantine.
+    var skills: Map<String, String> = {};
+    var quarantined: List<String> = [];
+}
+
+fun textIn(object: JsonValue, key: String): String {
+    JsonValue? value = object.get(key);
+    return if (value == null || (value as JsonValue).kind != 3) "" else (value as JsonValue).text;
+}
+
+fun isTrue(object: JsonValue, key: String): Bool {
+    JsonValue? value = object.get(key);
+    return value != null && (value as JsonValue).kind == 1 && (value as JsonValue).text == "true";
+}
+
+export fun publishedVersion(location: String, package: String, version: String): PublishedVersion {
+    PublishedVersion found = PublishedVersion();
+    if (isHttp(location)) {
+        found.problem = "this frog reaches no registry over HTTP";
+        return found;
+    }
+    String path = combineAll([location, "packages", package, "index.json"]);
+    if (!FletPackageNaming.isValid(package) || !fileExists(path)) { return found; }
+    FileText? read = readAllText(path);
+    JsonValue? index = if (read == null) null else parseJson((read as FileText).text.trim());
+    JsonValue? versions = if (index == null) null else (index as JsonValue).get("versions");
+    if (versions == null || (versions as JsonValue).kind != 4) {
+        found.problem = "The index of package '${package}' is unreadable in ${location}.";
+        return found;
+    }
+    for (entry in (versions as JsonValue).items) {
+        if (textIn(entry, "version") != version) { continue; }
+        found.known = true;
+        found.publishedAt = textIn(entry, "publishedAt");
+        found.publisher = textIn(entry, "publisher");
+        found.yanked = isTrue(entry, "yanked");
+        JsonValue? skills = entry.get("ai");
+        if (skills == null || (skills as JsonValue).kind != 4) { continue; }
+        for (skill in (skills as JsonValue).items) {
+            found.skills[textIn(skill, "name")] = textIn(skill, "sha256");
+            if (isTrue(skill, "quarantined")) { found.quarantined.add(textIn(skill, "name")); }
+        }
+    }
+    return found;
+}

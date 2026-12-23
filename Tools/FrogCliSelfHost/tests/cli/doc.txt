@@ -856,3 +856,240 @@ $ frog api diff ../one
 error: Failed
   The package manifest is invalid or has no name and version.
 = exit 1
+$ frog doc empty
+error: Failed
+  No project.pad in empty or above it.
+  → frog doc documents a library project.
+= exit 1
+$ frog doc one
+Documentation package of ada.knots 0.2.0
+  in @work/p/one/.frog/doc
+  0 pages · 3 modules · 18 symbols · 0 examples
+  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.
+  warning: No page: add a README.md or docs/*.md.
+= exit 0
+$ find one/.frog/doc
+./api.json
+./frogdoc.json
+= end
+$ cat one/.frog/doc/frogdoc.json
+{
+  "format": "frogdoc/0",
+  "package": {
+    "name": "ada.knots",
+    "version": "0.2.0"
+  },
+  "pages": [],
+  "api": "api.json",
+  "examples": []
+}
+= end
+$ frog doc one
+Documentation package of ada.knots 0.2.0
+  in @work/p/one/.frog/doc
+  3 pages · 3 modules · 18 symbols · 2 examples
+    index.md  Knots for <ropes>
+    bends.md  long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long 
+    guide/first-steps.md  first-steps
+  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.
+= exit 0
+$ find one/.frog/doc
+./api.json
+./bends.md
+./examples/one.flet
+./examples/two.md
+./frogdoc.json
+./guide/first-steps.md
+./index.md
+./knot.gif
+./words.txt
+= end
+$ cat one/.frog/doc/frogdoc.json
+{
+  "format": "frogdoc/0",
+  "package": {
+    "name": "ada.knots",
+    "version": "0.2.0"
+  },
+  "pages": [
+    {
+      "path": "index.md",
+      "title": "Knots for \u003Cropes\u003E"
+    },
+    {
+      "path": "bends.md",
+      "title": "long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long "
+    },
+    {
+      "path": "guide/first-steps.md",
+      "title": "first-steps"
+    }
+  ],
+  "api": "api.json",
+  "examples": [
+    {
+      "path": "examples/one.flet",
+      "title": "one"
+    },
+    {
+      "path": "examples/two.md",
+      "title": "two"
+    }
+  ]
+}
+= end
+$ cat one/.frog/doc/index.md
+
+Some words
+
+#  Knots for <ropes>  
+= end
+$ frog doc one/knots --output pages
+Documentation package of ada.knots 0.2.0
+  in @work/p/pages
+  3 pages · 3 modules · 18 symbols · 2 examples
+    index.md  The front page
+    bends.md  long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long 
+    guide/first-steps.md  first-steps
+  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.
+= exit 0
+$ find pages
+./api.json
+./bends.md
+./examples/one.flet
+./examples/two.md
+./frogdoc.json
+./guide/first-steps.md
+./index.md
+./knot.gif
+= end
+$ cat pages/index.md
+# The front page
+= end
+$ cat pages/frogdoc.json
+{
+  "format": "frogdoc/0",
+  "package": {
+    "name": "ada.knots",
+    "version": "0.2.0"
+  },
+  "pages": [
+    {
+      "path": "index.md",
+      "title": "The front page"
+    },
+    {
+      "path": "bends.md",
+      "title": "long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long "
+    },
+    {
+      "path": "guide/first-steps.md",
+      "title": "first-steps"
+    }
+  ],
+  "api": "api.json",
+  "examples": [
+    {
+      "path": "examples/one.flet",
+      "title": "one"
+    },
+    {
+      "path": "examples/two.md",
+      "title": "two"
+    }
+  ]
+}
+= end
+$ frog doc one --output pages
+Documentation package of ada.knots 0.2.0
+  in @work/p/pages
+  3 pages · 3 modules · 18 symbols · 2 examples
+    index.md  The front page
+    bends.md  long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long 
+    guide/first-steps.md  first-steps
+  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.
+= exit 0
+$ frog doc one --output pages
+Documentation package of ada.knots 1.0.0
+  in @work/p/pages
+  1 page · 3 modules · 18 symbols · 0 examples
+    bends.md  Bends
+  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.
+= exit 0
+$ cat pages/frogdoc.json
+{ "format": "frogdoc/0", "package": { "name": "ada.knots", "version": "1.0.0" }, "pages": [ { "path": "bends.md", "title": "Bends" } ], "api": "api.json" }
+= end
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): docs/frogdoc.json must be an object.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD003): unknown format 'frogdoc/9' (this registry reads frogdoc/0).
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): 'format' is missing or not a string.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): package.name or package.version is not a valid package name and version.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): 'pages' is missing or not of the right type.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): each page is an object { path, title }.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD004): '../up.md' is not a page path (segments of letters, digits, '.', '_', '-'; .md).
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD006): the page 'docs/none.md' is listed but missing.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD002): the title of 'bends.md' must have 1 to 200 characters, none a control character.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD007): 'bends.md' is listed twice.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD006): the example 'docs/examples/none.flet' is listed but missing.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD006): the API file 'docs/none.json' is listed but missing.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD008): the module 'ada.knots' is not one of 'ada.ropes'.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one --output pages
+error: Failed
+  The documentation package is invalid (FD008): 'a' has an unknown child 'b'.
+  → Run 'frog doc' to see what frog publishes, and fix docs/.
+= exit 1
+$ frog doc one
+error: Failed
+  The archive's 'docs/big.md' is too large to read.
+= exit 1

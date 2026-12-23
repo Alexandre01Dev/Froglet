@@ -1,0 +1,71 @@
+// What a command checks of a project before it reads it: whether project.pad and frog.lock read, whether the packages they name
+// are there, and which files are links.
+import Cli.Json.{JsonValue, parseJson};
+import Cli.NativeToolchain.{isWindowsHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getFileName};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{splitText};
+import Text.TextPosition.{TextPosition};
+include std.process as process;
+
+/// The links under a folder: a link may lead out of the project, so nothing behind one is read. Null when they are not known.
+export fun linksUnder(folder: String): Set<String>? {
+    Set<String> links = Set<String>();
+    if (isWindowsHost()) { return links; }
+    try {
+        for (path in splitText(process.output("find", [folder, "-mindepth", "1", "-type", "l", "-print", "-o", "(", "-name", ".?*", "-o", "-name", "node_modules", "-o", "-name", "build", "-o", "-name", "target", ")", "-prune"]), "\n")) {
+            if (path != "") { links.add(path); }
+        }
+    } catch (error: Error) {
+        return null;
+    }
+    return links;
+}
+
+/// Whether a dependency of the project in `root` is not where frog.lock says, or the lock is not the manifest's; the
+/// refusal of a manifest or a lock that does not read.
+export class ProjectState {
+    var needed: Bool = false;
+    var refusal: String? = null;
+    var hint: String? = null;
+
+    init(root: String) {
+        String path = FletProjectManifest.pathIn(root);
+        FletProjectManifestResult read = FletProjectManifestLoader.read(path, true);
+        if (read.manifest == null) {
+            List<String> lines = [];
+            for (diagnostic in read.diagnostics) {
+                Diagnostic one = diagnostic;
+                lines.add("  ${getFileName(one.filePath)}:${one.position.line} ${one.message}");
+            }
+            this.refusal = "The ${getFileName(path)} manifest is invalid:\n${lines.join("\n")}";
+            return;
+        }
+        FletPackageMetadata package = (read.manifest as FletProjectManifest).package;
+        FileText? text = readAllText(FletDependencyLock.lockPath(root));
+        if (text == null) {
+            this.needed = package.dependencies.length > 0;
+            return;
+        }
+        FletDependencyLockResult locked = FletDependencyLock.read((text as FileText).text);
+        if (locked.lock == null) {
+            this.refusal = "frog.lock is unreadable: ${locked.error}.";
+            // A lock a newer frog wrote: format 2 is the newest this one reads.
+            JsonValue? written = parseJson((text as FileText).text);
+            JsonValue? format = if (written == null) null else (written as JsonValue).get("formatVersion");
+            Int version = if (format == null || (format as JsonValue).kind != 2) 0 else (tryParseInt((format as JsonValue).text) ?? 0);
+            this.hint = if (version > 2) "Update frog: frog update --self" else "Delete frog.lock, then run: frog install";
+            return;
+        }
+        FletDependencyLock lock = locked.lock as FletDependencyLock;
+        this.needed = !lock.matchesManifest(package);
+        for (one in lock.packages) {
+            if (FletProjectManifest.findIn(FletDependencyLock.packageRoot(root, one)) == null) { this.needed = true; }
+        }
+    }
+}

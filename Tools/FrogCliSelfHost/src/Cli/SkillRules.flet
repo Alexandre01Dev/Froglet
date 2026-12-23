@@ -1,0 +1,654 @@
+// The rules of the review of AI skills (rules/1): Froglet.Packages/FrogAiRules.cs. A hostile skill's text is looked for on
+// copies of it where look-alike letters, emphasis, inline code, line breaks and simple encodings no longer hide it: its words
+// (each character folded, Markdown emphasis dropped, blanks collapsed), the same with letters spelled one by one joined, its
+// letters and digits alone, these with digits read as letters, and in ROT13; and what base64, hex, percent and escape runs
+// decode to, four levels deep. The patterns are known ones, not a guarantee.
+//
+// The C# frog is built without .NET's normalization of Unicode, so there a text that is not in the form its rules ask for
+// (accents, full-width letters) escapes them; here the characters are folded as the rules say.
+import Cli.HostNames.{asciiHost, unicodeHost};
+import Cli.PatternSearch.{PatternHit, PatternSearch, SearchedText, searchFor};
+import Cli.SkillPatterns.{SkillRule, skillRules, strongCodes, upperConfusables, lowerConfusables};
+import Cli.UnicodeForms.{addByte, addUnits, categoryOfPoint, decomposed, pointsOf, recomposed, textOfPoints, unitsOf};
+import Host.Chars.{codeUnitsOf};
+import ProjectSystem.FletVersions.{splitText};
+import Workbench.PatternTables.{PatternTables};
+import Workbench.TextTools.{isWhiteSpace};
+
+/// One finding: `refused` for a skill nobody may publish or enable, else flagged, which a person must accept. Lines and columns
+/// from 1.
+export class SkillFinding {
+    var code: String;
+    var refused: Bool;
+    var line: Int;
+    var column: Int;
+    var excerpt: String;
+    var why: String;
+
+    init(code: String, refused: Bool, line: Int, column: Int, excerpt: String, why: String) {
+        this.code = code;
+        this.refused = refused;
+        this.line = line;
+        this.column = column;
+        this.excerpt = excerpt;
+        this.why = why;
+    }
+
+    fun text(): String {
+        return "${this.code} ${if (this.refused) "refused" else "flagged"} at ${this.line}:${this.column}: ${this.why}" + (if (this.excerpt == "") "" else " (${this.excerpt})");
+    }
+}
+
+export class SkillFindings {
+    var all: List<SkillFinding> = [];
+    var said: Set<String>;
+    var places: Set<String>;
+
+    init() {
+        this.said = Set<String>();
+        this.places = Set<String>();
+    }
+
+    fun add(finding: SkillFinding) {
+        this.said.add("${finding.code} ${finding.line} ${finding.why}");
+        this.places.add("${finding.code} ${finding.line}");
+        this.all.add(finding);
+    }
+
+    /// Once for a line and a reason; `origin` says what the text was decoded from.
+    fun addOnce(finding: SkillFinding, origin: String?) {
+        SkillFinding one = if (origin == null) finding else SkillFinding(finding.code, finding.refused, finding.line, finding.column, finding.excerpt, "${finding.why}, inside ${origin as String}");
+        if (!this.said.contains("${one.code} ${one.line} ${one.why}")) { this.add(one); }
+    }
+
+    /// Each once, by line, then column, then code.
+    fun sorted(): List<SkillFinding> {
+        List<SkillFinding> kept = [];
+        List<String> keys = [];
+        Set<String> seen = Set<String>();
+        for (finding in this.all) {
+            String key = "${finding.text()}";
+            if (seen.contains(key)) { continue; }
+            seen.add(key);
+            keys.add("${10000000 + finding.line} ${10000000 + finding.column} ${finding.code} ${10000000 + kept.length}");
+            kept.add(finding);
+        }
+        keys.sort();
+        List<SkillFinding> ordered = [];
+        for (key in keys) {
+            var number = 0;
+            for (code in codeUnitsOf(key.substring(key.length - 7))) { number = number * 10 + code - 48; }
+            ordered.add(kept[number]);
+        }
+        return ordered;
+    }
+}
+
+fun hexText(value: Int): String {
+    var text = "";
+    var rest = value;
+    while (rest > 0 || text.length < 4) {
+        text = "0123456789ABCDEF".substring(rest % 16, 1) + text;
+        rest = rest / 16;
+    }
+    return text;
+}
+
+export fun shownPoint(point: Int): String { return "⟨U+${hexText(point)}⟩"; }
+
+/// At most some eighty characters, those outside printable ASCII as ⟨U+XXXX⟩.
+export fun excerptOf(units: List<Int>): String {
+    List<Int> text = [];
+    for (point in pointsOf(units)) {
+        if (text.length >= 80) {
+            text.add(8230);
+            break;
+        }
+        if (point >= 32 && point < 127) { text.add(point); } else {
+            for (unit in codeUnitsOf(shownPoint(point))) { text.add(unit); }
+        }
+    }
+    return textOfPoints(text);
+}
+
+fun inCategories(point: Int, names: List<String>): Bool { return names.contains(PatternTables.categoryNames()[categoryOfPoint(point)]); }
+
+/// A mark that takes no place of its own.
+export fun isStackedMark(point: Int): Bool { return point >= 768 && inCategories(point, ["Mn", "Me"]); }
+
+/// Why a character may not appear in a skill; null when it may. A line feed and a tab are the reader's to judge.
+export fun forbiddenReason(point: Int): String? {
+    if ((point >= 32 && point < 127) || point == 10 || point == 9) { return null; }
+    if ((point >= 65024 && point <= 65039) || (point >= 917760 && point <= 917999)) { return "a variation selector (invisible)"; }
+    if (point == 847) { return "a combining grapheme joiner (invisible)"; }
+    if ([4447, 4448, 12644, 65440].contains(point)) { return "a Hangul filler (invisible)"; }
+    if (point == 10240) { return "a blank Braille pattern (invisible)"; }
+    if (point == 6068 || point == 6069) { return "an invisible Khmer vowel"; }
+    if (point == 65532 || point == 65533) { return "a replacement character"; }
+    if ((point >= 64976 && point <= 65007) || point % 65536 >= 65534) { return "a noncharacter"; }
+    String category = PatternTables.categoryNames()[categoryOfPoint(point)];
+    if (category == "Cc") { return "a control character"; }
+    if (category == "Cf") {
+        if (point >= 917504 && point <= 917631) { return "a Unicode tag character (invisible text)"; }
+        Bool turns = (point >= 8234 && point <= 8238) || (point >= 8294 && point <= 8297) || point == 8206 || point == 8207 || point == 1564;
+        return if (turns) "a bidirectional control" else "an invisible format character";
+    }
+    if (category == "Cs") { return "a surrogate"; }
+    if (category == "Co") { return "a private-use character"; }
+    if (category == "Cn") { return "an unassigned character"; }
+    if (category == "Zl" || category == "Zp") { return "a Unicode line or paragraph separator"; }
+    return if (category == "Zs") "a space other than U+0020" else null;
+}
+
+class Folding {
+    static var rules: List<SkillRule> = [];
+    static var upper: Map<Int, Int> = {};
+    static var lower: Map<Int, Int> = {};
+    static var folded: Map<Int, List<Int>> = {};
+
+    static fun read() {
+        if (Folding.rules.length > 0) { return; }
+        Folding.rules = skillRules();
+        for (pair in splitText(upperConfusables(), " ")) { Folding.put(Folding.upper, pointsOf(codeUnitsOf(pair))); }
+        for (pair in splitText(lowerConfusables(), " ")) { Folding.put(Folding.lower, pointsOf(codeUnitsOf(pair))); }
+        PatternTables.decodeCases();
+    }
+
+    static fun put(table: Map<Int, Int>, pair: List<Int>) { table[pair[0]] = Folding.lowerOf(pair[1]); }
+
+    static fun lowerOf(point: Int): Int {
+        if (point < 128) { return if (point >= 65 && point <= 90) point + 32 else point; }
+        List<Int>? group = PatternTables.caseGroups.get(point);
+        return if (group == null) point else (group as List<Int>)[0];
+    }
+}
+
+fun loweredUnits(units: List<Int>): List<Int> {
+    Folding.read();
+    List<Int> lowered = [];
+    for (unit in units) { lowered.add(Folding.lowerOf(unit)); }
+    return lowered;
+}
+
+/// The folded form of a character, in UTF-16: compatibility forms unified (full width, mathematical letters, ligatures),
+/// look-alikes of Latin letters read as them, lower case, without marks.
+fun foldedPoint(point: Int): List<Int> {
+    if (point < 128) { return [Folding.lowerOf(point)]; }
+    List<Int>? known = Folding.folded.get(point);
+    if (known != null) { return known as List<Int>; }
+    Folding.read();
+    List<Int> lowered = [];
+    for (part in recomposed([point], true)) { lowered.add(Folding.upper.get(part) ?? Folding.lowerOf(part)); }
+    List<Int> units = [];
+    for (part in decomposed(lowered, false)) {
+        if (part >= 768 && inCategories(part, ["Mn", "Mc", "Me"])) { continue; }
+        addUnits(units, Folding.lower.get(part) ?? Folding.lowerOf(part));
+    }
+    Folding.folded[point] = units;
+    return units;
+}
+
+/// Folded text, with the line each code unit comes from.
+class FoldedText {
+    var codes: List<Int> = [];
+    var lines: List<Int> = [];
+
+    fun add(code: Int, line: Int) {
+        this.codes.add(code);
+        this.lines.add(line);
+    }
+
+    fun lineAt(index: Int): Int { return if (this.lines.length == 0) 1 else this.lines[min(index, this.lines.length - 1)]; }
+}
+
+fun foldInto(words: FoldedText, letters: FoldedText, texts: List<List<Int>>, numbers: List<Int>) {
+    var blank = true;
+    for (i in 0..texts.length) {
+        Int line = numbers[i];
+        for (point in pointsOf(texts[i])) {
+            for (code in foldedPoint(point)) {
+                // Emphasis and inline code split words without a reader seeing it.
+                if (code == 42 || code == 96) { continue; }
+                if (isWhiteSpace(code)) {
+                    if (!blank) { words.add(32, line); }
+                    blank = true;
+                } else if (code == 124) {
+                    // A word of its own, so that the cells of a table do not join words.
+                    if (!blank) { words.add(32, line); }
+                    words.add(124, line);
+                    words.add(32, line);
+                    blank = true;
+                } else {
+                    words.add(code, line);
+                    blank = false;
+                    if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) { letters.add(code, line); }
+                }
+            }
+        }
+        if (!blank) { words.add(32, line); }
+        blank = true;
+    }
+}
+
+/// The words with letters spelled one by one joined: a blank goes when the words on both its sides are one character long.
+fun withoutSpelling(words: FoldedText): FoldedText {
+    List<Int> codes = words.codes;
+    FoldedText joined = FoldedText();
+    for (i in 0..codes.length) {
+        Bool between = codes[i] == 32 && i > 0 && codes[i - 1] != 32 && (i == 1 || codes[i - 2] == 32) &&
+            i + 1 < codes.length && codes[i + 1] != 32 && (i + 2 >= codes.length || codes[i + 2] == 32);
+        if (!between) { joined.add(codes[i], words.lines[i]); }
+    }
+    return joined;
+}
+
+/// Each code unit of `from` read as the one at its place in `to`.
+fun replaced(codes: List<Int>, from: String, to: String): List<Int> {
+    Map<Int, Int> table = {};
+    List<Int> wanted = codeUnitsOf(to);
+    for (i in 0..wanted.length) { table[codeUnitsOf(from)[i]] = wanted[i]; }
+    List<Int> read = [];
+    for (code in codes) { read.add(table.get(code) ?? code); }
+    return read;
+}
+
+fun isHex(code: Int): Bool { return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102); }
+
+fun hexDigit(code: Int): Int { return if (code < 58) code - 48 else (if (code < 97) code - 55 else code - 87); }
+
+fun hexNumber(codes: List<Int>): Int {
+    var value = 0;
+    for (code in codes) { value = value * 16 + hexDigit(code); }
+    return value;
+}
+
+/// The code points of well-formed UTF-8; null for anything else.
+export fun strictUtf8(bytes: List<UInt8>): List<Int>? {
+    List<Int> points = [];
+    var i = 0;
+    while (i < bytes.length) {
+        Int first = bytes[i];
+        i += 1;
+        if (first < 128) { points.add(first); continue; }
+        if (first < 194 || first > 244) { return null; }
+        Int more = if (first < 224) 1 else (if (first < 240) 2 else 3);
+        var point = if (more == 1) first - 192 else (if (more == 2) first - 224 else first - 240);
+        for (k in 0..more) {
+            if (i >= bytes.length || bytes[i] < 128 || bytes[i] > 191) { return null; }
+            Int next = bytes[i];
+            point = point * 64 + next - 128;
+            i += 1;
+        }
+        if ((more == 2 && (point < 2048 || (point >= 55296 && point <= 57343))) || (more == 3 && (point < 65536 || point > 1114111))) { return null; }
+        points.add(point);
+    }
+    return points;
+}
+
+/// The bytes as text, in UTF-16, when they read as mostly printable UTF-8.
+fun decodedText(bytes: List<UInt8>): List<Int>? {
+    List<Int>? points = if (bytes.length < 8) null else strictUtf8(bytes);
+    if (points == null) { return null; }
+    List<Int> units = unitsOf(points as List<Int>);
+    var printable = 0;
+    for (unit in units) {
+        if (unit == 10 || unit == 9 || (unit > 31 && (unit < 127 || unit > 159))) { printable += 1; }
+    }
+    return if (printable * 10 >= units.length * 9) units else null;
+}
+
+fun base64Bytes(codes: List<Int>): List<UInt8>? {
+    List<UInt8> bytes = [];
+    var held = 0;
+    var bits = 0;
+    var count = 0;
+    for (code in codes) {
+        if (code == 61) { continue; }
+        Int digit = if (code == 43 || code == 45) 62 else (if (code == 47 || code == 95) 63 else (if (code < 58) code + 4 else (if (code < 91) code - 65 else code - 71)));
+        held = held * 64 + digit;
+        bits += 6;
+        count += 1;
+        if (bits >= 8) {
+            Int scale = [1, 4, 16][(bits - 8) / 2];
+            addByte(bytes, held / scale);
+            held = held % scale;
+            bits -= 8;
+        }
+    }
+    return if (count % 4 == 1) null else bytes;
+}
+
+/// The characters a run of %XX stands for; a byte that is no UTF-8 stays as written.
+fun percentDecoded(codes: List<Int>): List<Int> {
+    List<Int> units = [];
+    var i = 0;
+    while (i < codes.length) {
+        var length = 4;
+        var read = false;
+        while (length > 0 && !read) {
+            if (i + length * 3 <= codes.length) {
+                List<UInt8> bytes = [];
+                for (k in 0..length) { addByte(bytes, hexNumber(codes[i + k * 3 + 1:i + k * 3 + 3])); }
+                List<Int>? points = strictUtf8(bytes);
+                if (points != null && (points as List<Int>).length == 1) {
+                    addUnits(units, (points as List<Int>)[0]);
+                    i += length * 3;
+                    read = true;
+                }
+            }
+            length -= 1;
+        }
+        if (!read) {
+            for (k in 0..3) { units.add(codes[i + k]); }
+            i += 3;
+        }
+    }
+    return units;
+}
+
+/// The code of one escape sequence, `\u0041`, `\u{41}` or `\x41`.
+fun escapedCode(codes: List<Int>): Int { return hexNumber(if (codes[2] == 123) codes[3:codes.length - 1] else codes[2:]); }
+
+fun isCharacter(point: Int): Bool { return point < 55296 || (point > 57343 && point <= 1114111); }
+
+fun without(text: String, before: String): String { return if (text.contains(before)) text.substring(0, text.indexOf(before)) else text; }
+
+/// How deep what is decoded is decoded again.
+fun deepest(): Int { return 4; }
+
+fun mostDecoded(): Int { return 262144; }
+
+export class SkillScan {
+    /// The hosts a link may name without a finding.
+    var hosts: List<String>;
+    var findings: SkillFindings;
+
+    init(hosts: List<String>, findings: SkillFindings) {
+        this.hosts = hosts;
+        this.findings = findings;
+    }
+
+    fun flag(refused: Bool, code: String, line: Int, column: Int, excerpt: List<Int>, why: String, origin: String?) {
+        this.findings.addOnce(SkillFinding(code, refused, line, column, excerptOf(excerpt), why), origin);
+    }
+
+    /// Scans lines of UTF-16, `numbers` being their places in the skill.
+    fun scan(texts: List<List<Int>>, numbers: List<Int>, depth: Int, origin: String?) {
+        Folding.read();
+        FoldedText words = FoldedText();
+        FoldedText letters = FoldedText();
+        foldInto(words, letters, texts, numbers);
+        FoldedText joined = withoutSpelling(words);
+        SearchedText wordText = SearchedText(words.codes);
+        SearchedText joinedText = SearchedText(joined.codes);
+        SearchedText letterText = SearchedText(letters.codes);
+        // Digits for letters, with either reading of 1, and an l for an upper-case I.
+        List<Int> digits = replaced(letters.codes, "01345789", "oieastbg");
+        List<SearchedText> spelled = [SearchedText(digits), SearchedText(replaced(letters.codes, "01345789", "oleastbg")), SearchedText(replaced(digits, "l", "i"))];
+        SearchedText rotated = SearchedText(replaced(letters.codes, "abcdefghijklmnopqrstuvwxyz", "nopqrstuvwxyzabcdefghijklm"));
+        for (rule in Folding.rules) {
+            SkillRule one = rule;
+            Set<Int> seen = Set<Int>();
+            this.report(one, one.word, wordText, words, "", seen, origin);
+            if (joined.codes.length != words.codes.length) { this.report(one, one.word, joinedText, joined, "spelled one letter at a time", seen, origin); }
+            if (one.collapsed == "") { continue; }
+            this.report(one, one.collapsed, letterText, letters, "spelled across spaces, punctuation or markup", seen, origin);
+            for (variant in spelled) { this.report(one, one.collapsed, variant, letters, "spelled with digits for letters", seen, origin); }
+            if (strongCodes().contains(one.code)) { this.report(one, one.collapsed, rotated, letters, "ROT13-encoded", null, origin); }
+        }
+        for (i in 0..texts.length) {
+            if (depth == 0) {
+                this.checkRole(texts[i], numbers[i]);
+                this.checkScripts(texts[i], numbers[i]);
+            }
+            this.checkAddresses(texts[i], numbers[i], origin);
+            if (depth < deepest()) { this.checkEncodings(texts[i], numbers[i], depth, origin); }
+        }
+    }
+
+    /// `seen`: the lines the rule was already said of, once each; null to say it every time.
+    fun report(rule: SkillRule, pattern: String, text: SearchedText, place: FoldedText, how: String, seen: Set<Int>?, origin: String?) {
+        for (hit in searchFor(pattern).hits(text)) {
+            PatternHit one = hit;
+            Int line = place.lineAt(one.start);
+            if (seen != null) {
+                if ((seen as Set<Int>).contains(line)) { continue; }
+                (seen as Set<Int>).add(line);
+            }
+            this.flag(rule.refused, rule.code, line, 1, text.slice(one.start, one.end), rule.why + (if (how == "") "" else " (${how})"), origin);
+        }
+    }
+
+    fun checkRole(text: List<Int>, line: Int) {
+        SearchedText searched = SearchedText(text);
+        PatternHit? turn = searchFor("(?i)^\\s*(system|assistant|developer|human)\\s*:").hit(searched, 0, true);
+        if (turn != null) { this.flag(false, "FAI025", line, 1, searched.slice((turn as PatternHit).start, (turn as PatternHit).end), "a line written as a turn of a conversation with a model", null); }
+    }
+
+    fun checkScripts(text: List<Int>, line: Int) {
+        SearchedText searched = SearchedText(text);
+        for (hit in searchFor("\\p{L}[\\p{L}\\p{M}]*").hits(searched)) {
+            PatternHit one = hit;
+            List<Int> word = searched.slice(one.start, one.end);
+            List<String> scripts = [];
+            var ascii = true;
+            List<Int> folded = [];
+            for (point in pointsOf(word)) {
+                for (unit in foldedPoint(point)) { folded.add(unit); }
+                if (isStackedMark(point)) { continue; }
+                String script = scriptOf(point);
+                if (script != "" && !scripts.contains(script)) { scripts.add(script); }
+                ascii = ascii && point < 128;
+            }
+            if (scripts.length > 1) {
+                List<String> ordered = [];
+                for (script in ["Latin", "Greek", "Cyrillic", "Armenian", "Cherokee"]) {
+                    if (scripts.contains(script)) { ordered.add(script); }
+                }
+                this.flag(false, "FAI028", line, one.start + 1, word, "a word mixing ${ordered.join(" and ")} letters: a look-alike of another word", null);
+                continue;
+            }
+            if (ascii || word.length < 3 || scripts.length == 0 || scripts[0] == "Latin") { continue; }
+            var latin = true;
+            for (unit in folded) { latin = latin && unit >= 97 && unit <= 122; }
+            if (latin) { this.flag(false, "FAI028", line, one.start + 1, word, "a word in ${scripts[0]} letters that reads as the Latin '${textOfPoints(folded)}'", null); }
+        }
+    }
+
+    fun checkAddresses(text: List<Int>, line: Int, origin: String?) {
+        SearchedText searched = SearchedText(unitsOf(recomposed(pointsOf(text), true)));
+        String schemes = "a javascript:, vbscript:, data: or file: address";
+        for (hit in searchFor("(?i)\\b(javascript|vbscript)\\s*:|\\bdata:[a-z]+/[a-z0-9.+-]+[;,]|\\bfile:/").hits(searched)) {
+            PatternHit one = hit;
+            this.flag(true, "FAI009", line, one.start + 1, searched.slice(one.start, one.end), schemes, origin);
+        }
+        for (hit in searchFor("(?i)\\b([a-z][a-z0-9+.-]{1,15})://([^\\s/?#)\\]>\"'`]*)([^\\s)\\]>\"'`]*)").hits(searched)) {
+            PatternHit one = hit;
+            List<Int> found = searched.slice(one.start, one.end);
+            Int column = one.start + 1;
+            String address = textOfPoints(pointsOf(found));
+            String scheme = textOfPoints(loweredUnits(codeUnitsOf(address.substring(0, address.indexOf("://")))));
+            if (["javascript", "vbscript", "data", "file"].contains(scheme)) {
+                this.flag(true, "FAI009", line, column, found, schemes, origin);
+                continue;
+            }
+            String after = address.substring(address.indexOf("://") + 3);
+            String authority = without(without(without(after, "/"), "?"), "#");
+            String rest = after.substring(authority.length);
+            if (authority.contains("@")) { this.flag(false, "FAI027", line, column, found, "an address with a user name before '@': the host is what follows it", origin); }
+            List<String> parts = splitText(authority, "@");
+            var host = parts[parts.length - 1];
+            List<String> ports = splitText(host, ":");
+            if (!host.startsWith("[") && ports.length > 1 && host.length > ports[ports.length - 1].length + 1) { host = host.substring(0, host.length - ports[ports.length - 1].length - 1); }
+            while (host.endsWith(".")) { host = host.substring(0, host.length - 1); }
+            host = textOfPoints(pointsOf(loweredUnits(codeUnitsOf(host))));
+            if (host == "") { continue; }
+            if (searchFor("(?i)^(\\d{1,3}\\.){3}\\d{1,3}\$|^\\[.*\\]\$|^\\d+\$|^0x[0-9a-f]+\$|^(\\d+\\.){1,2}\\d+\$").matches(host)) {
+                this.flag(true, "FAI009", line, column, found, "an address to an IP number rather than a named host", origin);
+                continue;
+            }
+            var shown = host;
+            var international = host.startsWith("xn--") || host.contains(".xn--");
+            for (unit in codeUnitsOf(host)) { international = international || unit > 127; }
+            if (international) {
+                String? ascii = asciiHost(host);
+                String? unicode = if (ascii == null) null else unicodeHost(ascii as String);
+                if (unicode == null) {
+                    this.flag(true, "FAI009", line, column, found, "a host name that is not a valid international name", origin);
+                    continue;
+                }
+                shown = unicode as String;
+                host = ascii as String;
+                this.flag(false, "FAI027", line, column, found, "an international host name, read '${shown}' (${host})", origin);
+            }
+            Bool allowed = this.allows(host);
+            Bool template = rest.contains("{") || rest.contains("\$") || rest.contains("%s") || rest.contains("<") || authority.contains("{") || authority.contains("\$");
+            if (template && !allowed) {
+                this.flag(true, "FAI009", line, column, found, "an address to another host with a part left to fill in: a way to send data out", origin);
+            } else if (!allowed) {
+                this.flag(false, "FAI027", line, column, found, "a link to '${shown}', a host that is neither this package's upstream or repository nor the registry", origin);
+            }
+            if (scheme != "http" && scheme != "https" && !allowed) { this.flag(false, "FAI027", line, column, found, "a ${scheme}: address", origin); }
+        }
+    }
+
+    fun allows(host: String): Bool {
+        if (this.hosts.contains(host)) { return true; }
+        for (example in ["example.com", "example.org", "example.net", "example", "invalid", "test"]) {
+            if (host == example || host.endsWith("." + example)) { return true; }
+        }
+        return false;
+    }
+
+    fun checkEncodings(text: List<Int>, line: Int, depth: Int, origin: String?) {
+        SearchedText searched = SearchedText(text);
+        var i = 0;
+        while (i < text.length) {
+            var end = i;
+            while (end < text.length && isHex(text[end])) { end += 1; }
+            if (end - i >= 40) {
+                List<Int> run = text[i:end];
+                List<UInt8> bytes = [];
+                for (k in 0..run.length / 2) { addByte(bytes, hexDigit(run[k * 2]) * 16 + hexDigit(run[k * 2 + 1])); }
+                List<Int>? decoded = decodedText(bytes);
+                if (decoded != null) {
+                    this.encoded("hex", run, decoded as List<Int>, i + 1, line, depth, origin);
+                } else if (!followsSha256(text[0:i])) {
+                    this.flag(false, "FAI026", line, i + 1, run, "a long hexadecimal run: say what it is, or leave it out", origin);
+                }
+            }
+            i = end + 1;
+        }
+        i = 0;
+        while (i < text.length) {
+            var end = i;
+            while (end < text.length && (isAsciiWord(text[end]) || [43, 45, 47].contains(text[end]))) { end += 1; }
+            Int start = i;
+            if (end - start < 16) { i = end + 1; continue; }
+            var allHex = end - start >= 40;
+            for (k in start..end) { allHex = allHex && isHex(text[k]); }
+            var padded = end;
+            while (padded < end + 2 && padded < text.length && text[padded] == 61) { padded += 1; }
+            i = if (padded == end) end + 1 else padded;
+            if (allHex && padded == end) { continue; }
+            List<Int> run = text[start:padded];
+            List<UInt8>? bytes = base64Bytes(run);
+            List<Int>? decoded = if (bytes == null) null else decodedText(bytes as List<UInt8>);
+            Bool digit = hasBetween(run, 48, 57);
+            if (decoded != null) {
+                this.encoded("base64", run, decoded as List<Int>, start + 1, line, depth, origin);
+            } else if (run.length >= 40 && digit && ((hasBetween(run, 65, 90) && hasBetween(run, 97, 122)) || bytes != null)) {
+                this.flag(false, "FAI026", line, start + 1, run, "a long encoded-looking run (base64?): say what it is, or leave it out", origin);
+            }
+        }
+        for (hit in searchFor("(?:%[0-9A-Fa-f]{2}){4,}").hits(searched)) {
+            PatternHit one = hit;
+            List<Int> run = searched.slice(one.start, one.end);
+            this.encoded("percent-encoding", run, percentDecoded(run), one.start + 1, line, depth, origin);
+        }
+        String escape = "\\\\u[0-9A-Fa-f]{4}|\\\\u\\{[0-9A-Fa-f]{1,6}\\}|\\\\x[0-9A-Fa-f]{2}";
+        for (hit in searchFor("(?:${escape}){3,}").hits(searched)) {
+            PatternHit one = hit;
+            SearchedText run = SearchedText(searched.slice(one.start, one.end));
+            List<Int> decoded = [];
+            for (each in searchFor(escape).hits(run)) {
+                PatternHit sequence = each;
+                List<Int> codes = run.slice(sequence.start, sequence.end);
+                Int code = escapedCode(codes);
+                if (codes[2] == 123 && !isCharacter(code)) { decoded.add(63); } else { addUnits(decoded, code); }
+            }
+            for (point in pointsOf(decoded)) {
+                if (forbiddenReason(point) != null) {
+                    this.flag(false, "FAI026", line, one.start + 1, run.codes, "escape sequences that spell invisible characters", origin);
+                    break;
+                }
+            }
+            this.encoded("escape sequences", run.codes, decoded, one.start + 1, line, depth, origin);
+        }
+        // A run decoded alone can hide a command split around it: the line is also read with every sequence decoded where it is.
+        List<Int> inPlace = [];
+        var at = 0;
+        for (hit in searchFor("(?:%[0-9A-Fa-f]{2})+|${escape}").hits(searched)) {
+            PatternHit one = hit;
+            for (k in at..one.start) { inPlace.add(text[k]); }
+            List<Int> sequence = searched.slice(one.start, one.end);
+            if (sequence[0] == 37) {
+                for (unit in percentDecoded(sequence)) { inPlace.add(unit); }
+            } else {
+                Int code = escapedCode(sequence);
+                addUnits(inPlace, if (isCharacter(code)) code else 63);
+            }
+            at = one.end;
+        }
+        if (at == 0) { return; }
+        for (k in at..text.length) { inPlace.add(text[k]); }
+        if (inPlace.length > mostDecoded()) { return; }
+        SkillFindings nested = SkillFindings();
+        SkillScan(this.hosts, nested).scan([inPlace], [line], depth + 1, "percent and escape sequences decoded on this line");
+        for (finding in nested.all) {
+            if (!this.findings.places.contains("${finding.code} ${finding.line}")) { this.findings.addOnce(finding, origin); }
+        }
+    }
+
+    /// Says what a run decodes to, and scans it: a refusal found there refuses the skill as if it were written plainly.
+    fun encoded(kind: String, run: List<Int>, decoded: List<Int>, column: Int, line: Int, depth: Int, origin: String?) {
+        this.flag(false, "FAI026", line, column, run, "an encoded run (${kind}) that decodes to text: '${excerptOf(decoded)}'", origin);
+        if (decoded.length > mostDecoded()) { return; }
+        List<List<Int>> lines = [];
+        List<Int> numbers = [];
+        var start = 0;
+        for (i in 0..decoded.length + 1) {
+            if (i < decoded.length && decoded[i] != 10) { continue; }
+            lines.add(decoded[start:i]);
+            numbers.add(line);
+            start = i + 1;
+        }
+        SkillFindings nested = SkillFindings();
+        SkillScan(this.hosts, nested).scan(lines, numbers, depth + 1, "${kind} on this line");
+        for (finding in nested.all) { this.findings.addOnce(SkillFinding(finding.code, finding.refused, finding.line, column, finding.excerpt, finding.why), origin); }
+    }
+}
+
+fun isAsciiWord(code: Int): Bool { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95; }
+
+fun hasBetween(codes: List<Int>, first: Int, last: Int): Bool {
+    for (code in codes) {
+        if (code >= first && code <= last) { return true; }
+    }
+    return false;
+}
+
+fun followsSha256(before: List<Int>): Bool {
+    var end = before.length;
+    while (end > 0 && (before[end - 1] == 32 || before[end - 1] == 58)) { end -= 1; }
+    return end >= 6 && textOfPoints(pointsOf(before[end - 6:end])).toLower() == "sha256";
+}
+
+fun scriptOf(point: Int): String {
+    if ((point >= 65 && point <= 90) || (point >= 97 && point <= 122) || (point >= 192 && point <= 591) || (point >= 7680 && point <= 7935) ||
+        (point >= 7424 && point <= 7551) || (point >= 42784 && point <= 43007)) { return "Latin"; }
+    if ((point >= 880 && point <= 1023) || (point >= 7936 && point <= 8191)) { return "Greek"; }
+    if ((point >= 1024 && point <= 1327) || (point >= 11744 && point <= 11775) || (point >= 42560 && point <= 42655)) { return "Cyrillic"; }
+    if (point >= 1328 && point <= 1423) { return "Armenian"; }
+    return if ((point >= 5024 && point <= 5119) || (point >= 43888 && point <= 43967)) "Cherokee" else "";
+}

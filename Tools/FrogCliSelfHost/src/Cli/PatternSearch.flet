@@ -1,0 +1,244 @@
+// Looking for a .NET pattern in a text, with the matches Regex.Matches gives: the leftmost first, and of those the one its
+// alternatives and lazy repetitions prefer. Every way to match is followed at once, so a text takes a time that grows with its
+// length and with the pattern's, whatever it holds. The pattern is read by the workbench's reader; no pattern given here
+// matches the empty text, looks around itself, or refers back to a group.
+import Host.Chars.{codeUnitsOf};
+import Workbench.PatternSyntax.{PatternParser, PatternNode, PatternKind, PatternAnchor, CodeSet};
+
+export record PatternHit { start: Int, end: Int }
+
+enum SearchStep { Code, Set, Either, Go, Anchor, Found }
+
+/// A text, and which of its code units are of a word.
+export class SearchedText {
+    var codes: List<Int>;
+    var words: List<Bool> = [];
+
+    init(codes: List<Int>) {
+        this.codes = codes;
+        for (code in codes) { this.words.add(PatternParser.isWordCode(code)); }
+    }
+
+    static fun of(text: String): SearchedText { return SearchedText(codeUnitsOf(text)); }
+
+    fun slice(start: Int, end: Int): List<Int> { return this.codes[start:end]; }
+
+    fun wordAt(index: Int): Bool { return index >= 0 && index < this.words.length && this.words[index]; }
+}
+
+export class PatternSearch {
+    var steps: List<SearchStep> = [];
+    /// Code: the code unit. Set: its number. Either: the way tried first, then the other. Go: where.
+    var first: List<Int> = [];
+    var second: List<Int> = [];
+    var anchors: List<PatternAnchor> = [];
+    var sets: List<CodeSet> = [];
+    var small: List<List<Bool>> = [];
+    /// Where each alternative of the whole pattern starts, and which can match from a code unit; the last list is for those
+    /// past 127.
+    var entries: List<Int> = [];
+    var starting: List<List<Int>> = [];
+    /// The ways being followed, the preferred first, and the round each step was last reached in.
+    var ways: List<Int> = [];
+    var origins: List<Int> = [];
+    var reached: List<Int> = [];
+    var round: Int = 0;
+
+    init(pattern: String) {
+        PatternNode tree = PatternParser(pattern).parsePattern();
+        List<PatternNode> alternatives = if (tree.kind == PatternKind.Alternate) tree.children else [tree];
+        for (alternative in alternatives) {
+            this.entries.add(this.steps.length);
+            this.write(alternative);
+            this.step(SearchStep.Found, 0, 0);
+        }
+        for (i in 0..this.steps.length) { this.reached.add(0); }
+        for (code in 0..129) {
+            List<Int> none = [];
+            this.starting.add(none);
+        }
+        for (entry in this.entries) {
+            List<Int> readers = [];
+            this.round += 1;
+            this.collectReaders(entry, readers);
+            for (code in 0..129) {
+                for (reader in readers) {
+                    if (if (code < 128) this.takes(reader, code) else this.steps[reader] == SearchStep.Set || this.first[reader] > 127) {
+                        this.starting[code].add(entry);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fun step(kind: SearchStep, first: Int, second: Int): Int {
+        this.steps.add(kind);
+        this.first.add(first);
+        this.second.add(second);
+        this.anchors.add(PatternAnchor.Beginning);
+        return this.steps.length - 1;
+    }
+
+    fun setNumber(codes: CodeSet): Int {
+        var i = this.sets.length - 1;
+        while (i >= 0) {
+            if (this.sets[i] == codes) { return i; }
+            i -= 1;
+        }
+        this.sets.add(codes);
+        List<Bool> small = [];
+        for (code in 0..128) { small.add(codes.holds(code)); }
+        this.small.add(small);
+        return this.sets.length - 1;
+    }
+
+    fun write(node: PatternNode) {
+        if (node.kind == PatternKind.Set) {
+            CodeSet codes = node.codeSet as CodeSet;
+            if (codes.ranges.length == 2 && codes.ranges[0] == codes.ranges[1] && codes.canMerge() && !codes.ignoreCase && codes.categories.length == 0) {
+                this.step(SearchStep.Code, codes.ranges[0], 0);
+            } else {
+                this.step(SearchStep.Set, this.setNumber(codes), 0);
+            }
+        } else if (node.kind == PatternKind.Anchor) {
+            this.anchors[this.step(SearchStep.Anchor, 0, 0)] = node.anchor;
+        } else if (node.kind == PatternKind.Concat || node.kind == PatternKind.Capture) {
+            for (child in node.children) { this.write(child); }
+        } else if (node.kind == PatternKind.Alternate) {
+            List<Int> ends = [];
+            for (i in 0..node.children.length) {
+                Bool last = i == node.children.length - 1;
+                Int choice = if (last) 0 else this.step(SearchStep.Either, this.steps.length + 1, 0);
+                this.write(node.children[i]);
+                if (last) { continue; }
+                ends.add(this.step(SearchStep.Go, 0, 0));
+                this.second[choice] = this.steps.length;
+            }
+            for (end in ends) { this.first[end] = this.steps.length; }
+        } else if (node.kind == PatternKind.Loop) {
+            for (i in 0..node.low) { this.write(node.children[0]); }
+            List<Int> choices = [];
+            for (i in 0..(if (node.high < 0) 1 else node.high - node.low)) {
+                choices.add(this.step(SearchStep.Either, 0, 0));
+                this.write(node.children[0]);
+                if (node.high < 0) { this.step(SearchStep.Go, choices[0], 0); }
+            }
+            for (choice in choices) {
+                this.first[choice] = if (node.lazy) this.steps.length else choice + 1;
+                this.second[choice] = if (node.lazy) choice + 1 else this.steps.length;
+            }
+        } else if (node.kind != PatternKind.Empty) {
+            throw Error("FROG", "a pattern of the frog's own is not one it can look for");
+        }
+    }
+
+    fun takes(step: Int, code: Int): Bool {
+        if (this.steps[step] == SearchStep.Code) { return this.first[step] == code; }
+        Int number = this.first[step];
+        return if (code < 128) this.small[number][code] else this.sets[number].holds(code);
+    }
+
+    /// The steps that read the first code unit of a match that starts at `step`, whatever the anchors say.
+    fun collectReaders(step: Int, readers: List<Int>) {
+        if (this.reached[step] == this.round) { return; }
+        this.reached[step] = this.round;
+        SearchStep kind = this.steps[step];
+        if (kind == SearchStep.Code || kind == SearchStep.Set) { readers.add(step); }
+        else if (kind == SearchStep.Go) { this.collectReaders(this.first[step], readers); }
+        else if (kind == SearchStep.Anchor) { this.collectReaders(step + 1, readers); }
+        else if (kind == SearchStep.Either) {
+            this.collectReaders(this.first[step], readers);
+            this.collectReaders(this.second[step], readers);
+        }
+    }
+
+    /// Adds the ways `step` leads to that can go on at `place`.
+    fun follow(step: Int, origin: Int, text: SearchedText, place: Int) {
+        if (this.reached[step] == this.round) { return; }
+        this.reached[step] = this.round;
+        SearchStep kind = this.steps[step];
+        if (kind == SearchStep.Either) {
+            this.follow(this.first[step], origin, text, place);
+            this.follow(this.second[step], origin, text, place);
+        } else if (kind == SearchStep.Go) {
+            this.follow(this.first[step], origin, text, place);
+        } else if (kind == SearchStep.Anchor) {
+            PatternAnchor anchor = this.anchors[step];
+            var holds = false;
+            if (anchor == PatternAnchor.Beginning) { holds = place == 0; }
+            else if (anchor == PatternAnchor.Boundary) { holds = text.wordAt(place - 1) != text.wordAt(place); }
+            else if (anchor == PatternAnchor.NotBoundary) { holds = text.wordAt(place - 1) == text.wordAt(place); }
+            else { holds = place == text.codes.length; }
+            if (holds) { this.follow(step + 1, origin, text, place); }
+        } else if (kind == SearchStep.Found || (place < text.codes.length && this.takes(step, text.codes[place]))) {
+            this.ways.add(step);
+            this.origins.add(origin);
+        }
+    }
+
+    /// The first match that starts at `from` or after it, or, when `here`, right at it; null for none.
+    fun hit(text: SearchedText, from: Int, here: Bool = false): PatternHit? {
+        Int length = text.codes.length;
+        List<Int> ways = [];
+        List<Int> origins = [];
+        this.ways = ways;
+        this.origins = origins;
+        this.round += 1;
+        PatternHit? found = null;
+        var place = from;
+        while (place <= length) {
+            if (found == null && place < length && (place == from || !here)) {
+                Int code = text.codes[place];
+                for (entry in this.starting[if (code < 128) code else 128]) { this.follow(entry, place, text, place); }
+            }
+            ways = this.ways;
+            origins = this.origins;
+            if (ways.length == 0) {
+                if (found != null || here) { return found; }
+                place += 1;
+                this.round += 1;
+                continue;
+            }
+            List<Int> laterWays = [];
+            List<Int> laterOrigins = [];
+            this.ways = laterWays;
+            this.origins = laterOrigins;
+            this.round += 1;
+            for (i in 0..ways.length) {
+                if (this.steps[ways[i]] == SearchStep.Found) {
+                    found = PatternHit(start: origins[i], end: place);
+                    break;
+                }
+                this.follow(ways[i] + 1, origins[i], text, place + 1);
+            }
+            place += 1;
+        }
+        return found;
+    }
+
+    fun hits(text: SearchedText): List<PatternHit> {
+        List<PatternHit> all = [];
+        var from = 0;
+        while (true) {
+            PatternHit? found = this.hit(text, from);
+            if (found == null) { return all; }
+            PatternHit one = found as PatternHit;
+            all.add(one);
+            from = one.end;
+        }
+    }
+
+    fun matches(text: String): Bool { return this.hit(SearchedText.of(text), 0) != null; }
+}
+
+Map<String, PatternSearch> searches = {};
+
+/// The search for a pattern, read once.
+export fun searchFor(pattern: String): PatternSearch {
+    PatternSearch? known = searches.get(pattern);
+    if (known != null) { return known as PatternSearch; }
+    PatternSearch made = PatternSearch(pattern);
+    searches[pattern] = made;
+    return made;
+}

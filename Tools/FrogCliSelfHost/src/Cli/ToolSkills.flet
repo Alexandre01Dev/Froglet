@@ -4,17 +4,21 @@
 // for a declared tool whose package says it serves MCP (`ai-mcp.json`), its entry in `.mcp.json` and two lines in
 // AGENTS.md saying when to call it.
 //
-// Only bytes frog.lock accepted are exported: each skill's SHA-256 is computed here and compared with the lock's. A
-// native tool's MCP entry is written only when its native-code consent is already recorded for this person
+// Only skills the review lets through (Cli/SkillReview.flet) and whose exact bytes frog.lock accepted are exported. A native
+// tool's MCP entry is written only when its native-code consent is already recorded for this person
 // (~/.frog/tools/native-consent.json); this frog never records one: it prints the command that asks.
-import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, environmentVariable, FileText};
+import Host.Files.{readAllText, writeAllText, createFolder, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName, getFileName};
 import Cli.NativeToolchain.{isWindowsHost};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
-import Host.Chars.{stringFromUtf8, codeUnitsOf};
+import Host.Chars.{codeUnitsOf};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
-import Cli.Sha256.{sha256Hex, sha256OfText};
+import Cli.JsonTree.{jsonIndented};
+import Cli.Sha256.{sha256OfText};
 import Cli.AgentFiles.{userHome};
+import Cli.RegistryIndex.{registryLocation};
+import Cli.SkillReview.{ReviewedSkill, PackageReview, reviewPackage};
 import Diagnostics.FixTable.{splitOn};
 include std.process as process;
 
@@ -89,7 +93,9 @@ export class LockedPackage {
     var folder: String = "";
     var accepted: Map<String, String> = {};
     var names: List<String> = [];
+    /// Why its skills cannot be used; what the review found of each when they can.
     var problem: String = "";
+    var reviewed: List<ReviewedSkill> = [];
 }
 
 fun acceptedOf(entry: JsonValue?, into: LockedPackage) {
@@ -123,6 +129,44 @@ fun holdsFfi(lock: JsonValue?): Bool {
         }
     }
     return false;
+}
+
+/// `entry`, a package of a lock, with these skills accepted; the C# frog's order of the fields is kept.
+export fun acceptInto(entry: LockJson, accepted: Map<String, String>) {
+    List<String> keys = [];
+    List<LockJson> items = [];
+    for (i in 0..entry.keys.length) {
+        if (entry.keys[i] == "aiSkills" || entry.keys[i] == "kind") { continue; }
+        keys.add(entry.keys[i]);
+        items.add(entry.items[i]);
+    }
+    if (accepted.length > 0) {
+        keys.add("aiSkills");
+        items.add(FletDependencyLock.sortedTexts(accepted));
+    }
+    LockJson? kind = entry.get("kind");
+    if (kind != null) {
+        keys.add("kind");
+        items.add(kind as LockJson);
+    }
+    entry.keys = keys;
+    entry.items = items;
+}
+
+/// The text of a lock without the skills it accepts, as the install writes it.
+fun lockWithoutSkills(lock: JsonValue): String {
+    FletDependencyLock? read = FletDependencyLock.read(jsonIndented(lock, false)).lock;
+    if (read == null) {
+        return "";
+    }
+    for (package in (read as FletDependencyLock).packages) {
+        LockJson? written = package.written;
+        if (written != null) {
+            Map<String, String> none = {};
+            acceptInto(written, none);
+        }
+    }
+    return (read as FletDependencyLock).toText();
 }
 
 /// The dependencies with accepted skills, then the project's tools (each tool's own package), as the lock says.
@@ -165,12 +209,10 @@ export fun lockedPackages(dir: String, lock: JsonValue, all: Bool = false): List
             acceptedOf(own, pkg);
             String toolFolder = combine(combine(combine(dir, ".frog"), "tools"), name);
             pkg.folder = combine(combine(combine(toolFolder, ".frog"), "packages"), name);
-            // Only a folder that holds what frog.lock says (its lock pins the same version and archive, and the install
-            // finished: tool.json): a tool folder copied in or changed by hand is not read.
-            JsonValue? installed = jsonAt(jsonAt(readJson(combine(toolFolder, "frog.lock")), "packages"), name);
-            Bool ready = installed != null && fileExists(combine(toolFolder, "tool.json")) &&
-                jsonText(installed, "version") == pkg.version && jsonText(installed, "integrity") == pkg.integrity;
-            if (!ready) {
+            // Only a folder that holds what frog.lock says (its lock is the project's of the tool, and the install finished:
+            // tool.json): a tool folder copied in or changed by hand is not read.
+            FileText? installed = readAllText(combine(toolFolder, "frog.lock"));
+            if (installed == null || !fileExists(combine(toolFolder, "tool.json")) || (installed as FileText).text != lockWithoutSkills(toolLock)) {
                 pkg.problem = "the tool is not installed as frog.lock says: run frog install";
             }
             out.add(pkg);
@@ -179,7 +221,24 @@ export fun lockedPackages(dir: String, lock: JsonValue, all: Bool = false): List
     return out;
 }
 
-/// A skill read from an installed package, its header parsed as the C# frog parses it.
+/// Reviews the skills of `packages`; those that carry none and have none accepted are left out.
+export fun reviewSkills(packages: List<LockedPackage>, registry: String): List<LockedPackage> {
+    List<LockedPackage> kept = [];
+    for (pkg in packages) {
+        if (pkg.problem.length > 0) {
+            if (pkg.names.length > 0 || isDirectory(pkg.folder)) { kept.add(pkg); }
+            continue;
+        }
+        PackageReview review = reviewPackage(pkg.folder, registry);
+        if (!review.found && pkg.names.length == 0) { continue; }
+        pkg.reviewed = review.skills;
+        pkg.problem = if (review.found) review.problem else (if (isDirectory(pkg.folder)) "this version has no AI skills any more" else "not installed: run frog install");
+        kept.add(pkg);
+    }
+    return kept;
+}
+
+/// A skill to export: `body` is its text after the header.
 class Skill {
     var name: String = "";
     var description: String = "";
@@ -188,58 +247,32 @@ class Skill {
     var sha: String = "";
 }
 
-fun readSkill(pkg: LockedPackage, name: String, warnings: List<String>): Skill? {
-    String relative = if (name == "api") "ai-skills/generated/api.md" else "ai-skills/${name}.md";
-    List<UInt8>? read = readAllBytes(combine(pkg.folder, relative));
-    if (read == null) {
-        warnings.add("${pkg.name}: the accepted skill '${name}' is not installed: not exported.");
-        return null;
-    }
-    List<UInt8> bytes = read as List<UInt8>;
-    String sha = "sha256:" + sha256Hex(bytes);
-    if (sha != pkg.accepted.get(name, "")) {
-        warnings.add("${pkg.name}: the installed '${name}' differs from the bytes frog.lock accepted: not exported (frog ai show ${pkg.name}/${name}).");
-        return null;
-    }
-    String text = stringFromUtf8(bytes, 0, bytes.length);
-    List<String> lines = splitOn(text, "\n");
-    if (text.contains("\r") || lines.length < 2 || lines[0] != "---") {
-        warnings.add("${pkg.name}: the skill '${name}' has no readable header: not exported.");
-        return null;
-    }
-    Skill skill = Skill();
-    skill.name = name;
-    skill.sha = sha;
-    var end = -1;
-    var i = 1;
-    while (i < lines.length && i <= 8) {
-        String line = lines[i];
-        if (line == "---") {
-            end = i;
-            break;
+/// The skill of `pkg` frog.lock accepted under `name`, as it was reviewed; null, with a warning, when it is not that one.
+fun acceptedSkill(pkg: LockedPackage, name: String, warnings: List<String>): Skill? {
+    for (reviewed in pkg.reviewed) {
+        ReviewedSkill one = reviewed;
+        if (one.name != name) {
+            continue;
         }
-        Int colon = line.indexOf(": ");
-        if (colon > 0) {
-            String key = line.substring(0, colon);
-            String value = line.substring(colon + 2);
-            if (key == "description") {
-                skill.description = value;
-            } else if (key == "applies-to") {
-                for (part in splitOn(value, ",")) {
-                    if (part.trim().length > 0) {
-                        skill.appliesTo.add(part.trim());
-                    }
-                }
-            }
+        if (one.sha != pkg.accepted.get(name, "")) {
+            warnings.add("${pkg.name}: the installed '${name}' differs from the bytes frog.lock accepted: not exported (frog ai show ${pkg.name}/${name}).");
+            return null;
         }
-        i += 1;
+        List<String> lines = splitOn(one.text, "\n");
+        var end = 1;
+        while (lines[end] != "---") {
+            end += 1;
+        }
+        Skill skill = Skill();
+        skill.name = name;
+        skill.description = one.description;
+        skill.appliesTo = one.appliesTo;
+        skill.sha = one.sha;
+        skill.body = lines[end + 1:].join("\n");
+        return skill;
     }
-    if (end < 0) {
-        warnings.add("${pkg.name}: the skill '${name}' has no readable header: not exported.");
-        return null;
-    }
-    skill.body = lines[end + 1:].join("\n");
-    return skill;
+    warnings.add("${pkg.name}: the accepted skill '${name}' is not installed: not exported.");
+    return null;
 }
 
 fun exportId(pkg: LockedPackage): String {
@@ -329,6 +362,16 @@ fun formatPath(format: String, id: String): String {
     return "";
 }
 
+/// Whether the record may name a file: only one frog writes, so that a record edited by hand never has frog delete another.
+fun isExportPath(path: String): Bool {
+    if (path == "AGENTS.md") { return true; }
+    if (path.contains("..") || path.contains("\\") || path.contains(":")) { return false; }
+    Int folders = splitOn(path, "/").length - 1;
+    if (path.startsWith(".agents/skills/frogpkg-") || path.startsWith(".claude/skills/frogpkg-")) { return path.endsWith("/SKILL.md") && folders == 3; }
+    if (path.startsWith(".cursor/rules/frogpkg-")) { return path.endsWith(".mdc") && folders == 2; }
+    return path.startsWith(".github/instructions/frogpkg-") && path.endsWith(".instructions.md") && folders == 2;
+}
+
 /// One file of the record `.frog/ai-export.json`.
 class Exported {
     var path: String = "";
@@ -362,6 +405,7 @@ fun readRecord(dir: String): ExportRecord {
         for (i in 0..fs.keys.length) {
             Exported e = Exported();
             e.path = fs.keys[i];
+            if (!isExportPath(e.path)) { continue; }
             e.pkg = jsonText(fs.items[i], "package");
             e.nonce = jsonText(fs.items[i], "nonce");
             e.sha = jsonText(fs.items[i], "sha256");
@@ -522,8 +566,9 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
     for (warning in done.warnings) { lines.add("warning: ${warning}"); }
 }
 
-/// `asked`: the formats of --to; null: the ones of the last export, else the ones the project's folders call for. `check`
-/// writes nothing. `cleans`: files no longer exported are deleted, unless they were edited by hand.
+/// Exports what reviewSkills made of `packages`. `asked`: the formats of --to; null: the ones of the last export, else the ones
+/// the project's folders call for. `check` writes nothing. `cleans`: files no longer exported are deleted, unless they were
+/// edited by hand.
 export fun exportAccepted(dir: String, packages: List<LockedPackage>, asked: List<String>?, check: Bool, cleans: Bool): SkillExport {
     SkillExport done = SkillExport();
     ExportRecord previous = readRecord(dir);
@@ -548,12 +593,12 @@ export fun exportAccepted(dir: String, packages: List<LockedPackage>, asked: Lis
             continue;
         }
         if (pkg.problem.length > 0) {
-            warnings.add("${pkg.name}: its accepted skills are not exported: ${pkg.problem}");
+            warnings.add("${pkg.name}: its accepted skills are not exported: ${splitOn(pkg.problem, "\n")[0]}");
             continue;
         }
         List<Skill> skills = [];
         for (name in pkg.names) {
-            Skill? s = readSkill(pkg, name, warnings);
+            Skill? s = acceptedSkill(pkg, name, warnings);
             if (s != null) {
                 skills.add(s as Skill);
             }
@@ -958,8 +1003,10 @@ export fun writePackageAgentFiles(dir: String): List<String> {
     List<LockedPackage> packages = [];
     if (lock != null) {
         packages = lockedPackages(dir, lock as JsonValue);
+        exportSkills(dir, reviewSkills(lockedPackages(dir, lock as JsonValue), registryLocation(dir, null)), lines);
+    } else {
+        exportSkills(dir, packages, lines);
     }
-    exportSkills(dir, packages, lines);
     List<ToolServer> servers = [];
     for (pkg in packages) {
         if (!pkg.tool || pkg.problem.length > 0) {

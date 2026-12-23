@@ -1,0 +1,256 @@
+$ frog facts
+error: Failed
+  Nothing to describe here: no file given and no Froglet project in this folder.
+  → Run it inside a project, or give files: frog facts game.flet
+= exit 1
+$ frog facts alone/one.flet
+1 file, 1 declaration, 1 use, 0 includes
+= exit 0
+$ frog facts alone/one.flet --json --syntax-only
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/alone","files":[{"path":"one.flet","sha256":"4e22281334451c29962e55a6a1ba9e9926bab0181751610d031d960b55b1377f","module":"one","compiled":false,"declarations":[{"id":"one.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[]}]}= exit 0
+$ frog facts alone
+error: Invalid command
+  'alone' is a folder: give .flet files, or run the command inside the project.
+  → Help: frog help facts
+= exit 64
+$ frog facts nowhere.flet
+error: Failed
+  The file '@work/p/nowhere.flet' does not exist.
+= exit 1
+$ frog facts notes.txt
+error: Invalid command
+  'notes.txt' is not a Froglet file (.flet).
+  → Help: frog help facts
+= exit 64
+$ frog facts alone/one.flet rope/rope.flet
+error: Invalid command
+  '@work/p/rope/rope.flet' is not inside the project of '@work/p/alone/one.flet': give files of one project.
+  → Help: frog help facts
+= exit 64
+$ frog facts --syntax-only
+The project's packages are not installed: files that use them do not compile. Run frog install.
+10 files, 25 declarations, 0 uses, 9 includes
+  bom.flet: not compiled
+  broken.flet: not compiled
+  lost.flet: not compiled
+  main.flet: not compiled
+  only.flet: not compiled
+  syntax.flet: not compiled
+  wide.flet: not compiled
+  shop/badge.fletx: not compiled
+  shop/price.flet: not compiled
+  native/clock.flet: not compiled
+Their declarations and includes are listed; their uses are not.
+= exit 0
+$ frog facts (standard output)
+10 files, 28 declarations, 10 uses, 9 includes; 2 package files
+  broken.flet: not compiled (@work/p/shop/broken.flet:5:12 FLET1204: Undefined function 'missing'.)
+  lost.flet: not compiled (@work/p/shop/lost.flet:1:1 FLET1302: Unable to read imported module '@work/p/shop/nothing/here.flet'.)
+  main.flet: not compiled (@work/p/shop/.frog/packages/ada.knots/src/knots/bends.flet:3:17 FLET1204: Undefined function 'nowhere'.)
+  syntax.flet: not compiled (@work/p/shop/syntax.flet:1:11 FLET1103: Expected IdentifierToken, found OpenBraceToken.)
+  wide.flet: not compiled (@work/p/shop/wide.flet:3:24 FLET1103: Expected IdentifierToken, found NewLineToken.)
+Their declarations and includes are listed; their uses are not.
+= exit 0
+$ frog facts --syntax-only --json (standard output)
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop","files":[
+{"path":"bom.flet","sha256":"e9a16b9ce957b2e076398a9581a0c4f7b420118d964ef6f2ade05a6487db562d","module":"bom","compiled":false,"declarations":[
+{"id":"bom.flet#one","kind":"function","name":"one","line":1,"endLine":3,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[]},
+{"path":"broken.flet","sha256":"aafcfc85e3a3f31d947f0cdbac5e543beb9b9c15455eb1f9e831633b6cf11211","module":"broken","compiled":false,"declarations":[
+{"id":"broken.flet#ok","kind":"function","name":"ok","line":1,"endLine":3,"signature":"fun ok(): Int","exported":false},
+{"id":"broken.flet#bad","kind":"function","name":"bad","line":4,"endLine":6,"signature":"fun bad(): Int","exported":false}],"imports":[],"uses":[]},
+{"path":"lost.flet","sha256":"f377656b1f3d399fc01488ad50d7782a8eccb32bab0dd61148cf8f54664f6b0e","module":"lost","compiled":false,"declarations":[],"imports":[
+{"module":"nothing.here","alias":"gone","line":1,"host":false},
+{"module":"std.json","line":2,"host":true}],"uses":[]},
+{"path":"main.flet","sha256":"2b7a03724a7053de977fe7d1272b41f7a3411a812c197eabc216143817be566b","module":"main","compiled":false,"declarations":[
+{"id":"main.flet#run","kind":"function","name":"run","line":10,"endLine":17,"signature":"fun run(): Int","exported":false}],"imports":[
+{"module":"shop.price","alias":"shop","line":1,"file":"shop/price.flet","host":false},
+{"module":"std.math","alias":"math","line":2,"host":false},
+{"module":"ada.rope","alias":"rope","line":3,"package":"ada.rope","host":false},
+{"module":"ada.rope.ends","alias":"ends","line":4,"package":"ada.rope","host":false},
+{"module":"ada.knots.bends","alias":"bends","line":5,"file":".frog/packages/ada.knots/src/knots/bends.flet","host":false},
+{"module":"ada.knots","line":6,"file":".frog/packages/ada.knots/src/knots.flet","host":false},
+{"module":"native/clock.flet","alias":"clock","line":7,"file":"native/clock.flet","host":false}],"uses":[]},
+{"path":"only.flet","sha256":"f59ec0f0caa0cc6bec0eedecfe70025552de20c5a269863ab20239280419eff4","module":"only","compiled":false,"doc":"Tight file doc.\nSecond line.","declarations":[],"imports":[],"uses":[]},
+{"path":"syntax.flet","sha256":"a115a9feb92e242d2edec74c060258628968f4d71e4bd5899784c7afe0b46afd","module":"syntax","compiled":false,"declarations":[
+{"id":"syntax.flet#half","kind":"function","name":"half","line":1,"endLine":2,"signature":"fun half(","exported":false}],"imports":[],"uses":[]},
+{"path":"wide.flet","sha256":"5926a8d71d42e82c923b7a155157bd8accc8d032510da1238b5c8d739f2ba17a","module":"wide","compiled":false,"declarations":[
+{"id":"wide.flet#wide","kind":"function","name":"wide","line":3,"endLine":3,"signature":"fun wide(first: Int,","doc":"tight\n indented","exported":false}],"imports":[],"uses":[]},
+{"path":"shop/badge.fletx","sha256":"af78e286a826a1c29aaf7745feb2fb98ac5fafa5bbc32f5b81ff92ab780cbfe2","module":"shop.badge","compiled":false,"declarations":[
+{"id":"shop/badge.fletx#label","kind":"function","name":"label","line":2,"endLine":4,"signature":"export fun label(n: Int): String","doc":"The badge.","exported":true}],"imports":[],"uses":[]},
+{"path":"shop/price.flet","sha256":"d435549539f682055ae8749a672fca3defd942de41df187db8f694ea3f953803","module":"shop.price","compiled":false,"doc":"Prices of the shop.","declarations":[
+{"id":"shop/price.flet#price","kind":"function","name":"price","line":5,"endLine":10,"signature":"export fun price(units: Int): Int","doc":"The price of n units, with the bulk discount.\nTwo \u0022quoted\u0022 \u003Clines\u003E \u0026 more: \u00E9.","exported":true},
+{"id":"shop/price.flet#discounted","kind":"function","name":"discounted","line":12,"endLine":14,"signature":"fun discounted(units: Int): Int","exported":false},
+{"id":"shop/price.flet#Point","kind":"record","name":"Point","line":18,"endLine":18,"signature":"export record Point","doc":"tight\n indented","exported":true},
+{"id":"shop/price.flet#Color","kind":"enum","name":"Color","line":20,"endLine":20,"signature":"export enum Color","exported":true},
+{"id":"shop/price.flet#Meters","kind":"type","name":"Meters","line":21,"endLine":21,"signature":"type Meters = Int","exported":false},
+{"id":"shop/price.flet#Priced","kind":"interface","name":"Priced","line":23,"endLine":26,"signature":"export interface Priced","exported":true},
+{"id":"shop/price.flet#Priced.cost","kind":"method","name":"cost","container":"Priced","line":25,"endLine":25,"signature":"fun cost(): Int","doc":"What it costs.","exported":true},
+{"id":"shop/price.flet#Cart","kind":"class","name":"Cart","line":28,"endLine":36,"signature":"export class Cart : Priced","exported":true},
+{"id":"shop/price.flet#Cart.add","kind":"method","name":"add","container":"Cart","line":31,"endLine":33,"signature":"fun add(units: Int)","exported":true},
+{"id":"shop/price.flet#Cart.cost","kind":"method","name":"cost","container":"Cart","line":34,"endLine":34,"signature":"fun cost(): Int","exported":true},
+{"id":"shop/price.flet#Cart.empty","kind":"method","name":"empty","container":"Cart","line":35,"endLine":35,"signature":"static fun empty(): Cart","exported":true},
+{"id":"shop/price.flet#spread","kind":"function","name":"spread","line":38,"endLine":38,"signature":"fun spread(first: Int, second: Int): Int","exported":false},
+{"id":"shop/price.flet#twice","kind":"function","name":"twice","line":39,"endLine":39,"signature":"fun twice(visit: fun(Int): Int): Int","exported":false},
+{"id":"shop/price.flet#all","kind":"function","name":"all","line":40,"endLine":40,"signature":"export fun all(): Int","exported":true}],"imports":[],"uses":[]},
+{"path":"native/clock.flet","sha256":"381e22cad09fdd9065ab1480897877099957a17f8f8ab53d0ca46181f50ffeaa","module":"native.clock","compiled":false,"declarations":[
+{"id":"native/clock.flet#clock_now","kind":"extern","name":"clock_now","line":1,"endLine":1,"signature":"extern \u0022clock\u0022 fun clock_now(): Int","exported":false,"extern":{"library":"clock","symbol":"clock_now"}},
+{"id":"native/clock.flet#ticks","kind":"extern","name":"ticks","line":3,"endLine":3,"signature":"fun ticks(from: Int, name: String): Int32","exported":false,"extern":{"library":"clock","symbol":"ticks"}},
+{"id":"native/clock.flet#tock","kind":"extern","name":"tock","line":4,"endLine":4,"signature":"fun tock(a: Float): Float as \u0022clock_tock\u0022","exported":false,"extern":{"library":"clock","symbol":"clock_tock"}},
+{"id":"native/clock.flet#nowPlus","kind":"function","name":"nowPlus","line":6,"endLine":6,"signature":"export fun nowPlus(n: Int): Int","exported":true}],"imports":[],"uses":[]},
+{"path":".frog/packages/ada.knots/src/knots.flet","sha256":"f4eb90c269254177b3f2c7761322685e8f57c673a473d3901127e4676ab4086a","module":"ada.knots","package":"ada.knots","compiled":false,"declarations":[
+{"id":".frog/packages/ada.knots/src/knots.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"export fun one(): Int","exported":true}],"imports":[],"uses":[]},
+{"path":".frog/packages/ada.knots/src/knots/bends.flet","sha256":"32dda24324afcb18432a775591486db616298449b92e8ce3d4eaac20bb93ebea","module":"ada.knots.bends","package":"ada.knots","compiled":false,"declarations":[
+{"id":".frog/packages/ada.knots/src/knots/bends.flet#bend","kind":"function","name":"bend","line":2,"endLine":2,"signature":"export fun bend(): Int","doc":"Bends.","exported":true},
+{"id":".frog/packages/ada.knots/src/knots/bends.flet#missing","kind":"function","name":"missing","line":3,"endLine":3,"signature":"fun missing()","exported":false}],"imports":[],"uses":[]}]}
+= exit 0
+$ frog facts --no-packages (standard output)
+10 files, 25 declarations, 10 uses, 9 includes
+  broken.flet: not compiled (@work/p/shop/broken.flet:5:12 FLET1204: Undefined function 'missing'.)
+  lost.flet: not compiled (@work/p/shop/lost.flet:1:1 FLET1302: Unable to read imported module '@work/p/shop/nothing/here.flet'.)
+  main.flet: not compiled (@work/p/shop/.frog/packages/ada.knots/src/knots/bends.flet:3:17 FLET1204: Undefined function 'nowhere'.)
+  syntax.flet: not compiled (@work/p/shop/syntax.flet:1:11 FLET1103: Expected IdentifierToken, found OpenBraceToken.)
+  wide.flet: not compiled (@work/p/shop/wide.flet:3:24 FLET1103: Expected IdentifierToken, found NewLineToken.)
+Their declarations and includes are listed; their uses are not.
+= exit 0
+$ frog facts --json (standard output)
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop","files":[
+{"path":"bom.flet","sha256":"e9a16b9ce957b2e076398a9581a0c4f7b420118d964ef6f2ade05a6487db562d","module":"bom","compiled":true,"declarations":[
+{"id":"bom.flet#one","kind":"function","name":"one","line":1,"endLine":3,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[
+{"from":"bom.flet#","to":"bom.flet#one","kind":"call","line":4},
+{"from":"bom.flet#","to":"host:std.print","kind":"host","line":4}]},
+{"path":"broken.flet","sha256":"aafcfc85e3a3f31d947f0cdbac5e543beb9b9c15455eb1f9e831633b6cf11211","module":"broken","compiled":false,"diagnostic":"@work/p/shop/broken.flet:5:12 FLET1204: Undefined function \u0027missing\u0027.","declarations":[
+{"id":"broken.flet#ok","kind":"function","name":"ok","line":1,"endLine":3,"signature":"fun ok(): Int","exported":false},
+{"id":"broken.flet#bad","kind":"function","name":"bad","line":4,"endLine":6,"signature":"fun bad(): Int","exported":false}],"imports":[],"uses":[]},
+{"path":"lost.flet","sha256":"f377656b1f3d399fc01488ad50d7782a8eccb32bab0dd61148cf8f54664f6b0e","module":"lost","compiled":false,"diagnostic":"@work/p/shop/lost.flet:1:1 FLET1302: Unable to read imported module \u0027@work/p/shop/nothing/here.flet\u0027.","declarations":[],"imports":[
+{"module":"nothing.here","alias":"gone","line":1,"host":false},
+{"module":"std.json","line":2,"host":true}],"uses":[]},
+{"path":"main.flet","sha256":"2b7a03724a7053de977fe7d1272b41f7a3411a812c197eabc216143817be566b","module":"main","compiled":true,"declarations":[
+{"id":"main.flet#run","kind":"function","name":"run","line":10,"endLine":17,"signature":"fun run(): Int","exported":false}],"imports":[
+{"module":"shop.price","alias":"shop","line":1,"file":"shop/price.flet","host":false},
+{"module":"std.math","alias":"math","line":2,"host":false},
+{"module":"ada.rope","alias":"rope","line":3,"package":"ada.rope","host":false},
+{"module":"ada.rope.ends","alias":"ends","line":4,"package":"ada.rope","host":false},
+{"module":"ada.knots.bends","alias":"bends","line":5,"file":".frog/packages/ada.knots/src/knots/bends.flet","host":false},
+{"module":"ada.knots","line":6,"file":".frog/packages/ada.knots/src/knots.flet","host":false},
+{"module":"native/clock.flet","alias":"clock","line":7,"file":"native/clock.flet","host":false}],"uses":[
+{"from":"main.flet#","to":"main.flet#run","kind":"call","line":19},
+{"from":"main.flet#","to":"host:std.print","kind":"host","line":19},
+{"from":"main.flet#","to":"@work/p/rope/rope/ends.flet#tie","kind":"call","line":20},
+{"from":"main.flet#","to":"host:std.print","kind":"host","line":20},
+{"from":"main.flet#run","to":"shop/price.flet#Cart","kind":"call","line":11},
+{"from":"main.flet#run","to":"method:add","kind":"method","line":12},
+{"from":"main.flet#run","to":"shop/price.flet#price","kind":"call","line":13},
+{"from":"main.flet#run","to":".frog/packages/ada.knots/src/knots/bends.flet#bend","kind":"call","line":13},
+{"from":"main.flet#run","to":"host:std.print","kind":"host","line":13},
+{"from":"main.flet#run","to":"@work/p/rope/rope.flet#turns","kind":"call","line":15}]},
+{"path":"only.flet","sha256":"f59ec0f0caa0cc6bec0eedecfe70025552de20c5a269863ab20239280419eff4","module":"only","compiled":true,"doc":"Tight file doc.\nSecond line.","declarations":[],"imports":[],"uses":[]},
+{"path":"syntax.flet","sha256":"a115a9feb92e242d2edec74c060258628968f4d71e4bd5899784c7afe0b46afd","module":"syntax","compiled":false,"diagnostic":"@work/p/shop/syntax.flet:1:11 FLET1103: Expected IdentifierToken, found OpenBraceToken.","declarations":[
+{"id":"syntax.flet#half","kind":"function","name":"half","line":1,"endLine":2,"signature":"fun half(","exported":false}],"imports":[],"uses":[]},
+{"path":"wide.flet","sha256":"5926a8d71d42e82c923b7a155157bd8accc8d032510da1238b5c8d739f2ba17a","module":"wide","compiled":false,"diagnostic":"@work/p/shop/wide.flet:3:24 FLET1103: Expected IdentifierToken, found NewLineToken.","declarations":[
+{"id":"wide.flet#wide","kind":"function","name":"wide","line":3,"endLine":3,"signature":"fun wide(first: Int,","doc":"tight\n indented","exported":false}],"imports":[],"uses":[]},
+{"path":"shop/badge.fletx","sha256":"af78e286a826a1c29aaf7745feb2fb98ac5fafa5bbc32f5b81ff92ab780cbfe2","module":"shop.badge","compiled":true,"declarations":[
+{"id":"shop/badge.fletx#label","kind":"function","name":"label","line":2,"endLine":4,"signature":"export fun label(n: Int): String","doc":"The badge.","exported":true}],"imports":[],"uses":[
+{"from":"shop/badge.fletx#label","to":"host:std.str","kind":"host","line":3}]},
+{"path":"shop/price.flet","sha256":"d435549539f682055ae8749a672fca3defd942de41df187db8f694ea3f953803","module":"shop.price","compiled":true,"doc":"Prices of the shop.","declarations":[
+{"id":"shop/price.flet#price","kind":"function","name":"price","line":5,"endLine":10,"signature":"export fun price(units: Int): Int","doc":"The price of n units, with the bulk discount.\nTwo \u0022quoted\u0022 \u003Clines\u003E \u0026 more: \u00E9.","exported":true},
+{"id":"shop/price.flet#discounted","kind":"function","name":"discounted","line":12,"endLine":14,"signature":"fun discounted(units: Int): Int","exported":false},
+{"id":"shop/price.flet#Point","kind":"record","name":"Point","line":18,"endLine":18,"signature":"export record Point","doc":"tight\n indented","exported":true},
+{"id":"shop/price.flet#Color","kind":"enum","name":"Color","line":20,"endLine":20,"signature":"export enum Color","exported":true},
+{"id":"shop/price.flet#Meters","kind":"type","name":"Meters","line":21,"endLine":21,"signature":"type Meters = Int","exported":false},
+{"id":"shop/price.flet#Priced","kind":"interface","name":"Priced","line":23,"endLine":26,"signature":"export interface Priced","exported":true},
+{"id":"shop/price.flet#Priced.cost","kind":"method","name":"cost","container":"Priced","line":25,"endLine":25,"signature":"fun cost(): Int","doc":"What it costs.","exported":true},
+{"id":"shop/price.flet#Cart","kind":"class","name":"Cart","line":28,"endLine":36,"signature":"export class Cart : Priced","exported":true},
+{"id":"shop/price.flet#Cart.add","kind":"method","name":"add","container":"Cart","line":31,"endLine":33,"signature":"fun add(units: Int)","exported":true},
+{"id":"shop/price.flet#Cart.cost","kind":"method","name":"cost","container":"Cart","line":34,"endLine":34,"signature":"fun cost(): Int","exported":true},
+{"id":"shop/price.flet#Cart.empty","kind":"method","name":"empty","container":"Cart","line":35,"endLine":35,"signature":"static fun empty(): Cart","exported":true},
+{"id":"shop/price.flet#spread","kind":"function","name":"spread","line":38,"endLine":38,"signature":"fun spread(first: Int, second: Int): Int","exported":false},
+{"id":"shop/price.flet#twice","kind":"function","name":"twice","line":39,"endLine":39,"signature":"fun twice(visit: fun(Int): Int): Int","exported":false},
+{"id":"shop/price.flet#all","kind":"function","name":"all","line":40,"endLine":40,"signature":"export fun all(): Int","exported":true}],"imports":[],"uses":[
+{"from":"shop/price.flet#price","to":"shop/price.flet#discounted","kind":"call","line":7},
+{"from":"shop/price.flet#Cart.add","to":"shop/price.flet#price","kind":"call","line":32},
+{"from":"shop/price.flet#Cart.empty","to":"shop/price.flet#Cart","kind":"call","line":35},
+{"from":"shop/price.flet#all","to":"shop/price.flet#price","kind":"reference","line":40},
+{"from":"shop/price.flet#all","to":"shop/price.flet#twice","kind":"call","line":40},
+{"from":"shop/price.flet#all","to":"shop/price.flet#spread","kind":"call","line":40}]},
+{"path":"native/clock.flet","sha256":"381e22cad09fdd9065ab1480897877099957a17f8f8ab53d0ca46181f50ffeaa","module":"native.clock","compiled":true,"declarations":[
+{"id":"native/clock.flet#clock_now","kind":"extern","name":"clock_now","line":1,"endLine":1,"signature":"extern \u0022clock\u0022 fun clock_now(): Int","exported":false,"extern":{"library":"clock","symbol":"clock_now","cPrototype":"int64_t clock_now(void)"}},
+{"id":"native/clock.flet#ticks","kind":"extern","name":"ticks","line":3,"endLine":3,"signature":"fun ticks(from: Int, name: String): Int32","exported":false,"extern":{"library":"clock","symbol":"ticks","cPrototype":"int32_t ticks(int64_t, const char *)"}},
+{"id":"native/clock.flet#tock","kind":"extern","name":"tock","line":4,"endLine":4,"signature":"fun tock(a: Float): Float as \u0022clock_tock\u0022","exported":false,"extern":{"library":"clock","symbol":"clock_tock","cPrototype":"double clock_tock(double)"}},
+{"id":"native/clock.flet#nowPlus","kind":"function","name":"nowPlus","line":6,"endLine":6,"signature":"export fun nowPlus(n: Int): Int","exported":true}],"imports":[],"uses":[
+{"from":"native/clock.flet#nowPlus","to":"native/clock.flet#clock_now","kind":"call","line":6}]},
+{"path":".frog/packages/ada.knots/src/knots.flet","sha256":"f4eb90c269254177b3f2c7761322685e8f57c673a473d3901127e4676ab4086a","module":"ada.knots","package":"ada.knots","compiled":false,"declarations":[
+{"id":".frog/packages/ada.knots/src/knots.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"export fun one(): Int","exported":true}],"imports":[],"uses":[]},
+{"path":".frog/packages/ada.knots/src/knots/bends.flet","sha256":"7b36ee4375802c5043fd6973ddac9304a5bb7b0dbbc63e1c484726fb8fa6a6b1","module":"ada.knots.bends","package":"ada.knots","compiled":false,"declarations":[
+{"id":".frog/packages/ada.knots/src/knots/bends.flet#bend","kind":"function","name":"bend","line":1,"endLine":1,"signature":"export fun bend(): Int","exported":true}],"imports":[],"uses":[]}]}
+= exit 0
+$ frog facts main.flet native/clock.flet main.flet (standard output)
+2 files, 5 declarations, 11 uses, 7 includes
+= exit 0
+$ frog facts shop/price.flet --json (standard output)
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop","files":[
+{"path":"shop/price.flet","sha256":"d435549539f682055ae8749a672fca3defd942de41df187db8f694ea3f953803","module":"shop.price","compiled":true,"doc":"Prices of the shop.","declarations":[
+{"id":"shop/price.flet#price","kind":"function","name":"price","line":5,"endLine":10,"signature":"export fun price(units: Int): Int","doc":"The price of n units, with the bulk discount.\nTwo \u0022quoted\u0022 \u003Clines\u003E \u0026 more: \u00E9.","exported":true},
+{"id":"shop/price.flet#discounted","kind":"function","name":"discounted","line":12,"endLine":14,"signature":"fun discounted(units: Int): Int","exported":false},
+{"id":"shop/price.flet#Point","kind":"record","name":"Point","line":18,"endLine":18,"signature":"export record Point","doc":"tight\n indented","exported":true},
+{"id":"shop/price.flet#Color","kind":"enum","name":"Color","line":20,"endLine":20,"signature":"export enum Color","exported":true},
+{"id":"shop/price.flet#Meters","kind":"type","name":"Meters","line":21,"endLine":21,"signature":"type Meters = Int","exported":false},
+{"id":"shop/price.flet#Priced","kind":"interface","name":"Priced","line":23,"endLine":26,"signature":"export interface Priced","exported":true},
+{"id":"shop/price.flet#Priced.cost","kind":"method","name":"cost","container":"Priced","line":25,"endLine":25,"signature":"fun cost(): Int","doc":"What it costs.","exported":true},
+{"id":"shop/price.flet#Cart","kind":"class","name":"Cart","line":28,"endLine":36,"signature":"export class Cart : Priced","exported":true},
+{"id":"shop/price.flet#Cart.add","kind":"method","name":"add","container":"Cart","line":31,"endLine":33,"signature":"fun add(units: Int)","exported":true},
+{"id":"shop/price.flet#Cart.cost","kind":"method","name":"cost","container":"Cart","line":34,"endLine":34,"signature":"fun cost(): Int","exported":true},
+{"id":"shop/price.flet#Cart.empty","kind":"method","name":"empty","container":"Cart","line":35,"endLine":35,"signature":"static fun empty(): Cart","exported":true},
+{"id":"shop/price.flet#spread","kind":"function","name":"spread","line":38,"endLine":38,"signature":"fun spread(first: Int, second: Int): Int","exported":false},
+{"id":"shop/price.flet#twice","kind":"function","name":"twice","line":39,"endLine":39,"signature":"fun twice(visit: fun(Int): Int): Int","exported":false},
+{"id":"shop/price.flet#all","kind":"function","name":"all","line":40,"endLine":40,"signature":"export fun all(): Int","exported":true}],"imports":[],"uses":[
+{"from":"shop/price.flet#price","to":"shop/price.flet#discounted","kind":"call","line":7},
+{"from":"shop/price.flet#Cart.add","to":"shop/price.flet#price","kind":"call","line":32},
+{"from":"shop/price.flet#Cart.empty","to":"shop/price.flet#Cart","kind":"call","line":35},
+{"from":"shop/price.flet#all","to":"shop/price.flet#price","kind":"reference","line":40},
+{"from":"shop/price.flet#all","to":"shop/price.flet#twice","kind":"call","line":40},
+{"from":"shop/price.flet#all","to":"shop/price.flet#spread","kind":"call","line":40}]}]}
+= exit 0
+$ frog facts main.flet --target web (standard output)
+1 file, 1 declaration, 10 uses, 7 includes
+= exit 0
+$ frog facts main.flet --target linus
+The project's packages are not installed: files that use them do not compile. Run frog install.
+error: Invalid command
+  --target 'linus' is not a target: native, web, jvm, windows, macos, linux, android or ios (did you mean 'linux'?).
+  → Help: frog help facts
+= exit 64
+$ frog facts .frog/packages/ada.knots/src/knots.flet --json (standard output)
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop/.frog/packages/ada.knots","files":[
+{"path":"src/knots.flet","sha256":"f4eb90c269254177b3f2c7761322685e8f57c673a473d3901127e4676ab4086a","module":"knots","compiled":true,"declarations":[
+{"id":"src/knots.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"export fun one(): Int","exported":true}],"imports":[],"uses":[]}]}
+= exit 0
+$ frog facts bom.flet
+error: Failed
+  frog.lock is unreadable: it is in format 9, written by a newer frog (this one reads up to format 2); update frog.
+  → Update frog: frog update --self
+= exit 1
+$ frog facts bom.flet
+error: Failed
+  frog.lock is unreadable: 'packages' must be an object.
+  → Delete frog.lock, then run: frog install
+= exit 1
+$ frog facts bom.flet
+error: Failed
+  The project.pad manifest is invalid:
+    project.pad:1 This '{' has no closing '}'.
+    project.pad:2 Write version as a string: "1".
+= exit 1
+$ frog facts src/main.flet src/shop/model/tree.flet tests/tree_test.flet --json (standard output)
+{"$schema":"frog-facts/1","frog":"0.1.2","root":"@work/p/shop","files":[
+{"path":"src/main.flet","sha256":"01c8e4e5b5e14437c8f10e522a723eb0c82993763471963afb39bb9fa7c3f643","module":"main","compiled":true,"declarations":[],"imports":[
+{"module":"shop.model.tree","alias":"tree","line":1,"file":"src/shop/model/tree.flet","host":false},
+{"module":"ada.shop.model.tree","alias":"own","line":2,"file":"src/shop/model/tree.flet","host":false}],"uses":[
+{"from":"src/main.flet#","to":"src/shop/model/tree.flet#leaf","kind":"call","line":3},
+{"from":"src/main.flet#","to":"host:std.print","kind":"host","line":3}]},
+{"path":"src/shop/model/tree.flet","sha256":"6f9924327404d8d5e5072188975300c8805f1a2eb282fa4df2dc8a680771723e","module":"shop.model.tree","compiled":true,"declarations":[
+{"id":"src/shop/model/tree.flet#leaf","kind":"function","name":"leaf","line":1,"endLine":1,"signature":"export fun leaf(): Int","exported":true}],"imports":[],"uses":[]},
+{"path":"tests/tree_test.flet","sha256":"5910ec63f591f589f1957b48e531d7e48c5a4bd1c7e33da7395d52b9926ae310","module":"tests.tree_test","compiled":true,"declarations":[
+{"id":"tests/tree_test.flet#testLeaf","kind":"function","name":"testLeaf","line":2,"endLine":2,"signature":"fun testLeaf()","exported":false}],"imports":[
+{"module":"shop.model.tree","alias":"tree","line":1,"file":"src/shop/model/tree.flet","host":false}],"uses":[
+{"from":"tests/tree_test.flet#testLeaf","to":"src/shop/model/tree.flet#leaf","kind":"call","line":2}]}]}
+= exit 0

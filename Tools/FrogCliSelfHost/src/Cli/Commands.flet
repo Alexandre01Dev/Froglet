@@ -1438,7 +1438,7 @@ fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
     return if (isInstall) runInstall(args, root as String) else runList(root as String);
 }
 
-fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
+fun cmdApi(args: CliArguments): Int {
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
@@ -1449,23 +1449,12 @@ fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
         return 1;
     }
     BytecodeModule m = res.module as BytecodeModule;
-    if (isApi) {
-        for (f in m.functions) {
-            if (!f.name.startsWith("$") && !f.name.contains(".")) {
-                String ret = f.returnTypeName ?? "Void";
-                print("fun ${f.name}(${f.parameters.length} params): ${ret}");
-            }
+    for (f in m.functions) {
+        if (!f.name.startsWith("$") && !f.name.contains(".")) {
+            String ret = f.returnTypeName ?? "Void";
+            print("fun ${f.name}(${f.parameters.length} params): ${ret}");
         }
-        return 0;
     }
-    print("file:         ${target.entryPath}");
-    print("instructions: ${m.instructions.length}");
-    print("constants:    ${m.constants.length}");
-    print("globals:      ${m.globalNames.length}");
-    print("functions:    ${m.functions.length}");
-    print("classes:      ${m.classes.length}");
-    print("enums:        ${m.enums.length}");
-    print("records:      ${m.records.length}");
     return 0;
 }
 
@@ -1536,7 +1525,6 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
-    if (args.command == "facts") { return cmdFactsOrApi(args, false); }
-    if (args.command == "api") { return cmdFactsOrApi(args, true); }
+    if (args.command == "api") { return cmdApi(args); }
     return refuseCommand(args.command);
 }

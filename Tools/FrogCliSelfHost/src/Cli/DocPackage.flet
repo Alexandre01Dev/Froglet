@@ -1,0 +1,364 @@
+// `frog doc [folder] [--json] [--output path]`: the documentation package of a library, what `frog publish` puts in the archive
+// under docs/ and the registry shows, written to .frog/doc after the checks the registry makes; --json prints its api.json. Port
+// of Cli.Registry.cs (Doc) and Froglet.Packages/FrogDocPackage.cs. Nothing is compiled or run.
+//
+// The C# frog deletes the folder --output names, whatever it holds; this one replaces only a documentation package.
+import Cli.ApiModel.{apiJsonOf, packageFiles};
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonList, jsonObject, putJson, jsonIndented};
+import Cli.NativeToolchain.{isWindowsHost};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.ProjectState.{linksUnder};
+import Cli.Said.{sayRefused, sayKept, sayDone, sayWarning, refused, displayPath, counted};
+import Host.Chars.{codeUnitsOf, utf8Bytes};
+import Host.Files.{readAllBytes, writeAllBytes, writeAllText, createFolder, listDir};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileNameWithoutExtension, getFullPath, isDirectory};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{FletSemanticVersion, splitText};
+include std.cli as cli;
+include std.process as process;
+
+/// A refusal of the package, with its code; always false.
+fun invalid(code: String, message: String): Bool {
+    return refused("The documentation package is invalid (${code}): ${message}", "Run 'frog doc' to see what frog publishes, and fix docs/.");
+}
+
+fun isImage(path: String): Bool {
+    for (extension in [".png", ".jpg", ".jpeg", ".gif", ".webp"]) {
+        if (path.endsWith(extension)) { return true; }
+    }
+    return false;
+}
+
+fun isPagePath(path: String): Bool {
+    List<String> segments = splitText(path, "/");
+    if (path == "" || path.length > 300 || segments.length > 8) { return false; }
+    for (segment in segments) {
+        if (!matchesPattern("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\$", segment)) { return false; }
+    }
+    return true;
+}
+
+fun hasControl(text: String): Bool {
+    for (code in codeUnitsOf(text)) {
+        if (code < 32 || (code > 126 && code < 160)) { return true; }
+    }
+    return false;
+}
+
+/// At most eighty characters, control ones as `?`.
+fun shortened(text: String): String {
+    List<String> kept = [];
+    for (i in 0..(if (text.length > 80) 80 else text.length)) {
+        String character = text.substring(i, 1);
+        kept.add(if (hasControl(character)) "?" else character);
+    }
+    return kept.join("") + (if (text.length > 80) "…" else "");
+}
+
+fun clipped(text: String): String { return if (text.length > 200) text.substring(0, 200) else text; }
+
+/// A page's title: its first `# heading`, else `fallback`.
+fun titleOf(markdown: String, fallback: String): String {
+    List<String> lines = splitText(markdown, "\n");
+    for (i in 0..(if (lines.length > 50) 50 else lines.length)) {
+        String line = lines[i].trim();
+        if (line.startsWith("# ")) { return clipped(line.substring(2).trim()); }
+    }
+    return clipped(fallback);
+}
+
+fun pageEntry(path: String, title: String): JsonValue {
+    JsonValue entry = jsonObject();
+    putJson(entry, "path", jsonText(path));
+    putJson(entry, "title", jsonText(title));
+    return entry;
+}
+
+class DocPackage {
+    var name: String = "";
+    var version: String = "";
+    var pages: List<String> = [];
+    var titles: List<String> = [];
+    var examples: Int = 0;
+    var modules: Int = 0;
+    var symbols: Set<String>;
+    /// The files under docs/, by their path from there.
+    var files: Map<String, List<UInt8>> = {};
+    var paths: List<String> = [];
+
+    init() { this.symbols = Set<String>(); }
+
+    fun put(path: String, bytes: List<UInt8>) {
+        if (!this.files.containsKey(path)) { this.paths.add(path); }
+        this.files[path] = bytes;
+    }
+
+    fun textAt(path: String): String { return readTextOf(this.files[path]); }
+
+    /// The project's files under docs/ and what frog adds: api.json, always; index.md from the README, when there is none;
+    /// frogdoc.json, unless the project writes its own. False with the refusal kept.
+    fun build(root: String, api: JsonValue): Bool {
+        List<String> all = [];
+        packageFiles(root, "", all);
+        all.sort();
+        Set<String> links = linksUnder(root) ?? Set<String>();
+        String? readme = null;
+        var total = 0;
+        for (path in all) {
+            Bool isReadme = !path.contains("/") && path.toUpper().startsWith("README") && (path.length == 6 || path.substring(6, 1) == ".");
+            if (links.contains(combine(root, path)) || path.toLower().endsWith(".zip") || (!isReadme && !path.startsWith("docs/"))) { continue; }
+            List<UInt8>? read = readAllBytes(combine(root, path));
+            if (read == null) { return refused("cannot read '${path}'."); }
+            List<UInt8> bytes = read as List<UInt8>;
+            if (isReadme) {
+                if (bytes.length > 524288) { return refused("'${path}' makes the package too large to document."); }
+                if (readme == null) { readme = readTextOf(bytes); }
+                continue;
+            }
+            total += bytes.length;
+            Int most = if (path == "docs/api.json") 8388608 else (if (path == "docs/frogdoc.json") 262144 else (if (isImage(path)) 2097152 else 524288));
+            if (path != "docs/api.json" && (bytes.length > most || total > 25165824)) { return refused("The archive's '${path}' is too large to read."); }
+            this.put(path.substring(5), bytes);
+        }
+        JsonValue header = api.get("package") as JsonValue;
+        this.put("api.json", utf8Bytes(jsonIndented(api) + "\n"));
+        if (!this.files.containsKey("index.md") && readme != null) { this.put("index.md", utf8Bytes(readme as String)); }
+        if (this.files.containsKey("frogdoc.json")) { return true; }
+        JsonValue pages = jsonList();
+        JsonValue examples = jsonList();
+        if (this.files.containsKey("index.md")) { pages.items.add(pageEntry("index.md", titleOf(this.textAt("index.md"), (header.get("name") as JsonValue).text))); }
+        for (path in this.paths) {
+            String stem = getFileNameWithoutExtension(path);
+            if (path.startsWith("examples/")) { examples.items.add(pageEntry(path, stem)); }
+            else if (path.endsWith(".md") && path != "index.md") { pages.items.add(pageEntry(path, titleOf(this.textAt(path), stem))); }
+        }
+        JsonValue package = jsonObject();
+        putJson(package, "name", header.get("name") as JsonValue);
+        putJson(package, "version", header.get("version") as JsonValue);
+        JsonValue manifest = jsonObject();
+        putJson(manifest, "format", jsonText("frogdoc/0"));
+        putJson(manifest, "package", package);
+        putJson(manifest, "pages", pages);
+        putJson(manifest, "api", jsonText("api.json"));
+        putJson(manifest, "examples", examples);
+        this.put("frogdoc.json", utf8Bytes(jsonIndented(manifest) + "\n"));
+        return true;
+    }
+
+    /// The checks the registry makes; false with the refusal kept.
+    fun check(): Bool {
+        JsonValue? read = parseJson(this.textAt("frogdoc.json").trim());
+        if (read == null) { return invalid("FD002", "docs/frogdoc.json is not JSON."); }
+        JsonValue manifest = read as JsonValue;
+        if (manifest.kind != 5) { return invalid("FD002", "docs/frogdoc.json must be an object."); }
+        String? format = textIn(manifest, "format");
+        if (format == null) { return missingText("format"); }
+        if (format != "frogdoc/0") { return invalid("FD003", "unknown format '${shortened(format as String)}' (this registry reads frogdoc/0)."); }
+        JsonValue? package = manifest.get("package");
+        if (package == null || (package as JsonValue).kind != 5) { return invalid("FD002", "'package' is missing or not of the right type."); }
+        for (key in ["name", "version"]) {
+            if (textIn(package as JsonValue, key) == null) { return missingText(key); }
+        }
+        this.name = textIn(package as JsonValue, "name") ?? "";
+        this.version = textIn(package as JsonValue, "version") ?? "";
+        if (!FletPackageNaming.isValid(this.name) || FletSemanticVersion.full(this.version) == null) {
+            return invalid("FD002", "package.name or package.version is not a valid package name and version.");
+        }
+        JsonValue? pages = manifest.get("pages");
+        if (pages == null || (pages as JsonValue).kind != 4) { return invalid("FD002", "'pages' is missing or not of the right type."); }
+        if ((pages as JsonValue).items.length > 500) { return invalid("FD005", "more than 500 pages."); }
+        for (page in (pages as JsonValue).items) {
+            if (page.kind != 5) { return invalid("FD002", "each page is an object { path, title }."); }
+            String? path = textIn(page, "path");
+            if (path == null) { return missingText("path"); }
+            String named = path as String;
+            if (!isPagePath(named) || !named.endsWith(".md")) { return invalid("FD004", "'${shortened(named)}' is not a page path (segments of letters, digits, '.', '_', '-'; .md)."); }
+            if (this.pages.contains(named)) { return invalid("FD007", "'${named}' is listed twice."); }
+            if (!this.files.containsKey(named)) { return invalid("FD006", "the page 'docs/${named}' is listed but missing."); }
+            String? title = textIn(page, "title");
+            if (title == null) { return missingText("title"); }
+            if (title == "" || (title as String).length > 200 || hasControl(title as String)) {
+                return invalid("FD002", "the title of '${named}' must have 1 to 200 characters, none a control character.");
+            }
+            this.pages.add(named);
+            this.titles.add(title as String);
+        }
+        JsonValue? examples = manifest.get("examples");
+        if (examples != null) {
+            if ((examples as JsonValue).kind != 4 || (examples as JsonValue).items.length > 200) { return invalid("FD005", "examples must be a list of at most 200."); }
+            for (example in (examples as JsonValue).items) {
+                if (example.kind != 5) { return invalid("FD002", "each example is an object { path, title }."); }
+                String? path = textIn(example, "path");
+                if (path == null) { return missingText("path"); }
+                String named = path as String;
+                if (!isPagePath(named)) { return invalid("FD004", "'${shortened(named)}' is not an example path."); }
+                if (!this.files.containsKey(named)) { return invalid("FD006", "the example 'docs/${named}' is listed but missing."); }
+                if (this.files[named].length > 65536) { return invalid("FD005", "docs/${named} is over 64 KiB."); }
+                this.examples += 1;
+            }
+        }
+        String? api = textIn(manifest, "api");
+        if (api != null) {
+            String named = api as String;
+            if (!isPagePath(named) || !named.endsWith(".json")) { return invalid("FD004", "'${shortened(named)}' is not an API path."); }
+            if (!this.files.containsKey(named)) { return invalid("FD006", "the API file 'docs/${named}' is listed but missing."); }
+            if (this.files[named].length > 8388608) { return invalid("FD005", "docs/${named} is over 8 MiB."); }
+            if (!this.checkApi(this.textAt(named))) { return false; }
+        }
+        var images = 0;
+        for (path in this.paths) {
+            if (!isImage(path)) { continue; }
+            if (!isPagePath(path)) { return invalid("FD004", "'${shortened(path)}' is not an image path."); }
+            images += 1;
+            if (images > 200) { return invalid("FD005", "at most 200 images of 2 MiB each."); }
+        }
+        return true;
+    }
+
+    fun checkApi(text: String): Bool {
+        JsonValue? read = parseJson(text.trim());
+        if (read == null) { return invalid("FD008", "api.json is not JSON."); }
+        JsonValue api = read as JsonValue;
+        if (api.kind != 5 || textIn(api, "\$schema") != "frog-docs-model/1") { return invalid("FD008", "api.json must follow frog-docs-model/1."); }
+        List<JsonValue> none = [];
+        JsonValue? items = api.get("items");
+        if (items != null && ((items as JsonValue).kind != 4 || (items as JsonValue).items.length > 20000)) { return invalid("FD005", "api.json lists more than 20000 symbols."); }
+        List<JsonValue> symbols = if (items == null) none else (items as JsonValue).items;
+        for (item in symbols) {
+            if (item.kind != 5) { return invalid("FD008", "each item of api.json is an object."); }
+            for (key in ["id", "name", "kind"]) {
+                if (textIn(item, key) == null) { return missingText(key); }
+            }
+            String id = textIn(item, "id") ?? "";
+            if (id.length > 300 || this.symbols.contains(id)) { return invalid("FD008", "the symbol id '${shortened(id)}' is too long or repeated."); }
+            this.symbols.add(id);
+        }
+        JsonValue? modules = api.get("modules");
+        if (modules != null && ((modules as JsonValue).kind != 4 || (modules as JsonValue).items.length > 2000)) { return invalid("FD005", "api.json lists too many modules."); }
+        for (module in if (modules == null) none else (modules as JsonValue).items) {
+            if (module.kind != 5) { return invalid("FD008", "each module of api.json is an object."); }
+            for (key in ["id", "name"]) {
+                if (textIn(module, key) == null) { return missingText(key); }
+            }
+            String named = textIn(module, "name") ?? "";
+            if (named != this.name && !named.startsWith(this.name + ".")) { return invalid("FD008", "the module '${shortened(named)}' is not one of '${this.name}'."); }
+            List<String>? listed = textsIn(module, "items");
+            if (listed == null) { return false; }
+            for (id in listed as List<String>) {
+                if (!this.symbols.contains(id)) { return invalid("FD008", "the module '${named}' lists an unknown symbol '${shortened(id)}'."); }
+            }
+            this.modules += 1;
+        }
+        for (item in symbols) {
+            List<String>? children = textsIn(item, "children");
+            if (children == null) { return false; }
+            for (child in children as List<String>) {
+                if (!this.symbols.contains(child)) { return invalid("FD008", "'${shortened(textIn(item, "id") ?? "")}' has an unknown child '${shortened(child)}'."); }
+            }
+        }
+        return true;
+    }
+
+    /// Writes the files in `target`, and deletes those of an earlier package that are not of this one; false with the refusal kept.
+    fun write(target: String): Bool {
+        List<String> before = [];
+        filesUnder(target, "", before);
+        if (before.length > 0 && !fileExists(combine(target, "frogdoc.json"))) {
+            return refused("${displayPath(target)} holds files that are not a documentation package: frog doc replaces the whole folder.", "Name a new folder, or an earlier package's.");
+        }
+        for (path in before) {
+            if (!this.files.containsKey(path)) { deleteFile(combine(target, path)); }
+        }
+        for (path in this.paths) {
+            String file = combine(target, path);
+            createFolder(getDirectoryName(file) ?? target);
+            if (!writeAllBytes(file, this.files[path])) { return refused("could not write ${displayPath(file)}."); }
+        }
+        return true;
+    }
+}
+
+/// File.ReadAllText, of bytes: without a byte order mark.
+fun readTextOf(bytes: List<UInt8>): String {
+    Bool marked = bytes.length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191;
+    return fromUtf8(if (marked) bytes[3:] else bytes);
+}
+
+fun textIn(object: JsonValue, key: String): String? {
+    JsonValue? value = object.get(key);
+    return if (value == null || (value as JsonValue).kind != 3) null else (value as JsonValue).text;
+}
+
+fun missingText(key: String): Bool { return invalid("FD002", "'${key}' is missing or not a string."); }
+
+/// The strings of a list, none when there is no list; null with the refusal kept.
+fun textsIn(object: JsonValue, key: String): List<String>? {
+    List<String> texts = [];
+    JsonValue? list = object.get(key);
+    if (list == null) { return texts; }
+    if ((list as JsonValue).kind != 4 || (list as JsonValue).items.length > 20000) { invalid("FD008", "'${key}' must be a list."); return null; }
+    for (item in (list as JsonValue).items) {
+        if (item.kind != 3) { invalid("FD008", "'${key}' must list strings."); return null; }
+        texts.add(item.text);
+    }
+    return texts;
+}
+
+fun filesUnder(folder: String, relative: String, found: List<String>) {
+    List<String> none = [];
+    for (name in listDir(if (relative == "") folder else combine(folder, relative)) ?? none) {
+        String path = if (relative == "") name else "${relative}/${name}";
+        if (isDirectory(combine(folder, path))) { filesUnder(folder, path, found); } else { found.add(path); }
+    }
+}
+
+fun deleteFile(path: String) {
+    try {
+        if (isWindowsHost()) { process.run("cmd", ["/c", "del", "/q", path.replace("/", "\\")]); } else { process.run("rm", ["-f", path]); }
+    } catch (error: Error) {
+        return;
+    }
+}
+
+fun sizeText(bytes: Int): String {
+    Int tenths = (bytes * 10 + 512) / 1024;
+    return if (bytes < 1024) "${bytes} B" else (if (tenths % 10 == 0) "${tenths / 10} KiB" else "${tenths / 10}.${tenths % 10} KiB");
+}
+
+/// Null for what `frog doc` looks up in the documentation: a word that names no folder.
+export fun projectDoc(args: CliArguments): Int? {
+    String? given = args.firstPositional();
+    Bool json = args.hasFlag("json");
+    String? output = args.getValue("output");
+    if (!json && output == null && given != null && !isDirectory(getFullPath(given as String))) { return null; }
+    if (args.positionals.length > 1) { return null; }
+    String folder = given ?? currentDirectory();
+    String? found = findProjectRoot(getFullPath(folder));
+    if (found == null) { return sayRefused("No project.pad in ${displayPath(folder)} or above it.", "frog doc documents a library project."); }
+    String root = found as String;
+    JsonValue? api = apiJsonOf(root);
+    if (api == null) { return sayKept(); }
+    if (json) {
+        String text = jsonIndented(api as JsonValue) + "\n";
+        if (output == null) {
+            cli.writeText(text);
+            return 0;
+        }
+        if (!writeAllText(getFullPath(output as String), text)) { return sayRefused("could not write ${output as String}."); }
+        print("Wrote ${displayPath(output as String)} (${sizeText(utf8Bytes(text).length)}).");
+        return 0;
+    }
+    DocPackage package = DocPackage();
+    String target = getFullPath(output ?? combineAll([root, ".frog", "doc"]));
+    if (!package.build(root, api as JsonValue) || !package.check() || !package.write(target)) { return sayKept(); }
+    List<String> lines = ["in ${displayPath(target)}",
+        "${counted(package.pages.length, "page", "pages")} · ${counted(package.modules, "module", "modules")} · ${counted(package.symbols.length, "symbol", "symbols")} · ${counted(package.examples, "example", "examples")}"];
+    for (i in 0..package.pages.length) { lines.add("  ${package.pages[i]}  ${package.titles[i]}"); }
+    lines.add("frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.");
+    sayDone("Documentation package of ${package.name} ${package.version}", lines);
+    if (package.pages.length == 0) { sayWarning("No page: add a README.md or docs/*.md."); }
+    return 0;
+}

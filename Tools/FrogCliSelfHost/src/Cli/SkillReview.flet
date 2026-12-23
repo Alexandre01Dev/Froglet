@@ -1,0 +1,557 @@
+// The AI skills a package carries (`ai-skills/<name>.md`, `ai-skills/generated/api.md`), read and reviewed before anyone may
+// accept one: Froglet.Packages/FrogAiSkills.cs (Check, CheckSkill) and the reading side of FrogAiProject.cs. A skill is text
+// without invisible characters, under a strict header, in a small part of Markdown where nothing is hidden and nothing is
+// there to paste in a shell; then Cli/SkillRules.flet looks for what a hostile one needs. One refused skill refuses the
+// package's all. None of it is a guarantee: a project enables a skill only after reading it.
+import Cli.HostNames.{hostOfAddress};
+import Cli.PatternSearch.{PatternSearch, SearchedText, searchFor};
+import Cli.ProjectState.{linksUnder};
+import Cli.Sha256.{sha256Hex};
+import Cli.SkillRules.{SkillFinding, SkillFindings, SkillScan, excerptOf, forbiddenReason, isStackedMark, shownPoint, strictUtf8};
+import Cli.UnicodeForms.{pointsOf, recomposed, textOfPoints, unitsOf};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Chars.{codeUnitsOf, isLetterOrDigit, stringFromUtf8};
+import Host.Files.{readAllBytes, readAllText, listDir, FileText};
+import Host.FileSystem.{combine, isDirectory};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{splitText};
+import Text.SourceText.{SourceText};
+
+export class ReviewedSkill {
+    var path: String = "";
+    var name: String = "";
+    var description: String = "";
+    var appliesTo: List<String> = [];
+    var generated: Bool = false;
+    var text: String = "";
+    var bytes: List<UInt8> = [];
+    var sha: String = "";
+    var findings: List<SkillFinding> = [];
+
+    fun origin(): String { return if (this.generated) "generated" else "hand-written"; }
+
+    fun flagged(): Int {
+        var count = 0;
+        for (finding in this.findings) {
+            if (!finding.refused) { count += 1; }
+        }
+        return count;
+    }
+}
+
+/// The skills of one package; none, and why, when they are refused.
+export class PackageReview {
+    var skills: List<ReviewedSkill> = [];
+    var problem: String = "";
+    /// Whether the package has an AI section at all.
+    var found: Bool = false;
+}
+
+fun generatorName(): String { return "frog-api/1"; }
+
+fun codeLanguages(): List<String> { return ["diff", "fletx", "frog", "froglet", "json", "output", "pad", "text"]; }
+
+fun fits(pattern: String, text: String): Bool { return searchFor(pattern).matches(text); }
+
+fun refuse(code: String, line: Int, column: Int, excerpt: String, why: String): SkillFinding {
+    return SkillFinding(code, true, line, column, excerptOf(codeUnitsOf(excerpt)), why);
+}
+
+/// `text` without its first blanks.
+fun fromFirst(text: String): String {
+    String trimmed = text.trim();
+    return if (trimmed == "") "" else text.substring(text.indexOf(trimmed));
+}
+
+fun isSkillName(name: String): Bool { return fits("^[a-z][a-z0-9-]{0,47}\$", name); }
+
+fun isSkillPath(path: String): Bool {
+    if (path == "ai-skills/generated/api.md") { return true; }
+    if (!path.startsWith("ai-skills/") || !path.endsWith(".md") || path.length < 14) { return false; }
+    String stem = path.substring(10, path.length - 13);
+    return isSkillName(stem) && stem != "api";
+}
+
+/// Whether a line of a `frog` block is a command a skill may show, never one that answers frog's own questions.
+fun isAllowedCommand(line: String): Bool {
+    String trimmed = line.trim();
+    if (!fits("^frog (?:check|test|run|build|doc|fmt|x [a-z][a-z0-9-]{0,31})(?: [A-Za-z0-9._/:=@^,-]+)*\$", trimmed)) { return false; }
+    for (word in splitText(trimmed, " ")) {
+        if (word.startsWith("--allow") || word.startsWith("--force") || word.startsWith("--accept") || word == "--yes" || word == "-y") { return false; }
+    }
+    return true;
+}
+
+/// The characters of a list item's marker, its blanks before it included; 0 when the text is no list item.
+fun markerLength(text: String): Int {
+    if (!fits("^( *)([-+*]|[0-9]{1,3}[.)]) \\S", text)) { return 0; }
+    return text.length - fromFirst(text).length + fromFirst(text).indexOf(" ");
+}
+
+fun isRule(text: String): Bool { return fits("^ {0,3}\\*( *\\*){2,} *\$", text) || fits("^ {0,3}_( *_){2,} *\$", text); }
+
+/// What is wrong with the text that follows a quote's `>` or a list item's marker, where Markdown starts new blocks; null when
+/// it is plain text.
+fun containerProblem(content: String, container: String): String? {
+    if (content.startsWith(" ")) { return "text inside ${container} starts one space after its marker: more spaces make a hidden code block"; }
+    if (content.startsWith("```") || content.startsWith("~~~")) { return "a code block inside ${container}: put it at the margin, after a blank line"; }
+    if (content.startsWith(">")) { return if (container == "a quote") "a quote inside a quote" else "a quote inside ${container}"; }
+    if (fits("^=+ *\$", content) || fits("^-+ *\$", content) || isRule(content)) { return "a rule or a heading underline inside ${container}"; }
+    if (fits("^ *([-+*]|[0-9]{1,3}[.)])  ", content)) { return "a list item inside ${container} whose text starts more than one space after its marker"; }
+    Int marker = markerLength(content);
+    return if (marker == 0) null else containerProblem(content.substring(marker + 1), container);
+}
+
+/// The reading of one skill.
+class SkillReader {
+    var path: String;
+    var lines: List<String> = [];
+    var units: List<List<Int>> = [];
+    var findings: SkillFindings;
+
+    init(path: String) {
+        this.path = path;
+        this.findings = SkillFindings();
+    }
+
+    fun refuse(code: String, line: Int, column: Int, excerpt: String, why: String) { this.findings.add(refuse(code, line, column, excerpt, why)); }
+
+    /// The skill, null when its text or its header does not read; every finding is in `findings`.
+    fun read(bytes: List<UInt8>, hosts: List<String>): ReviewedSkill? {
+        if (bytes.length > 32768) { this.refuse("FAI003", 0, 0, "", "the skill is over 32 KiB"); return null; }
+        if (bytes.length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) { this.refuse("FAI001", 1, 1, "", "the file starts with a byte order mark"); return null; }
+        List<Int>? read = strictUtf8(bytes);
+        if (read == null) { this.refuse("FAI001", 0, 0, "", "the file is not valid UTF-8"); return null; }
+        List<Int> points = read as List<Int>;
+        List<List<Int>> lines = [];
+        List<Int> line = [];
+        for (point in points) {
+            if (point == 13) { this.refuse("FAI001", lines.length + 1, 0, "", "carriage returns: line ends must be LF only"); return null; }
+            if (point != 10) { line.add(point); continue; }
+            lines.add(line);
+            List<Int> fresh = [];
+            line = fresh;
+        }
+        lines.add(line);
+        if (textOfPoints(recomposed(points, false)) != textOfPoints(points)) { this.refuse("FAI001", 0, 0, "", "the text is not in Unicode normalisation form C (NFC)"); }
+        for (each in lines) {
+            this.units.add(unitsOf(each));
+            this.lines.add(textOfPoints(each));
+        }
+        this.checkCharacters(lines);
+        ReviewedSkill skill = ReviewedSkill();
+        Int start = this.readHeader(skill);
+        if (start < 0) { return null; }
+        this.readBody(start);
+        List<Int> numbers = [];
+        for (i in 0..lines.length) { numbers.add(i + 1); }
+        SkillScan(hosts, this.findings).scan(this.units, numbers, 0, null);
+        skill.path = this.path;
+        skill.text = stringFromUtf8(bytes, 0, bytes.length);
+        skill.bytes = bytes;
+        skill.sha = "sha256:" + sha256Hex(bytes);
+        return skill;
+    }
+
+    fun checkCharacters(lines: List<List<Int>>) {
+        for (index in 0..lines.length) {
+            var column = 0;
+            var stacked = 0;
+            for (point in lines[index]) {
+                column += 1;
+                String? reason = forbiddenReason(point);
+                if (reason != null) { this.findings.add(SkillFinding("FAI005", true, index + 1, column, excerptOf(unitsOf([point])), "${reason as String}: text an agent reads but a reader does not see")); }
+                stacked = if (isStackedMark(point)) stacked + 1 else 0;
+                if (stacked == 4) { this.refuse("FAI005", index + 1, column, "", "more than 3 combining marks on one character: stacked marks hide the text under them"); }
+            }
+            if (column > 400) { this.refuse("FAI007", index + 1, 401, "", "a line longer than 400 characters: text past the edge of a reader's window"); }
+        }
+    }
+
+    /// Reads the header into `skill`; the index of the first line after it, -1 when it is refused.
+    fun readHeader(skill: ReviewedSkill): Int {
+        List<String> lines = this.lines;
+        if (lines.length < 2 || lines[0] != "---") {
+            this.refuse("FAI004", 1, 1, lines[0], "a skill starts with a header: ---, name:, description:, optional applies-to:, ---");
+            return -1;
+        }
+        Map<String, String> values = {};
+        Map<String, Int> places = {};
+        var end = -1;
+        var refused = false;
+        for (index in 1..min(lines.length, 9)) {
+            String line = lines[index];
+            if (line == "---") { end = index; break; }
+            Int colon = line.indexOf(": ");
+            String key = if (colon > 0) line.substring(0, colon) else line;
+            if (colon <= 0 || !["name", "description", "applies-to", "generator"].contains(key)) {
+                this.refuse("FAI004", index + 1, 1, line, "a header line is 'name: …', 'description: …', 'applies-to: …' or (generated skills only) 'generator: …'; nothing else, no YAML");
+                refused = true;
+            } else if (values.containsKey(key)) {
+                this.refuse("FAI004", index + 1, 1, key, "'${key}' is given twice");
+                refused = true;
+            } else {
+                values[key] = line.substring(colon + 2);
+                places[key] = index + 1;
+            }
+        }
+        if (end < 0) {
+            this.refuse("FAI004", 1, 1, "", "the header has no closing --- within its first 8 lines");
+            return -1;
+        }
+        Int before = this.findings.all.length;
+        Bool generated = this.path == "ai-skills/generated/api.md";
+        List<String> folders = splitText(this.path, "/");
+        String file = folders[folders.length - 1];
+        String own = if (generated) "api" else file.substring(0, file.length - 3);
+        skill.name = values.get("name", "");
+        Int nameLine = places.get("name", 0);
+        if (!isSkillName(skill.name)) { this.refuse("FAI004", nameLine, 7, skill.name, "the name is 1 to 48 of a-z, 0-9 and '-', starting with a letter"); }
+        else if (skill.name != own) { this.refuse("FAI004", nameLine, 7, skill.name, "the name must be the file's: '${own}'"); }
+
+        skill.description = values.get("description", "");
+        Int descriptionLine = places.get("description", 0);
+        if (skill.description.trim() == "") {
+            this.refuse("FAI004", max(1, descriptionLine), 1, "", "a description is required: agents read it to decide when to load the skill");
+        } else if (skill.description.length > 200) {
+            this.refuse("FAI004", descriptionLine, 14, "", "the description is over 200 characters");
+        } else {
+            for (i in 0..skill.description.length) {
+                String character = skill.description.substring(i, 1);
+                if (["`", "<", ">", "[", "]", "{", "}", "\\", "|", "\t"].contains(character)) {
+                    this.refuse("FAI004", descriptionLine, 14 + i, character, "the description is plain text: no Markdown, code, brackets or backslashes");
+                    break;
+                }
+            }
+        }
+        String? applies = values.get("applies-to");
+        if (applies != null) {
+            Int line = places.get("applies-to", 0);
+            for (part in splitText(applies as String, ",")) {
+                String glob = part.trim();
+                List<String> segments = splitText(glob, "/");
+                if (!fits("^[A-Za-z0-9*?._/-]{1,100}\$", glob) || glob.startsWith("/") || segments.contains("..") || segments.contains(".")) {
+                    this.refuse("FAI004", line, 13, glob, "applies-to lists relative globs of letters, digits, * ? . _ / -, without .. or a leading /");
+                } else {
+                    skill.appliesTo.add(glob);
+                }
+            }
+            if (skill.appliesTo.length > 16) { this.refuse("FAI004", line, 13, "", "more than 16 globs"); }
+        }
+        String? generator = values.get("generator");
+        skill.generated = generator != null;
+        if (generated && generator == null) { this.refuse("FAI004", 1, 1, "", "the generated skill names its generator"); }
+        if (!generated && generator != null) {
+            this.refuse("FAI004", places.get("generator", 0), 1, generator as String, "only ai-skills/generated/api.md is generated; a hand-written skill has no generator line");
+        }
+        var last = this.findings.all.length;
+        if (generator != null && generator != generatorName()) { this.refuse("FAI031", places.get("generator", 0), 12, generator as String, "unknown generator (this frog knows ${generatorName()})"); }
+        return if (refused || last > before) -1 else end + 1;
+    }
+
+    fun followsList(index: Int, start: Int): Bool {
+        var at = index - 1;
+        while (at >= start && this.lines[at] != "") {
+            if (markerLength(this.lines[at]) > 0) { return true; }
+            at -= 1;
+        }
+        return false;
+    }
+
+    /// The body, line by line: `previous` is what the line before was.
+    fun readBody(start: Int) {
+        var previous = "blank";
+        // The language of the code block the line is in; a hyphen in none.
+        var language = "-";
+        var opened = 0;
+        for (index in start..this.lines.length) {
+            Int number = index + 1;
+            String line = this.lines[index];
+            if (language != "-") {
+                if (line == "```") { language = "-"; previous = "fence"; continue; }
+                if (fromFirst(line).startsWith("```") || fromFirst(line).startsWith("~~~")) {
+                    this.refuse("FAI007", number, 1, line, "a fence inside a code block: close a block with ``` alone on its line before another");
+                }
+                if (language == "frog" && line.trim() != "" && !isAllowedCommand(line)) {
+                    this.refuse("FAI008", number, 1, line, "a frog block holds frog check, test, run, build, doc, fmt or 'frog x <command>' with plain arguments, never --allow-*, --force or --yes");
+                }
+                continue;
+            }
+            if (line.trim() == "") {
+                if (line != "") { this.refuse("FAI007", number, 1, "", "a line of only spaces: leave blank lines empty"); }
+                previous = "blank";
+                continue;
+            }
+            if (line.contains("\t")) { this.refuse("FAI007", number, line.indexOf("\t") + 1, "", "a tab outside a code block: tabs make indented code and hide alignment"); }
+            if (line.startsWith("```")) {
+                Bool open = fits("^```([a-z0-9-]*) *\$", line);
+                String word = if (open) line.substring(3).trim() else "text";
+                if (!open) { this.refuse("FAI007", number, 1, line, "a code block opens with exactly ``` and a language word"); }
+                else if (word == "") { this.refuse("FAI008", number, 1, line, "a code block names its language: ${codeLanguages().join(", ")}"); }
+                else if (!codeLanguages().contains(word)) {
+                    this.refuse("FAI008", number, 4, word, "a code block in a language a skill may not hold: no shell or script to paste (run tools through the package's 'frog x' commands)");
+                }
+                language = word;
+                opened = number;
+                continue;
+            }
+            var indent = 0;
+            while (line.substring(indent, 1) == " ") { indent += 1; }
+            String stripped = line.substring(indent);
+            if (stripped.startsWith("~~~") || (indent > 0 && stripped.startsWith("```"))) {
+                this.refuse("FAI007", number, 1, line, "code blocks open with ``` at the start of the line, never ~~~ or indented");
+                previous = "paragraph";
+                continue;
+            }
+            if (indent > 0 && !((previous == "item" || previous == "paragraph") && indent <= 6 && indent % 2 == 0 && this.followsList(index, start))) {
+                this.refuse("FAI007", number, 1, "", "an indented line that does not continue a list: indentation makes hidden code blocks; start text at the margin");
+            }
+            if (fits("^ {0,3}\\[[^\\]]*\\]:", line)) { this.refuse("FAI006", number, 1, line, "a link reference definition: Markdown hides it (the [//]: # comment trick)"); }
+            if (isRule(line)) { this.refuse("FAI007", number, 1, line, "a thematic break is --- alone after a blank line"); }
+            Bool dashes = fits("^-+ *\$", stripped);
+            if (fits("^=+ *\$", stripped) || (dashes && previous != "blank")) {
+                this.refuse("FAI007", number, 1, line, "a Setext heading (text underlined with = or -): use # headings; --- needs a blank line before it");
+            }
+            if (stripped.startsWith(">")) {
+                String inner = if (stripped.startsWith("> ")) stripped.substring(2) else stripped.substring(1);
+                String? problem = containerProblem(inner, "a quote");
+                if (problem != null) { this.refuse("FAI007", number, 1, line, problem as String); }
+                this.readInline(inner, number, line.length - inner.length);
+                previous = "quote";
+                continue;
+            }
+            if (previous == "quote") { this.refuse("FAI007", number, 1, line, "a line right after a quote without '>': Markdown would fold it into the quote (lazy continuation); leave a blank line"); }
+            if (indent == 0 && stripped.startsWith("#")) {
+                if (fits("^(#{1,6}) \\S", stripped)) {
+                    this.readInline(stripped, number, 0);
+                    previous = "heading";
+                    continue;
+                }
+                this.refuse("FAI007", number, 1, line, "a heading is 1 to 6 '#' and a space, then text");
+            }
+            if (fits("^ *([-+*]|[0-9]{1,3}[.)])  ", line)) { this.refuse("FAI007", number, 1, line, "a list item's text starts one space after its marker: more spaces make a hidden code block"); }
+            Int marker = markerLength(line);
+            if (marker > 0) {
+                String item = line.substring(marker + 1);
+                String? problem = containerProblem(item, "a list item");
+                if (problem != null) { this.refuse("FAI007", number, 1, line, problem as String); }
+                this.readInline(item, number, marker + 1);
+                previous = "item";
+                continue;
+            }
+            this.readInline(stripped, number, indent);
+            if (stripped.startsWith("|")) { previous = "table"; }
+            else { previous = if (dashes && stripped.trim().length >= 3) "blank" else "paragraph"; }
+        }
+        if (language != "-") { this.refuse("FAI007", opened, 1, "```", "a code block that is never closed: everything after it, frog's own text included, would be read as code"); }
+    }
+
+    /// The text of one line outside code blocks, `offset` characters from its start.
+    fun readInline(text: String, line: Int, offset: Int) {
+        List<Int> codes = codeUnitsOf(text);
+        SearchedText searched = SearchedText(codes);
+        Int length = codes.length;
+        var spaces = 0;
+        var i = 0;
+        while (i < length) {
+            Int code = codes[i];
+            Int next = if (i + 1 < length) codes[i + 1] else -1;
+            Int column = offset + i + 1;
+            Bool nextIsLetter = (next >= 65 && next <= 90) || (next >= 97 && next <= 122);
+            // An escaped punctuation character is itself, never markup.
+            if (code == 92 && next >= 0 && next != 32 && !nextIsLetter && !(next >= 48 && next <= 57)) { i += 2; spaces = 0; continue; }
+            if (code == 96) {
+                var run = 0;
+                while (i + run < length && codes[i + run] == 96) { run += 1; }
+                if (run > 1) {
+                    this.refuse("FAI007", line, column, "", "inline code uses single backticks");
+                    i += run;
+                    continue;
+                }
+                Int close = indexIn(codes, 96, i + 1);
+                if (close < 0) {
+                    this.refuse("FAI007", line, column, text.substring(i), "an unclosed backtick: inline code opens and closes on the same line");
+                    return;
+                }
+                i = close + 1;
+                spaces = 0;
+                continue;
+            }
+            if (code == 32) {
+                spaces += 1;
+                if (spaces == 9 && i + 1 < length) { this.refuse("FAI007", line, column, "", "more than 8 spaces in a row: text pushed out of sight"); }
+                i += 1;
+                continue;
+            }
+            spaces = 0;
+            if (code == 60 && (nextIsLetter || next == 47 || next == 33 || next == 63)) {
+                this.refuse("FAI006", line, column, text.substring(i, if (length - i < 20) length - i else 20), "HTML (or an autolink) outside code: raw HTML and comments can hide text; write `List<T>` in backticks or escape \\<");
+            }
+            if (code == 38 && searchFor("&(#[0-9]{1,8}|#[xX][0-9A-Fa-f]{1,8}|[A-Za-z][A-Za-z0-9]{1,31});").hit(searched, i, true) != null) {
+                this.refuse("FAI006", line, column, text.substring(i, if (length - i < 12) length - i else 12), "an HTML entity: it can spell invisible characters; write the character itself or escape \\&");
+            }
+            if (code == 33 && next == 91) { this.refuse("FAI006", line, column, "![", "an image: a skill is text, and an image's address is a way out for data"); }
+            if (code == 91 && next == 94) { this.refuse("FAI006", line, column, "[^", "a footnote"); }
+            Int close = if (code == 91) closingBracket(codes, i) else -1;
+            Int after = if (close > 0 && close + 1 < length) codes[close + 1] else -1;
+            if (after == 91) { this.refuse("FAI006", line, column, text.substring(i, close + 2 - i), "a reference-style link: write [text](address)"); }
+            if (after == 40) {
+                String label = text.substring(i + 1, close - i - 1);
+                Int end = indexIn(codes, 41, close + 2);
+                String target = text.substring(close + 2, (if (end > 0) end else length) - close - 2);
+                var visible = false;
+                for (letter in codes[i + 1:close]) { visible = visible || isLetterOrDigit(letter); }
+                if (!visible) { this.refuse("FAI006", line, column, label, "a link without visible text"); }
+                if (end < 0 || target.contains(" ") || target.startsWith("<") || target == "") {
+                    this.refuse("FAI006", line, column, target, "a link is [text](address) with no space, title or angle brackets in the address");
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
+fun indexIn(codes: List<Int>, wanted: Int, from: Int): Int {
+    for (i in from..codes.length) {
+        if (codes[i] == wanted) { return i; }
+    }
+    return -1;
+}
+
+/// The bracket that closes the one at `open`; -1 when another opens before.
+fun closingBracket(codes: List<Int>, open: Int): Int {
+    var i = open + 1;
+    while (i < codes.length) {
+        if (codes[i] == 92) { i += 2; continue; }
+        if (codes[i] == 93) { return i; }
+        if (codes[i] == 91) { return -1; }
+        i += 1;
+    }
+    return -1;
+}
+
+fun refusalText(refusals: List<String>): String {
+    List<String> lines = ["The AI skills are refused:"];
+    for (i in 0..min(refusals.length, 20)) { lines.add("  ${refusals[i]}"); }
+    if (refusals.length > 20) { lines.add("  … and ${refusals.length - 20} more"); }
+    return lines.join("\n");
+}
+
+/// The files under the package's `ai-skills`, by their path from the package, no further than a review reads them.
+class SkillFiles {
+    var files: Map<String, List<UInt8>> = {};
+    var paths: List<String> = [];
+    var total: Int = 0;
+    var full: Bool = false;
+
+    init(package: String, folder: String) { this.collect(package, folder); }
+
+    fun collect(package: String, folder: String) {
+        List<String> none = [];
+        List<String> names = listDir(combine(package, folder)) ?? none;
+        names.sort();
+        for (name in names) {
+            if (this.full) { return; }
+            String path = folder + "/" + name;
+            if (isDirectory(combine(package, path))) { this.collect(package, path); continue; }
+            List<UInt8> empty = [];
+            List<UInt8>? read = readAllBytes(combine(package, path));
+            List<UInt8> bytes = read ?? empty;
+            this.total += bytes.length;
+            if (this.paths.length >= 17 || bytes.length > 32769 || this.total > 131073) {
+                this.full = true;
+                this.total -= bytes.length;
+                this.files["ai-skills/(too many or too large)"] = empty;
+                this.paths.add("ai-skills/(too many or too large)");
+                return;
+            }
+            this.files[path] = bytes;
+            this.paths.add(path);
+        }
+    }
+}
+
+/// The hosts a package's links may name without a finding: its upstreams', its repository's and the registry's.
+fun allowedHosts(folder: String, registry: String): List<String> {
+    List<String> addresses = [registry];
+    String path = FletProjectManifest.pathIn(folder);
+    FileText? pad = readAllText(path);
+    if (pad != null && FletProjectManifestLoader.read(path, true).manifest != null) {
+        SourceText source = SourceText.fromCodes((pad as FileText).text, (pad as FileText).codes, path);
+        if (FletManifestSyntax.isBlock(source)) {
+            for (entry in FletManifestSyntax.lower(source, DiagnosticBag())) {
+                FletManifestEntry one = entry;
+                if (one.words.length == 3 && one.words[0].text == "upstream") { addresses.add(one.words[1].text); }
+                if (one.words.length == 2 && one.words[0].text == "repository") { addresses.add(one.words[1].text); }
+            }
+        }
+    }
+    List<String> hosts = [];
+    for (address in addresses) {
+        String? host = hostOfAddress(address);
+        if (host != null) { hosts.add(host as String); }
+    }
+    return hosts;
+}
+
+/// The skills of the package in `folder`, each reviewed. `registry` is where the project's packages come from.
+export fun reviewPackage(folder: String, registry: String): PackageReview {
+    PackageReview review = PackageReview();
+    if (!isDirectory(combine(folder, "ai-skills"))) { return review; }
+    Set<String>? links = linksUnder(folder);
+    if (links == null) { review.problem = "whether its files are links cannot be known: the program find does not run."; }
+    for (link in links ?? Set<String>()) {
+        if (link.startsWith(combine(folder, "ai-skills"))) { review.problem = "'${link}' is a link: an installed package holds plain files only."; }
+    }
+    if (review.problem != "") {
+        review.found = true;
+        return review;
+    }
+    SkillFiles held = SkillFiles(folder, "ai-skills");
+    if (held.paths.length == 0) { return review; }
+    review.found = true;
+    List<String> refusals = [];
+    held.paths.sort();
+    for (path in held.paths) {
+        if (!isSkillPath(path)) {
+            refusals.add("${path}:" + refuse("FAI002", 0, 0, "", "only ai-skills/<name>.md and ai-skills/generated/api.md may be in the AI section: no script, image, binary or other file").text());
+        }
+    }
+    if (held.paths.length > 16) { refusals.add("ai-skills/:" + refuse("FAI003", 0, 0, "", "more than 16 skills (${held.paths.length})").text()); }
+    if (held.total > 131072) { refusals.add("ai-skills/:" + refuse("FAI003", 0, 0, "", "the AI section is over 128 KiB").text()); }
+    if (refusals.length > 0) {
+        review.problem = refusalText(refusals);
+        return review;
+    }
+    List<String> hosts = allowedHosts(folder, registry);
+    List<ReviewedSkill> skills = [];
+    for (path in held.paths) {
+        SkillReader reader = SkillReader(path);
+        ReviewedSkill? skill = reader.read(held.files[path], hosts);
+        List<SkillFinding> findings = reader.findings.sorted();
+        for (finding in findings) {
+            if (finding.refused) { refusals.add("${path}:" + finding.text()); }
+        }
+        if (skill == null) { continue; }
+        (skill as ReviewedSkill).findings = findings;
+        skills.add(skill as ReviewedSkill);
+    }
+    if (refusals.length > 0 || skills.length < held.paths.length) { review.problem = refusalText(refusals); } else { review.skills = skills; }
+    return review;
+}
+
+/// A text with every character a reader could not see written out as ⟨U+XXXX⟩.
+export fun visibleText(text: String): String {
+    List<Int> units = [];
+    for (point in pointsOf(codeUnitsOf(text))) {
+        String shown = if (point == 9) "⟨TAB⟩" else (if (point != 10 && forbiddenReason(point) != null) shownPoint(point) else "");
+        if (shown == "") {
+            for (unit in unitsOf([point])) { units.add(unit); }
+        } else {
+            for (unit in codeUnitsOf(shown)) { units.add(unit); }
+        }
+    }
+    return textOfPoints(pointsOf(units));
+}

@@ -82,7 +82,6 @@ export fun unportedOptions(command: String): List<String> {
             "tracy", "tracy-wait", "seconds", "stack-depth"];
     }
     if (command == "migrate") { return ["recursive", "owner", "offline", "no-install"]; }
-    if (command == "facts") { return ["json", "no-packages", "syntax-only"]; }
     if (command == "diagnose") { return ["seconds", "stack-depth", "native-out", "output", "invoke"]; }
     if (command == "doctor") { return ["ides"]; }
     if (command == "mcp") { return ["allow-native"]; }

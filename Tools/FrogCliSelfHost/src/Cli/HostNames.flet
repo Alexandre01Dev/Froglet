@@ -1,0 +1,195 @@
+// Host names between their Unicode and their ASCII form (xn--…, RFC 3492), with the checks System.Globalization.IdnMapping
+// makes when .NET carries no culture data, as in the C# frog; null for a name it refuses. A name written from right to left is
+// held to more: a letter whose direction is not known counts as the other one.
+import Cli.UnicodeForms.{pointsOf, textOfPoints, isRightToLeft, categoryOfPoint};
+import Host.Chars.{codeUnitsOf};
+
+fun isDot(point: Int): Bool { return point == 46 || point == 12290 || point == 65294 || point == 65377; }
+
+/// A letter, a spacing mark or a letter number that is not written from right to left.
+fun isLeftToRight(point: Int): Bool {
+    Int category = categoryOfPoint(point);
+    return (category <= 4 || category == 6 || category == 9) && !isRightToLeft(point);
+}
+
+fun oneDirection(label: List<Int>): Bool {
+    Bool backwards = isRightToLeft(label[0]);
+    if (backwards && !isRightToLeft(label[label.length - 1])) { return false; }
+    for (point in label) {
+        if (if (backwards) isLeftToRight(point) else isRightToLeft(point)) { return false; }
+    }
+    return true;
+}
+
+fun adapted(delta: Int, points: Int, isFirst: Bool): Int {
+    var rest = if (isFirst) delta / 700 else delta / 2;
+    rest += rest / points;
+    var bias = 0;
+    while (rest > 455) {
+        rest = rest / 35;
+        bias += 36;
+    }
+    return bias + 36 * rest / (rest + 38);
+}
+
+fun threshold(at: Int, bias: Int): Int { return if (at <= bias) 1 else (if (at >= bias + 26) 26 else at - bias); }
+
+/// The labels between the dots, the last one empty when the name ends with a dot; null for an empty one elsewhere.
+fun labelsOf(points: List<Int>): List<List<Int>>? {
+    List<List<Int>> labels = [];
+    List<Int> label = [];
+    for (point in points) {
+        if (!isDot(point)) { label.add(point); continue; }
+        if (label.length == 0) { return null; }
+        labels.add(label);
+        List<Int> fresh = [];
+        label = fresh;
+    }
+    labels.add(label);
+    return labels;
+}
+
+/// `label` without its characters past ASCII, a hyphen, then where they go.
+fun encodedLabel(label: List<Int>): List<Int> {
+    List<Int> written = [120, 110, 45, 45];
+    var handled = 0;
+    for (point in label) {
+        if (point < 128) { written.add(if (point >= 65 && point <= 90) point + 32 else point); handled += 1; }
+    }
+    if (handled == label.length) { return written[4:]; }
+    Int basic = handled;
+    if (basic > 0) { written.add(45); }
+    var next = 128;
+    var delta = 0;
+    var bias = 72;
+    while (handled < label.length) {
+        var least = 1114112;
+        for (point in label) {
+            if (point >= next && point < least) { least = point; }
+        }
+        delta += (least - next) * (handled + 1);
+        next = least;
+        for (point in label) {
+            if (point < next) { delta += 1; }
+            if (point != next) { continue; }
+            var rest = delta;
+            var at = 36;
+            while (rest >= threshold(at, bias)) {
+                Int limit = threshold(at, bias);
+                Int digit = limit + (rest - limit) % (36 - limit);
+                written.add(if (digit < 26) digit + 97 else digit + 22);
+                rest = (rest - limit) / (36 - limit);
+                at += 36;
+            }
+            written.add(if (rest < 26) rest + 97 else rest + 22);
+            bias = adapted(delta, handled + 1, handled == basic);
+            delta = 0;
+            handled += 1;
+        }
+        delta += 1;
+        next += 1;
+    }
+    return written;
+}
+
+fun decodedLabel(label: List<Int>): List<Int>? {
+    var hyphen = -1;
+    for (i in 4..label.length) {
+        if (label[i] == 45) { hyphen = i; }
+    }
+    if (hyphen == label.length - 1 || label.length == 4) { return null; }
+    List<Int> read = [];
+    var i = 4;
+    while (i < hyphen) { read.add(label[i]); i += 1; }
+    i = if (hyphen > 4) hyphen + 1 else 4;
+    var next = 128;
+    var index = 0;
+    var bias = 72;
+    while (i < label.length) {
+        Int before = index;
+        var weight = 1;
+        var at = 36;
+        while (true) {
+            if (i >= label.length) { return null; }
+            Int code = label[i];
+            i += 1;
+            Int digit = if (code >= 48 && code <= 57) code - 22 else (if (code >= 97 && code <= 122) code - 97 else 99);
+            if (digit > 35) { return null; }
+            index += digit * weight;
+            if (index > 2147483647) { return null; }
+            Int limit = threshold(at, bias);
+            if (digit < limit) { break; }
+            weight = weight * (36 - limit);
+            at += 36;
+        }
+        Int count = read.length + 1;
+        bias = adapted(index - before, count, before == 0);
+        next += index / count;
+        index = index % count;
+        if (next > 1114111 || (next >= 55296 && next < 57344)) { return null; }
+        List<Int> later = read[index:];
+        read = read[0:index];
+        read.add(next);
+        for (point in later) { read.add(point); }
+        index += 1;
+    }
+    return read;
+}
+
+fun startsEncoded(label: List<Int>): Bool {
+    return label.length >= 4 && (label[0] == 120 || label[0] == 88) && (label[1] == 110 || label[1] == 78) && label[2] == 45 && label[3] == 45;
+}
+
+fun fitsHost(points: List<Int>): Bool { return points.length <= (if (points.length > 0 && isDot(points[points.length - 1])) 255 else 254); }
+
+export fun asciiHost(host: String): String? {
+    List<Int> points = pointsOf(codeUnitsOf(host));
+    var plain = true;
+    for (point in points) {
+        if (point < 32) { return null; }
+        if (point > 126) { plain = false; }
+    }
+    List<List<Int>>? labels = if (points.length == 0) null else labelsOf(points);
+    if (labels == null) { return null; }
+    List<Int> written = [];
+    for (label in labels as List<List<Int>>) {
+        if (written.length > 0) { written.add(46); }
+        if (label.length == 0) { continue; }
+        List<Int> encoded = if (plain) label else encodedLabel(label);
+        if (encoded.length > 63) { return null; }
+        if (!plain && (!oneDirection(label) || (startsEncoded(label) && startsEncoded(encoded) && encoded.length > label.length))) { return null; }
+        for (point in encoded) { written.add(point); }
+    }
+    return if (fitsHost(written)) textOfPoints(written) else null;
+}
+
+/// The Unicode form of a host in ASCII, which must give that host back.
+export fun unicodeHost(ascii: String): String? {
+    List<Int> points = pointsOf(codeUnitsOf(ascii.toLower()));
+    List<List<Int>>? labels = if (points.length == 0 || !fitsHost(points)) null else labelsOf(points);
+    if (labels == null) { return null; }
+    List<Int> read = [];
+    for (label in labels as List<List<Int>>) {
+        if (read.length > 0) { read.add(46); }
+        if (label.length > 63) { return null; }
+        List<Int>? decoded = if (startsEncoded(label)) decodedLabel(label) else label;
+        if (decoded == null || (startsEncoded(label) && !oneDirection(decoded as List<Int>))) { return null; }
+        for (point in decoded as List<Int>) { read.add(point); }
+    }
+    String host = textOfPoints(read);
+    return if (asciiHost(host) == ascii.toLower()) host else null;
+}
+
+/// The host an address names, in ASCII and lower case; null when it names none that is sure.
+export fun hostOfAddress(address: String): String? {
+    Int scheme = address.indexOf("://");
+    if (scheme <= 0) { return null; }
+    var host = address.substring(scheme + 3);
+    for (stop in ["/", "?", "#", "\\"]) {
+        if (host.contains(stop)) { host = host.substring(0, host.indexOf(stop)); }
+    }
+    if (host.contains("@") || host.contains("[") || host.contains("%") || host.contains(" ")) { return null; }
+    if (host.contains(":")) { host = host.substring(0, host.indexOf(":")); }
+    String? ascii = asciiHost(host);
+    return if (ascii == null) null else (ascii as String).toLower();
+}
