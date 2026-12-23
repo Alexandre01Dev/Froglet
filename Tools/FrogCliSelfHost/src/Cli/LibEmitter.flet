@@ -1508,7 +1508,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${shellWord(libRtObj)}";
+    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, librarySources(tc), cmds)) {
         return false;
     }

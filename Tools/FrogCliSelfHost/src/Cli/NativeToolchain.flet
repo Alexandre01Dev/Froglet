@@ -1141,9 +1141,10 @@ export class IrObjectCache {
         return true;
     }
 
-    /// One runtime object (froglet-rt or fletllvm-full-rt). Its stamp holds the compiler, the command and the text of
-    /// every runtime source it can include (runtimeSources), so that an object built from other sources, or by an older
-    /// frog that wrote no stamp, is compiled again and never linked. Without sources (unreadable) it is never reused.
+    /// One runtime object (froglet-rt or fletllvm-full-rt), which `cmd` compiles, given its -o here. Its stamp holds the
+    /// compiler, the command and the text of every runtime source it can include (runtimeSources), so that an object
+    /// built from other sources, or by an older frog that wrote no stamp, is compiled again and never linked. Without
+    /// sources (unreadable) it is never reused.
     fun scheduleRuntime(objPath: String, cmd: String, sources: String?, cmds: List<String>): Bool {
         String stamp = objPath + ".key";
         String key = this.compiler + "\n" + cmd + "\n" + (sources ?? "");
@@ -1162,7 +1163,9 @@ export class IrObjectCache {
             cli.eprint("error: cannot prepare runtime object ${objPath}");
             return false;
         }
-        cmds.add(cmd);
+        // Under a name of its own, renamed once whole: another frog may be linking this object, or compiling it too.
+        String own = "${shellWord(objPath)}.\$\$.o";
+        cmds.add(if (isWindowsHost()) "${cmd} -o ${shellWord(objPath)}" else "${cmd} -o ${own} && mv -f ${own} ${shellWord(objPath)}");
         this.sizes.add(0);
         this.stamps.add(stamp);
         this.keys.add(if (sources == null) "" else key);
@@ -1852,7 +1855,9 @@ fun lockWorkDir(workDir: String, pid: String): Bool {
     }
     String lock = workDir + ".lock";
     for (attempt in 0..3) {
-        if (process.run("sh", ["-c", "d=\"\$1.\$2\"; mkdir -p \"\$d\" && echo \"\$2\" > \"\$d/pid\" && mv -T \"\$d\" \"\$1\" 2>/dev/null || { rm -rf \"\$d\"; exit 1; }", "sh", lock, pid]) == 0) {
+        // A Mac's mv has no -T: into a lock that exists it moves the folder, which is then taken out again.
+        if (process.run("sh", ["-c", "d=\"\$1.\$2\"; in=\"\$1/\${d##*/}\"; mkdir -p \"\$d\" && echo \"\$2\" > \"\$d/pid\" && " +
+            "mv \"\$d\" \"\$1\" 2>/dev/null && [ ! -e \"\$in\" ] || { rm -f \"\$d/pid\" \"\$in/pid\"; rmdir \"\$d\" \"\$in\" 2>/dev/null; exit 1; }", "sh", lock, pid]) == 0) {
             return true;
         }
         String holder = "";
@@ -1936,7 +1941,7 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sour
         }
         String object = runtimeInCache(tc, name, tag, flags);
         String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
-        if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)} -o ${shellWord(object)}", sources, cmds)) {
+        if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
             return null;
         }
         objects.add(object);
