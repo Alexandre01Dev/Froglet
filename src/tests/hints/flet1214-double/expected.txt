@@ -1,3 +1,0 @@
-candidate.flet:1:13 FLET1214 Unknown type 'Double'. Froglet writes 'Float' for 'Double'.
-  write: fun half(x: Float): Float {
-error: Compilation failed: 1 error(s)

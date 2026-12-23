@@ -1,4 +1,0 @@
-fun main() {
-    print(await Future.any([Future.resolved("first"), Future.resolved("second")]))
-}
-main().detach()

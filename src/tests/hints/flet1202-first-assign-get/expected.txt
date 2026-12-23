@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1202 Undefined name 'have'. 'have' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
-  write: var have = stock.get(item) ?? 0
-error: Compilation failed: 1 error(s)

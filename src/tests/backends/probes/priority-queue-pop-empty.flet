@@ -1,6 +1,0 @@
-var q = PriorityQueue<String>()
-try {
-    print(q.pop())
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

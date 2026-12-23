@@ -1,3 +1,0 @@
-candidate.flet:2:21 FLET1101 Expected ';' or a line break between statements. Froglet joins conditions with '&&' and '||' and negates with '!', not 'and', 'or', 'not'.
-  write: return x >= low && x <= high
-error: Compilation failed: 1 error(s)

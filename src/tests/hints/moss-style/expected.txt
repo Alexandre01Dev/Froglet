@@ -1,3 +1,0 @@
-candidate.flet:4:19 FLET1213 Undefined native property 'crad'. app.moss has no style `crad`; the nearest: `s.card`, `s.badge`, `s.tokens`.
-  write: print(className(s.card))
-error: Compilation failed: 1 error(s)

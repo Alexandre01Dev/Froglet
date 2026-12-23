@@ -1,5 +1,0 @@
-include std.math as math
-print(math.sqrt(16.0), math.pow(2.0, 10.0), math.pow(2.0, 0.5))
-print(math.exp(0.0), math.log(1.0), math.exp(1.0))
-print(math.sin(0.0), math.cos(0.0), math.hypot(3.0, 4.0))
-print(math.PI, math.E)

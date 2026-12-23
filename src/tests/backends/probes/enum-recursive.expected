@@ -1,3 +1,0 @@
--10
-Add(Num(2), Mul(Num(3), Neg(Num(4))))
-[exit 0]

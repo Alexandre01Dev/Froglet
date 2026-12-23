@@ -1,2 +1,0 @@
-candidate.flet:2:5 FLET1106 Expected a cleanup expression after 'defer'. 'defer' takes its cleanup call on the same line: defer file.close().
-error: Compilation failed: 1 error(s)

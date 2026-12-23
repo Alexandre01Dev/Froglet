@@ -1,4 +1,0 @@
-fun label(text: String): String {
-    return text
-}
-print(label(true))

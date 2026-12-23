@@ -1,3 +1,0 @@
-candidate.flet:1:16 FLET1214 Unknown type 'list'. Froglet writes 'List' for 'list'.
-  write: fun size(list: List): Int {
-error: Compilation failed: 1 error(s)

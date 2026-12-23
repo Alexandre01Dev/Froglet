@@ -1,3 +1,0 @@
-var xs = [3, 1, 2]
-print(xs.zip(["a", "b", "c"]))
-print(xs.enumerate())

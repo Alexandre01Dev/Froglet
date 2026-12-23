@@ -1,7 +1,0 @@
-open ok
-close ok
-2
-open broken
-close broken
-caught PARSE
-[exit 0]

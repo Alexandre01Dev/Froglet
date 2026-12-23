@@ -1,7 +1,0 @@
-class Contact {
-    var phone: String? = null
-}
-var c = Contact()
-print(c.phone ?? "no phone")
-c.phone = "555"
-print(c.phone ?? "no phone")

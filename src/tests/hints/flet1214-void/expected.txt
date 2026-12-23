@@ -1,3 +1,0 @@
-candidate.flet:1:19 FLET1214 Unknown type 'void'. Froglet writes 'Void' for 'void'.
-  write: fun show(x: Int): Void {
-error: Compilation failed: 1 error(s)

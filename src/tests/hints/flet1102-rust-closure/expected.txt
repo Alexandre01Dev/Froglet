@@ -1,3 +1,0 @@
-candidate.flet:2:22 FLET1001 Unexpected character '|'. Froglet writes a lambda 'x -> x * 2', not Rust's '|x| x * 2'.
-  write: var doubled = xs.map(x -> x * 2)
-error: Compilation failed: 1 error(s)

@@ -1,5 +1,0 @@
-include std.dom;
-
-export fun App(): Node {
-    return <div class={s.notes}><p class={s.note}>x</p></div>;
-}

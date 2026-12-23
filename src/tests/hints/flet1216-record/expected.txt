@@ -1,3 +1,0 @@
-candidate.flet:5:12 FLET1216 Argument for parameter 'p' expects 'Pet', but received 'Map<String, Any>'. This map literal is not a 'Pet'; 'p' needs a 'Pet': build the record, Pet(name: String, age: Int).
-  write: print(show(Pet(name: "rex", age: 2)))
-error: Compilation failed: 1 error(s)

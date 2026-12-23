@@ -1,3 +1,0 @@
-candidate.flet:1:15 FLET1214 Unknown type 'Exception'. Froglet's error type is 'Error': throw Error("...").
-  write: fun report(e: Error): String {
-error: Compilation failed: 1 error(s)

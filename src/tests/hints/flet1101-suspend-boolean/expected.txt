@@ -1,5 +1,0 @@
-candidate.flet:1:9 FLET1101 Expected ';' or a line break between statements. Froglet writes Kotlin's 'suspend fun' as 'async fun': a caller gets a Future and writes 'await f(x)', and delay(100) is 'await sleep(100ms)'.
-  write: async fun isValid(name: String): Boolean {
-candidate.flet:1:34 FLET1214 Unknown type 'Boolean'. Froglet's type of true and false is 'Bool'.
-  write: async fun isValid(name: String): Bool {
-error: Compilation failed: 2 error(s)

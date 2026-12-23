@@ -1,3 +1,0 @@
-candidate.flet:2:7 FLET1202 Undefined name 'quuxRegistry'.
-candidate.flet:2:20 FLET1213 Undefined native property 'size'.
-error: Compilation failed: 2 error(s)

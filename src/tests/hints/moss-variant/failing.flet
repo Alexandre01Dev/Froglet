@@ -1,4 +1,0 @@
-include std.ui;
-include "app.moss" as s;
-
-print(className(s.badge(strog: true)))

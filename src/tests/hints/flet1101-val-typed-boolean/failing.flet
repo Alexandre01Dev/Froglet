@@ -1,5 +1,0 @@
-fun canBuy(prices: Map<String, Int>, item: String, budget: Int): Boolean {
-    val price: Int = prices.get(item) ?? 0
-    return price <= budget
-}
-print(canBuy({"fly": 3}, "fly", 5))

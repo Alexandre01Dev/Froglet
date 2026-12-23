@@ -1,3 +1,0 @@
-candidate.fletx:7:42 FLET1937 This markup is built and not returned: its value is thrown away. Markup is a value: return it, keep it in a variable, or put it inside other markup.
-  write: <button onClick={fun(e: Event) { return <b>Lost</b>; count += 1; }}>One more</button>
-error: Compilation failed: 1 error(s)

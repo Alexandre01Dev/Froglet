@@ -1,3 +1,0 @@
-Int? found = null
-String? word = null
-print("found: ${found}, word: ${word}")

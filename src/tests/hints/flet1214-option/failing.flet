@@ -1,2 +1,0 @@
-var found: Option<Int> = null
-print(found ?? 5)

@@ -1,3 +1,0 @@
-var head = [1, 2]
-var all = [...head, 3]
-print(all.length)

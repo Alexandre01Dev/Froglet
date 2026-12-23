@@ -1,4 +1,0 @@
-fun middle(word: String): String {
-    return word[1:3]
-}
-print(middle("frog"))

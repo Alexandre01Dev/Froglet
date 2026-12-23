@@ -1,8 +1,0 @@
-enum Shape {
-    Circle(Float),
-    Rect(Float, Float),
-    Empty
-}
-print(Shape.Circle(1.5))
-print(Shape.Rect(2.0, 3.0), Shape.Empty)
-print([Shape.Circle(1.0), Shape.Empty])

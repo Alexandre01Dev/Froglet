@@ -1,3 +1,0 @@
-candidate.flet:2:17 FLET1405 Class field defaults must be literals or empty collection expressions. A typed collection field starts empty by itself: declare it without a value.
-  write: var names: List<String>
-error: Compilation failed: 1 error(s)

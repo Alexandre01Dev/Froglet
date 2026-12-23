@@ -1,2 +1,0 @@
-candidate.flet:1:10 FLET1214 Unknown type 'lilypadish'.
-error: Compilation failed: 1 error(s)

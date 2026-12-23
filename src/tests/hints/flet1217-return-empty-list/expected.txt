@@ -1,3 +1,0 @@
-candidate.flet:3:16 FLET1217 Function 'evens' returns 'List<Int>', but this expression is 'List<Any>'. An empty literal is typed 'List<Any>' here; the function returns 'List<Int>': write the empty value of that type, List<Int>().
-  write: return List<Int>()
-error: Compilation failed: 1 error(s)

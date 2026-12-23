@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1202 Undefined name 'x'. 'x' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment. The value reads 'x' before it has one: declare it with a starting value on a line before.
-  write: var x = x + 1
-error: Compilation failed: 1 error(s)

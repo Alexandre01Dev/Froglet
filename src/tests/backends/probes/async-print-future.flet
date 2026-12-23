@@ -1,5 +1,0 @@
-async fun later(): Int {
-    return 1
-}
-var f = later()
-print(typeOf(f))

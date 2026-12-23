@@ -1,3 +1,0 @@
-class Grid {
-    var cells: List<Int> = List<Int>(4)
-}

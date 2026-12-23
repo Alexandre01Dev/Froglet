@@ -1,7 +1,0 @@
-fun boom() {
-    var x = await Future.resolved(1)
-    throw Error("Late", "after an await")
-}
-print("start")
-boom().detach()
-print("end of top level")

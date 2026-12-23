@@ -1,2 +1,0 @@
-var price: number = 3
-print(price)

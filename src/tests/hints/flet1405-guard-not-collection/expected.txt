@@ -1,2 +1,0 @@
-candidate.flet:3:28 FLET1405 Class field defaults must be literals or empty collection expressions. Declare 'var counter: Counter' and set 'this.counter = HashMap()' in init.
-error: Compilation failed: 1 error(s)

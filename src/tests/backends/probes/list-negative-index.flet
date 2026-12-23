@@ -1,4 +1,0 @@
-var xs = [10, 20, 30]
-print(xs[-1], xs[-2], xs[-3])
-xs[-1] = 99
-print(xs)

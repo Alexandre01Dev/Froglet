@@ -1,3 +1,0 @@
-print("a-b-c".replace("-", "+"))
-print("aaa".replace("a", "bb"))
-print("abc".replace("x", "y"))

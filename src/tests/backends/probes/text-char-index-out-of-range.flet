@@ -1,5 +1,0 @@
-try {
-    print("abc"[5])
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

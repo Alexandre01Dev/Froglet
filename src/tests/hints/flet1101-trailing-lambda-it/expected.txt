@@ -1,3 +1,0 @@
-candidate.flet:2:25 FLET1101 Expected ';' or a line break between statements. A lambda goes inside the call's parentheses and names its parameter: Froglet has no trailing '{ }' block and no 'it'.
-  write: var long = words.filter(x -> x.length > 1)
-error: Compilation failed: 1 error(s)

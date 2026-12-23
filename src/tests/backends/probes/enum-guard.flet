@@ -1,8 +1,0 @@
-enum Reading { Temp(Int), Offline }
-fun feel(r: Reading): String {
-    return match (r) {
-        .Temp(t) => if (t > 30) "hot" else if (t > 15) "mild" else "cold",
-        .Offline => "unknown"
-    }
-}
-print(feel(Reading.Temp(35)), feel(Reading.Temp(20)), feel(Reading.Temp(-3)), feel(Reading.Offline))

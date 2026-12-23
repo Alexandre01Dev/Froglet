@@ -1,3 +1,0 @@
-candidate.flet:3:9 FLET1202 Undefined name 'chosen'. 'chosen' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment. It is used after this block too: declare it before the block, var chosen: Type = ..., and assign it here.
-  write: var chosen = 1
-error: Compilation failed: 1 error(s)

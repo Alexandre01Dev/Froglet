@@ -1,4 +1,0 @@
-fun count(xs: List<Int>): Int {
-    return xs.length
-}
-print(count([1, 1, 2].toSet()))

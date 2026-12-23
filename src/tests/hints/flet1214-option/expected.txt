@@ -1,3 +1,0 @@
-candidate.flet:1:12 FLET1214 Unknown type 'Option'. Froglet writes an optional value as 'Int?', null when it is absent.
-  write: var found: Int? = null
-error: Compilation failed: 1 error(s)

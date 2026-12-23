@@ -1,3 +1,0 @@
-candidate.flet:1:14 FLET1214 Unknown type 'Integer'. Froglet writes 'Int' for 'Integer'.
-  write: fun twice(x: Int): Int {
-error: Compilation failed: 1 error(s)

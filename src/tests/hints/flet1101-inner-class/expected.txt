@@ -1,3 +1,0 @@
-candidate.flet:1:7 FLET1101 Expected ';' or a line break between statements. Froglet has no 'inner' modifier: write the declaration without it.
-  write: class Leaf {
-error: Compilation failed: 1 error(s)

@@ -1,7 +1,0 @@
-class P {
-    fun toString(): String {
-        return "P!"
-    }
-}
-print(P())
-print("in ${P()}", str(P()))

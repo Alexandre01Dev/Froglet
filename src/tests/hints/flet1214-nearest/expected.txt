@@ -1,3 +1,0 @@
-candidate.flet:2:12 FLET1214 Unknown type 'Pont'. Nearest types: Point.
-  write: fun xOf(p: Point): Int {
-error: Compilation failed: 1 error(s)

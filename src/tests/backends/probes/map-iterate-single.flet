@@ -1,4 +1,0 @@
-Map<String, Int> votes = {pear: 3, apple: 5}
-for (fruit in votes) {
-    print(fruit)
-}

@@ -1,2 +1,0 @@
-import math.pow
-print(pow(2.0, 3.0))

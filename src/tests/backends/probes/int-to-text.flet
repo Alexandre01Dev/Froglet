@@ -1,3 +1,0 @@
-Int n = -42
-print(str(n), "${n}", str(0), "${n * 2}")
-print(str(n).length)

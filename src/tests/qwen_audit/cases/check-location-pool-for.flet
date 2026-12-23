@@ -1,5 +1,0 @@
-fun main() {
-    var labels = await pool for (i, name in ["a", "b"].enumerate()) { "${i}:${name}" }
-    print(labels)
-}
-main().detach()

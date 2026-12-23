@@ -1,2 +1,0 @@
-candidate.fletx:5:24 FLET1202 Undefined name 's'. 's' is not a style alias: this file includes its styles as 'style' (include "app.moss" as style;); write style.name, or include the file as s.
-error: Compilation failed: 1 error(s)

@@ -1,3 +1,0 @@
-candidate.flet:1:14 FLET1103 Expected a name, found '('. A function type is written 'fun(A): R' in Froglet, not '(A) -> R'.
-  write: fun apply(f: fun(Int, Int): Int, a: Int): Int {
-error: Compilation failed: 1 error(s)

@@ -1,6 +1,0 @@
-class Bag {
-    var items: List<Int> = List<Int>()
-}
-var bag = Bag()
-bag.items.add(4)
-print(bag.items.length)

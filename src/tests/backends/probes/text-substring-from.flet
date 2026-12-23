@@ -1,2 +1,0 @@
-print("frogger".substring(3))
-print("frog".substring(4))

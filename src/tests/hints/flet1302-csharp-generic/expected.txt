@@ -1,2 +1,0 @@
-candidate.flet:1:1 FLET1302 Unable to read imported module 'System/Collections/Generic.flet'. Nothing to import: List, Map, Set and their methods are built into Froglet; delete this line.
-error: Compilation failed: 1 error(s)

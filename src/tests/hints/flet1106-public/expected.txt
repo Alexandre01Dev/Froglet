@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. Class members are public unless marked 'private': drop 'public'.
-  write: var size: Int = 4
-error: Compilation failed: 1 error(s)

@@ -1,4 +1,0 @@
-fun ageOf(ages: Map<String, Int>, id: String): Int {
-    return ages.get(id) ?? 0
-}
-print(ageOf({"1": 2}, 1))

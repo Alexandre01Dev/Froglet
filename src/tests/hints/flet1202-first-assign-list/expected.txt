@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1202 Undefined name 'result'. 'result' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
-  write: var result = List<Int>()
-error: Compilation failed: 1 error(s)

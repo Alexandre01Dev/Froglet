@@ -1,1 +1,0 @@
-print("ı".toUpper(), "i".toUpper(), "ß".toUpper(), "İ".toLower().length)

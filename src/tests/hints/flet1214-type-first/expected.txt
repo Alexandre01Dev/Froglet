@@ -1,3 +1,0 @@
-candidate.flet:1:1 FLET1214 Unknown type 'int'. Froglet writes 'Int' for 'int'.
-  write: Int count = 3
-error: Compilation failed: 1 error(s)

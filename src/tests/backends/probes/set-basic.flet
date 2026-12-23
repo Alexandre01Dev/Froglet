@@ -1,6 +1,0 @@
-Set<Int> s = [3, 1].toSet()
-s.add(2)
-s.add(3)
-print(s, s.length, s.contains(1), s.contains(9))
-s.remove(1)
-print(s)

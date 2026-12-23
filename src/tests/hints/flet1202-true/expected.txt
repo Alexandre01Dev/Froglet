@@ -1,3 +1,0 @@
-candidate.flet:1:12 FLET1202 Undefined name 'True'. Froglet writes 'true' and 'false' in lower case.
-  write: var done = true
-error: Compilation failed: 1 error(s)

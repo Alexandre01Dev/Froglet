@@ -1,4 +1,0 @@
-fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): String {
-    return "(${x + dx}, ${y + dy})"
-}
-print(move(1, 2), move(1, 2, dy: 5), move(1, 2, 3), move(y: 9, x: 8))

@@ -1,9 +1,0 @@
-fun main() {
-    print(await Future.resolved(5))
-    try {
-        print(await Future.failed(Error("NoPage", "empty")))
-    } catch (e: Error) {
-        print("caught", e.code, e.message)
-    }
-}
-main().detach()

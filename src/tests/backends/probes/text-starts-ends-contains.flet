@@ -1,3 +1,0 @@
-String s = "frogger"
-print(s.startsWith("fro"), s.startsWith("og"), s.endsWith("ger"), s.endsWith(""))
-print(s.contains("ogg"), s.contains("x"), s.contains(""))

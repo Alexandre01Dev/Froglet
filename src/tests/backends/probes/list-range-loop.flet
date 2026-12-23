@@ -1,9 +1,0 @@
-List<Int> parts = []
-for (i in 0..4) {
-    parts.add(i * 10)
-}
-print(parts)
-for (i in 3..1) {
-    print("never", i)
-}
-print("done")

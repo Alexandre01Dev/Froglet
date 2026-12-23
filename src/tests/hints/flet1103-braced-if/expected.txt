@@ -1,3 +1,0 @@
-candidate.flet:2:29 FLET1103 Expected ':', found '}'. An 'if' expression takes its branches without braces in Froglet: if (c) a else b (braces after the condition are a map).
-  write: var m = if (x < 0) -x else x
-error: Compilation failed: 1 error(s)

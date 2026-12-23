@@ -1,9 +1,0 @@
-class Loader {
-    suspend fun load(name: String): Int {
-        return name.length
-    }
-}
-fun main() {
-    print(await Loader().load("pond"))
-}
-main().detach()

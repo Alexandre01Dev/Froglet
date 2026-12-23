@@ -1,3 +1,0 @@
-caught FLET3002 substring length must remain within the String bounds.
-caught FLET3002 substring start must be within the String bounds.
-[exit 0]

@@ -1,3 +1,0 @@
-candidate.flet:1:13 FLET1102 Expected an expression, found ':'. An empty map is written '{}' in Froglet, not '[:]'.
-  write: var seen = {}
-error: Compilation failed: 1 error(s)

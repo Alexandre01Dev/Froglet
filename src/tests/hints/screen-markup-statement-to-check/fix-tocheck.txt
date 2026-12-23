@@ -1,2 +1,0 @@
-to check candidate.fletx:5 FLET1937, not applied:
-  + return <div class="counter">

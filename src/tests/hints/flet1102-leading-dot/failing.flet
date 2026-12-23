@@ -1,2 +1,0 @@
-var rate = .25
-print(rate)

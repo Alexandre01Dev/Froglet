@@ -1,2 +1,0 @@
-var suspend = 2
-suspend print(1)

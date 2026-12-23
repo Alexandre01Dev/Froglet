@@ -1,3 +1,0 @@
-candidate.flet:1:9 FLET1202 Undefined name 'String'. Froglet converts a value to text with str(x).
-  write: var s = str(42)
-error: Compilation failed: 1 error(s)

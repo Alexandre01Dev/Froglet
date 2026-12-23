@@ -1,2 +1,0 @@
-class Point(val x: Int, val y: Int)
-print(Point(1, 2).x)

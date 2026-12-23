@@ -1,3 +1,0 @@
-var n = 4
-var cube = n ** 3
-print(cube)

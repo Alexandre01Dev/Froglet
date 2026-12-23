@@ -1,3 +1,0 @@
-candidate.flet:2:7 FLET1102 Expected an expression, found '\n'. Froglet has no '--' after a variable: write '-= 1' as its own statement.
-  write: left -= 1
-error: Compilation failed: 1 error(s)

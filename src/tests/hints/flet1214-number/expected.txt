@@ -1,3 +1,0 @@
-candidate.flet:1:12 FLET1214 Unknown type 'number'. Froglet writes 'Float' for 'number', and 'Int' for a whole number.
-  write: var price: Float = 3
-error: Compilation failed: 1 error(s)

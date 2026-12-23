@@ -1,9 +1,0 @@
-record Point { x: Int, y: Int }
-fun where(p: Point): String {
-    return match (p) {
-        Point { x: 0, y: 0 } => "origin",
-        Point { x: 0, y: y } => "on y at ${y}",
-        _ => "elsewhere"
-    }
-}
-print(where(Point(x: 0, y: 0)), where(Point(x: 0, y: 4)), where(Point(x: 1, y: 1)))

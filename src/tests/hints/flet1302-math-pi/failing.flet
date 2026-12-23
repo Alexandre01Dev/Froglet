@@ -1,7 +1,0 @@
-import math.PI
-import math.sqrt
-
-fun area(r: Float): Float {
-    return PI * r * r
-}
-print(sqrt(area(1.0)) > 1.7)

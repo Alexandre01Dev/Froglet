@@ -1,2 +1,0 @@
-var parts = ["a", "b"]
-print(*parts)

@@ -1,5 +1,0 @@
-fun shout(text: String): String {
-    return text + "!"
-}
-Map<String, String> m = {a: "x"}
-print(shout(m.get("a")))

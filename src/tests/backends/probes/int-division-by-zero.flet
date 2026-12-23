@@ -1,6 +1,0 @@
-Int zero = 0
-try {
-    print(10 / zero)
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

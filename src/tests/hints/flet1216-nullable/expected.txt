@@ -1,3 +1,0 @@
-candidate.flet:7:12 FLET1216 Argument for parameter 'n' expects 'Int', but received 'Int?'. find() is an 'Int?', which may be null; 'n' needs an 'Int': add a fallback with '??', or test for null first.
-  write: print(half(find() ?? 0))
-error: Compilation failed: 1 error(s)

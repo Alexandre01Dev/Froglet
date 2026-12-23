@@ -1,3 +1,0 @@
-var xs = [1, 2, 3]
-var doubled = xs.map(|x| x * 2)
-print(doubled)

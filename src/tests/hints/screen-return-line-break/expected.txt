@@ -1,3 +1,0 @@
-candidate.fletx:5:5 FLET1217 Function '$lambda:119' returns 'Node', but this expression is 'Null'. A line break after 'return' ends it, so the markup below is not returned: start the markup on the line of 'return'.
-  write: return <div class="counter">
-error: Compilation failed: 1 error(s)

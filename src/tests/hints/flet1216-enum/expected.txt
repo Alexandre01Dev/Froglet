@@ -1,3 +1,0 @@
-candidate.flet:5:13 FLET1216 Argument for parameter 'c' expects 'Color', but received 'String'. "green" is a 'String'; 'c' needs a 'Color': name the case, Color.Green.
-  write: print(paint(Color.Green))
-error: Compilation failed: 1 error(s)

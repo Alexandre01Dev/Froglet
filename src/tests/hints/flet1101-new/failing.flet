@@ -1,5 +1,0 @@
-class Box {
-    var size: Int = 1
-}
-var box = new Box()
-print(box.size)

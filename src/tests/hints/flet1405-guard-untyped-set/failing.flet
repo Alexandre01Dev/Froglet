@@ -1,3 +1,0 @@
-class Seen {
-    var words = HashSet()
-}

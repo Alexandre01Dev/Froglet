@@ -1,2 +1,0 @@
-var s = "frog"
-print(s.charAt(1))

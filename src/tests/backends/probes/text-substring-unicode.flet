@@ -1,3 +1,0 @@
-String s = "aé😀b"
-print(s.substring(0, 2))
-print(s.substring(1, 1))

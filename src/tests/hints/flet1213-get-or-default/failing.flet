@@ -1,2 +1,0 @@
-Map<String, Int> m = {a: 1}
-print(m.getOrDefault("b", 0))

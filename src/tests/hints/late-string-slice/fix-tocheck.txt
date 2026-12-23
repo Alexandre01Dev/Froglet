@@ -1,2 +1,0 @@
-to check candidate.flet:2 FLET2503, not applied:
-  + return word.substring(1, 2)

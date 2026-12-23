@@ -1,6 +1,0 @@
-import std.workers.{ Band, bands }
-List<String> parts = []
-for (band in bands(10, 3)) {
-    parts.add("${band.start}..${band.end}")
-}
-print(parts)

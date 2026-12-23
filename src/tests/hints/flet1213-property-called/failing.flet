@@ -1,4 +1,0 @@
-var s = "abc"
-if (s.isEmpty()) {
-    print("empty")
-}

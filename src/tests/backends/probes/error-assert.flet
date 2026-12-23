@@ -1,6 +1,0 @@
-print("before")
-try {
-    assert(1 == 2)
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

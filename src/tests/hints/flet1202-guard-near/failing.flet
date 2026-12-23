@@ -1,6 +1,0 @@
-fun f(): Int {
-    var total = 0
-    totl = 3
-    return total
-}
-print(f())

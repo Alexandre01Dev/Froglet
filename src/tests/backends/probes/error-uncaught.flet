@@ -1,6 +1,0 @@
-fun fail() {
-    throw Error("Boom", "it broke")
-}
-print("before")
-fail()
-print("after")

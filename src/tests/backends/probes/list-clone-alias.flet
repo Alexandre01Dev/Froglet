@@ -1,9 +1,0 @@
-var a = [1, 2]
-var b = a
-var c = a.clone()
-b.add(3)
-print(a, b, c)
-var grid = [[1], [2]]
-var copy = grid.deepClone()
-copy[0].add(9)
-print(grid, copy)

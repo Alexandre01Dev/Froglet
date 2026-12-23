@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. Froglet has no 'protected': a member is public, or 'private' to its class.
-  write: var level: Int = 1
-error: Compilation failed: 1 error(s)

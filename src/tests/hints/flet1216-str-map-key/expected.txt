@@ -1,3 +1,0 @@
-candidate.flet:4:23 FLET1216 Argument for parameter 'id' expects 'String', but received 'Int'. 1 is an 'Int'; 'id' needs a 'String': convert with str(...).
-  write: print(ageOf({"1": 2}, str(1)))
-error: Compilation failed: 1 error(s)

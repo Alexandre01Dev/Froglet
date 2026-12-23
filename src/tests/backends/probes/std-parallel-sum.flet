@@ -1,5 +1,0 @@
-include std.parallel as parallel
-fun main() {
-    print(await parallel.sum(11, fun(i: Int): Int { return i * i }, from: 1))
-}
-main().detach()

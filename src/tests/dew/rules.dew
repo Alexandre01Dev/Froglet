@@ -1,7 +1,0 @@
-// What one engine wants of every shader: its own places, and colors that keep their alpha apart.
-engine frog {
-    attribute normal at 0
-    parameters at 3
-    textures from 10
-    alpha = straight
-}

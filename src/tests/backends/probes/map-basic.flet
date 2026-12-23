@@ -1,5 +1,0 @@
-Map<String, Int> m = {"b": 2, "a": 1}
-m["c"] = 3
-m["a"] = 10
-print(m, m.length, m["a"])
-print(m.containsKey("b"), m.containsKey("z"))

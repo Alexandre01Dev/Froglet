@@ -1,4 +1,0 @@
-fun between(x: Int, low: Int, high: Int): Bool {
-    return x >= low and x <= high
-}
-print(between(4, 1, 9))

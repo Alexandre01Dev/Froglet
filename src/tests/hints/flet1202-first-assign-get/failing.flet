@@ -1,5 +1,0 @@
-fun stockOf(stock: Map<String, Int>, item: String): Int {
-    have = stock.get(item) ?? 0
-    return have
-}
-print(stockOf({"a": 2}, "a"))

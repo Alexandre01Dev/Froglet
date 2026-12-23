@@ -1,7 +1,0 @@
-fun same(a: String, b: String): Bool {
-    return a == b
-}
-var code = "3"
-if (same(code, 3)) {
-    print("same")
-}

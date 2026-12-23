@@ -1,8 +1,0 @@
-include std.dom;
-
-export fun App(): Node {
-    state count = 0;
-    return <div class="counter">
-        <p>Clicked {count} times</p>
-    </div>;
-}

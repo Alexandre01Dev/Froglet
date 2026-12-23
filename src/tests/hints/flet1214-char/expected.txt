@@ -1,3 +1,0 @@
-candidate.flet:1:23 FLET1214 Unknown type 'Char'. Froglet has no character type: a character is a one-letter 'String'.
-  write: fun first(s: String): String {
-error: Compilation failed: 1 error(s)

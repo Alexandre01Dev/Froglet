@@ -1,2 +1,0 @@
-candidate.fletx:6:27 FLET1102 Expected an expression, found 'for'. An if in a hole shows one value and cannot hold a for: compute the list first, derived shown: List<String> = ..., then write one {for (it in shown) key(it) <li>{it}</li>}.
-error: Compilation failed: 1 error(s)

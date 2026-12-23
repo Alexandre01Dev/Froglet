@@ -1,4 +1,0 @@
-inner class Leaf {
-    var size: Int = 1
-}
-print(Leaf().size)

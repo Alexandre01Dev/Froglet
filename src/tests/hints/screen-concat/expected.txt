@@ -1,7 +1,0 @@
-candidate.fletx:5:29 FLET1224 Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'. Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
-  write: derived label: String = "${text.length} characters";
-candidate.fletx:7:13 FLET1224 Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'. Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
-  write: <p>{"${text.length} characters"}</p>
-candidate.fletx:8:54 FLET1224 Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'. Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
-  write: <button onClick={fun(e: Event) { console.log("${text.length} characters"); }}>Log</button>
-error: Compilation failed: 3 error(s)

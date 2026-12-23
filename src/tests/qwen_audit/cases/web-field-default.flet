@@ -1,7 +1,0 @@
-class Box {
-    var n: Int = 0
-    var label: String = "box"
-}
-var b = Box()
-b.n += 5
-print(b.n, b.label)

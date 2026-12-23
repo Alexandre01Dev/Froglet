@@ -1,8 +1,0 @@
-class Pond {
-    var frogs: Int = 3
-
-    fun report(): String {
-        return "${frogs} frogs"
-    }
-}
-print(Pond().report())

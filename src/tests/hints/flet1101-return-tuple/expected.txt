@@ -1,3 +1,0 @@
-candidate.flet:2:17 FLET1101 Expected ';' or a line break between statements. A function returns one value; Froglet has no tuples: return a list (or a record) and declare that type.
-  write: return [xs[0], xs[1]]
-error: Compilation failed: 1 error(s)

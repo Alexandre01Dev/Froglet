@@ -1,6 +1,0 @@
-Float zero = 0.0
-try {
-    print(5.0 % zero)
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

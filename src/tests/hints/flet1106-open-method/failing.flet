@@ -1,6 +1,0 @@
-class Shape {
-    open fun sides(): Int {
-        return 0
-    }
-}
-print(Shape().sides())

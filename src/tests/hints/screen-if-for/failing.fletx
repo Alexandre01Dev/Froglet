@@ -1,7 +1,0 @@
-include std.dom;
-
-export fun App(): Node {
-    state desc = false;
-    state items: List<String> = ["a", "b"];
-    return <ul>{if (desc) for (it in items) key(it) <li>{it}</li>}</ul>;
-}

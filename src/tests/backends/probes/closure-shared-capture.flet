@@ -1,5 +1,0 @@
-var total = 0
-var add = fun(n: Int) { total += n }
-add(3)
-add(4)
-print(total)

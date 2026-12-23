@@ -1,7 +1,0 @@
-fun name(n: Int): String {
-    return match n {
-        1 => "one",
-        _ => "many"
-    }
-}
-print(name(1))

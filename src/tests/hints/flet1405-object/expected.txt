@@ -1,2 +1,0 @@
-candidate.flet:3:26 FLET1405 Class field defaults must be literals or empty collection expressions. Declare 'var engine: Engine' and set 'this.engine = Engine()' in init.
-error: Compilation failed: 1 error(s)

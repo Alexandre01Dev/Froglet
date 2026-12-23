@@ -1,5 +1,0 @@
-// Port of the FletEdition enum of Froglet/ProjectSystem/FletManifestDirectives.cs.
-
-/// The Froglet edition a project or file is written in: Gradual (Froglet 0.1 semantics with gradual typing, the
-/// default) or Strict (reserved for the strict rule set).
-export enum FletEdition { Gradual, Strict }

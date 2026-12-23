@@ -1,6 +1,0 @@
-class Roster {
-    var names = ArrayList<String>()
-}
-var roster = Roster()
-roster.names.add("tad")
-print(roster.names[0])

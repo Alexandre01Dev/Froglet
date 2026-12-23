@@ -1,3 +1,0 @@
-candidate.flet:1:7 FLET1202 Undefined name 'Math'. Froglet's math is std.math: add 'include std.math as math;' at the top of the file and write math.sqrt.
-  write: print(math.sqrt(16.0))
-error: Compilation failed: 1 error(s)

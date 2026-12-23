@@ -1,5 +1,0 @@
-candidate.flet:2:36 FLET1405 Class field defaults must be literals or empty collection expressions. A typed collection field starts empty by itself: declare it without a value. Methods reach it as this.counts.
-  write: var counts: Map<String, Int>
-candidate.flet:5:9 FLET1202 Undefined name 'counts'. 'counts' is a field of Tally: a method reaches it as this.counts.
-  write: this.counts[word] = (this.counts.get(word) ?? 0) + 1
-error: Compilation failed: 2 error(s)

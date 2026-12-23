@@ -1,7 +1,0 @@
-fun check(n: Int): Int {
-    if (n < 0) {
-        raise Error("NEG", "negative")
-    }
-    return n
-}
-print(check(2))

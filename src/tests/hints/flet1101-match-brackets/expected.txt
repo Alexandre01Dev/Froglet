@@ -1,3 +1,0 @@
-candidate.flet:2:18 FLET1101 Expected ';' or a line break between statements. Froglet's match takes its value in brackets: match (value) { pattern => result, _ => other }.
-  write: return match (n) {
-error: Compilation failed: 1 error(s)

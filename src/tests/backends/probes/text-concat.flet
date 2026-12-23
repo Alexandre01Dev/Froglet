@@ -1,5 +1,0 @@
-String a = "frog"
-var b = a + "let"
-b += "!"
-print(b, b.length)
-print("x" + str(1) + str(2.5) + str(true))

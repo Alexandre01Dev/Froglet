@@ -1,7 +1,0 @@
-include std.dom;
-
-export fun App(): Node {
-    state items: List<String> = ["a", "b"];
-    derived count = items.length;
-    return <p>{count} matches</p>;
-}

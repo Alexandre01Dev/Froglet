@@ -1,3 +1,0 @@
-var words = ["a", "bb", "ccc"]
-var long = words.filter { it.length > 1 }
-print(long.length)

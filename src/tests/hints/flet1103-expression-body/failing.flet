@@ -1,2 +1,0 @@
-fun perimeter(w: Int, h: Int): Int = 2 * (w + h)
-print(perimeter(2, 3))

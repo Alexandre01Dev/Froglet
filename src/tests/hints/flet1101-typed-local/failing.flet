@@ -1,5 +1,0 @@
-fun double(n: Int): Int {
-    result: Int = n * 2
-    return result
-}
-print(double(6))

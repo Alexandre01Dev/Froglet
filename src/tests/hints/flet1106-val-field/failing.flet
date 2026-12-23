@@ -1,8 +1,0 @@
-class Box {
-    val width: Int
-
-    init(width: Int) {
-        this.width = width
-    }
-}
-print(Box(4).width)

@@ -1,7 +1,0 @@
-import std.sync.{ Channel }
-var channel = Channel(2)
-List<Bool> sent = []
-for (v in [1, 2, 3]) {
-    sent.add(channel.trySend(v))
-}
-print(sent)

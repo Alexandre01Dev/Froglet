@@ -1,3 +1,0 @@
-candidate.flet:2:4 FLET1218 Type 'List<Int>' has no method 'push'. List has no method 'push'; Froglet's is 'add(value: Any)'.
-  write: xs.add(2)
-error: Compilation failed: 1 error(s)

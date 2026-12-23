@@ -1,3 +1,0 @@
-candidate.flet:5:19 FLET1202 Undefined name 'frogs'. 'frogs' is a field of Pond: a method reaches it as this.frogs.
-  write: return "${this.frogs} frogs"
-error: Compilation failed: 1 error(s)

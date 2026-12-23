@@ -1,3 +1,0 @@
-print("hello".length, "héllo".length, "日本".length)
-print("😀".length, "a😀b".length)
-print("".length)

@@ -1,9 +1,0 @@
-fun shorten(text: String, flag: Bool): String {
-    if (flag) {
-        return text
-    } else {
-        let head: String = text.substring(0, 2)
-        return head
-    }
-}
-print(shorten("frog", false))

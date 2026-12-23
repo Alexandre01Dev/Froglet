@@ -1,3 +1,0 @@
-candidate.flet:1:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
-  write: fun scale(v: Int, by: List<Int>): Int? {
-error: Compilation failed: 1 error(s)

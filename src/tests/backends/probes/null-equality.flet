@@ -1,4 +1,0 @@
-Int? a = null
-Int? b = null
-Int? c = 3
-print(a == b, a == c, c == 3, c != null)

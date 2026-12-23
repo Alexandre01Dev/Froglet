@@ -1,9 +1,0 @@
-class C {
-    fun toString(): String {
-        return "C!"
-    }
-}
-record R { x: Int }
-enum E { A, B(Int) }
-print(str(1), str(1.5), str("s"), str(true), str([1, 2]), str({"a": 1}))
-print(str(C()), str(R(x: 1)), str(E.A), str(E.B(2)))

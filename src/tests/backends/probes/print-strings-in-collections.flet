@@ -1,4 +1,0 @@
-print(["a", "b c", ""])
-print({"k": "v"})
-print([["x"]])
-print(["quote\"d", "tab\t"])

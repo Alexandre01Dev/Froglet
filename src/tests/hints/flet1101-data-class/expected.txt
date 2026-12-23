@@ -1,3 +1,0 @@
-candidate.flet:1:6 FLET1101 Expected ';' or a line break between statements. Froglet has no 'data class': a record lists its fields in braces, record Pair { field: Type, ... }.
-  write: record Pair { left: Int, right: Int }
-error: Compilation failed: 1 error(s)

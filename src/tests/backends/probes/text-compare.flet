@@ -1,3 +1,0 @@
-print("a" == "a", "a" == "A", "a" != "b")
-String x = "fr"
-print(x + "og" == "frog")

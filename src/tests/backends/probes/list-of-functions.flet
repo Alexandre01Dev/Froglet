@@ -1,4 +1,0 @@
-List<fun(Int): Int> fs = [x -> x + 1, x -> x * 2]
-for (f in fs) {
-    print(f(10))
-}

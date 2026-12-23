@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1106 An interface body can contain only methods. An interface holds methods only: declare 'fun area(): Float' and implement it in each class.
-  write: fun area(): Float
-error: Compilation failed: 1 error(s)

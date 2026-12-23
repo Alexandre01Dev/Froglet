@@ -1,3 +1,0 @@
-candidate.flet:1:1 FLET1302 Unable to read imported module 'math.flet'. Froglet's math is std.math, which names it 'E': import it from there and write E where you wrote e.
-  write: import std.math.{E}
-error: Compilation failed: 1 error(s)

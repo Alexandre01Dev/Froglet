@@ -1,8 +1,0 @@
-include std.dom;
-
-export fun Room(name: String): Node {
-    return <section class="room">
-        <h1>{name}</h1>
-        <img src="wall.png" alt="A wall"/>
-    </section>;
-}

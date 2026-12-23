@@ -1,2 +1,0 @@
-import math.{sqrt, abs}
-print(sqrt(abs(-16.0)))

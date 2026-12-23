@@ -1,5 +1,0 @@
-enum Color { Red, Green }
-fun paint(c: Color): Int {
-    return 1
-}
-print(paint("blue"))

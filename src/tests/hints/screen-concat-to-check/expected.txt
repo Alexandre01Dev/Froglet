@@ -1,3 +1,0 @@
-candidate.fletx:6:16 FLET1224 Operator '+' requires two numbers or two Strings, but found 'Int' and 'String'. Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
-  write: return <p>{"${done}${left} items"}</p>;
-error: Compilation failed: 1 error(s)

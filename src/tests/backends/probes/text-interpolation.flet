@@ -1,5 +1,0 @@
-var name = "Ada"
-var n = 3
-print("hi ${name}, ${n + 1} items, ${name.length}")
-print("nested ${"in ${name}"}")
-print("brace \${name} literal")

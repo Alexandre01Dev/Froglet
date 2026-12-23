@@ -1,7 +1,0 @@
-class Greeter {
-    var name: String = ""
-    constructor(name: String) {
-        this.name = name
-    }
-}
-print(Greeter("frog").name)

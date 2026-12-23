@@ -1,8 +1,0 @@
-fun twice(f: fun(Int): Int, x: Int): Int {
-    return f(f(x))
-}
-fun compose(f: fun(Int): Int, g: fun(Int): Int): fun(Int): Int {
-    return (x: Int) -> g(f(x))
-}
-print(twice((x: Int) -> x * 3, 2))
-print(compose((x: Int) -> x + 1, (x: Int) -> x * 10)(4))

@@ -1,3 +1,0 @@
-record P { x: Int }
-Set<P> s = [P(x: 1), P(x: 1), P(x: 2)].toSet()
-print(s.length)

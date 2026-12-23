@@ -1,2 +1,0 @@
-var xs = [3, 1, 2, 1]
-print(xs.indexOf(1), xs.indexOf(9), xs.contains(2), xs.contains(7))

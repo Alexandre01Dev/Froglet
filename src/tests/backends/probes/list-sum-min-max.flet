@@ -1,4 +1,0 @@
-var xs = [3, 1, 2]
-print(xs.sum(), xs.min() ?? -1, xs.max() ?? -1)
-List<Float> fs = [0.5, 0.25]
-print(fs.sum())

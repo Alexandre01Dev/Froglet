@@ -1,3 +1,0 @@
-candidate.flet:3:15 FLET1101 Expected ';' or a line break between statements. Froglet throws with 'throw', not 'raise'.
-  write: throw Error("NEG", "negative")
-error: Compilation failed: 1 error(s)

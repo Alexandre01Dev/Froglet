@@ -1,5 +1,0 @@
-candidate.flet:2:31 FLET1405 Class field defaults must be literals or empty collection expressions. A typed collection field starts empty by itself: declare it without a value. Methods reach it as this.items.
-  write: var items: List<String>
-candidate.flet:5:9 FLET1202 Undefined name 'items'. 'items' is a field of Inventory: a method reaches it as this.items.
-  write: this.items.add(name)
-error: Compilation failed: 2 error(s)

@@ -1,4 +1,0 @@
-fun apply(f: (Int, Int) -> Int, a: Int): Int {
-    return f(a, a)
-}
-print(apply((a, b) -> a + b, 2))

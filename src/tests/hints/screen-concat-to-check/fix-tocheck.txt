@@ -1,2 +1,0 @@
-to check candidate.fletx:6 FLET1224, not applied:
-  + return <p>{"${done}${left} items"}</p>;

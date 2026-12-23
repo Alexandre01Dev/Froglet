@@ -1,4 +1,0 @@
-Result<Int, String> a = Ok(1)
-Result<Int, String> b = Err("bad")
-print(a, b)
-print("${a}")

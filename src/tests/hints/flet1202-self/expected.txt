@@ -1,3 +1,0 @@
-candidate.flet:4:16 FLET1202 Undefined name 'self'. Froglet names the current object 'this'.
-  write: return this.n
-error: Compilation failed: 1 error(s)

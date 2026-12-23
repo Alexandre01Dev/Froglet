@@ -1,3 +1,0 @@
-candidate.flet:8:19 FLET1216 Argument for parameter 'n' expects 'Int', but received 'Future<Int>'. load() gives a 'Future<Int>'; 'n' needs an 'Int': await it.
-  write: print(consume(await load()))
-error: Compilation failed: 1 error(s)

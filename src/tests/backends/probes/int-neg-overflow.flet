@@ -1,7 +1,0 @@
-Int big = 4611686018427387904
-Int min = -big - big
-try {
-    print(-min)
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

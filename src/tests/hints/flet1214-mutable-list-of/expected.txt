@@ -1,3 +1,0 @@
-candidate.flet:1:10 FLET1214 Unknown type 'mutableListOf'. Froglet has no 'mutableListOf': an empty List is List<Int>().
-  write: var xs = List<Int>()
-error: Compilation failed: 1 error(s)

@@ -1,7 +1,0 @@
-List<fun(): Int> fs = []
-for (i in 0..3) {
-    fs.add(fun(): Int { return i * 10 })
-}
-for (f in fs) {
-    print(f())
-}

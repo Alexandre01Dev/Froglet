@@ -1,3 +1,0 @@
-print("Hello World".toUpper(), "Hello World".toLower())
-print("élan".toUpper(), "ÉCOLE".toLower())
-print("straße".toUpper())

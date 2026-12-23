@@ -1,2 +1,0 @@
-candidate.flet:1:7 FLET1202 Undefined name 'math'. 'math' is the module std.math: add 'include std.math as math;' at the top of the file.
-error: Compilation failed: 1 error(s)

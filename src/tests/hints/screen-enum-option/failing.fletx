@@ -1,8 +1,0 @@
-include std.dom;
-include "app.moss" as s;
-
-export fun App(): Node {
-    return <div>
-        <p class={s.message(tone: ok)}>Saved</p>
-    </div>;
-}

@@ -1,5 +1,0 @@
-Map<String, Map<String, Int>> m = {"x": {"y": 1}}
-Map<String, Int> empty = {}
-m["z"] = empty
-print(m)
-print(m.get("x")?.get("y") ?? -1, m.get("q")?.get("y") ?? -1)

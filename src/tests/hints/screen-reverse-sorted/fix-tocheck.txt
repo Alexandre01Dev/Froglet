@@ -1,2 +1,0 @@
-to check candidate.fletx:7 FLET1213, not applied:
-  + <button onClick={fun(e: Event) { items = items[::-1]; }}>Flip</button>

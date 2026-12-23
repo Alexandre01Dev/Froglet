@@ -1,3 +1,0 @@
-candidate.flet:2:9 FLET1213 Undefined native method 'toLowerCase'. String has no method 'toLowerCase'; Froglet's is 'toLower()'.
-  write: print(s.toLower())
-error: Compilation failed: 1 error(s)

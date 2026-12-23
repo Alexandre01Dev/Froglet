@@ -1,5 +1,0 @@
-Map<String, Int> m = {"a": 1, "b": 2, "c": 3}
-m.remove("a")
-m["a"] = 4
-print(m)
-print(m.remove("zz"))

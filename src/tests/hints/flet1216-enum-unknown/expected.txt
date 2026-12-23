@@ -1,2 +1,0 @@
-candidate.flet:5:13 FLET1216 Argument for parameter 'c' expects 'Color', but received 'String'. "blue" is a 'String'; 'c' needs a 'Color': name one of its cases, Color.Red, Color.Green.
-error: Compilation failed: 1 error(s)

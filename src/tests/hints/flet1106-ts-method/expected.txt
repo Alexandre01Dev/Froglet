@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. A method starts with 'fun': fun greet(...).
-  write: fun greet(name: String): String {
-error: Compilation failed: 1 error(s)

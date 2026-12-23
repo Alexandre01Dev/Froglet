@@ -1,6 +1,0 @@
-fun f(): Int {
-    return 1
-}
-print(f)
-var g = (x: Int) -> x
-print(g)

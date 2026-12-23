@@ -1,3 +1,0 @@
-candidate.flet:2:5 FLET1101 Expected ';' or a line break between statements. Froglet has no 'del': a list element is removed by its index with removeAt(i), a map entry with remove(key).
-  write: ages.remove("ana")
-error: Compilation failed: 1 error(s)

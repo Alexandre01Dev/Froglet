@@ -1,1 +1,0 @@
-to check candidate.flet:2 FLET1202, not applied:

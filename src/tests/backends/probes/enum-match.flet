@@ -1,9 +1,0 @@
-enum Light { Red, Yellow, Green }
-fun next(light: Light): Light {
-    return match (light) {
-        .Red => .Green,
-        .Green => .Yellow,
-        .Yellow => .Red
-    }
-}
-print(next(Light.Red), next(next(Light.Red)))

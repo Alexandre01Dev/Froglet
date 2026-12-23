@@ -1,2 +1,0 @@
-Map<String, Int> votes = {pear: 3, apple: 5}
-print(votes.map((k, v) -> "${k}=${v}"))

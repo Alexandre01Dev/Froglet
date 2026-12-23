@@ -1,4 +1,0 @@
-fun twice(x: Integer): Integer {
-    return x * 2
-}
-print(twice(4))

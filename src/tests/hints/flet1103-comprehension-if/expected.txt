@@ -1,3 +1,0 @@
-candidate.flet:2:16 FLET1103 Expected ']', found 'for'. Froglet has no list comprehension: use map, and filter for an 'if'.
-  write: var evens = xs.filter(x -> x % 2 == 0)
-error: Compilation failed: 1 error(s)

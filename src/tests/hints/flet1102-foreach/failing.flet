@@ -1,4 +1,0 @@
-var names = ["ana", "bo"]
-foreach (var name in names) {
-    print(name)
-}

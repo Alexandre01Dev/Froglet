@@ -1,2 +1,0 @@
-var s = String.valueOf(42)
-print(s + "!")

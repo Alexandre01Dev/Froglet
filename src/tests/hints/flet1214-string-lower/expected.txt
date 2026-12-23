@@ -1,3 +1,0 @@
-candidate.flet:1:17 FLET1214 Unknown type 'string'. Froglet writes 'String' for 'string'.
-  write: fun greet(name: String): String {
-error: Compilation failed: 1 error(s)

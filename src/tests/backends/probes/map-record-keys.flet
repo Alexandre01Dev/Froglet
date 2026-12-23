@@ -1,5 +1,0 @@
-record P { x: Int, y: Int }
-Map<P, String> m = {}
-m[P(x: 1, y: 2)] = "a"
-m[P(x: 1, y: 2)] = "b"
-print(m.length, m[P(x: 1, y: 2)])

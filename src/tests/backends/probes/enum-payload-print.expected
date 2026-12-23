@@ -1,4 +1,0 @@
-Circle(1.5)
-Rect(2, 3) Empty
-[Circle(1), Empty]
-[exit 0]

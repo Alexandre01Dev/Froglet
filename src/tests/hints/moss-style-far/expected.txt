@@ -1,2 +1,0 @@
-candidate.flet:4:19 FLET1213 Undefined native property 'cardz9'. app.moss has no style `cardz9`; the nearest: `s.card`, `s.badge`, `s.tokens`.
-error: Compilation failed: 1 error(s)

@@ -1,3 +1,0 @@
-candidate.flet:2:9 FLET1213 Undefined native method 'charAt'. String has no method 'charAt': one character is a one-letter String, s.substring(i, 1).
-  write: print(s.substring(1, 1))
-error: Compilation failed: 1 error(s)

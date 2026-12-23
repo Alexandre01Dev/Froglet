@@ -1,2 +1,0 @@
-var n = 3
-print(String.format("%d frogs", n))

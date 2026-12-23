@@ -1,2 +1,0 @@
-val limit: Int = 10
-print(limit * 2)

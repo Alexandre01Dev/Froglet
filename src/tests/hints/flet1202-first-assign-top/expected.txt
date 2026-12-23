@@ -1,3 +1,0 @@
-candidate.flet:1:1 FLET1202 Undefined name 'names'. 'names' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
-  write: var names = ["a", "b"]
-error: Compilation failed: 1 error(s)

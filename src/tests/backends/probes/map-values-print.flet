@@ -1,6 +1,0 @@
-Map<String, String> m = {"k": "v", "e": ""}
-print(m)
-Map<String, Float> f = {"x": 1.0}
-print(f)
-Map<String, Bool> b = {"t": true}
-print(b)

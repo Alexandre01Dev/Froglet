@@ -1,3 +1,0 @@
-candidate.flet:5:9 FLET1202 Undefined name 'counts'. 'counts' is a field of Tally: a method reaches it as this.counts.
-  write: this.counts = Map<String, Int>()
-error: Compilation failed: 1 error(s)

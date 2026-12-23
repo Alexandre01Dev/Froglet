@@ -1,3 +1,0 @@
-candidate.flet:1:1 FLET1302 Unable to read imported module 'std/channels.flet'. 'Channel' is in std.sync.
-  write: import std.sync.{Channel};
-error: Compilation failed: 1 error(s)

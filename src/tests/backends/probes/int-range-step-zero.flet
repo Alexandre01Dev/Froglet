@@ -1,6 +1,0 @@
-Int step = 0
-try {
-    print(range(0, 10, step))
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

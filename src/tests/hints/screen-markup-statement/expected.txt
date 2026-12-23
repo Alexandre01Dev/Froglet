@@ -1,3 +1,0 @@
-candidate.fletx:5:5 FLET1937 This markup is built and not returned: its value is thrown away. The function returns its markup: write 'return' before the '<'.
-  write: return <div class="counter">
-error: Compilation failed: 1 error(s)

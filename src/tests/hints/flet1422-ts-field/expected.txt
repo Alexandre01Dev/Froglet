@@ -1,5 +1,0 @@
-candidate.flet:5:5 FLET1106 A class body can contain only fields, a constructor, and methods. A field is declared with 'var': var age: Type.
-  write: var age: Int
-candidate.flet:4:19 FLET1422 Type 'Animal' is an interface and cannot be extended as a class. 'Animal' is an interface: a class implements it after ':', class Name : Animal { ... }; 'extends' takes a class.
-  write: class Dog : Animal {
-error: Compilation failed: 2 error(s)

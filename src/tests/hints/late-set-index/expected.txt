@@ -1,2 +1,0 @@
-candidate.flet:2:12 FLET2503 Type 'Set' does not support indexing: a Set has no positions, and this index fails whenever the program runs. Ask a Set with contains(x), go through it with for (x in s), or keep the values in a List to read them by position.
-error: Compilation failed: 1 error(s)

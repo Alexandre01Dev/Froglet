@@ -1,4 +1,0 @@
-Map<Float, String> m = {}
-m[0.5] = "half"
-m[1.0] = "one"
-print(m)

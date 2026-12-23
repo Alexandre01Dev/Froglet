@@ -1,3 +1,0 @@
-var d = 1500ms
-print(d, 2s, 250ms + 1s)
-print(2s > 1500ms)

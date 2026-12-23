@@ -1,2 +1,0 @@
-import std.channels.{Channel};
-print("ok")

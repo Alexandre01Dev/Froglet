@@ -1,5 +1,0 @@
-var xs = [0, 1, 2, 3, 4, 5]
-print(xs[1:4])
-print(xs[:2], xs[4:])
-print(xs[::2], xs[::-1])
-print(xs[-2:], xs[10:])

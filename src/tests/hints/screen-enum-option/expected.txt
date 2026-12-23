@@ -1,3 +1,0 @@
-candidate.fletx:6:35 FLET1202 Undefined name 'ok'. `s.message` takes `tone: MessageTone`: an option is written with its enum, `MessageTone.ok`.
-  write: <p class={s.message(tone: MessageTone.ok)}>Saved</p>
-error: Compilation failed: 1 error(s)

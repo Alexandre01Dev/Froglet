@@ -1,4 +1,0 @@
-include std.math as math
-for (x in [0.5, 1.5, 2.5, -2.5, -0.5]) {
-    print(x, math.round(x), math.floor(x), math.ceil(x))
-}

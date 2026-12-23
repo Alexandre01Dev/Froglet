@@ -1,3 +1,0 @@
-candidate.flet:2:12 FLET1102 Expected an expression, found '..'. Froglet has no spread '...' in a list: start the list, then add the elements in a loop.
-  write: var all = head[:]; all.add(3)
-error: Compilation failed: 1 error(s)

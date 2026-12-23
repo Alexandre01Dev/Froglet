@@ -1,4 +1,0 @@
-fun main() {
-    print("ran")
-}
-main().detach()

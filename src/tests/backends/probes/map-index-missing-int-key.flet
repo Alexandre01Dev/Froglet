@@ -1,6 +1,0 @@
-Map<Int, String> m = {1: "one"}
-try {
-    print(m[7])
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}

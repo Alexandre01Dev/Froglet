@@ -1,4 +1,0 @@
-class Counter { var n: Int = 0 }
-class Holder {
-    var counter: Counter = HashMap()
-}

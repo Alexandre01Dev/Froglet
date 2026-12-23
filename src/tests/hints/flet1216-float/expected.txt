@@ -1,3 +1,0 @@
-candidate.flet:4:13 FLET1216 Argument for parameter 'n' expects 'Int', but received 'Float'. 2.5 * 2.0 gives a 'Float'; 'n' needs an 'Int': convert with Int(...).
-  write: print(stars(Int(2.5 * 2.0)))
-error: Compilation failed: 1 error(s)

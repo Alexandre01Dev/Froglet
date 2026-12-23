@@ -1,7 +1,0 @@
-include std.dom;
-
-export fun App(): Node {
-    state done = 2;
-    state left = 3;
-    return <p>{done + left + " items"}</p>;
-}

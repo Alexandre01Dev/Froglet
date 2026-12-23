@@ -1,3 +1,0 @@
-candidate.flet:1:8 FLET1101 Expected ';' or a line break between statements. A record lists its fields in braces after its name, not in parentheses: record Size { field: Type, ... }.
-  write: record Size { width: Int, height: Int }
-error: Compilation failed: 1 error(s)

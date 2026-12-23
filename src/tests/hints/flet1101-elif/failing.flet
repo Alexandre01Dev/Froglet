@@ -1,6 +1,0 @@
-var n = 5
-if (n > 9) {
-    print("big")
-} elif (n > 3) {
-    print("mid")
-}

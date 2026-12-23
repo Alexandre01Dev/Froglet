@@ -1,7 +1,0 @@
-var xs = [1, 2, 3]
-try {
-    xs.removeAt(7)
-} catch (e: Error) {
-    print("caught", e.code, e.message)
-}
-print(xs)

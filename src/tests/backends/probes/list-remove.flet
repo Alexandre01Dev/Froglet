@@ -1,3 +1,0 @@
-var xs = ["a", "b", "c", "b"]
-print(xs.removeAt(1), xs)
-print(xs.removeAt(0), xs, xs.length)

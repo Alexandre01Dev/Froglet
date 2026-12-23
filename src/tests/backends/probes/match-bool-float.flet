@@ -1,7 +1,0 @@
-fun b(x: Bool): String {
-    return match (x) {
-        true => "yes",
-        false => "no"
-    }
-}
-print(b(true), b(false))

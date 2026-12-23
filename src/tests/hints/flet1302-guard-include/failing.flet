@@ -1,2 +1,0 @@
-include models.player as player;
-print(1)

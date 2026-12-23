@@ -1,3 +1,0 @@
-candidate.flet:2:12 FLET2503 Type 'String' does not support slicing: a slice takes a List, and this one fails whenever the program runs. A String cannot change: the String itself is its copy.
-  write: var copy = name
-error: Compilation failed: 1 error(s)

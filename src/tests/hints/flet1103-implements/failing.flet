@@ -1,9 +1,0 @@
-interface Named {
-    fun name(): String
-}
-class Frog implements Named {
-    fun name(): String {
-        return "frog"
-    }
-}
-print(Frog().name())

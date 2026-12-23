@@ -1,5 +1,0 @@
-fun pick(m: Map<String, Int>, key: String): Int {
-    v = m.get(key) ?? -1
-    return v
-}
-print(pick({"a": 1}, "a"))

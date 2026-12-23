@@ -1,3 +1,0 @@
-candidate.flet:2:7 FLET1213 Undefined native method 'isEmpty'. 'isEmpty' is a property of String, not a method: write it without parentheses.
-  write: if (s.isEmpty) {
-error: Compilation failed: 1 error(s)

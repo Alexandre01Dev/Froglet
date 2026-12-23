@@ -1,2 +1,0 @@
-candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. A class body holds fields, init and methods: code to run when an object is made goes in 'init() { ... }'.
-error: Compilation failed: 1 error(s)

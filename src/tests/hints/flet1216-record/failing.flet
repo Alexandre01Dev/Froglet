@@ -1,5 +1,0 @@
-record Pet { name: String, age: Int }
-fun show(p: Pet): String {
-    return p.name
-}
-print(show({age: 2, name: "rex"}))

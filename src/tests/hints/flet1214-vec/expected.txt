@@ -1,3 +1,0 @@
-candidate.flet:1:15 FLET1214 Unknown type 'Vec'. Froglet writes 'List' for 'Vec' and 'Int' for 'i32'.
-  write: fun total(xs: List<Int>): Int {
-error: Compilation failed: 1 error(s)

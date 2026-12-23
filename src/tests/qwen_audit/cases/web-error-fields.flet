@@ -1,8 +1,0 @@
-var e = Error("CODE", "text")
-print(e.code, e.message)
-try {
-    var xs = [1]
-    print(xs[3])
-} catch (err: Error) {
-    print(err.code)
-}

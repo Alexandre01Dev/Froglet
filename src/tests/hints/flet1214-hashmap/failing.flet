@@ -1,3 +1,0 @@
-var ages: HashMap<String, Integer> = {}
-ages["tad"] = 3
-print(ages["tad"])

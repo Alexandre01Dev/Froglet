@@ -1,2 +1,0 @@
-candidate.flet:1:8 FLET1214 Unknown type 'Quuxable'.
-error: Compilation failed: 1 error(s)

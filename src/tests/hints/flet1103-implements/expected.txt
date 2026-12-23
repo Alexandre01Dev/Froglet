@@ -1,3 +1,0 @@
-candidate.flet:4:12 FLET1103 Expected '{', found a name. A class names its interfaces after ':', not after 'implements': class Name : Interface { ... }.
-  write: class Frog : Named {
-error: Compilation failed: 1 error(s)

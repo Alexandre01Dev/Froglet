@@ -1,5 +1,0 @@
-inner A
-inner finally
-outer B second
-outer finally
-[exit 0]

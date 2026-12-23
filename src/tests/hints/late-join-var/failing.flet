@@ -1,8 +1,0 @@
-fun label(items: List<Int>): String {
-    var count = 0
-    for (item in items) {
-        count = count + item
-    }
-    return "count: " + count
-}
-print(label([1, 2, 3]))

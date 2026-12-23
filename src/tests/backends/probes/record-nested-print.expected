@@ -1,2 +1,0 @@
-Outer(o, Inner(1.5), [a])
-[exit 0]

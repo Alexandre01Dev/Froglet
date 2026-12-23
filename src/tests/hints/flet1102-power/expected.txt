@@ -1,3 +1,0 @@
-candidate.flet:2:15 FLET1102 Expected an expression, found '*'. Froglet has no power operator '**': multiply, or call math.pow(x, y) (a Float) from std.math.
-  write: var cube = n * n * n
-error: Compilation failed: 1 error(s)

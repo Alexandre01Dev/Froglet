@@ -1,5 +1,0 @@
-// A .flet file is no screen: an App that is not exported, and markup-free code, stay clean.
-fun App(): Int {
-    return 1;
-}
-print(App());

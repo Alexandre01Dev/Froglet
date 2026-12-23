@@ -1,3 +1,0 @@
-candidate.flet:1:25 FLET1101 Expected ';' or a line break between statements. Froglet writes a function's return type after a colon, not '->': fun name(a: Int): Int { ... }.
-  write: fun add(a: Int, b: Int): Int {
-error: Compilation failed: 1 error(s)

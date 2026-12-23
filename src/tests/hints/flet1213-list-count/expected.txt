@@ -1,3 +1,0 @@
-candidate.flet:2:10 FLET1213 Undefined native property 'count'. List has no property 'count'; Froglet's is 'length'.
-  write: print(xs.length)
-error: Compilation failed: 1 error(s)

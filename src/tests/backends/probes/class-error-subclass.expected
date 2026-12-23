@@ -1,3 +1,0 @@
-save SAVE cannot save /tmp/x: disk full /tmp/x
-error SAVE cannot save /y: busy
-[exit 0]

@@ -1,3 +1,0 @@
-candidate.fletx:6:67 FLET1103 Expected ')', found a string. Froglet has no '?:' operator: 'if' is an expression, if (condition) a else b.
-  write: <button onClick={fun(e: Event) { open = !open; }}>{if (open) "Hide" else "Show"}</button>
-error: Compilation failed: 1 error(s)

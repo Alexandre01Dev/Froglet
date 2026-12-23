@@ -1,2 +1,0 @@
-candidate.flet:1:12 FLET1214 Unknown type 'Frobnicator'.
-error: Compilation failed: 1 error(s)
