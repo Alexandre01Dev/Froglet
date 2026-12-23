@@ -137,7 +137,8 @@ export class FletSyntaxSettings {
     /// The name after `project` in a block manifest, or null.
     var projectName: String? = null;
     /// The file each native library the manifest describes gives for a platform (`native x { osx-arm64 =
-    /// "native/libx.dylib" }`), by library: empty for one to download or to build.
+    /// "native/libx.dylib" }`), by library: empty for one to download. For one to build, `source` is the folder of its C
+    /// files, `files` and `defines` its lists, an element a line.
     var nativeFiles: Map<String, Map<String, String>> = {};
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
@@ -724,7 +725,13 @@ export class FletSyntaxSettings {
             }
             List<ManifestWord> value = [];
             index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
-            if (value.length == 1 && value[0].quoted) {
+            if (platform == "files" || platform == "defines") {
+                List<String> each = [];
+                for (word in value) {
+                    each.add(word.text);
+                }
+                files[platform] = each.join("\n");
+            } else if (value.length == 1 && value[0].quoted) {
                 files[platform] = value[0].text;
             }
         }

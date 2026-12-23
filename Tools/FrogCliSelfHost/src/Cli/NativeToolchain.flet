@@ -3,6 +3,7 @@ import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariabl
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
 import Llvm.Bytecode.Module.{Module, ExternDef, readModule};
+import Cli.NativeSources.{buildCarried};
 import Cli.ExternLibraries.{GivenLibrary, givenLibraries, givenFile, externCheckSource, missingSymbols};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
@@ -2019,6 +2020,9 @@ fun placeLibraries(tc: ToolchainPaths, externs: List<ExternDef>, compiler: Strin
         GivenLibrary library = given[k];
         var file = "";
         try {
+            if (!isWindowsHost()) {
+                buildCarried(library.name, library.place, platform, tc.clang);
+            }
             file = givenFile(library, platform, isWindowsHost());
         } catch (e: Error) {
             cli.eprint("error ${e.code}: ${e.message}");

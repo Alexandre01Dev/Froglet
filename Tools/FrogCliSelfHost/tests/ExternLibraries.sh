@@ -285,4 +285,21 @@ sh "$work/example/app/build-native.sh" > "$work/example.txt" 2>&1 || bad "the ex
 (cd "$work/example/app" && "$frog" install --allow-capability ffi) > "$work/example.txt" 2>&1
 run "$work/example" example
 diff "$root/Examples/Froglet/extern_package/expected.txt" "$work/example.txt" > "$work/example.diff" && ok "the example" || bad "the example: $(head -c 400 "$work/example.diff")"
+
+# 11. A library the project carries as C files (Examples/FrogForeignLibraries/fnv): built with the program, again when a
+# file changed, and refused with its name when a file is missing or does not compile. The numbers are the C# frog's.
+cp -R "$root/Examples/FrogForeignLibraries/fnv" "$work/carried"
+printf 'import fnv.{hash};\nprint(hash([97]), hash([]), hash([1, 2, 3]));\n' > "$work/carried/main.flet"
+carried() { # <name> <text>
+    (cd "$work/carried" && "$frog" run main.flet) > "$work/carried.txt" 2>&1
+    has "$1" "$work/carried.txt" "$2"
+}
+carried "a library carried as C files" "7576763534199239620 -3750763034362895579 -2725809024417325307"
+[ -f "$work/carried/.frog/native/_project/fnv/libfnv.$end" ] && ok "it is where the C# frog builds it" || bad "no library in .frog/native/_project/fnv"
+sed 's/14695981039346656037ull/7ull/' "$root/Examples/FrogForeignLibraries/fnv/csrc/fnv1a.c" > "$work/carried/csrc/fnv1a.c"
+carried "its changed file is built again" " 7 "
+echo "not C" >> "$work/carried/csrc/fnv1a.c"
+carried "a file that is not C" 'error FLET3102: native fnv { source = "csrc" } in project.pad does not build with'
+rm "$work/carried/csrc/fnv1a.c"
+carried "a file that is not there" "'fnv1a.c' is missing"
 exit $failed

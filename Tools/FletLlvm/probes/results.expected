@@ -1,0 +1,30 @@
+3
+FLET2006 Function 'g' expects return type 'Int', but returned 'String'.
+FLET2006 Function 'g' expects return type 'Int', but returned 'Float'.
+3
+null
+FLET2006 Function 'maybe' expects return type 'Int?', but returned 'String'.
+3
+2.5
+FLET2006 Function 'real' expects return type 'Float', but returned 'String'.
+3
+FLET2006 Function 'narrow' expects return type 'UInt8', but returned 'Int'.
+null
+1.5
+FLET2006 Function 'k' expects return type 'Float', but returned 'Null'.
+1
+null
+a
+FLET2006 Function 'A.m' expects return type 'String', but returned 'Int'.
+[1]
+FLET2006 Function 'A.late' expects return type 'List<Int>', but returned 'Null'.
+left
+3
+left
+FLET2006 Function 'held' expects return type 'Int', but returned 'String'.
+left
+FLET2006 Function 'kept' expects return type 'Int', but returned 'String'.
+1
+FLET2029 Function expects 1 argument(s), but received 2.
+FLET2029 Function expects 1 argument(s), but received 0.
+FLET2028 The called value is not a function belonging to this runtime.

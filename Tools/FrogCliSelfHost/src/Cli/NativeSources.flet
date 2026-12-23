@@ -1,0 +1,112 @@
+// A native library the project carries as C or C++ files: `native x { source = "csrc" files = ["x.c"] defines = ["N=1"] }`
+// in its project.pad. The C# frog builds it when it installs; this one does when a program that calls it is built, at the
+// same place, .frog/native/_project/<library>/, with the same flags, and again when a file of the folder, a flag or the
+// compiler changed. Without `files`, every C and C++ file of the folder itself.
+import Llvm.Bytecode.Module.{ExternPlace};
+import Cli.ExternLibraries.{staysInside, pieces};
+include std.process as process;
+
+/// Builds the library when `place` says how and gives no file for `platform`, and says there which file it is.
+export fun buildCarried(library: String, place: ExternPlace, platform: String, compiler: String) {
+    if (!place.files.containsKey(platform) && place.files.containsKey("source")) {
+        place.files[platform] = builtFromSources(library, place, compiler);
+    }
+}
+
+/// The library that `place` says how to build, relative to the project's folder. Fails with FLET3102 when it cannot.
+fun builtFromSources(library: String, place: ExternPlace, compiler: String): String {
+    String folder = place.files.get("source") ?? "";
+    String said = "native ${library} { source = \"${folder}\" } in ${place.manifest}";
+    if (!staysInside(folder)) {
+        throw Error("FLET3102", "${said} is not a folder of the project: write a path inside its folder, with no '..', no drive and no address.");
+    }
+    List<String> arguments = ["-c", buildScript(), "sh", place.folder, folder, library, compiler];
+    for (define in listed(place, "defines")) {
+        if (!isDefine(define)) {
+            throw Error("FLET3102", "${said}: '${define}' is no definition; expected NAME or NAME=value, a C identifier and a value of letters, digits and _ . + -.");
+        }
+        arguments.add("-D${define}");
+    }
+    arguments.add("--");
+    for (file in listed(place, "files")) {
+        if (!staysInside(file) || !isSource(file)) {
+            throw Error("FLET3102", "${said}: '${file}' is not a C or C++ file inside the source folder.");
+        }
+        arguments.add(file);
+    }
+    var answer = "";
+    try {
+        answer = process.output("sh", arguments);
+    } catch (e: Error) {
+        throw Error("FLET3102", "${said} cannot be built: ${e.message}");
+    }
+    List<String> lines = pieces(answer.trim(), "\n");
+    String last = lines[lines.length - 1];
+    if (!last.startsWith("built ")) {
+        throw Error("FLET3102", "${said} does not build with ${compiler}:\n${answer.trim()}");
+    }
+    return last.substring(6);
+}
+
+fun listed(place: ExternPlace, key: String): List<String> {
+    String? text = place.files.get(key);
+    if (text == null || text == "") {
+        return List<String>();
+    }
+    return pieces(text as String, "\n");
+}
+
+fun isSource(file: String): Bool {
+    return file.endsWith(".c") || file.endsWith(".cpp") || file.endsWith(".cc") || file.endsWith(".cxx");
+}
+
+fun isDefine(text: String): Bool {
+    String letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
+    String digits = "0123456789";
+    var value = false;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (!value && c == "=" && i > 0) {
+            value = true;
+        } else if (!letters.contains(c) && !(i > 0 && digits.contains(c)) && !(value && ".+-".contains(c))) {
+            return false;
+        }
+    }
+    return text.length > 0;
+}
+
+/// Prints "built <path>" last; anything else is what went wrong. The arguments never enter the script's text.
+fun buildScript(): String {
+    return [
+        "cd \"\$1\" && root=\$(pwd -P) && cd \"\$2\" && here=\$(pwd -P) || exit 0",
+        "case \"\$here/\" in \"\$root\"/*) ;; *) echo \"the folder is a link that leaves the project\"; exit 0 ;; esac",
+        "name=\$3 cc=\$4; shift 4",
+        "if [ \"\$(uname -s)\" = Darwin ]; then end=dylib; else end=so; fi",
+        "to=\".frog/native/_project/\$name\" file=\"lib\$name.\$end\"",
+        "defines=\"\"; while [ \"\$1\" != -- ]; do defines=\"\$defines \$1\"; shift; done; shift",
+        "if [ \$# = 0 ]; then",
+        "  for f in *.c *.cpp *.cc *.cxx; do [ -f \"\$f\" ] && set -- \"\$@\" \"\$f\"; done",
+        "  [ \$# = 0 ] && { echo \"the folder has no C or C++ file\"; exit 0; }",
+        "fi",
+        "for f in \"\$@\"; do [ -f \"\$f\" ] || { echo \"'\$f' is missing\"; exit 0; }; done",
+        "stamp=\$( { echo \"\$cc \$defines \$*\"; \"\$cc\" --version 2>&1; find . -type f -exec cksum {} + | sort; } | cksum)",
+        "out=\"\$root/\$to\"",
+        "[ -f \"\$out/\$file\" ] && [ \"\$(cat \"\$out/.stamp\" 2>/dev/null)\" = \"\$stamp\" ] && { echo \"built \$to/\$file\"; exit 0; }",
+        "mkdir -p \"\$out\" && work=\$(mktemp -d \"\$out/build.XXXXXX\") || exit 0",
+        "trap 'rm -rf \"\$work\"' EXIT",
+        "link=\$cc objects=0 cxx=",
+        "for f in \"\$@\"; do",
+        "  objects=\$((objects + 1))",
+        "  case \$f in",
+        "    *.c) with=\$cc std=-std=c11 ;;",
+        "    *) std=-std=c++20 with=\$cc++",
+        "       command -v \"\$with\" > /dev/null || { echo \"no C++ compiler: \$with is not there\"; exit 0; }",
+        "       link=\$with ;;",
+        "  esac",
+        "  \"\$with\" \$std -O2 -Wall -fPIC \"-ffile-prefix-map=\$here=.\" \$defines -I \"\$here\" -c \"\$f\" -o \"\$work/\$objects.o\" 2>&1 || exit 0",
+        "done",
+        "if [ \$end = dylib ]; then how=\"-dynamiclib -install_name @rpath/\$file\" libs=; else how=-shared libs=-lm; fi",
+        "\"\$link\" \$how \"\$work\"/*.o -o \"\$work/\$file\" \$libs 2>&1 || exit 0",
+        "mv \"\$work/\$file\" \"\$out/\$file\" && echo \"\$stamp\" > \"\$out/.stamp\" && echo \"built \$to/\$file\""
+    ].join("\n");
+}

@@ -1,7 +1,8 @@
 // Which file a native library of the program is, when the project says so (FROGLET_SPEC.md §14.6): `native x {
 // osx-arm64 = "native/libx.dylib" }` in its project.pad, for its own externs and for those of its packages. The file stays
 // inside the project's folder once its links are followed, and the program loads that file and no other
-// (fletllvm_library_of): never one of the current folder, of a variable, or that the system finds by the name.
+// (fletllvm_library_of): never one of the current folder, of a variable, or that the system finds by the name. A library
+// that the project carries as C files is built first (NativeSources.flet).
 //
 // A library of a package that the project gives no file for is refused here. The project's own extern of a library its
 // manifest only names (`native sqlite3`) is looked for by its name when the program runs, as the C# frog does.
@@ -95,7 +96,7 @@ export fun staysInside(path: String): Bool {
 }
 
 /// `text` cut at each `mark`.
-fun pieces(text: String, mark: String): List<String> {
+export fun pieces(text: String, mark: String): List<String> {
     List<String> out = [];
     var rest = text;
     while (true) {

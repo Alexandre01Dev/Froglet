@@ -1,0 +1,37 @@
+// What a function gives is tested against what it declares, where the compiler could not tell; and what is called is
+// tested to be a function of as many parameters.
+class A {
+    fun m(x: Any): String { return x; }
+    fun late(n: Int): List<Int> { if (n > 0) { return [n]; } }
+}
+fun g(x: Any): Int { return x; }
+fun maybe(x: Any?): Int? { return x; }
+fun real(x: Any): Float { return x; }
+fun narrow(x: Any): UInt8 { return x; }
+fun open(x: Any?): Any? { return x; }
+fun k(n: Int): Float { if (n > 0) { return 1.5; } }
+fun none(n: Int): Int? { if (n > 0) { return 1; } }
+fun held(x: Any): Int {
+    try { return x; } finally { print("left"); }
+}
+fun shown(x: Any?): String { return "${x ?? "null"}"; }
+fun kept(x: Any): Int {
+    try { return x; } catch (e: Error) { print("caught", e.code); return 0; } finally { print("left"); }
+}
+fun t(f: fun(): Any?) {
+    try { print(shown(f())); } catch (e: Error) { print(e.code, e.message); }
+}
+Any text = "a";
+Any whole = 3;
+Any half = 2.5;
+Any? nothing = null;
+t(fun(): Any? => g(whole)); t(fun(): Any? => g(text)); t(fun(): Any? => g(half));
+t(fun(): Any? => maybe(whole)); t(fun(): Any? => maybe(nothing)); t(fun(): Any? => maybe(text));
+t(fun(): Any? => real(whole)); t(fun(): Any? => real(half)); t(fun(): Any? => real(text));
+t(fun(): Any? => narrow(whole)); t(fun(): Any? => narrow(300)); t(fun(): Any? => open(nothing));
+t(fun(): Any? => k(1)); t(fun(): Any? => k(0)); t(fun(): Any? => none(1)); t(fun(): Any? => none(0));
+t(fun(): Any? => A().m(text)); t(fun(): Any? => A().m(whole)); t(fun(): Any? => A().late(1)); t(fun(): Any? => A().late(0));
+t(fun(): Any? => held(whole)); t(fun(): Any? => held(text));
+t(fun(): Any? => kept(text));
+Any called = g;
+t(fun(): Any? => called(1)); t(fun(): Any? => called(1, 2)); t(fun(): Any? => called()); t(fun(): Any? => whole(1));

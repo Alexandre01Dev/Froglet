@@ -5465,8 +5465,16 @@ class FullWriter {
     /// (fletllvm_matches_type_const's answer depends only on it); anything else is fletllvm_check_type's, which turns
     /// an Int into the Float a Float type wants.
     /// A Return's value against the type its function declares, where the compiler could not tell; false: it never passes,
-    /// and nothing follows.
+    /// and nothing follows. The virtual machine has left the function when it says so: no handler of it is asked.
     fun checkResult(ip: Int, said: Int): Bool {
+        List<Int> handlers = this.tryIps;
+        this.tryIps = noNumbers();
+        Bool passes = this.testResult(ip, said);
+        this.tryIps = handlers;
+        return passes;
+    }
+
+    fun testResult(ip: Int, said: Int): Bool {
         VEntry e = this.top(0);
         if (this.flagAt(ip) == 1) {
             this.pin();

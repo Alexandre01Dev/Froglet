@@ -125,6 +125,8 @@ export class FletPackageMetadata {
     /// The libraries the `native` entries ship, download or build, which frog install puts in place (HasNativeCode: there
     /// is one); a `native c` that only authorizes a library of the system is not here.
     var ownLibraries: List<String> = [];
+    /// Those of them that a build finds or makes from the package's own files: neither a download nor a crate.
+    var carriedLibraries: List<String> = [];
     /// The capabilities its 'capabilities' line declares, in documented order.
     var capabilities: List<String> = [];
     /// Whether the manifest has a 'capabilities' line (even an empty one).

@@ -182,8 +182,14 @@ class Installer {
         }
         this.outcome.lock = target;
         this.outcome.changes = Installer.differences(current, target);
-        if (own.ownLibraries.length > 0) {
-            this.outcome.warnings.add("this project ships or builds native code (${own.ownLibraries.join(", ")}), which this frog does not put in place.");
+        List<String> left = [];
+        for (library in own.ownLibraries) {
+            if (!own.carriedLibraries.contains(library)) {
+                left.add(library);
+            }
+        }
+        if (left.length > 0) {
+            this.outcome.warnings.add("this project downloads native code or builds it from a crate (${left.join(", ")}), which this frog does not put in place.");
         }
         this.write(text, changes);
         return this.outcome;

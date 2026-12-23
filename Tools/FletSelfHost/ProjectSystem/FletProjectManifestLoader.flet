@@ -556,7 +556,7 @@ export class FletProjectManifestLoader {
         }
         String letters = "abcdefghijklmnopqrstuvwxyz0123456789";
         for (i in 0..text.length) {
-            if (!(if (i == 0) letters else letters + ".-_+").contains(text.substring(i, i + 1).toLower())) {
+            if (!(if (i == 0) letters else letters + ".-_+").contains(text.substring(i, 1).toLower())) {
                 return false;
             }
         }
@@ -770,6 +770,9 @@ export class FletProjectManifestLoader {
             if (!this.package.ownLibraries.contains(library)) {
                 this.package.ownLibraries.add(library);
             }
+            if (form == "source") {
+                this.package.carriedLibraries.add(library);
+            }
             this.authorize(library);
             return;
         }
@@ -790,6 +793,9 @@ export class FletProjectManifestLoader {
         }
         if (!this.package.ownLibraries.contains(library)) {
             this.package.ownLibraries.add(library);
+        }
+        if (!download) {
+            this.package.carriedLibraries.add(library);
         }
         this.authorize(library);
     }
