@@ -68,6 +68,8 @@ check "git is told to leave .lily" pages/.lily/.gitignore eval '[ "$(cat pages/.
 "$frog" embed pages/script.flet --release > script.txt 2>&1
 d=pages/.lily/embed/script.json
 check "a script is embedded" script.txt json $d 'd["kind"] == "script" and "page" not in d and "styles" not in d and [(v["name"], v["type"], v["doc"]) for v in d["values"]] == [("turns", "Int", "The number of turns."), ("side", "Side", "")]'
+"$frog" embed pages/names.fletx --release > names.txt 2>&1
+check "a page whose names are the bridge's too, with a start of its own" names.txt eval '[ "$(wc -l < names.txt)" -eq 1 ] && grep -q "^Embedded" names.txt'
 check "nothing is left of the writing" pages eval '[ -z "$(find pages -name ".new-*" -o -name "*.tmp")" ]'
 
 # The programs, driven.
@@ -98,6 +100,10 @@ sed '$d' pages/all.fletx > all.new && mv all.new pages/all.fletx
 "$frog" embed pages/all.fletx > /dev/null 2>&1; before=$(stamp $files)
 "$frog" embed pages/plain.fletx > plain.txt 2>&1
 check "a second page of the folder leaves the first as it is" plain.txt eval '[ "$before" = "$(stamp $files)" ] && [ -s pages/plain.html ] && [ -s pages/.lily/froglet/plain_embed.fletbc ] && ! grep -q look pages/.lily/embed/plain.json'
+mkdir pages/.lily/embed/.new-old pages/.lily/embed/.new-other; touch -t 202001010000 pages/.lily/embed/.new-old
+"$frog" embed pages/all.fletx --no-cache > /dev/null 2>&1
+check "what a stopped run left goes after an hour, and not before" plain.txt eval '[ ! -e pages/.lily/embed/.new-old ] && [ -e pages/.lily/embed/.new-other ]'
+rmdir pages/.lily/embed/.new-other
 ( for i in 1 2 3 4; do "$frog" embed pages/all.fletx --no-cache > "par$i.txt" 2>&1 & done; wait )
 check "four at once: whole files, nothing left over" par1.txt eval 'json pages/.lily/embed/all.json "d[\"name\"] == \"all\"" && [ -z "$(find pages -name ".new-*")" ] && [ "$(grep -l "^Embedded" par?.txt | wc -l)" -eq 4 ]'
 cp pages/plain.fletx pages/Plain-.fletx; mkdir names; mv pages/Plain-.fletx names/my-hud.fletx; cp names/my-hud.fletx names/my_hud.fletx
@@ -110,7 +116,7 @@ refuses() { # refuses <what> <words> <arguments>: exit 1 with FLET1883 and the w
     "$frog" embed "$@" > refused.txt 2>&1
     [ $? = 1 ] && grep -q "$words" refused.txt && pass "$what" || fail "$what" refused.txt
 }
-mkdir written; cp pages/plain.fletx written/; echo '<!doctype html><p>mine' > written/plain.html
+mkdir written; cp pages/plain.fletx written/; cp pages/plain.fletx written/other.fletx; echo '<!doctype html><p>mine' > written/plain.html
 refuses "a page someone wrote is left as it is" "FLET1883.*someone wrote" written/plain.fletx
 check "and it is" written/plain.html eval '[ "$(cat written/plain.html)" = "<!doctype html><p>mine" ] && [ ! -e written/.lily ]'
 refuses "a file that is not there" "FLET1883: There is no file" written/none.fletx
@@ -120,6 +126,8 @@ echo 'export fun help(): Int { return 1; }' > empty/part.fletx
 refuses "a page with no App" "FLET1883: part.fletx has nothing to show" empty
 printf 'include std.dom;\nexport fun App(name: String): Node { return <p>{name}</p>; }\n' > empty/part.fletx
 refuses "an App that asks something" "FLET1883: App is called with nothing" empty
+refuses "a native library with no compiler" "FLET1883: .*compiler" written/other.fletx --release --cc /none/clang
+check "and nothing is left of it" refused.txt eval '[ -z "$(find written -name ".new-*")" ] && [ ! -e written/other.html ]'
 refuses "a language without bindings" "FLET1883: frog embed --types has no bindings for 'cobol'" written/plain.fletx --types cobol
 cat > empty/app.fletx <<'END'
 include std.dom;

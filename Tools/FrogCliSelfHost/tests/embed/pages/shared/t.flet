@@ -1,0 +1,3 @@
+export enum Rank { one, two }
+export record Tree { name: String, under: List<Tree>, first: Tree? }
+export record Empty { }

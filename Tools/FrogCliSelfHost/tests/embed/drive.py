@@ -128,6 +128,14 @@ check("no such token", told(p, "lf:style", ["--lf-color-acent", "red"]), [("lf:f
 check("not a property of one's own", told(p, "lf:style", ["color", "red"])[0][1][:2], ["style", "color"])
 p.close()
 
+q = host.open_program(pages, "names", runner, {"now": lambda rank: "high" if rank == "one" else "low"})
+check("a page that shows itself, and names that are the bridge's too", (q.take(), q.settle(), q.body.words().strip()), ([("lf:ready", {"values": {"n": 2, "j": "j", "a": [], "tree": None, "empty": {}}})], [], "2"))
+check("a record in itself", (told(q, "lf:set", ["tree", {"name": "a", "under": [{"name": "b", "under": [], "first": None}]}]), told(q, "lf:get", [1, "tree"])),
+      ([], [("lf:return", [1, {"name": "a", "under": [{"name": "b", "under": [], "first": None}], "first": None}])]))
+check("where it is wrong in it", told(q, "lf:set", ["tree", {"name": "a", "under": [{"name": "b", "under": [{}]}]}]), [("lf:fault", ["set", "tree", "under[0].under[0].name: missing, and a String was expected"])])
+check("its functions", [told(q, "lf:call", [1, *call])[0][1][1] for call in (["str", [1]], ["c", [7]], ["c", [8, "low"]], ["o", [[]]], ["x", []])], ["mine", 7, 8, "two", "high"])
+q.close()
+
 s = host.open_program(pages, "script", runner, {"random": lambda most: 1 if most > 0 else 1 / 0})
 check("a script is ready", s.take(), [("lf:ready", {"values": {"turns": 0, "side": "left"}})])
 check("a script's call", told(s, "lf:call", [1, "turn", []]), [("lf:value", ["turns", 1]), ("lf:value", ["side", "right"]), ("lf:return", [1, "right"])])

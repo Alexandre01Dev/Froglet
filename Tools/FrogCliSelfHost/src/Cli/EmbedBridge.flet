@@ -278,6 +278,7 @@ export fun pathFrom(folder: String, file: String): String {
 }
 
 /// The code added after the text of one file: the two functions of each type it needs, and the files it names them from.
+/// Every name of its own starts with `__`: the author's `t` may be a value, a function or an alias it has to write.
 class Glue {
     var module: SourceModule;
     var includes: Map<String, String> = {};
@@ -347,23 +348,23 @@ class Glue {
         if (there != null) { return "${there}(${value})"; }
         String name = "__lfw_${this.writers.length}";
         this.writers[key] = name;
-        String head = "fun ${name}(v: ${this.nameOf(type)}): String { ";
+        String head = "fun ${name}(__v: ${this.nameOf(type)}): String { ";
         if (type.isOptional) {
-            this.out.add(head + "if (v == null) { return \"null\"; }; return ${this.toJson(this.plain(type), "v as ${this.nameOf(this.plain(type))}")}; }");
+            this.out.add(head + "if (__v == null) { return \"null\"; }; return ${this.toJson(this.plain(type), "__v as ${this.nameOf(this.plain(type))}")}; }");
         } else if (type.kind == AppKind.Sequence) {
-            this.out.add(head + "List<String> o = []; for (x in v) { o.add(${this.toJson(type.element as AppType, "x")}); }; return \"[\" + o.join(\",\") + \"]\"; }");
+            this.out.add(head + "List<String> __o = []; for (__x in __v) { __o.add(${this.toJson(type.element as AppType, "__x")}); }; return \"[\" + __o.join(\",\") + \"]\"; }");
         } else if (type.kind == AppKind.Table) {
-            this.out.add(head + "List<String> o = []; for (k in v) { o.add(__lfe.text(k) + \":\" + ${this.toJson(type.element as AppType, "v[k]")}); }; return \"{\" + o.join(\",\") + \"}\"; }");
+            this.out.add(head + "List<String> __o = []; for (__k in __v) { __o.add(__lfe.text(__k) + \":\" + ${this.toJson(type.element as AppType, "__v[__k]")}); }; return \"{\" + __o.join(\",\") + \"}\"; }");
         } else if (type.kind == AppKind.Record) {
             List<String> parts = [];
             for (field in (type.declared as AppDeclared).fields) {
-                parts.add("${quoteText((if (parts.length == 0) "" else ",") + "\"" + field.name + "\":")} + ${this.toJson(field.type, "v.${field.name}")}");
+                parts.add("${quoteText((if (parts.length == 0) "" else ",") + "\"" + field.name + "\":")} + ${this.toJson(field.type, "__v.${field.name}")}");
             }
             this.out.add(head + "return \"{\" + ${if (parts.length == 0) "\"\"" else parts.join(" + ")} + \"}\"; }");
         } else {
             AppDeclared declared = type.declared as AppDeclared;
             var body = "";
-            for (option in declared.options) { body = body + "if (v == ${this.declaredName(declared)}.${option}) { return ${quoteText("\"" + option + "\"")}; }; "; }
+            for (option in declared.options) { body = body + "if (__v == ${this.declaredName(declared)}.${option}) { return ${quoteText("\"" + option + "\"")}; }; "; }
             this.out.add(head + body + "return \"null\"; }");
         }
         return "${name}(${value})";
@@ -381,28 +382,28 @@ class Glue {
         if (there != null) { return "${there}(${value}, ${at})"; }
         String name = "__lfr_${this.readers.length}";
         this.readers[key] = name;
-        String head = "fun ${name}(j: __lfe.Given?, at: String): ${this.nameOf(type)} { ";
+        String head = "fun ${name}(__j: __lfe.Given?, __at: String): ${this.nameOf(type)} { ";
         if (type.isOptional) {
-            this.out.add(head + "if (__lfe.isAbsent(j)) { return null; }; return ${this.fromJson(this.plain(type), "j", "at")}; }");
+            this.out.add(head + "if (__lfe.isAbsent(__j)) { return null; }; return ${this.fromJson(this.plain(type), "__j", "__at")}; }");
         } else if (type.kind == AppKind.Sequence) {
-            this.out.add(head + "${this.nameOf(type)} o = []; for (x in __lfe.toList(j, at)) { o.add(${this.fromJson(type.element as AppType, "x", "at + \"[\" + str(o.length) + \"]\"")}); }; return o; }");
+            this.out.add(head + "${this.nameOf(type)} __o = []; for (__x in __lfe.toList(__j, __at)) { __o.add(${this.fromJson(type.element as AppType, "__x", "__at + \"[\" + __lfe.whole(__o.length) + \"]\"")}); }; return __o; }");
         } else if (type.kind == AppKind.Table) {
-            this.out.add(head + "const t = __lfe.toTable(j, at); ${this.nameOf(type)} o = {}; for (i in 0..t.items.length) { o[t.names[i]] = ${this.fromJson(type.element as AppType, "t.items[i]", "at + \".\" + t.names[i]")}; }; return o; }");
+            this.out.add(head + "const __t = __lfe.toTable(__j, __at); ${this.nameOf(type)} __o = {}; for (__i in 0..__t.items.length) { __o[__t.names[__i]] = ${this.fromJson(type.element as AppType, "__t.items[__i]", "__at + \".\" + __t.names[__i]")}; }; return __o; }");
         } else if (type.kind == AppKind.Record) {
             AppDeclared declared = type.declared as AppDeclared;
             List<String> names = [];
             List<String> given = [];
             for (field in declared.fields) {
                 names.add(field.name);
-                given.add("${field.name}: ${this.fromJson(field.type, "t.get(${quoteText(field.name)})", "at + ${quoteText("." + field.name)}")}");
+                given.add("${field.name}: ${this.fromJson(field.type, "__t.get(${quoteText(field.name)})", "__at + ${quoteText("." + field.name)}")}");
             }
-            this.out.add(head + "const t = __lfe.toRecord(j, at, ${quoteText(declared.name)}, ${quoteList(names)}); return ${this.declaredName(declared)}(${given.join(", ")}); }");
+            this.out.add(head + "const __t = __lfe.toRecord(__j, __at, ${quoteText(declared.name)}, ${quoteList(names)}); return ${this.declaredName(declared)}(${given.join(", ")}); }");
         } else {
             AppDeclared declared = type.declared as AppDeclared;
             var body = "";
-            for (option in declared.options) { body = body + "if (t == ${quoteText(option)}) { return ${this.declaredName(declared)}.${option}; }; "; }
+            for (option in declared.options) { body = body + "if (__t == ${quoteText(option)}) { return ${this.declaredName(declared)}.${option}; }; "; }
             String last = declared.options[declared.options.length - 1];
-            this.out.add(head + "String t = __lfe.toChoice(j, at, ${quoteText(declared.name)}, ${quoteList(declared.options)}); ${body}return ${this.declaredName(declared)}.${last}; }");
+            this.out.add(head + "String __t = __lfe.toChoice(__j, __at, ${quoteText(declared.name)}, ${quoteList(declared.options)}); ${body}return ${this.declaredName(declared)}.${last}; }");
         }
         return "${name}(${value}, ${at})";
     }
@@ -574,17 +575,17 @@ fun addBridge(glue: Glue, binding: Binding, styles: List<String>, hasTimers: Boo
         String quoted = quoteText(value.name);
         String setter = "set" + value.name.substring(0, 1).toUpper() + value.name.substring(1);
         String now = if (value.isPlain) value.name else value.name + "()";
-        String given = glue.fromJson(value.type, "j", "\"\"");
+        String given = glue.fromJson(value.type, "__j", "\"\"");
         names.add(value.name);
-        read = read + "if (n == ${quoted}) { return ${glue.toJson(value.type, now)}; }; ";
-        write = write + "if (n == ${quoted}) { ${if (value.isPlain) "${value.name} = ${given}" else "${setter}(${given})"}; return; }; ";
+        read = read + "if (__n == ${quoted}) { return ${glue.toJson(value.type, now)}; }; ";
+        write = write + "if (__n == ${quoted}) { ${if (value.isPlain) "${value.name} = ${given}" else "${setter}(${given})"}; return; }; ";
         if (value.isPlain) { plain.add(value.name); } else { effects.add("    effect { __lfe.changed(${quoted}, ${glue.toJson(value.type, now)}); }"); }
     }
     var call = "";
-    for (function in binding.functions) { call = call + "if (n == ${quoteText(function.name)}) { ${callOf(glue, function)} }; "; }
-    glue.out.add("fun __lf_read(n: String): String { ${read}return \"null\"; }");
-    glue.out.add("fun __lf_write(n: String) { const j = __lfe.sent(); ${write}}");
-    glue.out.add("fun __lf_call(n: String): String { const a = __lfe.sent(); ${call}return __lfe.unknownFunction(n); }");
+    for (function in binding.functions) { call = call + "if (__n == ${quoteText(function.name)}) { ${callOf(glue, function)} }; "; }
+    glue.out.add("fun __lf_read(__n: String): String { ${read}return \"null\"; }");
+    glue.out.add("fun __lf_write(__n: String) { const __j = __lfe.sent(); ${write}}");
+    glue.out.add("fun __lf_call(__n: String): String { const __a = __lfe.sent(); ${call}return __lfe.unknownFunction(__n); }");
     // What the program changed is told before the answer it changed it for: the effects waiting run first.
     glue.out.add("fun __lf_settle() { ${if (effects.length > 0) "__ui.flush(); " else ""}${if (plain.length > 0) "__lfe.compare(); " else ""}}");
     glue.out.add("export fun __lfe_start() {");
@@ -611,19 +612,19 @@ export fun declaresFunctionIn(module: SourceModule, name: String): Bool {
     return false;
 }
 
-/// The call of a function of the program with what the JSON list `a` holds: the last parameters may be left out when they
+/// The call of a function of the program with what the JSON list `__a` holds: the last parameters may be left out when they
 /// have a default.
 fun callOf(glue: Glue, function: AppFunction): String {
     var least = function.parameters.length;
     while (least > 0 && function.parameters[least - 1].hasDefault) { least -= 1; }
     Int most = function.parameters.length;
-    var text = "Int c = __lfe.takes(${quoteText(function.name)}, a, ${least}, ${most}); ";
+    var text = "Int __c = __lfe.takes(${quoteText(function.name)}, __a, ${least}, ${most}); ";
     for (count in least..most + 1) {
         List<String> given = [];
-        for (i in 0..count) { given.add(glue.fromJson(function.parameters[i].type, "a.at(${i})", quoteText(function.parameters[i].name))); }
+        for (i in 0..count) { given.add(glue.fromJson(function.parameters[i].type, "__a.at(${i})", quoteText(function.parameters[i].name))); }
         String called = "${function.name}(${given.join(", ")})";
         String answered = if (function.returns == null) "${called}; return \"null\";" else "return ${glue.toJson(function.returns as AppType, called)};";
-        text = text + (if (count == most) answered else "if (c == ${count}) { ${answered} }; ");
+        text = text + (if (count == most) answered else "if (__c == ${count}) { ${answered} }; ");
     }
     return text;
 }

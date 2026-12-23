@@ -324,7 +324,10 @@ class Embedding {
         files.putBytes(bytecode, combine(logic, this.target.prefix + ".fletbc"));
         if (this.target.isPage) { files.putText(this.pageText(program, sheets), this.target.page()); }
         Map<String, String> native = {};
-        if (this.release && !this.buildNative(program, files, native)) { return false; }
+        if (this.release && !this.buildNative(program, files, native)) {
+            files.discard();
+            return false;
+        }
 
         // What was read is looked at now, and read again: a file saved meanwhile is not the one compiled, and the next run
         // must see it as changed.
@@ -359,7 +362,10 @@ class Embedding {
         for (language in this.languages) {
             TypedFile? typed = typedFile(description, language);
             if (typed == null) { continue; }
-            if (!createFolder(this.typesFolder())) { return this.fail("The folder '${this.typesFolder()}' cannot be made.", this.target.entry, null); }
+            if (!createFolder(this.typesFolder())) {
+                files.discard();
+                return this.fail("The folder '${this.typesFolder()}' cannot be made.", this.target.entry, null);
+            }
             files.putText((typed as TypedFile).text, combine(this.typesFolder(), (typed as TypedFile).name));
         }
         String ignored = combine(combine(this.target.root, ".lily"), ".gitignore");
@@ -369,7 +375,10 @@ class Embedding {
         files.putText(record.join("\n"), this.target.record());
         files.putText(descriptionJson(description), this.target.description());
         String? problem = files.publish();
-        if (problem != null) { return this.fail(problem as String, this.target.entry, null); }
+        if (problem != null) {
+            files.discard();
+            return this.fail(problem as String, this.target.entry, null);
+        }
         if (!this.release) { this.removeNative(); }
         return true;
     }
@@ -579,7 +588,17 @@ class Publication {
         }
     }
 
-    /// Null, or what went wrong.
+    /// Leaves nothing of what was not published.
+    fun discard() {
+        try {
+            if (isWindowsHost()) { process.run("cmd", ["/d", "/c", "rd", "/s", "/q", this.folder.replace("/", "\\")]); } else { process.run("rm", ["-rf", this.folder]); }
+        } catch (error: Error) {
+            // The files are frog's own, in a folder no other run uses.
+            this.failed = this.folder;
+        }
+    }
+
+    /// Null, or what went wrong. The folders of runs that were stopped an hour ago go with this one's.
     fun publish(): String? {
         if (this.failed != null) { return "'${this.failed as String}' cannot be written."; }
         try {
@@ -589,7 +608,7 @@ class Publication {
                 }
                 process.run("cmd", ["/d", "/c", "rd", "/q", this.folder.replace("/", "\\")]);
             } else {
-                List<String> arguments = ["-c", "while [ \$# -gt 1 ]; do mv -f \"\$1\" \"\$2\" || exit 1; shift 2; done; rmdir \"\$0\"", this.folder];
+                List<String> arguments = ["-c", "while [ \$# -gt 1 ]; do mv -f \"\$1\" \"\$2\" || exit 1; shift 2; done; rmdir \"\$0\"; find \"\${0%/*}\" -maxdepth 1 -name '.new-*' -mmin +60 -exec rm -rf {} +; :", this.folder];
                 for (i in 0..this.parts.length) {
                     arguments.add(this.parts[i]);
                     arguments.add(this.places[i]);
